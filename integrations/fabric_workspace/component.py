@@ -83,6 +83,11 @@ _FABRIC_SCOPE = "https://api.fabric.microsoft.com/.default"
 _logger = logging.getLogger(__name__)
 _ONELAKE_STORAGE_SCOPE = "https://storage.azure.com/.default"
 _ONELAKE_DFS_BASE = "https://onelake.dfs.fabric.microsoft.com"
+_POWERBI_SCOPE = "https://analysis.windows.net/powerbi/api/.default"
+_POWERBI_BASE_API_URL = "https://api.powerbi.com/v1.0/myorg"
+# Confirmed terminal statuses from Power BI's own refresh-history docs
+# (learn.microsoft.com/rest/api/power-bi/datasets/get-refresh-history-in-group).
+_POWERBI_TERMINAL_STATUSES = {"Completed", "Failed"}
 
 # Fabric item types we know how to import. Lakehouse/Warehouse/SemanticModel/
 # Report become observable source assets; Notebook/DataPipeline/Dataflow
@@ -552,6 +557,36 @@ class FabricResource(dg.ConfigurableResource):
         audience, i.e. `https://storage.azure.com/.default`."""
         return self._credential().get_token(_ONELAKE_STORAGE_SCOPE).token
 
+    def get_powerbi_token(self) -> str:
+        """Third, separate OAuth scope -- for calling the Power BI REST API
+        (api.powerbi.com), not the Fabric API or OneLake storage.
+
+        `_POWERBI_SCOPE` is the v2/MSAL ".default"-suffixed form of the v1
+        resource URI `https://analysis.windows.net/powerbi/api` that the
+        installed `dagster_powerbi` package itself uses for its own (legacy
+        v1 token endpoint) auth -- confirmed by reading
+        `dagster_powerbi/resource.py` directly, which posts
+        `resource=https://analysis.windows.net/powerbi/api` to
+        `login.microsoftonline.com/{tenant}/oauth2/token`. `FabricResource`
+        instead goes through `azure-identity`'s `ClientSecretCredential` /
+        `DefaultAzureCredential`, which only speak the v2 endpoint, so the
+        same resource URI is requested as a scope via the standard, documented
+        v1-resource-to-v2-scope conversion (append `/.default`).
+
+        Real, confirmed permission caveat -- NOT automatic just because this
+        same service principal already has working Fabric API access:
+        Microsoft's own live docs (learn.microsoft.com/power-bi/developer/
+        embedded/embed-service-principal, fetched 2026-11-30) state a Power BI
+        admin must separately enable "Allow service principals to use Power BI
+        APIs" (plus "Embed content in apps") under Power BI Admin portal ->
+        Tenant settings -> Developer settings, and that page cross-references
+        a DISTINCT "Service principals can call Fabric public APIs" setting on
+        the Fabric side as its own separate concept -- treat Fabric API access
+        and Power BI REST API access for the same service principal as two
+        independent grants, not one.
+        """
+        return self._credential().get_token(_POWERBI_SCOPE).token
+
 
 # Backward-compat alias -- the resource may also be referenced as
 # ``FabricWorkspace`` (matches ``PowerBIWorkspace`` naming).
@@ -995,6 +1030,47 @@ class FabricWorkspaceComponent(StateBackedComponent, Model, Resolvable):
         ),
     )
 
+    semantic_model_refresh_sensor: bool = Field(
+        default=False,
+        description=(
+            "If true, adds a polling sensor that watches every imported SemanticModel's REAL "
+            "Power BI refresh history (via the Power BI REST API -- a Fabric SemanticModel item "
+            "and a Power BI dataset are the same underlying object, sharing the same id) and "
+            "emits AssetObservation for newly-Completed refreshes -- including ones triggered by "
+            "Power BI's own schedule or a human in the Power BI portal, which this component has "
+            "no other way to see (its SemanticModel assets are plain observable_source_assets with "
+            "a static DataVersion -- it has no refresh-TRIGGER asset for semantic models at all, "
+            "unlike `EnrichedPowerBIWorkspaceComponent`). No-op if import_semantic_models is false "
+            "(a warning is logged at state-write time in that case). Needs a THIRD OAuth scope "
+            "beyond the Fabric API / OneLake storage scopes this component already uses -- see "
+            "FabricResource.get_powerbi_token -- and a Power BI admin must separately enable "
+            "'Allow service principals to use Power BI APIs' (distinct from Fabric API access) "
+            "for the same service principal to be able to call it at all."
+        ),
+    )
+    semantic_model_refresh_check_interval_seconds: int = Field(
+        default=300,
+        description="Seconds between semantic-model-refresh-sensor ticks. Only used when semantic_model_refresh_sensor=True.",
+    )
+    semantic_model_refresh_history_top: int = Field(
+        default=10,
+        description="$top passed to the Power BI refresh-history endpoint each poll (Power BI's own default, if unset, is the last 60 entries).",
+    )
+    semantic_model_refresh_exclude_types: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Power BI refresh-history 'refreshType' values to skip (e.g. ['ViaApi']). Unlike "
+            "EnrichedPowerBIWorkspaceComponent, this component never triggers a semantic-model "
+            "refresh itself, so there's no 'exclude Dagster's own trigger' ambiguity here -- every "
+            "refresh this sensor observes is inherently external. Offered only for parity / in "
+            "case a future version adds a trigger-refresh asset."
+        ),
+    )
+    semantic_model_refresh_process_backlog_on_first_run: bool = Field(
+        default=False,
+        description="If false (default), the sensor's first tick for each semantic model only records a watermark -- it does not emit AssetObservations for refreshes that already existed before the sensor started.",
+    )
+
     defs_state: ResolvedDefsStateConfig = Field(
         default_factory=DefsStateConfigArgs.local_filesystem,
         description=(
@@ -1011,7 +1087,9 @@ class FabricWorkspaceComponent(StateBackedComponent, Model, Resolvable):
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
-        return coerce_field_shapes(data, csv=("partition_values",))
+        return coerce_field_shapes(
+            data, csv=("partition_values",), lists=("semantic_model_refresh_exclude_types",)
+        )
 
     @model_validator(mode="after")
     def _validate_exit_value_config(self):
@@ -1489,6 +1567,11 @@ class FabricWorkspaceComponent(StateBackedComponent, Model, Resolvable):
         # sensors (component-feedback/2026-09-03-azure-data-factory-demo-mode-seam.md,
         # component-feedback/2026-09-24-ssis-workspace-gaps.md).
         runnable_items: List[Dict[str, Any]] = []
+        # Populated by _build_dataset_asset below with the FINAL,
+        # translation-resolved {item_id, key} for each imported SemanticModel
+        # -- consumed by the semantic-model refresh sensor further down, same
+        # identity-preservation reason as runnable_items above.
+        semantic_model_items: List[Dict[str, Any]] = []
 
         if self.import_lakehouses:
             for row in state.get("lakehouses", []):
@@ -1498,7 +1581,15 @@ class FabricWorkspaceComponent(StateBackedComponent, Model, Resolvable):
                 assets.append(self._build_dataset_asset(row, "Warehouse", "warehouse"))
         if self.import_semantic_models:
             for row in state.get("semantic_models", []):
-                assets.append(self._build_dataset_asset(row, "SemanticModel", "semantic_model"))
+                assets.append(self._build_dataset_asset(
+                    row, "SemanticModel", "semantic_model", semantic_model_items=semantic_model_items,
+                ))
+        elif self.semantic_model_refresh_sensor:
+            _logger.warning(
+                "fabric_workspace: semantic_model_refresh_sensor is true but "
+                "import_semantic_models is false -- no semantic models are imported, so "
+                "there is nothing for this sensor to watch. It will be a permanent no-op."
+            )
         if self.import_reports:
             for row in state.get("reports", []):
                 assets.append(self._build_dataset_asset(row, "Report", "report"))
@@ -1522,6 +1613,8 @@ class FabricWorkspaceComponent(StateBackedComponent, Model, Resolvable):
         sensors = []
         if self.polling_sensor and runnable_items:
             sensors.append(self._build_polling_sensor(runnable_items))
+        if self.semantic_model_refresh_sensor and semantic_model_items:
+            sensors.append(self._build_semantic_model_refresh_sensor(semantic_model_items))
 
         return Definitions(assets=assets, sensors=sensors)
 
@@ -1596,17 +1689,126 @@ class FabricWorkspaceComponent(StateBackedComponent, Model, Resolvable):
 
         return _fabric_job_observation_sensor
 
-    def _build_dataset_asset(self, row: dict, item_type: str, kind: str):
+    def _build_semantic_model_refresh_sensor(self, semantic_model_items: List[Dict[str, Any]]):
+        """Poll every imported SemanticModel's REAL Power BI refresh history
+        (GET groups/{workspace}/datasets/{dataset_id}/refreshes) and emit
+        AssetObservation for newly-Completed refreshes -- a SemanticModel
+        item's Fabric item id IS the Power BI dataset id (same underlying
+        object, same GUID -- Fabric and Power BI share a unified workspace/
+        item model).
+
+        Watermark-based cursor (JSON dict of {item_id: last-seen refresh
+        startTime}), walked oldest-to-newest per dataset -- same proven
+        design as `EnrichedPowerBIWorkspaceComponent`'s own refresh-history
+        sensor (reused directly, not re-derived). Unlike that sibling
+        component, this one has no refresh-TRIGGER asset for semantic models
+        at all, so there's no "exclude Dagster's own trigger" ambiguity here
+        -- every refresh this sensor sees is inherently external.
+        """
+        _self = self
+        exclude_types = set(self.semantic_model_refresh_exclude_types or [])
+        process_backlog_on_first_run = self.semantic_model_refresh_process_backlog_on_first_run
+        top = self.semantic_model_refresh_history_top
+
+        @dg.sensor(
+            name=f"{self.group_name}_powerbi_semantic_model_refresh_sensor",
+            minimum_interval_seconds=self.semantic_model_refresh_check_interval_seconds,
+            asset_selection=dg.AssetSelection.assets(*[i["key"] for i in semantic_model_items]),
+        )
+        def _powerbi_semantic_model_refresh_sensor(context: dg.SensorEvaluationContext):
+            import requests
+
+            try:
+                cursor_state: Dict[str, str] = json.loads(context.cursor) if context.cursor else {}
+            except Exception:
+                cursor_state = {}
+            new_cursor_state = dict(cursor_state)
+
+            try:
+                token = _self.workspace.get_powerbi_token()
+            except Exception as e:
+                return dg.SensorResult(skip_reason=f"Power BI auth failed: {e}")
+            headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+
+            events = []
+            for item in semantic_model_items:
+                dataset_id = item["item_id"]
+                watermark = cursor_state.get(dataset_id)
+                is_first_tick = watermark is None
+
+                url = f"{_POWERBI_BASE_API_URL}/groups/{_self.workspace.workspace_id}/datasets/{dataset_id}/refreshes"
+                try:
+                    resp = requests.get(url, headers=headers, params={"$top": top}, timeout=30)
+                    resp.raise_for_status()
+                    history = resp.json().get("value", [])
+                except Exception as e:
+                    context.log.warning(f"Power BI refresh-history poll failed for dataset {dataset_id!r}: {e}")
+                    continue
+
+                # Newest first (per Microsoft's docs); walk oldest->newest so we
+                # emit in chronological order and the watermark ends on the newest.
+                completed = [
+                    r for r in reversed(history)
+                    if r.get("status") in _POWERBI_TERMINAL_STATUSES and r.get("startTime")
+                ]
+                new_watermark = watermark
+                for r in completed:
+                    start_time = r["startTime"]
+                    if watermark is not None and start_time <= watermark:
+                        continue
+                    new_watermark = start_time if new_watermark is None or start_time > new_watermark else new_watermark
+                    if is_first_tick and not process_backlog_on_first_run:
+                        continue
+                    refresh_type = r.get("refreshType")
+                    if refresh_type in exclude_types:
+                        continue
+                    events.append(dg.AssetObservation(
+                        asset_key=item["key"],
+                        metadata={
+                            "powerbi_refresh_status": r.get("status"),
+                            "powerbi_refresh_type": refresh_type,
+                            "powerbi_request_id": r.get("requestId"),
+                            "powerbi_start_time": start_time,
+                            "powerbi_end_time": r.get("endTime"),
+                            "powerbi_service_exception": r.get("serviceExceptionJson") or "",
+                        },
+                    ))
+                if new_watermark is not None:
+                    new_cursor_state[dataset_id] = new_watermark
+
+            if not events:
+                return dg.SensorResult(
+                    skip_reason="No new completed Power BI refreshes since last tick.",
+                    cursor=json.dumps(new_cursor_state),
+                )
+            return dg.SensorResult(asset_events=events, cursor=json.dumps(new_cursor_state))
+
+        return _powerbi_semantic_model_refresh_sensor
+
+    def _build_dataset_asset(
+        self,
+        row: dict,
+        item_type: str,
+        kind: str,
+        semantic_model_items: Optional[List[Dict[str, Any]]] = None,
+    ):
         """Build an observable_source_asset for a Lakehouse / Warehouse /
         SemanticModel / Report -- items with no direct run-on-demand
         semantics.
+
+        When `semantic_model_items` is passed (kind == "semantic_model" only),
+        appends this item's FINAL, translation-resolved {item_id, key} --
+        consumed by the semantic-model refresh sensor so it observes against
+        the asset's real key, not a re-derived default that can drift from a
+        translation: override (same `runnable_items` pattern `_build_runnable_asset`
+        already uses).
         """
         item_id = row.get("id")
         name = row.get("displayName") or "unnamed"
         default_name = f"fabric_{item_type.lower()}_{name}"
 
         base_kwargs: Dict[str, Any] = dict(
-            name=default_name,
+            key=dg.AssetKey.from_user_string(default_name),
             group_name=self.group_name,
             # Per-item kinds: `fabric` + the specific workload type
             # (`lakehouse` / `warehouse` / `semantic_model` / `report`).
@@ -1632,6 +1834,9 @@ class FabricWorkspaceComponent(StateBackedComponent, Model, Resolvable):
                 "workspace_id": row.get("workspaceId"),
             },
         )
+
+        if semantic_model_items is not None and kind == "semantic_model":
+            semantic_model_items.append({"item_id": item_id, "key": asset_kwargs["key"]})
 
         @dg.observable_source_asset(**asset_kwargs)
         def _ext():

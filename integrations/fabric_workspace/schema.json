@@ -153,6 +153,44 @@
       "required": false,
       "default": 300
     },
+    "semantic_model_refresh_sensor": {
+      "type": "boolean",
+      "label": "Semantic Model Refresh Sensor",
+      "description": "If true, adds a polling sensor that watches every imported SemanticModel's REAL Power BI refresh history (via the Power BI REST API -- a Fabric SemanticModel item and a Power BI dataset are the same underlying object, sharing the same id) and emits AssetObservation for newly-Completed refreshes -- including ones triggered by Power BI's own schedule or a human in the Power BI portal, which this component has no other way to see (its SemanticModel assets are plain observable_source_assets with a static DataVersion -- it has no refresh-TRIGGER asset for semantic models at all, unlike `EnrichedPowerBIWorkspaceComponent`). No-op if import_semantic_models is false (a warning is logged at state-write time in that case). Needs a THIRD OAuth scope beyond the Fabric API / OneLake storage scopes this component already uses -- see FabricResource.get_powerbi_token -- and a Power BI admin must separately enable 'Allow service principals to use Power BI APIs' (distinct from Fabric API access) for the same service principal to be able to call it at all.",
+      "required": false,
+      "default": false
+    },
+    "semantic_model_refresh_check_interval_seconds": {
+      "type": "integer",
+      "label": "Semantic Model Refresh Check Interval Seconds",
+      "description": "Seconds between semantic-model-refresh-sensor ticks. Only used when semantic_model_refresh_sensor=True.",
+      "required": false,
+      "default": 300
+    },
+    "semantic_model_refresh_history_top": {
+      "type": "integer",
+      "label": "Semantic Model Refresh History Top",
+      "description": "$top passed to the Power BI refresh-history endpoint each poll (Power BI's own default, if unset, is the last 60 entries).",
+      "required": false,
+      "default": 10
+    },
+    "semantic_model_refresh_exclude_types": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Semantic Model Refresh Exclude Types",
+      "description": "Power BI refresh-history 'refreshType' values to skip (e.g. ['ViaApi']). Unlike EnrichedPowerBIWorkspaceComponent, this component never triggers a semantic-model refresh itself, so there's no 'exclude Dagster's own trigger' ambiguity here -- every refresh this sensor observes is inherently external. Offered only for parity / in case a future version adds a trigger-refresh asset.",
+      "required": false,
+      "default": null
+    },
+    "semantic_model_refresh_process_backlog_on_first_run": {
+      "type": "boolean",
+      "label": "Semantic Model Refresh Process Backlog On First Run",
+      "description": "If false (default), the sensor's first tick for each semantic model only records a watermark -- it does not emit AssetObservations for refreshes that already existed before the sensor started.",
+      "required": false,
+      "default": false
+    },
     "max_retries": {
       "type": "integer",
       "label": "Max Retries",

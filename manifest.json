@@ -28029,7 +28029,7 @@
       "id": "fabric_workspace",
       "name": "fabric_workspace",
       "category": "integration",
-      "description": "Import Microsoft Fabric workspace items (Lakehouse, Warehouse, Notebook, DataPipeline, Dataflow) as Dagster assets via the Fabric REST API.",
+      "description": "Import Microsoft Fabric workspace items (Lakehouse, Warehouse, Notebook, DataPipeline, Dataflow) as Dagster assets via the Fabric REST API. Optional semantic_model_refresh_sensor observes imported SemanticModel items' real Power BI refresh history.",
       "path": "integrations/fabric_workspace",
       "tags": [],
       "type": "dagster_community_components.FabricWorkspaceComponent",
@@ -28059,7 +28059,7 @@
         "multi_asset"
       ],
       "agent_hints": {
-        "outputs": "Import Microsoft Fabric workspace items (Lakehouse, Warehouse, Notebook, DataPipeline, Dataflow) as Dagster assets via the Fabric REST API.",
+        "outputs": "Import Microsoft Fabric workspace items (Lakehouse, Warehouse, Notebook, DataPipeline, Dataflow) as Dagster assets via the Fabric REST API. Optional semantic_model_refresh_sensor observes imported SemanticModel items' real Power BI refresh history.",
         "requires_pip": [
           "dagster",
           "azure-identity",

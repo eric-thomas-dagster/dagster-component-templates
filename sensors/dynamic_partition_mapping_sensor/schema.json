@@ -1,0 +1,105 @@
+{
+  "component_type": "dagster_community_components.DynamicPartitionMappingSensorComponent",
+  "description": "Derives a downstream DynamicPartitionsDefinition's keys from one or more upstream DynamicPartitionsDefinition(s) each tick -- the dynamic-to-dynamic partition mapping sensor (identity/product/allowed_keys/fan_out/rollup/custom).",
+  "category": "sensor",
+  "icon": "Radar",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "SensorResult",
+      "description": "AddDynamicPartitionsRequest/DeleteDynamicPartitionsRequest for the downstream partitions def"
+    }
+  },
+  "attributes": {
+    "sensor_name": {
+      "type": "string",
+      "label": "Sensor Name",
+      "description": "Dagster sensor name.",
+      "required": true
+    },
+    "upstream_partitions_def_names": {
+      "type": "array",
+      "items": { "type": "string" },
+      "label": "Upstream Partitions Def Names",
+      "description": "Names of the upstream DynamicPartitionsDefinition(s) to read each tick. Exactly one for identity/allowed_keys/fan_out/rollup/custom (custom may still list more than one -- its callable receives all of them); 2+ required for product.",
+      "required": true
+    },
+    "downstream_partitions_def_name": {
+      "type": "string",
+      "label": "Downstream Partitions Def Name",
+      "description": "Name of the downstream DynamicPartitionsDefinition this sensor adds/removes keys from.",
+      "required": true
+    },
+    "mapping_mode": {
+      "type": "string",
+      "enum": ["identity", "product", "allowed_keys", "fan_out", "rollup", "custom"],
+      "label": "Mapping Mode",
+      "description": "identity: keys pass through unchanged. product: cross product of 2+ upstream defs. allowed_keys: filter by an allow-list. fan_out: one upstream key -> many downstream keys via expand_callable_path. rollup: many upstream keys -> fewer downstream keys via rollup_callable_path (fan-in/reduce). custom: full escape hatch via mapping_callable_path.",
+      "required": false,
+      "default": "identity"
+    },
+    "product_separator": {
+      "type": "string",
+      "label": "Product Separator",
+      "description": "mapping_mode='product' only: join character between each upstream def's contributed key segment.",
+      "required": false,
+      "default": "|"
+    },
+    "allowed_keys": {
+      "type": "array",
+      "items": { "type": "string" },
+      "label": "Allowed Keys",
+      "description": "mapping_mode='allowed_keys': static allow-list. Combined (AND) with allowed_keys_callable_path if both set.",
+      "required": false
+    },
+    "allowed_keys_callable_path": {
+      "type": "string",
+      "label": "Allowed Keys Callable Path",
+      "description": "mapping_mode='allowed_keys': 'module.path:function_name', Callable[[str], bool] called per upstream key.",
+      "required": false
+    },
+    "expand_callable_path": {
+      "type": "string",
+      "label": "Expand Callable Path",
+      "description": "mapping_mode='fan_out' (required): 'module.path:function_name', Callable[[str], Sequence[str]] mapping one upstream key to 0+ downstream keys.",
+      "required": false
+    },
+    "rollup_callable_path": {
+      "type": "string",
+      "label": "Rollup Callable Path",
+      "description": "mapping_mode='rollup' (required): 'module.path:function_name', Callable[[str], str] mapping one upstream key to its rollup (downstream) key; results are deduped.",
+      "required": false
+    },
+    "mapping_callable_path": {
+      "type": "string",
+      "label": "Mapping Callable Path",
+      "description": "mapping_mode='custom' (required): 'module.path:function_name', Callable[[Sequence[Sequence[str]]], Sequence[str]] -- one key-list per upstream_partitions_def_names entry, in order; returns the full downstream key list.",
+      "required": false
+    },
+    "minimum_interval_seconds": {
+      "type": "integer",
+      "label": "Minimum Interval Seconds",
+      "description": "Minimum seconds between sensor evaluations.",
+      "required": false
+    },
+    "default_status": {
+      "type": "string",
+      "enum": ["STOPPED", "RUNNING"],
+      "label": "Default Status",
+      "description": "STOPPED | RUNNING",
+      "required": false,
+      "default": "STOPPED"
+    },
+    "prune_stale_after_days": {
+      "type": "integer",
+      "label": "Prune Stale After Days",
+      "description": "When set, downstream keys this sensor has not seen among the derived set for this many days are removed via DeleteDynamicPartitionsRequest. Unset (default): no pruning, downstream keys only ever accumulate.",
+      "required": false
+    },
+    "prune_state_path": {
+      "type": "string",
+      "label": "Prune State Path",
+      "description": "Where prune_stale_after_days persists {partition_key: last_seen} state. Defaults to './{sensor_name}_prune_state.json'.",
+      "required": false
+    }
+  }
+}

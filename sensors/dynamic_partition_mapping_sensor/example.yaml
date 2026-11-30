@@ -1,0 +1,9 @@
+type: dagster_community_components.DynamicPartitionMappingSensorComponent
+attributes:
+  sensor_name: derive_region_tier_partitions
+  upstream_partitions_def_names: [regions, tiers]
+  downstream_partitions_def_name: region_tier_pairs
+  mapping_mode: product
+  product_separator: "/"
+  minimum_interval_seconds: 60
+  default_status: RUNNING

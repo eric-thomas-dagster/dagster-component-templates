@@ -479,6 +479,7 @@ _CLASS_PATHS: dict[str, str] = {
     "DuckDBResourceComponent": "resources/duckdb_resource/component.py",
     "DuckDBTableWriterComponent": "assets/sinks/duckdb_table_writer/component.py",
     "DynamicFanoutAssetComponent": "assets/transforms/dynamic_fanout_asset/component.py",
+    "DynamicPartitionMappingSensorComponent": "sensors/dynamic_partition_mapping_sensor/component.py",
     "DynamicFanoutJobComponent": "jobs/dynamic_fanout_job/component.py",
     "DynamicRenameComponent": "assets/transforms/dynamic_rename/component.py",
     "DynamicsCrmIngestionComponent": "assets/ingestion/dynamics_crm_ingestion/component.py",

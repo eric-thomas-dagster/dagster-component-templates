@@ -78475,9 +78475,55 @@
         "airflow parity",
         "resource"
       ]
+    },
+    {
+      "id": "dynamic_partition_mapping_sensor",
+      "name": "Dynamic Partition Mapping Sensor",
+      "category": "sensor",
+      "description": "Derives a downstream DynamicPartitionsDefinition's keys from one or more upstream DynamicPartitionsDefinition(s) each tick -- the dynamic-to-dynamic partition mapping sensor (identity/product/allowed_keys/fan_out/rollup/custom).",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "sensors/dynamic_partition_mapping_sensor",
+      "tags": [
+        "sensor",
+        "partitions",
+        "dynamic-partitions",
+        "airflow-parity"
+      ],
+      "dependencies": {
+        "pip": []
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/dynamic_partition_mapping_sensor/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/dynamic_partition_mapping_sensor/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/dynamic_partition_mapping_sensor/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/dynamic_partition_mapping_sensor/example.yaml",
+      "icon": "Radar",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-11-30"
+      },
+      "produces": [
+        "sensor"
+      ],
+      "agent_hints": {
+        "input_type": "None",
+        "output_type": "Any",
+        "outputs": "SensorResult with AddDynamicPartitionsRequest/DeleteDynamicPartitionsRequest for the downstream partitions def",
+        "requires_pip": []
+      },
+      "keywords": [
+        "dynamic partitions",
+        "partition mapping",
+        "product",
+        "fan out",
+        "rollup",
+        "fan in",
+        "airflow parity",
+        "sensor"
+      ]
     }
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1495
+  "total": 1496
 }

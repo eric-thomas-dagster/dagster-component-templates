@@ -64831,6 +64831,77 @@
       ]
     },
     {
+      "id": "snaplogic_project",
+      "name": "SnapLogic Project",
+      "category": "integration",
+      "description": "SnapLogic Triggered Tasks as Dagster assets. Invokes a task's invoke_url (sync, or poll via the verified runtime/monitoring API GET /api/1/rest/public/runtime/{org}), and optionally observes completions via a polling sensor. Coexists with the SnapLogic integration team's own schedules rather than replacing them -- declared tasks (name + invoke_url copied from the Task Details page), not live catalog discovery, since no public catalog/listing endpoint is confirmed.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "integrations/snaplogic_project",
+      "tags": [
+        "snaplogic",
+        "ipaas",
+        "etl",
+        "integration-platform",
+        "workday",
+        "concur"
+      ],
+      "dependencies": {
+        "pip": [
+          "requests>=2.28"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/snaplogic_project/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/snaplogic_project/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/snaplogic_project/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/snaplogic_project/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/snaplogic_project/requirements.txt",
+      "icon": "Link",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-11-30",
+        "notes": "Live-validated at the shape level via dg.materialize + mocked requests (sync/poll invoke, non-2xx -> dg.Failure, observation sensor cursor advance, freshness check) with demo_mode's own simulation exercised directly. The runtime/monitoring API shape (GET /api/1/rest/public/runtime/{org}) is confirmed against SnapLogic's own public docs; the Triggered Task invocation URL has no documented construction formula (copied by the user from the Task Details page) and no catalog/listing endpoint was confirmed, so task declaration is YAML-only, not live discovery. Full validation against a real SnapLogic org is pending."
+      },
+      "agent_hints": {
+        "input_type": "none",
+        "output_type": "any",
+        "requires_pip": [
+          "requests"
+        ],
+        "requires_resources": [],
+        "when_to_use": "User runs SnapLogic Triggered Tasks (e.g. loading Workday/Concur into a warehouse) and wants those runs visible in Dagster's lineage graph -- invoked by Dagster and/or observed when triggered by SnapLogic's own schedule. Coexistence, not migration.",
+        "typical_upstream": "None -- SnapLogic pipelines pull from their own configured sources (Workday, Concur, Salesforce, etc.).",
+        "typical_downstream": "Fabric/Snowflake/warehouse tables the SnapLogic pipeline loads; a data_contract or asset_check layer on top.",
+        "example_prompts": [
+          "Invoke a SnapLogic Triggered Task from Dagster and wait for it to finish",
+          "Show SnapLogic pipeline completions (triggered by SnapLogic's own schedule) in Dagster's asset catalog",
+          "Add a freshness check on a table a SnapLogic pipeline loads"
+        ],
+        "anti_uses": "Not for building NEW ingestion of Workday/Concur/etc. from scratch -- use workday_ingestion / concur_ingestion (direct dlt pulls) when Dagster should OWN the ingestion rather than orchestrate an existing SnapLogic pipeline."
+      },
+      "produces": [
+        "asset",
+        "sensor",
+        "asset_check"
+      ],
+      "consumes": [
+        "snaplogic"
+      ],
+      "keywords": [
+        "snaplogic",
+        "ipaas",
+        "integration platform as a service",
+        "triggered task",
+        "workday",
+        "concur",
+        "pipeline",
+        "etl",
+        "coexistence",
+        "3rd party",
+        "external system"
+      ]
+    },
+    {
       "id": "snowflake_access_history_ingestion",
       "name": "snowflake_access_history_ingestion",
       "category": "security",
@@ -78525,5 +78596,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1496
+  "total": 1497
 }

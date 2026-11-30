@@ -1,0 +1,172 @@
+{
+  "component_type": "dagster_community_components.SnapLogicProjectComponent",
+  "description": "SnapLogic Triggered Tasks as Dagster assets. Invokes a task's invoke_url (sync or poll via the verified runtime/monitoring API), and optionally observes completions via a polling sensor. Coexists with the SnapLogic team's own schedules rather than replacing them.",
+  "category": "integration",
+  "icon": "Link",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "AssetSpec",
+      "description": "One Dagster asset per declared SnapLogic Triggered Task. `execution_mode: sync` fires the invocation and records whatever comes back; `execution_mode: poll` polls the runtime API to a terminal state and fails the run on non-success."
+    }
+  },
+  "attributes": {
+    "demo_mode": {
+      "label": "Demo Mode",
+      "description": "Simulate SnapLogic's invoke + runtime APIs (no credentials needed). Set false against a real org.",
+      "type": "boolean",
+      "required": false,
+      "default": true,
+      "ui:widget": "checkbox"
+    },
+    "controlplane_url": {
+      "label": "Controlplane URL",
+      "description": "SnapLogic control-plane base URL for the runtime API.",
+      "type": "string",
+      "required": false,
+      "default": "https://elastic.snaplogic.com"
+    },
+    "org": {
+      "label": "Org",
+      "description": "SnapLogic org name -- the {env_org} path segment of the runtime API.",
+      "type": "string",
+      "required": true
+    },
+    "auth_mode": {
+      "label": "Auth Mode",
+      "description": "'basic' (email+password) or 'jwt' (bearer token).",
+      "type": "string",
+      "required": false,
+      "default": "basic",
+      "enum": [
+        "basic",
+        "jwt"
+      ],
+      "ui:widget": "select"
+    },
+    "email_env_var": {
+      "label": "Email Env Var",
+      "type": "string",
+      "required": false
+    },
+    "password_env_var": {
+      "label": "Password Env Var",
+      "type": "string",
+      "required": false
+    },
+    "jwt_token_env_var": {
+      "label": "JWT Token Env Var",
+      "type": "string",
+      "required": false
+    },
+    "tasks": {
+      "label": "Tasks",
+      "description": "Declared Triggered Tasks (not auto-discovered).",
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "required": true
+    },
+    "default_execution_mode": {
+      "label": "Default Execution Mode",
+      "description": "'sync' or 'poll'.",
+      "type": "string",
+      "required": false,
+      "default": "sync",
+      "enum": [
+        "sync",
+        "poll"
+      ],
+      "ui:widget": "select"
+    },
+    "poll_interval_seconds": {
+      "label": "Poll Interval Seconds",
+      "type": "integer",
+      "required": false,
+      "default": 15
+    },
+    "poll_timeout_seconds": {
+      "label": "Poll Timeout Seconds",
+      "type": "integer",
+      "required": false,
+      "default": 1800
+    },
+    "asset_key_prefix": {
+      "label": "Asset Key Prefix",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "required": false,
+      "default": [
+        "snaplogic"
+      ],
+      "ui:widget": "list"
+    },
+    "group_name": {
+      "label": "Group Name",
+      "description": "Dagster asset group name.",
+      "type": "string",
+      "required": false
+    },
+    "owners": {
+      "label": "Owners",
+      "description": "Asset owners.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "required": false,
+      "ui:widget": "list"
+    },
+    "tags": {
+      "label": "Tags",
+      "description": "Catalog tags.",
+      "type": "object",
+      "required": false,
+      "ui:widget": "key-value"
+    },
+    "kinds": {
+      "label": "Kinds",
+      "description": "Asset kinds for the Dagster catalog.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "required": false,
+      "default": [
+        "snaplogic",
+        "etl"
+      ],
+      "ui:widget": "list"
+    },
+    "polling_sensor": {
+      "label": "Polling Sensor",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "ui:widget": "checkbox"
+    },
+    "observation_interval_seconds": {
+      "label": "Observation Interval Seconds",
+      "type": "integer",
+      "required": false,
+      "default": 300
+    },
+    "freshness_lag_threshold_seconds": {
+      "label": "Freshness Lag Threshold (seconds)",
+      "type": "integer",
+      "required": false,
+      "default": null
+    }
+  },
+  "tags": [
+    "snaplogic",
+    "ipaas",
+    "etl",
+    "integration-platform",
+    "workday",
+    "concur"
+  ],
+  "name": "SnapLogic Project"
+}

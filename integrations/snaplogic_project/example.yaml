@@ -1,0 +1,15 @@
+type: dagster_community_components.SnapLogicProjectComponent
+attributes:
+  demo_mode: true
+  org: acme
+  tasks:
+    - name: Workday_To_Fabric_Load
+      invoke_url: "https://elastic.snaplogic.com/api/1/rest/slsched/feed/acme/hr/workday_to_fabric"
+      project_path: "/acme/projects/hr"
+    - name: Concur_To_Fabric_Load
+      invoke_url: "https://elastic.snaplogic.com/api/1/rest/slsched/feed/acme/finance/concur_to_fabric"
+      project_path: "/acme/projects/finance"
+  default_execution_mode: poll
+  polling_sensor: true
+  observation_interval_seconds: 300
+  group_name: snaplogic

@@ -275,6 +275,28 @@
       "required": false,
       "type": "array",
       "ui:widget": "list"
+    },
+    "schedule_cron": {
+      "type": "string",
+      "label": "Schedule Cron",
+      "description": "Optional cron expression (e.g. '0 6 * * *'). When set, this component builds a ScheduleDefinition targeting this asset with an EMPTY run_config (the asset self-resolves which object(s) to load -- see on_missing_file) INSTEAD OF the bucket-watching sensor. Mutually exclusive with the sensor.",
+      "required": false
+    },
+    "schedule_timezone": {
+      "type": "string",
+      "label": "Schedule Timezone",
+      "description": "IANA timezone for schedule_cron (e.g. 'America/New_York'). Ignored when schedule_cron is unset.",
+      "required": false
+    },
+    "on_missing_file": {
+      "type": "string",
+      "enum": [
+        "skip",
+        "fail"
+      ],
+      "label": "On Missing File",
+      "description": "What a SELF-RESOLVING run (schedule_cron, or a manual Materialize with no run config) does when no new matching object is found. 'fail' (default) raises a clear failure so it alerts; 'skip' returns a clean no-op MaterializeResult. Meaningless for the sensor-driven path.",
+      "required": false
     }
   }
 }

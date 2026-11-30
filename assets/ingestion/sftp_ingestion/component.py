@@ -20,13 +20,32 @@ for Snowflake, not row-by-row inserts).
 The following are NOT SFTP-specific and are meant to be reproduced with the
 same field names/semantics/shape in sibling "own the sensor and the load"
 components for other sources:
-  - `_source_file` / `_loaded_at` columns stamped on every row, and the
-    delete-by-`_source_file`-then-insert dedup check (`dedup_mode`).
+  - `_source_file` / `_source_modified` / `_source_size` / `_loaded_at`
+    columns stamped on every row, and the dedup check (`dedup_mode`) --
+    'skip_if_loaded' keys on the file's IDENTITY (path + modified time +
+    size), NOT path alone, so a feed that drops a same-named file daily
+    (`orders.csv`) still loads each day's new content instead of silently
+    treating "same path" as "same file" (a real, reproduced data-loss bug
+    in an earlier version of this component -- see the fixed-bug note
+    below). 'replace_file' keeps its original, simpler "replace rows for
+    this PATH" semantics (explicit full-path replace, unaffected by the
+    identity fix).
+  - The watermark+seen-set cursor shape (`{"watermark": iso8601,
+    "seen_at_watermark": [names]}` instead of a bare ISO string) so two
+    files sharing the exact same modified-time across polls are never
+    silently dropped -- same fix applied to sftp_monitor/s3_monitor/
+    gcs_monitor's legacy cursors in this same release.
   - `max_files_per_tick` capping: only files actually included in this
     tick's run_requests advance the cursor; anything past the cap is
     picked up on a later tick (never dropped).
   - `on_success` (leave/archive/delete) / `on_failure` (leave/quarantine)
-    semantics and field names.
+    semantics and field names -- `on_failure='quarantine'` now ONLY
+    applies to FILE-CONTENT errors (can't parse, schema-contract
+    rejection, the new all-null sanity check). ENVIRONMENT errors
+    (missing dlt destination driver, destination unreachable/
+    unauthenticated, a dropped source connection) never quarantine a
+    perfectly good file -- they just fail the run so it's retried once
+    the environment is fixed (see the fixed-bug note below).
   - `on_schema_change` (allow_all/allow_new_columns/block_all) -- same
     field name/semantics/_SCHEMA_CONTRACT_MAP as every other dlt-based
     ingestion component in this repo (see airtable_ingestion).
@@ -38,6 +57,23 @@ components for other sources:
   - The overall "one component builds a sensor + an asset together,
     op_name is never user-configurable because sensor and asset are
     always built in the same build_defs() call" shape.
+  - The asset's run_config is now OPTIONAL. When supplied (the sensor's
+    own path), it names one exact file. When absent (a manual
+    Materialize, or this component's own `schedule_cron`), the asset
+    resolves file(s) itself from `remote_path`/`file_pattern`, using a
+    SEPARATE watermark it persists via its own prior AssetMaterialization
+    metadata (read back through the event log -- the same established
+    pattern `assets/infrastructure/data_contract/component.py`'s
+    `_prior_row_count`/`_last_materialization_timestamp` already use for
+    cross-run history, reused fresh here, not imported). `schedule_cron`
+    and the sensor are MUTUALLY EXCLUSIVE -- setting `schedule_cron`
+    builds a `ScheduleDefinition` targeting this asset INSTEAD OF the
+    folder-watching sensor (two independent watermarks tracking the same
+    folder would risk double-processing or confusing gaps; a customer
+    picks one trigger model per component instance). `on_missing_file`
+    ('fail' default, or 'skip') controls what a self-resolving run with no
+    new file does -- meaningless for the sensor-driven path, since the
+    sensor simply never fires a run_request when nothing is new.
 
 # ---- SFTP-specific ----
   - paramiko connection (inline env-var creds OR a registered
@@ -49,6 +85,10 @@ components for other sources:
     `stat.S_ISDIR`) against paramiko's `listdir_attr`.
   - Remote file download (optionally chunked for large CSVs) and the
     remote rename/remove calls for `on_success`/`on_failure`.
+  - Environment-vs-file-content error classification for THIS source:
+    `paramiko.SSHException`/`OSError` (dropped/failed SFTP connection) is
+    an environment error, same bucket as dlt's own
+    `MissingDependencyException`/`DestinationException`.
 
 A failed file is NOT automatically retried across sensor ticks today --
 once the sensor has seen a file (whether its triggered run eventually
@@ -60,6 +100,27 @@ permanently-failing file is still re-runnable by hand (the Dagster UI's
 "Re-execute" on that specific failed run, using its exact
 run_key/run_config) -- building separate cross-tick retry-N-times
 tracking was judged not worth the added state/complexity for this pass.
+
+## Fixed in this release (customer-reported, each reproduced before fixing)
+
+- `dedup_mode: skip_if_loaded` silently dropped a NEW file that reused an
+  OLD file's name (e.g. a daily `orders.csv`) -- it checked `_source_file`
+  (path) alone, so a same-named re-upload with different rows matched an
+  existing "already loaded" row and the new data never arrived, with no
+  error anywhere. Fixed by keying the check on path + modified time + size
+  (the file's real identity), not path alone.
+- A missing destination driver (e.g. `dlt[duckdb]`/`dlt[snowflake]` not
+  installed) quarantined perfectly valid files, since a single broad
+  `except Exception:` treated ANY error as a file-content problem. Fixed
+  by classifying `dlt`'s own `MissingDependencyException`/
+  `DestinationException` family (and SFTP connection failures) as
+  ENVIRONMENT errors that never quarantine.
+- A malformed file (e.g. a line of only commas/empty fields) parsed via
+  pandas as one row of all-nulls with NO exception, and was archived as if
+  it were a real, successful load. Fixed via a sanity check: a
+  successfully-parsed-but-entirely-null DataFrame now raises (a
+  file-content error, quarantined under the new error-class split) instead
+  of silently loading as real data.
 """
 import json
 import re
@@ -148,6 +209,132 @@ _NON_SQL_DESTINATIONS = {
     "delta", "iceberg",
 }
 
+_INGEST_WATERMARK_METADATA_KEY = "_ingest_watermark"
+_DEFAULT_WATERMARK_STATE = {"watermark": "1970-01-01T00:00:00+00:00", "seen_at_watermark": []}
+
+
+def _parse_watermark_cursor(raw: Optional[str]) -> Dict[str, Any]:
+    """Parse a sensor/self-resolving cursor. Accepts the new JSON shape
+    (`{"watermark": iso8601, "seen_at_watermark": [names]}`) and falls back
+    to treating a bare ISO string (this component's OLD cursor shape, and
+    sftp_monitor's legacy shape before its own same-release fix) as a
+    watermark with an empty seen-set, for a smooth migration -- never
+    raises on an old or malformed cursor, just starts fresh from it.
+    """
+    if not raw:
+        return dict(_DEFAULT_WATERMARK_STATE)
+    try:
+        parsed = json.loads(raw)
+        if isinstance(parsed, dict) and "watermark" in parsed:
+            return {
+                "watermark": parsed["watermark"],
+                "seen_at_watermark": list(parsed.get("seen_at_watermark") or []),
+            }
+    except (json.JSONDecodeError, TypeError):
+        pass
+    # Legacy bare-ISO-string cursor (or anything unparseable) -> empty seen-set.
+    return {"watermark": raw, "seen_at_watermark": []}
+
+
+def _select_new_candidates(
+    candidates: List[tuple],  # (modified_dt, mtime, name, size)
+    watermark_state: Dict[str, Any],
+    max_files_per_tick: Optional[int],
+) -> tuple:
+    """Shared watermark+seen-set selection logic (see module docstring's
+    "source-agnostic pattern" section). Returns (included, new_watermark_state).
+
+    A candidate is "new" if its modified time is strictly after the
+    watermark, OR exactly AT the watermark but its name isn't already in
+    `seen_at_watermark` (handles two files sharing the exact same
+    modified-time landing across different ticks). `max_files_per_tick`
+    caps how many of the (oldest-first) new candidates are included this
+    round -- only included files advance the watermark/seen-set; anything
+    past the cap is naturally reconsidered on a later call, never dropped.
+
+    Known, documented residual limitation: a forward-only time watermark
+    cannot detect a file moved/renamed into the folder with an OLDER
+    modified-time than the current watermark (e.g. an atomic rename from a
+    staging area that preserves the original mtime, performed AFTER a
+    newer file was already processed) -- this is not solved by the
+    seen-set fix, which only handles same-timestamp collisions, not
+    out-of-order arrival with an older timestamp than already-advanced
+    state.
+    """
+    watermark_dt = datetime.fromisoformat(watermark_state["watermark"])
+    if watermark_dt.tzinfo is None:
+        watermark_dt = watermark_dt.replace(tzinfo=timezone.utc)
+    seen_at_watermark = set(watermark_state.get("seen_at_watermark") or [])
+
+    new_candidates = []
+    for modified_dt, mtime, name, size in candidates:
+        if modified_dt < watermark_dt:
+            continue
+        if modified_dt == watermark_dt and name in seen_at_watermark:
+            continue
+        new_candidates.append((modified_dt, mtime, name, size))
+
+    new_candidates.sort(key=lambda c: c[0])  # oldest first
+    included = new_candidates if not max_files_per_tick else new_candidates[:max_files_per_tick]
+
+    if not included:
+        return included, watermark_state
+
+    new_watermark_dt = max(c[0] for c in included)
+    new_seen = {name for (modified_dt, mtime, name, size) in included if modified_dt == new_watermark_dt}
+    # Carry forward prior seen-at-watermark names if the watermark DIDN'T advance
+    # this round (every included file shares the old watermark's exact timestamp).
+    if new_watermark_dt == watermark_dt:
+        new_seen |= seen_at_watermark
+    new_state = {"watermark": new_watermark_dt.isoformat(), "seen_at_watermark": sorted(new_seen)}
+    return included, new_state
+
+
+def _read_prior_watermark_state(context: Any, asset_key: Any) -> Dict[str, Any]:
+    """Read this asset's own self-resolving watermark back from its prior
+    AssetMaterialization metadata via the event log -- the same established
+    pattern `assets/infrastructure/data_contract/component.py`'s
+    `_prior_row_count`/`_last_materialization_timestamp` already use for
+    cross-run history (reused fresh here per this repo's "no helper files"
+    rule, not imported). Independent of the sensor's own cursor -- see the
+    module docstring for why these two trigger mechanisms are mutually
+    exclusive rather than sharing state.
+    """
+    try:
+        from dagster import EventRecordsFilter, DagsterEventType
+        instance = getattr(context, "instance", None)
+        if instance is None:
+            return dict(_DEFAULT_WATERMARK_STATE)
+        records = instance.get_event_records(
+            event_records_filter=EventRecordsFilter(
+                event_type=DagsterEventType.ASSET_MATERIALIZATION,
+                asset_key=asset_key,
+            ),
+            limit=10, ascending=False,
+        )
+        for r in records:
+            mat = getattr(r, "asset_materialization", None)
+            if mat is None:
+                continue
+            md = mat.metadata or {}
+            v = md.get(_INGEST_WATERMARK_METADATA_KEY)
+            if v is None:
+                continue
+            raw = getattr(v, "value", v)
+            if isinstance(raw, str):
+                try:
+                    raw = json.loads(raw)
+                except (json.JSONDecodeError, TypeError):
+                    continue
+            if isinstance(raw, dict) and "watermark" in raw:
+                return {
+                    "watermark": raw["watermark"],
+                    "seen_at_watermark": list(raw.get("seen_at_watermark") or []),
+                }
+    except Exception:  # noqa: BLE001
+        return dict(_DEFAULT_WATERMARK_STATE)
+    return dict(_DEFAULT_WATERMARK_STATE)
+
 
 class SftpIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
     """Watch an SFTP folder and load new files into any dlt-supported destination.
@@ -169,11 +356,31 @@ class SftpIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
           on_success: archive
           archive_path: /processed/orders
         ```
+
+    For a "fetch one file on a schedule" shape instead of folder-watching,
+    set `schedule_cron` (mutually exclusive with the sensor -- see module
+    docstring):
+        ```yaml
+        type: dagster_community_components.SftpIngestionComponent
+        attributes:
+          asset_name: sftp_daily_orders
+          sensor_name: sftp_daily_orders_monitor  # unused when schedule_cron is set, still required
+          host: sftp.partner.com
+          username_env_var: SFTP_USERNAME
+          password_env_var: SFTP_PASSWORD
+          remote_path: /incoming/daily
+          file_pattern: "daily_orders.csv"
+          schedule_cron: "0 6 * * *"
+          schedule_timezone: "America/New_York"
+          on_missing_file: fail
+          destination: snowflake
+          table_name: raw_orders
+        ```
     """
 
     # --- Identity ---------------------------------------------------------
     asset_name: str = Field(description="Dagster asset name -- also the sensor's job target and op name.")
-    sensor_name: str = Field(description="Unique sensor name.")
+    sensor_name: str = Field(description="Unique sensor name. Required even when schedule_cron is set (reserved for a future hybrid mode), but unused while schedule_cron is set.")
 
     # --- SFTP connection ----------------------------------------------------
     host: Optional[str] = Field(default=None, description="SFTP host. Required unless resource_key is set.")
@@ -202,7 +409,7 @@ class SftpIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
     # --- Watch settings -----------------------------------------------------
     remote_path: str = Field(description="Remote directory path to monitor.")
     file_pattern: str = Field(default="*", description="Glob-style filename filter, e.g. '*.csv'.")
-    minimum_interval_seconds: int = Field(default=300, description="Seconds between polls.")
+    minimum_interval_seconds: int = Field(default=300, description="Seconds between polls. Ignored when schedule_cron is set.")
     min_file_age_seconds: int = Field(
         default=60,
         description="Skip a file more recently modified than this many seconds ago -- guards against a file still being written/uploaded.",
@@ -210,14 +417,40 @@ class SftpIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
     max_files_per_tick: Optional[int] = Field(
         default=None,
         description=(
-            "Cap how many new-file RunRequests one sensor tick emits (sorted oldest-first "
-            "by modified time). Only the files actually included this tick advance the "
-            "cursor -- anything past the cap is picked up on a LATER tick, never dropped. "
-            "Unset (default): no cap, uncapped backlogs emit one RunRequest per file in a "
-            "single tick."
+            "Cap how many new files one sensor tick (or one self-resolving run, when "
+            "schedule_cron is set or the asset is Materialized manually) processes, sorted "
+            "oldest-first by modified time. Only the files actually included this round "
+            "advance the watermark -- anything past the cap is picked up on a LATER tick/run, "
+            "never dropped. Unset (default): no cap."
         ),
     )
-    default_status: str = Field(default="running", description="running or stopped")
+    default_status: str = Field(default="running", description="running or stopped. Ignored when schedule_cron is set (use the schedule's own default_status semantics instead).")
+
+    schedule_cron: Optional[str] = Field(
+        default=None,
+        description=(
+            "Optional cron expression (e.g. '0 6 * * *'). When set, this component builds a "
+            "ScheduleDefinition targeting this asset with an EMPTY run_config (the asset "
+            "self-resolves which file(s) to load -- see on_missing_file) INSTEAD OF the "
+            "folder-watching sensor. Mutually exclusive with the sensor: two independent "
+            "watermarks tracking the same folder would risk double-processing or confusing "
+            "gaps, so only one trigger mechanism is built per component instance."
+        ),
+    )
+    schedule_timezone: str = Field(
+        default="UTC",
+        description="IANA timezone for schedule_cron (e.g. 'America/New_York'). Ignored when schedule_cron is unset.",
+    )
+    on_missing_file: Literal["skip", "fail"] = Field(
+        default="fail",
+        description=(
+            "What a SELF-RESOLVING run (schedule_cron, or a manual Materialize with no run "
+            "config) does when no new matching file is found. 'fail' (default) raises a clear "
+            "failure so it alerts; 'skip' returns a clean no-op MaterializeResult. Meaningless "
+            "for the sensor-driven path -- the sensor simply doesn't fire a run when nothing "
+            "is new, so this field has no effect there."
+        ),
+    )
 
     # --- File parsing --------------------------------------------------------
     file_format: str = Field(default="auto", description="csv, json, parquet, or auto.")
@@ -246,7 +479,9 @@ class SftpIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
         description=(
             "dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', "
             "'redshift', 'filesystem', 'duckdb', 'databricks', 'athena', 'clickhouse', "
-            "'mssql', 'motherduck'). Leave empty for in-memory DuckDB."
+            "'mssql', 'motherduck'). Leave empty for in-memory DuckDB. Each destination needs "
+            "its own dlt extra installed -- see this component's README for the exact "
+            "`pip install \"dlt[...]\"` command per destination."
         ),
     )
     dataset_name: Optional[str] = Field(default=None, description="Target dataset/schema in the destination. Defaults to the asset name.")
@@ -273,11 +508,15 @@ class SftpIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
         default="skip_if_loaded",
         description=(
             "Rerun/duplicate safety. Every row is stamped with `_source_file` (the full "
-            "remote path) and `_loaded_at` (load timestamp). 'skip_if_loaded' (default): "
-            "before loading, check whether `_source_file` already has rows in the "
-            "destination table and skip the load if so (materializes with a "
-            "'skipped: already loaded' note). 'replace_file': delete any existing rows for "
-            "`_source_file` first, then insert. 'none': always append (today's old, "
+            "remote path), `_source_modified` (the file's modified-time, epoch seconds), "
+            "`_source_size` (bytes), and `_loaded_at` (load timestamp). 'skip_if_loaded' "
+            "(default): before loading, check whether a row with the SAME `_source_file` AND "
+            "`_source_modified` AND `_source_size` already exists in the destination table --  "
+            "keyed on the file's full identity (not path alone), so a feed that re-uses a "
+            "filename (e.g. a daily `orders.csv`) still loads each day's genuinely new content "
+            "instead of treating 'same path' as 'already loaded'. 'replace_file': delete any "
+            "existing rows for `_source_file` (path alone -- an explicit 'replace this path's "
+            "data' action) first, then insert. 'none': always append (today's old, "
             "duplicate-prone behavior -- opt in only if you really want every rerun to "
             "duplicate). Only enforceable against a SQL-backed destination -- for a "
             "non-SQL destination (filesystem, weaviate, ...) this is skipped with a "
@@ -301,7 +540,16 @@ class SftpIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
     archive_path: Optional[str] = Field(default=None, description="Required when on_success='archive'. Remote directory to move successfully-loaded files into.")
     on_failure: Literal["leave", "quarantine"] = Field(
         default="leave",
-        description="What to do to the remote file after a failed load. 'quarantine' moves it under quarantine_path (which must already exist on the server) -- this is a best-effort side action; the run still fails either way.",
+        description=(
+            "What to do to the remote file after a load fails for a FILE-CONTENT reason "
+            "(can't parse, schema-contract rejection, the all-null sanity check). 'quarantine' "
+            "moves it under quarantine_path (which must already exist on the server) -- this "
+            "is a best-effort side action; the run still fails either way. Never applies to an "
+            "ENVIRONMENT error (missing destination driver, destination unreachable/"
+            "unauthenticated, a dropped SFTP connection) -- those always leave the file in "
+            "place regardless of this setting, since quarantining a perfectly good file "
+            "because the environment is broken was a real, reported bug."
+        ),
     )
     quarantine_path: Optional[str] = Field(default=None, description="Required when on_failure='quarantine'. Remote directory to move failed files into.")
 
@@ -394,130 +642,127 @@ class SftpIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
             else DefaultSensorStatus.STOPPED
         )
 
-        # ------------------------- the sensor half -------------------------
-        @dg.sensor(
-            name=_self.sensor_name,
-            minimum_interval_seconds=_self.minimum_interval_seconds,
-            default_status=default_status,
-            job_name=None,
-            asset_selection=dg.AssetSelection.assets(dg.AssetKey.from_user_string(_self.asset_name)),
-            required_resource_keys=required_resource_keys,
-        )
-        def sftp_ingestion_sensor(context: dg.SensorEvaluationContext, **_resources):
-            import fnmatch
-
-            ssh = None
+        def _connect_sftp():
+            """Shared connect helper -- returns (sftp, ssh_or_None). Raises on failure
+            (caller decides skip vs. raise based on context -- sensor skips, asset raises)."""
+            import paramiko
             if resource_key:
-                _res = getattr(context.resources, resource_key, None)
-                if _res is None:
-                    return dg.SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
-                try:
-                    sftp = _res.get_client()
-                except Exception as e:
-                    return dg.SensorResult(skip_reason=f"SFTP connect failed (via resource '{resource_key}'): {e}")
+                raise RuntimeError("_connect_sftp: resource_key path handled by caller directly")
+            import os
+            username = os.environ.get(_self.username_env_var, "")
+            password = os.environ.get(_self.password_env_var) if _self.password_env_var else None
+            key_path = os.environ.get(_self.private_key_env_var) if _self.private_key_env_var else None
+            ssh = paramiko.SSHClient()
+            if _self.known_hosts_path:
+                ssh.load_host_keys(_self.known_hosts_path)
             else:
-                import os
-                try:
-                    import paramiko
-                except ImportError:
-                    return dg.SensorResult(skip_reason="paramiko not installed. Run: pip install paramiko")
+                ssh.load_system_host_keys()
+            if _self.auto_accept_unknown_host_key:
+                ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+            else:
+                ssh.set_missing_host_key_policy(paramiko.RejectPolicy())
+            connect_kwargs = {"username": username, "port": _self.port, "timeout": 30}
+            if password:
+                connect_kwargs["password"] = password
+            if key_path:
+                connect_kwargs["key_filename"] = key_path
+            ssh.connect(_self.host, **connect_kwargs)
+            return ssh.open_sftp(), ssh
 
-                username = os.environ.get(_self.username_env_var, "")
-                password = os.environ.get(_self.password_env_var) if _self.password_env_var else None
-                key_path = os.environ.get(_self.private_key_env_var) if _self.private_key_env_var else None
-
-                try:
-                    ssh = paramiko.SSHClient()
-                    if _self.known_hosts_path:
-                        ssh.load_host_keys(_self.known_hosts_path)
-                    else:
-                        ssh.load_system_host_keys()
-                    if _self.auto_accept_unknown_host_key:
-                        ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-                    else:
-                        ssh.set_missing_host_key_policy(paramiko.RejectPolicy())
-                    connect_kwargs = {"username": username, "port": _self.port, "timeout": 30}
-                    if password:
-                        connect_kwargs["password"] = password
-                    if key_path:
-                        connect_kwargs["key_filename"] = key_path
-                    ssh.connect(_self.host, **connect_kwargs)
-                    sftp = ssh.open_sftp()
-                except Exception as e:
-                    return dg.SensorResult(skip_reason=f"SFTP connect failed: {e}")
-
-            cursor = context.cursor or "1970-01-01T00:00:00+00:00"
-            last_processed_time = datetime.fromisoformat(cursor)
-            if last_processed_time.tzinfo is None:
-                last_processed_time = last_processed_time.replace(tzinfo=timezone.utc)
-
-            now = datetime.now(timezone.utc)
+        def _list_candidates(sftp, now: datetime) -> List[tuple]:
+            """List remote_path, apply file_pattern + settle check. Returns
+            (modified_dt, mtime, name, size) tuples -- NOT yet filtered by watermark."""
+            import fnmatch
             candidates = []
-            skipped_too_new = 0
+            file_attrs = sftp.listdir_attr(_self.remote_path)
+            for attr in file_attrs:
+                _mode = getattr(attr, "st_mode", None)
+                if _mode is not None and stat.S_ISDIR(_mode):
+                    continue
+                name = attr.filename
+                if not fnmatch.fnmatch(name, _self.file_pattern):
+                    continue
+                mtime = attr.st_mtime or 0
+                size = attr.st_size or 0
+                modified_dt = datetime.fromtimestamp(mtime, tz=timezone.utc)
+                if min_file_age_seconds and (now - modified_dt).total_seconds() < min_file_age_seconds:
+                    continue
+                candidates.append((modified_dt, mtime, name, size))
+            return candidates
 
-            try:
-                file_attrs = sftp.listdir_attr(_self.remote_path)
-                for attr in file_attrs:
-                    _mode = getattr(attr, "st_mode", None)
-                    if _mode is not None and stat.S_ISDIR(_mode):
-                        continue
-                    name = attr.filename
-                    if not fnmatch.fnmatch(name, _self.file_pattern):
-                        continue
-                    mtime = attr.st_mtime or 0
-                    size = attr.st_size or 0
-                    modified_dt = datetime.fromtimestamp(mtime, tz=timezone.utc)
-                    if modified_dt <= last_processed_time:
-                        continue
-                    if min_file_age_seconds and (now - modified_dt).total_seconds() < min_file_age_seconds:
-                        skipped_too_new += 1
-                        continue
-                    candidates.append((modified_dt, mtime, name, size))
-            except Exception as e:
-                return dg.SensorResult(skip_reason=f"List dir failed: {e}")
-            finally:
-                if not resource_key:
+        # ------------------------- the sensor half -------------------------
+        def _build_sensor():
+            @dg.sensor(
+                name=_self.sensor_name,
+                minimum_interval_seconds=_self.minimum_interval_seconds,
+                default_status=default_status,
+                job_name=None,
+                asset_selection=dg.AssetSelection.assets(dg.AssetKey.from_user_string(_self.asset_name)),
+                required_resource_keys=required_resource_keys,
+            )
+            def sftp_ingestion_sensor(context: dg.SensorEvaluationContext, **_resources):
+                ssh = None
+                if resource_key:
+                    _res = getattr(context.resources, resource_key, None)
+                    if _res is None:
+                        return dg.SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
                     try:
-                        sftp.close()
-                        ssh.close()
-                    except Exception:
-                        pass
+                        sftp = _res.get_client()
+                    except Exception as e:
+                        return dg.SensorResult(skip_reason=f"SFTP connect failed (via resource '{resource_key}'): {e}")
+                else:
+                    try:
+                        sftp, ssh = _connect_sftp()
+                    except Exception as e:
+                        return dg.SensorResult(skip_reason=f"SFTP connect failed: {e}")
 
-            candidates.sort(key=lambda c: c[0])  # oldest first
-            included = candidates if not max_files_per_tick else candidates[:max_files_per_tick]
+                now = datetime.now(timezone.utc)
+                watermark_state = _parse_watermark_cursor(context.cursor)
 
-            run_requests = []
-            latest_time = last_processed_time
-            for modified_dt, mtime, name, size in included:
-                full_path = f"{_self.remote_path.rstrip('/')}/{name}"
-                run_requests.append(dg.RunRequest(
-                    run_key=f"{name}-{mtime}",
-                    run_config={"ops": {op_name: {"config": {
-                        "remote_path": full_path,
-                        "filename": name,
-                        "file_size": size,
-                        "modified_time": int(mtime),
-                    }}}},
-                ))
-                if modified_dt > latest_time:
-                    latest_time = modified_dt
+                try:
+                    all_candidates = _list_candidates(sftp, now)
+                except Exception as e:
+                    return dg.SensorResult(skip_reason=f"List dir failed: {e}")
+                finally:
+                    if not resource_key:
+                        try:
+                            sftp.close()
+                            ssh.close()
+                        except Exception:
+                            pass
 
-            if run_requests:
-                return dg.SensorResult(run_requests=run_requests, cursor=latest_time.isoformat())
-            if skipped_too_new:
-                return dg.SensorResult(
-                    skip_reason=f"{skipped_too_new} file(s) in {_self.remote_path} newer than min_file_age_seconds={min_file_age_seconds}s -- waiting to settle",
-                )
-            if len(candidates) > len(included):
-                return dg.SensorResult(
-                    skip_reason=f"{len(candidates) - len(included)} file(s) deferred past max_files_per_tick={max_files_per_tick} -- picked up on a later tick",
-                )
-            return dg.SensorResult(skip_reason=f"No new files in {_self.remote_path}")
+                included, new_state = _select_new_candidates(all_candidates, watermark_state, max_files_per_tick)
+
+                run_requests = []
+                for modified_dt, mtime, name, size in included:
+                    full_path = f"{_self.remote_path.rstrip('/')}/{name}"
+                    run_requests.append(dg.RunRequest(
+                        run_key=f"{name}-{mtime}",
+                        run_config={"ops": {op_name: {"config": {
+                            "remote_path": full_path,
+                            "filename": name,
+                            "file_size": size,
+                            "modified_time": int(mtime),
+                        }}}},
+                    ))
+
+                if run_requests:
+                    return dg.SensorResult(run_requests=run_requests, cursor=json.dumps(new_state))
+                deferred = len(all_candidates) - len(included)
+                if deferred > 0 and max_files_per_tick:
+                    return dg.SensorResult(
+                        skip_reason=f"{deferred} file(s) deferred past max_files_per_tick={max_files_per_tick} -- picked up on a later tick",
+                    )
+                return dg.SensorResult(skip_reason=f"No new files in {_self.remote_path}")
+
+            return sftp_ingestion_sensor
 
         # -------------------------- the asset half --------------------------
         class SftpIngestConfig(Config):
-            remote_path: str  # full remote file path
-            filename: str
+            # Optional: when every field is left unset (no run_config block at all),
+            # the asset self-resolves which file(s) to load -- see on_missing_file.
+            remote_path: Optional[str] = None  # full remote file path
+            filename: Optional[str] = None
             file_size: Optional[int] = None
             modified_time: Optional[int] = None
 
@@ -533,9 +778,10 @@ class SftpIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
             )
 
         kinds = set(self.kinds or []) | {"sftp", "python"}
+        asset_key = dg.AssetKey.from_user_string(self.asset_name)
 
         @dg.asset(
-            key=dg.AssetKey.from_user_string(self.asset_name),
+            key=asset_key,
             description=self.description or f"SFTP ({self.remote_path}) -> {self.table_name}",
             group_name=self.group_name,
             owners=self.owners or [],
@@ -546,7 +792,18 @@ class SftpIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
         def sftp_ingestion_asset(context: AssetExecutionContext, config: SftpIngestConfig):
             import dlt
             import pandas as pd
+            import paramiko
             from io import BytesIO
+            from dlt.common.exceptions import MissingDependencyException
+            from dlt.destinations.exceptions import DestinationException
+
+            # Environment errors: never quarantine, always just fail (retryable once
+            # the environment is fixed). File-content errors (anything else) DO
+            # quarantine under on_failure='quarantine'. See module docstring.
+            _ENVIRONMENT_EXCEPTION_TYPES = (
+                MissingDependencyException, DestinationException,
+                paramiko.SSHException, OSError,
+            )
 
             ssh = None
             if resource_key:
@@ -555,7 +812,6 @@ class SftpIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
                     raise ValueError(f"Resource {resource_key!r} is not registered in this project's Definitions.")
                 sftp = _res.get_client()
             else:
-                import paramiko
                 username = _require_env(_self.username_env_var)
                 ssh = paramiko.SSHClient()
                 if _self.known_hosts_path:
@@ -574,29 +830,44 @@ class SftpIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
                 ssh.connect(_self.host, **connect_kwargs)
                 sftp = ssh.open_sftp()
 
-            dtype_mapping = None
-            if _self.dtype_mapping:
-                try:
-                    dtype_mapping = json.loads(_self.dtype_mapping)
-                except json.JSONDecodeError as e:
-                    raise ValueError(f"SftpIngestionComponent: dtype_mapping is not valid JSON: {e}") from e
-
-            fmt = _self.file_format
-            if fmt == "auto":
-                lname = config.filename.lower()
-                fmt = "parquet" if lname.endswith(".parquet") else "json" if lname.endswith(".json") else "csv"
-
-            dataset_name = _self.dataset_name or _self.asset_name
-            is_non_sql = _self.destination in _NON_SQL_DESTINATIONS
-            loaded_at = datetime.now(timezone.utc).isoformat()
-
-            def _stamp(df: pd.DataFrame) -> pd.DataFrame:
-                df = df.copy()
-                df["_source_file"] = config.remote_path
-                df["_loaded_at"] = loaded_at
-                return df
-
             try:
+                # ---- resolve which file(s) to process ----
+                self_resolving = config.remote_path is None
+                new_watermark_state = None
+                if not self_resolving:
+                    files_to_process = [(config.remote_path, config.filename, config.file_size, config.modified_time)]
+                else:
+                    prior_state = _read_prior_watermark_state(context, asset_key)
+                    now = datetime.now(timezone.utc)
+                    all_candidates = _list_candidates(sftp, now)
+                    included, new_watermark_state = _select_new_candidates(all_candidates, prior_state, max_files_per_tick)
+                    if not included:
+                        if _self.on_missing_file == "fail":
+                            raise dg.Failure(
+                                description=(
+                                    f"No new file matching {_self.file_pattern!r} found in "
+                                    f"{_self.remote_path!r} (on_missing_file='fail')."
+                                ),
+                            )
+                        return dg.MaterializeResult(metadata={
+                            "skipped": MetadataValue.bool(True),
+                            "reason": MetadataValue.text(f"no new file matching {_self.file_pattern!r} (on_missing_file=skip)"),
+                        })
+                    files_to_process = [
+                        (f"{_self.remote_path.rstrip('/')}/{name}", name, size, int(mtime))
+                        for (modified_dt, mtime, name, size) in included
+                    ]
+
+                dtype_mapping = None
+                if _self.dtype_mapping:
+                    try:
+                        dtype_mapping = json.loads(_self.dtype_mapping)
+                    except json.JSONDecodeError as e:
+                        raise ValueError(f"SftpIngestionComponent: dtype_mapping is not valid JSON: {e}") from e
+
+                dataset_name = _self.dataset_name or _self.asset_name
+                is_non_sql = _self.destination in _NON_SQL_DESTINATIONS
+
                 pipeline = dlt.pipeline(
                     pipeline_name=f"{_self.asset_name}_pipeline",
                     destination=_self._resolve_destination_with_bucket(),
@@ -604,104 +875,163 @@ class SftpIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
                     dataset_name=dataset_name,
                 )
 
-                already_loaded = False
-                if _self.dedup_mode != "none":
-                    if is_non_sql:
-                        context.log.warning(
-                            f"dedup_mode={_self.dedup_mode!r} can't be enforced against "
-                            f"non-SQL destination {_self.destination!r} -- skipping dedup check."
-                        )
-                    else:
-                        try:
-                            with pipeline.sql_client() as client:
-                                with client.execute_query(
-                                    f"SELECT COUNT(*) FROM {dataset_name}.{_self.table_name} WHERE _source_file = %s",
-                                    config.remote_path,
-                                ) as cur:
-                                    count = cur.fetchone()[0]
-                            if count and count > 0:
-                                if _self.dedup_mode == "skip_if_loaded":
-                                    already_loaded = True
-                                elif _self.dedup_mode == "replace_file":
-                                    with pipeline.sql_client() as client:
-                                        client.execute_sql(
-                                            f"DELETE FROM {dataset_name}.{_self.table_name} WHERE _source_file = %s",
-                                            config.remote_path,
-                                        )
-                        except Exception as e:
-                            context.log.info(f"Dedup check could not run (likely first load, table doesn't exist yet): {e}")
-
-                if already_loaded:
-                    context.log.info(f"{config.remote_path} already loaded -- skipping (dedup_mode=skip_if_loaded)")
-                    return dg.MaterializeResult(metadata={
-                        "skipped": MetadataValue.bool(True),
-                        "reason": MetadataValue.text("already loaded (dedup_mode=skip_if_loaded)"),
-                        "source_file": MetadataValue.text(config.remote_path),
-                    })
-
                 total_rows = 0
                 total_cols = 0
-                if fmt == "csv" and _self.chunk_size:
-                    csv_kwargs = {"delimiter": _self.csv_delimiter, "header": _self.header_row, "dtype": dtype_mapping, "chunksize": _self.chunk_size}
-                    if _self.csv_quotechar is not None:
-                        csv_kwargs["quotechar"] = _self.csv_quotechar
-                    if _self.csv_escapechar is not None:
-                        csv_kwargs["escapechar"] = _self.csv_escapechar
-                    buf = BytesIO()
-                    sftp.getfo(config.remote_path, buf)
-                    buf.seek(0)
-                    for chunk in pd.read_csv(buf, **csv_kwargs):
-                        chunk = _stamp(chunk)
-                        pipeline.run(
-                            chunk, table_name=_self.table_name, write_disposition="append",
-                            schema_contract=_resolve_schema_contract(_self.on_schema_change),
-                        )
-                        total_rows += len(chunk)
-                        total_cols = len(chunk.columns)
-                else:
-                    buf = BytesIO()
-                    sftp.getfo(config.remote_path, buf)
-                    content = buf.getvalue()
-                    if fmt == "parquet":
-                        df = pd.read_parquet(BytesIO(content))
-                    elif fmt == "json":
-                        df = pd.read_json(BytesIO(content), orient="records", dtype=dtype_mapping)
-                    else:
-                        csv_kwargs = {"delimiter": _self.csv_delimiter, "header": _self.header_row, "dtype": dtype_mapping}
+                files_loaded: List[str] = []
+                files_skipped: List[str] = []
+
+                for remote_path, filename, file_size, modified_time in files_to_process:
+                    fmt = _self.file_format
+                    if fmt == "auto":
+                        lname = filename.lower()
+                        fmt = "parquet" if lname.endswith(".parquet") else "json" if lname.endswith(".json") else "csv"
+
+                    loaded_at = datetime.now(timezone.utc).isoformat()
+
+                    def _stamp(df: pd.DataFrame) -> pd.DataFrame:
+                        df = df.copy()
+                        df["_source_file"] = remote_path
+                        df["_source_modified"] = modified_time
+                        df["_source_size"] = file_size
+                        df["_loaded_at"] = loaded_at
+                        return df
+
+                    def _check_not_all_null(df: pd.DataFrame, where: str):
+                        if len(df) > 0 and bool(df.isnull().all().all()):
+                            raise ValueError(
+                                f"{where}: parsed {filename!r} but every value in all "
+                                f"{len(df)} row(s) x {len(df.columns)} column(s) is null -- "
+                                "likely a malformed file or a file_format mismatch, not real data."
+                            )
+
+                    already_loaded = False
+                    if _self.dedup_mode != "none":
+                        if is_non_sql:
+                            context.log.warning(
+                                f"dedup_mode={_self.dedup_mode!r} can't be enforced against "
+                                f"non-SQL destination {_self.destination!r} -- skipping dedup check."
+                            )
+                        else:
+                            try:
+                                with pipeline.sql_client() as client:
+                                    with client.execute_query(
+                                        f"SELECT COUNT(*) FROM {dataset_name}.{_self.table_name} "
+                                        "WHERE _source_file = %s AND _source_modified = %s AND _source_size = %s",
+                                        remote_path, modified_time, file_size,
+                                    ) as cur:
+                                        count = cur.fetchone()[0]
+                                if count and count > 0:
+                                    if _self.dedup_mode == "skip_if_loaded":
+                                        already_loaded = True
+                                    elif _self.dedup_mode == "replace_file":
+                                        with pipeline.sql_client() as client:
+                                            client.execute_sql(
+                                                f"DELETE FROM {dataset_name}.{_self.table_name} WHERE _source_file = %s",
+                                                remote_path,
+                                            )
+                            except Exception as e:
+                                # Deliberately broad: this is a best-effort pre-check, and the
+                                # overwhelmingly common failure here is simply "table doesn't
+                                # exist yet" (first load) -- including dlt's own
+                                # DatabaseUndefinedRelation (a DestinationException subclass,
+                                # which would otherwise be misclassified as a hard environment
+                                # failure here). A GENUINE environment problem (destination
+                                # truly unreachable, missing driver) surfaces again moments
+                                # later at pipeline.run() below, where the outer handler
+                                # correctly classifies it as an environment error.
+                                context.log.info(f"Dedup check could not run (likely first load, table doesn't exist yet): {e}")
+
+                    if already_loaded:
+                        context.log.info(f"{remote_path} already loaded -- skipping (dedup_mode=skip_if_loaded)")
+                        files_skipped.append(remote_path)
+                        continue
+
+                    if fmt == "csv" and _self.chunk_size:
+                        csv_kwargs = {"delimiter": _self.csv_delimiter, "header": _self.header_row, "dtype": dtype_mapping, "chunksize": _self.chunk_size}
                         if _self.csv_quotechar is not None:
                             csv_kwargs["quotechar"] = _self.csv_quotechar
                         if _self.csv_escapechar is not None:
                             csv_kwargs["escapechar"] = _self.csv_escapechar
-                        df = pd.read_csv(BytesIO(content), **csv_kwargs)
-                    df = _stamp(df)
-                    pipeline.run(
-                        df, table_name=_self.table_name, write_disposition="append",
-                        schema_contract=_resolve_schema_contract(_self.on_schema_change),
-                    )
-                    total_rows = len(df)
-                    total_cols = len(df.columns)
+                        buf = BytesIO()
+                        sftp.getfo(remote_path, buf)
+                        buf.seek(0)
+                        for chunk in pd.read_csv(buf, **csv_kwargs):
+                            _check_not_all_null(chunk, filename)
+                            chunk = _stamp(chunk)
+                            pipeline.run(
+                                chunk, table_name=_self.table_name, write_disposition="append",
+                                schema_contract=_resolve_schema_contract(_self.on_schema_change),
+                            )
+                            total_rows += len(chunk)
+                            total_cols = len(chunk.columns)
+                    else:
+                        buf = BytesIO()
+                        sftp.getfo(remote_path, buf)
+                        content = buf.getvalue()
+                        if fmt == "parquet":
+                            df = pd.read_parquet(BytesIO(content))
+                        elif fmt == "json":
+                            df = pd.read_json(BytesIO(content), orient="records", dtype=dtype_mapping)
+                        else:
+                            csv_kwargs = {"delimiter": _self.csv_delimiter, "header": _self.header_row, "dtype": dtype_mapping}
+                            if _self.csv_quotechar is not None:
+                                csv_kwargs["quotechar"] = _self.csv_quotechar
+                            if _self.csv_escapechar is not None:
+                                csv_kwargs["escapechar"] = _self.csv_escapechar
+                            df = pd.read_csv(BytesIO(content), **csv_kwargs)
+                        _check_not_all_null(df, filename)
+                        df = _stamp(df)
+                        pipeline.run(
+                            df, table_name=_self.table_name, write_disposition="append",
+                            schema_contract=_resolve_schema_contract(_self.on_schema_change),
+                        )
+                        total_rows += len(df)
+                        total_cols = len(df.columns)
 
-                # on_success
-                if _self.on_success == "archive":
-                    dest = f"{_self.archive_path.rstrip('/')}/{config.filename}"
-                    sftp.posix_rename(config.remote_path, dest)
-                elif _self.on_success == "delete":
-                    sftp.remove(config.remote_path)
+                    if _self.on_success == "archive":
+                        dest = f"{_self.archive_path.rstrip('/')}/{filename}"
+                        sftp.posix_rename(remote_path, dest)
+                    elif _self.on_success == "delete":
+                        sftp.remove(remote_path)
+                    files_loaded.append(remote_path)
 
-                return dg.MaterializeResult(metadata={
+                metadata = {
                     "num_rows": total_rows,
                     "num_columns": total_cols,
-                    "source_file": MetadataValue.text(config.remote_path),
+                    "files_loaded": MetadataValue.json(files_loaded),
+                    "files_skipped_already_loaded": MetadataValue.json(files_skipped),
                     "destination": MetadataValue.text(_self.destination or "duckdb (in-memory)"),
                     "table": MetadataValue.text(f"{dataset_name}.{_self.table_name}"),
-                })
+                }
+                if self_resolving and new_watermark_state is not None:
+                    metadata[_INGEST_WATERMARK_METADATA_KEY] = MetadataValue.json(new_watermark_state)
+                return dg.MaterializeResult(metadata=metadata)
+
+            except _ENVIRONMENT_EXCEPTION_TYPES:
+                # Environment/infrastructure error -- never quarantine a good file for this.
+                raise
+            except dg.Failure:
+                raise
             except Exception:
+                # File-content error -- quarantine applies (only meaningful for the
+                # single-file, sensor-driven path; self-resolving runs may have loaded
+                # several files before this one failed, those are left as-is).
                 if _self.on_failure == "quarantine":
-                    try:
-                        dest = f"{_self.quarantine_path.rstrip('/')}/{config.filename}"
-                        sftp.posix_rename(config.remote_path, dest)
-                    except Exception as qe:
-                        context.log.warning(f"Could not quarantine {config.remote_path}: {qe}")
+                    _bad_path = config.remote_path
+                    _bad_name = config.filename
+                    if _bad_path is None:
+                        # Self-resolving path failed mid-loop -- quarantine the file that
+                        # was being processed when the exception was raised, if we can
+                        # still identify it (best-effort; the loop variable may not be
+                        # in scope if the failure happened before the loop started).
+                        _bad_path = locals().get("remote_path")
+                        _bad_name = locals().get("filename")
+                    if _bad_path and _bad_name:
+                        try:
+                            dest = f"{_self.quarantine_path.rstrip('/')}/{_bad_name}"
+                            sftp.posix_rename(_bad_path, dest)
+                        except Exception as qe:
+                            context.log.warning(f"Could not quarantine {_bad_path}: {qe}")
                 raise
             finally:
                 if ssh is not None:
@@ -711,4 +1041,17 @@ class SftpIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
                     except Exception:
                         pass
 
-        return dg.Definitions(sensors=[sftp_ingestion_sensor], assets=[sftp_ingestion_asset])
+        definitions_kwargs: Dict[str, Any] = {"assets": [sftp_ingestion_asset]}
+        if self.schedule_cron:
+            definitions_kwargs["schedules"] = [
+                dg.ScheduleDefinition(
+                    name=f"{self.sensor_name}_schedule",
+                    cron_schedule=self.schedule_cron,
+                    execution_timezone=self.schedule_timezone,
+                    target=dg.AssetSelection.assets(asset_key),
+                )
+            ]
+        else:
+            definitions_kwargs["sensors"] = [_build_sensor()]
+
+        return dg.Definitions(**definitions_kwargs)

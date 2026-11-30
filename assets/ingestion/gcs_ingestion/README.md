@@ -46,7 +46,7 @@ attributes:
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Dagster asset name -- also the sensor's job target and op name. |
-| `sensor_name` | `str` | Unique sensor name. |
+| `sensor_name` | `str` | Unique sensor name. Required even when schedule_cron is set (reserved for a future hybrid mode), but unused while schedule_cron is set. |
 | `bucket_name` | `str` | GCS bucket to monitor. |
 | `table_name` | `str` | Destination table name. |
 
@@ -83,8 +83,8 @@ attributes:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `minimum_interval_seconds` | `int` | `300` | Seconds between polls. |
-| `default_status` | `str` | `"running"` | running or stopped |
+| `minimum_interval_seconds` | `int` | `300` | Seconds between polls. Ignored when schedule_cron is set. |
+| `default_status` | `str` | `"running"` | running or stopped. Ignored when schedule_cron is set (use the schedule's own default_status semantics instead). |
 
 ### Source / target
 
@@ -100,23 +100,26 @@ attributes:
 | `project` | `str` | — | GCP project. Ignored when resource_key is set. |
 | `credentials_env_var` | `str` | — | Env var holding a path to a GCP service account JSON key file. Unset uses application-default credentials. Ignored when resource_key is set. |
 | `blob_pattern` | `str` | `".*"` | Regex filter applied to the blob name (relative to prefix), e.g. '\\.csv$'. |
-| `max_files_per_tick` | `int` | — | Cap how many new-object RunRequests one sensor tick emits (sorted oldest-first by updated time). Only the objects actually included this tick advance the cursor -- anything past the cap is picked up on a LATER tick, neve… _(full docs in schema.json + component README)_ |
+| `max_files_per_tick` | `int` | — | Cap how many new objects one sensor tick (or one self-resolving run, when schedule_cron is set or the asset is Materialized manually) processes, sorted oldest-first by updated time. Only the objects actually included thi… _(full docs in schema.json + component README)_ |
+| `schedule_cron` | `str` | — | Optional cron expression (e.g. '0 6 * * *'). When set, this component builds a ScheduleDefinition targeting this asset with an EMPTY run_config (the asset self-resolves which object(s) to load -- see on_missing_file) INS… _(full docs in schema.json + component README)_ |
+| `schedule_timezone` | `str` | `"UTC"` | IANA timezone for schedule_cron (e.g. 'America/New_York'). Ignored when schedule_cron is unset. |
+| `on_missing_file` | `Literal['skip', 'fail']` | `"fail"` | What a SELF-RESOLVING run (schedule_cron, or a manual Materialize with no run config) does when no new matching object is found. 'fail' (default) raises a clear failure so it alerts; 'skip' returns a clean no-op Material… _(full docs in schema.json + component README)_ |
 | `file_format` | `str` | `"auto"` | csv, json, parquet, or auto. |
 | `csv_delimiter` | `str` | `","` | CSV delimiter. |
 | `header_row` | `int` | `0` | CSV only: row number for column names (0-indexed, None for no header). |
 | `csv_quotechar` | `str` | — | CSV only: quote character. |
 | `csv_escapechar` | `str` | — | CSV only: escape character. |
 | `dtype_mapping` | `str` | — | JSON string of {column: pandas dtype}, e.g. '{"id": "int64"}'. CSV/JSON only. |
-| `destination` | `str` | — | dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena', 'clickhouse', 'mssql', 'motherduck'). Leave empty for in-memory DuckDB. |
+| `destination` | `str` | — | dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena', 'clickhouse', 'mssql', 'motherduck'). Leave empty for in-memory DuckDB. Each destination n… _(full docs in schema.json + component README)_ |
 | `dataset_name` | `str` | — | Target dataset/schema in the destination. Defaults to the asset name. |
 | `destination_credentials_url` | `str` | — | Inline connection string passed to dlt's destination factory. If unset, dlt resolves credentials from env vars -- see ../DESTINATIONS.md. |
 | `destination_credentials_env_var` | `str` | — | Alternative to destination_credentials_url: name of an env var holding the connection string. |
 | `athena_query_result_bucket` | `str` | — | Optional S3 path where Athena writes query results. Only used when destination='athena'. |
-| `dedup_mode` | `Literal['skip_if_loaded', 'replace_file', 'none']` | `"skip_if_loaded"` | Rerun/duplicate safety. Every row is stamped with `_source_file` (the full 'gs://bucket/name' URI) and `_loaded_at` (load timestamp). 'skip_if_loaded' (default): before loading, check whether `_source_file` already has r… _(full docs in schema.json + component README)_ |
+| `dedup_mode` | `Literal['skip_if_loaded', 'replace_file', 'none']` | `"skip_if_loaded"` | Rerun/duplicate safety. Every row is stamped with `_source_file` (the full 'gs://bucket/name' URI), `_source_modified` (the object's updated-time, ISO string), `_source_size` (bytes), and `_loaded_at` (load timestamp). '… _(full docs in schema.json + component README)_ |
 | `on_schema_change` | `Literal['allow_all', 'allow_new_columns', 'block_all']` | `"allow_all"` | What to do when incoming data's shape differs from the destination table's established schema. 'allow_all' (default): accept any change. 'allow_new_columns': accept new columns, reject a column's data type changing. 'blo… _(full docs in schema.json + component README)_ |
 | `on_success` | `Literal['leave', 'archive', 'delete']` | `"leave"` | What to do to the object after a successful load. 'archive' server-side copies it under archive_prefix then deletes the original; 'delete' removes it directly. |
 | `archive_prefix` | `str` | — | Required when on_success='archive'. Blob-name prefix to copy successfully-loaded objects under (same bucket). |
-| `on_failure` | `Literal['leave', 'quarantine']` | `"leave"` | What to do to the object after a failed load. 'quarantine' copies it under quarantine_prefix (best-effort side action; the run still fails either way). |
+| `on_failure` | `Literal['leave', 'quarantine']` | `"leave"` | What to do to the object after a load fails for a FILE-CONTENT reason (can't parse, schema-contract rejection, the all-null sanity check). 'quarantine' copies it under quarantine_prefix -- a best-effort side action; the… _(full docs in schema.json + component README)_ |
 | `quarantine_prefix` | `str` | — | Required when on_failure='quarantine'. Blob-name prefix to copy failed objects under (same bucket). |
 
 [//]: # (FIELDS:END)

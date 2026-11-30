@@ -91,12 +91,19 @@ def _run_sensor_tick(component, client, cursor=None):
     return resolved(ctx)
 
 
-def _materialize_one(component, client, remote_path, filename):
+def _materialize_one(component, client, remote_path, filename, file_size=100, modified_time=1700000000):
+    # file_size/modified_time default to real (non-None) values here because the REAL
+    # sensor always supplies them (read straight off listdir_attr) -- this helper mirrors
+    # that, since the dedup identity check (_source_file + _source_modified + _source_size)
+    # needs real values to mean anything.
     asset_def = component.build_defs(context=None).assets[0]
     return dg.materialize(
         [asset_def],
         resources={"sftp": _FakeSFTPResource(client)},
-        run_config={"ops": {component.asset_name: {"config": {"remote_path": remote_path, "filename": filename}}}},
+        run_config={"ops": {component.asset_name: {"config": {
+            "remote_path": remote_path, "filename": filename,
+            "file_size": file_size, "modified_time": modified_time,
+        }}}},
         raise_on_error=False,
     )
 
@@ -181,7 +188,7 @@ def test_load_writes_real_rows_to_duckdb(mod):
     assert result.success
     md = {k: (v.value if hasattr(v, "value") else v) for k, v in result.asset_materializations_for_node("sftp_orders")[0].metadata.items()}
     assert md["num_rows"] == 2
-    assert md["source_file"] == "/incoming/orders.csv"
+    assert md["files_loaded"] == ["/incoming/orders.csv"]
 
 
 def test_dedup_skip_if_loaded_skips_a_rerun_of_the_same_file(mod):
@@ -193,7 +200,8 @@ def test_dedup_skip_if_loaded_skips_a_rerun_of_the_same_file(mod):
     second = _materialize_one(component, client, "/incoming/orders.csv", "orders.csv")
     assert second.success
     md = {k: (v.value if hasattr(v, "value") else v) for k, v in second.asset_materializations_for_node("sftp_orders")[0].metadata.items()}
-    assert md.get("skipped") is True
+    assert md.get("files_skipped_already_loaded") == ["/incoming/orders.csv"]
+    assert md.get("files_loaded") == []
 
 
 def test_dedup_replace_file_deletes_old_rows_before_inserting(mod):
@@ -242,3 +250,181 @@ def test_chunked_read_loads_all_chunks(mod):
     assert result.success
     md = {k: (v.value if hasattr(v, "value") else v) for k, v in result.asset_materializations_for_node("sftp_orders")[0].metadata.items()}
     assert md["num_rows"] == 3
+
+
+# --- item 1: dedup is keyed on file IDENTITY (path+mtime+size), not path alone -----
+
+def test_dedup_skip_if_loaded_still_loads_a_same_named_file_with_new_identity(mod):
+    """The real, reported data-loss bug: a daily orders.csv that reuses its name must
+    NOT be silently dropped just because a DIFFERENT file once lived at that path."""
+    component = _build(mod, dedup_mode="skip_if_loaded")
+    client1 = _FakeSFTPClient(files={"/incoming/orders.csv": "id,amount\n1,10\n"})
+    first = _materialize_one(component, client1, "/incoming/orders.csv", "orders.csv", file_size=100, modified_time=1700000000)
+    assert first.success
+
+    client2 = _FakeSFTPClient(files={"/incoming/orders.csv": "id,amount\n2,20\n3,30\n"})
+    second = _materialize_one(component, client2, "/incoming/orders.csv", "orders.csv", file_size=200, modified_time=1700086400)
+    assert second.success
+    md = {k: (v.value if hasattr(v, "value") else v) for k, v in second.asset_materializations_for_node("sftp_orders")[0].metadata.items()}
+    assert md["num_rows"] == 2
+    assert md["files_loaded"] == ["/incoming/orders.csv"]
+
+
+# --- item 3: environment errors never quarantine a good file ----------------------
+
+def test_missing_dependency_error_does_not_quarantine_and_the_run_still_fails(mod, monkeypatch):
+    import dlt
+    from dlt.common.exceptions import MissingDependencyException
+
+    component = _build(mod, on_failure="quarantine", quarantine_path="/bad", dedup_mode="none")
+    client = _FakeSFTPClient(files={"/incoming/orders.csv": "id,amount\n1,10\n"})
+
+    class _FakePipeline:
+        def run(self, *a, **kw):
+            raise MissingDependencyException("duckdb", ["dlt[duckdb]"])
+
+    monkeypatch.setattr(dlt, "pipeline", lambda **kw: _FakePipeline())
+
+    result = _materialize_one(component, client, "/incoming/orders.csv", "orders.csv")
+    assert not result.success
+    assert client.renamed == []  # NOT quarantined -- this is an environment error
+
+
+def test_destination_exception_does_not_quarantine_and_the_run_still_fails(mod, monkeypatch):
+    import dlt
+    from dlt.destinations.exceptions import DestinationConnectionError
+
+    component = _build(mod, on_failure="quarantine", quarantine_path="/bad", dedup_mode="none")
+    client = _FakeSFTPClient(files={"/incoming/orders.csv": "id,amount\n1,10\n"})
+
+    class _FakePipeline:
+        def run(self, *a, **kw):
+            raise DestinationConnectionError("duckdb", "sftp_orders", "connect", Exception("connection refused"))
+
+    monkeypatch.setattr(dlt, "pipeline", lambda **kw: _FakePipeline())
+
+    result = _materialize_one(component, client, "/incoming/orders.csv", "orders.csv")
+    assert not result.success
+    assert client.renamed == []  # NOT quarantined -- this is an environment error too
+
+
+# --- item 4: a parsed-but-entirely-null file is a file-content error, not real data -
+
+def test_all_null_file_is_a_file_content_error_and_is_quarantined(mod):
+    """Reproduces the customer's exact finding: a CSV line of only empty/comma fields
+    parses via pandas as one row of all-nulls with NO exception -- must be caught and
+    treated as a file-content error (quarantined), not silently archived as real data."""
+    component = _build(mod, on_failure="quarantine", quarantine_path="/bad", dedup_mode="none")
+    client = _FakeSFTPClient(files={"/incoming/orders.csv": "id,amount\n,\n"})
+    result = _materialize_one(component, client, "/incoming/orders.csv", "orders.csv")
+    assert not result.success
+    assert client.renamed == [("/incoming/orders.csv", "/bad/orders.csv")]
+
+
+# --- item 5: watermark+seen-set cursor -- same-timestamp files are never dropped ---
+
+def test_watermark_seen_set_does_not_drop_a_file_sharing_the_exact_same_timestamp(mod):
+    component = _build(mod)
+    t0 = datetime.now(timezone.utc).timestamp() - 3600
+    client1 = _FakeSFTPClient(attrs=[_FakeAttr("a.csv", t0)])
+    tick1 = _run_sensor_tick(component, client1)
+    assert len(tick1.run_requests) == 1
+
+    # "b.csv" lands with the EXACT SAME modified time as "a.csv" -- a naive
+    # "skip if modified_dt <= watermark" cursor would drop this file FOREVER.
+    client2 = _FakeSFTPClient(attrs=[_FakeAttr("a.csv", t0), _FakeAttr("b.csv", t0)])
+    tick2 = _run_sensor_tick(component, client2, cursor=tick1.cursor)
+    assert len(tick2.run_requests) == 1
+    assert tick2.run_requests[0].run_config["ops"]["sftp_orders"]["config"]["filename"] == "b.csv"
+
+
+# --- item 6: optional run_config -- self-resolving Materialize / schedule ----------
+
+def test_self_resolving_materialize_with_no_run_config_loads_the_new_file(mod):
+    component = _build(mod)
+    t0 = datetime.now(timezone.utc).timestamp() - 3600
+    client = _FakeSFTPClient(
+        attrs=[_FakeAttr("orders.csv", t0, st_size=20)],
+        files={"/incoming/orders.csv": "id,amount\n1,10\n"},
+    )
+    asset_def = component.build_defs(context=None).assets[0]
+    instance = dg.DagsterInstance.ephemeral()
+    result = dg.materialize(
+        [asset_def], resources={"sftp": _FakeSFTPResource(client)},
+        instance=instance, raise_on_error=False,
+    )
+    assert result.success
+    md = {k: (v.value if hasattr(v, "value") else v) for k, v in result.asset_materializations_for_node("sftp_orders")[0].metadata.items()}
+    assert md["files_loaded"] == ["/incoming/orders.csv"]
+
+
+def test_self_resolving_on_missing_file_fail_raises(mod):
+    component = _build(mod, on_missing_file="fail")
+    client = _FakeSFTPClient(attrs=[])
+    asset_def = component.build_defs(context=None).assets[0]
+    instance = dg.DagsterInstance.ephemeral()
+    result = dg.materialize(
+        [asset_def], resources={"sftp": _FakeSFTPResource(client)},
+        instance=instance, raise_on_error=False,
+    )
+    assert not result.success
+
+
+def test_self_resolving_on_missing_file_skip_is_a_clean_noop(mod):
+    component = _build(mod, on_missing_file="skip")
+    client = _FakeSFTPClient(attrs=[])
+    asset_def = component.build_defs(context=None).assets[0]
+    instance = dg.DagsterInstance.ephemeral()
+    result = dg.materialize(
+        [asset_def], resources={"sftp": _FakeSFTPResource(client)},
+        instance=instance, raise_on_error=False,
+    )
+    assert result.success
+    md = {k: (v.value if hasattr(v, "value") else v) for k, v in result.asset_materializations_for_node("sftp_orders")[0].metadata.items()}
+    assert md.get("skipped") is True
+
+
+def test_self_resolving_two_runs_in_a_row_do_not_load_the_same_file_twice(mod):
+    component = _build(mod, on_missing_file="skip")
+    t0 = datetime.now(timezone.utc).timestamp() - 3600
+    client = _FakeSFTPClient(
+        attrs=[_FakeAttr("orders.csv", t0, st_size=20)],
+        files={"/incoming/orders.csv": "id,amount\n1,10\n"},
+    )
+    asset_def = component.build_defs(context=None).assets[0]
+    instance = dg.DagsterInstance.ephemeral()
+
+    first = dg.materialize(
+        [asset_def], resources={"sftp": _FakeSFTPResource(client)},
+        instance=instance, raise_on_error=False,
+    )
+    assert first.success
+    md1 = {k: (v.value if hasattr(v, "value") else v) for k, v in first.asset_materializations_for_node("sftp_orders")[0].metadata.items()}
+    assert md1["files_loaded"] == ["/incoming/orders.csv"]
+
+    # Same folder listing again (file is still there -- on_success='leave' default) --
+    # the watermark read back from the first run's own materialization metadata must
+    # prevent this from re-selecting the same file.
+    second = dg.materialize(
+        [asset_def], resources={"sftp": _FakeSFTPResource(client)},
+        instance=instance, raise_on_error=False,
+    )
+    assert second.success
+    md2 = {k: (v.value if hasattr(v, "value") else v) for k, v in second.asset_materializations_for_node("sftp_orders")[0].metadata.items()}
+    assert md2.get("skipped") is True
+
+
+def test_schedule_cron_builds_a_schedule_instead_of_a_sensor(mod):
+    component = _build(mod, schedule_cron="0 6 * * *", schedule_timezone="America/New_York")
+    defs = component.build_defs(context=None)
+    assert len(list(defs.schedules or [])) == 1
+    assert len(list(defs.sensors or [])) == 0
+    sched = list(defs.schedules)[0]
+    assert sched.cron_schedule == "0 6 * * *"
+
+
+def test_no_schedule_cron_builds_a_sensor_instead_of_a_schedule(mod):
+    component = _build(mod)
+    defs = component.build_defs(context=None)
+    assert len(list(defs.sensors or [])) == 1
+    assert len(list(defs.schedules or [])) == 0

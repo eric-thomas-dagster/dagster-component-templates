@@ -200,6 +200,35 @@ link to dlt's destination page.
 For destinations not listed above, see
 <https://dlthub.com/docs/dlt-ecosystem/destinations>.
 
+## Installing the destination driver
+
+**Every destination needs its own `dlt` extra installed.** Leaving one
+unset-but-configured fails the FIRST real run with a `MissingDependencyException`
+(dlt's own exception — its message already names the exact `pip install` line to
+run, so the failure is at least self-explanatory, but it's easy to not discover
+this until you're already testing against a real destination). Confirmed
+against the installed `dlt` package's own declared extras, not guessed:
+
+| `destination` | Install |
+|---|---|
+| `duckdb` (default, in-memory/local file) | `pip install "dlt[duckdb]" pyarrow` |
+| `snowflake` | `pip install "dlt[snowflake]"` |
+| `bigquery` | `pip install "dlt[bigquery]"` |
+| `postgres` | `pip install "dlt[postgres]"` |
+| `redshift` | `pip install "dlt[redshift]"` |
+| `databricks` | `pip install "dlt[databricks]"` |
+| `athena` | `pip install "dlt[athena]"` |
+| `mssql` | `pip install "dlt[mssql]"` |
+| `clickhouse` | `pip install "dlt[clickhouse]"` |
+| `motherduck` | `pip install "dlt[motherduck]"` |
+| `filesystem` | `pip install "dlt[filesystem]"` (plus `s3fs`/`gcsfs`/`adlfs` depending on the bucket scheme) |
+| `sqlalchemy` (MySQL, MariaDB, SQLite, Oracle, ...) | `pip install "dlt[sqlalchemy]"` |
+
+`pyarrow` is listed for `duckdb` specifically because dlt's own default local
+pipeline uses it for efficient data loading even though it isn't declared as
+part of the `duckdb` extra itself — omitting it is the most common first-run
+failure reported against these components.
+
 ## Env-var quick reference (common destinations)
 
 These are the env vars dlt expects in **Mode B** (single account) or **Mode C**

@@ -97,12 +97,17 @@ def _run_sensor_tick(component, client, cursor=None):
     return resolved(ctx)
 
 
-def _materialize_one(component, client, bucket, key):
+def _materialize_one(component, client, bucket, key, size=100, last_modified="2023-11-15T00:00:00+00:00"):
+    # size/last_modified default to real (non-None) values here because the REAL sensor
+    # always supplies them -- the dedup identity check (_source_file + _source_modified +
+    # _source_size) needs real values to mean anything.
     asset_def = component.build_defs(context=None).assets[0]
     return dg.materialize(
         [asset_def],
         resources={"s3": _FakeS3Resource(client)},
-        run_config={"ops": {component.asset_name: {"config": {"bucket": bucket, "key": key}}}},
+        run_config={"ops": {component.asset_name: {"config": {
+            "bucket": bucket, "key": key, "size": size, "last_modified": last_modified,
+        }}}},
         raise_on_error=False,
     )
 
@@ -174,7 +179,7 @@ def test_load_writes_real_rows_to_duckdb(mod):
     assert result.success
     md = {k: (v.value if hasattr(v, "value") else v) for k, v in result.asset_materializations_for_node("s3_orders")[0].metadata.items()}
     assert md["num_rows"] == 2
-    assert md["source_file"] == "s3://partner-bucket/orders.csv"
+    assert md["files_loaded"] == ["s3://partner-bucket/orders.csv"]
 
 
 def test_dedup_skip_if_loaded_skips_a_rerun_of_the_same_file(mod):
@@ -186,7 +191,8 @@ def test_dedup_skip_if_loaded_skips_a_rerun_of_the_same_file(mod):
     second = _materialize_one(component, client, "partner-bucket", "orders.csv")
     assert second.success
     md = {k: (v.value if hasattr(v, "value") else v) for k, v in second.asset_materializations_for_node("s3_orders")[0].metadata.items()}
-    assert md.get("skipped") is True
+    assert md.get("files_skipped_already_loaded") == ["s3://partner-bucket/orders.csv"]
+    assert md.get("files_loaded") == []
 
 
 def test_dedup_replace_file_deletes_old_rows_before_inserting(mod):
@@ -234,3 +240,164 @@ def test_chunked_read_loads_all_chunks(mod):
     assert result.success
     md = {k: (v.value if hasattr(v, "value") else v) for k, v in result.asset_materializations_for_node("s3_orders")[0].metadata.items()}
     assert md["num_rows"] == 3
+
+
+# --- item 1: dedup is keyed on object IDENTITY (key+LastModified+size), not key alone
+
+def test_dedup_skip_if_loaded_still_loads_a_same_named_object_with_new_identity(mod):
+    component = _build(mod, dedup_mode="skip_if_loaded")
+    client1 = _FakeS3Client(files={"orders.csv": "id,amount\n1,10\n"})
+    first = _materialize_one(component, client1, "partner-bucket", "orders.csv", size=100, last_modified="2023-11-15T00:00:00+00:00")
+    assert first.success
+
+    client2 = _FakeS3Client(files={"orders.csv": "id,amount\n2,20\n3,30\n"})
+    second = _materialize_one(component, client2, "partner-bucket", "orders.csv", size=200, last_modified="2023-11-16T00:00:00+00:00")
+    assert second.success
+    md = {k: (v.value if hasattr(v, "value") else v) for k, v in second.asset_materializations_for_node("s3_orders")[0].metadata.items()}
+    assert md["num_rows"] == 2
+    assert md["files_loaded"] == ["s3://partner-bucket/orders.csv"]
+
+
+# --- item 3: environment errors never quarantine a good object --------------------
+
+def test_missing_dependency_error_does_not_quarantine_and_the_run_still_fails(mod, monkeypatch):
+    import dlt
+    from dlt.common.exceptions import MissingDependencyException
+
+    component = _build(mod, on_failure="quarantine", quarantine_prefix="bad", dedup_mode="none")
+    client = _FakeS3Client(files={"orders.csv": "id,amount\n1,10\n"})
+
+    class _FakePipeline:
+        def run(self, *a, **kw):
+            raise MissingDependencyException("duckdb", ["dlt[duckdb]"])
+
+    monkeypatch.setattr(dlt, "pipeline", lambda **kw: _FakePipeline())
+
+    result = _materialize_one(component, client, "partner-bucket", "orders.csv")
+    assert not result.success
+    assert client.copied == []  # NOT quarantined -- this is an environment error
+
+
+def test_client_error_does_not_quarantine_and_the_run_still_fails(mod, monkeypatch):
+    import dlt
+    import botocore.exceptions
+
+    component = _build(mod, on_failure="quarantine", quarantine_prefix="bad", dedup_mode="none")
+    client = _FakeS3Client(files={"orders.csv": "id,amount\n1,10\n"})
+
+    class _FakePipeline:
+        def run(self, *a, **kw):
+            raise botocore.exceptions.ClientError({"Error": {"Code": "AccessDenied", "Message": "denied"}}, "PutItem")
+
+    monkeypatch.setattr(dlt, "pipeline", lambda **kw: _FakePipeline())
+
+    result = _materialize_one(component, client, "partner-bucket", "orders.csv")
+    assert not result.success
+    assert client.copied == []  # NOT quarantined -- this is an environment error too
+
+
+# --- item 4: a parsed-but-entirely-null object is a file-content error, not real data
+
+def test_all_null_object_is_a_file_content_error_and_is_quarantined(mod):
+    component = _build(mod, on_failure="quarantine", quarantine_prefix="bad", dedup_mode="none")
+    client = _FakeS3Client(files={"orders.csv": "id,amount\n,\n"})
+    result = _materialize_one(component, client, "partner-bucket", "orders.csv")
+    assert not result.success
+    assert client.copied == [("orders.csv", "bad/orders.csv")]
+
+
+# --- item 5: watermark+seen-set cursor -- same-timestamp objects are never dropped -
+
+def test_watermark_seen_set_does_not_drop_an_object_sharing_the_exact_same_timestamp(mod):
+    component = _build(mod)
+    t0 = datetime.now(timezone.utc) - timedelta(hours=1)
+    client1 = _FakeS3Client(contents=[_obj("a.csv", t0, etag="e1")])
+    tick1 = _run_sensor_tick(component, client1)
+    assert len(tick1.run_requests) == 1
+
+    # "b.csv" lands with the EXACT SAME LastModified as "a.csv".
+    client2 = _FakeS3Client(contents=[_obj("a.csv", t0, etag="e1"), _obj("b.csv", t0, etag="e2")])
+    tick2 = _run_sensor_tick(component, client2, cursor=tick1.cursor)
+    assert len(tick2.run_requests) == 1
+    assert tick2.run_requests[0].run_config["ops"]["s3_orders"]["config"]["key"] == "b.csv"
+
+
+# --- item 6: optional run_config -- self-resolving Materialize / schedule ---------
+
+def test_self_resolving_materialize_with_no_run_config_loads_the_new_object(mod):
+    component = _build(mod)
+    t0 = datetime.now(timezone.utc) - timedelta(hours=1)
+    client = _FakeS3Client(contents=[_obj("orders.csv", t0, size=20)], files={"orders.csv": "id,amount\n1,10\n"})
+    asset_def = component.build_defs(context=None).assets[0]
+    instance = dg.DagsterInstance.ephemeral()
+    result = dg.materialize(
+        [asset_def], resources={"s3": _FakeS3Resource(client)},
+        instance=instance, raise_on_error=False,
+    )
+    assert result.success
+    md = {k: (v.value if hasattr(v, "value") else v) for k, v in result.asset_materializations_for_node("s3_orders")[0].metadata.items()}
+    assert md["files_loaded"] == ["s3://partner-bucket/orders.csv"]
+
+
+def test_self_resolving_on_missing_file_fail_raises(mod):
+    component = _build(mod, on_missing_file="fail")
+    client = _FakeS3Client(contents=[])
+    asset_def = component.build_defs(context=None).assets[0]
+    instance = dg.DagsterInstance.ephemeral()
+    result = dg.materialize(
+        [asset_def], resources={"s3": _FakeS3Resource(client)},
+        instance=instance, raise_on_error=False,
+    )
+    assert not result.success
+
+
+def test_self_resolving_on_missing_file_skip_is_a_clean_noop(mod):
+    component = _build(mod, on_missing_file="skip")
+    client = _FakeS3Client(contents=[])
+    asset_def = component.build_defs(context=None).assets[0]
+    instance = dg.DagsterInstance.ephemeral()
+    result = dg.materialize(
+        [asset_def], resources={"s3": _FakeS3Resource(client)},
+        instance=instance, raise_on_error=False,
+    )
+    assert result.success
+    md = {k: (v.value if hasattr(v, "value") else v) for k, v in result.asset_materializations_for_node("s3_orders")[0].metadata.items()}
+    assert md.get("skipped") is True
+
+
+def test_self_resolving_two_runs_in_a_row_do_not_load_the_same_object_twice(mod):
+    component = _build(mod, on_missing_file="skip")
+    t0 = datetime.now(timezone.utc) - timedelta(hours=1)
+    client = _FakeS3Client(contents=[_obj("orders.csv", t0, size=20)], files={"orders.csv": "id,amount\n1,10\n"})
+    asset_def = component.build_defs(context=None).assets[0]
+    instance = dg.DagsterInstance.ephemeral()
+
+    first = dg.materialize(
+        [asset_def], resources={"s3": _FakeS3Resource(client)},
+        instance=instance, raise_on_error=False,
+    )
+    assert first.success
+    md1 = {k: (v.value if hasattr(v, "value") else v) for k, v in first.asset_materializations_for_node("s3_orders")[0].metadata.items()}
+    assert md1["files_loaded"] == ["s3://partner-bucket/orders.csv"]
+
+    second = dg.materialize(
+        [asset_def], resources={"s3": _FakeS3Resource(client)},
+        instance=instance, raise_on_error=False,
+    )
+    assert second.success
+    md2 = {k: (v.value if hasattr(v, "value") else v) for k, v in second.asset_materializations_for_node("s3_orders")[0].metadata.items()}
+    assert md2.get("skipped") is True
+
+
+def test_schedule_cron_builds_a_schedule_instead_of_a_sensor(mod):
+    component = _build(mod, schedule_cron="0 6 * * *", schedule_timezone="America/New_York")
+    defs = component.build_defs(context=None)
+    assert len(list(defs.schedules or [])) == 1
+    assert len(list(defs.sensors or [])) == 0
+
+
+def test_no_schedule_cron_builds_a_sensor_instead_of_a_schedule(mod):
+    component = _build(mod)
+    defs = component.build_defs(context=None)
+    assert len(list(defs.sensors or [])) == 1
+    assert len(list(defs.schedules or [])) == 0

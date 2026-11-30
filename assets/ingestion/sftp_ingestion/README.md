@@ -29,7 +29,7 @@ Once the sensor has seen a file, its cursor moves past it — whether the trigge
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Dagster asset name -- also the sensor's job target and op name. |
-| `sensor_name` | `str` | Unique sensor name. |
+| `sensor_name` | `str` | Unique sensor name. Required even when schedule_cron is set (reserved for a future hybrid mode), but unused while schedule_cron is set. |
 | `remote_path` | `str` | Remote directory path to monitor. |
 | `table_name` | `str` | Destination table name. |
 
@@ -71,8 +71,8 @@ Once the sensor has seen a file, its cursor moves past it — whether the trigge
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `minimum_interval_seconds` | `int` | `300` | Seconds between polls. |
-| `default_status` | `str` | `"running"` | running or stopped |
+| `minimum_interval_seconds` | `int` | `300` | Seconds between polls. Ignored when schedule_cron is set. |
+| `default_status` | `str` | `"running"` | running or stopped. Ignored when schedule_cron is set (use the schedule's own default_status semantics instead). |
 
 ### Source / target
 
@@ -88,23 +88,26 @@ Once the sensor has seen a file, its cursor moves past it — whether the trigge
 | `auto_accept_unknown_host_key` | `bool` | `false` | If True, automatically accept unknown host keys (insecure). Default False rejects unknown hosts. |
 | `file_pattern` | `str` | `"*"` | Glob-style filename filter, e.g. '*.csv'. |
 | `min_file_age_seconds` | `int` | `60` | Skip a file more recently modified than this many seconds ago -- guards against a file still being written/uploaded. |
-| `max_files_per_tick` | `int` | — | Cap how many new-file RunRequests one sensor tick emits (sorted oldest-first by modified time). Only the files actually included this tick advance the cursor -- anything past the cap is picked up on a LATER tick, never d… _(full docs in schema.json + component README)_ |
+| `max_files_per_tick` | `int` | — | Cap how many new files one sensor tick (or one self-resolving run, when schedule_cron is set or the asset is Materialized manually) processes, sorted oldest-first by modified time. Only the files actually included this r… _(full docs in schema.json + component README)_ |
+| `schedule_cron` | `str` | — | Optional cron expression (e.g. '0 6 * * *'). When set, this component builds a ScheduleDefinition targeting this asset with an EMPTY run_config (the asset self-resolves which file(s) to load -- see on_missing_file) INSTE… _(full docs in schema.json + component README)_ |
+| `schedule_timezone` | `str` | `"UTC"` | IANA timezone for schedule_cron (e.g. 'America/New_York'). Ignored when schedule_cron is unset. |
+| `on_missing_file` | `Literal['skip', 'fail']` | `"fail"` | What a SELF-RESOLVING run (schedule_cron, or a manual Materialize with no run config) does when no new matching file is found. 'fail' (default) raises a clear failure so it alerts; 'skip' returns a clean no-op Materializ… _(full docs in schema.json + component README)_ |
 | `file_format` | `str` | `"auto"` | csv, json, parquet, or auto. |
 | `csv_delimiter` | `str` | `","` | CSV delimiter. |
 | `header_row` | `int` | `0` | CSV only: row number for column names (0-indexed, None for no header). |
 | `csv_quotechar` | `str` | — | CSV only: quote character. |
 | `csv_escapechar` | `str` | — | CSV only: escape character. |
 | `dtype_mapping` | `str` | — | JSON string of {column: pandas dtype}, e.g. '{"id": "int64"}'. CSV/JSON only. |
-| `destination` | `str` | — | dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena', 'clickhouse', 'mssql', 'motherduck'). Leave empty for in-memory DuckDB. |
+| `destination` | `str` | — | dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena', 'clickhouse', 'mssql', 'motherduck'). Leave empty for in-memory DuckDB. Each destination n… _(full docs in schema.json + component README)_ |
 | `dataset_name` | `str` | — | Target dataset/schema in the destination. Defaults to the asset name. |
 | `destination_credentials_url` | `str` | — | Inline connection string passed to dlt's destination factory. If unset, dlt resolves credentials from env vars -- see ../DESTINATIONS.md. |
 | `destination_credentials_env_var` | `str` | — | Alternative to destination_credentials_url: name of an env var holding the connection string. |
 | `athena_query_result_bucket` | `str` | — | Optional S3 path where Athena writes query results. Only used when destination='athena'. |
-| `dedup_mode` | `Literal['skip_if_loaded', 'replace_file', 'none']` | `"skip_if_loaded"` | Rerun/duplicate safety. Every row is stamped with `_source_file` (the full remote path) and `_loaded_at` (load timestamp). 'skip_if_loaded' (default): before loading, check whether `_source_file` already has rows in the… _(full docs in schema.json + component README)_ |
+| `dedup_mode` | `Literal['skip_if_loaded', 'replace_file', 'none']` | `"skip_if_loaded"` | Rerun/duplicate safety. Every row is stamped with `_source_file` (the full remote path), `_source_modified` (the file's modified-time, epoch seconds), `_source_size` (bytes), and `_loaded_at` (load timestamp). 'skip_if_l… _(full docs in schema.json + component README)_ |
 | `on_schema_change` | `Literal['allow_all', 'allow_new_columns', 'block_all']` | `"allow_all"` | What to do when incoming data's shape differs from the destination table's established schema. 'allow_all' (default): accept any change. 'allow_new_columns': accept new columns, reject a column's data type changing. 'blo… _(full docs in schema.json + component README)_ |
 | `on_success` | `Literal['leave', 'archive', 'delete']` | `"leave"` | What to do to the remote file after a successful load. 'archive' moves it under archive_path (which must already exist on the server); 'delete' removes it. |
 | `archive_path` | `str` | — | Required when on_success='archive'. Remote directory to move successfully-loaded files into. |
-| `on_failure` | `Literal['leave', 'quarantine']` | `"leave"` | What to do to the remote file after a failed load. 'quarantine' moves it under quarantine_path (which must already exist on the server) -- this is a best-effort side action; the run still fails either way. |
+| `on_failure` | `Literal['leave', 'quarantine']` | `"leave"` | What to do to the remote file after a load fails for a FILE-CONTENT reason (can't parse, schema-contract rejection, the all-null sanity check). 'quarantine' moves it under quarantine_path (which must already exist on the… _(full docs in schema.json + component README)_ |
 | `quarantine_path` | `str` | — | Required when on_failure='quarantine'. Remote directory to move failed files into. |
 
 [//]: # (FIELDS:END)

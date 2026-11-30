@@ -28,6 +28,9 @@ SHARED_FIELD_NAMES = {
     "retry_policy_max_retries",
     "retry_policy_delay_seconds",
     "retry_policy_backoff",
+    "schedule_cron",
+    "schedule_timezone",
+    "on_missing_file",
 }
 
 

@@ -297,6 +297,28 @@
       "required": false,
       "type": "array",
       "ui:widget": "list"
+    },
+    "schedule_cron": {
+      "type": "string",
+      "label": "Schedule Cron",
+      "description": "Optional cron expression (e.g. '0 6 * * *'). When set, this component builds a ScheduleDefinition targeting this asset with an EMPTY run_config (the asset self-resolves which file(s) to load -- see on_missing_file) INSTEAD OF the folder-watching sensor. Mutually exclusive with the sensor: two independent watermarks tracking the same folder would risk double-processing or confusing gaps, so only one trigger mechanism is built per component instance.",
+      "required": false
+    },
+    "schedule_timezone": {
+      "type": "string",
+      "label": "Schedule Timezone",
+      "description": "IANA timezone for schedule_cron (e.g. 'America/New_York'). Ignored when schedule_cron is unset.",
+      "required": false
+    },
+    "on_missing_file": {
+      "type": "string",
+      "enum": [
+        "skip",
+        "fail"
+      ],
+      "label": "On Missing File",
+      "description": "What a SELF-RESOLVING run (schedule_cron, or a manual Materialize with no run config) does when no new matching file is found. 'fail' (default) raises a clear failure so it alerts; 'skip' returns a clean no-op MaterializeResult. Meaningless for the sensor-driven path -- the sensor simply doesn't fire a run when nothing is new, so this field has no effect there.",
+      "required": false
     }
   },
   "tags": [

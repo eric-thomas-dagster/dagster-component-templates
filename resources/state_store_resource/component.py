@@ -1,0 +1,156 @@
+"""StateStoreResource component.
+
+A simple persistent key-value store for sharing state across separate run
+attempts -- a Dagster retry starts a fresh process, so in-memory state never
+survives a crash/retry on its own; this resource gives a step real external
+persistence to recover from one.
+
+Loosely modeled on Airflow 3.3+'s `task_state_store`/`asset_state_store`
+(confirmed against Airflow's own docs: get/set/delete/clear, an optional
+per-key retention, and the real guarantee that state "survives worker
+crashes and task retries within the same Dag run"). This is NOT a byte-for-
+byte port: Airflow auto-scopes each key to one task instance
+(dag_id/run_id/task_id/map_index) and persists it in its metadata DB. Dagster
+has no equivalent auto-scoping hook, so this resource uses a flat key
+namespace instead -- the caller builds its own key, e.g.
+`f"{context.run_id}:{context.op_handle}"` for per-attempt isolation, or a
+fixed key to deliberately share state across runs.
+
+Backed by a single JSON file via fsspec, so `storage_uri` can be a local path
+or any fsspec URI (s3://, gs://, ...). A local (file:// or bare-path)
+backend gets a real flock-protected read-modify-write, safe for concurrent
+access from multiple processes on the same machine. A remote fsspec backend
+has no locking at all -- concurrent writers can race (last write wins). This
+is fine for the typical "one attempt writes, a later attempt reads during
+retry recovery" use case; it is not a distributed-coordination primitive.
+"""
+import json
+import time
+from pathlib import Path
+from typing import Any, Optional
+
+import dagster as dg
+from pydantic import Field
+
+
+class StateStoreResource(dg.ConfigurableResource):
+    """Persistent get/set/delete/clear key-value state, with optional per-key TTL."""
+
+    storage_uri: str
+
+    def _get_fs(self):
+        import fsspec
+        fs, _, paths = fsspec.get_fs_token_paths(self.storage_uri)
+        return fs, paths[0]
+
+    def _is_local(self) -> bool:
+        return self.storage_uri.startswith("file://") or "://" not in self.storage_uri
+
+    def _local_path(self) -> str:
+        if self.storage_uri.startswith("file://"):
+            return self.storage_uri[len("file://"):]
+        return self.storage_uri
+
+    def _read_all(self) -> dict:
+        fs, path = self._get_fs()
+        if not fs.exists(path):
+            return {}
+        with fs.open(path, "rb") as f:
+            raw = f.read()
+        if not raw:
+            return {}
+        return json.loads(raw.decode("utf-8"))
+
+    def _write_all(self, data: dict) -> None:
+        fs, path = self._get_fs()
+        parent = path.rsplit("/", 1)[0] if "/" in path else ""
+        if parent and hasattr(fs, "makedirs"):
+            try:
+                fs.makedirs(parent, exist_ok=True)
+            except Exception:
+                pass
+        with fs.open(path, "wb") as f:
+            f.write(json.dumps(data).encode("utf-8"))
+
+    def _with_lock(self, fn):
+        """Run fn() under an flock on the backing file. Local backends only -- a
+        remote fsspec URI has no cross-process locking available, so fn() just runs
+        directly there (documented race in the class docstring)."""
+        if not self._is_local():
+            return fn()
+        import fcntl
+        path = Path(self._local_path())
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path = str(path) + ".lock"
+        with open(lock_path, "a+") as lock_file:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+            try:
+                return fn()
+            finally:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+
+    def get(self, key: str, default: Any = None) -> Any:
+        def _op():
+            data = self._read_all()
+            entry = data.get(key)
+            if entry is None:
+                return default
+            ttl = entry.get("ttl_seconds")
+            if ttl is not None and (time.time() - entry["set_at"]) > ttl:
+                return default
+            return entry["value"]
+        return self._with_lock(_op)
+
+    def set(self, key: str, value: Any, ttl_seconds: Optional[float] = None) -> None:
+        def _op():
+            data = self._read_all()
+            data[key] = {"value": value, "set_at": time.time(), "ttl_seconds": ttl_seconds}
+            self._write_all(data)
+        self._with_lock(_op)
+
+    def delete(self, key: str) -> None:
+        def _op():
+            data = self._read_all()
+            if key in data:
+                del data[key]
+                self._write_all(data)
+        self._with_lock(_op)
+
+    def clear(self, prefix: Optional[str] = None) -> int:
+        """Delete every key (prefix=None) or every key starting with prefix. Returns
+        the number of keys deleted."""
+        def _op():
+            data = self._read_all()
+            if prefix is None:
+                n = len(data)
+                self._write_all({})
+                return n
+            to_delete = [k for k in data if k.startswith(prefix)]
+            for k in to_delete:
+                del data[k]
+            self._write_all(data)
+            return len(to_delete)
+        return self._with_lock(_op)
+
+
+class StateStoreResourceComponent(dg.Component, dg.Model, dg.Resolvable):
+    """Register a StateStoreResource for use by other components, ops, or assets.
+
+    Call `context.resources.<resource_key>.get(key)` / `.set(key, value,
+    ttl_seconds=...)` / `.delete(key)` / `.clear(prefix=...)` from your own op or
+    asset to persist state that survives a crash or retry within the same run (or
+    across runs, if you choose a fixed key) -- this component does not itself
+    materialize anything.
+    """
+
+    resource_key: str = Field(default="state_store_resource", description="Key used to register this resource. Other components reference it via resource_key.")
+    storage_uri: str = Field(description="Where state is persisted: a local path (optionally file://...) or any fsspec URI (s3://, gs://, ...). Local paths get safe concurrent access via flock; remote URIs have no locking (last write wins).")
+
+    @classmethod
+    def get_form_config(cls):
+        from dagster.components.resolved.form_config import ComponentFormConfig
+        return ComponentFormConfig(label='State Store Resource', editable=True)
+
+    def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        resource = StateStoreResource(storage_uri=self.storage_uri)
+        return dg.Definitions(resources={self.resource_key: resource})

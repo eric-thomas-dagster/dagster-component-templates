@@ -1,0 +1,32 @@
+{
+  "component_type": "dagster_community_components.StateStoreResourceComponent",
+  "description": "Register a StateStoreResource (persistent get/set/delete/clear key-value state, with optional per-key TTL) for use by other components, ops, or assets -- a step that needs a value to survive a crash or retry within the same run.",
+  "category": "resource",
+  "icon": "si:files",
+  "x-dagster-io": {},
+  "x-dagster-provides": [
+    "state_store_resource"
+  ],
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Key used to register this resource. Other components reference it via resource_key.",
+      "required": false,
+      "default": "state_store_resource"
+    },
+    "storage_uri": {
+      "type": "string",
+      "label": "Storage Uri",
+      "description": "Where state is persisted: a local path (optionally file://...) or any fsspec URI (s3://, gs://, ...). Local paths get safe concurrent access via flock; remote URIs have no locking (last write wins).",
+      "required": true
+    }
+  },
+  "tags": [
+    "resource",
+    "state",
+    "key-value",
+    "retry-recovery"
+  ],
+  "name": "State Store Resource"
+}

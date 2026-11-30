@@ -1,0 +1,4 @@
+type: dagster_community_components.StateStoreResourceComponent
+attributes:
+  resource_key: state_store_resource
+  storage_uri: /tmp/dagster_state_store.json

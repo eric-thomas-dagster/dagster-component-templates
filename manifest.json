@@ -78420,9 +78420,64 @@
         "airflow",
         "resource"
       ]
+    },
+    {
+      "id": "state_store_resource",
+      "name": "State Store Resource",
+      "category": "resource",
+      "description": "Register a StateStoreResource (persistent get/set/delete/clear key-value state, with optional per-key TTL) for use by other components, ops, or assets -- a step that needs a value to survive a crash or retry within the same run.",
+      "path": "resources/state_store_resource",
+      "tags": [
+        "resource",
+        "state",
+        "key-value",
+        "retry-recovery"
+      ],
+      "icon": "si:files",
+      "type": "dagster_community_components.StateStoreResourceComponent",
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/state_store_resource/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/state_store_resource/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/state_store_resource/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/state_store_resource/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/state_store_resource/requirements.txt",
+      "component_type": "dagster_community_components.StateStoreResourceComponent",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-11-30"
+      },
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "fsspec"
+        ]
+      },
+      "produces": [
+        "resource"
+      ],
+      "x-dagster-provides": [
+        "state_store_resource"
+      ],
+      "agent_hints": {
+        "input_type": "None",
+        "output_type": "Any",
+        "outputs": "Register a StateStoreResource (get/set/delete/clear with optional TTL) for use by other components",
+        "requires_pip": [
+          "fsspec"
+        ]
+      },
+      "keywords": [
+        "state",
+        "key-value",
+        "retry",
+        "checkpoint",
+        "airflow parity",
+        "resource"
+      ]
     }
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1494
+  "total": 1495
 }

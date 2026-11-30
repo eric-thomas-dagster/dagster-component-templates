@@ -17256,7 +17256,7 @@
       "id": "data_contract",
       "name": "Data Contract",
       "category": "decorator",
-      "description": "Enforce a data contract at materialization — schema (per-column types/nullability/uniqueness/range/enum/regex), freshness SLA (max lag from prior materialization via event log), row-count SLA (drop% vs prior via event log). Emits one AssetCheckResult per contract rule + AssetObservation tagged with contract_version + owners + consumers. Contract version drives `code_version` on the asset so downstream can automatically invalidate on version bumps. Two shapes: this YAML component defines a new asset; the `@data_contract` decorator wraps an existing @dg.asset. on_violation=block raises dg.Failure (asset does not materialize); on_violation=warn materializes anyway, downstream blocks via AutomationCondition.",
+      "description": "Enforce a data contract at materialization — schema (per-column types/nullability/uniqueness/range/enum/regex), freshness SLA (max lag from prior materialization via event log), row-count SLA (drop% vs prior via event log). Emits one AssetCheckResult per contract rule + AssetObservation tagged with contract_version + owners + consumers. Contract version drives `code_version` on the asset so downstream can automatically invalidate on version bumps. Three shapes: this YAML component defines a new asset (asset_name + compute); the `@data_contract` decorator wraps an existing @dg.asset; or, for an asset whose data lives entirely in an external system (Dagster never computes it), target_asset_key + profile_source attaches check-only asset_checks validating a fetched column profile (onelake_file / sql_query / s3_object) instead of requiring an in-process DataFrame. on_violation=block raises dg.Failure (asset does not materialize); on_violation=warn materializes anyway, downstream blocks via AutomationCondition.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/infrastructure/data_contract",
@@ -25428,6 +25428,71 @@
         "key_template": "{dbt_fqn}"
       },
       "vendor": "dbt"
+    },
+    {
+      "id": "enriched_powerbi_workspace",
+      "name": "Enriched PowerBI Workspace",
+      "category": "integration",
+      "description": "Wraps the native dagster_powerbi.PowerBIWorkspaceComponent (0.29.31, verified against its installed source) unchanged and adds the one capability it doesn't have: a real observation sensor polling each refreshable semantic model's REAL Power BI refresh history (GET datasets/{id}/refreshes), emitting AssetObservation for refreshes Power BI's own schedule or a human triggered that Dagster otherwise can't see. Documents a verified, honest limitation: Power BI's refreshType field cannot reliably distinguish Dagster-triggered refreshes, so nothing is filtered by default.",
+      "path": "integrations/enriched_powerbi_workspace",
+      "tags": [
+        "powerbi",
+        "power bi",
+        "microsoft",
+        "bi",
+        "business intelligence",
+        "semantic model",
+        "observation",
+        "sensor"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/enriched_powerbi_workspace/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/enriched_powerbi_workspace/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/enriched_powerbi_workspace/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/enriched_powerbi_workspace/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/enriched_powerbi_workspace/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "dagster-powerbi",
+          "requests"
+        ]
+      },
+      "component_type": "dagster_community_components.EnrichedPowerBIWorkspaceComponent",
+      "icon": "BarChart",
+      "validation": {
+        "level": "component_only",
+        "last_validated": "2026-11-30"
+      },
+      "agent_hints": {
+        "outputs": [
+          "passthrough_native_powerbi_assets",
+          "refresh_history_observation_sensor_opt_in"
+        ],
+        "requires_pip": [
+          "dagster-powerbi",
+          "requests"
+        ],
+        "chains_with": [
+          "fabric_workspace"
+        ],
+        "live_verified": "confirmed via direct read of the installed dagster_powerbi==0.29.31 package source that PowerBIWorkspaceComponent has no sensor/observation capability at all; refresh-history endpoint path, response fields, status/refreshType enums confirmed against Microsoft's live Power BI REST API docs (datasets/get-refresh-history-in-group, datasets/refresh-dataset-in-group) -- the docs do NOT support treating refreshType=ViaApi as proof of a Dagster-triggered refresh, so this component does not filter on it by default (see README)."
+      },
+      "produces": [
+        "asset",
+        "sensor"
+      ],
+      "stateful": false,
+      "keywords": [
+        "powerbi",
+        "power bi",
+        "microsoft fabric",
+        "semantic model",
+        "dataset refresh",
+        "business intelligence",
+        "observation sensor"
+      ]
     },
     {
       "id": "entity_extractor",
@@ -78596,5 +78661,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1497
+  "total": 1498
 }

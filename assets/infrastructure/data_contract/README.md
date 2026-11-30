@@ -375,25 +375,32 @@ curl -fsSL https://raw.githubusercontent.com/eric-thomas-dagster/dagster-communi
 
 | Field | Type | Description |
 |---|---|---|
-| `asset_name` | `str` | Dagster asset name. |
-| `compute` | `Dict[str, Any]` | `{kind: python, python: 'mod:fn'}`. Returns pandas DataFrame. |
 | `contract` | `Dict[str, Any]` | Contract config: `{version, owners, consumers, schema, freshness_max_lag_minutes?, sla_max_row_count_drop_pct?}`. schema is a list of `{name, type?, nullable?, unique?, min?, max?, allowed_values?, regex?}` entries — one per column. |
 
 ### Catalog metadata
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `asset_name` | `str` | — | Dagster asset name. Required unless using `target_asset_key`. |
 | `group_name` | `str` | — | — |
 | `description` | `str` | — | — |
 | `owners` | `List[str]` | — | — |
 | `tags` | `Union[Dict[str, Any], List[str]]` | — | — |
 | `kinds` | `List[str]` | — | Asset kinds. Default: ['python', 'contract', 'governance']. |
 
+### Source / target
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `target_asset_key` | `str` | — | Check-only mode: attach contract checks to this EXISTING asset (computed elsewhere, not by this component) instead of defining a new one. Requires `profile_source`. Mutually exclusive with `asset_name`/`compute`. |
+
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `upstream_asset_key` | `Union[str, List[str]]` | — | Optional upstream asset passed to compute. |
+| `compute` | `Dict[str, Any]` | — | `{kind: python, python: 'mod:fn'}`. Returns pandas DataFrame. Required unless using `target_asset_key`. |
+| `profile_source` | `Dict[str, Any]` | — | Check-only mode: how to fetch a column PROFILE (not a DataFrame) for `target_asset_key`. `{kind: onelake_file\|sql_query\|s3_object, ...}` — see component docstring for each kind's fields and the profile JSON contract. R… _(full docs in schema.json + component README)_ |
 | `on_violation` | `str` | `"block"` | 'block' (default) raises dg.Failure on any check fail — asset does not materialize. 'warn' materializes anyway; downstream can block via AutomationCondition.eager() on the failing check. |
 | `detect_breaking_changes` | `bool` | `false` | Compare current contract to the prior emission via event log. Emits `contract_breaking_change` observation on dropped columns / narrowed types / nullable→non-nullable transitions. |
 | `on_breaking_change` | `str` | `"warn"` | When `detect_breaking_changes: true`, controls what happens on a breaking flag: 'warn' (default — just emit observation) or 'fail' (also raise dg.Failure and block materialization). |

@@ -49,7 +49,8 @@ Every enforcement primitive is a Dagster-native event:
   `contract_owners`, `contract_consumers`. Searchable in the UI + agent
   planners can look up who owns a contract.
 
-## Two shapes — component + decorator
+## Three shapes — component (new asset), decorator (existing asset),
+## check-only (asset Dagster never computes)
 
 ### Component (`DataContractComponent`) — YAML
 
@@ -64,6 +65,98 @@ Wrap an EXISTING `@dg.asset`. Same enforcement engine, no YAML.
 Both emit the same events + set the same `code_version`. Consumers
 downstream can pin to a specific version via a separate
 `@requires_contract` decorator (v2 — coming soon).
+
+### Check-only (`DataContractComponent` with `target_asset_key` +
+### `profile_source`) — an asset whose DATA Dagster never holds
+
+The two shapes above both require the contract's data as an in-process
+pandas DataFrame. That's impossible for an asset whose data lives
+entirely in an external system Dagster only orchestrates or observes
+(a Fabric/OneLake table Fabric itself loads, a Snowflake/Databricks
+task's output, an S3-landed file another system wrote) — there is no
+DataFrame to validate, only metadata ABOUT the data.
+
+`target_asset_key` + `profile_source` solve this by attaching plain
+`@dg.asset_check`s to an EXISTING asset key (defined — and computed —
+elsewhere) and validating a **profile** (column names/types/null
+counts/distinct counts/min/max + optional row_count and
+profile_timestamp) fetched from wherever the external system published
+it, instead of a DataFrame:
+
+```yaml
+type: dagster_community_components.DataContractComponent
+attributes:
+  target_asset_key: fabric_sales_table
+  profile_source:
+    kind: onelake_file
+    workspace_id: "{{ env.FABRIC_WORKSPACE_ID }}"
+    lakehouse_id: "{{ env.FABRIC_LAKEHOUSE_ID }}"
+    path_template: "Files/_dq_profiles/{asset_key}/{date}.json"
+    tenant_id_env_var: FABRIC_TENANT_ID
+    client_id_env_var: FABRIC_CLIENT_ID
+    client_secret_env_var: FABRIC_CLIENT_SECRET
+  contract:
+    version: "1.0.0"
+    schema:
+      - {name: order_id, type: int64, nullable: false, unique: true}
+      - {name: amount, type: float64, min: 0}
+    freshness_max_lag_minutes: 120
+    sla_max_row_count_drop_pct: 20
+```
+
+**The profile JSON contract** — this is a NEW shape this component
+defines, not an existing industry standard. Whatever system writes the
+profile (a notebook, a dbt post-hook, a cron job) must produce:
+
+```json
+{
+  "row_count": 184213,
+  "profile_timestamp": "2026-11-30T08:00:00Z",
+  "columns": [
+    {"name": "order_id", "type": "int64", "null_count": 0, "distinct_count": 184213},
+    {"name": "amount", "type": "float64", "null_count": 3, "min": 0.0, "max": 51200.0}
+  ]
+}
+```
+
+All fields besides `columns[].name` are optional — a check that needs
+a field the profile didn't supply reports clearly that it couldn't be
+verified rather than silently passing.
+
+**Three ways to fetch the profile** (`profile_source.kind`):
+
+- `onelake_file` — reads a JSON file from Microsoft Fabric's OneLake
+  via its ADLS-Gen2-compatible DFS API (same auth shape as this
+  registry's `fabric_workspace` component: Entra service-principal
+  fields, falling back to `DefaultAzureCredential` when unset).
+- `sql_query` — runs a literal profiling SQL query (one row per
+  column) against `connection_url`/`connection_url_env_var` via
+  SQLAlchemy.
+- `s3_object` — reads a single JSON object at `bucket`/`key` from S3
+  that already IS the profile dict.
+
+**What a profile genuinely cannot verify**: `allowed_values` and
+`regex` column rules need row-level data, which a profile by
+definition doesn't carry. Rather than silently skip a rule the
+contract configured, the check emits a `WARN`-severity result saying
+exactly that — a configured rule never just vanishes. The same applies
+to any `contract.checks` (custom Python callables) — those need a
+DataFrame too, and get a `WARN` result in check-only mode.
+
+**Freshness and SLA have different mechanics in this mode** — Dagster
+never materializes `target_asset_key` here (the external system does),
+so there's no materialization event stream to compare against.
+Freshness instead compares `time.time()` to the profile's own
+`profile_timestamp` (measuring how stale the EXTERNAL system's profile
+is, not Dagster's materialization cadence) — if freshness is
+configured but the profile has no `profile_timestamp`, that's a
+visible failed check, not a silent skip. SLA row-count-drop tracks
+history via `AssetObservation`s THIS check itself emits each run
+(tagged `profile_row_count`, read back from the event log next run) —
+deliberately a different tag name from the DataFrame-mode
+`contract_row_count`, since the two modes' row-count semantics
+(a real materialization vs. a profile snapshot) are not the same
+thing and must never be read interchangeably.
 
 ## Schema rules in v1
 
@@ -241,6 +334,11 @@ def _dtype_matches(actual: str, expected: str) -> bool:
 
 _CONTRACT_VERSION_TAG = "contract_version"
 _CONTRACT_ROWCOUNT_TAG = "contract_row_count"
+# Check-only (profile_source) mode uses a DELIBERATELY different tag from
+# _CONTRACT_ROWCOUNT_TAG -- that one means "row count of a materialization
+# Dagster itself just ran"; this one means "row count reported by an external
+# system's profile snapshot". Never read one as the other.
+_PROFILE_ROWCOUNT_TAG = "profile_row_count"
 
 
 def _prior_row_count(context: Any, asset_key: Any) -> Optional[int]:
@@ -293,6 +391,76 @@ def _last_materialization_timestamp(context: Any, asset_key: Any) -> Optional[fl
     except Exception:  # noqa: BLE001
         return None
     return None
+
+
+def _prior_profile_row_count(context: Any, asset_key: Any) -> Optional[int]:
+    """Check-only (profile_source) mode equivalent of `_prior_row_count`.
+
+    There is no ASSET_MATERIALIZATION event stream to read here -- Dagster
+    never materializes `target_asset_key` in this mode, some external
+    system does. Instead this reads the `_PROFILE_ROWCOUNT_TAG`-tagged
+    AssetObservation THIS check itself emitted on a prior run (see
+    `_emit_profile_observation`), skipping the one emitted by the current
+    run if present.
+    """
+    try:
+        from dagster import EventRecordsFilter, DagsterEventType
+        instance = getattr(context, "instance", None)
+        if instance is None:
+            return None
+        current_run_id = getattr(context.op_execution_context, "run_id", None) if hasattr(context, "op_execution_context") else None
+        records = instance.get_event_records(
+            event_records_filter=EventRecordsFilter(
+                event_type=DagsterEventType.ASSET_OBSERVATION,
+                asset_key=asset_key,
+            ),
+            limit=25, ascending=False,
+        )
+        for r in records:
+            obs = None
+            de = getattr(r, "dagster_event", None)
+            if de is not None:
+                esd = getattr(de, "event_specific_data", None)
+                obs = getattr(esd, "asset_observation", None) if esd is not None else None
+            if obs is None:
+                obs = getattr(r, "asset_observation", None)
+            if obs is None:
+                continue
+            run_id = getattr(r, "run_id", None) or (getattr(de, "run_id", None) if de else None)
+            if current_run_id is not None and run_id == current_run_id:
+                continue
+            md = obs.metadata or {}
+            v = md.get(_PROFILE_ROWCOUNT_TAG)
+            if v is not None:
+                try:
+                    return int(getattr(v, "value", v))
+                except Exception:  # noqa: BLE001
+                    continue
+    except Exception:  # noqa: BLE001
+        return None
+    return None
+
+
+def _emit_profile_observation(context: Any, asset_key: Any, profile: Dict[str, Any]) -> None:
+    """Emit an AssetObservation tagged with `_PROFILE_ROWCOUNT_TAG`, so the
+    NEXT check-only run can compute an SLA row-count-drop against this one.
+    Best-effort -- never raises (a failure here shouldn't block the actual
+    contract checks from reporting).
+    """
+    try:
+        from dagster import AssetObservation
+        row_count = profile.get("row_count")
+        metadata: Dict[str, Any] = {}
+        if row_count is not None:
+            metadata[_PROFILE_ROWCOUNT_TAG] = dg.MetadataValue.int(int(row_count))
+        ts = profile.get("profile_timestamp")
+        if ts is not None:
+            metadata["profile_timestamp"] = dg.MetadataValue.text(str(ts))
+        op_ctx = getattr(context, "op_execution_context", context)
+        if hasattr(op_ctx, "log_event"):
+            op_ctx.log_event(AssetObservation(asset_key=asset_key, metadata=metadata))
+    except Exception:  # noqa: BLE001
+        pass
 
 
 # --------------------------------------------------------------------------
@@ -617,13 +785,426 @@ def _run_contract(
     return results
 
 
+# --------------------------------------------------------------------------
+# Check-only (profile_source) mode: validate a PROFILE dict, not a DataFrame
+# --------------------------------------------------------------------------
+
+
+def _validate_column_from_profile(col_spec: Dict[str, Any], profile: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Validate one contract column entry against a profile dict.
+
+    Unlike `_validate_column` (DataFrame mode, one result per column),
+    this can return MULTIPLE results for one column entry -- e.g. a
+    `type` + `allowed_values` entry yields a verifiable `schema_<name>`
+    result AND a separate unverifiable-WARN result for `allowed_values`.
+    """
+    name = col_spec.get("name")
+    if not name:
+        return [{"name": "schema_error", "passed": False,
+                 "description": "FAIL: schema entry missing 'name'", "metadata": {}}]
+
+    check_name = f"schema_{name}"
+    results: List[Dict[str, Any]] = []
+
+    columns = {c.get("name"): c for c in (profile.get("columns") or []) if c.get("name")}
+    col = columns.get(name)
+    if col is None:
+        results.append({"name": check_name, "passed": False,
+                         "description": f"FAIL: column {name!r} missing from profile",
+                         "metadata": {"col": name, "columns_present": sorted(columns.keys())[:20]}})
+        return results
+
+    violations: List[str] = []
+    unverifiable: List[str] = []
+    md: Dict[str, Any] = {"col": name}
+
+    expected_type = col_spec.get("type")
+    if expected_type:
+        actual = col.get("type")
+        if actual is None:
+            unverifiable.append("type (profile has no 'type' for this column)")
+        else:
+            md["actual_dtype"] = actual
+            md["expected_dtype"] = expected_type
+            if not _dtype_matches(str(actual), expected_type):
+                violations.append(f"dtype={actual} (expected {expected_type})")
+
+    nullable = col_spec.get("nullable", True)
+    if not nullable:
+        n_null = col.get("null_count")
+        if n_null is None:
+            unverifiable.append("nullable (profile has no 'null_count' for this column)")
+        else:
+            md["null_count"] = n_null
+            if n_null > 0:
+                violations.append(f"{n_null} null(s) in non-nullable column")
+
+    if col_spec.get("unique"):
+        distinct = col.get("distinct_count")
+        row_count = profile.get("row_count")
+        if distinct is None or row_count is None:
+            unverifiable.append("unique (profile missing 'distinct_count' and/or 'row_count')")
+        else:
+            md["distinct"] = distinct
+            md["row_count"] = row_count
+            if distinct != row_count:
+                violations.append(f"{row_count - distinct} duplicate(s) in unique column")
+
+    if "min" in col_spec:
+        actual_min = col.get("min")
+        if actual_min is None:
+            unverifiable.append("min (profile has no 'min' for this column)")
+        else:
+            md["actual_min"] = actual_min
+            if actual_min < col_spec["min"]:
+                violations.append(f"min={actual_min} < required {col_spec['min']}")
+    if "max" in col_spec:
+        actual_max = col.get("max")
+        if actual_max is None:
+            unverifiable.append("max (profile has no 'max' for this column)")
+        else:
+            md["actual_max"] = actual_max
+            if actual_max > col_spec["max"]:
+                violations.append(f"max={actual_max} > allowed {col_spec['max']}")
+
+    if violations:
+        results.append({"name": check_name, "passed": False,
+                         "description": f"FAIL: col {name!r}: " + "; ".join(violations),
+                         "metadata": md})
+    elif unverifiable:
+        results.append({"name": check_name, "passed": True,
+                         "description": f"col {name!r}: no violations found, but could not verify: "
+                                        + "; ".join(unverifiable),
+                         "metadata": md})
+    else:
+        results.append({"name": check_name, "passed": True,
+                         "description": f"col {name!r} conforms to schema (profile)",
+                         "metadata": md})
+
+    # allowed_values / regex need row-level data -- a profile can never
+    # verify them. Report a WARN result rather than silently dropping the
+    # configured rule.
+    if col_spec.get("allowed_values") is not None:
+        results.append({
+            "name": f"{check_name}_allowed_values", "passed": False,
+            "severity": "warn",
+            "description": (
+                f"col {name!r}: cannot verify allowed_values from a profile_source "
+                "-- requires row-level data"
+            ),
+            "metadata": {"col": name, "allowed_values": list(col_spec["allowed_values"])},
+        })
+    if col_spec.get("regex"):
+        results.append({
+            "name": f"{check_name}_regex", "passed": False,
+            "severity": "warn",
+            "description": (
+                f"col {name!r}: cannot verify regex {col_spec['regex']!r} from a "
+                "profile_source -- requires row-level data"
+            ),
+            "metadata": {"col": name, "regex": col_spec["regex"]},
+        })
+    return results
+
+
+def _run_contract_from_profile(
+    profile: Dict[str, Any],
+    contract: Dict[str, Any],
+    context: Any,
+    asset_key: Any,
+) -> List[Dict[str, Any]]:
+    """Check-only (profile_source) mode equivalent of `_run_contract`.
+
+    Order: schema (one-or-more per column), then an unverifiable-WARN per
+    `contract.checks` entry (custom checks need a DataFrame, never
+    runnable here), then SLA (via `_prior_profile_row_count`), then
+    freshness (via the profile's own `profile_timestamp`).
+    """
+    results: List[Dict[str, Any]] = []
+
+    for col_spec in (contract.get("schema") or []):
+        results.extend(_validate_column_from_profile(col_spec, profile))
+
+    for entry in (contract.get("checks") or []):
+        name = entry.get("name") or "custom_check"
+        results.append({
+            "name": name, "passed": False, "severity": "warn",
+            "description": (
+                f"custom check {name!r}: cannot run from a profile_source -- "
+                "custom checks require row-level DataFrame access"
+            ),
+            "metadata": {},
+        })
+
+    sla_drop_pct = contract.get("sla_max_row_count_drop_pct")
+    if sla_drop_pct is not None:
+        actual = profile.get("row_count")
+        if actual is None:
+            results.append({
+                "name": "sla_row_count", "passed": False, "severity": "warn",
+                "description": "sla_max_row_count_drop_pct configured, but profile has no 'row_count'",
+                "metadata": {},
+            })
+        else:
+            prior = _prior_profile_row_count(context, asset_key) if context is not None else None
+            if prior is None or prior == 0:
+                results.append({
+                    "name": "sla_row_count", "passed": True,
+                    "description": "first profile check — no prior profile row_count to compare",
+                    "metadata": {"actual_rows": actual},
+                })
+            else:
+                drop_pct = (prior - actual) / prior * 100.0
+                passed = drop_pct <= float(sla_drop_pct)
+                results.append({
+                    "name": "sla_row_count",
+                    "passed": passed,
+                    "description": (
+                        f"row_count {actual} vs prior profile {prior} (drop {drop_pct:.1f}% "
+                        f"<= allowed {sla_drop_pct}%)" if passed
+                        else f"FAIL: row_count {actual} vs prior profile {prior} — "
+                             f"drop {drop_pct:.1f}% > allowed {sla_drop_pct}%"
+                    ),
+                    "metadata": {
+                        "actual_rows": actual, "prior_rows": prior,
+                        "drop_pct": round(drop_pct, 2), "allowed_drop_pct": float(sla_drop_pct),
+                    },
+                })
+
+    fresh_lag = contract.get("freshness_max_lag_minutes")
+    if fresh_lag is not None:
+        ts = profile.get("profile_timestamp")
+        if ts is None:
+            results.append({
+                "name": "freshness", "passed": False,
+                "description": (
+                    "freshness_max_lag_minutes configured, but profile has no "
+                    "'profile_timestamp' to check freshness against"
+                ),
+                "metadata": {},
+            })
+        else:
+            try:
+                if isinstance(ts, (int, float)):
+                    ts_epoch = float(ts)
+                else:
+                    from datetime import datetime, timezone
+                    s = str(ts).replace("Z", "+00:00")
+                    ts_epoch = datetime.fromisoformat(s).timestamp()
+                lag_min = (time.time() - ts_epoch) / 60.0
+                passed = lag_min <= float(fresh_lag)
+                results.append({
+                    "name": "freshness",
+                    "passed": passed,
+                    "description": (
+                        f"lag {lag_min:.1f}min <= max {fresh_lag}min" if passed
+                        else f"FAIL: profile_timestamp was {lag_min:.1f}min ago — "
+                             f"exceeded max_lag={fresh_lag}min"
+                    ),
+                    "metadata": {"lag_minutes": round(lag_min, 2), "max_lag_minutes": float(fresh_lag)},
+                })
+            except Exception as e:  # noqa: BLE001
+                results.append({
+                    "name": "freshness", "passed": False,
+                    "description": f"freshness: could not parse profile_timestamp {ts!r}: {e}",
+                    "metadata": {},
+                })
+
+    return results
+
+
+def _fetch_profile(profile_source: Dict[str, Any], target_asset_key: str) -> Dict[str, Any]:
+    """Dispatch `profile_source.kind` to the matching fetcher. Returns the
+    profile dict. Fails closed (raises `dg.Failure`) on any fetch error --
+    a missing profile should never be read as "no violations found"."""
+    kind = (profile_source.get("kind") or "").lower()
+    if kind == "onelake_file":
+        return _read_onelake_profile(profile_source, target_asset_key)
+    if kind == "sql_query":
+        return _read_sql_profile(profile_source)
+    if kind == "s3_object":
+        return _read_s3_profile(profile_source)
+    raise ValueError(
+        f"data_contract profile_source.kind must be one of onelake_file|sql_query|s3_object; got {kind!r}"
+    )
+
+
+_ONELAKE_DFS_BASE = "https://onelake.dfs.fabric.microsoft.com"
+# Separate OAuth scope for OneLake file reads (the ADLS Gen2-compatible API),
+# distinct from the main Fabric API scope -- verified against OneLake's own
+# docs (learn.microsoft.com/fabric/onelake/onelake-access-api), same as this
+# registry's `fabric_workspace` component's `FabricResource.get_storage_token`.
+_ONELAKE_STORAGE_SCOPE = "https://storage.azure.com/.default"
+
+
+def _onelake_credential(profile_source: Dict[str, Any]):
+    try:
+        from azure.identity import ClientSecretCredential, DefaultAzureCredential
+    except ImportError as e:
+        raise ImportError(
+            "azure-identity is required for profile_source.kind=onelake_file -- "
+            "install with `pip install azure-identity`."
+        ) from e
+    tenant_id = dg.EnvVar(profile_source["tenant_id_env_var"]).get_value() if profile_source.get("tenant_id_env_var") else None
+    client_id = dg.EnvVar(profile_source["client_id_env_var"]).get_value() if profile_source.get("client_id_env_var") else None
+    client_secret = dg.EnvVar(profile_source["client_secret_env_var"]).get_value() if profile_source.get("client_secret_env_var") else None
+    if tenant_id and client_id and client_secret:
+        return ClientSecretCredential(tenant_id=tenant_id, client_id=client_id, client_secret=client_secret)
+    return DefaultAzureCredential()
+
+
+def _read_onelake_profile(profile_source: Dict[str, Any], target_asset_key: str) -> Dict[str, Any]:
+    """Read a JSON profile file from OneLake via its ADLS-Gen2-compatible
+    DFS API: `GET https://onelake.dfs.fabric.microsoft.com/{workspace_id}/{lakehouse_id}/{path}`.
+    Same auth/URL shape as this registry's `fabric_workspace` component's
+    `_read_onelake_exit_value` -- inlined fresh here per this repo's
+    no-shared-code-between-components rule, not imported.
+    """
+    import requests
+    from datetime import datetime, timezone
+
+    workspace_id = profile_source.get("workspace_id")
+    lakehouse_id = profile_source.get("lakehouse_id")
+    path_template = profile_source.get("path_template") or "Files/_dq_profiles/{asset_key}/{date}.json"
+    if not workspace_id or not lakehouse_id:
+        raise ValueError("profile_source.kind=onelake_file requires 'workspace_id' and 'lakehouse_id'")
+
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    path = path_template.replace("{asset_key}", target_asset_key).replace("{date}", today)
+
+    try:
+        token = _onelake_credential(profile_source).get_token(_ONELAKE_STORAGE_SCOPE).token
+    except Exception as e:  # noqa: BLE001
+        raise dg.Failure(
+            description=f"data_contract profile_source=onelake_file: couldn't acquire a storage-scoped token: {e}",
+            metadata={"failure_class": "auth"},
+        ) from e
+
+    url = f"{_ONELAKE_DFS_BASE}/{workspace_id}/{lakehouse_id}/{path}"
+    try:
+        resp = requests.get(url, headers={"Authorization": f"Bearer {token}"}, timeout=30)
+    except Exception as e:  # noqa: BLE001
+        raise dg.Failure(description=f"data_contract profile_source=onelake_file: read raised: {e}") from e
+    if resp.status_code >= 300:
+        raise dg.Failure(
+            description=f"data_contract profile_source=onelake_file: couldn't read profile ({resp.status_code}): {resp.text[:200]}",
+            metadata={
+                "failure_class": "auth" if resp.status_code in (401, 403) else "other",
+                "onelake_status_code": resp.status_code,
+                "onelake_path": path,
+            },
+        )
+    try:
+        return json.loads(resp.text)
+    except Exception as e:  # noqa: BLE001
+        raise dg.Failure(description=f"data_contract profile_source=onelake_file: profile at {path!r} is not valid JSON: {e}") from e
+
+
+def _read_sql_profile(profile_source: Dict[str, Any]) -> Dict[str, Any]:
+    """Run a literal profiling SQL query (one row per column) via SQLAlchemy.
+    No bind-param-in-string-literal concern here (unlike `sql_url_resource`)
+    -- this is a fixed profiling query, never user-supplied params."""
+    try:
+        from sqlalchemy import create_engine, text
+    except ImportError as e:
+        raise ImportError(
+            "sqlalchemy is required for profile_source.kind=sql_query -- install with `pip install sqlalchemy`."
+        ) from e
+
+    url = profile_source.get("connection_url")
+    if not url and profile_source.get("connection_url_env_var"):
+        url = dg.EnvVar(profile_source["connection_url_env_var"]).get_value()
+    if not url:
+        raise ValueError("profile_source.kind=sql_query requires 'connection_url' or 'connection_url_env_var'")
+    query = profile_source.get("query")
+    if not query:
+        raise ValueError("profile_source.kind=sql_query requires 'query'")
+    row_count_query = profile_source.get("row_count_query")
+
+    try:
+        engine = create_engine(url)
+        with engine.connect() as conn:
+            rows = [dict(r._mapping) for r in conn.execute(text(query))]
+            row_count = None
+            if row_count_query:
+                result = conn.execute(text(row_count_query)).scalar()
+                row_count = int(result) if result is not None else None
+    except Exception as e:  # noqa: BLE001
+        raise dg.Failure(description=f"data_contract profile_source=sql_query: query raised: {e}") from e
+
+    columns = [
+        {k: v for k, v in r.items() if v is not None}
+        for r in rows
+    ]
+    profile: Dict[str, Any] = {"columns": columns}
+    if row_count is not None:
+        profile["row_count"] = row_count
+    return profile
+
+
+def _read_s3_profile(profile_source: Dict[str, Any]) -> Dict[str, Any]:
+    """Read a single JSON object at bucket/key from S3 that already IS the
+    profile dict. Credential-env-var names match this registry's existing
+    `s3_bucket_resource`/`s3_bucket_resource` convention exactly."""
+    try:
+        import boto3
+    except ImportError as e:
+        raise ImportError(
+            "boto3 is required for profile_source.kind=s3_object -- install with `pip install boto3`."
+        ) from e
+
+    bucket = profile_source.get("bucket")
+    key = profile_source.get("key")
+    if not bucket or not key:
+        raise ValueError("profile_source.kind=s3_object requires 'bucket' and 'key'")
+
+    kwargs: Dict[str, Any] = {}
+    region_name = profile_source.get("region_name")
+    if region_name:
+        kwargs["region_name"] = region_name
+    if profile_source.get("aws_access_key_id_env_var"):
+        kwargs["aws_access_key_id"] = dg.EnvVar(profile_source["aws_access_key_id_env_var"]).get_value()
+    if profile_source.get("aws_secret_access_key_env_var"):
+        kwargs["aws_secret_access_key"] = dg.EnvVar(profile_source["aws_secret_access_key_env_var"]).get_value()
+    if profile_source.get("aws_session_token_env_var"):
+        kwargs["aws_session_token"] = dg.EnvVar(profile_source["aws_session_token_env_var"]).get_value()
+    if profile_source.get("endpoint_url"):
+        kwargs["endpoint_url"] = profile_source["endpoint_url"]
+    profile_name = profile_source.get("profile_name")
+
+    try:
+        if profile_name:
+            client = boto3.Session(profile_name=profile_name).client("s3", **kwargs)
+        else:
+            client = boto3.client("s3", **kwargs)
+        obj = client.get_object(Bucket=bucket, Key=key)
+        body = obj["Body"].read()
+        return json.loads(body)
+    except Exception as e:  # noqa: BLE001
+        raise dg.Failure(description=f"data_contract profile_source=s3_object: read raised: {e}") from e
+
+
 def _emit_check_results(context: Any, results: List[Dict[str, Any]]):
-    """Yield one AssetCheckResult per contract check."""
+    """Yield one AssetCheckResult per contract check.
+
+    A result may set an explicit `severity` ('warn'/'error') to override the
+    default ERROR-on-fail/WARN-on-pass mapping -- used by check-only
+    (profile_source) mode for "unverifiable from a profile" results, which
+    are `passed=False` (the rule genuinely couldn't be checked) but are not
+    themselves a contract violation, so they report as WARN not ERROR.
+    """
     for r in results:
+        explicit = r.get("severity")
+        if explicit == "warn":
+            severity = dg.AssetCheckSeverity.WARN
+        elif explicit == "error":
+            severity = dg.AssetCheckSeverity.ERROR
+        else:
+            severity = dg.AssetCheckSeverity.ERROR if not r["passed"] else dg.AssetCheckSeverity.WARN
         yield dg.AssetCheckResult(
             check_name=r["name"],
             passed=r["passed"],
-            severity=dg.AssetCheckSeverity.ERROR if not r["passed"] else dg.AssetCheckSeverity.WARN,
+            severity=severity,
             description=r["description"],
             metadata={k: _mdv(v) for k, v in (r.get("metadata") or {}).items()},
         )
@@ -924,6 +1505,35 @@ def check_specs_for_contract(
             asset=dg.AssetKey.from_user_string(asset_name),
             description="Materialization within contract freshness window",
         ))
+    return specs
+
+
+def check_specs_for_contract_profile(contract: Dict[str, Any], asset_name: str) -> "list":
+    """Check-only (profile_source) mode variant of `check_specs_for_contract`.
+
+    Adds the extra `<col>_allowed_values` / `<col>_regex` specs that
+    profile mode emits as separate "unverifiable from a profile" WARN
+    results -- DataFrame mode verifies those rules directly as part of the
+    column's own `schema_<col>` result, so `check_specs_for_contract` itself
+    stays untouched (no behavior change for the two existing shapes).
+    """
+    specs = list(check_specs_for_contract(contract, asset_name))
+    for col_spec in (contract.get("schema") or []):
+        n = col_spec.get("name")
+        if not n:
+            continue
+        if col_spec.get("allowed_values") is not None:
+            specs.append(dg.AssetCheckSpec(
+                name=f"schema_{n}_allowed_values",
+                asset=dg.AssetKey.from_user_string(asset_name),
+                description=f"Column {n!r} allowed_values (unverifiable from a profile_source)",
+            ))
+        if col_spec.get("regex"):
+            specs.append(dg.AssetCheckSpec(
+                name=f"schema_{n}_regex",
+                asset=dg.AssetKey.from_user_string(asset_name),
+                description=f"Column {n!r} regex (unverifiable from a profile_source)",
+            ))
     return specs
 
 
@@ -1290,14 +1900,39 @@ class DataContractComponent(dg.Component, dg.Model, dg.Resolvable):
 
     For an EXISTING asset defined in Python, use the `@data_contract`
     decorator instead — same engine, no YAML.
+
+    For an asset whose DATA lives entirely in an external system (Dagster
+    never computes it, only orchestrates/observes it), set `target_asset_key`
+    + `profile_source` instead of `asset_name`/`compute` — see the module
+    docstring's "Check-only" section for the full shape and the profile
+    JSON contract.
     """
 
-    asset_name: str = Field(description="Dagster asset name.")
+    asset_name: Optional[str] = Field(default=None, description="Dagster asset name. Required unless using `target_asset_key`.")
     upstream_asset_key: Optional[Union[str, List[str]]] = Field(
         default=None, description="Optional upstream asset passed to compute.",
     )
-    compute: Dict[str, Any] = Field(
-        description="`{kind: python, python: 'mod:fn'}`. Returns pandas DataFrame."
+    compute: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="`{kind: python, python: 'mod:fn'}`. Returns pandas DataFrame. Required unless using `target_asset_key`.",
+    )
+    target_asset_key: Optional[str] = Field(
+        default=None,
+        description=(
+            "Check-only mode: attach contract checks to this EXISTING asset "
+            "(computed elsewhere, not by this component) instead of defining a "
+            "new one. Requires `profile_source`. Mutually exclusive with "
+            "`asset_name`/`compute`."
+        ),
+    )
+    profile_source: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Check-only mode: how to fetch a column PROFILE (not a DataFrame) "
+            "for `target_asset_key`. `{kind: onelake_file|sql_query|s3_object, ...}` "
+            "— see component docstring for each kind's fields and the profile "
+            "JSON contract. Required when `target_asset_key` is set."
+        ),
     )
     contract: Dict[str, Any] = Field(
         description=(
@@ -1358,6 +1993,28 @@ class DataContractComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label="Data Contract", editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if self.target_asset_key is not None:
+            if self.asset_name is not None or self.compute is not None:
+                raise ValueError(
+                    "DataContractComponent: `target_asset_key` is mutually exclusive "
+                    "with `asset_name`/`compute` — use the new-asset shape or the "
+                    "check-only shape, not both."
+                )
+            if self.profile_source is None:
+                raise ValueError(
+                    "DataContractComponent: `target_asset_key` requires `profile_source`."
+                )
+            return self._build_check_only(context)
+
+        if not self.asset_name:
+            raise ValueError(
+                "DataContractComponent: `asset_name` is required unless using `target_asset_key`."
+            )
+        if not self.compute:
+            raise ValueError(
+                "DataContractComponent: `compute` is required unless using `target_asset_key`."
+            )
+
         _self = self
         asset_name = self.asset_name
         upstream_asset_key = self.upstream_asset_key
@@ -1475,6 +2132,58 @@ class DataContractComponent(dg.Component, dg.Model, dg.Resolvable):
             yield dg.Output(df, metadata=metadata)
 
         return dg.Definitions(assets=[_contract_asset])
+
+    def _build_check_only(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        """Check-only (profile_source) mode: attach `@dg.asset_check`s to an
+        EXISTING asset (`target_asset_key`), validating a fetched PROFILE
+        instead of requiring an in-process DataFrame. See the module
+        docstring's "Check-only" section for the full design.
+        """
+        target_asset_key = self.target_asset_key
+        profile_source = dict(self.profile_source or {})
+        contract = dict(self.contract)
+        on_violation = self.on_violation
+        if on_violation not in ("block", "warn"):
+            raise ValueError(f"on_violation must be block|warn; got {on_violation!r}")
+
+        kind = (profile_source.get("kind") or "").lower()
+        if kind not in ("onelake_file", "sql_query", "s3_object"):
+            raise ValueError(
+                "DataContractComponent: profile_source.kind must be one of "
+                f"onelake_file|sql_query|s3_object; got {kind!r}"
+            )
+
+        check_specs = check_specs_for_contract_profile(contract, target_asset_key)
+        asset_key = dg.AssetKey.from_user_string(target_asset_key)
+
+        @dg.multi_asset_check(
+            name=f"{target_asset_key}_data_contract",
+            specs=check_specs,
+            description=self.description or f"Check-only data contract on {target_asset_key!r} (profile_source={kind})",
+        )
+        def _contract_check(context: dg.AssetCheckExecutionContext):
+            profile = _fetch_profile(profile_source, target_asset_key)
+            results = _run_contract_from_profile(profile, contract, context, asset_key)
+            all_passed = all(r["passed"] for r in results)
+
+            for res in _emit_check_results(context, results):
+                yield res
+            _emit_profile_observation(context, asset_key, profile)
+
+            if on_violation == "block" and not all_passed:
+                failed = ", ".join(r["name"] for r in results if not r["passed"] and r.get("severity") != "warn")
+                if failed:
+                    raise dg.Failure(
+                        description=f"data_contract (check-only) violation on {target_asset_key!r} — failed checks: {failed}",
+                        metadata={
+                            "failed_checks": dg.MetadataValue.json([
+                                {"name": r["name"], "description": r["description"]}
+                                for r in results if not r["passed"] and r.get("severity") != "warn"
+                            ]),
+                        },
+                    )
+
+        return dg.Definitions(asset_checks=[_contract_check])
 
 
 # --------------------------------------------------------------------------

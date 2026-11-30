@@ -1,1 +1,6 @@
 pandas>=1.5
+# Optional -- only needed by check-only mode (target_asset_key + profile_source),
+# and only for the profile_source.kind you actually use:
+# onelake_file: azure-identity, requests
+# sql_query:    sqlalchemy>=2.0.0 (+ a DB driver for your database)
+# s3_object:    boto3

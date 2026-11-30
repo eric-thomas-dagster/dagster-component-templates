@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DataContractComponent",
-  "description": "Enforce a data contract at materialization — schema (per-column types/nullability/uniqueness/range/enum/regex), freshness SLA (max lag from prior materialization via event log), row-count SLA (drop% vs prior via event log). Emits one AssetCheckResult per contract rule + AssetObservation tagged with contract_version + owners + consumers. Contract version drives `code_version` on the asset so downstream can automatically invalidate on version bumps. Two shapes: this YAML component defines a new asset; the `@data_contract` decorator wraps an existing @dg.asset. on_violation=block raises dg.Failure (asset does not materialize); on_violation=warn materializes anyway, downstream blocks via AutomationCondition.",
+  "description": "Enforce a data contract at materialization — schema (per-column types/nullability/uniqueness/range/enum/regex), freshness SLA (max lag from prior materialization via event log), row-count SLA (drop% vs prior via event log). Emits one AssetCheckResult per contract rule + AssetObservation tagged with contract_version + owners + consumers. Contract version drives `code_version` on the asset so downstream can automatically invalidate on version bumps. Three shapes: this YAML component defines a new asset (asset_name + compute); the `@data_contract` decorator wraps an existing @dg.asset; or, for an asset whose data lives entirely in an external system, target_asset_key + profile_source attaches check-only asset_checks that validate a fetched column profile (onelake_file / sql_query / s3_object) instead of requiring an in-process DataFrame. on_violation=block raises dg.Failure (asset does not materialize); on_violation=warn materializes anyway, downstream blocks via AutomationCondition.",
   "category": "decorator",
   "icon": "ShieldCheck",
   "x-dagster-io": {
@@ -11,10 +11,10 @@
   },
   "attributes": {
     "asset_name": {
-      "description": "Dagster asset name.",
+      "description": "Dagster asset name. Required unless using `target_asset_key`.",
       "type": "string",
       "label": "Asset Name",
-      "required": true
+      "required": false
     },
     "upstream_asset_key": {
       "description": "Optional upstream asset passed to compute.",
@@ -26,8 +26,8 @@
     "compute": {
       "type": "object",
       "label": "Compute",
-      "required": true,
-      "description": "{kind: python, python: 'mod:fn'} — function returns a pandas DataFrame."
+      "required": false,
+      "description": "{kind: python, python: 'mod:fn'} — function returns a pandas DataFrame. Required unless using `target_asset_key`."
     },
     "contract": {
       "type": "object",
@@ -95,6 +95,18 @@
       "type": "string",
       "label": "On Breaking Change",
       "description": "When `detect_breaking_changes: true`, controls what happens on a breaking flag: 'warn' (default — just emit observation) or 'fail' (also raise dg.Failure and block materialization).",
+      "required": false
+    },
+    "target_asset_key": {
+      "type": "string",
+      "label": "Target Asset Key",
+      "description": "Check-only mode: attach contract checks to this EXISTING asset (computed elsewhere, not by this component) instead of defining a new one. Requires `profile_source`. Mutually exclusive with `asset_name`/`compute`.",
+      "required": false
+    },
+    "profile_source": {
+      "type": "object",
+      "label": "Profile Source",
+      "description": "Check-only mode: how to fetch a column PROFILE (not a DataFrame) for `target_asset_key`. `{kind: onelake_file\\|sql_query\\|s3_object, ...}` — see component docstring for each kind's fields and the profile JSON contract. Required when `target_asset_key` is set.",
       "required": false
     }
   },

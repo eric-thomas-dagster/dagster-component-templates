@@ -1,0 +1,105 @@
+{
+  "component_type": "dagster_community_components.EnrichedPowerBIWorkspaceComponent",
+  "description": "Wraps the native dagster_powerbi.PowerBIWorkspaceComponent (0.29.31, verified against its installed source) unchanged and adds the one capability it doesn't have: a real observation sensor polling each refreshable semantic model's REAL Power BI refresh history, emitting AssetObservation for refreshes Power BI's own schedule or a human triggered that Dagster otherwise can't see.",
+  "category": "integration",
+  "icon": "BarChart",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "AssetSpec",
+      "description": "Every asset dagster_powerbi.PowerBIWorkspaceComponent itself would produce (dashboards, reports, semantic models, data sources), passed through unchanged. Optional polling_sensor adds AssetObservation events for semantic-model refreshes Dagster didn't itself trigger."
+    }
+  },
+  "attributes": {
+    "workspace_id": {
+      "type": "string",
+      "label": "Workspace Id",
+      "description": "Power BI workspace (group) GUID.",
+      "required": true
+    },
+    "token_env_var": {
+      "type": "string",
+      "label": "Token Env Var",
+      "description": "Env var holding a direct Power BI API access token. Mutually exclusive with the service-principal fields below.",
+      "required": false,
+      "default": null
+    },
+    "client_id_env_var": {
+      "type": "string",
+      "label": "Client Id Env Var",
+      "description": "Env var holding the Entra service-principal client ID.",
+      "required": false,
+      "default": null
+    },
+    "client_secret_env_var": {
+      "type": "string",
+      "label": "Client Secret Env Var",
+      "description": "Env var holding the Entra service-principal client secret.",
+      "required": false,
+      "default": null
+    },
+    "tenant_id_env_var": {
+      "type": "string",
+      "label": "Tenant Id Env Var",
+      "description": "Env var holding the Entra tenant ID.",
+      "required": false,
+      "default": null
+    },
+    "use_workspace_scan": {
+      "type": "boolean",
+      "label": "Use Workspace Scan",
+      "description": "Passed through to the native component -- scan the whole workspace via admin APIs (fast, needs admin consent) vs. per-item calls.",
+      "required": false,
+      "default": true
+    },
+    "enable_semantic_model_refresh": {
+      "type": "boolean",
+      "label": "Enable Semantic Model Refresh",
+      "description": "Passed through to the native component -- true enables Dagster-triggered refresh for every semantic model; a list of names (not representable in this form -- edit YAML directly) enables it for only those.",
+      "required": false,
+      "default": false
+    },
+    "polling_sensor": {
+      "type": "boolean",
+      "label": "Polling Sensor",
+      "description": "Opt-in sensor polling each refreshable semantic model's REAL Power BI refresh history and emitting AssetObservation for newly-Completed refreshes -- including ones Power BI's own schedule or a human triggered, which Dagster has no other way to see.",
+      "required": false,
+      "default": false
+    },
+    "sensor_name": {
+      "type": "string",
+      "label": "Sensor Name",
+      "description": "Sensor name. Only used when polling_sensor=true.",
+      "required": false,
+      "default": "powerbi_refresh_observer"
+    },
+    "check_interval_seconds": {
+      "type": "integer",
+      "label": "Check Interval Seconds",
+      "description": "Sensor tick interval. Only used when polling_sensor=true.",
+      "required": false,
+      "default": 300
+    },
+    "refresh_history_top": {
+      "type": "integer",
+      "label": "Refresh History Top",
+      "description": "$top passed to the refresh-history endpoint each poll (Power BI's own default, if unset, is the last 60 entries).",
+      "required": false,
+      "default": 10
+    },
+    "exclude_refresh_types": {
+      "type": "array",
+      "label": "Exclude Refresh Types",
+      "description": "Refresh-history refreshType values to skip (e.g. ['ViaApi']) if you've independently confirmed in your tenant that value is safe to exclude as 'Dagster's own trigger'. Not set by default -- see the component README for why that filter isn't reliable in general.",
+      "required": false,
+      "default": null,
+      "ui:widget": "list"
+    },
+    "process_backlog_on_first_run": {
+      "type": "boolean",
+      "label": "Process Backlog On First Run",
+      "description": "If false (default), the sensor's first tick for each dataset only records a watermark -- it does not emit AssetObservations for refreshes that already existed before the sensor started.",
+      "required": false,
+      "default": false
+    }
+  }
+}

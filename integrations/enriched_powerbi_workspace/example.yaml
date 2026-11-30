@@ -1,0 +1,25 @@
+# EnrichedPowerBIWorkspaceComponent -- dagster_powerbi.PowerBIWorkspaceComponent
+# (the native, official component) plus a real refresh-history observation
+# sensor Dagster's own package doesn't provide. See the component docstring
+# for a verified limitation around Power BI's `refreshType` field.
+
+type: dagster_community_components.EnrichedPowerBIWorkspaceComponent
+attributes:
+  workspace_id: "{{ env.POWERBI_WORKSPACE_ID }}"
+
+  # Either a direct API token...
+  token_env_var: POWERBI_API_TOKEN
+  # ...or a service principal (all three required together):
+  # client_id_env_var: POWERBI_CLIENT_ID
+  # client_secret_env_var: POWERBI_CLIENT_SECRET
+  # tenant_id_env_var: POWERBI_TENANT_ID
+
+  use_workspace_scan: true
+  enable_semantic_model_refresh: true   # or a list of semantic model names
+
+  polling_sensor: true
+  sensor_name: powerbi_refresh_observer
+  check_interval_seconds: 300
+  refresh_history_top: 10
+  # exclude_refresh_types: ["ViaApi"]   # only if verified safe for your tenant
+  process_backlog_on_first_run: false

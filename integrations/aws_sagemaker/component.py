@@ -2,6 +2,20 @@
 
 Import AWS SageMaker training jobs, batch transform jobs, processing jobs, and pipelines
 as Dagster assets for orchestrating machine learning workflows.
+
+## Clone-and-launch, not purely observational
+
+Materializing a `training_job_*` / `transform_job_*` / `processing_job_*` asset
+clones a real, existing COMPLETED job's configuration (found via
+`list_training_jobs`/etc., last 30 days) and launches a REAL new job via
+`CreateTrainingJob`/`CreateTransformJob`/`CreateProcessingJob`, then polls it
+to a terminal state. This requires at least one completed job of each kind
+to already exist to use as a template -- there is no from-scratch job
+authoring here (SageMaker's job configs are large, deeply-nested, and highly
+workload-specific; cloning-and-overriding an existing job is the practical
+shape, matching this component's existing "template" design rather than
+hand-rolling a typed subset that would inevitably drop fields). Override any
+cloned field via `asset_overrides.<asset_key>.config` (see `AssetOverride`).
 """
 
 from dagster import AssetKey  # auto-added for hierarchical keys
@@ -28,22 +42,28 @@ from dagster import (
     Resolvable,
     Model,
     MetadataValue,
+    Failure,
 )
 from pydantic import Field
 
 
 # ─── Asset overrides (inline; kept per-component to preserve self-containment) ─
 #
-# Per-asset override applied after enumeration. Today supports `depends_on` —
-# a list of upstream Dagster asset keys (strings; slash-delimited becomes a
-# hierarchical AssetKey). Extend with more fields as needed (group, tags,
-# description). Matches the pattern used by the official Databricks workspace
-# component's `attributes.asset_overrides.<key>.depends_on`.
+# Per-asset override applied after enumeration. Supports `depends_on` — a list
+# of upstream Dagster asset keys (strings; slash-delimited becomes a
+# hierarchical AssetKey) — and `config`, a dict of boto3 Create*Job kwargs
+# that REPLACE the corresponding top-level key cloned from the template job
+# (not a deep merge — a nested dict value fully replaces the template's
+# version of that key, kept simple and honest about the tradeoff rather than
+# half-implementing a recursive merge). Matches the pattern used by the
+# official Databricks workspace component's
+# `attributes.asset_overrides.<key>.depends_on`.
 
 
 @dataclass
 class AssetOverride(Resolvable):
     depends_on: Optional[List[str]] = None
+    config: Optional[Dict[str, Any]] = None
 
 
 def _resolve_override_deps(
@@ -56,6 +76,106 @@ def _resolve_override_deps(
     if not ov or not ov.depends_on:
         return []
     return [AssetKey(d.split("/")) if "/" in d else AssetKey(d) for d in ov.depends_on]
+
+
+def _resolve_override_config(
+    asset_overrides: Optional[Dict[str, "AssetOverride"]],
+    lookup_key: str,
+) -> Dict[str, Any]:
+    if not asset_overrides:
+        return {}
+    ov = asset_overrides.get(lookup_key)
+    if not ov or not ov.config:
+        return {}
+    return dict(ov.config)
+
+
+# ─── Real job-launch support (clone-from-template) ─────────────────────────
+#
+# SageMaker's CreateTrainingJob/CreateTransformJob/CreateProcessingJob APIs
+# each accept a different subset of fields than their DescribeTrainingJob/
+# DescribeTransformJob/DescribeProcessingJob responses return (the describe
+# response also carries read-only/response-only fields like ARNs, status,
+# timestamps that Create* rejects). These sets were confirmed directly
+# against the installed botocore service model
+# (`client.meta.service_model.operation_model('CreateTrainingJob').input_shape.members`,
+# boto3 1.43.103 / botocore 1.43.117) rather than guessed — Create* accepts
+# a STRICT subset of what Describe* returns, so cloning requires filtering,
+# not just forwarding the describe response.
+
+_TRAINING_JOB_CLONE_FIELDS = {
+    "HyperParameters", "AlgorithmSpecification", "RoleArn", "InputDataConfig",
+    "OutputDataConfig", "ResourceConfig", "VpcConfig", "StoppingCondition",
+    "EnableNetworkIsolation", "EnableInterContainerTrafficEncryption",
+    "EnableManagedSpotTraining", "CheckpointConfig", "DebugHookConfig",
+    "DebugRuleConfigurations", "TensorBoardOutputConfig", "ExperimentConfig",
+    "ProfilerConfig", "ProfilerRuleConfigurations", "Environment", "RetryStrategy",
+    "RemoteDebugConfig", "InfraCheckConfig", "SessionChainingConfig",
+    "ServerlessJobConfig", "MlflowConfig", "ModelPackageConfig",
+}
+_TRANSFORM_JOB_CLONE_FIELDS = {
+    "ModelName", "MaxConcurrentTransforms", "ModelClientConfig", "MaxPayloadInMB",
+    "BatchStrategy", "Environment", "TransformInput", "TransformOutput",
+    "DataCaptureConfig", "TransformResources", "DataProcessing", "ExperimentConfig",
+}
+# CreateTransformJob has NO RoleArn parameter at all (confirmed against the
+# service model) -- unlike training/processing, a transform job always runs
+# under the model's own execution role. A component-level `role_arn`
+# override is therefore silently irrelevant here, not applied.
+_PROCESSING_JOB_CLONE_FIELDS = {
+    "ProcessingInputs", "ProcessingOutputConfig", "ProcessingResources",
+    "StoppingCondition", "AppSpecification", "Environment", "NetworkConfig",
+    "RoleArn", "ExperimentConfig",
+}
+
+_TERMINAL_FAILURE_STATUSES = {"Failed", "Stopped"}
+
+
+def _clone_create_kwargs(describe_response: Dict[str, Any], allowed_fields: set) -> Dict[str, Any]:
+    """Filter a Describe*Job response down to the fields Create*Job actually
+    accepts (strips ARNs/status/timestamps/other read-only response fields).
+    """
+    return {k: v for k, v in describe_response.items() if k in allowed_fields and v is not None}
+
+
+def _poll_sagemaker_job(
+    describe_call,
+    status_key: str,
+    poll_interval_seconds: int,
+    poll_timeout_seconds: int,
+    job_name: str,
+    job_kind: str,
+    log,
+) -> Dict[str, Any]:
+    """Poll a Describe*Job call until the job reaches a terminal state.
+
+    Raises `Failure` if the job ends in Failed/Stopped, or if it doesn't
+    reach a terminal state within `poll_timeout_seconds`. Returns the final
+    describe response on success.
+    """
+    deadline = time.time() + poll_timeout_seconds
+    while True:
+        resp = describe_call()
+        status = resp.get(status_key)
+        if status in ("Completed",):
+            return resp
+        if status in _TERMINAL_FAILURE_STATUSES:
+            raise Failure(
+                description=(
+                    f"SageMaker {job_kind} job {job_name!r} ended in status {status!r}: "
+                    f"{resp.get('FailureReason', 'no failure reason given')}"
+                ),
+                metadata={"job_name": job_name, "status": status},
+            )
+        if time.time() > deadline:
+            raise Failure(
+                description=(
+                    f"SageMaker {job_kind} job {job_name!r} did not reach a terminal "
+                    f"state within {poll_timeout_seconds}s (last status: {status!r})"
+                ),
+                metadata={"job_name": job_name, "last_status": status or "unknown"},
+            )
+        time.sleep(poll_interval_seconds)
 
 
 class AWSSageMakerComponent(Component, Model, Resolvable):
@@ -143,6 +263,27 @@ class AWSSageMakerComponent(Component, Model, Resolvable):
     generate_sensor: bool = Field(
         default=True,
         description="Generate observation sensor for completed jobs"
+    )
+
+    role_arn: Optional[str] = Field(
+        default=None,
+        description=(
+            "IAM execution role ARN override for newly-launched training/processing "
+            "jobs. When unset, falls back to the template job's own RoleArn (the "
+            "role the ORIGINAL completed job used). CreateTransformJob has no "
+            "RoleArn parameter at all (confirmed against the SageMaker API) -- this "
+            "override is silently irrelevant for transform jobs."
+        ),
+    )
+
+    job_poll_interval_seconds: int = Field(
+        default=30,
+        description="Interval between DescribeTrainingJob/TransformJob/ProcessingJob polls while waiting for a launched job to reach a terminal state.",
+    )
+
+    job_poll_timeout_seconds: int = Field(
+        default=3600,
+        description="Hard timeout (seconds) for a launched job to reach a terminal state before the Dagster run fails.",
     )
 
     group_name: str = Field(
@@ -307,51 +448,78 @@ class AWSSageMakerComponent(Component, Model, Resolvable):
         for job_name in job_names:
             asset_key = f"training_job_{job_name}"
             override_deps = _resolve_override_deps(self.asset_overrides, asset_key)
-
-            @asset(
-                key=AssetKey.from_user_string(asset_key),
-                deps=override_deps,
-                group_name=self.group_name,
-                metadata={
-                    "job_name": job_name,
-                    "job_type": "training",
-                    "aws_region": self.aws_region,
-                },
-            )
-            def training_asset(context: AssetExecutionContext, job_name=job_name):
-                """Create new training job based on template."""
-                session = self._get_boto3_session()
-                sagemaker = session.client("sagemaker")
-
-                # Get original job as template
-                try:
-                    orig_job = sagemaker.describe_training_job(TrainingJobName=job_name)
-
-                    # Create new job name with timestamp
-                    new_job_name = f"{job_name}-{int(datetime.utcnow().timestamp())}"
-
-                    context.log.info(f"Creating training job: {new_job_name}")
-
-                    # Create new training job (simplified - would need full config)
-                    # Note: This is a template - actual implementation needs all training job parameters
-
-                    metadata = {
-                        "original_job": job_name,
-                        "new_job_name": new_job_name,
-                        "algorithm": orig_job.get("AlgorithmSpecification", {}).get("TrainingImage", ""),
-                        "instance_type": orig_job.get("ResourceConfig", {}).get("InstanceType", ""),
-                        "note": "Template job - implement full training job creation logic"
-                    }
-
-                    return metadata
-
-                except ClientError as e:
-                    context.log.error(f"Failed to create training job: {e}")
-                    raise
-
-            assets.append(training_asset)
+            assets.append(self._make_training_asset(job_name, asset_key, override_deps))
 
         return assets
+
+    def _make_training_asset(self, job_name: str, asset_key: str, override_deps: List[AssetKey]):
+        """Factory for ONE training-job asset.
+
+        Deliberately a separate method (not a function defined inline in the
+        loop with `job_name=job_name`-style default params) -- Dagster's
+        `@asset` decorator interprets EVERY non-`context` parameter with a
+        default value as an upstream asset input dependency, not a plain
+        closure capture. A loop body that did `def f(context, job_name=job_name)`
+        would silently create a phantom dependency on a nonexistent asset
+        named `job_name` (confirmed empirically: `AssetsDefinition.keys_by_input_name`
+        showed `{'job_name': AssetKey(['job_name'])}`). A factory method gives
+        each asset its own real Python closure over `job_name`/`asset_key`
+        instead, with `context` as the compute function's only parameter.
+        """
+
+        @asset(
+            key=AssetKey.from_user_string(asset_key),
+            deps=override_deps,
+            group_name=self.group_name,
+            metadata={
+                "job_name": job_name,
+                "job_type": "training",
+                "aws_region": self.aws_region,
+            },
+        )
+        def training_asset(context: AssetExecutionContext):
+            """Clone the template job's config and launch a REAL new training job
+            (CreateTrainingJob), then poll it to a terminal state."""
+            session = self._get_boto3_session()
+            sagemaker = session.client("sagemaker")
+
+            try:
+                orig_job = sagemaker.describe_training_job(TrainingJobName=job_name)
+                new_job_name = f"{job_name}-{int(datetime.utcnow().timestamp())}"
+
+                create_kwargs = _clone_create_kwargs(orig_job, _TRAINING_JOB_CLONE_FIELDS)
+                create_kwargs["TrainingJobName"] = new_job_name
+                if self.role_arn:
+                    create_kwargs["RoleArn"] = self.role_arn
+                create_kwargs.update(_resolve_override_config(self.asset_overrides, asset_key))
+
+                context.log.info(f"Launching training job: {new_job_name}")
+                sagemaker.create_training_job(**create_kwargs)
+
+                final = _poll_sagemaker_job(
+                    describe_call=lambda: sagemaker.describe_training_job(TrainingJobName=new_job_name),
+                    status_key="TrainingJobStatus",
+                    poll_interval_seconds=self.job_poll_interval_seconds,
+                    poll_timeout_seconds=self.job_poll_timeout_seconds,
+                    job_name=new_job_name,
+                    job_kind="training",
+                    log=context.log,
+                )
+
+                return {
+                    "original_job": job_name,
+                    "new_job_name": new_job_name,
+                    "status": final.get("TrainingJobStatus", ""),
+                    "algorithm": final.get("AlgorithmSpecification", {}).get("TrainingImage", ""),
+                    "instance_type": final.get("ResourceConfig", {}).get("InstanceType", ""),
+                    "role_arn": create_kwargs.get("RoleArn", ""),
+                }
+
+            except ClientError as e:
+                context.log.error(f"Failed to create training job: {e}")
+                raise
+
+        return training_asset
 
     def _get_transform_job_assets(self, session: boto3.Session) -> List:
         """Generate transform job assets."""
@@ -361,46 +529,67 @@ class AWSSageMakerComponent(Component, Model, Resolvable):
         for job_name in job_names:
             asset_key = f"transform_job_{job_name}"
             override_deps = _resolve_override_deps(self.asset_overrides, asset_key)
-
-            @asset(
-                key=AssetKey.from_user_string(asset_key),
-                deps=override_deps,
-                group_name=self.group_name,
-                metadata={
-                    "job_name": job_name,
-                    "job_type": "transform",
-                    "aws_region": self.aws_region,
-                },
-            )
-            def transform_asset(context: AssetExecutionContext, job_name=job_name):
-                """Create new transform job based on template."""
-                session = self._get_boto3_session()
-                sagemaker = session.client("sagemaker")
-
-                try:
-                    orig_job = sagemaker.describe_transform_job(TransformJobName=job_name)
-
-                    new_job_name = f"{job_name}-{int(datetime.utcnow().timestamp())}"
-
-                    context.log.info(f"Creating transform job: {new_job_name}")
-
-                    metadata = {
-                        "original_job": job_name,
-                        "new_job_name": new_job_name,
-                        "model_name": orig_job.get("ModelName", ""),
-                        "instance_type": orig_job.get("TransformResources", {}).get("InstanceType", ""),
-                        "note": "Template job - implement full transform job creation logic"
-                    }
-
-                    return metadata
-
-                except ClientError as e:
-                    context.log.error(f"Failed to create transform job: {e}")
-                    raise
-
-            assets.append(transform_asset)
+            assets.append(self._make_transform_asset(job_name, asset_key, override_deps))
 
         return assets
+
+    def _make_transform_asset(self, job_name: str, asset_key: str, override_deps: List[AssetKey]):
+        """Factory for ONE transform-job asset -- see `_make_training_asset`'s
+        docstring for why this is a factory method, not an inline closure
+        with default-param loop-variable capture."""
+
+        @asset(
+            key=AssetKey.from_user_string(asset_key),
+            deps=override_deps,
+            group_name=self.group_name,
+            metadata={
+                "job_name": job_name,
+                "job_type": "transform",
+                "aws_region": self.aws_region,
+            },
+        )
+        def transform_asset(context: AssetExecutionContext):
+            """Clone the template job's config and launch a REAL new transform job
+            (CreateTransformJob), then poll it to a terminal state."""
+            session = self._get_boto3_session()
+            sagemaker = session.client("sagemaker")
+
+            try:
+                orig_job = sagemaker.describe_transform_job(TransformJobName=job_name)
+                new_job_name = f"{job_name}-{int(datetime.utcnow().timestamp())}"
+
+                # CreateTransformJob has no RoleArn param -- self.role_arn is
+                # deliberately not applied here (see the field's own docstring).
+                create_kwargs = _clone_create_kwargs(orig_job, _TRANSFORM_JOB_CLONE_FIELDS)
+                create_kwargs["TransformJobName"] = new_job_name
+                create_kwargs.update(_resolve_override_config(self.asset_overrides, asset_key))
+
+                context.log.info(f"Launching transform job: {new_job_name}")
+                sagemaker.create_transform_job(**create_kwargs)
+
+                final = _poll_sagemaker_job(
+                    describe_call=lambda: sagemaker.describe_transform_job(TransformJobName=new_job_name),
+                    status_key="TransformJobStatus",
+                    poll_interval_seconds=self.job_poll_interval_seconds,
+                    poll_timeout_seconds=self.job_poll_timeout_seconds,
+                    job_name=new_job_name,
+                    job_kind="transform",
+                    log=context.log,
+                )
+
+                return {
+                    "original_job": job_name,
+                    "new_job_name": new_job_name,
+                    "status": final.get("TransformJobStatus", ""),
+                    "model_name": final.get("ModelName", ""),
+                    "instance_type": final.get("TransformResources", {}).get("InstanceType", ""),
+                }
+
+            except ClientError as e:
+                context.log.error(f"Failed to create transform job: {e}")
+                raise
+
+        return transform_asset
 
     def _get_processing_job_assets(self, session: boto3.Session) -> List:
         """Generate processing job assets."""
@@ -410,45 +599,67 @@ class AWSSageMakerComponent(Component, Model, Resolvable):
         for job_name in job_names:
             asset_key = f"processing_job_{job_name}"
             override_deps = _resolve_override_deps(self.asset_overrides, asset_key)
-
-            @asset(
-                key=AssetKey.from_user_string(asset_key),
-                deps=override_deps,
-                group_name=self.group_name,
-                metadata={
-                    "job_name": job_name,
-                    "job_type": "processing",
-                    "aws_region": self.aws_region,
-                },
-            )
-            def processing_asset(context: AssetExecutionContext, job_name=job_name):
-                """Create new processing job based on template."""
-                session = self._get_boto3_session()
-                sagemaker = session.client("sagemaker")
-
-                try:
-                    orig_job = sagemaker.describe_processing_job(ProcessingJobName=job_name)
-
-                    new_job_name = f"{job_name}-{int(datetime.utcnow().timestamp())}"
-
-                    context.log.info(f"Creating processing job: {new_job_name}")
-
-                    metadata = {
-                        "original_job": job_name,
-                        "new_job_name": new_job_name,
-                        "instance_type": orig_job.get("ProcessingResources", {}).get("ClusterConfig", {}).get("InstanceType", ""),
-                        "note": "Template job - implement full processing job creation logic"
-                    }
-
-                    return metadata
-
-                except ClientError as e:
-                    context.log.error(f"Failed to create processing job: {e}")
-                    raise
-
-            assets.append(processing_asset)
+            assets.append(self._make_processing_asset(job_name, asset_key, override_deps))
 
         return assets
+
+    def _make_processing_asset(self, job_name: str, asset_key: str, override_deps: List[AssetKey]):
+        """Factory for ONE processing-job asset -- see `_make_training_asset`'s
+        docstring for why this is a factory method, not an inline closure
+        with default-param loop-variable capture."""
+
+        @asset(
+            key=AssetKey.from_user_string(asset_key),
+            deps=override_deps,
+            group_name=self.group_name,
+            metadata={
+                "job_name": job_name,
+                "job_type": "processing",
+                "aws_region": self.aws_region,
+            },
+        )
+        def processing_asset(context: AssetExecutionContext):
+            """Clone the template job's config and launch a REAL new processing job
+            (CreateProcessingJob), then poll it to a terminal state."""
+            session = self._get_boto3_session()
+            sagemaker = session.client("sagemaker")
+
+            try:
+                orig_job = sagemaker.describe_processing_job(ProcessingJobName=job_name)
+                new_job_name = f"{job_name}-{int(datetime.utcnow().timestamp())}"
+
+                create_kwargs = _clone_create_kwargs(orig_job, _PROCESSING_JOB_CLONE_FIELDS)
+                create_kwargs["ProcessingJobName"] = new_job_name
+                if self.role_arn:
+                    create_kwargs["RoleArn"] = self.role_arn
+                create_kwargs.update(_resolve_override_config(self.asset_overrides, asset_key))
+
+                context.log.info(f"Launching processing job: {new_job_name}")
+                sagemaker.create_processing_job(**create_kwargs)
+
+                final = _poll_sagemaker_job(
+                    describe_call=lambda: sagemaker.describe_processing_job(ProcessingJobName=new_job_name),
+                    status_key="ProcessingJobStatus",
+                    poll_interval_seconds=self.job_poll_interval_seconds,
+                    poll_timeout_seconds=self.job_poll_timeout_seconds,
+                    job_name=new_job_name,
+                    job_kind="processing",
+                    log=context.log,
+                )
+
+                return {
+                    "original_job": job_name,
+                    "new_job_name": new_job_name,
+                    "status": final.get("ProcessingJobStatus", ""),
+                    "instance_type": final.get("ProcessingResources", {}).get("ClusterConfig", {}).get("InstanceType", ""),
+                    "role_arn": create_kwargs.get("RoleArn", ""),
+                }
+
+            except ClientError as e:
+                context.log.error(f"Failed to create processing job: {e}")
+                raise
+
+        return processing_asset
 
     def _get_pipeline_assets(self, session: boto3.Session) -> List:
         """Generate pipeline assets."""
@@ -459,46 +670,54 @@ class AWSSageMakerComponent(Component, Model, Resolvable):
             pipeline_name = pipeline["name"]
             asset_key = f"pipeline_{pipeline_name}"
             override_deps = _resolve_override_deps(self.asset_overrides, asset_key)
-
-            @asset(
-                key=AssetKey.from_user_string(asset_key),
-                deps=override_deps,
-                group_name=self.group_name,
-                metadata={
-                    "pipeline_name": pipeline_name,
-                    "aws_region": self.aws_region,
-                },
-            )
-            def pipeline_asset(context: AssetExecutionContext, pipeline_name=pipeline_name):
-                """Start SageMaker pipeline execution."""
-                session = self._get_boto3_session()
-                sagemaker = session.client("sagemaker")
-
-                try:
-                    # Start pipeline execution
-                    response = sagemaker.start_pipeline_execution(
-                        PipelineName=pipeline_name,
-                        PipelineExecutionDisplayName=f"execution-{int(datetime.utcnow().timestamp())}"
-                    )
-
-                    execution_arn = response["PipelineExecutionArn"]
-                    context.log.info(f"Pipeline execution started: {execution_arn}")
-
-                    metadata = {
-                        "pipeline_name": pipeline_name,
-                        "execution_arn": execution_arn,
-                        "status": "Executing"
-                    }
-
-                    return metadata
-
-                except ClientError as e:
-                    context.log.error(f"Failed to start pipeline: {e}")
-                    raise
-
-            assets.append(pipeline_asset)
+            assets.append(self._make_pipeline_asset(pipeline_name, asset_key, override_deps))
 
         return assets
+
+    def _make_pipeline_asset(self, pipeline_name: str, asset_key: str, override_deps: List[AssetKey]):
+        """Factory for ONE pipeline asset -- see `_make_training_asset`'s
+        docstring for why this is a factory method, not an inline closure
+        with default-param loop-variable capture (this one was ALREADY
+        broken this way before this fix: `pipeline_name=pipeline_name` made
+        Dagster treat `pipeline_name` as a phantom upstream asset dependency)."""
+
+        @asset(
+            key=AssetKey.from_user_string(asset_key),
+            deps=override_deps,
+            group_name=self.group_name,
+            metadata={
+                "pipeline_name": pipeline_name,
+                "aws_region": self.aws_region,
+            },
+        )
+        def pipeline_asset(context: AssetExecutionContext):
+            """Start SageMaker pipeline execution."""
+            session = self._get_boto3_session()
+            sagemaker = session.client("sagemaker")
+
+            try:
+                # Start pipeline execution
+                response = sagemaker.start_pipeline_execution(
+                    PipelineName=pipeline_name,
+                    PipelineExecutionDisplayName=f"execution-{int(datetime.utcnow().timestamp())}"
+                )
+
+                execution_arn = response["PipelineExecutionArn"]
+                context.log.info(f"Pipeline execution started: {execution_arn}")
+
+                metadata = {
+                    "pipeline_name": pipeline_name,
+                    "execution_arn": execution_arn,
+                    "status": "Executing"
+                }
+
+                return metadata
+
+            except ClientError as e:
+                context.log.error(f"Failed to start pipeline: {e}")
+                raise
+
+        return pipeline_asset
 
     def _get_observation_sensor(self, session: boto3.Session):
         """Generate sensor to observe SageMaker jobs and pipelines."""

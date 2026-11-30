@@ -405,10 +405,17 @@ def _build_adf_defs(
     _retry_policy = None
     if retry_policy_max_retries is not None:
         from dagster import Backoff, RetryPolicy
+        _backoff_name = (retry_policy_backoff or "fixed").lower()
+        # 'fixed' -> no backoff= kwarg at all. dagster's own calculate_delay():
+        # backoff=None returns the constant base_delay on every attempt (no
+        # LINEAR/EXPONENTIAL member maps to "fixed" -- passing "fixed" to
+        # Backoff[...] raised a real KeyError before this fix -- same bug found
+        # and fixed in shell_command_asset and aws_glue).
+        _backoff = None if _backoff_name == "fixed" else Backoff[_backoff_name.upper()]
         _retry_policy = RetryPolicy(
             max_retries=retry_policy_max_retries,
             delay=retry_policy_delay_seconds or 1,
-            backoff=Backoff[retry_policy_backoff.upper()],
+            backoff=_backoff,
         )
 
     # Default kinds for ADF pipelines + any user additions

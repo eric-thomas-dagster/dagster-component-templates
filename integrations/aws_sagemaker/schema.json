@@ -107,6 +107,27 @@
       "default": true,
       "ui:widget": "checkbox"
     },
+    "role_arn": {
+      "type": "string",
+      "label": "Role Arn",
+      "description": "IAM execution role ARN override for newly-launched training/processing jobs. When unset, falls back to the template job's own RoleArn (the role the ORIGINAL completed job used). CreateTransformJob has no RoleArn parameter at all (confirmed against the SageMaker API) -- this override is silently irrelevant for transform jobs.",
+      "required": false,
+      "default": null
+    },
+    "job_poll_interval_seconds": {
+      "type": "integer",
+      "label": "Job Poll Interval Seconds",
+      "description": "Interval between DescribeTrainingJob/TransformJob/ProcessingJob polls while waiting for a launched job to reach a terminal state.",
+      "required": false,
+      "default": 30
+    },
+    "job_poll_timeout_seconds": {
+      "type": "integer",
+      "label": "Job Poll Timeout Seconds",
+      "description": "Hard timeout (seconds) for a launched job to reach a terminal state before the Dagster run fails.",
+      "required": false,
+      "default": 3600
+    },
     "group_name": {
       "type": "string",
       "label": "Group Name",

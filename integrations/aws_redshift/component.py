@@ -189,20 +189,28 @@ class AWSRedshiftComponent(Component, Model, Resolvable):
         return True
 
     def _execute_sql(self, session: boto3.Session, sql: str, context: AssetExecutionContext) -> Dict[str, Any]:
-        """Execute SQL statement using Redshift Data API."""
-        redshift_data = session.client("redshift-data")
-
-        # Build execution parameters
+        """Execute SQL statement using Redshift Data API against this component's
+        OWN cluster_identifier/database/db_user/secret_arn."""
         exec_params = {
             "ClusterIdentifier": self.cluster_identifier,
             "Database": self.database,
             "Sql": sql,
         }
-
         if self.secret_arn:
             exec_params["SecretArn"] = self.secret_arn
         elif self.db_user:
             exec_params["DbUser"] = self.db_user
+        return self._execute_sql_with_params(session, exec_params, context)
+
+    def _execute_sql_with_params(
+        self, session: boto3.Session, exec_params: Dict[str, Any], context: AssetExecutionContext,
+    ) -> Dict[str, Any]:
+        """Execute a fully-specified Redshift Data API statement (`execute_statement`
+        kwargs built by the caller) and poll it to completion. Factored out of
+        `_execute_sql` so a scheduled-query asset can execute with the EventBridge
+        rule's OWN `Database`/`DbUser`/`SecretArn`/`Sql` -- which may differ from
+        this component's own defaults -- without duplicating the poll loop."""
+        redshift_data = session.client("redshift-data")
 
         try:
             # Execute statement
@@ -357,11 +365,156 @@ class AWSRedshiftComponent(Component, Model, Resolvable):
         except ClientError as e:
             raise Exception(f"Failed to list materialized views: {e}")
 
+    def _list_scheduled_queries(self, session: boto3.Session) -> List[Dict[str, Any]]:
+        """List Redshift scheduled queries.
+
+        Confirmed directly against the installed botocore service model
+        (`events` client, boto3 1.43.103): AWS's own "schedule a query"
+        feature for Redshift creates an Amazon EventBridge (classic
+        `events`, NOT the separate `scheduler` service) RULE with a
+        `ScheduleExpression` whose TARGET carries a `RedshiftDataParameters`
+        block (`Database` required; `DbUser`/`SecretManagerArn`/`Sql`/
+        `Sqls`/`StatementName` optional) -- this matches AWS's own
+        documented "Scheduling Amazon Redshift Data API operations with
+        Amazon EventBridge" pattern. A rule matches this component when its
+        target's `RedshiftDataParameters.Database` equals `self.database`;
+        cluster/workgroup matching isn't attempted since the target's own
+        `Arn` format differs between provisioned clusters and Redshift
+        Serverless workgroups and parsing it would be unconfirmed guesswork.
+        """
+        events = session.client("events")
+        matches: List[Dict[str, Any]] = []
+
+        try:
+            rule_paginator = events.get_paginator("list_rules")
+            for rule_page in rule_paginator.paginate():
+                for rule in rule_page.get("Rules", []):
+                    rule_name = rule.get("Name", "")
+                    schedule_expression = rule.get("ScheduleExpression")
+                    if not schedule_expression:
+                        continue  # event-pattern rule, not a scheduled one
+                    if not self._matches_filters(rule_name):
+                        continue
+
+                    target_paginator = events.get_paginator("list_targets_by_rule")
+                    for target_page in target_paginator.paginate(Rule=rule_name):
+                        for target in target_page.get("Targets", []):
+                            rdp = target.get("RedshiftDataParameters")
+                            if not rdp:
+                                continue
+                            if rdp.get("Database") != self.database:
+                                continue
+                            matches.append({
+                                "rule_name": rule_name,
+                                "schedule_expression": schedule_expression,
+                                "target_id": target.get("Id", ""),
+                                "redshift_data_parameters": rdp,
+                            })
+
+        except ClientError as e:
+            raise Exception(f"Failed to list EventBridge rules/targets: {e}")
+
+        return matches
+
     def _get_scheduled_query_assets(self, session: boto3.Session) -> List:
-        """Generate scheduled query assets."""
-        # Note: Redshift scheduled queries are managed via EventBridge Scheduler
-        # This is a placeholder - implementation would require EventBridge integration
-        return []
+        """Generate scheduled query assets -- one per matched EventBridge rule
+        target whose RedshiftDataParameters.Database matches this component."""
+        assets = []
+        scheduled_queries = self._list_scheduled_queries(session)
+
+        for sq in scheduled_queries:
+            asset_key = f"scheduled_query_{sq['rule_name']}"
+            override_deps = _resolve_override_deps(self.asset_overrides, asset_key)
+            assets.append(self._make_scheduled_query_asset(sq, asset_key, override_deps))
+
+        return assets
+
+    def _make_scheduled_query_asset(self, sq: Dict[str, Any], asset_key: str, override_deps: List[AssetKey]):
+        """Factory for ONE scheduled-query asset -- a real closure over `sq`/
+        `asset_key` (not a loop-body default param -- see `_make_procedure_asset`'s
+        docstring for why that pattern is broken)."""
+        rule_name = sq["rule_name"]
+        rdp = sq["redshift_data_parameters"]
+
+        @asset(
+            key=AssetKey.from_user_string(asset_key),
+            deps=override_deps,
+            group_name=self.group_name,
+            metadata={
+                "rule_name": rule_name,
+                "schedule_expression": sq["schedule_expression"],
+                "database": rdp.get("Database", ""),
+            },
+        )
+        def scheduled_query_asset(context: AssetExecutionContext):
+            """Re-execute this EventBridge-scheduled Redshift query NOW, via
+            Dagster, using the SAME RedshiftDataParameters the schedule itself
+            carries (Database/DbUser/SecretManagerArn/Sql(s))."""
+            session = self._get_boto3_session()
+            redshift_data = session.client("redshift-data")
+
+            exec_params: Dict[str, Any] = {"Database": rdp["Database"]}
+            if self.cluster_identifier:
+                exec_params["ClusterIdentifier"] = self.cluster_identifier
+            if rdp.get("SecretManagerArn"):
+                exec_params["SecretArn"] = rdp["SecretManagerArn"]
+            elif rdp.get("DbUser"):
+                exec_params["DbUser"] = rdp["DbUser"]
+            elif self.secret_arn:
+                exec_params["SecretArn"] = self.secret_arn
+            elif self.db_user:
+                exec_params["DbUser"] = self.db_user
+
+            sqls = rdp.get("Sqls")
+            if sqls:
+                context.log.info(f"Re-executing scheduled query batch for rule {rule_name!r} ({len(sqls)} statement(s))")
+                response = redshift_data.batch_execute_statement(Sqls=list(sqls), **exec_params)
+                statement_id = response["Id"]
+                result = self._poll_statement(redshift_data, statement_id, context)
+            else:
+                sql = rdp.get("Sql")
+                if not sql:
+                    raise Exception(
+                        f"Scheduled query rule {rule_name!r}'s RedshiftDataParameters has "
+                        "neither Sql nor Sqls set -- nothing to execute."
+                    )
+                context.log.info(f"Re-executing scheduled query for rule {rule_name!r}")
+                exec_params["Sql"] = sql
+                result = self._execute_sql_with_params(session, exec_params, context)
+
+            return {
+                "rule_name": rule_name,
+                "schedule_expression": sq["schedule_expression"],
+                **result,
+            }
+
+        return scheduled_query_asset
+
+    def _poll_statement(self, redshift_data, statement_id: str, context: AssetExecutionContext) -> Dict[str, Any]:
+        """Poll a (possibly batch) statement id to a terminal state -- shared
+        by `batch_execute_statement` callers (describe_statement works for
+        both single and batch statement ids)."""
+        max_wait = 600
+        poll_interval = 2
+        elapsed = 0
+        while elapsed < max_wait:
+            describe_response = redshift_data.describe_statement(Id=statement_id)
+            status = describe_response["Status"]
+            if status == "FINISHED":
+                return {
+                    "statement_id": statement_id,
+                    "status": status,
+                    "duration_ms": describe_response.get("Duration", 0) / 1000000,
+                    "rows_affected": describe_response.get("ResultRows", 0),
+                }
+            if status == "FAILED":
+                raise Exception(f"SQL execution failed: {describe_response.get('Error', 'Unknown error')}")
+            if status == "ABORTED":
+                raise Exception("SQL execution was aborted")
+            time.sleep(poll_interval)
+            elapsed += poll_interval
+        context.log.warning(f"Statement execution timed out after {max_wait} seconds")
+        return {"statement_id": statement_id, "status": "TIMEOUT"}
 
     def _get_stored_procedure_assets(self, session: boto3.Session) -> List:
         """Generate stored procedure assets."""
@@ -371,36 +524,51 @@ class AWSRedshiftComponent(Component, Model, Resolvable):
         for proc_name in procedures:
             asset_key = f"procedure_{proc_name}"
             override_deps = _resolve_override_deps(self.asset_overrides, asset_key)
-
-            @asset(
-                key=AssetKey.from_user_string(asset_key),
-                deps=override_deps,
-                group_name=self.group_name,
-                metadata={
-                    "procedure_name": proc_name,
-                    "schema": self.schema_name,
-                    "cluster": self.cluster_identifier,
-                },
-            )
-            def procedure_asset(context: AssetExecutionContext, proc_name=proc_name):
-                """Execute Redshift stored procedure."""
-                session = self._get_boto3_session()
-
-                # Call stored procedure
-                sql = f"CALL {self.schema_name}.{proc_name}();"
-                context.log.info(f"Executing stored procedure: {sql}")
-
-                result = self._execute_sql(session, sql, context)
-
-                return {
-                    "procedure_name": proc_name,
-                    "schema": self.schema_name,
-                    **result,
-                }
-
-            assets.append(procedure_asset)
+            assets.append(self._make_procedure_asset(proc_name, asset_key, override_deps))
 
         return assets
+
+    def _make_procedure_asset(self, proc_name: str, asset_key: str, override_deps: List[AssetKey]):
+        """Factory for ONE stored-procedure asset.
+
+        Deliberately a separate method, not a function defined inline in the
+        loop with `proc_name=proc_name`-style default params -- Dagster's
+        `@asset` decorator treats every non-`context` parameter with a
+        default value as an upstream asset INPUT DEPENDENCY, not a plain
+        closure capture (confirmed empirically: the original pattern here
+        silently created a phantom dependency on a nonexistent asset named
+        `proc_name`). A factory method gives each asset a real Python
+        closure instead, with `context` as the compute function's only
+        parameter.
+        """
+
+        @asset(
+            key=AssetKey.from_user_string(asset_key),
+            deps=override_deps,
+            group_name=self.group_name,
+            metadata={
+                "procedure_name": proc_name,
+                "schema": self.schema_name,
+                "cluster": self.cluster_identifier,
+            },
+        )
+        def procedure_asset(context: AssetExecutionContext):
+            """Execute Redshift stored procedure."""
+            session = self._get_boto3_session()
+
+            # Call stored procedure
+            sql = f"CALL {self.schema_name}.{proc_name}();"
+            context.log.info(f"Executing stored procedure: {sql}")
+
+            result = self._execute_sql(session, sql, context)
+
+            return {
+                "procedure_name": proc_name,
+                "schema": self.schema_name,
+                **result,
+            }
+
+        return procedure_asset
 
     def _get_materialized_view_assets(self, session: boto3.Session) -> List:
         """Generate materialized view assets."""
@@ -412,36 +580,42 @@ class AWSRedshiftComponent(Component, Model, Resolvable):
             simple_name = view_name.split('.')[-1]
             asset_key = f"matview_{simple_name}"
             override_deps = _resolve_override_deps(self.asset_overrides, asset_key)
-
-            @asset(
-                key=AssetKey.from_user_string(asset_key),
-                deps=override_deps,
-                group_name=self.group_name,
-                metadata={
-                    "view_name": view_name,
-                    "schema": self.schema_name,
-                    "cluster": self.cluster_identifier,
-                },
-            )
-            def matview_asset(context: AssetExecutionContext, view_name=view_name):
-                """Refresh Redshift materialized view."""
-                session = self._get_boto3_session()
-
-                # Refresh materialized view
-                sql = f"REFRESH MATERIALIZED VIEW {view_name};"
-                context.log.info(f"Refreshing materialized view: {sql}")
-
-                result = self._execute_sql(session, sql, context)
-
-                return {
-                    "view_name": view_name,
-                    "schema": self.schema_name,
-                    **result,
-                }
-
-            assets.append(matview_asset)
+            assets.append(self._make_matview_asset(view_name, asset_key, override_deps))
 
         return assets
+
+    def _make_matview_asset(self, view_name: str, asset_key: str, override_deps: List[AssetKey]):
+        """Factory for ONE materialized-view asset -- see `_make_procedure_asset`'s
+        docstring for why this is a factory method, not an inline closure
+        with default-param loop-variable capture."""
+
+        @asset(
+            key=AssetKey.from_user_string(asset_key),
+            deps=override_deps,
+            group_name=self.group_name,
+            metadata={
+                "view_name": view_name,
+                "schema": self.schema_name,
+                "cluster": self.cluster_identifier,
+            },
+        )
+        def matview_asset(context: AssetExecutionContext):
+            """Refresh Redshift materialized view."""
+            session = self._get_boto3_session()
+
+            # Refresh materialized view
+            sql = f"REFRESH MATERIALIZED VIEW {view_name};"
+            context.log.info(f"Refreshing materialized view: {sql}")
+
+            result = self._execute_sql(session, sql, context)
+
+            return {
+                "view_name": view_name,
+                "schema": self.schema_name,
+                **result,
+            }
+
+        return matview_asset
 
     @classmethod
     def get_form_config(cls):

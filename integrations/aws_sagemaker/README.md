@@ -52,6 +52,9 @@ botocore>=1.29.0
 | `import_pipelines` | `bool` | `true` | Import pipeline definitions as materializable assets |
 | `exclude_name_pattern` | `str` | — | Regex pattern to exclude entities by name |
 | `generate_sensor` | `bool` | `true` | Generate observation sensor for completed jobs |
+| `role_arn` | `str` | — | IAM execution role ARN override for newly-launched training/processing jobs. When unset, falls back to the template job's own RoleArn (the role the ORIGINAL completed job used). CreateTransformJob has no RoleArn paramete… _(full docs in schema.json + component README)_ |
+| `job_poll_interval_seconds` | `int` | `30` | Interval between DescribeTrainingJob/TransformJob/ProcessingJob polls while waiting for a launched job to reach a terminal state. |
+| `job_poll_timeout_seconds` | `int` | `3600` | Hard timeout (seconds) for a launched job to reach a terminal state before the Dagster run fails. |
 | `asset_overrides` | `Dict[str, AssetOverride]` | — | Per-asset overrides keyed by the emitted asset's name (e.g. `training_job_xgboost_v1`, `pipeline_customer_scoring`). Today supports `depends_on: [upstream_key, ...]` to add Dagster asset dependencies. Matches the pattern… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)

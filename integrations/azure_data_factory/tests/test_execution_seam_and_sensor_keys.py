@@ -237,3 +237,46 @@ def test_sensor_skips_a_run_for_a_pipeline_not_in_the_imported_set():
     sensor_def = next(iter(defs.sensors))
     result = sensor_def(dg.build_sensor_context())
     assert not result.asset_events
+
+
+# --------------------------------------------------------------------------
+# retry_policy_backoff="fixed" -- same crash bug class found and fixed in
+# shell_command_asset and aws_glue (dagster.Backoff has no FIXED member;
+# "fixed" now means no backoff= kwarg at all instead of raising KeyError).
+# --------------------------------------------------------------------------
+
+
+def test_retry_policy_backoff_fixed_does_not_crash():
+    fake = _FakeClient()
+    defs = mod._build_adf_defs(
+        pipelines=[{"name": "nightly_ingest"}], trigger_names=[],
+        subscription_id="s", resource_group_name="rg", factory_name="f",
+        tenant_id=None, client_id=None, client_secret=None,
+        group_name="adf", import_pipelines=True, import_triggers=False,
+        generate_sensor=False, poll_interval_seconds=60,
+        filter_by_name_pattern=None, exclude_name_pattern=None,
+        retry_policy_max_retries=3, retry_policy_backoff="fixed",
+        get_client_fn=lambda *a: fake,
+    )
+    pipeline_asset = next(iter(defs.assets))
+    retry_policy = pipeline_asset.node_def.retry_policy
+    assert retry_policy is not None
+    assert retry_policy.backoff is None
+    assert retry_policy.max_retries == 3
+
+
+def test_retry_policy_backoff_exponential_still_works():
+    fake = _FakeClient()
+    defs = mod._build_adf_defs(
+        pipelines=[{"name": "nightly_ingest"}], trigger_names=[],
+        subscription_id="s", resource_group_name="rg", factory_name="f",
+        tenant_id=None, client_id=None, client_secret=None,
+        group_name="adf", import_pipelines=True, import_triggers=False,
+        generate_sensor=False, poll_interval_seconds=60,
+        filter_by_name_pattern=None, exclude_name_pattern=None,
+        retry_policy_max_retries=2, retry_policy_backoff="exponential",
+        get_client_fn=lambda *a: fake,
+    )
+    pipeline_asset = next(iter(defs.assets))
+    retry_policy = pipeline_asset.node_def.retry_policy
+    assert retry_policy.backoff == dg.Backoff.EXPONENTIAL

@@ -393,6 +393,185 @@ def _make_glue_job_multi_asset(specs, job_name, safe_name, creds, poll_interval_
     return _glue_job_multi_asset
 
 
+# ── Factory functions for the remaining 5 entity types ─────────────────────────
+#
+# These used to be defined INLINE in their own loops with `x=x`-style
+# default-param loop-variable capture -- the exact bug `_make_glue_job_asset`'s
+# own docstring above already describes and attributes to a fix in
+# ssis_workspace/step_functions_asset, but which had regressed back into this
+# same file for catalog tables, crawlers, workflows, DataBrew jobs, and data
+# quality rulesets (confirmed empirically: `AssetsDefinition.keys_by_input_name`
+# showed phantom dependencies like `{'_creds': AssetKey(['_creds'])}`). Factory
+# functions give each asset a real Python closure instead.
+
+def _make_catalog_asset(t, database, table_name, asset_key, group_name, creds):
+    @dg.observable_source_asset(
+        name=asset_key,
+        group_name=group_name,
+        description=f"Glue Data Catalog table: {database}.{table_name}",
+        metadata={
+            "glue_database": database,
+            "glue_table": table_name,
+            "glue_location": dg.MetadataValue.text(t.get("location") or ""),
+            "entity_type": "catalog_table",
+        },
+    )
+    def _catalog_asset(context: dg.AssetExecutionContext):
+        # `@observable_source_asset` requires DataVersion/ObserveResult, NOT an
+        # arbitrary return value -- this previously returned a plain dict,
+        # which raises DagsterInvalidObservationError the moment it's actually
+        # executed (confirmed -- this path had no test coverage before).
+        client = _make_glue_client(**creds)
+        try:
+            table_data = client.get_table(DatabaseName=database, Name=table_name)["Table"]
+            update_time = table_data.get("UpdateTime")
+            return dg.ObserveResult(
+                data_version=dg.DataVersion(str(update_time) if update_time else "unknown"),
+                metadata={
+                    "database": database,
+                    "table": table_name,
+                    "location": table_data.get("StorageDescriptor", {}).get("Location"),
+                    "update_time": str(update_time) if update_time else None,
+                    "row_count": table_data.get("Parameters", {}).get("numRows", "N/A"),
+                },
+            )
+        except Exception as exc:
+            context.log.warning(f"Could not get table info for {database}.{table_name}: {exc}")
+            return dg.ObserveResult(
+                data_version=dg.DataVersion("unknown"),
+                metadata={"database": database, "table": table_name},
+            )
+
+    return _catalog_asset
+
+
+def _make_crawler_asset(crawler, crawler_name, asset_key, group_name, creds, retry_policy):
+    @dg.asset(
+        retry_policy=retry_policy,
+        key=dg.AssetKey.from_user_string(asset_key),
+        group_name=group_name,
+        description=crawler.get("description") or f"AWS Glue crawler: {crawler_name}",
+        metadata={
+            "glue_crawler_name": dg.MetadataValue.text(crawler_name),
+            "glue_role": dg.MetadataValue.text(crawler.get("role") or ""),
+            "glue_database": dg.MetadataValue.text(crawler.get("database_name") or ""),
+            "entity_type": "glue_crawler",
+        },
+    )
+    def _crawler_asset(context: dg.AssetExecutionContext):
+        client = _make_glue_client(**creds)
+        client.start_crawler(Name=crawler_name)
+        context.log.info(f"Started Glue crawler: {crawler_name}")
+
+        crawler_data = client.get_crawler(Name=crawler_name)["Crawler"]
+        return dg.MaterializeResult(
+            metadata={
+                "crawler_name": dg.MetadataValue.text(crawler_name),
+                "state": dg.MetadataValue.text(crawler_data.get("State") or ""),
+                "last_crawl": dg.MetadataValue.text(
+                    str(crawler_data.get("LastCrawl", {}).get("StartTime"))
+                    if crawler_data.get("LastCrawl")
+                    else ""
+                ),
+            }
+        )
+
+    return _crawler_asset
+
+
+def _make_workflow_asset(workflow, workflow_name, asset_key, group_name, creds):
+    @dg.asset(
+        key=dg.AssetKey.from_user_string(asset_key),
+        group_name=group_name,
+        description=workflow.get("description") or f"AWS Glue workflow: {workflow_name}",
+        metadata={
+            "glue_workflow_name": dg.MetadataValue.text(workflow_name),
+            "entity_type": "glue_workflow",
+        },
+    )
+    def _workflow_asset(context: dg.AssetExecutionContext):
+        client = _make_glue_client(**creds)
+        response = client.start_workflow_run(Name=workflow_name)
+        run_id: str = response["RunId"]
+        context.log.info(f"Started Glue workflow '{workflow_name}', run ID: {run_id}")
+
+        run_info = client.get_workflow_run(Name=workflow_name, RunId=run_id)
+        workflow_run = run_info["Run"]
+
+        return dg.MaterializeResult(
+            metadata={
+                "run_id": dg.MetadataValue.text(run_id),
+                "status": dg.MetadataValue.text(workflow_run.get("Status") or ""),
+                "started_on": dg.MetadataValue.text(
+                    str(workflow_run.get("StartedOn")) if workflow_run.get("StartedOn") else ""
+                ),
+            }
+        )
+
+    return _workflow_asset
+
+
+def _make_databrew_asset(databrew_job, databrew_job_name, asset_key, group_name, creds):
+    @dg.asset(
+        key=dg.AssetKey.from_user_string(asset_key),
+        group_name=group_name,
+        description=databrew_job.get("description") or f"AWS Glue DataBrew job: {databrew_job_name}",
+        metadata={
+            "databrew_job_name": dg.MetadataValue.text(databrew_job_name),
+            "databrew_type": dg.MetadataValue.text(databrew_job.get("type") or ""),
+            "databrew_recipe": dg.MetadataValue.text(databrew_job.get("recipe_name") or ""),
+            "entity_type": "databrew_job",
+        },
+    )
+    def _databrew_asset(context: dg.AssetExecutionContext):
+        client = _make_databrew_client(**creds)
+        response = client.start_job_run(Name=databrew_job_name)
+        run_id: str = response["RunId"]
+        context.log.info(f"Started DataBrew job '{databrew_job_name}', run ID: {run_id}")
+        return dg.MaterializeResult(
+            metadata={
+                "run_id": dg.MetadataValue.text(run_id),
+                "job_name": dg.MetadataValue.text(databrew_job_name),
+            }
+        )
+
+    return _databrew_asset
+
+
+def _make_dq_asset(ruleset, ruleset_name, asset_key, group_name, creds):
+    @dg.observable_source_asset(
+        name=asset_key,
+        group_name=group_name,
+        description=f"AWS Glue Data Quality ruleset: {ruleset_name}",
+        metadata={
+            "ruleset_name": dg.MetadataValue.text(ruleset_name),
+            "target_table": dg.MetadataValue.text(str(ruleset.get("target_table") or "")),
+            "entity_type": "data_quality_ruleset",
+        },
+    )
+    def _dq_asset(context: dg.AssetExecutionContext):
+        # `@observable_source_asset` requires DataVersion/ObserveResult -- this
+        # previously returned None implicitly, which raises
+        # DagsterInvalidObservationError the moment it's actually executed
+        # (confirmed -- this path had no test coverage before).
+        client = _make_glue_client(**creds)
+        try:
+            client.get_data_quality_ruleset(Name=ruleset_name)
+            context.log.info(f"Data quality ruleset '{ruleset_name}' found")
+            return dg.ObserveResult(
+                data_version=dg.DataVersion(ruleset_name),
+                metadata={"ruleset_name": ruleset_name, "found": True},
+            )
+        except ClientError as exc:
+            context.log.warning(f"Could not get data quality ruleset '{ruleset_name}': {exc}")
+            return dg.ObserveResult(
+                data_version=dg.DataVersion(ruleset_name),
+                metadata={"ruleset_name": ruleset_name, "found": False},
+            )
+
+    return _dq_asset
+
+
 def _build_glue_defs(
     state: Dict[str, Any],
     region_name: str,
@@ -439,40 +618,7 @@ def _build_glue_defs(
             asset_key = f"glue_table_{_sanitize(database)}_{_sanitize(table_name)}"
             catalog_table_keys.add(asset_key)
 
-            prefixed_key = ([key_prefix] + [asset_key]) if key_prefix else [asset_key]
-
-            @dg.observable_source_asset(
-                name=asset_key,
-                group_name=group_name,
-                description=f"Glue Data Catalog table: {database}.{table_name}",
-                metadata={
-                    "glue_database": database,
-                    "glue_table": table_name,
-                    "glue_location": dg.MetadataValue.text(t.get("location") or ""),
-                    "entity_type": "catalog_table",
-                },
-            )
-            def _catalog_asset(
-                context: dg.AssetExecutionContext,
-                _db=database,
-                _tbl=table_name,
-                _creds=creds,
-            ):
-                client = _make_glue_client(**_creds)
-                try:
-                    table_data = client.get_table(DatabaseName=_db, Name=_tbl)["Table"]
-                    return {
-                        "database": _db,
-                        "table": _tbl,
-                        "location": table_data.get("StorageDescriptor", {}).get("Location"),
-                        "update_time": str(table_data.get("UpdateTime")) if table_data.get("UpdateTime") else None,
-                        "row_count": table_data.get("Parameters", {}).get("numRows", "N/A"),
-                    }
-                except Exception as exc:
-                    context.log.warning(f"Could not get table info for {_db}.{_tbl}: {exc}")
-                    return {"database": _db, "table": _tbl}
-
-            assets_list.append(_catalog_asset)
+            assets_list.append(_make_catalog_asset(t, database, table_name, asset_key, group_name, creds))
 
     # ── Glue Jobs (materializable) ─────────────────────────────────────────────
     # job_metadata is keyed by the FINAL (post-override) AssetKey, not the raw
@@ -550,58 +696,23 @@ def _build_glue_defs(
         crawler_metadata[asset_key] = {"crawler_name": crawler_name}
 
         # Build retry policy (auto-generated; opt-in via retry_policy_max_retries).
-
         _retry_policy = None
-
         if retry_policy_max_retries is not None:
-
             from dagster import Backoff, RetryPolicy
-
+            _backoff_name = (retry_policy_backoff or "fixed").lower()
+            # 'fixed' -> no backoff= kwarg at all. dagster's own calculate_delay():
+            # backoff=None returns the constant base_delay on every attempt (no
+            # LINEAR/EXPONENTIAL member maps to "fixed" -- passing "fixed" to
+            # Backoff[...] raised a real KeyError before this fix, same bug as
+            # shell_command_asset's -- see that component's fix for the same pattern).
+            _backoff = None if _backoff_name == "fixed" else Backoff[_backoff_name.upper()]
             _retry_policy = RetryPolicy(
-
                 max_retries=retry_policy_max_retries,
-
                 delay=retry_policy_delay_seconds or 1,
-
-                backoff=Backoff[retry_policy_backoff.upper()],
-
+                backoff=_backoff,
             )
 
-
-        @dg.asset(retry_policy=_retry_policy, 
-            key=dg.AssetKey.from_user_string(asset_key),
-            group_name=group_name,
-            description=crawler.get("description") or f"AWS Glue crawler: {crawler_name}",
-            metadata={
-                "glue_crawler_name": dg.MetadataValue.text(crawler_name),
-                "glue_role": dg.MetadataValue.text(crawler.get("role") or ""),
-                "glue_database": dg.MetadataValue.text(crawler.get("database_name") or ""),
-                "entity_type": "glue_crawler",
-            },
-        )
-        def _crawler_asset(
-            context: dg.AssetExecutionContext,
-            _crawler_name=crawler_name,
-            _creds=creds,
-        ):
-            client = _make_glue_client(**_creds)
-            client.start_crawler(Name=_crawler_name)
-            context.log.info(f"Started Glue crawler: {_crawler_name}")
-
-            crawler_data = client.get_crawler(Name=_crawler_name)["Crawler"]
-            return dg.MaterializeResult(
-                metadata={
-                    "crawler_name": dg.MetadataValue.text(_crawler_name),
-                    "state": dg.MetadataValue.text(crawler_data.get("State") or ""),
-                    "last_crawl": dg.MetadataValue.text(
-                        str(crawler_data.get("LastCrawl", {}).get("StartTime"))
-                        if crawler_data.get("LastCrawl")
-                        else ""
-                    ),
-                }
-            )
-
-        assets_list.append(_crawler_asset)
+        assets_list.append(_make_crawler_asset(crawler, crawler_name, asset_key, group_name, creds, _retry_policy))
 
     # ── Glue Workflows (materializable) ────────────────────────────────────────
     workflow_metadata: Dict[str, Dict[str, Any]] = {}
@@ -614,39 +725,7 @@ def _build_glue_defs(
 
         workflow_metadata[asset_key] = {"workflow_name": workflow_name}
 
-        @dg.asset(
-            key=dg.AssetKey.from_user_string(asset_key),
-            group_name=group_name,
-            description=workflow.get("description") or f"AWS Glue workflow: {workflow_name}",
-            metadata={
-                "glue_workflow_name": dg.MetadataValue.text(workflow_name),
-                "entity_type": "glue_workflow",
-            },
-        )
-        def _workflow_asset(
-            context: dg.AssetExecutionContext,
-            _workflow_name=workflow_name,
-            _creds=creds,
-        ):
-            client = _make_glue_client(**_creds)
-            response = client.start_workflow_run(Name=_workflow_name)
-            run_id: str = response["RunId"]
-            context.log.info(f"Started Glue workflow '{_workflow_name}', run ID: {run_id}")
-
-            run_info = client.get_workflow_run(Name=_workflow_name, RunId=run_id)
-            workflow_run = run_info["Run"]
-
-            return dg.MaterializeResult(
-                metadata={
-                    "run_id": dg.MetadataValue.text(run_id),
-                    "status": dg.MetadataValue.text(workflow_run.get("Status") or ""),
-                    "started_on": dg.MetadataValue.text(
-                        str(workflow_run.get("StartedOn")) if workflow_run.get("StartedOn") else ""
-                    ),
-                }
-            )
-
-        assets_list.append(_workflow_asset)
+        assets_list.append(_make_workflow_asset(workflow, workflow_name, asset_key, group_name, creds))
 
     # ── Glue DataBrew Jobs (materializable) ────────────────────────────────────
     for databrew_job in state.get("databrew_jobs", []):
@@ -655,34 +734,7 @@ def _build_glue_defs(
         if key_prefix:
             asset_key = f"{_sanitize(key_prefix)}_{asset_key}"
 
-        @dg.asset(
-            key=dg.AssetKey.from_user_string(asset_key),
-            group_name=group_name,
-            description=databrew_job.get("description") or f"AWS Glue DataBrew job: {databrew_job_name}",
-            metadata={
-                "databrew_job_name": dg.MetadataValue.text(databrew_job_name),
-                "databrew_type": dg.MetadataValue.text(databrew_job.get("type") or ""),
-                "databrew_recipe": dg.MetadataValue.text(databrew_job.get("recipe_name") or ""),
-                "entity_type": "databrew_job",
-            },
-        )
-        def _databrew_asset(
-            context: dg.AssetExecutionContext,
-            _job_name=databrew_job_name,
-            _creds=creds,
-        ):
-            client = _make_databrew_client(**_creds)
-            response = client.start_job_run(Name=_job_name)
-            run_id: str = response["RunId"]
-            context.log.info(f"Started DataBrew job '{_job_name}', run ID: {run_id}")
-            return dg.MaterializeResult(
-                metadata={
-                    "run_id": dg.MetadataValue.text(run_id),
-                    "job_name": dg.MetadataValue.text(_job_name),
-                }
-            )
-
-        assets_list.append(_databrew_asset)
+        assets_list.append(_make_databrew_asset(databrew_job, databrew_job_name, asset_key, group_name, creds))
 
     # ── Glue Data Quality Rulesets (observable) ────────────────────────────────
     for ruleset in state.get("data_quality_rulesets", []):
@@ -691,29 +743,7 @@ def _build_glue_defs(
         if key_prefix:
             asset_key = f"{_sanitize(key_prefix)}_{asset_key}"
 
-        @dg.observable_source_asset(
-            name=asset_key,
-            group_name=group_name,
-            description=f"AWS Glue Data Quality ruleset: {ruleset_name}",
-            metadata={
-                "ruleset_name": dg.MetadataValue.text(ruleset_name),
-                "target_table": dg.MetadataValue.text(str(ruleset.get("target_table") or "")),
-                "entity_type": "data_quality_ruleset",
-            },
-        )
-        def _dq_asset(
-            context: dg.AssetExecutionContext,
-            _ruleset_name=ruleset_name,
-            _creds=creds,
-        ):
-            client = _make_glue_client(**_creds)
-            try:
-                client.get_data_quality_ruleset(Name=_ruleset_name)
-                context.log.info(f"Data quality ruleset '{_ruleset_name}' found")
-            except ClientError as exc:
-                context.log.warning(f"Could not get data quality ruleset '{_ruleset_name}': {exc}")
-
-        assets_list.append(_dq_asset)
+        assets_list.append(_make_dq_asset(ruleset, ruleset_name, asset_key, group_name, creds))
 
     # ── Observation Sensor ─────────────────────────────────────────────────────
     if generate_sensor and (job_metadata or crawler_metadata or workflow_metadata):
@@ -1252,7 +1282,13 @@ else:
 
             default="exponential",
 
-            description="Backoff strategy: 'linear' or 'exponential'.",
+            description=(
+
+                "Backoff strategy: 'fixed' (same delay every retry -- previously crashed "
+
+                "with KeyError, fixed), 'linear', or 'exponential' (default)."
+
+            ),
 
         )
 

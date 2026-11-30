@@ -19,14 +19,20 @@
     "script_path": {
       "type": "string",
       "label": "Script Path",
-      "description": "Path (relative to the Dagster process working directory) to the Python script to run. Must call dagster_pipes.open_dagster_pipes() itself.",
-      "required": true
+      "description": "Path (relative to the Dagster process working directory) to the Python script to run. Must call dagster_pipes.open_dagster_pipes() itself. Exactly one of script_path/callable_path is required.",
+      "required": false
+    },
+    "callable_path": {
+      "type": "string",
+      "label": "Callable Path",
+      "description": "Alternative to script_path: 'module.path:function_name', a real importable top-level function (no closures). This component auto-generates the open_dagster_pipes() wrapper, calls the function with Pipes extras unpacked as keyword arguments, and reports its return value as materialization metadata -- the Airflow @task.external_python/@task.virtualenv equivalent for a bare function. Exactly one of script_path/callable_path is required. With mode='virtualenv', the module must also be installed into that venv (add it to requirements).",
+      "required": false
     },
     "mode": {
       "type": "string",
       "enum": ["virtualenv", "external_python"],
       "label": "Mode",
-      "description": "'virtualenv': build/reuse a fresh venv from requirements. 'external_python': run against an existing interpreter at python_executable, no venv created.",
+      "description": "'virtualenv': build/reuse a fresh venv from requirements. 'external_python': run against an existing interpreter at python_executable/python_executable_env_var, no venv created.",
       "required": false,
       "default": "virtualenv",
       "ui:widget": "select"
@@ -34,7 +40,13 @@
     "python_executable": {
       "type": "string",
       "label": "Python Executable",
-      "description": "mode='external_python' only (required then): path to an existing Python interpreter to run the script with.",
+      "description": "mode='external_python' only: path to an existing Python interpreter to run the script with (literal). Exactly one of python_executable/python_executable_env_var is required in this mode.",
+      "required": false
+    },
+    "python_executable_env_var": {
+      "type": "string",
+      "label": "Python Executable Env Var",
+      "description": "mode='external_python' only: env var holding the path to an existing Python interpreter (e.g. a pre-provisioned venv's bin/python). Exactly one of python_executable/python_executable_env_var is required in this mode.",
       "required": false
     },
     "venv_path": {

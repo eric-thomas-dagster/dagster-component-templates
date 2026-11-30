@@ -14,13 +14,79 @@ import sys
 import dagster as dg
 import pytest
 
-from .conftest import FIXTURE_SCRIPT, FIXTURE_SLOW_SCRIPT
+from .conftest import FIXTURE_SCRIPT, FIXTURE_SLOW_SCRIPT, FIXTURES_CALLABLE_PATH, REPO_ROOT
 
 
 def _materialize(mod, **attrs):
     component = mod.PipesPythonAssetComponent(asset_name="t", script_path=FIXTURE_SCRIPT, **attrs)
     asset_def = component.build_defs(context=None).assets[0]
     return dg.materialize([asset_def], resources={"io_manager": dg.InMemoryIOManager()})
+
+
+def _materialize_callable(mod, callable_path, **attrs):
+    attrs.setdefault("mode", "external_python")
+    attrs.setdefault("python_executable", sys.executable)
+    attrs.setdefault("env_vars", {"PYTHONPATH": REPO_ROOT})
+    component = mod.PipesPythonAssetComponent(asset_name="t", callable_path=callable_path, **attrs)
+    asset_def = component.build_defs(context=None).assets[0]
+    return dg.materialize([asset_def], resources={"io_manager": dg.InMemoryIOManager()}, raise_on_error=False)
+
+
+# --- callable_path mode (real subprocess, real function, no pickling) --------------------
+
+def test_callable_path_runs_the_real_function_and_reports_return_value_as_metadata(mod):
+    result = _materialize_callable(mod, f"{FIXTURES_CALLABLE_PATH}:add_one", extras={"n": 41})
+    assert result.success
+    md = result.asset_materializations_for_node("t")[0].metadata
+    assert md["result"].value == 42
+
+
+def test_callable_path_falls_back_to_repr_for_unserializable_return_value(mod):
+    result = _materialize_callable(mod, f"{FIXTURES_CALLABLE_PATH}:returns_unserializable")
+    assert result.success
+    md = result.asset_materializations_for_node("t")[0].metadata
+    assert "_NotJSON" in md["result"].value
+
+
+def test_callable_path_resolves_via_python_executable_env_var(mod, monkeypatch):
+    monkeypatch.setenv("MY_PY_INTERP", sys.executable)
+    component = mod.PipesPythonAssetComponent(
+        asset_name="t", callable_path=f"{FIXTURES_CALLABLE_PATH}:add_one",
+        mode="external_python", python_executable_env_var="MY_PY_INTERP",
+        env_vars={"PYTHONPATH": REPO_ROOT}, extras={"n": 1},
+    )
+    asset_def = component.build_defs(context=None).assets[0]
+    result = dg.materialize([asset_def], resources={"io_manager": dg.InMemoryIOManager()})
+    assert result.success
+    assert result.asset_materializations_for_node("t")[0].metadata["result"].value == 2
+
+
+def test_callable_path_rejects_non_callable_target(mod):
+    with pytest.raises(Exception, match="non-callable"):
+        mod.PipesPythonAssetComponent(
+            asset_name="t", callable_path=f"{FIXTURES_CALLABLE_PATH}:NOT_CALLABLE",
+            mode="external_python", python_executable=sys.executable,
+        )
+
+
+def test_requires_exactly_one_of_script_path_or_callable_path(mod):
+    with pytest.raises(Exception, match="script_path.*callable_path|callable_path.*script_path"):
+        mod.PipesPythonAssetComponent(asset_name="t", mode="external_python", python_executable=sys.executable)
+    with pytest.raises(Exception, match="script_path.*callable_path|callable_path.*script_path"):
+        mod.PipesPythonAssetComponent(
+            asset_name="t", script_path=FIXTURE_SCRIPT, callable_path=f"{FIXTURES_CALLABLE_PATH}:add_one",
+            mode="external_python", python_executable=sys.executable,
+        )
+
+
+def test_requires_exactly_one_of_python_executable_or_env_var(mod):
+    with pytest.raises(Exception, match="python_executable"):
+        mod.PipesPythonAssetComponent(asset_name="t", script_path=FIXTURE_SCRIPT, mode="external_python")
+    with pytest.raises(Exception, match="python_executable"):
+        mod.PipesPythonAssetComponent(
+            asset_name="t", script_path=FIXTURE_SCRIPT, mode="external_python",
+            python_executable=sys.executable, python_executable_env_var="SOME_VAR",
+        )
 
 
 # --- external_python mode (real, fast) ---------------------------------------------------

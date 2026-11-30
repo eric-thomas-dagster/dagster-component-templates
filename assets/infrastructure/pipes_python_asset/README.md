@@ -4,7 +4,9 @@ Run a Python script in a fresh virtualenv or a given external interpreter, throu
 
 Confirmed real gap before building: this repo's two existing Pipes components (`ecs_pipes_asset`, `modal_pipes_asset`) both use Dagster Pipes clients only against hosted containers (an ECS task, a Modal function) — neither creates a local virtualenv or targets a given local interpreter. No component anywhere in this repo calls `venv.create` or similar.
 
-**The script must call `dagster_pipes.open_dagster_pipes()` itself** and report back via `context.report_asset_materialization(...)` — same convention as `ecs_pipes_asset`/`modal_pipes_asset`. This component launches an *existing* script you wrote; it does not serialize a Python callable's body into another interpreter (Dagster Pipes itself is script-based, not callable-serialization-based).
+**With `script_path`, the script must call `dagster_pipes.open_dagster_pipes()` itself** and report back via `context.report_asset_materialization(...)` — same convention as `ecs_pipes_asset`/`modal_pipes_asset`. This is an *existing* script you wrote.
+
+**With `callable_path` instead**, you give this component a real, importable top-level function (`module.path:function_name` — not pickled, not a closure) and it auto-generates the `open_dagster_pipes()` wrapper for you: it calls your function with the Pipes `extras` unpacked as keyword arguments and reports its return value as materialization metadata — no hand-written script, no `dagster_pipes` import in your own code. This is the Airflow `@task.external_python`/`@task.virtualenv` equivalent for a bare function, the way those decorators work directly over a plain callable instead of a separate file.
 
 ```python
 # scripts/extract_features.py
@@ -36,7 +38,26 @@ mode: external_python
 python_executable: /opt/venvs/ml-prod/bin/python
 ```
 
-Runs the script against an already-existing interpreter directly. No venv is created or managed — you own that interpreter's lifecycle.
+Runs the script against an already-existing interpreter directly. No venv is created or managed — you own that interpreter's lifecycle. `python_executable_env_var` is an alternative to the literal `python_executable` path, for reading the interpreter path from an env var instead (e.g. a pre-provisioned venv set up out-of-band).
+
+## `callable_path` — a bare function instead of a script
+
+```yaml
+mode: external_python
+python_executable: /opt/venvs/ml-prod/bin/python
+callable_path: my_package.features:extract
+extras:
+  model_version: "3"
+```
+
+```python
+# my_package/features.py — a plain function, no dagster_pipes import needed
+def extract(model_version):
+    ...
+    return {"rows": 12345}
+```
+
+The generated wrapper calls `extract(**pipes.extras)` and reports the return value as the `result` metadata key (JSON-encoded if possible, `repr()`'d otherwise). With `mode: virtualenv`, the module must also be installed into that venv — add your own package to `requirements`, since the freshly built venv has its own, separate site-packages.
 
 ## Concurrency, retries, and timeouts
 
@@ -53,7 +74,6 @@ Runs the script against an already-existing interpreter directly. No venv is cre
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Dagster asset key emitted by this component. The script may also report additional asset materializations via the Pipes context. |
-| `script_path` | `str` | Path (relative to the Dagster process working directory) to the Python script to run. Must call dagster_pipes.open_dagster_pipes() itself. |
 
 ### Execution
 
@@ -84,16 +104,19 @@ Runs the script against an already-existing interpreter directly. No venv is cre
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `mode` | `Literal['virtualenv', 'external_python']` | `"virtualenv"` | 'virtualenv': build/reuse a fresh venv from `requirements`. 'external_python': run against an existing interpreter at `python_executable`, no venv created. |
+| `mode` | `Literal['virtualenv', 'external_python']` | `"virtualenv"` | 'virtualenv': build/reuse a fresh venv from `requirements`. 'external_python': run against an existing interpreter at `python_executable`/`python_executable_env_var`, no venv created. |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `script_path` | `str` | — | Path (relative to the Dagster process working directory) to the Python script to run. Must call dagster_pipes.open_dagster_pipes() itself. Exactly one of script_path/callable_path is required. |
+| `callable_path` | `str` | — | Alternative to script_path: 'module.path:function_name', a real importable top-level function (no closures). This component auto-generates the open_dagster_pipes() wrapper, calls the function with Pipes extras unpacked a… _(full docs in schema.json + component README)_ |
 | `requirements` | `List[str]` | — | mode='virtualenv' only: pip package specs to install into the venv, alongside dagster-pipes (always installed). |
 | `venv_path` | `str` | — | mode='virtualenv' only: where to build/cache the venv. Defaults to './.pipes_venvs/{asset_name}'. |
 | `reuse_venv` | `bool` | `true` | mode='virtualenv' only: reuse the existing venv at venv_path if its installed requirements already match (tracked via a hash file). False always rebuilds. |
-| `python_executable` | `str` | — | mode='external_python' only (required then): path to an existing Python interpreter to run the script with. |
+| `python_executable` | `str` | — | mode='external_python' only: path to an existing Python interpreter to run the script with (literal). Exactly one of python_executable/python_executable_env_var is required in this mode. |
+| `python_executable_env_var` | `str` | — | mode='external_python' only: env var holding the path to an existing Python interpreter (e.g. a pre-provisioned venv's bin/python). Exactly one of python_executable/python_executable_env_var is required in this mode. |
 | `args` | `List[str]` | — | Extra command-line arguments appended after the script path. |
 | `env_vars` | `Dict[str, str]` | — | Additional env vars for the script's process (merged with the parent process's own environment). |
 | `cwd` | `str` | — | Working directory for the script. |

@@ -109,6 +109,7 @@ class SparkSubmitResource(dg.ConfigurableResource):
         self,
         application: str,
         master: Optional[str] = None,
+        master_env_var: Optional[str] = None,
         deploy_mode: Optional[str] = None,
         class_name: Optional[str] = None,
         name: Optional[str] = None,
@@ -148,6 +149,12 @@ class SparkSubmitResource(dg.ConfigurableResource):
         Raises dg.Failure on a non-zero exit code (unless it's in
         success_exit_codes) or on a timeout.
 
+        `master_env_var` -- an alternative to the literal `master`, reading the
+        Spark master URL from an env var (the Airflow connection-based pattern,
+        e.g. `<CONN_ID>_MASTER`). `master`, if also set, wins -- same literal-
+        wins-over-env-var precedence used by this repo's other `*_env_var`
+        fields.
+
         `wait_for_cluster_completion` only applies when `deploy_mode="cluster"`:
         standalone cluster-mode submission returns as soon as the driver is
         accepted (the real driver keeps running on the cluster after this call
@@ -172,8 +179,12 @@ class SparkSubmitResource(dg.ConfigurableResource):
         if deploy_mode is not None and deploy_mode not in ("client", "cluster"):
             raise ValueError(f"deploy_mode must be 'client' or 'cluster', got {deploy_mode!r}")
 
+        resolved_master = master
+        if resolved_master is None and master_env_var:
+            resolved_master = dg.EnvVar(master_env_var).get_value()
+
         cmd = _build_spark_submit_command(
-            self.spark_submit_binary, application, master, deploy_mode,
+            self.spark_submit_binary, application, resolved_master, deploy_mode,
             class_name, name, driver_memory, executor_memory,
             num_executors, total_executor_cores, queue,
             packages, jars, py_files, conf, extra_args, application_args,
@@ -247,7 +258,7 @@ class SparkSubmitResource(dg.ConfigurableResource):
             submission_id = match.group(0)
             result["submission_id"] = submission_id
             final_state = self._poll_cluster_status(
-                submission_id, master, status_poll_interval_seconds, status_poll_timeout_seconds, log,
+                submission_id, resolved_master, status_poll_interval_seconds, status_poll_timeout_seconds, log,
             )
             result["driver_state"] = final_state
             if final_state in ("FAILED", "ERROR", "KILLED"):

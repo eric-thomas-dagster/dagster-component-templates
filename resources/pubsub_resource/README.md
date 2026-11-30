@@ -17,6 +17,11 @@ An Airflow Operator is reusable action code (parameterized, callable from any ta
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `resource_key` | `str` | `"pubsub_resource"` | Key used to register this resource. Other components reference it via resource_key. |
+
+### Other
+
+| Field | Type | Default | Description |
+|---|---|---|---|
 | `credentials_env_var` | `str` | — | Env var pointing to a GCP service account JSON path. If unset, uses Application Default Credentials. |
 
 [//]: # (FIELDS:END)
@@ -65,13 +70,13 @@ def ensure_events_subscription(pubsub_resource: PubsubResource) -> dg.Materializ
 
 Available methods:
 
-- `ensure_topic(project_id, topic_id, labels=None, message_retention_duration_seconds=None)` — create the topic if missing (idempotent against `AlreadyExists`).
-- `delete_topic(project_id, topic_id)` — delete the topic if present (idempotent against `NotFound`).
-- `ensure_subscription(project_id, topic_id, subscription_id, ack_deadline_seconds=10, push_endpoint=None)` — create a pull subscription (default) or push subscription (when `push_endpoint` is set), idempotent against `AlreadyExists`.
-- `delete_subscription(project_id, subscription_id)` — delete the subscription if present (idempotent against `NotFound`).
-- `publish(project_id, topic_id, data, attributes=None, ordering_key=None)` — publish one message and block until it's acknowledged. `data` is UTF-8 encoded if given as `str`; pass `bytes` directly for binary payloads. Returns the real message id.
+- `ensure_topic(project_id, topic_id, labels=None, message_retention_duration_seconds=None, fail_if_exists=False)` — create the topic if missing (idempotent against `AlreadyExists` by default). `fail_if_exists=True` raises `dg.Failure` instead — the `PubSubCreateTopicOperator(fail_if_exists=True)` equivalent.
+- `delete_topic(project_id, topic_id, fail_if_not_exists=False)` — delete the topic if present (idempotent against `NotFound` by default). `fail_if_not_exists=True` raises `dg.Failure` instead.
+- `ensure_subscription(project_id, topic_id, subscription_id, ack_deadline_seconds=10, push_endpoint=None, fail_if_exists=False)` — create a pull subscription (default) or push subscription (when `push_endpoint` is set), idempotent against `AlreadyExists` by default; `fail_if_exists=True` raises `dg.Failure` instead.
+- `delete_subscription(project_id, subscription_id, fail_if_not_exists=False)` — delete the subscription if present (idempotent against `NotFound` by default); `fail_if_not_exists=True` raises `dg.Failure` instead.
+- `publish(project_id, topic_id, data, attributes=None, ordering_key=None)` — publish one message and block until it's acknowledged. `data` is UTF-8 encoded if given as `str`; pass `bytes` directly for binary payloads. Returns the real message id. The publisher client is always constructed with `enable_message_ordering=True`, so passing `ordering_key` works correctly (the real client raises at publish time otherwise); this has no effect on calls that never pass one.
 
-All four are idempotent: calling `ensure_*` a second time, or `delete_*` against something already gone, is a no-op rather than an error (the real `google-cloud-pubsub` client raises `AlreadyExists`/`NotFound` rather than silently no-op'ing — this resource catches both).
+All four lifecycle methods are idempotent by default: calling `ensure_*` a second time, or `delete_*` against something already gone, is a no-op rather than an error (the real `google-cloud-pubsub` client raises `AlreadyExists`/`NotFound` rather than silently no-op'ing — this resource catches both). Pass the matching `fail_if_exists`/`fail_if_not_exists` to make it a hard error instead.
 
 Distinct from `GooglePubSubComponent` (`integrations/google_pubsub`), which only *observes* pre-existing topics/subscriptions as read-only assets — this resource manages lifecycle (create/delete), not observation.
 

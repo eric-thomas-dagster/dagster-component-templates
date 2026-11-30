@@ -166,6 +166,41 @@ def test_custom_headers_are_set(mod):
     assert msg["Reply-To"] == "override@example.com"  # custom_headers applied after reply_to, can override
 
 
+def test_mime_subtype_overrides_multipart_content_type(mod):
+    resource = _resource(mod)
+    resource.send_email(to="a@b.com", subject="Hi", body="hi", html_body="<b>hi</b>", mime_subtype="related")
+
+    fake = _FakeSMTP.instances[-1]
+    msg = fake.sent["msg"]
+    assert msg.get_content_type() == "multipart/related"
+
+
+def test_mime_subtype_with_attachments(mod):
+    resource = _resource(mod)
+    resource.send_email(
+        to="a@b.com", subject="Hi", body="hi",
+        attachments=[("report.csv", b"a,b\n1,2", "text/csv")],
+        mime_subtype="mixed",
+    )
+    fake = _FakeSMTP.instances[-1]
+    msg = fake.sent["msg"]
+    assert msg.get_content_type() == "multipart/mixed"
+
+
+def test_mime_subtype_without_multipart_content_raises(mod):
+    resource = _resource(mod)
+    with pytest.raises(ValueError, match="multipart"):
+        resource.send_email(to="a@b.com", subject="Hi", body="hi", mime_subtype="related")
+
+
+def test_no_mime_subtype_keeps_default_inferred_type(mod):
+    resource = _resource(mod)
+    resource.send_email(to="a@b.com", subject="Hi", body="hi", html_body="<b>hi</b>")
+    fake = _FakeSMTP.instances[-1]
+    msg = fake.sent["msg"]
+    assert msg.get_content_type() == "multipart/alternative"
+
+
 def test_component_allows_omitting_username_and_password_env_var(mod):
     component = mod.SMTPResourceComponent(host="smtp.example.com")
     defs = component.build_defs(context=None)

@@ -21,7 +21,10 @@ class _FakePaginator:
 
 
 class FakeEmrClient:
-    def __init__(self, step_id="s-123", describe_states=None, clusters=None, cluster_states=None, job_flow_id="j-new"):
+    def __init__(
+        self, step_id="s-123", describe_states=None, clusters=None, cluster_states=None, job_flow_id="j-new",
+        step_ids=None, describe_states_by_step=None,
+    ):
         self.calls = []
         self._step_id = step_id
         self._describe_states = list(describe_states or ["COMPLETED"])
@@ -30,6 +33,12 @@ class FakeEmrClient:
         self._cluster_states = list(cluster_states or ["RUNNING"])
         self._cluster_describe_calls = 0
         self._job_flow_id = job_flow_id
+        # Multi-step support: when set, add_job_flow_steps returns these ids
+        # (one per Steps entry) and describe_step tracks a PER-STEP-ID state
+        # sequence/counter instead of the single shared counter above.
+        self._step_ids = list(step_ids) if step_ids is not None else None
+        self._describe_states_by_step = {k: list(v) for k, v in (describe_states_by_step or {}).items()}
+        self._describe_calls_by_step: dict = {}
 
     def run_job_flow(self, **kwargs):
         self.calls.append(("run_job_flow", kwargs))
@@ -50,12 +59,21 @@ class FakeEmrClient:
 
     def add_job_flow_steps(self, **kwargs):
         self.calls.append(("add_job_flow_steps", kwargs))
+        if self._step_ids is not None:
+            return {"StepIds": self._step_ids}
         return {"StepIds": [self._step_id]}
 
     def describe_step(self, **kwargs):
         self.calls.append(("describe_step", kwargs))
-        state = self._describe_states[min(self._describe_calls, len(self._describe_states) - 1)]
-        self._describe_calls += 1
+        step_id = kwargs.get("StepId")
+        if step_id in self._describe_states_by_step:
+            seq = self._describe_states_by_step[step_id]
+            n = self._describe_calls_by_step.get(step_id, 0)
+            state = seq[min(n, len(seq) - 1)]
+            self._describe_calls_by_step[step_id] = n + 1
+        else:
+            state = self._describe_states[min(self._describe_calls, len(self._describe_states) - 1)]
+            self._describe_calls += 1
         status = {"State": state}
         if state in mod._FAILURE_STATES:
             status["FailureDetails"] = {"Reason": "SCRIPT_RUNNER_ERROR", "Message": "step failed", "LogFile": "s3://bucket/logs/s-123"}
@@ -223,3 +241,115 @@ def test_component_registers_resource():
     defs = component.build_defs(None)
     assert isinstance(defs.resources["emr_resource"], mod.EmrResource)
     assert defs.resources["emr_resource"].region_name == "us-east-1"
+
+
+# --- execution_role_arn (real add_job_flow_steps parameter, confirmed via botocore) ---
+
+def test_execution_role_arn_passed_through(monkeypatch):
+    client = FakeEmrClient()
+    resource = _resource(monkeypatch, client)
+    resource.submit_step_and_wait(
+        cluster_id="j-abc", args=["x"], poll_interval_seconds=0.001,
+        execution_role_arn="arn:aws:iam::123456789012:role/emr-runtime-role",
+    )
+    add_call = next(c for name, c in client.calls if name == "add_job_flow_steps")
+    assert add_call["ExecutionRoleArn"] == "arn:aws:iam::123456789012:role/emr-runtime-role"
+
+
+def test_execution_role_arn_omitted_when_unset(monkeypatch):
+    client = FakeEmrClient()
+    resource = _resource(monkeypatch, client)
+    resource.submit_step_and_wait(cluster_id="j-abc", args=["x"], poll_interval_seconds=0.001)
+    add_call = next(c for name, c in client.calls if name == "add_job_flow_steps")
+    assert "ExecutionRoleArn" not in add_call
+
+
+# --- submit_steps_and_wait (batch -- EmrAddStepsOperator submits its whole step list in ONE request) ---
+
+def test_submit_steps_and_wait_adds_all_steps_in_one_call(monkeypatch):
+    client = FakeEmrClient(
+        step_ids=["s-1", "s-2"],
+        describe_states_by_step={"s-1": ["COMPLETED"], "s-2": ["COMPLETED"]},
+    )
+    resource = _resource(monkeypatch, client)
+    result = resource.submit_steps_and_wait(
+        cluster_id="j-abc",
+        steps=[
+            {"step_name": "step-one", "args": ["spark-submit", "a.py"]},
+            {"step_name": "step-two", "args": ["spark-submit", "b.py"]},
+        ],
+        poll_interval_seconds=0.001,
+    )
+    add_calls = [c for name, c in client.calls if name == "add_job_flow_steps"]
+    assert len(add_calls) == 1  # one request, not one per step
+    assert len(add_calls[0]["Steps"]) == 2
+    assert result["cluster_id"] == "j-abc"
+    assert result["step_ids"] == ["s-1", "s-2"]
+    assert result["steps"] == [
+        {"step_id": "s-1", "state": "COMPLETED"},
+        {"step_id": "s-2", "state": "COMPLETED"},
+    ]
+
+
+def test_submit_steps_and_wait_raises_when_any_step_fails(monkeypatch):
+    client = FakeEmrClient(
+        step_ids=["s-1", "s-2"],
+        describe_states_by_step={"s-1": ["COMPLETED"], "s-2": ["FAILED"]},
+    )
+    resource = _resource(monkeypatch, client)
+    with pytest.raises(RuntimeError, match="1 of 2 EMR step"):
+        resource.submit_steps_and_wait(
+            cluster_id="j-abc",
+            steps=[{"step_name": "a", "args": ["x"]}, {"step_name": "b", "args": ["y"]}],
+            poll_interval_seconds=0.001,
+        )
+
+
+def test_submit_steps_and_wait_fail_on_step_failure_false_does_not_raise(monkeypatch):
+    client = FakeEmrClient(
+        step_ids=["s-1", "s-2"],
+        describe_states_by_step={"s-1": ["COMPLETED"], "s-2": ["FAILED"]},
+    )
+    resource = _resource(monkeypatch, client)
+    result = resource.submit_steps_and_wait(
+        cluster_id="j-abc",
+        steps=[{"step_name": "a", "args": ["x"]}, {"step_name": "b", "args": ["y"]}],
+        poll_interval_seconds=0.001,
+        fail_on_step_failure=False,
+    )
+    assert result["steps"][1]["state"] == "FAILED"
+
+
+def test_submit_steps_and_wait_no_wait_returns_immediately(monkeypatch):
+    client = FakeEmrClient(step_ids=["s-1", "s-2"])
+    resource = _resource(monkeypatch, client)
+    result = resource.submit_steps_and_wait(
+        cluster_id="j-abc",
+        steps=[{"step_name": "a", "args": ["x"]}, {"step_name": "b", "args": ["y"]}],
+        wait_for_completion=False,
+    )
+    assert result == {"cluster_id": "j-abc", "step_ids": ["s-1", "s-2"]}
+    assert not any(name == "describe_step" for name, _ in client.calls)
+
+
+def test_submit_steps_and_wait_requires_non_empty_steps():
+    resource = mod.EmrResource()
+    with pytest.raises(ValueError, match="non-empty"):
+        resource.submit_steps_and_wait(cluster_id="j-abc", steps=[])
+
+
+def test_submit_steps_and_wait_requires_cluster_id_or_name():
+    resource = mod.EmrResource()
+    with pytest.raises(ValueError, match="cluster_id or cluster_name"):
+        resource.submit_steps_and_wait(steps=[{"step_name": "a", "args": ["x"]}])
+
+
+def test_submit_steps_and_wait_execution_role_arn_passed_through(monkeypatch):
+    client = FakeEmrClient(step_ids=["s-1"], describe_states_by_step={"s-1": ["COMPLETED"]})
+    resource = _resource(monkeypatch, client)
+    resource.submit_steps_and_wait(
+        cluster_id="j-abc", steps=[{"step_name": "a", "args": ["x"]}], poll_interval_seconds=0.001,
+        execution_role_arn="arn:aws:iam::123456789012:role/emr-runtime-role",
+    )
+    add_call = next(c for name, c in client.calls if name == "add_job_flow_steps")
+    assert add_call["ExecutionRoleArn"] == "arn:aws:iam::123456789012:role/emr-runtime-role"

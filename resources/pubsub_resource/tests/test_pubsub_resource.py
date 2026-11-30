@@ -232,6 +232,63 @@ def test_real_client_topic_and_subscription_path_format():
     assert pubsub_v1.SubscriberClient.subscription_path("proj", "orders-worker") == "projects/proj/subscriptions/orders-worker"
 
 
+# --- fail_if_exists / fail_if_not_exists (PubSubCreateTopicOperator(fail_if_exists=True) parity) ---
+
+def test_ensure_topic_fail_if_exists_raises():
+    topic_path = "projects/proj/topics/orders"
+    client = FakePublisherClient(existing_topics={topic_path: FakeTopic(topic_path)})
+    r = _resource(publisher=client)
+    with pytest.raises(dg.Failure, match="already exists"):
+        r.ensure_topic("proj", "orders", fail_if_exists=True)
+
+
+def test_ensure_topic_fail_if_exists_false_still_noops():
+    topic_path = "projects/proj/topics/orders"
+    client = FakePublisherClient(existing_topics={topic_path: FakeTopic(topic_path)})
+    r = _resource(publisher=client)
+    result = r.ensure_topic("proj", "orders", fail_if_exists=False)
+    assert result["action"] == "none"
+
+
+def test_delete_topic_fail_if_not_exists_raises():
+    client = FakePublisherClient()
+    r = _resource(publisher=client)
+    with pytest.raises(dg.Failure, match="does not exist"):
+        r.delete_topic("proj", "orders", fail_if_not_exists=True)
+
+
+def test_ensure_subscription_fail_if_exists_raises():
+    sub_path = "projects/proj/subscriptions/orders-worker"
+    client = FakeSubscriberClient(existing_subscriptions={sub_path: FakeSubscription(sub_path, "projects/proj/topics/orders")})
+    r = _resource(subscriber=client)
+    with pytest.raises(dg.Failure, match="already exists"):
+        r.ensure_subscription("proj", "orders", "orders-worker", fail_if_exists=True)
+
+
+def test_delete_subscription_fail_if_not_exists_raises():
+    client = FakeSubscriberClient()
+    r = _resource(subscriber=client)
+    with pytest.raises(dg.Failure, match="does not exist"):
+        r.delete_subscription("proj", "orders-worker", fail_if_not_exists=True)
+
+
+# --- Message ordering client construction ---
+
+def test_publisher_client_enables_message_ordering(monkeypatch):
+    """The real PublisherClient must be constructed with enable_message_ordering=True,
+    or publish(ordering_key=...) raises at runtime against the real service."""
+    captured = {}
+
+    class _CapturingPublisherClient:
+        def __init__(self, *, publisher_options=None, **kw):
+            captured["publisher_options"] = publisher_options
+
+    monkeypatch.setattr(pubsub_v1, "PublisherClient", _CapturingPublisherClient)
+    r = mod.PubsubResource()
+    r._publisher_client()
+    assert captured["publisher_options"].enable_message_ordering is True
+
+
 # --- Publish ---
 
 def test_publish_encodes_str_data_and_returns_message_id():

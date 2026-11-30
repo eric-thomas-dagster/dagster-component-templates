@@ -45,6 +45,7 @@ class SMTPResource(dg.ConfigurableResource):
         reply_to: Optional[str] = None,
         attachments: Optional[List[Tuple[str, bytes, str]]] = None,
         custom_headers: Optional[Dict[str, str]] = None,
+        mime_subtype: Optional[str] = None,
         timeout_seconds: int = 30,
     ) -> None:
         """Send one email. `to` accepts a single address or a comma-separated list.
@@ -56,7 +57,12 @@ class SMTPResource(dg.ConfigurableResource):
         passed to send_message's own to_addrs) but are never added as a header, same as any
         real BCC. `custom_headers` sets arbitrary extra headers (e.g. Reply-To overrides,
         X-Priority, tracking headers) -- set after the standard headers so a custom header can
-        override Reply-To/Cc if both are given."""
+        override Reply-To/Cc if both are given. `mime_subtype` overrides the top-level
+        multipart Content-Type subtype `EmailMessage` auto-infers (e.g. 'alternative' once
+        html_body is set, 'mixed' once attachments are added) -- set it to 'related' for an
+        HTML email embedding inline images via Content-ID references, matching Airflow's SMTP
+        hook's own mime_subtype parameter. Only valid once html_body or attachments make the
+        message multipart in the first place; raises ValueError otherwise."""
         import smtplib
         from email.message import EmailMessage
 
@@ -86,6 +92,14 @@ class SMTPResource(dg.ConfigurableResource):
             msg.add_attachment(
                 content, maintype=maintype or "application", subtype=subtype or "octet-stream", filename=filename,
             )
+
+        if mime_subtype is not None:
+            if not msg.is_multipart():
+                raise ValueError(
+                    "smtp_resource: mime_subtype requires html_body or attachments to produce "
+                    "a multipart message -- got a plain single-part message."
+                )
+            msg.set_type(f"multipart/{mime_subtype}")
 
         recipients = [a.strip() for a in to.split(",") if a.strip()] + list(cc or []) + list(bcc or [])
         with smtplib.SMTP(self.host, self.port, timeout=timeout_seconds) as server:

@@ -117,6 +117,43 @@ def test_invalid_deploy_mode_is_rejected(tmp_path):
         _resource(tmp_path).submit(application="app.py", deploy_mode="bogus")
 
 
+# --- master_env_var (Airflow connection-based master URL, alternative to literal master) ---
+
+def _capture_master(monkeypatch):
+    captured = {}
+    real_build = mod._build_spark_submit_command
+
+    def _spy(*args, **kwargs):
+        captured["master"] = args[2] if len(args) > 2 else kwargs.get("master")
+        return real_build(*args, **kwargs)
+
+    monkeypatch.setattr(mod, "_build_spark_submit_command", _spy)
+    return captured
+
+
+def test_master_env_var_used_when_literal_master_unset(tmp_path, monkeypatch):
+    monkeypatch.setenv("SPARK_MASTER_URL", "spark://from-env:7077")
+    captured = _capture_master(monkeypatch)
+    script = _write_script(tmp_path, "pass")
+    _resource(tmp_path).submit(application=script, master_env_var="SPARK_MASTER_URL")
+    assert captured["master"] == "spark://from-env:7077"
+
+
+def test_literal_master_wins_over_master_env_var(tmp_path, monkeypatch):
+    monkeypatch.setenv("SPARK_MASTER_URL", "spark://from-env:7077")
+    captured = _capture_master(monkeypatch)
+    script = _write_script(tmp_path, "pass")
+    _resource(tmp_path).submit(application=script, master="spark://literal:7077", master_env_var="SPARK_MASTER_URL")
+    assert captured["master"] == "spark://literal:7077"
+
+
+def test_no_master_and_no_master_env_var_is_none(tmp_path, monkeypatch):
+    captured = _capture_master(monkeypatch)
+    script = _write_script(tmp_path, "pass")
+    _resource(tmp_path).submit(application=script)
+    assert captured["master"] is None
+
+
 def test_command_construction_matches_real_spark_submit_flags():
     cmd = mod._build_spark_submit_command(
         spark_submit_binary="spark-submit",

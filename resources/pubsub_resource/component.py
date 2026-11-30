@@ -67,7 +67,14 @@ class PubsubResource(dg.ConfigurableResource):
 
         if "publisher" not in self._client_cache:
             self._ensure_creds_env()
-            self._client_cache["publisher"] = pubsub_v1.PublisherClient()
+            # `enable_message_ordering=True` is required for `publish(ordering_key=...)`
+            # to work at all -- the real client raises at publish time otherwise.
+            # Safe to enable unconditionally: it only changes behavior for calls that
+            # actually pass an ordering_key (bounded in-flight messages per key, so
+            # order is preserved); callers who never use one see no difference.
+            self._client_cache["publisher"] = pubsub_v1.PublisherClient(
+                publisher_options=pubsub_v1.types.PublisherOptions(enable_message_ordering=True)
+            )
         return self._client_cache["publisher"]
 
     def _subscriber_client(self):
@@ -84,8 +91,14 @@ class PubsubResource(dg.ConfigurableResource):
         topic_id: str,
         labels: Optional[Dict[str, str]] = None,
         message_retention_duration_seconds: Optional[int] = None,
+        fail_if_exists: bool = False,
     ) -> Dict[str, Any]:
-        """Create the topic if missing (idempotent). Returns {"topic_path", "action": "created"|"none", "labels"}."""
+        """Create the topic if missing (idempotent by default). Returns {"topic_path", "action": "created"|"none", "labels"}.
+
+        `fail_if_exists=True` raises `dg.Failure` instead of silently no-op'ing
+        when the topic already exists -- the Airflow
+        `PubSubCreateTopicOperator(fail_if_exists=True)` equivalent.
+        """
         from google.api_core import exceptions as gax_exceptions
 
         client = self._publisher_client()
@@ -99,11 +112,21 @@ class PubsubResource(dg.ConfigurableResource):
             topic = client.create_topic(request=request)
             return {"topic_path": topic_path, "action": "created", "labels": dict(topic.labels)}
         except gax_exceptions.AlreadyExists:
+            if fail_if_exists:
+                raise dg.Failure(
+                    description=f"Pub/Sub topic already exists: {topic_path!r} (fail_if_exists=True)",
+                    metadata={"topic_path": dg.MetadataValue.text(topic_path)},
+                )
             topic = client.get_topic(request={"topic": topic_path})
             return {"topic_path": topic_path, "action": "none", "labels": dict(topic.labels)}
 
-    def delete_topic(self, project_id: str, topic_id: str) -> Dict[str, Any]:
-        """Delete the topic if present (idempotent). Returns {"topic_path", "action": "deleted"|"none"}."""
+    def delete_topic(self, project_id: str, topic_id: str, fail_if_not_exists: bool = False) -> Dict[str, Any]:
+        """Delete the topic if present (idempotent by default). Returns {"topic_path", "action": "deleted"|"none"}.
+
+        `fail_if_not_exists=True` raises `dg.Failure` instead of silently
+        no-op'ing when the topic is already gone -- the Airflow
+        `PubSubDeleteTopicOperator(fail_if_not_exists=True)` equivalent.
+        """
         from google.api_core import exceptions as gax_exceptions
 
         client = self._publisher_client()
@@ -112,6 +135,11 @@ class PubsubResource(dg.ConfigurableResource):
             client.delete_topic(request={"topic": topic_path})
             return {"topic_path": topic_path, "action": "deleted"}
         except gax_exceptions.NotFound:
+            if fail_if_not_exists:
+                raise dg.Failure(
+                    description=f"Pub/Sub topic does not exist: {topic_path!r} (fail_if_not_exists=True)",
+                    metadata={"topic_path": dg.MetadataValue.text(topic_path)},
+                )
             return {"topic_path": topic_path, "action": "none"}
 
     def ensure_subscription(
@@ -121,11 +149,16 @@ class PubsubResource(dg.ConfigurableResource):
         subscription_id: str,
         ack_deadline_seconds: int = 10,
         push_endpoint: Optional[str] = None,
+        fail_if_exists: bool = False,
     ) -> Dict[str, Any]:
-        """Create the subscription on topic_id if missing (idempotent).
+        """Create the subscription on topic_id if missing (idempotent by default).
 
         Omitting push_endpoint creates a pull subscription (the default).
         Returns {"subscription_path", "action": "created"|"none", "type": "push"|"pull"}.
+
+        `fail_if_exists=True` raises `dg.Failure` instead of silently
+        no-op'ing when the subscription already exists -- the Airflow
+        `PubSubCreateSubscriptionOperator(fail_if_exists=True)` equivalent.
         """
         from google.api_core import exceptions as gax_exceptions
 
@@ -143,6 +176,11 @@ class PubsubResource(dg.ConfigurableResource):
             client.create_subscription(request=request)
             action = "created"
         except gax_exceptions.AlreadyExists:
+            if fail_if_exists:
+                raise dg.Failure(
+                    description=f"Pub/Sub subscription already exists: {subscription_path!r} (fail_if_exists=True)",
+                    metadata={"subscription_path": dg.MetadataValue.text(subscription_path)},
+                )
             client.get_subscription(request={"subscription": subscription_path})
             action = "none"
         return {"subscription_path": subscription_path, "action": action, "type": "push" if push_endpoint else "pull"}
@@ -168,8 +206,15 @@ class PubsubResource(dg.ConfigurableResource):
         future = client.publish(topic_path, payload, **kwargs)
         return future.result()
 
-    def delete_subscription(self, project_id: str, subscription_id: str) -> Dict[str, Any]:
-        """Delete the subscription if present (idempotent). Returns {"subscription_path", "action": "deleted"|"none"}."""
+    def delete_subscription(
+        self, project_id: str, subscription_id: str, fail_if_not_exists: bool = False
+    ) -> Dict[str, Any]:
+        """Delete the subscription if present (idempotent by default). Returns {"subscription_path", "action": "deleted"|"none"}.
+
+        `fail_if_not_exists=True` raises `dg.Failure` instead of silently
+        no-op'ing when the subscription is already gone -- the Airflow
+        `PubSubDeleteSubscriptionOperator(fail_if_not_exists=True)` equivalent.
+        """
         from google.api_core import exceptions as gax_exceptions
 
         client = self._subscriber_client()
@@ -178,6 +223,11 @@ class PubsubResource(dg.ConfigurableResource):
             client.delete_subscription(request={"subscription": subscription_path})
             return {"subscription_path": subscription_path, "action": "deleted"}
         except gax_exceptions.NotFound:
+            if fail_if_not_exists:
+                raise dg.Failure(
+                    description=f"Pub/Sub subscription does not exist: {subscription_path!r} (fail_if_not_exists=True)",
+                    metadata={"subscription_path": dg.MetadataValue.text(subscription_path)},
+                )
             return {"subscription_path": subscription_path, "action": "none"}
 
 

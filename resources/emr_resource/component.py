@@ -57,21 +57,59 @@ def _resolve_cluster_id(client, cluster_id: Optional[str], cluster_name: Optiona
     return matches[0]["Id"]
 
 
-def _add_step(
-    client, cluster_id: str, step_name: str, action_on_failure: str,
+def _build_hadoop_jar_step(
     jar: str, main_class: Optional[str], args: List[str], properties: Optional[Dict[str, str]],
-) -> str:
+) -> Dict[str, Any]:
     hadoop_jar_step: Dict[str, Any] = {"Jar": jar, "Args": list(args)}
     if main_class:
         hadoop_jar_step["MainClass"] = main_class
     if properties:
         hadoop_jar_step["Properties"] = [{"Key": k, "Value": v} for k, v in properties.items()]
+    return hadoop_jar_step
 
-    response = client.add_job_flow_steps(
-        JobFlowId=cluster_id,
-        Steps=[{"Name": step_name, "ActionOnFailure": action_on_failure, "HadoopJarStep": hadoop_jar_step}],
-    )
-    return response["StepIds"][0]
+
+def _add_step(
+    client, cluster_id: str, step_name: str, action_on_failure: str,
+    jar: str, main_class: Optional[str], args: List[str], properties: Optional[Dict[str, str]],
+    execution_role_arn: Optional[str] = None,
+) -> str:
+    return _add_steps(
+        client, cluster_id,
+        [{
+            "step_name": step_name, "action_on_failure": action_on_failure,
+            "jar": jar, "main_class": main_class, "args": args, "properties": properties,
+        }],
+        execution_role_arn=execution_role_arn,
+    )[0]
+
+
+def _add_steps(
+    client, cluster_id: str, steps: List[Dict[str, Any]], execution_role_arn: Optional[str] = None,
+) -> List[str]:
+    """Add one or more steps to a cluster in a SINGLE `add_job_flow_steps` call --
+    the real API already accepts a list (`Steps=[...]`), matching Airflow's
+    `EmrAddStepsOperator`, which submits its whole step list in one request
+    rather than one call per step.
+
+    Each `steps` entry: `{step_name, action_on_failure?, jar?, main_class?,
+    args?, properties?}` -- same per-step fields `submit_step_and_wait` takes.
+    """
+    emr_steps = [
+        {
+            "Name": s.get("step_name", "dagster-emr-step"),
+            "ActionOnFailure": s.get("action_on_failure", "CONTINUE"),
+            "HadoopJarStep": _build_hadoop_jar_step(
+                s.get("jar", "command-runner.jar"), s.get("main_class"),
+                s.get("args") or [], s.get("properties"),
+            ),
+        }
+        for s in steps
+    ]
+    kwargs: Dict[str, Any] = {"JobFlowId": cluster_id, "Steps": emr_steps}
+    if execution_role_arn:
+        kwargs["ExecutionRoleArn"] = execution_role_arn
+    response = client.add_job_flow_steps(**kwargs)
+    return list(response["StepIds"])
 
 
 def _describe_step(client, cluster_id: str, step_id: str) -> Dict[str, Any]:
@@ -110,6 +148,37 @@ def _poll_until_terminal(client, cluster_id: str, step_id: str, log, poll_interv
         step = _describe_step(client, cluster_id, step_id)
         state = step["Status"]["State"]
     return step
+
+
+def _poll_all_until_terminal(
+    client, cluster_id: str, step_ids: List[str], log, poll_interval_seconds: float, timeout_seconds: int,
+) -> Dict[str, Dict[str, Any]]:
+    """Poll a BATCH of steps together (one `describe_step` per still-pending step per
+    tick) until every one reaches a terminal state. Returns {step_id: step_dict}."""
+    import time
+    deadline = time.monotonic() + timeout_seconds
+    results: Dict[str, Dict[str, Any]] = {}
+    pending = list(step_ids)
+    while pending:
+        still_pending = []
+        for step_id in pending:
+            step = _describe_step(client, cluster_id, step_id)
+            state = step["Status"]["State"]
+            if state in _SUCCESS_STATES or state in _FAILURE_STATES:
+                results[step_id] = step
+            else:
+                log.info(f"emr_resource: step {step_id} state={state!r}")
+                still_pending.append(step_id)
+        pending = still_pending
+        if not pending:
+            break
+        if time.monotonic() >= deadline:
+            raise TimeoutError(
+                f"EMR step(s) {pending} on cluster {cluster_id} did not reach a terminal "
+                f"state within {timeout_seconds}s."
+            )
+        time.sleep(poll_interval_seconds)
+    return results
 
 
 class EmrResource(dg.ConfigurableResource):
@@ -155,6 +224,7 @@ class EmrResource(dg.ConfigurableResource):
         poll_interval_seconds: float = 15.0,
         timeout_seconds: int = 3600,
         fail_on_step_failure: bool = True,
+        execution_role_arn: Optional[str] = None,
         log=None,
     ) -> Dict[str, Any]:
         """Add a step to an EMR cluster and (by default) poll it to a terminal state.
@@ -163,6 +233,10 @@ class EmrResource(dg.ConfigurableResource):
         wait_for_completion=False, or {"cluster_id", "step_id", "state"} once
         terminal. Raises RuntimeError on a CANCELLED/FAILED/INTERRUPTED step
         unless fail_on_step_failure=False.
+
+        `execution_role_arn` -- real top-level `add_job_flow_steps` parameter
+        (confirmed against the installed botocore service model), for running
+        steps on a cluster with runtime roles enabled.
         """
         if not cluster_id and not cluster_name:
             raise ValueError("Set either cluster_id or cluster_name.")
@@ -170,7 +244,10 @@ class EmrResource(dg.ConfigurableResource):
         client = self._client()
         resolved_cluster_id = _resolve_cluster_id(client, cluster_id, cluster_name)
 
-        step_id = _add_step(client, resolved_cluster_id, step_name, action_on_failure, jar, main_class, args or [], properties)
+        step_id = _add_step(
+            client, resolved_cluster_id, step_name, action_on_failure, jar, main_class, args or [], properties,
+            execution_role_arn=execution_role_arn,
+        )
         log.info(f"emr_resource: added step_id={step_id} to cluster={resolved_cluster_id}")
 
         result: Dict[str, Any] = {"cluster_id": resolved_cluster_id, "step_id": step_id}
@@ -186,6 +263,70 @@ class EmrResource(dg.ConfigurableResource):
             raise RuntimeError(
                 f"EMR step {step_id} on cluster {resolved_cluster_id} ended {state!r} instead of 'COMPLETED'. "
                 f"Reason: {failure.get('Reason')!r} Message: {failure.get('Message')!r} LogFile: {failure.get('LogFile')!r}"
+            )
+        return result
+
+    def submit_steps_and_wait(
+        self,
+        steps: List[Dict[str, Any]],
+        cluster_id: Optional[str] = None,
+        cluster_name: Optional[str] = None,
+        wait_for_completion: bool = True,
+        poll_interval_seconds: float = 15.0,
+        timeout_seconds: int = 3600,
+        fail_on_step_failure: bool = True,
+        execution_role_arn: Optional[str] = None,
+        log=None,
+    ) -> Dict[str, Any]:
+        """Add MULTIPLE steps to an EMR cluster in a single `add_job_flow_steps`
+        call -- the Airflow `EmrAddStepsOperator` equivalent, which submits its
+        whole step list in one request rather than one call per step (the gap
+        `submit_step_and_wait`, singular, has: one step per call).
+
+        Each `steps` entry: `{step_name, action_on_failure?, jar?, main_class?,
+        args?, properties?}` -- same per-step fields `submit_step_and_wait` takes.
+
+        Returns {"cluster_id", "step_ids": [...]} immediately when
+        wait_for_completion=False, or {"cluster_id", "step_ids", "steps": [...]}
+        once every step reaches a terminal state, where each `steps` entry is
+        {"step_id", "state"}. Raises RuntimeError if any step ends
+        CANCELLED/FAILED/INTERRUPTED, unless fail_on_step_failure=False.
+        """
+        if not cluster_id and not cluster_name:
+            raise ValueError("Set either cluster_id or cluster_name.")
+        if not steps:
+            raise ValueError("submit_steps_and_wait: steps must be a non-empty list.")
+        log = log or _NullLog()
+        client = self._client()
+        resolved_cluster_id = _resolve_cluster_id(client, cluster_id, cluster_name)
+
+        step_ids = _add_steps(client, resolved_cluster_id, steps, execution_role_arn=execution_role_arn)
+        log.info(f"emr_resource: added step_ids={step_ids} to cluster={resolved_cluster_id}")
+
+        result: Dict[str, Any] = {"cluster_id": resolved_cluster_id, "step_ids": step_ids}
+        if not wait_for_completion:
+            return result
+
+        terminal_by_id = _poll_all_until_terminal(
+            client, resolved_cluster_id, step_ids, log, poll_interval_seconds, timeout_seconds,
+        )
+        result["steps"] = [
+            {"step_id": sid, "state": terminal_by_id[sid]["Status"]["State"]} for sid in step_ids
+        ]
+
+        failed = [
+            (sid, terminal_by_id[sid]) for sid in step_ids
+            if terminal_by_id[sid]["Status"]["State"] in _FAILURE_STATES
+        ]
+        if failed and fail_on_step_failure:
+            details = "; ".join(
+                f"{sid} ended {step['Status']['State']!r} "
+                f"(Reason: {(step['Status'].get('FailureDetails') or {}).get('Reason')!r})"
+                for sid, step in failed
+            )
+            raise RuntimeError(
+                f"{len(failed)} of {len(step_ids)} EMR step(s) on cluster {resolved_cluster_id} "
+                f"did not complete successfully: {details}"
             )
         return result
 

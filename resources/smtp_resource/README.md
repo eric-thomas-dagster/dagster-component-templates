@@ -10,25 +10,21 @@ No extra packages required (uses Python stdlib)
 
 ## Fields
 
-### Required
-
-| Field | Type | Description |
-|---|---|---|
-| `host` | `str` | SMTP server host, e.g. 'smtp.gmail.com' |
-| `username` | `str` | SMTP username / sender email address |
-| `password_env_var` | `str` | Environment variable holding the SMTP password |
-
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `resource_key` | `str` | `"smtp_resource"` | Key used to register this resource. Other components reference it via resource_key. |
+| `host` | `str` | — | SMTP server host, e.g. 'smtp.gmail.com'. Set this OR connection_uri_env_var. |
 | `port` | `int` | `587` | SMTP port (587 for STARTTLS, 465 for SSL, 25 for plain) |
+| `username` | `str` | — | SMTP username / sender email address. Omit along with password_env_var to connect without a login. |
+| `password_env_var` | `str` | — | Environment variable holding the SMTP password. Omit along with username to connect without a login. |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `connection_uri_env_var` | `str` | — | Env var holding an Airflow-style connection URI ('smtp://login:password@host:port') as an alternative to setting host/port/username/password_env_var individually. Explicit fields, if also set, win over the URI's corresponding value. |
 | `use_tls` | `bool` | `true` | Enable STARTTLS encryption |
 
 [//]: # (FIELDS:END)
@@ -67,6 +63,14 @@ context.resources.smtp_resource.send_email(
     custom_headers={"Reply-To": "no-reply@example.com", "X-Priority": "1"},
 )
 ```
+
+`mime_subtype` overrides the top-level multipart Content-Type subtype
+`send_email` otherwise auto-infers (`alternative` once `html_body` is set,
+`mixed` once `attachments` are added) -- set it to `"related"` for an HTML
+email embedding inline images via Content-ID references, matching Airflow's
+SMTP hook's own `mime_subtype` parameter. Requires `html_body` or
+`attachments` to already make the message multipart; raises `ValueError`
+otherwise.
 
 ## Authentication
 

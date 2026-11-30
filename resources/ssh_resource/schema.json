@@ -73,6 +73,24 @@
       "description": "Default connection + per-command timeout in seconds.",
       "required": false,
       "default": 300
+    },
+    "host": {
+      "type": "string",
+      "label": "Host",
+      "description": "SSH host/IP, as a literal value. Set this OR host_env_var OR connection_uri_env_var.",
+      "required": false
+    },
+    "connection_uri_env_var": {
+      "type": "string",
+      "label": "Connection Uri Env Var",
+      "description": "Env var holding an Airflow-style connection URI ('ssh://login:password@host:port?key_path=/path/to/key') as an alternative to setting host/username/password_env_var individually. Explicit fields, if also set, win over the URI's corresponding value.",
+      "required": false
+    },
+    "username": {
+      "type": "string",
+      "label": "Username",
+      "description": "SSH username, as a literal value. Set this OR username_env_var.",
+      "required": false
     }
   },
   "tags": [

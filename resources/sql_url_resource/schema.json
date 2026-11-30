@@ -29,6 +29,12 @@
       "required": false,
       "default": null,
       "ui:widget": "env_var"
+    },
+    "connection_uri_env_var": {
+      "type": "string",
+      "label": "Connection Uri Env Var",
+      "description": "Alias for connection_url_env_var, named to match this repo's other resources' Airflow-style 'connection_uri_env_var' field -- a SQLAlchemy connection URL already IS the native 'connection URI' shape for this resource, so this is a plain alias, not a separate parsing path. Set this OR connection_url OR connection_url_env_var.",
+      "required": false
     }
   },
   "tags": [

@@ -2150,6 +2150,27 @@
               "partitions_def_name",
               "partition_key"
             ]
+          },
+          {
+            "title": "python_callable — call a Python function with the event's context",
+            "properties": {
+              "type": {
+                "const": "python_callable"
+              },
+              "callable_path": {
+                "type": "string",
+                "description": "'module.path:function_name', resolved via importlib. Called with one positional dict argument: event_type, run_id, job_name, asset_key, partition_key, status, timestamp, message, url."
+              },
+              "fail_on_exception": {
+                "type": "boolean",
+                "description": "If true, an exception from the callable raises (surfaces as a failed sensor tick). Default false just logs a warning.",
+                "default": false
+              }
+            },
+            "required": [
+              "type",
+              "callable_path"
+            ]
           }
         ]
       },

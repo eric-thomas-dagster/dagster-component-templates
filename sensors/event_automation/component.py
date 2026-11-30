@@ -449,6 +449,17 @@ class CommandAction(_ActionBase):
     )
 
 
+class PythonCallableAction(_ActionBase):
+    """Call a Python function with the event's context -- the Airflow `on_success_callback`/
+    `on_failure_callback` equivalent. Runs in the Dagster daemon process (only fires while the
+    sensor daemon is running); the function is your own code, not sandboxed. There is no Airflow
+    task-instance object to hand it -- the context is the same token dict every other action's
+    `{token}` templates already draw from."""
+    type: Literal["python_callable"] = "python_callable"
+    callable_path: str = Field(description="'module.path:function_name', resolved via importlib. Called with one positional dict argument: {event_type, run_id, job_name, asset_key, partition_key, status, timestamp, message, url} -- the same context every other action's templates use.")
+    fail_on_exception: bool = Field(default=False, description="If true, an exception from the callable raises (surfaces as a failed sensor tick in the UI). Default false just logs a warning, matching every other side-effect action.")
+
+
 Action = Union[
     MaterializeAction,
     LaunchJobAction,
@@ -480,6 +491,7 @@ Action = Union[
     AddDynamicPartitionAction,
     LogAction,
     CommandAction,
+    PythonCallableAction,
 ]
 
 
@@ -1947,8 +1959,29 @@ def _execute_action(action: Action, tokens: Dict[str, Any], logger, instance=Non
                 raise RuntimeError(msg)
             logger.warning(msg)
         return None
+    if isinstance(action, PythonCallableAction):
+        fn = _resolve_callable(action.callable_path)
+        try:
+            fn(dict(tokens))
+        except Exception as exc:  # noqa: BLE001
+            msg = f"python_callable {action.callable_path!r} raised {type(exc).__name__}: {exc}"
+            if action.fail_on_exception:
+                raise RuntimeError(msg) from exc
+            logger.warning(msg)
+        return None
     logger.warning(f"Unknown action type: {type(action).__name__}")
     return None
+
+
+def _resolve_callable(callable_path: str):
+    """'module.path:function_name' -> the real function. Same convention wait_until_asset/
+    conditional_asset already use for their own callable-path fields."""
+    import importlib
+    if ":" not in callable_path:
+        raise ValueError(f"callable_path must be 'module.path:function_name', got {callable_path!r}")
+    mod_path, fn_name = callable_path.split(":", 1)
+    mod = importlib.import_module(mod_path)
+    return getattr(mod, fn_name)
 
 
 def _dagster_plus_mutation(action, mutation: str, logger, label: str) -> None:

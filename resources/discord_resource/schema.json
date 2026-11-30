@@ -1,0 +1,34 @@
+{
+  "component_type": "dagster_community_components.DiscordResourceComponent",
+  "description": "Register a DiscordPostResource (post messages to a Discord channel via an incoming webhook) for use by other components -- mirrors Airflow's discord_webhook provider.",
+  "category": "resource",
+  "icon": "simple-icons:discord",
+  "x-dagster-io": {},
+  "x-dagster-provides": [
+    "discord_resource"
+  ],
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Key used to register this resource. Other components reference it via resource_key.",
+      "required": false,
+      "default": "discord_resource"
+    },
+    "webhook_url_env_var": {
+      "type": "string",
+      "label": "Webhook Url Env Var",
+      "description": "Environment variable holding a Discord incoming-webhook URL (https://discord.com/api/webhooks/{id}/{token}).",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    }
+  },
+  "tags": [
+    "resource",
+    "discord",
+    "notification",
+    "webhook"
+  ],
+  "name": "Discord Resource"
+}

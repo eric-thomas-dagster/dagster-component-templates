@@ -106,6 +106,23 @@ class GcsObjectResource(dg.ConfigurableResource):
         blob = client.bucket(bucket_name).blob(blob_name)
         return blob.exists()
 
+    def copy(
+        self,
+        source_bucket: str,
+        source_blob_name: str,
+        dest_bucket: str,
+        dest_blob_name: str,
+    ) -> None:
+        """Server-side copy of one object to another bucket/key -- never downloads the
+        object's content. Real `google-cloud-storage` API: `Bucket.copy_blob(blob,
+        destination_bucket, new_name=...)` (confirmed via
+        `inspect.signature(google.cloud.storage.Bucket.copy_blob)` before writing this)."""
+        client = self._client()
+        src_bucket_obj = client.bucket(source_bucket)
+        blob = src_bucket_obj.blob(source_blob_name)
+        dst_bucket_obj = client.bucket(dest_bucket) if dest_bucket != source_bucket else src_bucket_obj
+        src_bucket_obj.copy_blob(blob, dst_bucket_obj, new_name=dest_blob_name)
+
 
 class GcsObjectResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """Register a GcsObjectResource (upload/download/list/delete/exists for objects within a

@@ -9542,7 +9542,7 @@
       "id": "bigquery_ddl_resource",
       "name": "BigQuery Ddl Resource",
       "category": "resource",
-      "description": "Register a BigQueryDdlResource (dataset/table lifecycle + scalar value-check actions) for use by other components",
+      "description": "Register a BigQueryDdlResource (dataset/table lifecycle + scalar value-check actions, plus a raw job-configuration passthrough via run_job_configuration) for use by other components",
       "path": "resources/bigquery_ddl_resource",
       "tags": [
         "resource",
@@ -30915,6 +30915,55 @@
       "keywords": [
         "connection",
         "connect"
+      ]
+    },
+    {
+      "id": "gcs_copy_asset",
+      "name": "GcsCopyAsset",
+      "category": "infrastructure",
+      "description": "Copy GCS object(s) as a Dagster asset -- mirrors Airflow's GCSToGCSOperator (single object) and GCSSynchronizeBucketsOperator (prefix/bucket sync).",
+      "path": "assets/infrastructure/gcs_copy_asset",
+      "tags": [
+        "infrastructure",
+        "gcp",
+        "gcs",
+        "airflow",
+        "storage"
+      ],
+      "icon": "si:googlecloudstorage",
+      "type": "dagster_community_components.GcsCopyAssetComponent",
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/gcs_copy_asset/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/gcs_copy_asset/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/gcs_copy_asset/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/gcs_copy_asset/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/gcs_copy_asset/requirements.txt",
+      "component_type": "dagster_community_components.GcsCopyAssetComponent",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-11-30"
+      },
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "google-cloud-storage"
+        ]
+      },
+      "produces": [
+        "asset"
+      ],
+      "agent_hints": {
+        "outputs": "Copy or sync GCS object(s) as a Dagster asset -- mirrors GCSToGCSOperator / GCSSynchronizeBucketsOperator",
+        "requires_pip": [
+          "google-cloud-storage"
+        ]
+      },
+      "keywords": [
+        "gcs",
+        "copy",
+        "sync",
+        "storage"
       ]
     },
     {
@@ -64377,6 +64426,60 @@
       "vendor": "Slack"
     },
     {
+      "id": "discord_resource",
+      "name": "Discord Resource",
+      "category": "resource",
+      "description": "Register a DiscordPostResource (post messages to a Discord channel via an incoming webhook) for use by other components -- mirrors Airflow's discord_webhook provider.",
+      "path": "resources/discord_resource",
+      "tags": [
+        "resource",
+        "discord",
+        "notification",
+        "webhook"
+      ],
+      "icon": "simple-icons:discord",
+      "type": "dagster_community_components.DiscordResourceComponent",
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/discord_resource/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/discord_resource/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/discord_resource/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/discord_resource/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/discord_resource/requirements.txt",
+      "component_type": "dagster_community_components.DiscordResourceComponent",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-11-30"
+      },
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "requests"
+        ]
+      },
+      "produces": [
+        "resource"
+      ],
+      "x-dagster-provides": [
+        "discord_resource"
+      ],
+      "agent_hints": {
+        "input_type": "None",
+        "output_type": "Any",
+        "outputs": "Register a DiscordPostResource (post messages via an incoming webhook) for use by other components",
+        "requires_pip": [
+          "requests"
+        ]
+      },
+      "keywords": [
+        "discord webhook",
+        "notification",
+        "connection",
+        "connect"
+      ],
+      "vendor": "Discord"
+    },
+    {
       "id": "slack_run_request_sensor",
       "name": "slack_run_request_sensor",
       "component_type": "dagster_community_components.SlackRunRequestSensorComponent",
@@ -78661,5 +78764,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1498
+  "total": 1500
 }

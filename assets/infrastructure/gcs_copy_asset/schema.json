@@ -1,0 +1,205 @@
+{
+  "component_type": "dagster_community_components.GcsCopyAssetComponent",
+  "description": "Copy GCS object(s) as a Dagster asset -- mirrors Airflow's GCSToGCSOperator (single object) and GCSSynchronizeBucketsOperator (prefix/bucket sync).",
+  "category": "infrastructure",
+  "icon": "si:googlecloudstorage",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "MaterializeResult",
+      "description": "mode, source, destination (mode=object), objects_copied/objects_skipped/objects_deleted (mode=prefix)."
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Dagster asset key.",
+      "required": true
+    },
+    "mode": {
+      "type": "string",
+      "label": "Mode",
+      "description": "'object' (default) -- copy exactly one object. 'prefix' -- sync every object under source_prefix to dest_prefix.",
+      "required": false,
+      "default": "object",
+      "enum": ["object", "prefix"],
+      "ui:widget": "select"
+    },
+    "source_gs_url": {
+      "type": "string",
+      "label": "Source Gs Url",
+      "description": "Source object as 'gs://bucket/key'. Set this or source_bucket+source_key. Only used in mode=object.",
+      "required": false
+    },
+    "source_bucket": {
+      "type": "string",
+      "label": "Source Bucket",
+      "description": "Source bucket name. In mode=object, set with source_key (or use source_gs_url instead). In mode=prefix, required.",
+      "required": false
+    },
+    "source_key": {
+      "type": "string",
+      "label": "Source Key",
+      "description": "Source object key. Set with source_bucket, or use source_gs_url instead. Only used in mode=object.",
+      "required": false
+    },
+    "dest_gs_url": {
+      "type": "string",
+      "label": "Dest Gs Url",
+      "description": "Destination object as 'gs://bucket/key'. Set this or dest_bucket+dest_key. Only used in mode=object.",
+      "required": false
+    },
+    "dest_bucket": {
+      "type": "string",
+      "label": "Dest Bucket",
+      "description": "Destination bucket name. In mode=object, set with dest_key (or use dest_gs_url instead). In mode=prefix, required.",
+      "required": false
+    },
+    "dest_key": {
+      "type": "string",
+      "label": "Dest Key",
+      "description": "Destination object key. Set with dest_bucket, or use dest_gs_url instead. Only used in mode=object.",
+      "required": false
+    },
+    "source_prefix": {
+      "type": "string",
+      "label": "Source Prefix",
+      "description": "Source prefix ('' for the whole bucket). Required in mode=prefix; must not be set in mode=object.",
+      "required": false
+    },
+    "dest_prefix": {
+      "type": "string",
+      "label": "Dest Prefix",
+      "description": "Destination prefix ('' for the whole bucket). Required in mode=prefix; must not be set in mode=object.",
+      "required": false
+    },
+    "allow_overwrite": {
+      "type": "boolean",
+      "label": "Allow Overwrite",
+      "description": "Same field name as Airflow's GCSSynchronizeBucketsOperator. mode=prefix only. False (default): an object that already exists at the destination (by key) is left untouched, even if its content differs from the source. True: overwrite it. mode=object always overwrites, matching GCSToGCSOperator's own unconditional-copy behavior.",
+      "required": false,
+      "default": false
+    },
+    "delete_extra_files": {
+      "type": "boolean",
+      "label": "Delete Extra Files",
+      "description": "Same field name as Airflow's GCSSynchronizeBucketsOperator. mode=prefix only. Delete destination objects (under dest_prefix) that have no corresponding object under source_prefix -- a full mirror rather than an additive sync.",
+      "required": false,
+      "default": false
+    },
+    "skip_if_identical": {
+      "type": "boolean",
+      "label": "Skip If Identical",
+      "description": "mode=prefix only. Before copying, compare an existing destination object's md5_hash+size against the source object (read from a plain list_blobs() listing -- never downloads object content) and skip the copy if they match. Not an Airflow field name; this repo's own addition to avoid needless re-copies on a repeated sync. Only takes effect when allow_overwrite=True.",
+      "required": false,
+      "default": true
+    },
+    "credentials_env_var": {
+      "type": "string",
+      "label": "Credentials Env Var",
+      "description": "Env var holding a path to a GCP service account JSON key file. Unset uses application-default credentials (same convention as gcs_bucket_resource/gcs_object_resource).",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Optional key of a registered gcs_object_resource (or any resource exposing a get_client()/_client()-style google-cloud-storage Client). When set, credentials come from that resource instead of credentials_env_var.",
+      "required": false
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Dagster asset group name.",
+      "required": false,
+      "default": "infrastructure"
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false
+    },
+    "deps": {
+      "description": "Lineage-only upstream asset keys (no data passed at runtime).",
+      "items": {
+        "type": "string"
+      },
+      "label": "Deps",
+      "required": false,
+      "type": "array"
+    },
+    "owners": {
+      "description": "Asset owners — team names (team:analytics) or email addresses.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Owners",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    },
+    "asset_tags": {
+      "description": "Key-value tags applied to the asset in the Dagster catalog, e.g. {\"domain\": \"finance\"}.",
+      "label": "Asset Tags",
+      "required": false,
+      "type": "object",
+      "ui:widget": "key-value"
+    },
+    "kinds": {
+      "description": "Asset kinds shown in the Dagster catalog (e.g. snowflake, python). Auto-inferred from component name if empty.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Kinds",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    },
+    "retry_policy_max_retries": {
+      "description": "Max retries on asset failure. Defines a RetryPolicy. Useful for transient GCS/network errors.",
+      "label": "Retry Policy Max Retries",
+      "required": false,
+      "type": "integer"
+    },
+    "retry_policy_delay_seconds": {
+      "description": "Seconds between retries (default 1).",
+      "label": "Retry Policy Delay Seconds",
+      "required": false,
+      "type": "integer"
+    },
+    "retry_policy_backoff": {
+      "default": "exponential",
+      "description": "Backoff strategy: 'linear' or 'exponential'.",
+      "enum": [
+        "exponential",
+        "linear"
+      ],
+      "label": "Retry Policy Backoff",
+      "required": false,
+      "type": "string",
+      "ui:widget": "select"
+    },
+    "pool": {
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "required": false
+    },
+    "timeout_seconds": {
+      "type": "number",
+      "label": "Timeout Seconds",
+      "description": "Kill the wait and fail the run if the copy/sync hasn't finished after this many seconds. Enforced via a background-thread wrapper -- the underlying google-cloud-storage calls may continue running past the deadline (Python threads can't be forcibly killed); this bounds the step's wait, not the call itself.",
+      "required": false
+    }
+  },
+  "tags": [
+    "infrastructure",
+    "gcp",
+    "gcs",
+    "airflow",
+    "storage"
+  ],
+  "name": "GcsCopyAsset"
+}

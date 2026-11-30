@@ -1,0 +1,8 @@
+type: dagster_community_components.GcsCopyAssetComponent
+attributes:
+  asset_name: archive_processed_file
+  mode: object
+  source_gs_url: "gs://my-bucket/inbox/report.csv"
+  dest_gs_url: "gs://my-bucket/archive/report.csv"
+  group_name: infrastructure
+  description: "Archives a processed inbox file after downstream processing completes."

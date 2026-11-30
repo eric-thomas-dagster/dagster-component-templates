@@ -127,6 +127,36 @@ def test_exists_false(mod):
         assert _resource(mod).exists("my-bucket", "path/obj.json") is False
 
 
+def test_copy_calls_copy_blob_same_bucket(mod):
+    client = MagicMock()
+    bucket_obj = MagicMock()
+    blob = MagicMock()
+    client.bucket.return_value = bucket_obj
+    bucket_obj.blob.return_value = blob
+    with patch("google.cloud.storage.Client", return_value=client):
+        _resource(mod).copy("my-bucket", "src/obj.json", "my-bucket", "dst/obj.json")
+    bucket_obj.blob.assert_called_once_with("src/obj.json")
+    bucket_obj.copy_blob.assert_called_once_with(blob, bucket_obj, new_name="dst/obj.json")
+    client.bucket.assert_called_once_with("my-bucket")
+
+
+def test_copy_calls_copy_blob_cross_bucket(mod):
+    client = MagicMock()
+    src_bucket_obj = MagicMock()
+    dst_bucket_obj = MagicMock()
+    blob = MagicMock()
+
+    def _bucket(name):
+        return src_bucket_obj if name == "src-bucket" else dst_bucket_obj
+
+    client.bucket.side_effect = _bucket
+    src_bucket_obj.blob.return_value = blob
+    with patch("google.cloud.storage.Client", return_value=client):
+        _resource(mod).copy("src-bucket", "src/obj.json", "dst-bucket", "dst/obj.json")
+    src_bucket_obj.blob.assert_called_once_with("src/obj.json")
+    src_bucket_obj.copy_blob.assert_called_once_with(blob, dst_bucket_obj, new_name="dst/obj.json")
+
+
 def test_component_registers_resource(mod):
     component = mod.GcsObjectResourceComponent(resource_key="my_gcs_objects")
     defs = component.build_defs(context=None)

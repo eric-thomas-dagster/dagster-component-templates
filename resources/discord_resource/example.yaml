@@ -1,0 +1,4 @@
+type: dagster_community_components.DiscordResourceComponent
+attributes:
+  resource_key: discord_resource
+  webhook_url_env_var: DISCORD_WEBHOOK_URL

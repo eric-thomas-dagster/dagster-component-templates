@@ -47,8 +47,25 @@ def test_retry_policy_wires_through(mod, sf):
     assert rp.delay == 5
 
 
-def test_retry_policy_default_backoff_is_exponential(mod, sf):
+def test_retry_policy_default_backoff_is_fixed(mod, sf):
+    # Default changed from 'exponential' to 'fixed' -- 'fixed' previously raised a real
+    # KeyError (Backoff has no FIXED member). backoff=None is dagster's own constant-delay
+    # behavior (confirmed via dagster._core.definitions.policy.calculate_delay).
     asset_def = _comp(mod, retry_policy_max_retries=2).build_defs(None).assets[0]
+    assert asset_def.op.retry_policy.backoff is None
+
+
+def test_retry_policy_backoff_fixed_explicit_does_not_raise(mod, sf):
+    asset_def = _comp(
+        mod, retry_policy_max_retries=2, retry_policy_backoff="fixed",
+    ).build_defs(None).assets[0]
+    assert asset_def.op.retry_policy.backoff is None
+
+
+def test_retry_policy_backoff_exponential_still_works(mod, sf):
+    asset_def = _comp(
+        mod, retry_policy_max_retries=2, retry_policy_backoff="exponential",
+    ).build_defs(None).assets[0]
     from dagster import Backoff
     assert asset_def.op.retry_policy.backoff == Backoff.EXPONENTIAL
 
@@ -61,3 +78,17 @@ def test_no_pool_by_default(mod, sf):
 def test_pool_wires_through(mod, sf):
     asset_def = _comp(mod, pool="snowflake_warehouse_slots").build_defs(None).assets[0]
     assert asset_def.op.pool == "snowflake_warehouse_slots"
+
+
+def test_no_automation_condition_by_default(mod, sf):
+    asset_def = _comp(mod).build_defs(None).assets[0]
+    spec = asset_def.get_asset_spec()
+    assert spec.automation_condition is None
+
+
+def test_automation_condition_wires_through(mod, sf):
+    from dagster import AutomationCondition
+    cond = AutomationCondition.eager()
+    asset_def = _comp(mod, automation_condition=cond).build_defs(None).assets[0]
+    spec = asset_def.get_asset_spec()
+    assert spec.automation_condition == cond

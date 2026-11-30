@@ -36,6 +36,7 @@ Materializes by calling `CALL <db>.<schema>.<proc>(args)` on a named existing Sn
 | `asset_tags` | `Union[Dict[str, Any], List[str]]` | — | Catalog tags. |
 | `kinds` | `List[str]` | — | Asset kinds (auto-includes 'snowflake'). |
 | `deps` | `List[str]` | — | Upstream Dagster asset keys. |
+| `automation_condition` | `Any` | — | AutomationCondition for this asset. In YAML, write as a Jinja template against the dg namespace, e.g. '{{ dg.AutomationCondition.eager() }}' -- Dagster's component loader resolves it to the actual AutomationCondition object. |
 
 ### Retry policy
 
@@ -43,7 +44,7 @@ Materializes by calling `CALL <db>.<schema>.<proc>(args)` on a named existing Sn
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient connection failures, warehouse resume delays, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Other
 

@@ -221,6 +221,54 @@ def test_retry_policy_wires_through(mod):
     assert rp is not None and rp.max_retries == 3 and rp.delay == 2
 
 
+def test_retry_policy_backoff_fixed_does_not_raise(mod):
+    # 'fixed' previously raised a real KeyError (dagster.Backoff has no FIXED member).
+    # backoff=None is dagster's own constant-delay behavior (confirmed via
+    # dagster._core.definitions.policy.calculate_delay).
+    component = mod.ShellCommandAssetComponent(
+        asset_name="t", command="echo hi",
+        retry_policy_max_retries=2, retry_policy_backoff="fixed",
+    )
+    asset_def = component.build_defs(context=None).assets[0]
+    assert asset_def.op.retry_policy.backoff is None
+
+
+def test_retry_policy_default_backoff_is_fixed(mod):
+    # Default changed from 'exponential' to 'fixed' (Airflow's own BashOperator default).
+    component = mod.ShellCommandAssetComponent(
+        asset_name="t", command="echo hi", retry_policy_max_retries=2,
+    )
+    asset_def = component.build_defs(context=None).assets[0]
+    assert asset_def.op.retry_policy.backoff is None
+
+
+def test_retry_policy_backoff_exponential_still_works(mod):
+    component = mod.ShellCommandAssetComponent(
+        asset_name="t", command="echo hi",
+        retry_policy_max_retries=2, retry_policy_backoff="exponential",
+    )
+    asset_def = component.build_defs(context=None).assets[0]
+    from dagster import Backoff
+    assert asset_def.op.retry_policy.backoff == Backoff.EXPONENTIAL
+
+
+def test_no_automation_condition_by_default(mod):
+    component = mod.ShellCommandAssetComponent(asset_name="t", command="echo hi")
+    asset_def = component.build_defs(context=None).assets[0]
+    spec = asset_def.get_asset_spec(dg.AssetKey(["t"]))
+    assert spec.automation_condition is None
+
+
+def test_automation_condition_wires_through(mod):
+    cond = dg.AutomationCondition.eager()
+    component = mod.ShellCommandAssetComponent(
+        asset_name="t", command="echo hi", automation_condition=cond,
+    )
+    asset_def = component.build_defs(context=None).assets[0]
+    spec = asset_def.get_asset_spec(dg.AssetKey(["t"]))
+    assert spec.automation_condition == cond
+
+
 def test_static_partition_type_wires_through(mod):
     component = mod.ShellCommandAssetComponent(
         asset_name="t", command="echo {partition_key}", partition_type="static", partition_values="a,b,c",

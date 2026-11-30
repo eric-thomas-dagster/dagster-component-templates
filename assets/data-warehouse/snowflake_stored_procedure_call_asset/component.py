@@ -169,7 +169,21 @@ class SnowflakeStoredProcedureCallAssetComponent(Component, Model, Resolvable):
 
     retry_policy_max_retries: Optional[int] = Field(default=None, description="Max retries on asset failure. Defines a RetryPolicy. Useful for transient connection failures, warehouse resume delays, etc.")
     retry_policy_delay_seconds: Optional[int] = Field(default=None, description="Seconds between retries (default 1).")
-    retry_policy_backoff: str = Field(default="exponential", description="Backoff strategy: 'linear' or 'exponential'.")
+    retry_policy_backoff: Optional[str] = Field(
+        default="fixed",
+        description=(
+            "Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or "
+            "'exponential'. null/None is treated the same as 'fixed'."
+        ),
+    )
+    automation_condition: Optional[Any] = Field(
+        default=None,
+        description=(
+            "AutomationCondition for this asset. In YAML, write as a Jinja template against "
+            "the dg namespace, e.g. '{{ dg.AutomationCondition.eager() }}' -- Dagster's "
+            "component loader resolves it to the actual AutomationCondition object."
+        ),
+    )
     pool: Optional[str] = Field(
         default=None,
         description=(
@@ -237,10 +251,15 @@ class SnowflakeStoredProcedureCallAssetComponent(Component, Model, Resolvable):
         _retry_policy = None
         if self.retry_policy_max_retries is not None:
             from dagster import Backoff, RetryPolicy
+            _backoff_name = (self.retry_policy_backoff or "fixed").lower()
+            # 'fixed' -> no backoff= kwarg at all (dagster's own calculate_delay() returns a
+            # constant base_delay when backoff=None -- "fixed" has no Backoff enum member, so
+            # passing it to Backoff[...] raised a real KeyError before this fix).
+            _backoff = None if _backoff_name == "fixed" else Backoff[_backoff_name.upper()]
             _retry_policy = RetryPolicy(
                 max_retries=self.retry_policy_max_retries,
                 delay=self.retry_policy_delay_seconds or 1,
-                backoff=Backoff[self.retry_policy_backoff.upper()],
+                backoff=_backoff,
             )
 
         @asset(
@@ -257,6 +276,7 @@ class SnowflakeStoredProcedureCallAssetComponent(Component, Model, Resolvable):
             required_resource_keys=({resource_key} if resource_key else None),
             retry_policy=_retry_policy,
             pool=self.pool,
+            automation_condition=self.automation_condition,
         )
         def snowflake_stored_procedure_call_asset(context: AssetExecutionContext) -> MaterializeResult:
             try:

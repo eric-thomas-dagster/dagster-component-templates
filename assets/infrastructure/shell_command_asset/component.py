@@ -358,13 +358,28 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
     retry_policy_max_retries: Optional[int] = Field(default=None, description="Max retries on asset failure. Defines a RetryPolicy.")
     retry_policy_delay_seconds: Optional[int] = Field(default=None, description="Seconds between retries (default 1).")
-    retry_policy_backoff: str = Field(default="exponential", description="Backoff strategy: 'linear' or 'exponential'.")
+    retry_policy_backoff: Optional[str] = Field(
+        default="fixed",
+        description=(
+            "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own "
+            "BashOperator default), 'linear', or 'exponential'. null/None is treated the same "
+            "as 'fixed'."
+        ),
+    )
 
     owners: Optional[List[str]] = Field(default=None, description="Asset owners -- team names ('team:analytics') or email addresses.")
     asset_tags: Optional[Union[Dict[str, Any], List[str]]] = Field(default=None, description="Additional key-value tags applied to the asset in the Dagster catalog.")
     kinds: Optional[List[str]] = Field(default=None, description="Asset kinds for the catalog. Auto-inferred from component name when unset.")
     freshness_max_lag_minutes: Optional[int] = Field(default=None, description="Maximum acceptable lag in minutes before the asset is considered stale.")
     freshness_cron: Optional[str] = Field(default=None, description="Cron schedule string for the freshness policy.")
+    automation_condition: Optional[Any] = Field(
+        default=None,
+        description=(
+            "AutomationCondition for this asset. In YAML, write as a Jinja template against "
+            "the dg namespace, e.g. '{{ dg.AutomationCondition.eager() }}' -- Dagster's "
+            "component loader resolves it to the actual AutomationCondition object."
+        ),
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -410,10 +425,16 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         _retry_policy = None
         if self.retry_policy_max_retries is not None:
             from dagster import Backoff, RetryPolicy
+            _backoff_name = (self.retry_policy_backoff or "fixed").lower()
+            # 'fixed' -> no backoff= kwarg at all. Confirmed against dagster's own
+            # calculate_delay(): backoff=None returns the constant base_delay on every
+            # attempt (no LINEAR/EXPONENTIAL member maps to "fixed" -- passing "fixed" to
+            # Backoff[...] raised a real KeyError before this fix).
+            _backoff = None if _backoff_name == "fixed" else Backoff[_backoff_name.upper()]
             _retry_policy = RetryPolicy(
                 max_retries=self.retry_policy_max_retries,
                 delay=self.retry_policy_delay_seconds or 1,
-                backoff=Backoff[self.retry_policy_backoff.upper()],
+                backoff=_backoff,
             )
 
         _freshness_policy_obj = (
@@ -438,6 +459,7 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 owners=self.owners or None,
                 tags=self.asset_tags or None,
                 kinds=set(self.kinds) if self.kinds else None,
+                automation_condition=self.automation_condition,
             ),
         }
 

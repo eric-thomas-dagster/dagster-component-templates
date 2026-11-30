@@ -182,8 +182,8 @@
       "type": "integer"
     },
     "retry_policy_backoff": {
-      "default": "exponential",
-      "description": "Backoff strategy: 'linear' or 'exponential'.",
+      "default": "fixed",
+      "description": "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'.",
       "enum": [
         "exponential",
         "linear",

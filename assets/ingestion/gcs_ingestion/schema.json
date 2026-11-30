@@ -48,7 +48,8 @@
       "type": "string",
       "label": "Resource Key",
       "description": "Optional resource key registered elsewhere (e.g. a google-cloud-storage-client -exposing resource). When set, the connection comes from that resource's own get_client() method instead of a plain storage.Client(project=...) -- used by BOTH the sensor half and the asset half of this component.",
-      "required": false
+      "required": false,
+      "x-dagster-resource-type": ["GcsBucketResource", "GcsObjectResource"]
     },
     "prefix": {
       "type": "string",
@@ -56,10 +57,17 @@
       "description": "GCS blob-name prefix to monitor.",
       "required": false
     },
-    "blob_pattern": {
+    "file_pattern": {
       "type": "string",
-      "label": "Blob Pattern",
-      "description": "Regex filter applied to the blob name (relative to prefix), e.g. '\\\\.csv$'.",
+      "label": "File Pattern",
+      "description": "Glob-style filename filter applied to the blob name (relative to prefix), e.g. '*.csv' -- same syntax as sftp_ingestion/s3_ingestion/adls_ingestion's file_pattern. Ignored when file_pattern_regex is set.",
+      "required": false,
+      "default": "*"
+    },
+    "file_pattern_regex": {
+      "type": "string",
+      "label": "File Pattern Regex",
+      "description": "Advanced: a regex filter applied to the blob name (relative to prefix) instead of file_pattern, e.g. '\\\\.csv$'. Takes precedence over file_pattern when set.",
       "required": false
     },
     "minimum_interval_seconds": {

@@ -4,7 +4,7 @@ attributes:
   sensor_name: gcs_orders_ingest_monitor
   bucket_name: partner-dropbox
   prefix: incoming/orders/
-  blob_pattern: '\.csv$'
+  file_pattern: '*.csv'
   destination: snowflake
   destination_credentials_env_var: SNOWFLAKE_URL
   table_name: raw_orders

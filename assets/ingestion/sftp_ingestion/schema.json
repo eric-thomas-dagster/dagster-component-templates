@@ -53,7 +53,8 @@
       "type": "string",
       "label": "Resource Key",
       "description": "Optional resource key registered by an SFTPResourceComponent. When set, the connection comes from that resource's own get_client() method instead of the inline host/username_env_var/password_env_var/private_key_env_var above -- used by BOTH the sensor half and the asset half of this component.",
-      "required": false
+      "required": false,
+      "x-dagster-resource-type": ["SFTPResource"]
     },
     "known_hosts_path": {
       "type": "string",

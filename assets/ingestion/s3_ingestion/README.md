@@ -29,7 +29,7 @@ attributes:
   sensor_name: s3_orders_ingest_monitor
   bucket_name: partner-dropbox
   prefix: incoming/orders/
-  key_pattern: '\.csv$'
+  file_pattern: '*.csv'
   destination: snowflake
   destination_credentials_env_var: SNOWFLAKE_URL
   table_name: raw_orders
@@ -98,7 +98,8 @@ attributes:
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `region_name` | `str` | — | AWS region. Ignored when resource_key is set. |
-| `key_pattern` | `str` | `".*"` | Regex filter applied to the key (relative to prefix), e.g. '\\.csv$'. |
+| `file_pattern` | `str` | `"*"` | Glob-style filename filter applied to the key (relative to prefix), e.g. '*.csv' -- same syntax as sftp_ingestion/gcs_ingestion/adls_ingestion's file_pattern. Ignored when file_pattern_regex is set. |
+| `file_pattern_regex` | `str` | — | Advanced: a regex filter applied to the key (relative to prefix) instead of file_pattern, e.g. '\\.csv$'. Takes precedence over file_pattern when set -- for callers who already depend on regex semantics (this field repla… _(full docs in schema.json + component README)_ |
 | `max_files_per_tick` | `int` | — | Cap how many new objects one sensor tick (or one self-resolving run, when schedule_cron is set or the asset is Materialized manually) processes, sorted oldest-first by LastModified. Only the objects actually included thi… _(full docs in schema.json + component README)_ |
 | `schedule_cron` | `str` | — | Optional cron expression (e.g. '0 6 * * *'). When set, this component builds a ScheduleDefinition targeting this asset with an EMPTY run_config (the asset self-resolves which object(s) to load -- see on_missing_file) INS… _(full docs in schema.json + component README)_ |
 | `schedule_timezone` | `str` | `"UTC"` | IANA timezone for schedule_cron (e.g. 'America/New_York'). Ignored when schedule_cron is unset. |

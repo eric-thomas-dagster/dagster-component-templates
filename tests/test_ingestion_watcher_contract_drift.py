@@ -20,6 +20,7 @@ COMPONENTS = ["sftp_ingestion", "s3_ingestion", "gcs_ingestion"]
 # Fields every one of these components must declare with the IDENTICAL
 # annotation string and (where applicable) the identical Literal enum values.
 SHARED_FIELD_NAMES = {
+    "file_pattern",
     "max_files_per_tick",
     "dedup_mode",
     "on_schema_change",

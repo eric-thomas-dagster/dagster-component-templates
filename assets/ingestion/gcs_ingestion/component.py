@@ -290,7 +290,7 @@ class GcsIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
           sensor_name: gcs_orders_ingest_monitor
           bucket_name: partner-dropbox
           prefix: incoming/orders/
-          blob_pattern: '\\.csv$'
+          file_pattern: '*.csv'
           destination: snowflake
           destination_credentials_env_var: SNOWFLAKE_URL
           table_name: raw_orders
@@ -322,11 +322,29 @@ class GcsIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
             "get_client() method instead of a plain storage.Client(project=...) -- used by "
             "BOTH the sensor half and the asset half of this component."
         ),
+        json_schema_extra={"x-dagster-resource-type": ["GcsBucketResource", "GcsObjectResource"]},
     )
 
     # --- Watch settings -----------------------------------------------------
     prefix: str = Field(default="", description="GCS blob-name prefix to monitor.")
-    blob_pattern: str = Field(default=".*", description="Regex filter applied to the blob name (relative to prefix), e.g. '\\\\.csv$'.")
+    file_pattern: str = Field(
+        default="*",
+        description=(
+            "Glob-style filename filter applied to the blob name (relative to prefix), e.g. "
+            "'*.csv' -- same syntax as sftp_ingestion/s3_ingestion/adls_ingestion's file_pattern. "
+            "Ignored when file_pattern_regex is set."
+        ),
+    )
+    file_pattern_regex: Optional[str] = Field(
+        default=None,
+        description=(
+            "Advanced: a regex filter applied to the blob name (relative to prefix) instead of "
+            "file_pattern, e.g. '\\\\.csv$'. Takes precedence over file_pattern when set -- for "
+            "callers who already depend on regex semantics (this field replaces the old "
+            "blob_pattern field, which was regex-only and renamed for consistency with the "
+            "other three ingestion components, all of which use glob syntax)."
+        ),
+    )
     minimum_interval_seconds: int = Field(default=300, description="Seconds between polls. Ignored when schedule_cron is set.")
     max_files_per_tick: Optional[int] = Field(
         default=None,
@@ -479,10 +497,11 @@ class GcsIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError("GcsIngestionComponent: on_success='archive' requires archive_prefix.")
         if self.on_failure == "quarantine" and not self.quarantine_prefix:
             raise ValueError("GcsIngestionComponent: on_failure='quarantine' requires quarantine_prefix.")
-        try:
-            re.compile(self.blob_pattern)
-        except re.error as e:
-            raise ValueError(f"GcsIngestionComponent: blob_pattern is not a valid regex: {e}") from e
+        if self.file_pattern_regex:
+            try:
+                re.compile(self.file_pattern_regex)
+            except re.error as e:
+                raise ValueError(f"GcsIngestionComponent: file_pattern_regex is not a valid regex: {e}") from e
         return self
 
     @classmethod
@@ -552,10 +571,15 @@ class GcsIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
             else DefaultSensorStatus.STOPPED
         )
 
+        def _matches_pattern(relative_name: str) -> bool:
+            if _self.file_pattern_regex:
+                return re.search(_self.file_pattern_regex, relative_name) is not None
+            import fnmatch
+            return fnmatch.fnmatch(relative_name, _self.file_pattern)
+
         def _list_candidates(client) -> List[tuple]:
-            """List bucket/prefix, apply blob_pattern. Returns
+            """List bucket/prefix, apply file_pattern (glob) or file_pattern_regex. Returns
             (updated, name, size, etag) tuples -- NOT yet filtered by watermark."""
-            pattern = re.compile(_self.blob_pattern)
             candidates = []
             blobs = client.list_blobs(_self.bucket_name, prefix=_self.prefix)
             for blob in blobs:
@@ -567,7 +591,7 @@ class GcsIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
                 if blob.name.endswith("/"):  # directory placeholder blob
                     continue
                 relative_name = blob.name[len(_self.prefix):] if blob.name.startswith(_self.prefix) else blob.name
-                if not pattern.search(relative_name):
+                if not _matches_pattern(relative_name):
                     continue
                 candidates.append((updated, blob.name, blob.size or 0, blob.etag or ""))
             return candidates
@@ -691,13 +715,13 @@ class GcsIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
                     if _self.on_missing_file == "fail":
                         raise dg.Failure(
                             description=(
-                                f"No new object matching {_self.blob_pattern!r} found in "
+                                f"No new object matching {_self.file_pattern_regex or _self.file_pattern!r} found in "
                                 f"{_self.bucket_name!r}/{_self.prefix!r} (on_missing_file='fail')."
                             ),
                         )
                     return dg.MaterializeResult(metadata={
                         "skipped": MetadataValue.bool(True),
-                        "reason": MetadataValue.text(f"no new object matching {_self.blob_pattern!r} (on_missing_file=skip)"),
+                        "reason": MetadataValue.text(f"no new object matching {_self.file_pattern_regex or _self.file_pattern!r} (on_missing_file=skip)"),
                     })
                 objects_to_process = [
                     (_self.bucket_name, name, size, updated.isoformat())

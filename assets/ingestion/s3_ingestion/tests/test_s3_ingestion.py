@@ -124,9 +124,9 @@ def test_quarantine_requires_quarantine_prefix(mod):
         _build(mod, on_failure="quarantine")
 
 
-def test_invalid_key_pattern_rejected(mod):
-    with pytest.raises(ValueError, match="key_pattern"):
-        _build(mod, key_pattern="[")
+def test_invalid_file_pattern_regex_rejected(mod):
+    with pytest.raises(ValueError, match="file_pattern_regex"):
+        _build(mod, file_pattern_regex="[")
 
 
 def test_fixed_backoff_does_not_crash(mod):
@@ -161,10 +161,22 @@ def test_run_config_targets_asset_name_as_op_and_matches_asset_config(mod):
     assert cfg["size"] == 42
 
 
-def test_key_pattern_filters_non_matching_keys(mod):
-    component = _build(mod, key_pattern=r"\.csv$")
+def test_file_pattern_glob_filters_non_matching_keys(mod):
+    component = _build(mod, file_pattern="*.csv")
     t0 = datetime.now(timezone.utc) - timedelta(hours=1)
     client = _FakeS3Client(contents=[_obj("readme.txt", t0), _obj("real.csv", t0)])
+    tick = _run_sensor_tick(component, client)
+    assert len(tick.run_requests) == 1
+    assert tick.run_requests[0].run_config["ops"]["s3_orders"]["config"]["key"] == "real.csv"
+
+
+def test_file_pattern_regex_takes_precedence_over_file_pattern(mod):
+    # file_pattern alone ("*.csv") would also match "real.csv" -- this test proves
+    # file_pattern_regex is what's actually being applied, not file_pattern, by using a
+    # regex that's stricter than the glob would be.
+    component = _build(mod, file_pattern="*", file_pattern_regex=r"^real\.csv$")
+    t0 = datetime.now(timezone.utc) - timedelta(hours=1)
+    client = _FakeS3Client(contents=[_obj("readme.txt", t0), _obj("other.csv", t0), _obj("real.csv", t0)])
     tick = _run_sensor_tick(component, client)
     assert len(tick.run_requests) == 1
     assert tick.run_requests[0].run_config["ops"]["s3_orders"]["config"]["key"] == "real.csv"

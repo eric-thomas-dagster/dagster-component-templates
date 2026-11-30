@@ -50,6 +50,12 @@ class S3BucketResource(dg.ConfigurableResource):
             kwargs["endpoint_url"] = self.endpoint_url
         return boto3.client("s3", **kwargs)
 
+    def get_client(self):
+        """Public alias for `_client()` -- lets this resource be used via another
+        component's `resource_key` field (e.g. `s3_monitor`/`s3_ingestion`'s own
+        documented `resource_key` contract, which calls `.get_client()`)."""
+        return self._client()
+
     def _exists(self, client, bucket_name: str) -> bool:
         from botocore.exceptions import ClientError
         try:

@@ -396,6 +396,7 @@ class SftpIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
             "inline host/username_env_var/password_env_var/private_key_env_var above -- used "
             "by BOTH the sensor half and the asset half of this component."
         ),
+        json_schema_extra={"x-dagster-resource-type": ["SFTPResource"]},
     )
     known_hosts_path: Optional[str] = Field(
         default=None,

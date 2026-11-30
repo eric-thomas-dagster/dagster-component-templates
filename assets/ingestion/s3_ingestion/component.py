@@ -286,7 +286,7 @@ class S3IngestionComponent(dg.Component, dg.Model, dg.Resolvable):
           sensor_name: s3_orders_ingest_monitor
           bucket_name: partner-dropbox
           prefix: incoming/orders/
-          key_pattern: '\\.csv$'
+          file_pattern: '*.csv'
           destination: snowflake
           destination_credentials_env_var: SNOWFLAKE_URL
           table_name: raw_orders
@@ -314,11 +314,29 @@ class S3IngestionComponent(dg.Component, dg.Model, dg.Resolvable):
             "get_client() method instead of a plain boto3.client('s3', region_name=...) -- "
             "used by BOTH the sensor half and the asset half of this component."
         ),
+        json_schema_extra={"x-dagster-resource-type": ["S3BucketResource"]},
     )
 
     # --- Watch settings -----------------------------------------------------
     prefix: str = Field(default="", description="S3 key prefix to monitor.")
-    key_pattern: str = Field(default=".*", description="Regex filter applied to the key (relative to prefix), e.g. '\\\\.csv$'.")
+    file_pattern: str = Field(
+        default="*",
+        description=(
+            "Glob-style filename filter applied to the key (relative to prefix), e.g. '*.csv' -- "
+            "same syntax as sftp_ingestion/gcs_ingestion/adls_ingestion's file_pattern. Ignored "
+            "when file_pattern_regex is set."
+        ),
+    )
+    file_pattern_regex: Optional[str] = Field(
+        default=None,
+        description=(
+            "Advanced: a regex filter applied to the key (relative to prefix) instead of "
+            "file_pattern, e.g. '\\\\.csv$'. Takes precedence over file_pattern when set -- for "
+            "callers who already depend on regex semantics (this field replaces the old "
+            "key_pattern field, which was regex-only and renamed for consistency with the "
+            "other three ingestion components, all of which use glob syntax)."
+        ),
+    )
     minimum_interval_seconds: int = Field(default=300, description="Seconds between polls. Ignored when schedule_cron is set.")
     max_files_per_tick: Optional[int] = Field(
         default=None,
@@ -471,10 +489,11 @@ class S3IngestionComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError("S3IngestionComponent: on_success='archive' requires archive_prefix.")
         if self.on_failure == "quarantine" and not self.quarantine_prefix:
             raise ValueError("S3IngestionComponent: on_failure='quarantine' requires quarantine_prefix.")
-        try:
-            re.compile(self.key_pattern)
-        except re.error as e:
-            raise ValueError(f"S3IngestionComponent: key_pattern is not a valid regex: {e}") from e
+        if self.file_pattern_regex:
+            try:
+                re.compile(self.file_pattern_regex)
+            except re.error as e:
+                raise ValueError(f"S3IngestionComponent: file_pattern_regex is not a valid regex: {e}") from e
         return self
 
     @classmethod
@@ -543,10 +562,15 @@ class S3IngestionComponent(dg.Component, dg.Model, dg.Resolvable):
             import boto3
             return boto3.client("s3", region_name=_self.region_name)
 
+        def _matches_pattern(relative_key: str) -> bool:
+            if _self.file_pattern_regex:
+                return re.search(_self.file_pattern_regex, relative_key) is not None
+            import fnmatch
+            return fnmatch.fnmatch(relative_key, _self.file_pattern)
+
         def _list_candidates(s3_client) -> List[tuple]:
-            """List bucket/prefix, apply key_pattern. Returns
+            """List bucket/prefix, apply file_pattern (glob) or file_pattern_regex. Returns
             (last_modified, key, size, etag) tuples -- NOT yet filtered by watermark."""
-            pattern = re.compile(_self.key_pattern)
             candidates = []
             paginator = s3_client.get_paginator("list_objects_v2")
             pages = paginator.paginate(Bucket=_self.bucket_name, Prefix=_self.prefix)
@@ -557,7 +581,7 @@ class S3IngestionComponent(dg.Component, dg.Model, dg.Resolvable):
                     if last_modified.tzinfo is None:
                         last_modified = last_modified.replace(tzinfo=timezone.utc)
                     relative_key = key[len(_self.prefix):] if key.startswith(_self.prefix) else key
-                    if not pattern.search(relative_key):
+                    if not _matches_pattern(relative_key):
                         continue
                     size = obj["Size"]
                     etag = obj.get("ETag", "").strip('"')
@@ -682,13 +706,13 @@ class S3IngestionComponent(dg.Component, dg.Model, dg.Resolvable):
                     if _self.on_missing_file == "fail":
                         raise dg.Failure(
                             description=(
-                                f"No new object matching {_self.key_pattern!r} found in "
+                                f"No new object matching {_self.file_pattern_regex or _self.file_pattern!r} found in "
                                 f"{_self.bucket_name!r}/{_self.prefix!r} (on_missing_file='fail')."
                             ),
                         )
                     return dg.MaterializeResult(metadata={
                         "skipped": MetadataValue.bool(True),
-                        "reason": MetadataValue.text(f"no new object matching {_self.key_pattern!r} (on_missing_file=skip)"),
+                        "reason": MetadataValue.text(f"no new object matching {_self.file_pattern_regex or _self.file_pattern!r} (on_missing_file=skip)"),
                     })
                 objects_to_process = [
                     (_self.bucket_name, key, size, last_modified.isoformat())

@@ -41,6 +41,12 @@ class GcsObjectResource(dg.ConfigurableResource):
             os.environ.setdefault("GOOGLE_APPLICATION_CREDENTIALS", _require_env(self.credentials_env_var))
         return storage.Client()
 
+    def get_client(self):
+        """Public alias for `_client()` -- lets this resource be used via another
+        component's `resource_key` field (e.g. `gcs_monitor`/`gcs_ingestion`'s own
+        documented `resource_key` contract, which calls `.get_client()`)."""
+        return self._client()
+
     def upload(
         self,
         bucket_name: str,

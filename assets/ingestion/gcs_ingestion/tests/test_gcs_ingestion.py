@@ -123,9 +123,29 @@ def test_quarantine_requires_quarantine_prefix(mod):
         _build(mod, on_failure="quarantine")
 
 
-def test_invalid_blob_pattern_rejected(mod):
-    with pytest.raises(ValueError, match="blob_pattern"):
-        _build(mod, blob_pattern="[")
+def test_invalid_file_pattern_regex_rejected(mod):
+    with pytest.raises(ValueError, match="file_pattern_regex"):
+        _build(mod, file_pattern_regex="[")
+
+
+def test_file_pattern_glob_filters_non_matching_blobs(mod):
+    component = _build(mod, file_pattern="*.csv")
+    t0 = datetime.now(timezone.utc) - timedelta(hours=1)
+    client = _FakeGcsClient(blobs=[_FakeBlob("readme.txt", t0), _FakeBlob("real.csv", t0)])
+    tick = _run_sensor_tick(component, client)
+    assert len(tick.run_requests) == 1
+    assert tick.run_requests[0].run_config["ops"]["gcs_orders"]["config"]["name"] == "real.csv"
+
+
+def test_file_pattern_regex_takes_precedence_over_file_pattern(mod):
+    # file_pattern alone ("*") would also match "other.csv" -- this proves
+    # file_pattern_regex is what's actually being applied, not file_pattern.
+    component = _build(mod, file_pattern="*", file_pattern_regex=r"^real\.csv$")
+    t0 = datetime.now(timezone.utc) - timedelta(hours=1)
+    client = _FakeGcsClient(blobs=[_FakeBlob("readme.txt", t0), _FakeBlob("other.csv", t0), _FakeBlob("real.csv", t0)])
+    tick = _run_sensor_tick(component, client)
+    assert len(tick.run_requests) == 1
+    assert tick.run_requests[0].run_config["ops"]["gcs_orders"]["config"]["name"] == "real.csv"
 
 
 def test_fixed_backoff_does_not_crash(mod):

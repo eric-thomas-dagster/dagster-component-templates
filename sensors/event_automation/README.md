@@ -47,7 +47,7 @@ Prefect-Automations-style declarative event → action wiring in one YAML compon
 | `all_of` | AND compound (all sub-triggers fire within `within_seconds`) |
 | `any_of` | OR compound (nested inside `all_of` only) |
 
-## Actions (29)
+## Actions (30)
 
 **Alerting / external** (11):
 
@@ -91,12 +91,13 @@ Prefect-Automations-style declarative event → action wiring in one YAML compon
 | `reexecute_backfill` | Re-execute a failed backfill (FROM_FAILURE or ALL_STEPS) | Dagster+ token |
 | `add_dynamic_partition` | Register a new dynamic partition programmatically | — (works on OSS) |
 
-**Utility** (2):
+**Utility** (3):
 
 | Type | Effect |
 |---|---|
 | `log` | Just log a message at `info`/`warning`/`error`/`debug` — no side effect. For debugging a new trigger config, or a lightweight audit note alongside other actions. |
 | `run_command` | Run a shell command on the Dagster daemon's host (`subprocess.run(..., shell=True)`), templated like every other action. `fail_on_nonzero_exit` (default false) turns a non-zero exit or a timeout into a raised error — surfacing as a failed sensor tick — instead of just a logged warning. |
+| `python_callable` | Call a Python function (`callable_path: 'module.path:function_name'`, resolved via `importlib`) with the event's token context as one positional dict argument — the Airflow `on_success_callback`/`on_failure_callback` equivalent. Only fires while the sensor daemon is running, and there's no Airflow task-instance object to hand it — the context is the same token dict every other action's templates draw from. `fail_on_exception` (default false) turns an exception into a raised error instead of a logged warning. |
 
 **Template tokens available in every action:** `{event_type}`, `{run_id}`, `{job_name}`, `{asset_key}`, `{partition_key}`, `{status}`, `{timestamp}`, `{message}`, `{url}`. Partition-emitting triggers also expose per-dimension tokens like `{partition_date}` / `{partition_region}` when the event is on a `MultiPartitionsDefinition`.
 

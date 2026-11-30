@@ -1,0 +1,309 @@
+{
+  "component_type": "dagster_community_components.SftpIngestionComponent",
+  "name": "SFTP Ingestion",
+  "category": "ingestion",
+  "description": "Watch an SFTP folder and load new files into any dlt-supported destination. One component owns both the sensor and the load.",
+  "version": "1.0.0",
+  "author": "Eric Thomas",
+  "icon": "ArrowUpFromLine",
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Dagster asset name -- also the sensor's job target and op name.",
+      "required": true
+    },
+    "sensor_name": {
+      "type": "string",
+      "label": "Sensor Name",
+      "description": "Unique sensor name.",
+      "required": true
+    },
+    "host": {
+      "type": "string",
+      "label": "Host",
+      "description": "SFTP host. Required unless resource_key is set.",
+      "required": false
+    },
+    "port": {
+      "type": "integer",
+      "label": "Port",
+      "description": "SFTP port. Ignored when resource_key is set.",
+      "required": false
+    },
+    "username_env_var": {
+      "type": "string",
+      "label": "Username Env Var",
+      "description": "Env var with SFTP username. Required unless resource_key is set.",
+      "required": false
+    },
+    "password_env_var": {
+      "type": "string",
+      "label": "Password Env Var",
+      "description": "Env var with SFTP password. Ignored when resource_key is set.",
+      "required": false
+    },
+    "private_key_env_var": {
+      "type": "string",
+      "label": "Private Key Env Var",
+      "description": "Env var with path to SSH private key file. Ignored when resource_key is set.",
+      "required": false
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Optional resource key registered by an SFTPResourceComponent. When set, the connection comes from that resource's own get_client() method instead of the inline host/username_env_var/password_env_var/private_key_env_var above -- used by BOTH the sensor half and the asset half of this component.",
+      "required": false
+    },
+    "known_hosts_path": {
+      "type": "string",
+      "label": "Known Hosts Path",
+      "description": "Path to a known_hosts file for strict host-key verification. Ignored when resource_key is set.",
+      "required": false
+    },
+    "auto_accept_unknown_host_key": {
+      "type": "boolean",
+      "label": "Auto Accept Unknown Host Key",
+      "description": "If True, automatically accept unknown host keys (insecure). Default False rejects unknown hosts.",
+      "required": false
+    },
+    "remote_path": {
+      "type": "string",
+      "label": "Remote Path",
+      "description": "Remote directory path to monitor.",
+      "required": true
+    },
+    "file_pattern": {
+      "type": "string",
+      "label": "File Pattern",
+      "description": "Glob-style filename filter, e.g. '*.csv'.",
+      "required": false
+    },
+    "minimum_interval_seconds": {
+      "type": "integer",
+      "label": "Minimum Interval Seconds",
+      "description": "Seconds between polls.",
+      "required": false
+    },
+    "min_file_age_seconds": {
+      "type": "integer",
+      "label": "Min File Age Seconds",
+      "description": "Skip a file more recently modified than this many seconds ago -- guards against a file still being written/uploaded.",
+      "required": false
+    },
+    "max_files_per_tick": {
+      "type": "integer",
+      "label": "Max Files Per Tick",
+      "description": "Cap how many new-file RunRequests one sensor tick emits (sorted oldest-first by modified time). Only the files actually included this tick advance the cursor -- anything past the cap is picked up on a LATER tick, never dropped. Unset (default): no cap, uncapped backlogs emit one RunRequest per file in a single tick.",
+      "required": false
+    },
+    "default_status": {
+      "type": "string",
+      "label": "Default Status",
+      "description": "running or stopped",
+      "required": false
+    },
+    "file_format": {
+      "type": "string",
+      "label": "File Format",
+      "description": "csv, json, parquet, or auto.",
+      "required": false
+    },
+    "csv_delimiter": {
+      "type": "string",
+      "label": "Csv Delimiter",
+      "description": "CSV delimiter.",
+      "required": false
+    },
+    "header_row": {
+      "type": "integer",
+      "label": "Header Row",
+      "description": "CSV only: row number for column names (0-indexed, None for no header).",
+      "required": false
+    },
+    "csv_quotechar": {
+      "type": "string",
+      "label": "Csv Quotechar",
+      "description": "CSV only: quote character.",
+      "required": false
+    },
+    "csv_escapechar": {
+      "type": "string",
+      "label": "Csv Escapechar",
+      "description": "CSV only: escape character.",
+      "required": false
+    },
+    "dtype_mapping": {
+      "type": "string",
+      "label": "Dtype Mapping",
+      "description": "JSON string of {column: pandas dtype}, e.g. '{\"id\": \"int64\"}'. CSV/JSON only.",
+      "required": false
+    },
+    "chunk_size": {
+      "type": "integer",
+      "label": "Chunk Size",
+      "description": "When set, reads a CSV file in chunks of this many rows (via pandas' own chunksize=) instead of loading the whole file into memory at once -- for large files. The first chunk uses the normal write path (including the dedup check); every subsequent chunk is always appended (dedup is only meaningful once per file, not once per chunk). Only applies to file_format=csv (or auto-detected csv).",
+      "required": false
+    },
+    "destination": {
+      "type": "string",
+      "label": "Destination",
+      "description": "dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena', 'clickhouse', 'mssql', 'motherduck'). Leave empty for in-memory DuckDB.",
+      "required": false
+    },
+    "dataset_name": {
+      "type": "string",
+      "label": "Dataset Name",
+      "description": "Target dataset/schema in the destination. Defaults to the asset name.",
+      "required": false
+    },
+    "destination_credentials_url": {
+      "type": "string",
+      "label": "Destination Credentials Url",
+      "description": "Inline connection string passed to dlt's destination factory. If unset, dlt resolves credentials from env vars -- see ../DESTINATIONS.md.",
+      "required": false
+    },
+    "destination_credentials_env_var": {
+      "type": "string",
+      "label": "Destination Credentials Env Var",
+      "description": "Alternative to destination_credentials_url: name of an env var holding the connection string.",
+      "required": false
+    },
+    "bucket_url": {
+      "type": "string",
+      "label": "Bucket Url",
+      "description": "Bucket/path URL for filesystem-shaped storage. Required when destination='filesystem'; also used as the staging area for 'databricks'/'athena'.",
+      "required": false
+    },
+    "athena_query_result_bucket": {
+      "type": "string",
+      "label": "Athena Query Result Bucket",
+      "description": "Optional S3 path where Athena writes query results. Only used when destination='athena'.",
+      "required": false
+    },
+    "table_name": {
+      "type": "string",
+      "label": "Table Name",
+      "description": "Destination table name.",
+      "required": true
+    },
+    "dedup_mode": {
+      "type": "string",
+      "enum": [
+        "skip_if_loaded",
+        "replace_file",
+        "none"
+      ],
+      "label": "Dedup Mode",
+      "description": "Rerun/duplicate safety. Every row is stamped with `_source_file` (the full remote path) and `_loaded_at` (load timestamp). 'skip_if_loaded' (default): before loading, check whether `_source_file` already has rows in the destination table and skip the load if so (materializes with a 'skipped: already loaded' note). 'replace_file': delete any existing rows for `_source_file` first, then insert. 'none': always append (today's old, duplicate-prone behavior -- opt in only if you really want every rerun to duplicate). Only enforceable against a SQL-backed destination -- for a non-SQL destination (filesystem, weaviate, ...) this is skipped with a warning regardless of this setting, since the loaded rows can't be queried back.",
+      "required": false
+    },
+    "on_schema_change": {
+      "type": "string",
+      "enum": [
+        "allow_all",
+        "allow_new_columns",
+        "block_all"
+      ],
+      "label": "On Schema Change",
+      "description": "What to do when incoming data's shape differs from the destination table's established schema. 'allow_all' (default): accept any change. 'allow_new_columns': accept new columns, reject a column's data type changing. 'block_all': reject both. Same field name/semantics as every other dlt-based ingestion component in this repo.",
+      "required": false
+    },
+    "on_success": {
+      "type": "string",
+      "enum": [
+        "leave",
+        "archive",
+        "delete"
+      ],
+      "label": "On Success",
+      "description": "What to do to the remote file after a successful load. 'archive' moves it under archive_path (which must already exist on the server); 'delete' removes it.",
+      "required": false
+    },
+    "archive_path": {
+      "type": "string",
+      "label": "Archive Path",
+      "description": "Required when on_success='archive'. Remote directory to move successfully-loaded files into.",
+      "required": false
+    },
+    "on_failure": {
+      "type": "string",
+      "enum": [
+        "leave",
+        "quarantine"
+      ],
+      "label": "On Failure",
+      "description": "What to do to the remote file after a failed load. 'quarantine' moves it under quarantine_path (which must already exist on the server) -- this is a best-effort side action; the run still fails either way.",
+      "required": false
+    },
+    "quarantine_path": {
+      "type": "string",
+      "label": "Quarantine Path",
+      "description": "Required when on_failure='quarantine'. Remote directory to move failed files into.",
+      "required": false
+    },
+    "retry_policy_max_retries": {
+      "description": "Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc.",
+      "label": "Retry Policy Max Retries",
+      "required": false,
+      "type": "integer"
+    },
+    "retry_policy_delay_seconds": {
+      "description": "Seconds between retries (default 1).",
+      "label": "Retry Policy Delay Seconds",
+      "required": false,
+      "type": "integer"
+    },
+    "retry_policy_backoff": {
+      "type": "string",
+      "label": "Retry Policy Backoff",
+      "description": "Backoff strategy: 'fixed', 'linear', or 'exponential'.",
+      "enum": [
+        "fixed",
+        "linear",
+        "exponential"
+      ],
+      "default": "fixed",
+      "required": false
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Description",
+      "required": false
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Group Name",
+      "required": false
+    },
+    "owners": {
+      "description": "Asset owners \u2014 team names (team:analytics) or email addresses.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Owners",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    },
+    "kinds": {
+      "description": "Asset kinds shown in the Dagster catalog (e.g. snowflake, python). Auto-inferred from component name if empty.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Kinds",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    }
+  },
+  "tags": [
+    "ingestion",
+    "sftp",
+    "sensor",
+    "asset",
+    "destination"
+  ]
+}

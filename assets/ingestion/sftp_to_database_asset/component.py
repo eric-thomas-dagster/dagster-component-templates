@@ -240,8 +240,8 @@ class SFTPToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     asset_name: str = Field(description="Dagster asset name")
-    host_env_var: str = Field(description="Env var with SFTP host")
-    username_env_var: str = Field(description="Env var with SFTP username")
+    host_env_var: Optional[str] = Field(default=None, description="Env var with SFTP host. Required unless sftp_resource_key is set.")
+    username_env_var: Optional[str] = Field(default=None, description="Env var with SFTP username. Required unless sftp_resource_key is set.")
     password_env_var: Optional[str] = Field(default=None, description="Env var with SFTP password")
     private_key_env_var: Optional[str] = Field(default=None, description="Env var with path to SSH private key file")
     port: int = Field(default=22, description="SFTP port")
@@ -250,6 +250,31 @@ class SFTPToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     resource_key: Optional[str] = Field(
         default=None,
         description="Key of a registered SQL resource (e.g. postgres_resource) to use for the destination connection instead of database_url/database_url_env_var. The resource must expose a connection_string property (e.g. PostgresResource, MongoDBResource); not all resource types do.",
+    )
+    sftp_resource_key: Optional[str] = Field(
+        default=None,
+        description=(
+            "Key of a registered SFTPResourceComponent to use for the SFTP connection "
+            "instead of host_env_var/username_env_var/password_env_var/private_key_env_var "
+            "below -- lets one saved SFTP connection serve both this asset and a "
+            "sftp_monitor sensor pointed at the same server. Named separately from "
+            "`resource_key` above since that one is reserved for the SQL destination."
+        ),
+    )
+    known_hosts_path: Optional[str] = Field(
+        default=None,
+        description=(
+            "Path to a known_hosts file for strict host-key verification (ignored when "
+            "sftp_resource_key is set -- the resource owns its own host-key policy). If "
+            "unset, the system known_hosts (~/.ssh/known_hosts) is loaded."
+        ),
+    )
+    auto_accept_unknown_host_key: bool = Field(
+        default=False,
+        description=(
+            "If True, automatically accept unknown host keys (insecure -- enables MITM). "
+            "Default False rejects unknown hosts. Ignored when sftp_resource_key is set."
+        ),
     )
     table_name: str = Field(description="Destination table name")
     schema_name: Optional[str] = Field(default=None, description="Destination schema name")
@@ -448,6 +473,15 @@ class SFTPToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     def _coerce_field_shapes(cls, data):
         return coerce_field_shapes(data, lists=('deps', 'owners', 'kinds'), csv=('partition_values',), tags=('asset_tags',))
 
+    @model_validator(mode="after")
+    def _check_sftp_credentials(self):
+        if not self.sftp_resource_key and not (self.host_env_var and self.username_env_var):
+            raise ValueError(
+                "SFTPToDatabaseAssetComponent: supply sftp_resource_key (a registered "
+                "SFTPResourceComponent) OR both host_env_var and username_env_var."
+            )
+        return self
+
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
@@ -514,7 +548,10 @@ class SFTPToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             deps=[dg.AssetKey.from_user_string(k) for k in (_self.deps or [])],
             partitions_def=partitions_def,
             backfill_policy=backfill_policy,
-            required_resource_keys={_self.resource_key} if _self.resource_key else set(),
+            required_resource_keys=(
+                ({_self.resource_key} if _self.resource_key else set())
+                | ({_self.sftp_resource_key} if _self.sftp_resource_key else set())
+            ),
         )
         def sftp_to_database_asset(context: AssetExecutionContext, config: SFTPFileConfig):
             if _column_lineage_md:
@@ -525,8 +562,6 @@ class SFTPToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             import pandas as pd
             from sqlalchemy import create_engine
 
-            host = _require_env(_self.host_env_var)
-            username = _require_env(_self.username_env_var)
             db_url = _resolve_db_url(context, _self.resource_key, _self.database_url, _self.database_url_env_var)
 
             # Partition key(s) this call must process: a normal tick gives
@@ -539,17 +574,35 @@ class SFTPToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             if context.has_partition_key or context.has_partition_key_range:
                 partition_keys = list(context.partition_keys)
 
-            ssh = paramiko.SSHClient()
-            ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+            ssh = None
+            if _self.sftp_resource_key:
+                host = f"resource:{_self.sftp_resource_key}"
+                _sftp_res = getattr(context.resources, _self.sftp_resource_key, None)
+                if _sftp_res is None:
+                    raise ValueError(f"Resource {_self.sftp_resource_key!r} is not registered in this project's Definitions.")
+                sftp = _sftp_res.get_client()
+            else:
+                host = _require_env(_self.host_env_var)
+                username = _require_env(_self.username_env_var)
 
-            connect_kwargs: dict = {"username": username, "port": _self.port}
-            if _self.private_key_env_var:
-                connect_kwargs["key_filename"] = _require_env(_self.private_key_env_var)
-            elif _self.password_env_var:
-                connect_kwargs["password"] = _require_env(_self.password_env_var)
+                ssh = paramiko.SSHClient()
+                if _self.known_hosts_path:
+                    ssh.load_host_keys(_self.known_hosts_path)
+                else:
+                    ssh.load_system_host_keys()
+                if _self.auto_accept_unknown_host_key:
+                    ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+                else:
+                    ssh.set_missing_host_key_policy(paramiko.RejectPolicy())
 
-            ssh.connect(host, **connect_kwargs)
-            sftp = ssh.open_sftp()
+                connect_kwargs: dict = {"username": username, "port": _self.port}
+                if _self.private_key_env_var:
+                    connect_kwargs["key_filename"] = _require_env(_self.private_key_env_var)
+                elif _self.password_env_var:
+                    connect_kwargs["password"] = _require_env(_self.password_env_var)
+
+                ssh.connect(host, **connect_kwargs)
+                sftp = ssh.open_sftp()
             engine = create_engine(db_url)
 
             dtype_mapping = None
@@ -624,8 +677,14 @@ class SFTPToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             try:
                 results = [_process_one(pk) for pk in partition_keys]
             finally:
-                sftp.close()
-                ssh.close()
+                # Only close a connection we opened ourselves -- a resource-owned
+                # client manages its own lifecycle (and may be reused elsewhere).
+                if ssh is not None:
+                    try:
+                        sftp.close()
+                        ssh.close()
+                    except Exception:
+                        pass
 
             _preview_metadata = {}
             if _self.include_preview_metadata:

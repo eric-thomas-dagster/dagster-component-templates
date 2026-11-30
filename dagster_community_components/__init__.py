@@ -1263,6 +1263,7 @@ _CLASS_PATHS: dict[str, str] = {
     "SFTPResource": "resources/sftp_resource/component.py",
     "SFTPResourceComponent": "resources/sftp_resource/component.py",
     "SFTPToDatabaseAssetComponent": "assets/ingestion/sftp_to_database_asset/component.py",
+    "SftpIngestionComponent": "assets/ingestion/sftp_ingestion/component.py",
     "SMTPResource": "resources/smtp_resource/component.py",
     "SMTPResourceComponent": "resources/smtp_resource/component.py",
     "SQLMonitorSensorComponent": "sensors/sql_monitor/component.py",

@@ -62905,6 +62905,67 @@
       "vertical": "cloud-storage"
     },
     {
+      "id": "sftp_ingestion",
+      "name": "SFTP Ingestion",
+      "category": "ingestion",
+      "description": "Watches an SFTP folder and loads new files into any dlt-supported destination (Snowflake, BigQuery, Postgres, DuckDB, etc.) -- one component owns both the sensor and the load, so the op name/run_config contract between them can never drift. Settle check, max_files_per_tick, _source_file/_loaded_at dedup, on_success archive/delete, on_failure quarantine, on_schema_change.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/ingestion/sftp_ingestion",
+      "tags": [
+        "ingestion",
+        "sftp",
+        "sensor",
+        "asset",
+        "destination"
+      ],
+      "dependencies": {
+        "pip": [
+          "paramiko>=3.0.0",
+          "pandas>=1.5.0",
+          "dlt>=0.4.0"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/sftp_ingestion/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/sftp_ingestion/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/sftp_ingestion/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/sftp_ingestion/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/sftp_ingestion/requirements.txt",
+      "icon": "ArrowUpFromLine",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-11-30"
+      },
+      "agent_hints": {
+        "inputs": "None (root ingestion) -- watches SFTP, writes to any dlt destination.",
+        "outputs": "None (sink-like).",
+        "side_effects": "Requires sftp_resource (or inline host/credentials) + a destination.",
+        "requires_resources": [
+          "sftp_resource"
+        ],
+        "output_type": "None"
+      },
+      "produces": [
+        "sensor",
+        "asset"
+      ],
+      "consumes": [
+        "resource:sftp"
+      ],
+      "keywords": [
+        "sftp server",
+        "secure ftp",
+        "ssh ftp",
+        "ingest",
+        "destination",
+        "snowflake",
+        "unattended",
+        "dedup",
+        "archive"
+      ],
+      "vertical": "cloud-storage"
+    },
+    {
       "id": "shadow_asset",
       "name": "Shadow Asset",
       "category": "decorator",
@@ -78837,5 +78898,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1502
+  "total": 1503
 }

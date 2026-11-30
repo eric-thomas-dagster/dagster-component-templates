@@ -36,9 +36,16 @@ def _install_fake_paramiko_module(fake_sftp, monkeypatch):
     `paramiko` for the rest of the test session if one is ever installed."""
     paramiko_mod = types.ModuleType("paramiko")
     paramiko_mod.AutoAddPolicy = MagicMock
+    paramiko_mod.RejectPolicy = MagicMock
 
     class _FakeSSHClient:
         def set_missing_host_key_policy(self, policy):
+            pass
+
+        def load_system_host_keys(self):
+            pass
+
+        def load_host_keys(self, path):
             pass
 
         def connect(self, host, **kwargs):

@@ -1,0 +1,244 @@
+"""Committed tests for SftpIngestionComponent -- the unified sensor+asset
+SFTP ingestion component (see component.py's module docstring for why this
+exists: sftp_monitor + sftp_to_database_asset's op-name/field-name contract
+could never be verified to match, since they're two independently
+configured components; here the sensor and the asset are built together in
+one build_defs() call so they can't drift apart).
+
+Mocks ONLY the SFTP (paramiko) layer. Uses REAL dlt against a real local
+DuckDB destination (dlt's own default) to verify genuine load/dedup/
+schema-change behavior -- not a mocked dlt.
+"""
+import os
+import stat as stat_mod
+from datetime import datetime, timezone
+from io import BytesIO
+
+import dagster as dg
+import pytest
+
+from .conftest import load_component_module
+
+
+@pytest.fixture()
+def mod():
+    return load_component_module()
+
+
+@pytest.fixture(autouse=True)
+def _dlt_data_dir(tmp_path, monkeypatch):
+    # dlt's duckdb destination writes "<pipeline_name>.duckdb" to the CURRENT
+    # WORKING DIRECTORY by default (independent of DLT_DATA_DIR, which only
+    # controls pipeline state/schema) -- every test here uses the same
+    # asset_name, so without an isolated cwd, each test's data would leak
+    # into the next via a shared .duckdb file sitting in the repo root.
+    monkeypatch.setenv("DLT_DATA_DIR", str(tmp_path / "dlt_data"))
+    monkeypatch.chdir(tmp_path)
+
+
+class _FakeAttr:
+    def __init__(self, filename, st_mtime, st_size=100, st_mode=0o100644):
+        self.filename = filename
+        self.st_mtime = st_mtime
+        self.st_size = st_size
+        self.st_mode = st_mode
+
+
+class _FakeSFTPClient:
+    def __init__(self, attrs=None, files=None):
+        self._attrs = attrs or []
+        self.files = files or {}
+        self.renamed = []
+        self.removed = []
+
+    def listdir_attr(self, path):
+        return self._attrs
+
+    def getfo(self, remote_path, buf):
+        buf.write(self.files[remote_path].encode())
+
+    def posix_rename(self, old, new):
+        self.renamed.append((old, new))
+
+    def remove(self, path):
+        self.removed.append(path)
+
+
+class _FakeSFTPResource:
+    def __init__(self, client):
+        self._client = client
+
+    def get_client(self):
+        return self._client
+
+
+def _build(mod, **overrides):
+    defaults = dict(
+        asset_name="sftp_orders", sensor_name="sftp_orders_monitor",
+        resource_key="sftp", remote_path="/incoming", table_name="orders",
+        min_file_age_seconds=0,
+    )
+    defaults.update(overrides)
+    return mod.SftpIngestionComponent(**defaults)
+
+
+def _run_sensor_tick(component, client, cursor=None):
+    defs = component.build_defs(context=None)
+    sensor_def = defs.sensors[0]
+    full_defs = dg.Definitions(assets=list(defs.assets), sensors=[sensor_def], resources={"sftp": _FakeSFTPResource(client)})
+    resolved = full_defs.resolve_sensor_def(sensor_def.name)
+    ctx = dg.build_sensor_context(resources={"sftp": _FakeSFTPResource(client)}, cursor=cursor)
+    return resolved(ctx)
+
+
+def _materialize_one(component, client, remote_path, filename):
+    asset_def = component.build_defs(context=None).assets[0]
+    return dg.materialize(
+        [asset_def],
+        resources={"sftp": _FakeSFTPResource(client)},
+        run_config={"ops": {component.asset_name: {"config": {"remote_path": remote_path, "filename": filename}}}},
+        raise_on_error=False,
+    )
+
+
+# --- credential / field validation ------------------------------------------------
+
+def test_raises_without_resource_key_or_full_credentials(mod):
+    with pytest.raises(ValueError, match="resource_key"):
+        mod.SftpIngestionComponent(asset_name="a", sensor_name="s", remote_path="/in", table_name="t")
+
+
+def test_archive_requires_archive_path(mod):
+    with pytest.raises(ValueError, match="archive_path"):
+        _build(mod, on_success="archive")
+
+
+def test_quarantine_requires_quarantine_path(mod):
+    with pytest.raises(ValueError, match="quarantine_path"):
+        _build(mod, on_failure="quarantine")
+
+
+def test_fixed_backoff_does_not_crash(mod):
+    component = _build(mod, retry_policy_max_retries=3, retry_policy_backoff="fixed")
+    asset_def = component.build_defs(context=None).assets[0]
+    assert asset_def.op.retry_policy.max_retries == 3
+
+
+# --- sensor half: settle check + max_files_per_tick + op/field contract -----------
+
+def test_settle_check_skips_a_too_recent_file(mod):
+    component = _build(mod, min_file_age_seconds=300)
+    now = datetime.now(timezone.utc).timestamp()
+    client = _FakeSFTPClient(attrs=[_FakeAttr("a.csv", now - 10)])
+    tick = _run_sensor_tick(component, client)
+    assert tick.run_requests == []
+
+
+def test_max_files_per_tick_defers_the_rest_to_a_later_tick(mod):
+    component = _build(mod, max_files_per_tick=1)
+    t0 = datetime.now(timezone.utc).timestamp() - 3600
+    client = _FakeSFTPClient(attrs=[_FakeAttr("a.csv", t0), _FakeAttr("b.csv", t0 + 10)])
+    tick1 = _run_sensor_tick(component, client)
+    assert len(tick1.run_requests) == 1
+    assert tick1.run_requests[0].run_config["ops"]["sftp_orders"]["config"]["filename"] == "a.csv"
+
+    tick2 = _run_sensor_tick(component, client, cursor=tick1.cursor)
+    assert len(tick2.run_requests) == 1
+    assert tick2.run_requests[0].run_config["ops"]["sftp_orders"]["config"]["filename"] == "b.csv"
+
+
+def test_run_config_targets_asset_name_as_op_and_matches_asset_config(mod):
+    """The whole point of the unified component: op_name is never
+    user-configurable because sensor and asset are always built together."""
+    component = _build(mod)
+    t0 = datetime.now(timezone.utc).timestamp() - 3600
+    client = _FakeSFTPClient(attrs=[_FakeAttr("orders.csv", t0, st_size=42)])
+    tick = _run_sensor_tick(component, client)
+    cfg = tick.run_requests[0].run_config["ops"]["sftp_orders"]["config"]
+    assert cfg["remote_path"] == "/incoming/orders.csv"
+    assert cfg["filename"] == "orders.csv"
+    assert cfg["file_size"] == 42
+
+
+def test_directories_are_skipped(mod):
+    component = _build(mod)
+    t0 = datetime.now(timezone.utc).timestamp() - 3600
+    client = _FakeSFTPClient(attrs=[
+        _FakeAttr("a_dir", t0, st_mode=stat_mod.S_IFDIR | 0o755),
+        _FakeAttr("real.csv", t0),
+    ])
+    tick = _run_sensor_tick(component, client)
+    assert len(tick.run_requests) == 1
+    assert tick.run_requests[0].run_config["ops"]["sftp_orders"]["config"]["filename"] == "real.csv"
+
+
+# --- asset half: real dlt+duckdb load, dedup, schema change, archive/delete --------
+
+def test_load_writes_real_rows_to_duckdb(mod):
+    component = _build(mod)
+    client = _FakeSFTPClient(files={"/incoming/orders.csv": "id,amount\n1,10\n2,20\n"})
+    result = _materialize_one(component, client, "/incoming/orders.csv", "orders.csv")
+    assert result.success
+    md = {k: (v.value if hasattr(v, "value") else v) for k, v in result.asset_materializations_for_node("sftp_orders")[0].metadata.items()}
+    assert md["num_rows"] == 2
+    assert md["source_file"] == "/incoming/orders.csv"
+
+
+def test_dedup_skip_if_loaded_skips_a_rerun_of_the_same_file(mod):
+    component = _build(mod, dedup_mode="skip_if_loaded")
+    client = _FakeSFTPClient(files={"/incoming/orders.csv": "id,amount\n1,10\n"})
+    first = _materialize_one(component, client, "/incoming/orders.csv", "orders.csv")
+    assert first.success
+
+    second = _materialize_one(component, client, "/incoming/orders.csv", "orders.csv")
+    assert second.success
+    md = {k: (v.value if hasattr(v, "value") else v) for k, v in second.asset_materializations_for_node("sftp_orders")[0].metadata.items()}
+    assert md.get("skipped") is True
+
+
+def test_dedup_replace_file_deletes_old_rows_before_inserting(mod):
+    component = _build(mod, dedup_mode="replace_file")
+    client1 = _FakeSFTPClient(files={"/incoming/orders.csv": "id,amount\n1,10\n2,20\n"})
+    first = _materialize_one(component, client1, "/incoming/orders.csv", "orders.csv")
+    assert first.success
+
+    # Re-upload the same file with DIFFERENT (corrected) contents.
+    client2 = _FakeSFTPClient(files={"/incoming/orders.csv": "id,amount\n1,99\n"})
+    second = _materialize_one(component, client2, "/incoming/orders.csv", "orders.csv")
+    assert second.success
+    md = {k: (v.value if hasattr(v, "value") else v) for k, v in second.asset_materializations_for_node("sftp_orders")[0].metadata.items()}
+    assert md["num_rows"] == 1  # old 2 rows deleted, 1 new row inserted -- not 3
+
+
+def test_on_success_archive_moves_the_remote_file(mod):
+    component = _build(mod, on_success="archive", archive_path="/processed")
+    client = _FakeSFTPClient(files={"/incoming/orders.csv": "id\n1\n"})
+    result = _materialize_one(component, client, "/incoming/orders.csv", "orders.csv")
+    assert result.success
+    assert client.renamed == [("/incoming/orders.csv", "/processed/orders.csv")]
+
+
+def test_on_success_delete_removes_the_remote_file(mod):
+    component = _build(mod, on_success="delete")
+    client = _FakeSFTPClient(files={"/incoming/orders.csv": "id\n1\n"})
+    result = _materialize_one(component, client, "/incoming/orders.csv", "orders.csv")
+    assert result.success
+    assert client.removed == ["/incoming/orders.csv"]
+
+
+def test_on_failure_quarantine_moves_the_file_and_the_run_still_fails(mod):
+    component = _build(mod, on_failure="quarantine", quarantine_path="/bad")
+    # No file registered for this path -> getfo raises KeyError inside the asset.
+    client = _FakeSFTPClient(files={})
+    result = _materialize_one(component, client, "/incoming/broken.csv", "broken.csv")
+    assert not result.success
+    assert client.renamed == [("/incoming/broken.csv", "/bad/broken.csv")]
+
+
+def test_chunked_read_loads_all_chunks(mod):
+    component = _build(mod, chunk_size=1)
+    client = _FakeSFTPClient(files={"/incoming/orders.csv": "id,amount\n1,10\n2,20\n3,30\n"})
+    result = _materialize_one(component, client, "/incoming/orders.csv", "orders.csv")
+    assert result.success
+    md = {k: (v.value if hasattr(v, "value") else v) for k, v in result.asset_materializations_for_node("sftp_orders")[0].metadata.items()}
+    assert md["num_rows"] == 3

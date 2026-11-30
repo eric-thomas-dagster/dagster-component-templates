@@ -1,0 +1,350 @@
+{
+  "component_type": "dagster_community_components.ADLSIngestionComponent",
+  "name": "ADLS Ingestion",
+  "category": "ingestion",
+  "description": "Watch an ADLS Gen2 container directory and load new files into any dlt-supported destination. One component owns both the sensor and the load.",
+  "version": "1.0.0",
+  "author": "Eric Thomas",
+  "icon": "ArrowUpFromLine",
+  "tags": [
+    "ingestion",
+    "adls",
+    "azure",
+    "sensor",
+    "asset",
+    "destination"
+  ],
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Dagster asset name -- also the sensor's job target and op name.",
+      "required": true
+    },
+    "sensor_name": {
+      "type": "string",
+      "label": "Sensor Name",
+      "description": "Unique sensor name.",
+      "required": true
+    },
+    "storage_account_name": {
+      "type": "string",
+      "label": "Storage Account Name",
+      "description": "Azure Storage account name (e.g. 'mydatalake').",
+      "required": true
+    },
+    "container_name": {
+      "type": "string",
+      "label": "Container Name",
+      "description": "ADLS Gen2 container (filesystem) to monitor.",
+      "required": true
+    },
+    "connection_string_env_var": {
+      "type": "string",
+      "label": "Connection String Env Var",
+      "description": "Env var holding the storage account connection string. Tried first (after resource_key). If unset, falls through account_key_env_var / sas_token_env_var / service-principal fields / DefaultAzureCredential, in that order.",
+      "required": false
+    },
+    "account_key_env_var": {
+      "type": "string",
+      "label": "Account Key Env Var",
+      "description": "Env var holding the storage account access key, used with storage_account_name via AzureNamedKeyCredential. Tried after connection_string_env_var.",
+      "required": false
+    },
+    "sas_token_env_var": {
+      "type": "string",
+      "label": "Sas Token Env Var",
+      "description": "Env var holding a SAS token, used via AzureSasCredential. Tried after account_key_env_var.",
+      "required": false
+    },
+    "tenant_id_env_var": {
+      "type": "string",
+      "label": "Tenant Id Env Var",
+      "description": "Env var holding the Entra tenant ID for service-principal auth (with client_id_env_var + client_secret_env_var, via ClientSecretCredential). Tried after sas_token_env_var; falls back to DefaultAzureCredential if any of the three service-principal fields is unset.",
+      "required": false
+    },
+    "client_id_env_var": {
+      "type": "string",
+      "label": "Client Id Env Var",
+      "description": "Env var holding the Entra application (service principal) client ID. See tenant_id_env_var.",
+      "required": false
+    },
+    "client_secret_env_var": {
+      "type": "string",
+      "label": "Client Secret Env Var",
+      "description": "Env var holding the Entra application (service principal) client secret. See tenant_id_env_var.",
+      "required": false
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Optional resource key registered elsewhere, exposing a get_client() method returning a DataLakeServiceClient. When set, the connection comes from that resource instead of any of the fields above -- used by BOTH the sensor half and the asset half of this component. No resource in this registry satisfies this contract today (a genuine gap, not a guess at what would).",
+      "required": false,
+      "x-dagster-resource-type": []
+    },
+    "directory_path": {
+      "type": "string",
+      "label": "Directory Path",
+      "description": "Directory path within the container to monitor (e.g. 'incoming/').",
+      "required": false
+    },
+    "file_pattern": {
+      "type": "string",
+      "label": "File Pattern",
+      "description": "Glob-style filename filter applied to the file name (relative to directory_path), e.g. '*.csv' -- same syntax as sftp_ingestion/s3_ingestion/gcs_ingestion's file_pattern. Ignored when file_pattern_regex is set.",
+      "required": false,
+      "default": "*"
+    },
+    "file_pattern_regex": {
+      "type": "string",
+      "label": "File Pattern Regex",
+      "description": "Advanced: a regex filter applied to the file name (relative to directory_path) instead of file_pattern, e.g. '\\\\.csv$'. Takes precedence over file_pattern when set.",
+      "required": false
+    },
+    "recursive": {
+      "type": "boolean",
+      "label": "Recursive",
+      "description": "Whether to recursively list files in subdirectories under directory_path.",
+      "required": false,
+      "default": true
+    },
+    "minimum_interval_seconds": {
+      "type": "integer",
+      "label": "Minimum Interval Seconds",
+      "description": "Seconds between polls. Ignored when schedule_cron is set.",
+      "required": false
+    },
+    "max_files_per_tick": {
+      "type": "integer",
+      "label": "Max Files Per Tick",
+      "description": "Cap how many new files one sensor tick (or one self-resolving run, when schedule_cron is set or the asset is Materialized manually) processes, sorted oldest-first by last_modified. Only the files actually included this round advance the watermark -- anything past the cap is picked up on a LATER tick/run, never dropped. Unset (default): no cap.",
+      "required": false
+    },
+    "default_status": {
+      "type": "string",
+      "label": "Default Status",
+      "description": "running or stopped. Ignored when schedule_cron is set (use the schedule's own default_status semantics instead).",
+      "required": false
+    },
+    "schedule_cron": {
+      "type": "string",
+      "label": "Schedule Cron",
+      "description": "Optional cron expression (e.g. '0 6 * * *'). When set, this component builds a ScheduleDefinition targeting this asset with an EMPTY run_config (the asset self-resolves which file(s) to load -- see on_missing_file) INSTEAD OF the container-watching sensor. Mutually exclusive with the sensor.",
+      "required": false
+    },
+    "schedule_timezone": {
+      "type": "string",
+      "label": "Schedule Timezone",
+      "description": "IANA timezone for schedule_cron (e.g. 'America/New_York'). Ignored when schedule_cron is unset.",
+      "required": false,
+      "default": "UTC"
+    },
+    "on_missing_file": {
+      "type": "string",
+      "enum": [
+        "skip",
+        "fail"
+      ],
+      "label": "On Missing File",
+      "description": "What a SELF-RESOLVING run (schedule_cron, or a manual Materialize with no run config) does when no new matching file is found. 'fail' (default) raises a clear failure so it alerts; 'skip' returns a clean no-op MaterializeResult. Meaningless for the sensor-driven path.",
+      "required": false,
+      "default": "fail"
+    },
+    "file_format": {
+      "type": "string",
+      "label": "File Format",
+      "description": "csv, json, parquet, or auto.",
+      "required": false
+    },
+    "csv_delimiter": {
+      "type": "string",
+      "label": "Csv Delimiter",
+      "description": "CSV delimiter.",
+      "required": false
+    },
+    "header_row": {
+      "type": "integer",
+      "label": "Header Row",
+      "description": "CSV only: row number for column names (0-indexed, None for no header).",
+      "required": false
+    },
+    "csv_quotechar": {
+      "type": "string",
+      "label": "Csv Quotechar",
+      "description": "CSV only: quote character.",
+      "required": false
+    },
+    "csv_escapechar": {
+      "type": "string",
+      "label": "Csv Escapechar",
+      "description": "CSV only: escape character.",
+      "required": false
+    },
+    "dtype_mapping": {
+      "type": "string",
+      "label": "Dtype Mapping",
+      "description": "JSON string of {column: pandas dtype}, e.g. '{\"id\": \"int64\"}'. CSV/JSON only.",
+      "required": false
+    },
+    "chunk_size": {
+      "type": "integer",
+      "label": "Chunk Size",
+      "description": "When set, reads a CSV file in chunks of this many rows (via pandas' own chunksize=) instead of loading the whole file into memory at once -- for large files. The first chunk uses the normal write path (including the dedup check); every subsequent chunk is always appended. Only applies to file_format=csv (or auto-detected csv).",
+      "required": false
+    },
+    "destination": {
+      "type": "string",
+      "label": "Destination",
+      "description": "dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena', 'clickhouse', 'mssql', 'motherduck'). Leave empty for in-memory DuckDB.",
+      "required": false
+    },
+    "dataset_name": {
+      "type": "string",
+      "label": "Dataset Name",
+      "description": "Target dataset/schema in the destination. Defaults to the asset name.",
+      "required": false
+    },
+    "destination_credentials_url": {
+      "type": "string",
+      "label": "Destination Credentials Url",
+      "description": "Inline connection string passed to dlt's destination factory. If unset, dlt resolves credentials from env vars -- see ../DESTINATIONS.md.",
+      "required": false
+    },
+    "destination_credentials_env_var": {
+      "type": "string",
+      "label": "Destination Credentials Env Var",
+      "description": "Alternative to destination_credentials_url: name of an env var holding the connection string.",
+      "required": false
+    },
+    "bucket_url": {
+      "type": "string",
+      "label": "Bucket Url",
+      "description": "Bucket/path URL for filesystem-shaped storage. Required when destination='filesystem'; also used as the staging area for 'databricks'/'athena'.",
+      "required": false
+    },
+    "athena_query_result_bucket": {
+      "type": "string",
+      "label": "Athena Query Result Bucket",
+      "description": "Optional S3 path where Athena writes query results. Only used when destination='athena'.",
+      "required": false
+    },
+    "table_name": {
+      "type": "string",
+      "label": "Table Name",
+      "description": "Destination table name.",
+      "required": true
+    },
+    "dedup_mode": {
+      "type": "string",
+      "enum": [
+        "skip_if_loaded",
+        "replace_file",
+        "none"
+      ],
+      "label": "Dedup Mode",
+      "description": "Rerun/duplicate safety. Every row is stamped with `_source_file` (the full 'adls://storage_account/container/path' URI), `_source_modified` (the file's last_modified, ISO string), `_source_size` (bytes), and `_loaded_at` (load timestamp). 'skip_if_loaded' (default): before loading, check whether a row with the SAME `_source_file` AND `_source_modified` AND `_source_size` already exists -- keyed on the file's full identity (not path alone), so a file that reuses a path (e.g. a daily `orders.csv`) still loads each day's genuinely new content. 'replace_file': delete any existing rows for `_source_file` (path alone) first, then insert. 'none': always append (duplicate-prone). Only enforceable against a SQL-backed destination.",
+      "required": false
+    },
+    "on_schema_change": {
+      "type": "string",
+      "enum": [
+        "allow_all",
+        "allow_new_columns",
+        "block_all"
+      ],
+      "label": "On Schema Change",
+      "description": "What to do when incoming data's shape differs from the destination table's established schema. 'allow_all' (default): accept any change. 'allow_new_columns': accept new columns, reject a column's data type changing. 'block_all': reject both. Same field name/semantics as every other dlt-based ingestion component in this repo.",
+      "required": false
+    },
+    "on_success": {
+      "type": "string",
+      "enum": [
+        "leave",
+        "archive",
+        "delete"
+      ],
+      "label": "On Success",
+      "description": "What to do to the file after a successful load. 'archive' renames it (atomic, server-side) under archive_path; 'delete' removes it directly.",
+      "required": false
+    },
+    "archive_path": {
+      "type": "string",
+      "label": "Archive Path",
+      "description": "Required when on_success='archive'. Directory path (within the same container) to move successfully-loaded files under.",
+      "required": false
+    },
+    "on_failure": {
+      "type": "string",
+      "enum": [
+        "leave",
+        "quarantine"
+      ],
+      "label": "On Failure",
+      "description": "What to do to the file after a load fails for a FILE-CONTENT reason. 'quarantine' renames it under quarantine_path (best-effort side action; the run still fails either way). Never applies to an ENVIRONMENT error.",
+      "required": false
+    },
+    "quarantine_path": {
+      "type": "string",
+      "label": "Quarantine Path",
+      "description": "Required when on_failure='quarantine'. Directory path (within the same container) to move failed files under.",
+      "required": false
+    },
+    "retry_policy_max_retries": {
+      "description": "Max retries on asset failure. Defines a RetryPolicy.",
+      "label": "Retry Policy Max Retries",
+      "required": false,
+      "type": "integer"
+    },
+    "retry_policy_delay_seconds": {
+      "description": "Seconds between retries (default 1).",
+      "label": "Retry Policy Delay Seconds",
+      "required": false,
+      "type": "integer"
+    },
+    "retry_policy_backoff": {
+      "default": "fixed",
+      "description": "Backoff strategy: 'fixed', 'linear', or 'exponential'.",
+      "enum": [
+        "fixed",
+        "linear",
+        "exponential"
+      ],
+      "label": "Retry Policy Backoff",
+      "required": false,
+      "type": "string",
+      "ui:widget": "select"
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Description",
+      "required": false
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Group Name",
+      "required": false
+    },
+    "owners": {
+      "description": "Asset owners — team names (team:analytics) or email addresses.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Owners",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    },
+    "kinds": {
+      "description": "Asset kinds shown in the Dagster catalog (e.g. snowflake, python). Auto-inferred from component name if empty.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Kinds",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    }
+  }
+}

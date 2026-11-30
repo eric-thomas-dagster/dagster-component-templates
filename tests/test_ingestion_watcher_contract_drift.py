@@ -1,10 +1,11 @@
 """The "own a sensor + an asset together" file-arrival ingestion components
-(sftp_ingestion, s3_ingestion, gcs_ingestion) are deliberately NOT byte-identical
--- each has genuinely different source-specific logic (paramiko vs. boto3 vs.
-google-cloud-storage). But they share a SOURCE-AGNOSTIC CONTRACT: the same
-field names and the same allowed enum values for dedup/schema-change/
-success/failure handling, so a person who has configured one of these three
-components already knows the shape of the other two.
+(sftp_ingestion, s3_ingestion, gcs_ingestion, adls_ingestion) are deliberately
+NOT byte-identical -- each has genuinely different source-specific logic
+(paramiko vs. boto3 vs. google-cloud-storage vs. azure-storage-file-datalake).
+But they share a SOURCE-AGNOSTIC CONTRACT: the same field names and the same
+allowed enum values for dedup/schema-change/success/failure handling, so a
+person who has configured one of these four components already knows the
+shape of the other three.
 
 This test catches CONTRACT drift (a field renamed, or an enum value added to
 one sibling but not the others) without requiring byte-identical code -- see
@@ -15,7 +16,7 @@ import ast
 import pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent / "assets" / "ingestion"
-COMPONENTS = ["sftp_ingestion", "s3_ingestion", "gcs_ingestion"]
+COMPONENTS = ["sftp_ingestion", "s3_ingestion", "gcs_ingestion", "adls_ingestion"]
 
 # Fields every one of these components must declare with the IDENTICAL
 # annotation string and (where applicable) the identical Literal enum values.

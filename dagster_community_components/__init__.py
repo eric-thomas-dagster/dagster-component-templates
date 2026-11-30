@@ -41,6 +41,7 @@ _CLASS_PATHS: dict[str, str] = {
     "ABTestAnalysisComponent": "assets/analytics/ab_test_analysis/component.py",
     "ABTreatmentsComponent": "assets/analytics/ab_treatments/component.py",
     "ABTrendComponent": "assets/analytics/ab_trend/component.py",
+    "ADLSIngestionComponent": "assets/ingestion/adls_ingestion/component.py",
     "ADLSMonitorSensorComponent": "sensors/adls_monitor/component.py",
     "ADLSToDatabaseAssetComponent": "assets/ingestion/adls_to_database_asset/component.py",
     "AWSCDKAssetComponent": "assets/infrastructure/aws_cdk_asset/component.py",

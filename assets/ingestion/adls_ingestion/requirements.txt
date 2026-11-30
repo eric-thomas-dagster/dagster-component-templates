@@ -1,0 +1,6 @@
+azure-storage-file-datalake>=12.14.0
+azure-identity>=1.15.0
+pandas>=1.5.0
+dlt>=0.4.0
+# Destination drivers (dlt[snowflake], dlt[bigquery], etc.) are NOT listed here --
+# install the one your destination: value needs; see ../DESTINATIONS.md

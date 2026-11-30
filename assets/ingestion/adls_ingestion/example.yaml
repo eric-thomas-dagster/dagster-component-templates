@@ -1,0 +1,14 @@
+type: dagster_community_components.ADLSIngestionComponent
+attributes:
+  asset_name: adls_orders_ingest
+  sensor_name: adls_orders_ingest_monitor
+  storage_account_name: mydatalake
+  container_name: raw
+  directory_path: incoming/orders/
+  file_pattern: '*.csv'
+  connection_string_env_var: AZURE_STORAGE_CONNECTION_STRING
+  destination: snowflake
+  destination_credentials_env_var: SNOWFLAKE_URL
+  table_name: raw_orders
+  on_success: archive
+  archive_path: processed/orders/

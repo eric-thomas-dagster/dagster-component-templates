@@ -691,6 +691,66 @@
       "vendor": "Microsoft"
     },
     {
+      "id": "adls_ingestion",
+      "name": "ADLS Ingestion",
+      "category": "ingestion",
+      "description": "Watches an ADLS Gen2 container directory and loads new files into any dlt-supported destination (Snowflake, BigQuery, Postgres, DuckDB, etc.) -- one component owns both the sensor and the load, so the op name/run_config contract between them can never drift. max_files_per_tick, _source_file/_loaded_at dedup, on_success archive/delete via real atomic rename, on_failure quarantine, on_schema_change. No settle-check needed: ADLS Gen2 writes are atomic and strongly consistent. Four auth methods: connection string, account key, SAS token, or service principal, falling back to DefaultAzureCredential.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/ingestion/adls_ingestion",
+      "tags": [
+        "ingestion",
+        "adls",
+        "azure",
+        "sensor",
+        "asset",
+        "destination"
+      ],
+      "dependencies": {
+        "pip": [
+          "azure-storage-file-datalake>=12.14.0",
+          "azure-identity>=1.15.0",
+          "pandas>=1.5.0",
+          "dlt>=0.4.0"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/adls_ingestion/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/adls_ingestion/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/adls_ingestion/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/adls_ingestion/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/adls_ingestion/requirements.txt",
+      "icon": "si:microsoftazure",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-11-30"
+      },
+      "vendor": "Microsoft",
+      "agent_hints": {
+        "inputs": "None (root ingestion) -- watches ADLS Gen2, writes to any dlt destination.",
+        "outputs": "None (sink-like).",
+        "side_effects": "Requires a get_client()-exposing resource (or inline connection_string_env_var/account_key_env_var/sas_token_env_var/service-principal fields) + a destination.",
+        "requires_resources": [],
+        "output_type": "None"
+      },
+      "produces": [
+        "sensor",
+        "asset"
+      ],
+      "keywords": [
+        "azure data lake storage",
+        "adls",
+        "adls gen2",
+        "azure storage",
+        "ingest",
+        "destination",
+        "snowflake",
+        "unattended",
+        "dedup",
+        "archive"
+      ],
+      "vertical": "cloud-storage"
+    },
+    {
       "id": "adls_monitor",
       "name": "ADLS Monitor",
       "category": "sensor",
@@ -79015,5 +79075,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1505
+  "total": 1506
 }

@@ -178,6 +178,43 @@ def test_directories_are_skipped(sensor_mod):
     assert tick.run_requests[0].run_config["ops"]["config"]["config"]["filename"] == "real_file.csv"
 
 
+def test_same_mtime_file_on_a_later_tick_is_not_dropped(sensor_mod):
+    """A bare time watermark (`if modified <= cursor: skip`) silently drops a file that
+    shares the watermark's EXACT mtime but arrives on a LATER tick than the file that
+    originally set the watermark -- e.g. two files landing in the same second,
+    discovered one poll apart. The identity-tracking fix must not drop the new one."""
+    component = _build_sensor(sensor_mod)
+    t0 = datetime(2026, 11, 25, 12, 0, 0, tzinfo=timezone.utc).timestamp()
+
+    tick1 = _run_tick(component, [_FakeAttr("a.csv", t0)])
+    assert len(tick1.run_requests) == 1
+
+    # b.csv shares a.csv's EXACT mtime but is discovered one tick later.
+    tick2 = _run_tick(
+        component,
+        [_FakeAttr("a.csv", t0), _FakeAttr("b.csv", t0)],
+        cursor=tick1.cursor,
+    )
+    assert len(tick2.run_requests) == 1, "b.csv (new identity, same mtime as the watermark) must not be skipped"
+    assert tick2.run_requests[0].run_config["ops"]["config"]["config"]["filename"] == "b.csv"
+
+    tick3 = _run_tick(component, [_FakeAttr("a.csv", t0), _FakeAttr("b.csv", t0)], cursor=tick2.cursor)
+    assert tick3.run_requests == []
+
+
+def test_old_bare_string_cursor_upgrades_smoothly(sensor_mod):
+    """A cursor stored by a sensor instance from before this fix is a bare ISO string,
+    not the new JSON shape. The next tick must not error on it, and must treat it as the
+    watermark with an empty seen-set."""
+    component = _build_sensor(sensor_mod)
+    t0 = datetime(2026, 11, 25, 12, 0, 0, tzinfo=timezone.utc)
+    old_style_cursor = t0.isoformat()
+
+    t1 = (t0.timestamp()) + 3600
+    tick = _run_tick(component, [_FakeAttr("new.csv", t1)], cursor=old_style_cursor)
+    assert len(tick.run_requests) == 1
+
+
 def test_host_key_policy_defaults_to_reject_and_loads_system_host_keys(sensor_mod, monkeypatch):
     """Inline (non-resource) connection path: strict host-key checking is the
     default now, matching SFTPResourceComponent's own default."""

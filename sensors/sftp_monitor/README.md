@@ -45,6 +45,10 @@ On each tick, the sensor:
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `file_pattern` | `str` | `"*"` | Glob-style filename filter (e.g. '*.csv') |
+| `op_name` | `str` | `"config"` | IMPORTANT -- you almost certainly need to set this. Op name to key the run_config under. Emitted as `{'ops': {op_name: {'config': {...}}}}`. Defaults to 'config' only for backward compat with a bare `@op` literally named… _(full docs in schema.json + component README)_ |
+| `min_file_age_seconds` | `int` | `60` | Skip a file whose modification time is more recent than this many seconds ago -- guards against triggering on a file that's still being written/uploaded. Set to 0 to disable (not recommended against a real SFTP drop zone). |
+| `known_hosts_path` | `str` | — | Path to a known_hosts file for strict host-key verification (ignored when resource_key is set -- the resource owns its own host-key policy). If unset, the system known_hosts (~/.ssh/known_hosts) is loaded. Matches SFTPRe… _(full docs in schema.json + component README)_ |
+| `auto_accept_unknown_host_key` | `bool` | `false` | If True, automatically accept unknown host keys (insecure -- enables MITM). Default False rejects unknown hosts, matching SFTPResourceComponent's own default. Ignored when resource_key is set. |
 
 [//]: # (FIELDS:END)
 

@@ -2,8 +2,18 @@
 
 Monitors a Google Cloud Storage bucket prefix for new objects and triggers
 jobs when objects are detected. Passes object information via run_config to downstream assets.
+
+The cursor is a time watermark PLUS the set of object identities (`name-etag`) already
+seen AT that exact watermark timestamp (see `_parse_cursor`'s docstring) -- a bare
+"<= watermark" comparison would silently drop any object sharing the watermark's EXACT
+`updated` timestamp but discovered on a LATER tick than the object that originally set it
+(e.g. two objects uploaded in the same poll window, found one tick apart). This does NOT
+solve every case a forward-only time cursor can miss: an object whose `updated` somehow
+predates the current watermark (not expected -- GCS object writes are atomic and always
+stamp the current time) is still unseeable in principle.
 """
 
+import json
 import re
 from datetime import datetime, timezone
 from typing import Optional
@@ -21,6 +31,51 @@ from dagster import (
 )
 from dagster._core.definitions.sensor_definition import DefaultSensorStatus
 from pydantic import Field
+
+
+def _parse_cursor(cursor_raw):
+    """Parse the sensor cursor into (watermark: datetime, seen_at_watermark: set[str]).
+
+    A bare time watermark (`if updated <= watermark: skip`) silently drops any object
+    that shares the watermark's EXACT timestamp but wasn't the one that set it -- e.g.
+    two objects uploaded in the same poll window, discovered across two separate ticks.
+    Tracking which object identities (`name-etag`) were already seen AT the watermark
+    timestamp closes that gap: an object at the watermark is only skipped if its own
+    identity is already in the seen-set, never just because its timestamp matches.
+
+    This does NOT fix every case a forward-only time cursor can miss -- an object that
+    somehow carries an OLDER `updated` timestamp than the current watermark is still
+    unseeable in principle (GCS object writes are atomic and always stamp the current
+    time, so this is not expected in practice, but a cross-bucket copy of metadata could
+    in theory produce it).
+
+    Accepts the current JSON shape `{"watermark": iso, "seen_at_watermark": [...]}` and
+    falls back to treating a bare ISO string (the cursor shape before this fix) as the
+    watermark with an empty seen-set, so an already-running sensor instance upgrades
+    smoothly on its next tick instead of erroring on its stored cursor.
+    """
+    if not cursor_raw:
+        return datetime(1970, 1, 1, tzinfo=timezone.utc), set()
+    try:
+        obj = json.loads(cursor_raw)
+        if isinstance(obj, dict) and "watermark" in obj:
+            wm = datetime.fromisoformat(obj["watermark"])
+            if wm.tzinfo is None:
+                wm = wm.replace(tzinfo=timezone.utc)
+            return wm, set(obj.get("seen_at_watermark") or [])
+    except (json.JSONDecodeError, TypeError, ValueError):
+        pass
+    wm = datetime.fromisoformat(cursor_raw)
+    if wm.tzinfo is None:
+        wm = wm.replace(tzinfo=timezone.utc)
+    return wm, set()
+
+
+def _serialize_cursor(watermark, seen_at_watermark):
+    return json.dumps({
+        "watermark": watermark.isoformat(),
+        "seen_at_watermark": sorted(seen_at_watermark),
+    })
 
 
 class GCSMonitorSensorComponent(Component, Model, Resolvable):
@@ -170,11 +225,9 @@ class GCSMonitorSensorComponent(Component, Model, Resolvable):
                     skip_reason="google-cloud-storage is not installed. Run: pip install google-cloud-storage"
                 )
 
-            # Get cursor (last processed object timestamp as ISO string)
-            cursor = context.cursor or "1970-01-01T00:00:00+00:00"
-            last_processed_time = datetime.fromisoformat(cursor)
-            if last_processed_time.tzinfo is None:
-                last_processed_time = last_processed_time.replace(tzinfo=timezone.utc)
+            # Cursor: a time watermark PLUS the identities already seen at that
+            # exact timestamp (see _parse_cursor's docstring for why).
+            last_processed_time, seen_at_watermark = _parse_cursor(context.cursor)
 
             # Compile blob pattern
             try:
@@ -195,6 +248,7 @@ class GCSMonitorSensorComponent(Component, Model, Resolvable):
             run_requests = []
             new_partition_keys: list = []
             latest_time = last_processed_time
+            new_seen_at_watermark = set(seen_at_watermark)
             from dagster import AddDynamicPartitionsRequest  # local import
 
             try:
@@ -209,8 +263,14 @@ class GCSMonitorSensorComponent(Component, Model, Resolvable):
                     if updated.tzinfo is None:
                         updated = updated.replace(tzinfo=timezone.utc)
 
-                    # Skip if already processed
-                    if updated <= last_processed_time:
+                    identity = f"{blob.name}-{blob.etag or ''}"
+
+                    # Skip only if strictly older than the watermark, or exactly at
+                    # it but already seen -- never just because the timestamp
+                    # matches (see _parse_cursor's docstring).
+                    if updated < last_processed_time:
+                        continue
+                    if updated == last_processed_time and identity in seen_at_watermark:
                         continue
 
                     # Match pattern against name relative to prefix
@@ -261,7 +321,11 @@ class GCSMonitorSensorComponent(Component, Model, Resolvable):
                                 run_config={"ops": {"config": config_block}},
                             )
                         )
-                    latest_time = max(latest_time, updated)
+                    if updated > latest_time:
+                        latest_time = updated
+                        new_seen_at_watermark = {identity}
+                    elif updated == latest_time:
+                        new_seen_at_watermark.add(identity)
 
             except Exception as e:
                 context.log.error(f"Error listing GCS objects in {bucket_name}/{prefix}: {e}")
@@ -282,7 +346,7 @@ class GCSMonitorSensorComponent(Component, Model, Resolvable):
                 return SensorResult(
                     run_requests=run_requests,
                     dynamic_partitions_requests=dynamic_partitions_requests,
-                    cursor=latest_time.isoformat(),
+                    cursor=_serialize_cursor(latest_time, new_seen_at_watermark),
                 )
 
             return SensorResult(skip_reason="No new GCS objects found")

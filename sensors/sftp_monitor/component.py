@@ -32,7 +32,25 @@ fake SFTP server):
    never actually work together. Fixed by adding the same `op_name` field
    `s3_monitor`/`gcs_monitor` already expose, and by matching the asset's
    real field names/semantics exactly.
+3. The real ISO-datetime watermark from fix #1 is STILL a bare
+   "<= watermark" comparison, which silently drops any file sharing the
+   watermark's EXACT mtime but discovered on a LATER tick than the file
+   that originally set it (e.g. two files landing in the same second,
+   found one poll apart). Fixed by tracking which file identities
+   (`name-mtime`) were already seen AT the watermark's exact timestamp
+   (see `_parse_cursor`'s docstring) -- same fix applied to `s3_monitor`/
+   `gcs_monitor`. This does NOT solve every case a forward-only time
+   cursor can miss: a file moved/renamed into the watched directory from
+   a staging area keeps its ORIGINAL mtime on most filesystems, which can
+   be OLDER than the current watermark if a newer file was already
+   processed -- such a file is still unseeable in principle, since
+   there's no way to know "this old-looking mtime is actually new" from
+   the mtime alone. If this matters for your deployment, stage uploads
+   outside the watched directory and only move the FINAL file in after
+   it's complete, or watch a directory where every arriving file is
+   guaranteed to get a fresh mtime (a true upload, not a rename).
 """
+import json
 import stat
 from datetime import datetime, timezone
 from typing import Optional
@@ -41,6 +59,51 @@ import dagster as dg
 from dagster import RunRequest, SensorEvaluationContext, SensorResult, sensor
 from dagster._core.definitions.sensor_definition import DefaultSensorStatus
 from pydantic import Field, model_validator
+
+
+def _parse_cursor(cursor_raw):
+    """Parse the sensor cursor into (watermark: datetime, seen_at_watermark: set[str]).
+
+    A bare time watermark (`if modified <= watermark: skip`) silently drops any file
+    that shares the watermark's EXACT mtime but wasn't the one that set it -- e.g. two
+    files landing in the same second, discovered across two separate poll ticks.
+    Tracking which file identities (`name-mtime`) were already seen AT the watermark
+    timestamp closes that gap: a file at the watermark is only skipped if its own
+    identity is already in the seen-set, never just because its mtime matches.
+
+    This does NOT fix every case a forward-only time cursor can miss -- a file moved/
+    renamed into the watched directory from a staging area keeps its ORIGINAL mtime on
+    most filesystems, which can be OLDER than the current watermark if a newer file was
+    already processed; such a file is still unseeable in principle, since there's no way
+    to know "this old-looking mtime is actually new" from the mtime alone.
+
+    Accepts the current JSON shape `{"watermark": iso, "seen_at_watermark": [...]}` and
+    falls back to treating a bare ISO string (the cursor shape before this fix) as the
+    watermark with an empty seen-set, so an already-running sensor instance upgrades
+    smoothly on its next tick instead of erroring on its stored cursor.
+    """
+    if not cursor_raw:
+        return datetime(1970, 1, 1, tzinfo=timezone.utc), set()
+    try:
+        obj = json.loads(cursor_raw)
+        if isinstance(obj, dict) and "watermark" in obj:
+            wm = datetime.fromisoformat(obj["watermark"])
+            if wm.tzinfo is None:
+                wm = wm.replace(tzinfo=timezone.utc)
+            return wm, set(obj.get("seen_at_watermark") or [])
+    except (json.JSONDecodeError, TypeError, ValueError):
+        pass
+    wm = datetime.fromisoformat(cursor_raw)
+    if wm.tzinfo is None:
+        wm = wm.replace(tzinfo=timezone.utc)
+    return wm, set()
+
+
+def _serialize_cursor(watermark, seen_at_watermark):
+    return json.dumps({
+        "watermark": watermark.isoformat(),
+        "seen_at_watermark": sorted(seen_at_watermark),
+    })
 
 
 class SftpMonitorSensorComponent(dg.Component, dg.Model, dg.Resolvable):
@@ -79,13 +142,19 @@ class SftpMonitorSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     op_name: Optional[str] = Field(
         default="config",
         description=(
-            "Op name to key the run_config under. Emitted as "
-            "`{'ops': {op_name: {'config': {...}}}}`. Defaults to 'config' for "
-            "backward compat, but if the target job's op is not named 'config' "
-            "(e.g. an @asset or @multi_asset with a custom name -- almost always "
-            "the case), set this to the actual op name — otherwise Dagster rejects "
-            "the run config with 'Received unexpected config entry \"config\" at "
-            "path root:ops'. Same field, same default, same fix as s3_monitor/gcs_monitor."
+            "IMPORTANT -- you almost certainly need to set this. Op name to key the "
+            "run_config under. Emitted as `{'ops': {op_name: {'config': {...}}}}`. "
+            "Defaults to 'config' only for backward compat with a bare `@op` literally "
+            "named `config`; a job targeting an `@asset`/`@multi_asset` (the common "
+            "case) is named after the asset, never 'config'. Leaving this unset against "
+            "such a job makes Dagster reject the run config with 'Received unexpected "
+            "config entry \"config\" at path root:ops'. This can't be auto-detected: "
+            "`job_name` is resolved by Dagster's own repository loader AFTER every "
+            "component's `build_defs()` has already run, so this sensor has no way to "
+            "look up the target job's real op name(s) at the point it needs to decide "
+            "what to emit -- there's no reliable inference to fall back to, only an "
+            "explicit, documented default. Same field, same default, same fix as "
+            "s3_monitor/gcs_monitor."
         ),
     )
     minimum_interval_seconds: int = Field(default=300, description="Seconds between polls")
@@ -200,17 +269,17 @@ class SftpMonitorSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                 except Exception as e:
                     return SensorResult(skip_reason=f"SFTP connect failed: {e}")
 
-            # Real ISO-datetime watermark (not a string-ordering hack -- see
-            # module docstring, bug 1a). Compared as actual datetimes, same
-            # pattern s3_monitor/gcs_monitor already use correctly.
-            cursor = context.cursor or "1970-01-01T00:00:00+00:00"
-            last_processed_time = datetime.fromisoformat(cursor)
-            if last_processed_time.tzinfo is None:
-                last_processed_time = last_processed_time.replace(tzinfo=timezone.utc)
+            # Cursor: a time watermark PLUS the identities already seen at that
+            # exact timestamp (see _parse_cursor's docstring for why). Real
+            # ISO-datetime watermark, not a string-ordering hack (see module
+            # docstring, bug 1a) -- compared as actual datetimes, same pattern
+            # s3_monitor/gcs_monitor already use correctly.
+            last_processed_time, seen_at_watermark = _parse_cursor(context.cursor)
 
             now = datetime.now(timezone.utc)
             run_requests = []
             latest_time = last_processed_time
+            new_seen_at_watermark = set(seen_at_watermark)
             skipped_too_new = 0
 
             try:
@@ -226,8 +295,14 @@ class SftpMonitorSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                     mtime = attr.st_mtime or 0
                     size = attr.st_size or 0
                     modified_dt = datetime.fromtimestamp(mtime, tz=timezone.utc)
+                    identity = f"{name}-{mtime}"
 
-                    if modified_dt <= last_processed_time:
+                    # Skip only if strictly older than the watermark, or exactly at
+                    # it but already seen -- never just because the mtime matches
+                    # (see _parse_cursor's docstring).
+                    if modified_dt < last_processed_time:
+                        continue
+                    if modified_dt == last_processed_time and identity in seen_at_watermark:
                         continue
 
                     # Settle check -- skip a file still being written/uploaded.
@@ -235,10 +310,9 @@ class SftpMonitorSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                         skipped_too_new += 1
                         continue
 
-                    run_key = f"{name}-{mtime}"
                     full_path = f"{_self.remote_path.rstrip('/')}/{name}"
                     run_requests.append(RunRequest(
-                        run_key=run_key,
+                        run_key=identity,
                         run_config={"ops": {op_name: {"config": {
                             "remote_path": full_path,
                             "filename": name,
@@ -248,6 +322,9 @@ class SftpMonitorSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                     ))
                     if modified_dt > latest_time:
                         latest_time = modified_dt
+                        new_seen_at_watermark = {identity}
+                    elif modified_dt == latest_time:
+                        new_seen_at_watermark.add(identity)
             except Exception as e:
                 return SensorResult(skip_reason=f"List dir failed: {e}")
             finally:
@@ -261,7 +338,10 @@ class SftpMonitorSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                         pass
 
             if run_requests:
-                return SensorResult(run_requests=run_requests, cursor=latest_time.isoformat())
+                return SensorResult(
+                    run_requests=run_requests,
+                    cursor=_serialize_cursor(latest_time, new_seen_at_watermark),
+                )
             if skipped_too_new:
                 return SensorResult(
                     skip_reason=(

@@ -2,8 +2,17 @@
 
 Monitors an Azure Data Lake Storage Gen2 container for new files and triggers
 jobs when files are detected. Passes file information via run_config to downstream assets.
+
+The cursor is a time watermark PLUS the set of file paths already seen AT that exact
+watermark timestamp (see `_parse_cursor`'s docstring) -- a bare "<= watermark" comparison
+would silently drop any file sharing the watermark's EXACT last_modified but discovered
+on a LATER tick than the file that originally set it (e.g. two files uploaded in the same
+poll window, found one tick apart). This does NOT solve every case a forward-only time
+cursor can miss: a file whose last_modified somehow predates the current watermark is
+still unseeable in principle.
 """
 
+import json
 import re
 from datetime import datetime, timezone
 from typing import Optional
@@ -21,6 +30,50 @@ from dagster import (
 )
 from dagster._core.definitions.sensor_definition import DefaultSensorStatus
 from pydantic import Field
+
+
+def _parse_cursor(cursor_raw):
+    """Parse the sensor cursor into (watermark: datetime, seen_at_watermark: set[str]).
+
+    A bare time watermark (`if last_modified <= watermark: skip`) silently drops any
+    file that shares the watermark's EXACT timestamp but wasn't the one that set it --
+    e.g. two files uploaded in the same poll window, discovered across two separate
+    ticks. Tracking which file paths were already seen AT the watermark timestamp closes
+    that gap: a file at the watermark is only skipped if its own path is already in the
+    seen-set, never just because its timestamp matches.
+
+    This does NOT fix every case a forward-only time cursor can miss -- a file moved/
+    renamed into the container that somehow carries an OLDER last_modified than the
+    current watermark is still unseeable in principle, since there is no way to know
+    "this old-looking timestamp is actually new" from the timestamp alone.
+
+    Accepts the current JSON shape `{"watermark": iso, "seen_at_watermark": [...]}` and
+    falls back to treating a bare ISO string (the cursor shape before this fix) as the
+    watermark with an empty seen-set, so an already-running sensor instance upgrades
+    smoothly on its next tick instead of erroring on its stored cursor.
+    """
+    if not cursor_raw:
+        return datetime(1970, 1, 1, tzinfo=timezone.utc), set()
+    try:
+        obj = json.loads(cursor_raw)
+        if isinstance(obj, dict) and "watermark" in obj:
+            wm = datetime.fromisoformat(obj["watermark"])
+            if wm.tzinfo is None:
+                wm = wm.replace(tzinfo=timezone.utc)
+            return wm, set(obj.get("seen_at_watermark") or [])
+    except (json.JSONDecodeError, TypeError, ValueError):
+        pass
+    wm = datetime.fromisoformat(cursor_raw)
+    if wm.tzinfo is None:
+        wm = wm.replace(tzinfo=timezone.utc)
+    return wm, set()
+
+
+def _serialize_cursor(watermark, seen_at_watermark):
+    return json.dumps({
+        "watermark": watermark.isoformat(),
+        "seen_at_watermark": sorted(seen_at_watermark),
+    })
 
 
 class ADLSMonitorSensorComponent(Component, Model, Resolvable):
@@ -199,11 +252,9 @@ class ADLSMonitorSensorComponent(Component, Model, Resolvable):
                                 "Run: pip install azure-storage-file-datalake azure-identity"
                 )
 
-            # Get cursor (last processed file timestamp as ISO string)
-            cursor = context.cursor or "1970-01-01T00:00:00+00:00"
-            last_processed_time = datetime.fromisoformat(cursor)
-            if last_processed_time.tzinfo is None:
-                last_processed_time = last_processed_time.replace(tzinfo=timezone.utc)
+            # Cursor: a time watermark PLUS the file paths already seen at that
+            # exact timestamp (see _parse_cursor's docstring for why).
+            last_processed_time, seen_at_watermark = _parse_cursor(context.cursor)
 
             # Compile file pattern
             try:
@@ -236,6 +287,7 @@ class ADLSMonitorSensorComponent(Component, Model, Resolvable):
             run_requests = []
             new_partition_keys: list = []
             latest_time = last_processed_time
+            new_seen_at_watermark = set(seen_at_watermark)
             from dagster import AddDynamicPartitionsRequest  # local import
 
             try:
@@ -262,8 +314,12 @@ class ADLSMonitorSensorComponent(Component, Model, Resolvable):
                     if last_modified.tzinfo is None:
                         last_modified = last_modified.replace(tzinfo=timezone.utc)
 
-                    # Skip if already processed
-                    if last_modified <= last_processed_time:
+                    # Skip only if strictly older than the watermark, or exactly at
+                    # it but already seen -- never just because the timestamp
+                    # matches (see _parse_cursor's docstring).
+                    if last_modified < last_processed_time:
+                        continue
+                    if last_modified == last_processed_time and file_path in seen_at_watermark:
                         continue
 
                     # Check pattern against file name
@@ -321,7 +377,11 @@ class ADLSMonitorSensorComponent(Component, Model, Resolvable):
                             )
                         )
 
-                    latest_time = max(latest_time, last_modified)
+                    if last_modified > latest_time:
+                        latest_time = last_modified
+                        new_seen_at_watermark = {file_path}
+                    elif last_modified == latest_time:
+                        new_seen_at_watermark.add(file_path)
 
             except Exception as e:
                 context.log.error(
@@ -345,7 +405,7 @@ class ADLSMonitorSensorComponent(Component, Model, Resolvable):
                 return SensorResult(
                     run_requests=run_requests,
                     dynamic_partitions_requests=dynamic_partitions_requests,
-                    cursor=latest_time.isoformat(),
+                    cursor=_serialize_cursor(latest_time, new_seen_at_watermark),
                 )
 
             return SensorResult(skip_reason="No new ADLS files found")

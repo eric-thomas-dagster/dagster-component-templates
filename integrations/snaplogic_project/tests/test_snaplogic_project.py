@@ -201,3 +201,90 @@ def test_invalid_execution_mode_raises():
     asset = _asset_by_name(defs, "Workday_To_Fabric_Load")
     result = dg.materialize([asset], raise_on_error=False)
     assert not result.success
+
+
+# --------------------------------------------------------------------------
+# validate_against_catalog -- GET /api/1/rest/public/catalog/{org}/tasks
+# --------------------------------------------------------------------------
+
+
+def test_catalog_demo_mode_happy_path_surfaces_metadata():
+    comp = _comp(validate_against_catalog=True)
+    defs = comp.build_defs(None)
+    asset = _asset_by_name(defs, "Workday_To_Fabric_Load")
+    key = dg.AssetKey(["snaplogic", "Workday_To_Fabric_Load"])
+    md = asset.get_asset_spec(key).metadata
+    assert md["snaplogic/catalog_validated"] is True
+    assert md["snaplogic/catalog_last_run_status"] == "Completed (demo)"
+
+
+def test_catalog_task_not_found_warns_not_crashes(monkeypatch, caplog):
+    comp = _comp(validate_against_catalog=True)
+
+    def _fake_query_catalog(*args, **kwargs):
+        return []  # catalog is empty -- declared task isn't in it
+
+    monkeypatch.setattr(mod, "_query_catalog", _fake_query_catalog)
+    with caplog.at_level("WARNING"):
+        defs = comp.build_defs(None)  # must not raise
+    assert any("not found in SnapLogic's catalog" in r.message for r in caplog.records)
+    asset = _asset_by_name(defs, "Workday_To_Fabric_Load")
+    key = dg.AssetKey(["snaplogic", "Workday_To_Fabric_Load"])
+    assert "snaplogic/catalog_validated" not in asset.get_asset_spec(key).metadata
+
+
+def test_catalog_disabled_and_wrong_type_warn(monkeypatch, caplog):
+    comp = _comp(validate_against_catalog=True)
+
+    def _fake_query_catalog(*args, **kwargs):
+        return [{
+            "name": "Workday_To_Fabric_Load", "path": "", "type": "scheduled",
+            "enabled": False, "schedule": None, "last_run_status": "Failed",
+            "last_run_date": "2026-01-01T00:00:00Z",
+        }]
+
+    monkeypatch.setattr(mod, "_query_catalog", _fake_query_catalog)
+    with caplog.at_level("WARNING"):
+        defs = comp.build_defs(None)
+    messages = " ".join(r.message for r in caplog.records)
+    assert "not 'triggered'" in messages
+    assert "marked disabled" in messages
+    asset = _asset_by_name(defs, "Workday_To_Fabric_Load")
+    key = dg.AssetKey(["snaplogic", "Workday_To_Fabric_Load"])
+    assert asset.get_asset_spec(key).metadata["snaplogic/catalog_last_run_status"] == "Failed"
+
+
+def test_catalog_403_raises_clear_failure(monkeypatch):
+    comp = _comp(
+        demo_mode=False, email_env_var="SL_EMAIL", password_env_var="SL_PASS",
+        validate_against_catalog=True,
+    )
+    monkeypatch.setenv("SL_EMAIL", "a@b.com")
+    monkeypatch.setenv("SL_PASS", "secret")
+
+    class _FakeResp:
+        status_code = 403
+        text = "org not subscribed to integration_catalog_metadata_collection"
+
+    def _fake_get(url, **kwargs):
+        return _FakeResp()
+
+    import requests
+    monkeypatch.setattr(requests, "get", _fake_get)
+
+    with pytest.raises(dg.Failure, match="Environment/Org admin permissions"):
+        comp.build_defs(None)
+
+
+def test_match_catalog_entry_disambiguates_by_project_path():
+    task = mod.SnapLogicTriggeredTask(
+        name="Load", invoke_url="https://x/y", project_path="/acme/projects/finance",
+    )
+    entries_by_name = {
+        "Load": [
+            {"name": "Load", "path": "/acme/projects/hr"},
+            {"name": "Load", "path": "/acme/projects/finance"},
+        ],
+    }
+    matched = mod._match_catalog_entry(task, entries_by_name)
+    assert matched["path"] == "/acme/projects/finance"

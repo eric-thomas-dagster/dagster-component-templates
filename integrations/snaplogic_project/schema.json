@@ -158,6 +158,12 @@
       "type": "integer",
       "required": false,
       "default": null
+    },
+    "validate_against_catalog": {
+      "type": "boolean",
+      "label": "Validate Against Catalog",
+      "description": "Opt-in (requires Environment/Org admin permissions): at build_defs time, query SnapLogic's catalog API once and warn (never silently) if a declared task isn't found there, isn't type=triggered, or is disabled -- plus surface the catalog's own schedule/last_run_status/last_run_date as static asset metadata. The catalog is a ~15-minute-stale snapshot server-side; a 403 raises a clear error naming both possible causes instead of a raw traceback.",
+      "required": false
     }
   },
   "tags": [

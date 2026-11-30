@@ -64899,7 +64899,7 @@
       "id": "snaplogic_project",
       "name": "SnapLogic Project",
       "category": "integration",
-      "description": "SnapLogic Triggered Tasks as Dagster assets. Invokes a task's invoke_url (sync, or poll via the verified runtime/monitoring API GET /api/1/rest/public/runtime/{org}), and optionally observes completions via a polling sensor. Coexists with the SnapLogic integration team's own schedules rather than replacing them -- declared tasks (name + invoke_url copied from the Task Details page), not live catalog discovery, since no public catalog/listing endpoint is confirmed.",
+      "description": "SnapLogic Triggered Tasks as Dagster assets. Invokes a task's invoke_url (sync, or poll via the verified runtime/monitoring API GET /api/1/rest/public/runtime/{org}), and optionally observes completions via a polling sensor. Coexists with the SnapLogic integration team's own schedules rather than replacing them -- declared tasks (name + invoke_url copied from the Task Details page, since the invocation URL has no public formula or catalog field), with opt-in validate_against_catalog existence/freshness checks against the verified catalog API (GET /api/1/rest/public/catalog/{org}/tasks).",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "integrations/snaplogic_project",

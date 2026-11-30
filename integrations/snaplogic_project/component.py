@@ -27,6 +27,24 @@ Verified against docs.snaplogic.com:
     `{"msg": "Started Ok", "http_status_code": 200}`) -- behavior is a
     property of how the pipeline itself is built, not a request flag.
     (docs.snaplogic.com/manager/triggered-task-execution.html)
+  - A catalog/listing endpoint DOES exist (an earlier pass on this
+    docstring wrongly said it wasn't confirmed -- corrected after the
+    user pointed at the doc page directly):
+    `GET {controlplane}/api/1/rest/public/catalog/{org}/tasks`, paginated
+    via `page` (zero-based, default 0) / `size` (default 20, max 100).
+    Response: `{size, page, total_pages, total_elements, sync_status,
+    table_last_upd_time, content: [...], summary: {...}}`, each `content[]`
+    entry carrying `name`, `path`, `plex_path`, `type` (e.g. `"triggered"`),
+    `enabled`, `schedule`, `last_run_date`, `last_run_status`, `job_id`,
+    plus more. Requires Environment/Org admin permissions AND the org's
+    Asset Catalog feature (`integration_catalog_metadata_collection`) --
+    403 otherwise. The catalog is a snapshot refreshed ~every 15 minutes
+    (`table_last_upd_time` shows the last sync), so it lags real-time.
+    **Crucially, the response has no invocation-URL field of any kind** --
+    confirmed by reading the full field list on the doc page -- so this
+    does NOT eliminate the `invoke_url` requirement below; it only adds
+    opt-in existence/freshness validation (`validate_against_catalog`).
+    (docs.snaplogic.com/public-apis/get-catalog-task.html)
 
 NOT verified (SnapLogic's docs don't publish a predictable formula, or
 the relevant doc pages weren't reachable during research):
@@ -35,11 +53,8 @@ the relevant doc pages weren't reachable during research):
     on the Task Details page ("Cloud URL" / "Snaplex or Alternate URL").
     This component therefore takes `invoke_url` as a REQUIRED per-task
     field -- copy it from that page rather than trusting a guessed
-    `.../slsched/feed/...`-style path.
-  - No catalog/listing endpoint for enumerating projects or tasks was
-    confirmed. This component does NOT attempt live task discovery --
-    `tasks:` is declared in YAML (same shape as `controlm_integration`'s
-    `jobs:` list), which also sidesteps needing to guess that endpoint.
+    `.../slsched/feed/...`-style path. The catalog endpoint above was
+    checked specifically for this and does NOT carry it.
   - A confirmed run/correlation id from the triggered-task response
     itself (something like a `ruuid`) was not found in what's public.
     `execution_mode: poll` therefore does NOT try to correlate by id --
@@ -65,9 +80,21 @@ the relevant doc pages weren't reachable during research):
 - `observe` via `polling_sensor: true` -- a `@dg.sensor` reads the runtime
   API for every declared task and emits `AssetObservation` per newly
   seen terminal run, cursored on `create_time` so it never re-emits.
-- `demo_mode: true` (default) -- simulates both the invoke call and the
-  runtime API so this works with zero SnapLogic credentials out of the
-  box, same convention as `controlm_integration` / `activebatch_integration`.
+- `validate_against_catalog: false` (default; opt-in, since it needs
+  Environment/Org admin permissions) -- at `build_defs` time, queries the
+  verified catalog endpoint once and: warns (never silently) if a
+  declared task isn't found there, isn't `type: triggered`, or is
+  `enabled: false`; and surfaces the catalog's own `schedule` /
+  `last_run_status` / `last_run_date` as static asset metadata, giving
+  visibility sourced from SnapLogic's own system of record alongside
+  this component's runtime-API-based sensor. A 403 raises a clear
+  `dg.Failure` naming both possible causes (missing admin permission vs.
+  the org's Asset Catalog feature not being enabled) rather than a raw
+  traceback.
+- `demo_mode: true` (default) -- simulates the invoke call, the runtime
+  API, AND the catalog API so this works with zero SnapLogic credentials
+  out of the box, same convention as `controlm_integration` /
+  `activebatch_integration`.
 
 ## Suggested productionization (flagged, not yet built)
 
@@ -81,11 +108,14 @@ correlation id, switch the poll loop to filter on it instead of
 """
 
 import base64
+import logging
 import time
 from typing import Any, Dict, List, Optional, Union
 
 import dagster as dg
 from pydantic import Field
+
+_logger = logging.getLogger(__name__)
 
 
 # BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
@@ -289,6 +319,96 @@ def _simulate_runtime(pipe_name: str, demo_state: Dict[str, Any]) -> List[Dict[s
     }]
 
 
+def _query_catalog(
+    controlplane_url: str,
+    org: str,
+    headers: Dict[str, str],
+    demo_mode: bool,
+    *,
+    page_size: int = 100,
+    demo_tasks: Optional[List["SnapLogicTriggeredTask"]] = None,
+) -> List[Dict[str, Any]]:
+    """GET /api/1/rest/public/catalog/{org}/tasks -- confirmed against
+    SnapLogic's own public-apis docs (see module docstring). Paginates via
+    `page`/`size` until a page comes back short of `page_size` (or we've
+    read `total_pages`). Raises a clear dg.Failure on 403, naming both
+    possible causes (the endpoint's own documented prerequisites), rather
+    than a raw traceback."""
+    if demo_mode:
+        return _simulate_catalog(demo_tasks or [])
+
+    import requests
+
+    all_entries: List[Dict[str, Any]] = []
+    page = 0
+    url = f"{controlplane_url.rstrip('/')}/api/1/rest/public/catalog/{org}/tasks"
+    while True:
+        resp = requests.get(url, headers=headers, params={"page": page, "size": page_size}, timeout=30)
+        if resp.status_code == 403:
+            raise dg.Failure(
+                description=(
+                    "SnapLogic catalog API returned 403 Forbidden. This endpoint "
+                    "requires Environment/Org admin permissions AND the org's Asset "
+                    "Catalog feature (`integration_catalog_metadata_collection`) to be "
+                    "enabled -- ask a SnapLogic administrator to confirm both, or set "
+                    f"validate_against_catalog=false. Response: {resp.text[:300]}"
+                ),
+                metadata={"snaplogic_status_code": 403},
+            )
+        if resp.status_code >= 300:
+            raise dg.Failure(
+                description=f"SnapLogic catalog API query failed ({resp.status_code}): {resp.text[:300]}",
+                metadata={"snaplogic_status_code": resp.status_code},
+            )
+        body = resp.json() or {}
+        entries = body.get("content") or []
+        all_entries.extend(entries)
+        total_pages = int(body.get("total_pages") or 1)
+        page += 1
+        if page >= total_pages or not entries:
+            break
+    return all_entries
+
+
+def _simulate_catalog(tasks: List["SnapLogicTriggeredTask"]) -> List[Dict[str, Any]]:
+    """Deterministic demo-mode stand-in -- every declared task 'exists' in
+    the simulated catalog, enabled and triggered, so validate_against_catalog
+    exercises its happy path with zero SnapLogic credentials."""
+    return [
+        {
+            "name": t.name,
+            "path": t.project_path or "",
+            "plex_path": t.project_path or "",
+            "type": "triggered",
+            "enabled": True,
+            "schedule": None,
+            "last_run_date": None,
+            "last_run_status": "Completed (demo)",
+        }
+        for t in tasks
+    ]
+
+
+def _match_catalog_entry(
+    task: "SnapLogicTriggeredTask",
+    entries_by_name: Dict[str, List[Dict[str, Any]]],
+) -> Optional[Dict[str, Any]]:
+    """Match a declared task to its catalog row by `name`, disambiguating
+    same-named tasks across projects via `project_path` against the
+    catalog's `path`/`plex_path` fields when more than one candidate
+    exists."""
+    candidates = entries_by_name.get(task.name) or []
+    if not candidates:
+        return None
+    if len(candidates) == 1 or not task.project_path:
+        return candidates[0]
+    for c in candidates:
+        loc = c.get("path") or c.get("plex_path") or ""
+        if loc and loc in task.project_path:
+            return c
+    return candidates[0]
+
+
 class SnapLogicProjectComponent(dg.Component, dg.Model, dg.Resolvable):
     """SnapLogic Triggered Tasks as Dagster assets -- invoke + observe,
     coexisting with the integration team's own SnapLogic schedules rather
@@ -317,6 +437,7 @@ class SnapLogicProjectComponent(dg.Component, dg.Model, dg.Resolvable):
               project_path: "/acme/projects/finance"
           polling_sensor: true
           observation_interval_seconds: 300
+          validate_against_catalog: true
           group_name: snaplogic
         ```
     """
@@ -389,6 +510,19 @@ class SnapLogicProjectComponent(dg.Component, dg.Model, dg.Resolvable):
         description="If set, adds an asset_check per task failing when the last Completed run is older than this many seconds.",
     )
 
+    validate_against_catalog: bool = Field(
+        default=False,
+        description=(
+            "Opt-in (requires Environment/Org admin permissions): at build_defs "
+            "time, query SnapLogic's catalog API once and warn (never silently) "
+            "if a declared task isn't found there, isn't type=triggered, or is "
+            "disabled -- plus surface the catalog's own schedule/last_run_status/"
+            "last_run_date as static asset metadata. The catalog is a ~15-minute-"
+            "stale snapshot server-side; a 403 raises a clear error naming both "
+            "possible causes instead of a raw traceback."
+        ),
+    )
+
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
@@ -414,9 +548,17 @@ class SnapLogicProjectComponent(dg.Component, dg.Model, dg.Resolvable):
         tag_map = dict(self.tags or {})
         demo_state: Dict[str, Any] = {}
 
+        catalog_by_task_name: Dict[str, Dict[str, Any]] = {}
+        if self.validate_against_catalog and self.tasks:
+            catalog_by_task_name = self._validate_and_collect_catalog()
+
         assets: List[Any] = []
         for task in self.tasks:
-            assets.append(self._build_task_asset(task, kinds_set, tag_map, demo_state))
+            assets.append(
+                self._build_task_asset(
+                    task, kinds_set, tag_map, demo_state, catalog_by_task_name.get(task.name)
+                )
+            )
 
         sensors: List[Any] = []
         if self.polling_sensor and self.tasks:
@@ -428,11 +570,64 @@ class SnapLogicProjectComponent(dg.Component, dg.Model, dg.Resolvable):
 
         return dg.Definitions(assets=assets, sensors=sensors, asset_checks=checks)
 
-    def _build_task_asset(self, task: SnapLogicTriggeredTask, kinds_set, tag_map, demo_state):
+    def _validate_and_collect_catalog(self) -> Dict[str, Dict[str, Any]]:
+        """Query the catalog API once, warn on mismatches, return a
+        {task.name: matched catalog entry} map for metadata surfacing."""
+        from collections import defaultdict
+
+        headers = self._resolve_auth()
+        entries = _query_catalog(
+            self.controlplane_url, self.org, headers, self.demo_mode, demo_tasks=self.tasks,
+        )
+        entries_by_name: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+        for e in entries:
+            name = e.get("name")
+            if name:
+                entries_by_name[name].append(e)
+
+        matched: Dict[str, Dict[str, Any]] = {}
+        for task in self.tasks:
+            entry = _match_catalog_entry(task, entries_by_name)
+            if entry is None:
+                _logger.warning(
+                    f"snaplogic_project: task {task.name!r} not found in SnapLogic's "
+                    "catalog (validate_against_catalog=true) -- check the name matches "
+                    "exactly, or that the catalog's ~15-minute refresh has caught up "
+                    "with a newly created/renamed task."
+                )
+                continue
+            matched[task.name] = entry
+            if entry.get("type") != "triggered":
+                _logger.warning(
+                    f"snaplogic_project: task {task.name!r} has catalog type "
+                    f"{entry.get('type')!r}, not 'triggered' -- this component assumes "
+                    "Triggered Tasks; invocation behavior for other types is unverified."
+                )
+            if entry.get("enabled") is False:
+                _logger.warning(
+                    f"snaplogic_project: task {task.name!r} is marked disabled in "
+                    "SnapLogic's catalog."
+                )
+        return matched
+
+    def _build_task_asset(self, task: SnapLogicTriggeredTask, kinds_set, tag_map, demo_state, catalog_entry: Optional[Dict[str, Any]] = None):
         _self = self
         asset_name = task.asset_name or _sanitize_identifier(task.name)
         key = dg.AssetKey([*self.asset_key_prefix, asset_name])
         deps = [dg.AssetKey.from_user_string(d) for d in (task.deps or [])]
+
+        metadata: Dict[str, Any] = {
+            "snaplogic/task_name": task.name,
+            "snaplogic/invoke_url": task.invoke_url,
+        }
+        if catalog_entry is not None:
+            metadata["snaplogic/catalog_validated"] = True
+            if catalog_entry.get("schedule") is not None:
+                metadata["snaplogic/catalog_schedule"] = dg.MetadataValue.json(catalog_entry.get("schedule"))
+            if catalog_entry.get("last_run_status") is not None:
+                metadata["snaplogic/catalog_last_run_status"] = str(catalog_entry.get("last_run_status"))
+            if catalog_entry.get("last_run_date") is not None:
+                metadata["snaplogic/catalog_last_run_date"] = str(catalog_entry.get("last_run_date"))
 
         @dg.asset(
             key=key,
@@ -442,10 +637,7 @@ class SnapLogicProjectComponent(dg.Component, dg.Model, dg.Resolvable):
             tags=tag_map,
             kinds=kinds_set,
             description=f"SnapLogic Triggered Task {task.name!r}.",
-            metadata={
-                "snaplogic/task_name": task.name,
-                "snaplogic/invoke_url": task.invoke_url,
-            },
+            metadata=metadata,
         )
         def _task_asset(context: dg.AssetExecutionContext):
             headers = _self._resolve_auth()

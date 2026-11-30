@@ -99,6 +99,7 @@ attributes:
 | `asset_key_prefix` | `List[str]` | `lambda: ['snaplogic']()` | Key prefix for all emitted AssetKeys. |
 | `polling_sensor` | `bool` | `false` | Opt-in sensor that polls the runtime API for every declared task and emits AssetObservation per newly completed run (covers both Dagster-triggered and the integration team's own scheduled runs). |
 | `observation_interval_seconds` | `int` | `300` | Sensor poll cadence. |
+| `validate_against_catalog` | `bool` | `false` | Opt-in (requires Environment/Org admin permissions): at build_defs time, query SnapLogic's catalog API once and warn (never silently) if a declared task isn't found there, isn't type=triggered, or is disabled -- plus sur… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 

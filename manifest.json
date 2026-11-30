@@ -31401,6 +31401,64 @@
       "vertical": "cloud-storage"
     },
     {
+      "id": "gcs_ingestion",
+      "name": "GCS Ingestion",
+      "category": "ingestion",
+      "description": "Watches a GCS bucket prefix and loads new objects into any dlt-supported destination (Snowflake, BigQuery, Postgres, DuckDB, etc.) -- one component owns both the sensor and the load, so the op name/run_config contract between them can never drift. max_files_per_tick, _source_file/_loaded_at dedup, on_success archive/delete via real server-side copy, on_failure quarantine, on_schema_change. No settle-check needed: GCS object writes are atomic and strongly consistent.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/ingestion/gcs_ingestion",
+      "tags": [
+        "ingestion",
+        "gcs",
+        "sensor",
+        "asset",
+        "destination"
+      ],
+      "dependencies": {
+        "pip": [
+          "google-cloud-storage>=2.10.0",
+          "pandas>=1.5.0",
+          "dlt>=0.4.0"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/gcs_ingestion/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/gcs_ingestion/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/gcs_ingestion/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/gcs_ingestion/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/gcs_ingestion/requirements.txt",
+      "icon": "si:googlecloud",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-11-30"
+      },
+      "vendor": "Google",
+      "agent_hints": {
+        "inputs": "None (root ingestion) -- watches GCS, writes to any dlt destination.",
+        "outputs": "None (sink-like).",
+        "side_effects": "Requires a google-cloud-storage-client-exposing resource (or inline project/credentials_env_var) + a destination.",
+        "requires_resources": [],
+        "output_type": "None"
+      },
+      "produces": [
+        "sensor",
+        "asset"
+      ],
+      "keywords": [
+        "gs",
+        "google cloud storage",
+        "gcp storage",
+        "gcp bucket",
+        "ingest",
+        "destination",
+        "snowflake",
+        "unattended",
+        "dedup",
+        "archive"
+      ],
+      "vertical": "cloud-storage"
+    },
+    {
       "id": "gemini_agent",
       "name": "gemini_agent",
       "category": "ai",
@@ -60230,6 +60288,65 @@
       "vertical": "cloud-storage"
     },
     {
+      "id": "s3_ingestion",
+      "name": "S3 Ingestion",
+      "category": "ingestion",
+      "description": "Watches an S3 bucket prefix and loads new objects into any dlt-supported destination (Snowflake, BigQuery, Postgres, DuckDB, etc.) -- one component owns both the sensor and the load, so the op name/run_config contract between them can never drift. max_files_per_tick, _source_file/_loaded_at dedup, on_success archive/delete via real server-side copy, on_failure quarantine, on_schema_change. No settle-check needed: S3 PUTs are atomic and strongly consistent.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/ingestion/s3_ingestion",
+      "tags": [
+        "ingestion",
+        "s3",
+        "sensor",
+        "asset",
+        "destination"
+      ],
+      "dependencies": {
+        "pip": [
+          "boto3>=1.26.0",
+          "pandas>=1.5.0",
+          "dlt>=0.4.0"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/s3_ingestion/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/s3_ingestion/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/s3_ingestion/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/s3_ingestion/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/s3_ingestion/requirements.txt",
+      "icon": "si:amazons3",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-11-30"
+      },
+      "vendor": "AWS",
+      "agent_hints": {
+        "inputs": "None (root ingestion) -- watches S3, writes to any dlt destination.",
+        "outputs": "None (sink-like).",
+        "side_effects": "Requires a boto3-client-exposing resource (or inline region_name) + a destination.",
+        "requires_resources": [],
+        "output_type": "None"
+      },
+      "produces": [
+        "sensor",
+        "asset"
+      ],
+      "keywords": [
+        "aws s3",
+        "amazon s3",
+        "object store",
+        "object storage",
+        "bucket",
+        "ingest",
+        "destination",
+        "snowflake",
+        "unattended",
+        "dedup",
+        "archive"
+      ],
+      "vertical": "cloud-storage"
+    },
+    {
       "id": "s3_upload_file_asset",
       "name": "S3UploadFileAsset",
       "category": "infrastructure",
@@ -78898,5 +79015,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1503
+  "total": 1505
 }

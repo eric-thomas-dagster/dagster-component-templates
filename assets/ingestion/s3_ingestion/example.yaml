@@ -1,0 +1,12 @@
+type: dagster_community_components.S3IngestionComponent
+attributes:
+  asset_name: s3_orders_ingest
+  sensor_name: s3_orders_ingest_monitor
+  bucket_name: partner-dropbox
+  prefix: incoming/orders/
+  key_pattern: '\.csv$'
+  destination: snowflake
+  destination_credentials_env_var: SNOWFLAKE_URL
+  table_name: raw_orders
+  on_success: archive
+  archive_prefix: processed/orders/

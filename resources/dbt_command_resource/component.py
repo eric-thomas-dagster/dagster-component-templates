@@ -19,10 +19,156 @@ elapsed seconds -- without requiring a full manifest-based asset graph.
 import json
 import os
 import subprocess
+import sys
+import threading
 from typing import Any, Dict, List, Literal, Optional
 
 import dagster as dg
 from pydantic import Field
+
+
+# --------------------------------------------------------------------------
+# profile_mapping_for_connection -- Cosmos-style connection-to-dbt-profile
+# mapping. Field names confirmed against dbt's own adapter setup docs
+# (docs.getdbt.com/reference/warehouse-setups/<adapter>-setup), not guessed:
+#   - Snowflake: account/user/password/role/database/warehouse/schema
+#   - BigQuery: dbt's own profile field for "GCP project" is literally
+#     `database` (not `project`), and for "dataset" is literally `schema`
+#     (not `dataset`) -- confirmed from the setup page's own example YAML.
+#     This function's ENV VAR names use PROJECT/DATASET for readability at
+#     the call site, then map them onto dbt's actual field names.
+#   - Postgres: host/user/password/port/dbname/schema (dbt's setup page's
+#     own full field template -- the most complete of the four).
+#   - Databricks: host/http_path/token/schema, and (same naming quirk as
+#     BigQuery) dbt's field for what Databricks' own UI calls "Catalog" is
+#     also literally `database` -- the setup page's examples never use a
+#     `catalog` key, and the page explicitly does not confirm one as valid.
+# Redshift, Spark, Trino, and every other dbt adapter are NOT covered -- an
+# honest gap (ValueError naming exactly what's covered), not a silent wrong
+# mapping for an adapter this function was never checked against.
+# --------------------------------------------------------------------------
+
+_SUPPORTED_PROFILE_CONNECTION_TYPES = ("snowflake", "bigquery", "postgres", "databricks")
+
+
+def _env(prefix: str, suffix: str) -> Optional[str]:
+    return os.environ.get(f"{prefix}_{suffix}")
+
+
+def _require_env(prefix: str, suffix: str, conn_type: str) -> str:
+    val = _env(prefix, suffix)
+    if not val:
+        raise ValueError(
+            f"profile_mapping_for_connection({conn_type!r}, {prefix!r}): "
+            f"required environment variable {prefix}_{suffix} is unset/empty."
+        )
+    return val
+
+
+def profile_mapping_for_connection(conn_type: str, env_prefix: str) -> Dict[str, Any]:
+    """Cosmos-style profile_mapping: given a connection TYPE and an env-var prefix, read the
+    matching env vars and return a ready-to-use dbt `profiles.yml` target dict for that
+    connection's adapter -- the Airflow Cosmos equivalent of "take a Connection, produce the
+    right profile fields for its database type," minus the Airflow Connection object itself
+    (this repo has no Airflow connection store; env vars ARE the connection here, same
+    convention every other resource in this repo already uses).
+
+    Supported `conn_type` values: 'snowflake', 'bigquery', 'postgres', 'databricks'. Any other
+    value raises `ValueError` naming exactly what's supported -- never a silently-wrong mapping
+    for an adapter this function hasn't been checked against.
+
+    Env vars read (prefix is `env_prefix`, e.g. `env_prefix='SNOWFLAKE'` reads
+    `SNOWFLAKE_ACCOUNT`, `SNOWFLAKE_USER`, etc.) -- required ones raise a clear `ValueError`
+    naming exactly which one is missing; optional ones are simply omitted from the result dict
+    when unset, same as leaving them out of a hand-written `profiles.yml` target:
+      - snowflake:  ACCOUNT*, USER*, DATABASE*, WAREHOUSE*, SCHEMA* (required); PASSWORD, ROLE
+        (optional -- omit PASSWORD if using a non-password authenticator)
+      - bigquery:   PROJECT*, DATASET* (required -- mapped onto dbt's own `database`/`schema`
+        fields); METHOD (default 'service-account' if KEYFILE is set, else 'oauth'), KEYFILE,
+        LOCATION (optional)
+      - postgres:   HOST*, USER*, DBNAME*, SCHEMA* (required); PASSWORD, PORT (optional)
+      - databricks: HOST*, HTTP_PATH*, SCHEMA* (required); TOKEN, CATALOG (mapped onto dbt's own
+        `database` field), AUTH_TYPE (optional -- TOKEN isn't required when AUTH_TYPE is an
+        OAuth/OIDC mode instead of a personal access token)
+
+    ```python
+    from dagster_community_components import profile_mapping_for_connection
+
+    target = profile_mapping_for_connection("snowflake", "MY_SNOWFLAKE_CONN")
+    # -> {"type": "snowflake", "account": ..., "user": ..., "password": ...,
+    #     "database": ..., "warehouse": ..., "schema": ...}
+    ```
+    """
+    if conn_type not in _SUPPORTED_PROFILE_CONNECTION_TYPES:
+        raise ValueError(
+            f"profile_mapping_for_connection: conn_type must be one of "
+            f"{_SUPPORTED_PROFILE_CONNECTION_TYPES}; got {conn_type!r}."
+        )
+    p = env_prefix
+
+    if conn_type == "snowflake":
+        target: Dict[str, Any] = {
+            "type": "snowflake",
+            "account": _require_env(p, "ACCOUNT", conn_type),
+            "user": _require_env(p, "USER", conn_type),
+            "database": _require_env(p, "DATABASE", conn_type),
+            "warehouse": _require_env(p, "WAREHOUSE", conn_type),
+            "schema": _require_env(p, "SCHEMA", conn_type),
+        }
+        if _env(p, "PASSWORD"):
+            target["password"] = _env(p, "PASSWORD")
+        if _env(p, "ROLE"):
+            target["role"] = _env(p, "ROLE")
+        return target
+
+    if conn_type == "bigquery":
+        keyfile = _env(p, "KEYFILE")
+        target = {
+            "type": "bigquery",
+            "method": _env(p, "METHOD") or ("service-account" if keyfile else "oauth"),
+            # dbt's own profile field names for "GCP project"/"dataset" are literally
+            # `database`/`schema` -- NOT `project`/`dataset` -- confirmed against
+            # docs.getdbt.com/reference/warehouse-setups/bigquery-setup's own example YAML.
+            "database": _require_env(p, "PROJECT", conn_type),
+            "schema": _require_env(p, "DATASET", conn_type),
+        }
+        if keyfile:
+            target["keyfile"] = keyfile
+        if _env(p, "LOCATION"):
+            target["location"] = _env(p, "LOCATION")
+        return target
+
+    if conn_type == "postgres":
+        target = {
+            "type": "postgres",
+            "host": _require_env(p, "HOST", conn_type),
+            "user": _require_env(p, "USER", conn_type),
+            "dbname": _require_env(p, "DBNAME", conn_type),
+            "schema": _require_env(p, "SCHEMA", conn_type),
+        }
+        if _env(p, "PASSWORD"):
+            target["password"] = _env(p, "PASSWORD")
+        if _env(p, "PORT"):
+            target["port"] = int(_env(p, "PORT"))
+        return target
+
+    # databricks
+    target = {
+        "type": "databricks",
+        "host": _require_env(p, "HOST", conn_type),
+        "http_path": _require_env(p, "HTTP_PATH", conn_type),
+        "schema": _require_env(p, "SCHEMA", conn_type),
+    }
+    if _env(p, "TOKEN"):
+        target["token"] = _env(p, "TOKEN")
+    if _env(p, "CATALOG"):
+        # dbt's own profile field for what Databricks' UI calls "Catalog" is literally
+        # `database` -- confirmed against docs.getdbt.com/reference/warehouse-setups/
+        # databricks-setup's own example YAML, which never uses a `catalog` key.
+        target["database"] = _env(p, "CATALOG")
+    if _env(p, "AUTH_TYPE"):
+        target["auth_type"] = _env(p, "AUTH_TYPE")
+    return target
 
 
 def _parse_run_results(project_dir: str, target_path: Optional[str]) -> Optional[Dict[str, Any]]:
@@ -70,11 +216,22 @@ class DbtCommandResource(dg.ConfigurableResource):
         dry_run: bool = False,
         parse_run_results: bool = True,
         target_path: Optional[str] = None,
+        log: Any = None,
     ) -> Dict[str, Any]:
         """Run `dbt <command>`. 'source' runs `dbt source freshness`. Returns
         {exit_code, dry_run, command, stdout, stderr, dbt_node_count,
         dbt_status_counts, dbt_elapsed_seconds}. Raises `dagster.Failure` on a
-        non-zero exit code or timeout (never on dry_run, which skips the subprocess)."""
+        non-zero exit code or timeout (never on dry_run, which skips the subprocess).
+
+        dbt's own output streams LIVE as it runs (subprocess.Popen, read line-by-line),
+        not only after the whole command finishes -- matches dagster-dbt's native
+        integration and `shell_command_asset`'s own streaming precedent, instead of
+        `subprocess.run(capture_output=True)`'s batch-at-the-end behavior. Pass
+        `log=context.log` (from your calling asset/op) to route each line through
+        Dagster's structured logging; omitted, lines go to sys.stdout/sys.stderr
+        directly (still captured by Dagster's own compute-log manager during a run).
+        The full text is still captured and returned in `stdout`/`stderr` exactly as
+        before -- streaming is additive, not a change to the return shape."""
         resolved_cwd = cwd or self.project_dir
 
         cmd = ["dbt", command, "--project-dir", self.project_dir]
@@ -96,23 +253,63 @@ class DbtCommandResource(dg.ConfigurableResource):
             return {"dry_run": True, "command": " ".join(cmd), "exit_code": None, "stdout": "", "stderr": ""}
 
         merged_env = {**os.environ, **(env_vars or {})}
+
+        def _emit(line: str, is_err: bool) -> None:
+            if log is not None:
+                log.info(line)
+            elif is_err:
+                sys.stderr.write(line + "\n")
+                sys.stderr.flush()
+            else:
+                sys.stdout.write(line + "\n")
+                sys.stdout.flush()
+
+        proc = subprocess.Popen(
+            cmd, cwd=resolved_cwd, env=merged_env,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, bufsize=1,
+        )
+
+        timed_out = {"flag": False}
+        timer: Optional[threading.Timer] = None
+        if timeout_seconds:
+            def _kill():
+                timed_out["flag"] = True
+                proc.kill()
+            timer = threading.Timer(timeout_seconds, _kill)
+            timer.start()
+
+        stdout_lines: List[str] = []
+        stderr_text = ""
         try:
-            r = subprocess.run(
-                cmd, cwd=resolved_cwd, env=merged_env,
-                capture_output=True, text=True, timeout=timeout_seconds,
-            )
-        except subprocess.TimeoutExpired as e:
+            # dbt's own log lines are almost entirely on stdout (confirmed by this
+            # component's own real-dbt test suite); stderr is read in one shot once
+            # stdout drains, same documented pipe-buffer tradeoff `shell_command_asset`
+            # already carries for an unbounded stderr stream racing an idle stdout.
+            for raw_line in proc.stdout or []:
+                stripped = raw_line.rstrip("\n")
+                stdout_lines.append(raw_line)
+                _emit(stripped, is_err=False)
+            stderr_text = (proc.stderr.read() if proc.stderr else "") or ""
+            if stderr_text:
+                _emit(stderr_text.rstrip("\n"), is_err=True)
+            proc.wait()
+        finally:
+            if timer:
+                timer.cancel()
+
+        if timed_out["flag"]:
             raise dg.Failure(
                 description=f"dbt {command} timed out after {timeout_seconds}s.",
-                metadata={"stderr": dg.MetadataValue.text((e.stderr or "")[:2000] if e.stderr else "")},
-            ) from e
+                metadata={"stderr": dg.MetadataValue.text(stderr_text[:2000])},
+            )
 
         result: Dict[str, Any] = {
-            "exit_code": r.returncode,
+            "exit_code": proc.returncode,
             "dry_run": False,
             "command": " ".join(cmd),
-            "stdout": r.stdout or "",
-            "stderr": r.stderr or "",
+            "stdout": "".join(stdout_lines),
+            "stderr": stderr_text,
         }
         if parse_run_results:
             summary = _parse_run_results(resolved_cwd, target_path)
@@ -121,11 +318,11 @@ class DbtCommandResource(dg.ConfigurableResource):
                 result["dbt_status_counts"] = summary["status_counts"]
                 result["dbt_elapsed_seconds"] = summary["elapsed_seconds"]
 
-        if r.returncode != 0:
+        if proc.returncode != 0:
             raise dg.Failure(
-                description=f"dbt {command} failed, exit={r.returncode}",
+                description=f"dbt {command} failed, exit={proc.returncode}",
                 metadata={
-                    "exit_code": dg.MetadataValue.int(r.returncode),
+                    "exit_code": dg.MetadataValue.int(proc.returncode),
                     "command": dg.MetadataValue.text(result["command"]),
                     "stderr": dg.MetadataValue.text(result["stderr"][:2000]),
                 },

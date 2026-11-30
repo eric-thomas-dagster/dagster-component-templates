@@ -1966,6 +1966,8 @@ _HELPERS = {
         "dagster_community_components.assets.infrastructure.data_contract.component:requires_contract",
     "contract_from_json_schema":
         "dagster_community_components.assets.infrastructure.data_contract.component:contract_from_json_schema",
+    "profile_mapping_for_connection":
+        "dagster_community_components.resources.dbt_command_resource.component:profile_mapping_for_connection",
     "cached":
         "dagster_community_components.assets.infrastructure.cached_asset.component:cached",
     "input_hash_cache_key_fn":

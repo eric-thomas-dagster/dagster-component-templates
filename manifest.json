@@ -21289,7 +21289,7 @@
       "id": "dbt_command_resource",
       "name": "dbt Command Resource",
       "category": "resource",
-      "description": "Register a DbtCommandResource (run an arbitrary dbt CLI command -- run, build, test, snapshot, seed, source freshness -- parsing run_results.json) for use by other components -- reusable, injectable dbt execution logic, not locked inside a single-purpose asset.",
+      "description": "Register a DbtCommandResource (run an arbitrary dbt CLI command -- run, build, test, snapshot, seed, source freshness -- parsing run_results.json, streaming output live) for use by other components -- reusable, injectable dbt execution logic, not locked inside a single-purpose asset. Also exposes profile_mapping_for_connection(), a Cosmos-style connection-type-to-dbt-profile-dict helper for Snowflake/BigQuery/Postgres/Databricks.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "resources/dbt_command_resource",

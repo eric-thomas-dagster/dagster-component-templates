@@ -232,6 +232,19 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "never returned rows is itself driver-dependent in how it behaves."
         ),
     )
+    expose_rows_as_output: bool = Field(
+        default=False,
+        description=(
+            "Requires `fetch_last_statement_rows: true`. When set, the captured rows (same "
+            "list-of-dicts shape as `last_statement_rows` metadata, capped at 1000 rows) are ALSO "
+            "yielded as this asset's real Output value -- not just metadata -- through the "
+            "project's default IO manager, so a downstream asset can declare this one as a "
+            "dependency and actually receive the rows (Dagster's equivalent of Airflow's XCom "
+            "return-value passthrough for SQLExecuteQueryOperator). Off by default to preserve "
+            "existing metadata-only behavior; when off (or when the last statement returned no "
+            "rows this run), the asset yields a plain MaterializeResult exactly as before."
+        ),
+    )
 
     group_name: str = Field(default="data_warehouse", description="Dagster asset group name.")
     description: Optional[str] = Field(default=None, description="Asset description.")
@@ -282,6 +295,15 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         return self
 
     @model_validator(mode="after")
+    def _validate_expose_rows_as_output(self):
+        if self.expose_rows_as_output and not self.fetch_last_statement_rows:
+            raise ValueError(
+                "SqlAssetComponent: `expose_rows_as_output` requires `fetch_last_statement_rows: "
+                "true` -- there's nothing to expose otherwise."
+            )
+        return self
+
+    @model_validator(mode="after")
     def _validate_connection_source(self):
         if self.dry_run:
             if self.resource_key and self.connection_env:
@@ -305,6 +327,7 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         deps_keys = [dg.AssetKey.from_user_string(k) for k in (component.deps or [])]
         timeout_seconds = component.timeout_seconds
         run_window = component.run_window
+        expose_rows_as_output = component.expose_rows_as_output
 
         _retry_policy = None
         if component.retry_policy_max_retries is not None:
@@ -482,6 +505,8 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             }
             if last_statement_rows is not None:
                 metadata["last_statement_rows"] = dg.MetadataValue.json(last_statement_rows)
+            if expose_rows_as_output and last_statement_rows is not None:
+                return dg.Output(value=last_statement_rows, output_name="result", metadata=metadata)
             return dg.MaterializeResult(metadata=metadata)
 
         return dg.Definitions(assets=[_sql_asset])

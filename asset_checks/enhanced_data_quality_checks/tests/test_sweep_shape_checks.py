@@ -438,6 +438,110 @@ def test_range_check_dataframe_group_by_allowed_failures_is_ignored(orders_df):
 
 
 # ---------------------------------------------------------------------------
+# range_check: target_value + tolerance_pct shortcut (Airflow SQLColumnCheckOperator parity)
+# ---------------------------------------------------------------------------
+
+def test_range_check_tolerance_equal_to_passes_within_bounds(orders_df):
+    # id column is [1,2,3,4,5]; target_value=3, tolerance_pct=100 -> derives
+    # bounds [3-3, 3+3] = [0, 6], which covers every id.
+    c = _asset_component(
+        data_source_type="dataframe",
+        range_check=[{"columns": [{"column": "id", "target_value": 3, "tolerance_pct": 100}]}],
+    )
+    checks = c._build_single_asset_checks()
+    result = _only_check(checks)(_fake_df_context(), orders_df)
+    assert result.passed is True
+
+
+def test_range_check_tolerance_equal_to_fails_outside_bounds(orders_df):
+    # target_value=3, tolerance_pct=10 -> derives bounds [2.7, 3.3] -- only
+    # id=3 is inside; 1,2,4,5 are outliers.
+    c = _asset_component(
+        data_source_type="dataframe",
+        range_check=[{"columns": [{"column": "id", "target_value": 3, "tolerance_pct": 10}]}],
+    )
+    checks = c._build_single_asset_checks()
+    result = _only_check(checks)(_fake_df_context(), orders_df)
+    assert result.passed is False
+
+
+def test_range_check_tolerance_geq_to_derives_only_min_value(orders_df):
+    # geq_to derives ONLY min_value (target_value - tolerance_amount); no
+    # upper bound, so even id=5 (way above target) still passes.
+    c = _asset_component(
+        data_source_type="dataframe",
+        range_check=[{"columns": [{
+            "column": "id", "target_value": 3, "tolerance_pct": 100,
+            "tolerance_check_type": "geq_to",
+        }]}],
+    )
+    checks = c._build_single_asset_checks()
+    result = _only_check(checks)(_fake_df_context(), orders_df)
+    assert result.passed is True
+
+
+def test_range_check_tolerance_leq_to_derives_only_max_value(orders_df):
+    # leq_to derives ONLY max_value (target_value + tolerance_amount); no
+    # lower bound. target_value=1, tolerance_pct=100 -> max_value=2, so
+    # id=3,4,5 are outliers (exceed 2) even though nothing is below 0.
+    c = _asset_component(
+        data_source_type="dataframe",
+        range_check=[{"columns": [{
+            "column": "id", "target_value": 1, "tolerance_pct": 100,
+            "tolerance_check_type": "leq_to",
+        }]}],
+    )
+    checks = c._build_single_asset_checks()
+    result = _only_check(checks)(_fake_df_context(), orders_df)
+    assert result.passed is False
+
+
+def test_range_check_tolerance_explicit_bounds_win_over_derived(orders_df):
+    # An explicitly-set min_value/max_value always wins over a derived one,
+    # even though target_value/tolerance_pct alone would derive a tighter,
+    # failing range here ([2.7, 3.3] from target_value=3/tolerance_pct=10).
+    c = _asset_component(
+        data_source_type="dataframe",
+        range_check=[{"columns": [{
+            "column": "id", "target_value": 3, "tolerance_pct": 10,
+            "min_value": 0, "max_value": 10,
+        }]}],
+    )
+    checks = c._build_single_asset_checks()
+    result = _only_check(checks)(_fake_df_context(), orders_df)
+    assert result.passed is True
+
+
+def test_range_check_tolerance_unknown_check_type_rejected_at_config_time(orders_df):
+    # Validated at component-CONSTRUCTION time, not at check-execution time:
+    # _analyze_range_validation's own try/except wraps its whole per-column loop
+    # and, on ANY exception, returns failed_column_names=[] (empty) -- which the
+    # caller compares via len(...) == 0, i.e. an exception raised there is read as
+    # "0 failures" and the check SILENTLY PASSES. A bad tolerance_check_type must
+    # therefore never reach that code path -- it's rejected while the component
+    # is still loading.
+    with pytest.raises(Exception, match="tolerance_check_type"):
+        _asset_component(
+            data_source_type="dataframe",
+            range_check=[{"columns": [{
+                "column": "id", "target_value": 3, "tolerance_pct": 10,
+                "tolerance_check_type": "not_a_real_type",
+            }]}],
+        )
+
+
+def test_range_check_tolerance_database_mode_parity(duckdb_resource):
+    # Same equal_to shortcut, SQL-mode execution path (_execute_database_range_check).
+    c = _asset_component(
+        database_resource_key="duckdb", table_name="orders",
+        range_check=[{"columns": [{"column": "amount", "target_value": 515, "tolerance_pct": 100}]}],
+    )
+    checks = c._build_single_asset_checks()
+    result = _only_check(checks)(_fake_db_context(duckdb_resource))
+    assert result.passed is True
+
+
+# ---------------------------------------------------------------------------
 # uniqueness_check
 # ---------------------------------------------------------------------------
 

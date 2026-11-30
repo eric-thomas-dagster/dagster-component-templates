@@ -394,6 +394,60 @@ def test_fetch_last_statement_rows_off_by_default(mod):
     assert "last_statement_rows" not in md
 
 
+def test_expose_rows_as_output_requires_fetch_last_statement_rows(mod):
+    with pytest.raises(Exception, match="expose_rows_as_output"):
+        _comp(mod, sql="SELECT 1", expose_rows_as_output=True, fetch_last_statement_rows=False)
+
+
+def test_expose_rows_as_output_yields_a_real_output_value(mod):
+    """Downstream-readable rows: with expose_rows_as_output, the asset yields dg.Output(value=rows)
+    instead of a plain MaterializeResult -- a real Dagster equivalent of Airflow's XCom passthrough."""
+    sql = "CREATE TABLE a (id int); SELECT id FROM a"
+    conn = FakeConn(rows_by_statement={"SELECT id FROM a": (["id"], [(1,), (2,)])})
+    asset_def = _comp(
+        mod, sql=sql, split_statements=True,
+        fetch_last_statement_rows=True, expose_rows_as_output=True,
+    ).build_defs(None).assets[0]
+    result = dg.materialize([asset_def], resources={"db": RawConnectionResource(conn)})
+    assert result.success
+    assert result.output_for_node(asset_def.op.name, "result") == [{"id": 1}, {"id": 2}]
+    # Metadata is still populated the same way, same as the metadata-only path.
+    md = result.asset_materializations_for_node(asset_def.op.name)[0].metadata
+    assert md["last_statement_rows"].value == [{"id": 1}, {"id": 2}]
+
+
+def test_expose_rows_as_output_downstream_asset_receives_the_rows(mod):
+    """End-to-end: a downstream asset declaring this one as a dependency actually gets the rows,
+    not just metadata it has to go dig out of the event log."""
+    sql = "SELECT id FROM a"
+    conn = FakeConn(rows_by_statement={"SELECT id FROM a": (["id"], [(7,)])})
+    asset_def = _comp(
+        mod, sql=sql, fetch_last_statement_rows=True, expose_rows_as_output=True,
+    ).build_defs(None).assets[0]
+
+    @dg.asset(deps=[dg.AssetKey(["warehouse", "transforms", "rollup"])], ins={
+        "rollup": dg.AssetIn(key=dg.AssetKey(["warehouse", "transforms", "rollup"])),
+    })
+    def downstream(rollup):
+        return [{"id_plus_one": r["id"] + 1} for r in rollup]
+
+    result = dg.materialize([asset_def, downstream], resources={"db": RawConnectionResource(conn)})
+    assert result.success
+    assert result.output_for_node("downstream") == [{"id_plus_one": 8}]
+
+
+def test_expose_rows_as_output_falls_back_to_materialize_result_when_no_rows_fetched(mod):
+    """fetch_last_statement_rows=True + expose_rows_as_output=True, but the last statement
+    returns no rows this run (e.g. a DDL-only run) -- still a clean MaterializeResult, no crash."""
+    conn = FakeConn()  # no rows_by_statement entries -> cursor.description stays None
+    asset_def = _comp(
+        mod, sql="CREATE TABLE a (id int)",
+        fetch_last_statement_rows=True, expose_rows_as_output=True,
+    ).build_defs(None).assets[0]
+    result = dg.materialize([asset_def], resources={"db": RawConnectionResource(conn)})
+    assert result.success
+
+
 def test_split_statements_runs_one_execute_per_statement(mod):
     conn = FakeConn()
     sql = "DELETE FROM a; INSERT INTO a VALUES (1); INSERT INTO a VALUES (2)"

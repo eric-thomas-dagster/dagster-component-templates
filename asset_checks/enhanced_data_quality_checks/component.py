@@ -9,7 +9,7 @@ Simplified API:
 from typing import Optional, List, Dict, Any, Union
 import dagster as dg
 from dagster import AssetKey, asset_check, AssetCheckResult, AssetCheckExecutionContext, MetadataValue, DagsterEventType, EventRecordsFilter
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 import pandas as pd
 import numpy as np
 import os
@@ -137,6 +137,43 @@ def _get_groups(df, group_by: str) -> list:
 def _get_column_values(df, column: str) -> list:
     """Get all values from a column as a list."""
     return _convert_to_numpy(df, column).tolist()
+
+
+def _derive_range_bounds_from_tolerance(min_value, max_value, column_config: Dict[str, Any]):
+    """range_check per-column tolerance shortcut: `target_value` + `tolerance_pct` (a percentage
+    of target_value's own magnitude) derives `min_value`/`max_value` so callers don't have to
+    hand-compute them -- matches Airflow's SQLColumnCheckOperator `equal_to`/`geq_to`/`leq_to`
+    + `tolerance` semantics. `tolerance_check_type` picks which (default `equal_to`, both bounds):
+      - `equal_to` -- derives BOTH min_value and max_value (target_value +/- tolerance_amount)
+      - `geq_to`   -- derives ONLY min_value (target_value - tolerance_amount); no upper bound
+      - `leq_to`   -- derives ONLY max_value (target_value + tolerance_amount); no lower bound
+    An explicitly-set `min_value`/`max_value` always wins over a derived one. Returns the
+    (possibly unchanged) `(min_value, max_value)` pair; raises ValueError on an unknown
+    `tolerance_check_type` (caught by each caller's own broad except, surfaced as a failed
+    check with a clear message -- never a silent pass-through or a bare crash)."""
+    target_value = column_config.get("target_value")
+    tolerance_pct = column_config.get("tolerance_pct")
+    if target_value is None or tolerance_pct is None:
+        return min_value, max_value
+    tolerance_check_type = column_config.get("tolerance_check_type", "equal_to")
+    tolerance_amount = abs(target_value) * (tolerance_pct / 100.0)
+    if tolerance_check_type == "equal_to":
+        if min_value is None:
+            min_value = target_value - tolerance_amount
+        if max_value is None:
+            max_value = target_value + tolerance_amount
+    elif tolerance_check_type == "geq_to":
+        if min_value is None:
+            min_value = target_value - tolerance_amount
+    elif tolerance_check_type == "leq_to":
+        if max_value is None:
+            max_value = target_value + tolerance_amount
+    else:
+        raise ValueError(
+            f"range_check: tolerance_check_type must be equal_to|geq_to|leq_to; "
+            f"got {tolerance_check_type!r}"
+        )
+    return min_value, max_value
 
 
 def _get_dataframe_shape(df) -> tuple:
@@ -1488,7 +1525,36 @@ class DataTypeCheckConfig(BaseCheckConfig):
 
 class RangeCheckConfig(BaseCheckConfig):
     """Configuration for range validation checks."""
-    columns: List[Dict[str, Any]] = Field(..., description="Column configurations with min/max values")
+    columns: List[Dict[str, Any]] = Field(..., description=(
+        "Column configurations with min/max values. Each entry: {column, min_value?, max_value?}. "
+        "As a tolerance-based shortcut (matching Airflow's SQLColumnCheckOperator equal_to/geq_to/"
+        "leq_to + tolerance), set {column, target_value, tolerance_pct, tolerance_check_type?} "
+        "instead -- min_value/max_value are derived from target_value +/- "
+        "abs(target_value)*tolerance_pct/100. tolerance_check_type is 'equal_to' (default, derives "
+        "both bounds), 'geq_to' (only min_value), or 'leq_to' (only max_value). An explicitly-set "
+        "min_value/max_value always wins over a derived one."
+    ))
+
+    @model_validator(mode="after")
+    def _validate_tolerance_check_type(self):
+        # Validated HERE (component-load time), not inside the per-column execution path:
+        # _analyze_range_validation's own try/except wraps its WHOLE per-column loop and, on
+        # any exception, returns failed_column_names=[] (empty) -- which the caller compares
+        # via len(...) == 0, i.e. a raised exception there is read as "0 failures" and the
+        # check silently PASSES rather than failing. A bad tolerance_check_type must therefore
+        # never reach that code path at all -- it's rejected while the component itself is
+        # still loading, same as this repo's other config-shape validators.
+        valid = {"equal_to", "geq_to", "leq_to"}
+        for col in (self.columns or []):
+            if not isinstance(col, dict):
+                continue
+            check_type = col.get("tolerance_check_type")
+            if check_type is not None and check_type not in valid:
+                raise ValueError(
+                    f"range_check: tolerance_check_type must be one of {sorted(valid)}; "
+                    f"got {check_type!r} for column {col.get('column')!r}"
+                )
+        return self
 
 
 class UniquenessCheckConfig(BaseCheckConfig):
@@ -3417,7 +3483,8 @@ class EnhancedDataQualityChecks(dg.Component, dg.Model, dg.Resolvable):
             column_name = column_config["column"]
             min_value = column_config.get("min_value")
             max_value = column_config.get("max_value")
-            
+            min_value, max_value = _derive_range_bounds_from_tolerance(min_value, max_value, column_config)
+
             # Build range conditions for SQL
             range_conditions = []
             if min_value is not None:
@@ -7323,7 +7390,8 @@ len(result['failed_column_names'])
                 column_name = column_config["column"]
                 min_value = column_config.get("min_value")
                 max_value = column_config.get("max_value")
-                
+                min_value, max_value = _derive_range_bounds_from_tolerance(min_value, max_value, column_config)
+
                 # Get column data using helper method -- _get_column_values
                 # returns a plain Python list, but boolean-array indexing
                 # (`~pd.isna(...)`) only works on numpy arrays/pandas Series,

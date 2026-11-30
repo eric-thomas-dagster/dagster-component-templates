@@ -12,6 +12,24 @@ registers the resource; it does not materialize anything on its own.
 
 ## Fields
 
+### Required
+
+| Field | Type | Description |
+|---|---|---|
+| `project_dir` | `str` | Path to the dbt project root (where dbt_project.yml lives). |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | `"dbt_command_resource"` | Key used to register this resource. Other components/assets reference it via resource_key. |
+
+### Other
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `profiles_dir` | `str` | — | Path to profiles.yml (default: ~/.dbt). |
+
 [//]: # (FIELDS:END)
 
 ## Configuration

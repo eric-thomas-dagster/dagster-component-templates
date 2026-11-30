@@ -1,5 +1,6 @@
 from unittest.mock import MagicMock, patch
 
+import dagster as dg
 import pytest
 
 CREDS = {"type": "service_account", "project_id": "my-proj", "client_email": "sa@my-proj.iam.gserviceaccount.com",
@@ -293,6 +294,63 @@ def test_run_value_check_unknown_comparison_raises(mod):
         _mock_query_result(mock_client, 1)
         with pytest.raises(ValueError, match="unknown comparison"):
             resource.run_value_check("SELECT 1", expected_value=1, comparison="bogus")
+
+
+# --- run_job_configuration (raw job passthrough) ---------------------------------
+
+@patch("google.oauth2.service_account.Credentials.from_service_account_info", return_value=MagicMock())
+@patch("google.cloud.bigquery.Client")
+def test_run_job_configuration_waits_and_returns_state(mock_client_cls, _mock_creds, mod):
+    mock_client = MagicMock()
+    mock_client_cls.return_value = mock_client
+    job = MagicMock()
+    job.job_id = "job-123"
+    job.job_type = "load"
+    job.state = "DONE"
+    job.errors = None
+    mock_client.create_job.return_value = job
+
+    resource = mod.BigQueryDdlResource(credentials=CREDS, project_id="my-proj")
+    config = {"load": {"destinationTable": {"projectId": "my-proj", "datasetId": "d", "tableId": "t"}, "sourceUris": ["gs://b/f.csv"]}}
+    result = resource.run_job_configuration(config)
+
+    mock_client.create_job.assert_called_once_with(config)
+    job.result.assert_called_once()
+    assert result == {"job_id": "job-123", "job_type": "load", "state": "DONE", "errors": []}
+
+
+@patch("google.oauth2.service_account.Credentials.from_service_account_info", return_value=MagicMock())
+@patch("google.cloud.bigquery.Client")
+def test_run_job_configuration_no_wait_skips_result(mock_client_cls, _mock_creds, mod):
+    mock_client = MagicMock()
+    mock_client_cls.return_value = mock_client
+    job = MagicMock()
+    job.job_id = "job-456"
+    job.job_type = "query"
+    mock_client.create_job.return_value = job
+
+    resource = mod.BigQueryDdlResource(credentials=CREDS, project_id="my-proj")
+    result = resource.run_job_configuration({"query": {"query": "SELECT 1"}}, wait_for_completion=False)
+
+    job.result.assert_not_called()
+    assert result == {"job_id": "job-456", "job_type": "query"}
+
+
+@patch("google.oauth2.service_account.Credentials.from_service_account_info", return_value=MagicMock())
+@patch("google.cloud.bigquery.Client")
+def test_run_job_configuration_failure_raises_dg_failure(mock_client_cls, _mock_creds, mod):
+    mock_client = MagicMock()
+    mock_client_cls.return_value = mock_client
+    job = MagicMock()
+    job.job_id = "job-789"
+    job.job_type = "copy"
+    job.errors = [{"reason": "invalid", "message": "bad table"}]
+    job.result.side_effect = RuntimeError("job failed")
+    mock_client.create_job.return_value = job
+
+    resource = mod.BigQueryDdlResource(credentials=CREDS, project_id="my-proj")
+    with pytest.raises(dg.Failure, match="job-789"):
+        resource.run_job_configuration({"copy": {}})
 
 
 # --- component registration -----------------------------------------------------

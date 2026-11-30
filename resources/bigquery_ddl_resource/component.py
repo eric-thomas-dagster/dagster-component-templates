@@ -4,13 +4,15 @@ Reusable BigQuery DDL + value-check actions (dataset/table lifecycle, scalar
 query value checks) exposed as a Dagster `ConfigurableResource` -- the
 Airflow `BigQueryCreateEmptyDatasetOperator` / `BigQueryDeleteDatasetOperator`
 / `BigQueryCreateEmptyTableOperator` / `BigQueryDeleteTableOperator` /
-`BigQueryCheckOperator` / `BigQueryValueCheckOperator` equivalent -- as
-callable methods any op or asset can use, rather than a dedicated asset per
-operator. An Airflow Operator is reusable action code, not itself a data
-asset; this resource models that directly. Distinct from
+`BigQueryCheckOperator` / `BigQueryValueCheckOperator` / `BigQueryInsertJobOperator`
+equivalent -- as callable methods any op or asset can use, rather than a
+dedicated asset per operator. An Airflow Operator is reusable action code,
+not itself a data asset; this resource models that directly. Distinct from
 `resources/bigquery_resource`, which just registers the official
 `dagster_gcp.BigQueryResource` (a raw client) -- this resource adds the
-higher-level idempotent DDL/check methods on top.
+higher-level idempotent DDL/check methods on top, plus (via
+`run_job_configuration`) a raw-job-configuration passthrough escape hatch for
+load/copy/extract/query job types this repo's typed components don't cover.
 """
 from typing import Any, Dict, List, Literal, Optional
 
@@ -228,6 +230,54 @@ class BigQueryDdlResource(dg.ConfigurableResource):
             passed = (actual_value == expected_value) if comparison == "equal" else (actual_value != expected_value) if comparison == "not_equal" else False
 
         return {"actual_value": actual_value, "passed": bool(passed), "rendered_query": rendered}
+
+    # --- raw job configuration (escape hatch) --------------------------------
+
+    def run_job_configuration(
+        self, configuration: Dict[str, Any], *,
+        wait_for_completion: bool = True, poll_timeout_seconds: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """Submit a raw BigQuery job configuration -- the Airflow
+        `BigQueryInsertJobOperator` equivalent. `configuration` matches
+        BigQuery's own REST API job "configuration" shape directly:
+        `{"query": {...}}`, `{"load": {...}}`, `{"copy": {...}}`, or
+        `{"extract": {...}}` (exactly what `BigQueryInsertJobOperator
+        (configuration=...)` takes) -- a passthrough escape hatch for job
+        types/fields this repo's own typed components (`bigquery_query_asset`,
+        `ensure_table`, ...) don't cover, not a replacement for those in the
+        common cases they DO already handle.
+
+        Verified directly against the installed `google-cloud-bigquery`
+        package: `Client.create_job(job_config: dict)` dispatches on exactly
+        these four top-level keys to the matching typed job class
+        (`LoadJob`/`CopyJob`/`ExtractJob`/`QueryJob`) and returns it; any
+        other/missing top-level key raises `TypeError("Invalid job
+        configuration received.")` from the client library itself. This
+        method calls that, then (if `wait_for_completion`) blocks on the
+        job's own `.result(timeout=...)`, which raises on failure -- re-raised
+        here as `dg.Failure` with the job's id/errors attached.
+
+        Returns `{"job_id", "job_type", "state"?, "errors"?}` ("state"/
+        "errors" only present when `wait_for_completion=True`).
+        """
+        client, _project = self._client()
+        job = client.create_job(configuration)
+        result: Dict[str, Any] = {"job_id": job.job_id, "job_type": job.job_type}
+        if wait_for_completion:
+            try:
+                job.result(timeout=poll_timeout_seconds)
+            except Exception as e:  # noqa: BLE001 -- re-raised as dg.Failure below
+                raise dg.Failure(
+                    description=f"BigQuery job {job.job_id} ({job.job_type}) failed: {e}",
+                    metadata={
+                        "job_id": dg.MetadataValue.text(job.job_id or ""),
+                        "job_type": dg.MetadataValue.text(job.job_type or ""),
+                        "errors": dg.MetadataValue.json(job.errors or []),
+                    },
+                ) from e
+            result["state"] = job.state
+            result["errors"] = job.errors or []
+        return result
 
 
 class BigQueryDdlResourceComponent(dg.Component, dg.Model, dg.Resolvable):

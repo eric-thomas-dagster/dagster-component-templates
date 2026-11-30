@@ -1,0 +1,4 @@
+type: dagster_community_components.BeamPipelineResourceComponent
+attributes:
+  resource_key: beam_pipeline_resource
+  python_executable: python3

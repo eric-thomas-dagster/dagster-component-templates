@@ -1,0 +1,36 @@
+{
+  "component_type": "dagster_community_components.BeamPipelineResourceComponent",
+  "name": "Beam Pipeline Resource",
+  "category": "resource",
+  "icon": "si:apache",
+  "description": "Register a BeamPipelineResource (run an Apache Beam Python pipeline via subprocess as a reusable resource method) for use by other components -- the Airflow BeamRunPythonPipelineOperator equivalent as an injectable resource.",
+  "version": "1.0.0",
+  "author": "Dagster Community",
+  "x-dagster-io": {},
+  "x-dagster-provides": [
+    "beam_pipeline_resource"
+  ],
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Key used to register this resource. Other components reference it via resource_key.",
+      "required": false,
+      "default": "beam_pipeline_resource"
+    },
+    "python_executable": {
+      "type": "string",
+      "label": "Python Executable",
+      "description": "Default Python interpreter used to invoke pipelines. Per-call overridable via run()'s python_executable/python_executable_env_var.",
+      "required": false,
+      "default": "python3"
+    }
+  },
+  "tags": [
+    "resource",
+    "gcp",
+    "beam",
+    "dataflow",
+    "spark"
+  ]
+}

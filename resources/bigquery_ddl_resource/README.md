@@ -75,6 +75,20 @@ def my_asset(context: dg.AssetExecutionContext):
 - `delete_table(dataset_id, table_id)`.
 - `recreate_table(dataset_id, table_id, table_schema, **ensure_kwargs)` -- drop then re-create fresh.
 - `run_value_check(query, expected_value, *, comparison="equal", tolerance=None, query_params=None)` -- returns `{actual_value, passed, rendered_query}`; raises `dg.Failure` if the query returns no rows. The caller decides whether `passed=False` should raise.
+- `run_job_configuration(configuration, *, wait_for_completion=True, poll_timeout_seconds=None)` -- the Airflow `BigQueryInsertJobOperator` equivalent: a raw-job-configuration passthrough escape hatch for load/copy/extract/query job types this resource's typed methods above don't cover. `configuration` matches BigQuery's own REST API job "configuration" shape directly (exactly what `BigQueryInsertJobOperator(configuration=...)` takes):
+
+  ```python
+  ddl.run_job_configuration({
+      "load": {
+          "destinationTable": {"projectId": "my-proj", "datasetId": "analytics", "tableId": "orders"},
+          "sourceUris": ["gs://my-bucket/orders/*.csv"],
+          "sourceFormat": "CSV",
+          "writeDisposition": "WRITE_APPEND",
+      },
+  })
+  ```
+
+  Also accepts `{"copy": {...}}`, `{"extract": {...}}`, or `{"query": {...}}` top-level keys -- `google-cloud-bigquery`'s own `Client.create_job` dispatches on exactly these to the matching typed job class. Returns `{"job_id", "job_type", "state"?, "errors"?}` (the latter two only present when `wait_for_completion=True`, the default); raises `dg.Failure` with the job's id/errors on failure.
 
 ## Authentication
 

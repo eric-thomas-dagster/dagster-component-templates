@@ -1,0 +1,62 @@
+{
+  "component_type": "dagster_community_components.DataflowResourceComponent",
+  "name": "Dataflow Resource",
+  "category": "resource",
+  "icon": "si:googlecloud",
+  "description": "Register a DataflowResource (launch Dataflow classic/Flex template jobs and poll to completion) for use by other components -- the Airflow DataflowTemplatedJobStartOperator equivalent as an injectable resource.",
+  "version": "1.0.0",
+  "author": "Dagster Community",
+  "x-dagster-io": {},
+  "x-dagster-provides": [
+    "dataflow_resource"
+  ],
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Key used to register this resource. Other components reference it via resource_key.",
+      "required": false,
+      "default": "dataflow_resource"
+    },
+    "project_id": {
+      "type": "string",
+      "label": "Project Id",
+      "description": "GCP project ID.",
+      "required": true
+    },
+    "location": {
+      "type": "string",
+      "label": "Location",
+      "description": "Default GCP region for Dataflow jobs.",
+      "required": false,
+      "default": "us-central1"
+    },
+    "credentials": {
+      "type": "object",
+      "label": "Credentials",
+      "description": "Service-account JSON as a dict.",
+      "required": false,
+      "default": null
+    },
+    "credentials_path": {
+      "type": "string",
+      "label": "Credentials Path",
+      "description": "Path to a service-account JSON file.",
+      "required": false,
+      "default": null
+    },
+    "credentials_env_var": {
+      "type": "string",
+      "label": "Credentials Env Var",
+      "description": "Env var containing the service-account JSON as a string (same convention as bigquery_ddl_resource's/dataproc_resource's credentials_env_var). Checked after credentials and credentials_path; if none of the three are set, the client falls back to Application Default Credentials (GOOGLE_APPLICATION_CREDENTIALS, gcloud auth, or the metadata server).",
+      "required": false,
+      "default": null
+    }
+  },
+  "tags": [
+    "resource",
+    "gcp",
+    "dataflow",
+    "beam"
+  ]
+}

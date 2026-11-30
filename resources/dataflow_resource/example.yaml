@@ -1,0 +1,6 @@
+type: dagster_community_components.DataflowResourceComponent
+attributes:
+  resource_key: dataflow_resource
+  project_id: my-gcp-project
+  location: us-central1
+  credentials_env_var: GCP_SERVICE_ACCOUNT_JSON

@@ -33204,7 +33204,7 @@
       "id": "google_dataflow",
       "name": "Google Dataflow",
       "category": "integration",
-      "description": "Component for importing Google Cloud Dataflow jobs as Dagster assets.",
+      "description": "Observes EXISTING Google Cloud Dataflow jobs as Dagster assets -- does not launch new jobs (use dataflow_resource for that).",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "integrations/google_dataflow",
@@ -33234,7 +33234,7 @@
         "sensor"
       ],
       "agent_hints": {
-        "outputs": "Component for importing Google Cloud Dataflow jobs as Dagster assets.",
+        "outputs": "Observes EXISTING Dataflow jobs only -- does not launch new jobs. Use dataflow_resource to launch from a template.",
         "requires_pip": [
           "google-cloud-dataflow-client>=0.8.0",
           "dagster>=1.6.0"
@@ -33245,6 +33245,57 @@
         "external system"
       ],
       "vendor": "Google"
+    },
+    {
+      "id": "dataflow_resource",
+      "name": "Dataflow Resource",
+      "category": "resource",
+      "description": "Register a DataflowResource (launch Dataflow classic/Flex template jobs and poll to completion) for use by other components -- the Airflow DataflowTemplatedJobStartOperator equivalent as an injectable resource.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "resources/dataflow_resource",
+      "tags": [
+        "resource",
+        "gcp",
+        "dataflow",
+        "beam"
+      ],
+      "dependencies": {
+        "pip": [
+          "google-cloud-dataflow-client",
+          "dagster"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/dataflow_resource/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/dataflow_resource/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/dataflow_resource/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/dataflow_resource/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/dataflow_resource/requirements.txt",
+      "icon": "si:googlecloud",
+      "x-dagster-provides": [
+        "dataflow_resource"
+      ],
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-11-30"
+      },
+      "produces": [
+        "resource"
+      ],
+      "agent_hints": {
+        "outputs": "DataflowResource.launch_classic_template_and_wait(...)/launch_flex_template_and_wait(...) return {job_id, job_name, initial_state, final_state?}.",
+        "requires_pip": [
+          "google-cloud-dataflow-client"
+        ]
+      },
+      "keywords": [
+        "infra",
+        "gcp",
+        "dataflow",
+        "beam",
+        "airflow migration",
+        "resource"
+      ]
     },
     {
       "id": "google_datastream",
@@ -66748,6 +66799,28 @@
       "keywords": ["infra", "spark", "spark-submit", "hadoop", "yarn", "k8s", "airflow migration", "resource"]
     },
     {
+      "id": "beam_pipeline_resource",
+      "name": "Beam Pipeline Resource",
+      "category": "resource",
+      "description": "Register a BeamPipelineResource (run an Apache Beam Python pipeline via subprocess as a reusable resource method) for use by other components -- the Airflow BeamRunPythonPipelineOperator equivalent as an injectable resource.",
+      "path": "resources/beam_pipeline_resource",
+      "tags": ["resource", "gcp", "beam", "dataflow", "spark"],
+      "icon": "si:apache",
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/beam_pipeline_resource/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/beam_pipeline_resource/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/beam_pipeline_resource/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/beam_pipeline_resource/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/beam_pipeline_resource/requirements.txt",
+      "x-dagster-provides": ["beam_pipeline_resource"],
+      "validation": {"level": "code", "last_validated": "2026-11-30"},
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {"pip": ["dagster"]},
+      "produces": ["resource"],
+      "agent_hints": {"outputs": "BeamPipelineResource.run(...) returns {exit_code, command, stdout_preview}.", "requires_pip": []},
+      "keywords": ["infra", "gcp", "beam", "dataflow", "spark", "airflow migration", "resource"]
+    },
+    {
       "id": "spatial_cluster",
       "name": "Spatial Cluster",
       "category": "analytics",
@@ -78764,5 +78837,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1500
+  "total": 1502
 }

@@ -1,7 +1,22 @@
 """Google Cloud Dataflow Component.
 
-Import Google Cloud Dataflow jobs as Dagster assets for orchestrating
-Apache Beam batch and streaming data pipelines.
+Import EXISTING Google Cloud Dataflow jobs as Dagster assets (one asset per
+job discovered via `ListJobsRequest` at `build_defs` time) for observing
+Apache Beam batch and streaming data pipelines -- this component does NOT
+launch new Dataflow jobs. Materializing a `batch_job_*` asset re-observes
+whatever job it was built from; it does not submit a template or trigger a
+new run (a prior version of this docstring, and this component's own
+`batch_job_asset` metadata, used to carry a leftover "Template job -
+implement full Dataflow job launch logic" placeholder that incorrectly
+implied launch support existed -- it didn't, and still doesn't here).
+
+To actually LAUNCH a new Dataflow job from a classic or Flex template (the
+Airflow `DataflowTemplatedJobStartOperator` equivalent), use
+`resources/dataflow_resource`'s `DataflowResource.launch_classic_template_and_wait`
+/`launch_flex_template_and_wait` instead -- a separate, resource-shaped
+component built specifically for that, since launching is an action to take
+from inside your own op/asset body, not something this component's
+auto-discovery, build-time-only architecture can support.
 """
 
 from dagster import AssetKey  # auto-added for hierarchical keys
@@ -59,10 +74,12 @@ def _resolve_override_deps(
 
 
 class GoogleDataflowComponent(Component, Model, Resolvable):
-    """Component for importing Google Cloud Dataflow jobs as Dagster assets.
+    """Component for importing EXISTING Google Cloud Dataflow jobs as observable
+    Dagster assets -- it does not launch new jobs (see the module docstring;
+    use `resources/dataflow_resource` for that).
 
     Supports importing:
-    - Batch Jobs (trigger batch data processing pipelines)
+    - Batch Jobs (observe status of batch data processing pipelines)
     - Streaming Jobs (monitor streaming pipelines)
 
     Example:
@@ -233,9 +250,12 @@ class GoogleDataflowComponent(Component, Model, Resolvable):
                 },
             )
             def batch_job_asset(context: AssetExecutionContext, job_info=job_info):
-                """Observe Dataflow batch job."""
-                # Note: Actual job launch would require template/pipeline specification
-                # This is a template for observing job status
+                """Observe an EXISTING Dataflow batch job -- does not launch a new run.
+
+                See the module docstring: this component enumerates jobs that
+                already exist at `build_defs` time; it never submits a
+                template. Use `resources/dataflow_resource` to launch new jobs.
+                """
 
                 metadata = {
                     "job_name": job_info["name"],
@@ -243,10 +263,10 @@ class GoogleDataflowComponent(Component, Model, Resolvable):
                     "job_type": job_info["type"],
                     "state": job_info["state"],
                     "create_time": str(job_info["create_time"]),
-                    "note": "Template job - implement full Dataflow job launch logic with template/pipeline spec"
+                    "note": "Observation only -- to launch a new job, use resources/dataflow_resource",
                 }
 
-                context.log.info(f"Batch job template: {job_info['name']}")
+                context.log.info(f"Observed batch job: {job_info['name']}")
 
                 return metadata
 

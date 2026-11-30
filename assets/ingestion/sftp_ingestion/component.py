@@ -121,7 +121,11 @@ def _require_env(name: str) -> str:
     return value
 
 
-# BEGIN dlt-advanced-options helper (inlined per component; keep copies identical, see tests/test_dlt_advanced_options_ingestion.py)
+# BEGIN schema-contract-only helper (NOT the shared "dlt-advanced-options helper" --
+# this component passes a DataFrame directly to pipeline.run(), not a dlt source
+# with per-resource hints, so exclude_columns/max_rows_per_resource's
+# resource.add_map()/add_limit() mechanism (see tests/test_dlt_advanced_options_ingestion.py)
+# doesn't apply here -- only the schema_contract piece is relevant)
 _SCHEMA_CONTRACT_MAP = {
     "allow_all": {"tables": "evolve", "columns": "evolve", "data_type": "evolve"},
     "allow_new_columns": {"tables": "evolve", "columns": "evolve", "data_type": "freeze"},
@@ -136,7 +140,7 @@ def _resolve_schema_contract(on_schema_change):
             f"on_schema_change={on_schema_change!r} must be one of {sorted(_SCHEMA_CONTRACT_MAP)}."
         )
     return dict(contract)
-# END dlt-advanced-options helper
+# END schema-contract-only helper
 
 
 _NON_SQL_DESTINATIONS = {

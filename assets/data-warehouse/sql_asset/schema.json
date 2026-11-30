@@ -179,6 +179,12 @@
       "label": "Dry Run",
       "description": "Log the fully-resolved SQL (pre_sql + the main statement(s)) and skip actually running it -- no resource is looked up, no SQLAlchemy engine is created, no connection is opened at all. Output metadata always includes dry_run so a materialization history shows which runs were real.",
       "required": false
+    },
+    "expose_rows_as_output": {
+      "type": "boolean",
+      "label": "Expose Rows As Output",
+      "description": "Requires `fetch_last_statement_rows: true`. When set, the captured rows (same list-of-dicts shape as `last_statement_rows` metadata, capped at 1000 rows) are ALSO yielded as this asset's real Output value -- not just metadata -- through the project's default IO manager, so a downstream asset can declare this one as a dependency and actually receive the rows (Dagster's equivalent of Airflow's XCom return-value passthrough for SQLExecuteQueryOperator). Off by default to preserve existing metadata-only behavior; when off (or when the last statement returned no rows this run), the asset yields a plain MaterializeResult exactly as before.",
+      "required": false
     }
   }
 }

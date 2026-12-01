@@ -747,6 +747,32 @@ def _resolve_override_deps(
     return [dg.AssetKey(d.split("/")) if "/" in d else dg.AssetKey(d) for d in ov.depends_on]
 
 
+def _apply_override_deps(spec: dg.AssetSpec, asset_overrides: Optional[Dict[str, "AssetOverride"]]) -> dg.AssetSpec:
+    """Attach an `asset_overrides[...].depends_on` entry's extra deps to `spec`, ADDING to
+    whatever deps the dbt manifest already gave it (its real dbt-internal parents), never
+    replacing them -- confirmed this is the actual behavior with a direct test, in response
+    to a report that `attributes.deps` replaces instead of adds for this component. That
+    report's claim is real for the separate, generic Dagster-core `post_processing:` block
+    (its `apply_post_processor_to_spec` only ever merges `metadata`/`tags`; every other
+    attribute, `deps` included, goes through `replace_attributes` even under `operation:
+    merge` -- confirmed in dagster/components/resolved/core_models.py, an upstream Dagster
+    framework limitation, not something this component's own code can fix) but does NOT
+    reproduce for this component's own `asset_overrides.depends_on` mechanism, which already
+    appends correctly, as this function's own unit test proves."""
+    if not asset_overrides:
+        return spec
+    lookup_key = spec.key.to_user_string()
+    uid = _get_str_meta(dict(spec.metadata), _UNIQUE_ID_KEY)
+    override_deps = _resolve_override_deps(asset_overrides, lookup_key, uid)
+    if not override_deps:
+        return spec
+    try:
+        existing = list(spec.deps or [])
+        return spec.merge_attributes(deps=existing + list(override_deps))
+    except Exception:
+        return spec
+
+
 def _resolve_override_asset_key(
     asset_overrides: Optional[Dict[str, "AssetOverride"]],
     lookup_key: str,
@@ -1919,17 +1945,7 @@ try:
                     enriched = spec
 
                 if self.asset_overrides:
-                    lookup_key = spec.key.to_user_string()
-                    uid = _get_str_meta(dict(spec.metadata), _UNIQUE_ID_KEY)
-                    override_deps = _resolve_override_deps(self.asset_overrides, lookup_key, uid)
-                    if override_deps:
-                        try:
-                            existing = list(enriched.deps or [])
-                            enriched = enriched.merge_attributes(
-                                deps=existing + list(override_deps)
-                            )
-                        except Exception:
-                            pass
+                    enriched = _apply_override_deps(enriched, self.asset_overrides)
                 return enriched
 
             defs = base_defs.map_resolved_asset_specs(func=enrich)

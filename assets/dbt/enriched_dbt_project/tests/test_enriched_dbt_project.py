@@ -249,6 +249,47 @@ def test_resolve_override_deps_no_match_returns_empty(mod):
     assert result == []
 
 
+# --- _apply_override_deps: ADDS to an existing dbt-derived parent, never replaces it -------
+# Regression test for a handoff report claiming `attributes.deps` replaces a model's real
+# dbt parent instead of adding to it. Confirmed real for the generic Dagster-core
+# `post_processing:` block (upstream, not this component's code) but NOT reproducible here --
+# this component's own `asset_overrides.depends_on` mechanism already appends correctly.
+
+def test_apply_override_deps_adds_to_existing_dbt_parent(mod):
+    dbt_parent = dg.AssetKey(["raw", "customers"])
+    spec = dg.AssetSpec(
+        key=dg.AssetKey(["shared", "customer_summary"]),
+        deps=[dbt_parent],
+        metadata={mod._UNIQUE_ID_KEY: "model.shared_core.customer_summary"},
+    )
+    overrides = {"model.shared_core.customer_summary": mod.AssetOverride(depends_on=["ext/thing"])}
+
+    result = mod._apply_override_deps(spec, overrides)
+    dep_keys = [d.asset_key for d in result.deps]
+
+    assert dbt_parent in dep_keys
+    assert dg.AssetKey(["ext", "thing"]) in dep_keys
+    assert len(dep_keys) == 2
+
+
+def test_apply_override_deps_no_override_leaves_spec_unchanged(mod):
+    spec = dg.AssetSpec(key=dg.AssetKey(["shared", "customer_summary"]), deps=[dg.AssetKey(["raw", "customers"])])
+
+    result = mod._apply_override_deps(spec, asset_overrides=None)
+
+    assert result is spec
+
+
+def test_apply_override_deps_no_matching_override_leaves_deps_unchanged(mod):
+    dbt_parent = dg.AssetKey(["raw", "customers"])
+    spec = dg.AssetSpec(key=dg.AssetKey(["shared", "customer_summary"]), deps=[dbt_parent])
+    overrides = {"other/key": mod.AssetOverride(depends_on=["ext/thing"])}
+
+    result = mod._apply_override_deps(spec, overrides)
+
+    assert [d.asset_key for d in result.deps] == [dbt_parent]
+
+
 # --- asset_overrides.asset_key: forcing a mismatched mesh stub key ------
 #
 # Real customer-reported bug: a downstream ("gold") project's manifest can

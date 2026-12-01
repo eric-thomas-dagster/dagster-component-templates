@@ -113,7 +113,7 @@ def _build_polytomic_defs(
     assets_by_sync_name: Optional[dict] = None,
     retry_policy_max_retries: Optional[int] = None,
     retry_policy_delay_seconds: Optional[int] = None,
-    retry_policy_backoff: str = "exponential",
+    retry_policy_backoff: Optional[str] = "fixed",
 ) -> dg.Definitions:
     """Build Definitions from a cached list of Polytomic sync dicts (no network calls)."""
     from dagster import AssetExecutionContext
@@ -169,13 +169,20 @@ def _build_polytomic_defs(
 
                 from dagster import Backoff, RetryPolicy
 
+                _backoff_name = (retry_policy_backoff or "fixed").lower()
+                # 'fixed' -> no backoff= kwarg at all. Confirmed against dagster's own
+                # calculate_delay(): backoff=None returns the constant base_delay on every
+                # attempt (no LINEAR/EXPONENTIAL member maps to "fixed" -- passing "fixed" to
+                # Backoff[...] raised a real KeyError before this fix).
+                _backoff = None if _backoff_name == "fixed" else Backoff[_backoff_name.upper()]
+
                 _retry_policy = RetryPolicy(
 
                     max_retries=retry_policy_max_retries,
 
                     delay=retry_policy_delay_seconds or 1,
 
-                    backoff=Backoff[retry_policy_backoff.upper()],
+                    backoff=_backoff,
 
                 )
 
@@ -405,7 +412,7 @@ if _HAS_STATE_BACKED:
         assets_by_sync_name: Optional[dict] = None
         retry_policy_max_retries: Optional[int] = None
         retry_policy_delay_seconds: Optional[int] = None
-        retry_policy_backoff: str = "exponential"
+        retry_policy_backoff: Optional[str] = "fixed"
         defs_state: ResolvedDefsStateConfig = field(
             default_factory=DefsStateConfigArgs.local_filesystem
         )
@@ -560,7 +567,7 @@ else:
         assets_by_sync_name: Optional[dict] = None
         retry_policy_max_retries: Optional[int] = None
         retry_policy_delay_seconds: Optional[int] = None
-        retry_policy_backoff: str = "exponential"
+        retry_policy_backoff: Optional[str] = "fixed"
         @classmethod
         def get_form_config(cls):
             from dagster.components.resolved.form_config import ComponentFormConfig

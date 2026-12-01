@@ -305,8 +305,13 @@ class GmailDraftCreateComponent(Component, Model, Resolvable):
     retry_policy_delay_seconds: Optional[int] = Field(
         default=None, description="Seconds between retries (default 1)."
     )
-    retry_policy_backoff: str = Field(
-        default="exponential", description="Backoff strategy: 'linear' or 'exponential'."
+    retry_policy_backoff: Optional[str] = Field(
+        default="fixed",
+        description=(
+            "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own "
+            "BashOperator default), 'linear', or 'exponential'. null/None is treated the same "
+            "as 'fixed'."
+        ),
     )
 
     @model_validator(mode="before")
@@ -332,7 +337,7 @@ class GmailDraftCreateComponent(Component, Model, Resolvable):
             retry_policy = RetryPolicy(
                 max_retries=self.retry_policy_max_retries,
                 delay=self.retry_policy_delay_seconds or 1,
-                backoff=Backoff[self.retry_policy_backoff.upper()],
+                backoff=_backoff,
             )
 
         asset_name = self.asset_name

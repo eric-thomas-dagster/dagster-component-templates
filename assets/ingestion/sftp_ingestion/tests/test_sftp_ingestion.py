@@ -428,3 +428,45 @@ def test_no_schedule_cron_builds_a_sensor_instead_of_a_schedule(mod):
     defs = component.build_defs(context=None)
     assert len(list(defs.sensors or [])) == 1
     assert len(list(defs.schedules or [])) == 0
+
+
+# --- sensor_name / dedup_mode default regressions (0.10.199 feedback) -------------
+
+def test_sensor_name_defaults_to_asset_name_monitor_when_unset(mod):
+    component = _build(mod, sensor_name=None)
+    defs = component.build_defs(context=None)
+    assert defs.sensors[0].name == "sftp_orders_monitor"
+
+
+def test_sensor_name_still_resolves_a_default_when_schedule_cron_is_set(mod):
+    # sensor_name is unused once schedule_cron takes over, but the resolved
+    # default still backs the schedule's own name (not left unresolved/None).
+    component = _build(mod, sensor_name=None, schedule_cron="0 6 * * *")
+    defs = component.build_defs(context=None)
+    sched = list(defs.schedules)[0]
+    assert sched.name == "sftp_orders_monitor_schedule"
+
+
+def test_explicit_sensor_name_still_wins_over_the_default(mod):
+    component = _build(mod, sensor_name="custom_name")
+    defs = component.build_defs(context=None)
+    assert defs.sensors[0].name == "custom_name"
+
+
+def test_dedup_mode_defaults_to_skip_if_loaded_without_being_set_explicitly(mod):
+    # Real regression test for 0.10.199 feedback item 1 -- previously the
+    # wizard forced an explicit choice because schema.json's `default` key
+    # was missing/stale, even though the Pydantic field itself already
+    # defaulted correctly. This confirms the ACTUAL runtime behavior, not
+    # just the schema.json content.
+    component = _build(mod)
+    assert component.dedup_mode == "skip_if_loaded"
+
+    client = _FakeSFTPClient(files={"/incoming/orders.csv": "id,amount\n1,10\n"})
+    first = _materialize_one(component, client, "/incoming/orders.csv", "orders.csv")
+    assert first.success
+
+    second = _materialize_one(component, client, "/incoming/orders.csv", "orders.csv")
+    assert second.success
+    md = {k: (v.value if hasattr(v, "value") else v) for k, v in second.asset_materializations_for_node("sftp_orders")[0].metadata.items()}
+    assert md.get("files_skipped_already_loaded") == ["/incoming/orders.csv"]

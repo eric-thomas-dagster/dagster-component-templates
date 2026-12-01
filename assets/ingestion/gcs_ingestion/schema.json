@@ -23,8 +23,9 @@
     "sensor_name": {
       "type": "string",
       "label": "Sensor Name",
-      "description": "Unique sensor name.",
-      "required": true
+      "description": "Unique sensor name. Optional -- defaults to '<asset_name>_monitor' when unset.",
+      "required": false,
+      "default": null
     },
     "bucket_name": {
       "type": "string",
@@ -180,8 +181,9 @@
         "none"
       ],
       "label": "Dedup Mode",
-      "description": "Rerun/duplicate safety. Every row is stamped with `_source_file` (the full 'gs://bucket/name' URI) and `_loaded_at` (load timestamp). 'skip_if_loaded' (default): before loading, check whether `_source_file` already has rows in the destination table and skip the load if so (materializes with a 'skipped: already loaded' note). 'replace_file': delete any existing rows for `_source_file` first, then insert. 'none': always append (duplicate-prone -- opt in only if you really want every rerun to duplicate). Only enforceable against a SQL-backed destination -- for a non-SQL destination (filesystem, weaviate, ...) this is skipped with a warning regardless of this setting.",
-      "required": false
+      "description": "Rerun/duplicate safety. Every row is stamped with `_source_file` (the full 'gs://bucket/name' URI), `_source_modified` (the object's updated-time, ISO string), `_source_size` (bytes), and `_loaded_at` (load timestamp). 'skip_if_loaded' (default): before loading, check whether a row with the SAME `_source_file` AND `_source_modified` AND `_source_size` already exists -- keyed on the object's full identity (not name alone), so an object that reuses a name (e.g. a daily `orders.csv`) still loads each day's genuinely new content. 'replace_file': delete any existing rows for `_source_file` (name alone) first, then insert. 'none': always append (duplicate-prone). Only enforceable against a SQL-backed destination.",
+      "required": false,
+      "default": "skip_if_loaded"
     },
     "on_schema_change": {
       "type": "string",
@@ -240,8 +242,8 @@
       "type": "integer"
     },
     "retry_policy_backoff": {
-      "default": "exponential",
-      "description": "Backoff strategy: 'linear' or 'exponential'.",
+      "default": "fixed",
+      "description": "Backoff strategy: 'fixed', 'linear', or 'exponential'.",
       "enum": [
         "exponential",
         "linear",

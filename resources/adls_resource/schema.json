@@ -1,0 +1,81 @@
+{
+  "component_type": "dagster_community_components.AdlsResourceComponent",
+  "description": "Register an AdlsResource (a saved ADLS Gen2 connection, DataLakeServiceClient) for use by other components via resource_key -- e.g. adls_ingestion's own resource_key field.",
+  "category": "resource",
+  "icon": "si:microsoftazure",
+  "x-dagster-io": {},
+  "x-dagster-provides": [
+    "adls_resource"
+  ],
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Key used to register this resource. Other components reference it via resource_key.",
+      "required": false,
+      "default": "adls_resource"
+    },
+    "storage_account_name": {
+      "type": "string",
+      "label": "Storage Account Name",
+      "description": "Azure Storage account name (e.g. 'mydatalake'). Required unless connection_string_env_var is set.",
+      "required": false,
+      "default": null
+    },
+    "connection_string_env_var": {
+      "type": "string",
+      "label": "Connection String Env Var",
+      "description": "Env var holding the storage account connection string. Tried first. If unset, falls through account_key_env_var / sas_token_env_var / service-principal fields / DefaultAzureCredential, in that order.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "account_key_env_var": {
+      "type": "string",
+      "label": "Account Key Env Var",
+      "description": "Env var holding the storage account access key, used with storage_account_name via AzureNamedKeyCredential. Tried after connection_string_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "sas_token_env_var": {
+      "type": "string",
+      "label": "Sas Token Env Var",
+      "description": "Env var holding a SAS token, used via AzureSasCredential. Tried after account_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "tenant_id_env_var": {
+      "type": "string",
+      "label": "Tenant Id Env Var",
+      "description": "Env var holding the Entra tenant ID for service-principal auth (with client_id_env_var + client_secret_env_var, via ClientSecretCredential). Tried after sas_token_env_var; falls back to DefaultAzureCredential if any of the three service-principal fields is unset.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "client_id_env_var": {
+      "type": "string",
+      "label": "Client Id Env Var",
+      "description": "Env var holding the Entra application (service principal) client ID. See tenant_id_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "client_secret_env_var": {
+      "type": "string",
+      "label": "Client Secret Env Var",
+      "description": "Env var holding the Entra application (service principal) client secret. See tenant_id_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    }
+  },
+  "tags": [
+    "resource",
+    "azure",
+    "adls",
+    "storage"
+  ],
+  "name": "ADLS Resource"
+}

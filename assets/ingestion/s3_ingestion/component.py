@@ -301,7 +301,10 @@ class S3IngestionComponent(dg.Component, dg.Model, dg.Resolvable):
 
     # --- Identity ---------------------------------------------------------
     asset_name: str = Field(description="Dagster asset name -- also the sensor's job target and op name.")
-    sensor_name: str = Field(description="Unique sensor name. Required even when schedule_cron is set (reserved for a future hybrid mode), but unused while schedule_cron is set.")
+    sensor_name: Optional[str] = Field(
+        default=None,
+        description="Unique sensor name. Optional -- defaults to '<asset_name>_monitor' when unset. Unused while schedule_cron is set (reserved for a future hybrid mode), but the defaulted/resolved name still backs the schedule's own name in that case.",
+    )
 
     # --- S3 connection ----------------------------------------------------
     bucket_name: str = Field(description="S3 bucket to monitor.")
@@ -548,6 +551,7 @@ class S3IngestionComponent(dg.Component, dg.Model, dg.Resolvable):
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         _self = self
         op_name = self.asset_name
+        resolved_sensor_name = self.sensor_name or f"{self.asset_name}_monitor"
         resource_key = self.resource_key
         max_files_per_tick = self.max_files_per_tick
         required_resource_keys = {resource_key} if resource_key else set()
@@ -591,7 +595,7 @@ class S3IngestionComponent(dg.Component, dg.Model, dg.Resolvable):
         # ------------------------- the sensor half -------------------------
         def _build_sensor():
             @dg.sensor(
-                name=_self.sensor_name,
+                name=resolved_sensor_name,
                 minimum_interval_seconds=_self.minimum_interval_seconds,
                 default_status=default_status,
                 job_name=None,
@@ -888,7 +892,7 @@ class S3IngestionComponent(dg.Component, dg.Model, dg.Resolvable):
         if self.schedule_cron:
             definitions_kwargs["schedules"] = [
                 dg.ScheduleDefinition(
-                    name=f"{self.sensor_name}_schedule",
+                    name=f"{resolved_sensor_name}_schedule",
                     cron_schedule=self.schedule_cron,
                     execution_timezone=self.schedule_timezone,
                     target=dg.AssetSelection.assets(asset_key),

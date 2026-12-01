@@ -443,3 +443,23 @@ def test_no_schedule_cron_builds_a_sensor_instead_of_a_schedule(mod):
     defs = component.build_defs(context=None)
     assert len(list(defs.sensors or [])) == 1
     assert len(list(defs.schedules or [])) == 0
+
+
+# --- sensor_name / dedup_mode default regressions (0.10.199 feedback) -------------
+
+def test_sensor_name_defaults_to_asset_name_monitor_when_unset(mod):
+    component = _build(mod, sensor_name=None)
+    defs = component.build_defs(context=None)
+    assert defs.sensors[0].name == "gcs_orders_monitor"
+
+
+def test_sensor_name_still_resolves_a_default_when_schedule_cron_is_set(mod):
+    component = _build(mod, sensor_name=None, schedule_cron="0 6 * * *")
+    defs = component.build_defs(context=None)
+    sched = list(defs.schedules)[0]
+    assert sched.name == "gcs_orders_monitor_schedule"
+
+
+def test_dedup_mode_defaults_to_skip_if_loaded_without_being_set_explicitly(mod):
+    component = _build(mod)
+    assert component.dedup_mode == "skip_if_loaded"

@@ -60,9 +60,10 @@ isn't ADLS-specific:
     real file-level rename semantics, see archive below).
   - FOUR authentication methods, tried in this order: `resource_key` (a
     registered resource exposing `.get_client()` -> a `DataLakeServiceClient`
-    -- no resource in this registry satisfies this today, a genuine gap;
-    `x-dagster-resource-type` on this field is therefore an empty list, not
-    a guess) > `connection_string_env_var` (primary,
+    -- satisfied by `resources/adls_resource`'s `AdlsResourceComponent`,
+    which exposes the same auth fields/fallback order as this component's
+    own inline fields below; `x-dagster-resource-type` on this field names
+    that resource's `AdlsResource` class) > `connection_string_env_var` (primary,
     `DataLakeServiceClient.from_connection_string`) > `account_key_env_var`
     (paired with `storage_account_name`, via
     `azure.core.credentials.AzureNamedKeyCredential`) > `sas_token_env_var`
@@ -324,7 +325,10 @@ class ADLSIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
 
     # --- Identity ---------------------------------------------------------
     asset_name: str = Field(description="Dagster asset name -- also the sensor's job target and op name.")
-    sensor_name: str = Field(description="Unique sensor name. Required even when schedule_cron is set (reserved for a future hybrid mode), but unused while schedule_cron is set.")
+    sensor_name: Optional[str] = Field(
+        default=None,
+        description="Unique sensor name. Optional -- defaults to '<asset_name>_monitor' when unset. Unused while schedule_cron is set (reserved for a future hybrid mode), but the defaulted/resolved name still backs the schedule's own name in that case.",
+    )
 
     # --- ADLS connection ----------------------------------------------------
     storage_account_name: str = Field(description="Azure Storage account name (e.g. 'mydatalake').")
@@ -353,10 +357,10 @@ class ADLSIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
             "Optional resource key registered elsewhere, exposing a get_client() method "
             "returning a DataLakeServiceClient. When set, the connection comes from that "
             "resource instead of any of the fields above -- used by BOTH the sensor half and "
-            "the asset half of this component. No resource in this registry satisfies this "
-            "contract today (a genuine gap, not a guess at what would)."
+            "the asset half of this component. Satisfied by AdlsResourceComponent "
+            "(resources/adls_resource), which exposes the same get_client() contract."
         ),
-        json_schema_extra={"x-dagster-resource-type": []},
+        json_schema_extra={"x-dagster-resource-type": ["AdlsResource"]},
     )
 
     # --- Watch settings -----------------------------------------------------
@@ -492,9 +496,19 @@ class ADLSIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     on_success: Literal["leave", "archive", "delete"] = Field(
         default="leave",
-        description="What to do to the file after a successful load. 'archive' renames it (atomic, server-side -- see module docstring) under archive_path; 'delete' removes it directly.",
+        description="What to do to the file after a successful load. 'archive' renames it (atomic, server-side) under archive_path; 'delete' removes it directly.",
     )
-    archive_path: Optional[str] = Field(default=None, description="Required when on_success='archive'. Directory path (within the same container) to move successfully-loaded files under.")
+    archive_path: Optional[str] = Field(
+        default=None,
+        description=(
+            "Required when on_success='archive'. Directory path (within the same container) to "
+            "move successfully-loaded files under. The rename this performs needs a hierarchical "
+            "namespace (HNS/ADLS Gen2) enabled on the storage account -- already a requirement "
+            "for this whole component (it uses the ADLS Gen2-specific DataLakeServiceClient "
+            "throughout, not the plain Blob SDK), so any account reachable by this component can "
+            "already use 'archive' safely."
+        ),
+    )
     on_failure: Literal["leave", "quarantine"] = Field(
         default="leave",
         description=(
@@ -588,6 +602,7 @@ class ADLSIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         _self = self
         op_name = self.asset_name
+        resolved_sensor_name = self.sensor_name or f"{self.asset_name}_monitor"
         resource_key = self.resource_key
         max_files_per_tick = self.max_files_per_tick
         required_resource_keys = {resource_key} if resource_key else set()
@@ -672,7 +687,7 @@ class ADLSIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
         # ------------------------- the sensor half -------------------------
         def _build_sensor():
             @dg.sensor(
-                name=_self.sensor_name,
+                name=resolved_sensor_name,
                 minimum_interval_seconds=_self.minimum_interval_seconds,
                 default_status=default_status,
                 job_name=None,
@@ -975,7 +990,7 @@ class ADLSIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
         if self.schedule_cron:
             definitions_kwargs["schedules"] = [
                 dg.ScheduleDefinition(
-                    name=f"{self.sensor_name}_schedule",
+                    name=f"{resolved_sensor_name}_schedule",
                     cron_schedule=self.schedule_cron,
                     execution_timezone=self.schedule_timezone,
                     target=dg.AssetSelection.assets(asset_key),

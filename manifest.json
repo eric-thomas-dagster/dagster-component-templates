@@ -751,6 +751,61 @@
       "vertical": "cloud-storage"
     },
     {
+      "id": "adls_resource",
+      "name": "ADLS Resource",
+      "category": "resource",
+      "description": "Register an AdlsResource (a saved ADLS Gen2 connection, DataLakeServiceClient) for use by other components via resource_key -- e.g. adls_ingestion's own resource_key field.",
+      "path": "resources/adls_resource",
+      "tags": [
+        "resource",
+        "azure",
+        "adls",
+        "storage"
+      ],
+      "icon": "si:microsoftazure",
+      "type": "dagster_community_components.AdlsResourceComponent",
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/adls_resource/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/adls_resource/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/adls_resource/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/adls_resource/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/adls_resource/requirements.txt",
+      "component_type": "dagster_community_components.AdlsResourceComponent",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-11-30"
+      },
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "azure-storage-file-datalake",
+          "azure-identity"
+        ]
+      },
+      "produces": [
+        "resource"
+      ],
+      "x-dagster-provides": [
+        "adls_resource"
+      ],
+      "agent_hints": {
+        "input_type": "None",
+        "output_type": "Any",
+        "outputs": "Register an AdlsResource (a saved ADLS Gen2 connection) for use by other components",
+        "requires_pip": [
+          "azure-storage-file-datalake",
+          "azure-identity"
+        ]
+      },
+      "keywords": [
+        "connection",
+        "connect",
+        "adls",
+        "azure"
+      ]
+    },
+    {
       "id": "adls_monitor",
       "name": "ADLS Monitor",
       "category": "sensor",
@@ -79075,5 +79130,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1506
+  "total": 1507
 }

@@ -44,6 +44,7 @@ _CLASS_PATHS: dict[str, str] = {
     "ADLSIngestionComponent": "assets/ingestion/adls_ingestion/component.py",
     "ADLSMonitorSensorComponent": "sensors/adls_monitor/component.py",
     "ADLSToDatabaseAssetComponent": "assets/ingestion/adls_to_database_asset/component.py",
+    "AdlsResourceComponent": "resources/adls_resource/component.py",
     "AWSCDKAssetComponent": "assets/infrastructure/aws_cdk_asset/component.py",
     "AWSDMSComponent": "integrations/aws_dms/component.py",
     "AWSGlueComponent": "integrations/aws_glue/component.py",

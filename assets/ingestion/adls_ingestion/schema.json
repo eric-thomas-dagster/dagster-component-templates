@@ -24,8 +24,9 @@
     "sensor_name": {
       "type": "string",
       "label": "Sensor Name",
-      "description": "Unique sensor name.",
-      "required": true
+      "description": "Unique sensor name. Optional -- defaults to '<asset_name>_monitor' when unset.",
+      "required": false,
+      "default": null
     },
     "storage_account_name": {
       "type": "string",
@@ -78,9 +79,9 @@
     "resource_key": {
       "type": "string",
       "label": "Resource Key",
-      "description": "Optional resource key registered elsewhere, exposing a get_client() method returning a DataLakeServiceClient. When set, the connection comes from that resource instead of any of the fields above -- used by BOTH the sensor half and the asset half of this component. No resource in this registry satisfies this contract today (a genuine gap, not a guess at what would).",
+      "description": "Optional resource key registered elsewhere, exposing a get_client() method returning a DataLakeServiceClient. When set, the connection comes from that resource instead of any of the fields above -- used by BOTH the sensor half and the asset half of this component. Satisfied by AdlsResourceComponent (resources/adls_resource), which exposes the same get_client() contract.",
       "required": false,
-      "x-dagster-resource-type": []
+      "x-dagster-resource-type": ["AdlsResource"]
     },
     "directory_path": {
       "type": "string",
@@ -243,7 +244,8 @@
       ],
       "label": "Dedup Mode",
       "description": "Rerun/duplicate safety. Every row is stamped with `_source_file` (the full 'adls://storage_account/container/path' URI), `_source_modified` (the file's last_modified, ISO string), `_source_size` (bytes), and `_loaded_at` (load timestamp). 'skip_if_loaded' (default): before loading, check whether a row with the SAME `_source_file` AND `_source_modified` AND `_source_size` already exists -- keyed on the file's full identity (not path alone), so a file that reuses a path (e.g. a daily `orders.csv`) still loads each day's genuinely new content. 'replace_file': delete any existing rows for `_source_file` (path alone) first, then insert. 'none': always append (duplicate-prone). Only enforceable against a SQL-backed destination.",
-      "required": false
+      "required": false,
+      "default": "skip_if_loaded"
     },
     "on_schema_change": {
       "type": "string",
@@ -265,12 +267,13 @@
       ],
       "label": "On Success",
       "description": "What to do to the file after a successful load. 'archive' renames it (atomic, server-side) under archive_path; 'delete' removes it directly.",
-      "required": false
+      "required": false,
+      "default": "leave"
     },
     "archive_path": {
       "type": "string",
       "label": "Archive Path",
-      "description": "Required when on_success='archive'. Directory path (within the same container) to move successfully-loaded files under.",
+      "description": "Required when on_success='archive'. Directory path (within the same container) to move successfully-loaded files under. The rename this performs needs a hierarchical namespace (HNS/ADLS Gen2) enabled on the storage account -- already a requirement for this whole component (it uses the ADLS Gen2-specific DataLakeServiceClient throughout, not the plain Blob SDK), so any account reachable by this component can already use 'archive' safely.",
       "required": false
     },
     "on_failure": {

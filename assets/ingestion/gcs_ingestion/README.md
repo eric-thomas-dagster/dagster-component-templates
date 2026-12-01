@@ -46,7 +46,6 @@ attributes:
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Dagster asset name -- also the sensor's job target and op name. |
-| `sensor_name` | `str` | Unique sensor name. Required even when schedule_cron is set (reserved for a future hybrid mode), but unused while schedule_cron is set. |
 | `bucket_name` | `str` | GCS bucket to monitor. |
 | `table_name` | `str` | Destination table name. |
 
@@ -83,6 +82,7 @@ attributes:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `sensor_name` | `str` | — | Unique sensor name. Optional -- defaults to '<asset_name>_monitor' when unset. Unused while schedule_cron is set (reserved for a future hybrid mode), but the defaulted/resolved name still backs the schedule's own name in that case. |
 | `minimum_interval_seconds` | `int` | `300` | Seconds between polls. Ignored when schedule_cron is set. |
 | `default_status` | `str` | `"running"` | running or stopped. Ignored when schedule_cron is set (use the schedule's own default_status semantics instead). |
 

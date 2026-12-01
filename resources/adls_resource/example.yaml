@@ -1,0 +1,5 @@
+type: dagster_community_components.AdlsResourceComponent
+attributes:
+  resource_key: adls_resource
+  storage_account_name: mydatalake
+  connection_string_env_var: AZURE_STORAGE_CONNECTION_STRING

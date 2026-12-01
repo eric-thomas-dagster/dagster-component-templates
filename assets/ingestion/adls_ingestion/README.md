@@ -50,7 +50,6 @@ attributes:
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Dagster asset name -- also the sensor's job target and op name. |
-| `sensor_name` | `str` | Unique sensor name. Required even when schedule_cron is set (reserved for a future hybrid mode), but unused while schedule_cron is set. |
 | `storage_account_name` | `str` | Azure Storage account name (e.g. 'mydatalake'). |
 | `container_name` | `str` | ADLS Gen2 container (filesystem) to monitor. |
 | `table_name` | `str` | Destination table name. |
@@ -91,6 +90,7 @@ attributes:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `sensor_name` | `str` | — | Unique sensor name. Optional -- defaults to '<asset_name>_monitor' when unset. Unused while schedule_cron is set (reserved for a future hybrid mode), but the defaulted/resolved name still backs the schedule's own name in that case. |
 | `minimum_interval_seconds` | `int` | `300` | Seconds between polls. Ignored when schedule_cron is set. |
 | `default_status` | `str` | `"running"` | running or stopped. Ignored when schedule_cron is set (use the schedule's own default_status semantics instead). |
 
@@ -128,8 +128,8 @@ attributes:
 | `athena_query_result_bucket` | `str` | — | Optional S3 path where Athena writes query results. Only used when destination='athena'. |
 | `dedup_mode` | `Literal['skip_if_loaded', 'replace_file', 'none']` | `"skip_if_loaded"` | Rerun/duplicate safety. Every row is stamped with `_source_file` (the full 'adls://storage_account/container/path' URI), `_source_modified` (the file's last_modified, ISO string), `_source_size` (bytes), and `_loaded_at`… _(full docs in schema.json + component README)_ |
 | `on_schema_change` | `Literal['allow_all', 'allow_new_columns', 'block_all']` | `"allow_all"` | What to do when incoming data's shape differs from the destination table's established schema. 'allow_all' (default): accept any change. 'allow_new_columns': accept new columns, reject a column's data type changing. 'blo… _(full docs in schema.json + component README)_ |
-| `on_success` | `Literal['leave', 'archive', 'delete']` | `"leave"` | What to do to the file after a successful load. 'archive' renames it (atomic, server-side -- see module docstring) under archive_path; 'delete' removes it directly. |
-| `archive_path` | `str` | — | Required when on_success='archive'. Directory path (within the same container) to move successfully-loaded files under. |
+| `on_success` | `Literal['leave', 'archive', 'delete']` | `"leave"` | What to do to the file after a successful load. 'archive' renames it (atomic, server-side) under archive_path; 'delete' removes it directly. |
+| `archive_path` | `str` | — | Required when on_success='archive'. Directory path (within the same container) to move successfully-loaded files under. The rename this performs needs a hierarchical namespace (HNS/ADLS Gen2) enabled on the storage accou… _(full docs in schema.json + component README)_ |
 | `on_failure` | `Literal['leave', 'quarantine']` | `"leave"` | What to do to the file after a load fails for a FILE-CONTENT reason (can't parse, schema-contract rejection, the all-null sanity check). 'quarantine' renames it under quarantine_path -- a best-effort side action; the run… _(full docs in schema.json + component README)_ |
 | `quarantine_path` | `str` | — | Required when on_failure='quarantine'. Directory path (within the same container) to move failed files under. |
 

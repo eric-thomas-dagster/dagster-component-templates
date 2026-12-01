@@ -16,8 +16,9 @@
     "sensor_name": {
       "type": "string",
       "label": "Sensor Name",
-      "description": "Unique sensor name.",
-      "required": true
+      "description": "Unique sensor name. Optional -- defaults to '<asset_name>_monitor' when unset.",
+      "required": false,
+      "default": null
     },
     "host": {
       "type": "string",
@@ -196,8 +197,9 @@
         "none"
       ],
       "label": "Dedup Mode",
-      "description": "Rerun/duplicate safety. Every row is stamped with `_source_file` (the full remote path) and `_loaded_at` (load timestamp). 'skip_if_loaded' (default): before loading, check whether `_source_file` already has rows in the destination table and skip the load if so (materializes with a 'skipped: already loaded' note). 'replace_file': delete any existing rows for `_source_file` first, then insert. 'none': always append (today's old, duplicate-prone behavior -- opt in only if you really want every rerun to duplicate). Only enforceable against a SQL-backed destination -- for a non-SQL destination (filesystem, weaviate, ...) this is skipped with a warning regardless of this setting, since the loaded rows can't be queried back.",
-      "required": false
+      "description": "Rerun/duplicate safety. Every row is stamped with `_source_file` (the full remote path), `_source_modified` (the file's modified-time, epoch seconds), `_source_size` (bytes), and `_loaded_at` (load timestamp). 'skip_if_loaded' (default): before loading, check whether a row with the SAME `_source_file` AND `_source_modified` AND `_source_size` already exists in the destination table -- keyed on the file's full identity (not path alone), so a feed that re-uses a filename (e.g. a daily `orders.csv`) still loads each day's genuinely new content instead of treating 'same path' as 'already loaded'. 'replace_file': delete any existing rows for `_source_file` (path alone -- an explicit 'replace this path's data' action) first, then insert. 'none': always append (today's old, duplicate-prone behavior -- opt in only if you really want every rerun to duplicate). Only enforceable against a SQL-backed destination -- for a non-SQL destination (filesystem, weaviate, ...) this is skipped with a warning regardless of this setting, since the loaded rows can't be queried back.",
+      "required": false,
+      "default": "skip_if_loaded"
     },
     "on_schema_change": {
       "type": "string",

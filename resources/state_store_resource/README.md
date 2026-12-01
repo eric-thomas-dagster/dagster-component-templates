@@ -61,7 +61,7 @@ def my_asset(context, state_store_resource: StateStoreResource):
     state_store_resource.set(key, checkpoint + 1, ttl_seconds=86400)
 ```
 
-`value` isn't limited to a scalar counter like the one above -- it can be any JSON-serializable data: a dict, a list, a multi-KB blob, whatever a real retry needs to pick up where it left off. `durable_openai_agent`'s optional `state_store_resource_key` is the real-data example: it stores the `openai-agents` SDK's own `RunState.to_json()` -- the full conversation history, every tool call made so far with its real arguments, token usage -- not a counter at all. See its [Walkthrough demo](https://github.com/eric-thomas-dagster/dagster-community-components-cli/blob/main/examples/durable_openai_agent.md) for a live example, including a raw dump of what actually ends up in the backing file.
+`value` isn't limited to a scalar counter like the one above -- it can be any JSON-serializable data: a dict, a list, a multi-KB blob, whatever a real retry needs to pick up where it left off. `durable_openai_agent`'s optional `state_store_resource_key` is the real-data example: it stores the `openai-agents` SDK's own `RunState.to_json()` -- the full conversation history, every tool call made so far with its real arguments, token usage -- not a counter at all. See its [Walkthrough demo](https://github.com/eric-thomas-dagster/dagster-community-components-cli/blob/main/examples/durable_openai_agent_state_store.md) for a live example, including a raw dump of what actually ends up in the backing file.
 
 ## Methods
 
@@ -78,4 +78,4 @@ def my_asset(context, state_store_resource: StateStoreResource):
 
 ## Walkthrough demo
 
-For a live end-to-end demo (`durable_openai_agent`'s replay journal and HITL `RunState` checkpoint, backed by this resource instead of a plain local path -- including a raw dump of the real entries this resource stores), see [`durable_openai_agent.md`](https://github.com/eric-thomas-dagster/dagster-community-components-cli/blob/main/examples/durable_openai_agent.md).
+For a live end-to-end demo (`durable_openai_agent`'s replay journal, backed by this resource instead of a plain local path -- including a raw dump of the real entries this resource stores), see [`durable_openai_agent_state_store.md`](https://github.com/eric-thomas-dagster/dagster-community-components-cli/blob/main/examples/durable_openai_agent_state_store.md).

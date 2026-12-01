@@ -259,6 +259,8 @@ wrapped with `agents.function_tool` and its own replay-journal entry.
 
 ## Walkthrough demo
 
-For a live end-to-end demo (a flaky tool proving the replay journal doesn't re-bill a completed
-LLM turn on retry, plus human-in-the-loop park/resume approved via an unmodified
-`slack_approval_gate`), see [`durable_openai_agent.md`](https://github.com/eric-thomas-dagster/dagster-community-components-cli/blob/main/examples/durable_openai_agent.md).
+Three live end-to-end demos, one per capability:
+
+- [`durable_openai_agent.md`](https://github.com/eric-thomas-dagster/dagster-community-components-cli/blob/main/examples/durable_openai_agent.md) — a flaky tool proving the replay journal doesn't re-bill a completed LLM turn on retry.
+- [`durable_openai_agent_hitl.md`](https://github.com/eric-thomas-dagster/dagster-community-components-cli/blob/main/examples/durable_openai_agent_hitl.md) — human-in-the-loop park/resume, approved via an unmodified `slack_approval_gate`/`teams_approval_gate`.
+- [`durable_openai_agent_state_store.md`](https://github.com/eric-thomas-dagster/dagster-community-components-cli/blob/main/examples/durable_openai_agent_state_store.md) — the same replay journal, `StateStoreResource`-backed.

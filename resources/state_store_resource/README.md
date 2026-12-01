@@ -61,6 +61,8 @@ def my_asset(context, state_store_resource: StateStoreResource):
     state_store_resource.set(key, checkpoint + 1, ttl_seconds=86400)
 ```
 
+`value` isn't limited to a scalar counter like the one above -- it can be any JSON-serializable data: a dict, a list, a multi-KB blob, whatever a real retry needs to pick up where it left off. `durable_openai_agent`'s optional `state_store_resource_key` is the real-data example: it stores the `openai-agents` SDK's own `RunState.to_json()` -- the full conversation history, every tool call made so far with its real arguments, token usage -- not a counter at all. See its [Walkthrough demo](https://github.com/eric-thomas-dagster/dagster-community-components-cli/blob/main/examples/durable_openai_agent.md) for a live example, including a raw dump of what actually ends up in the backing file.
+
 ## Methods
 
 - `get(key, default=None)` -- returns the stored value, or `default` if the key is absent or its TTL has expired.
@@ -73,3 +75,7 @@ def my_asset(context, state_store_resource: StateStoreResource):
 - **Local backend** (a bare path, or `file://...`): every operation runs under a real `flock` on the backing JSON file, so concurrent reads/writes from multiple processes on the same machine are safe (one writer at a time).
 - **Remote fsspec backend** (`s3://`, `gs://`, ...): there is **no locking**. Concurrent writers can race and the last write wins. This is fine for the typical retry-recovery pattern (one attempt writes, a later attempt reads after the first one finished or crashed), but this resource is **not** a distributed-coordination primitive -- don't use it for anything that needs true mutual exclusion across machines.
 - The whole key space lives in one JSON file, loaded and rewritten in full on every write. This is simple and good enough for the "checkpoint a task's progress" use case it's built for; it is not meant to scale to a large, high-churn key space.
+
+## Walkthrough demo
+
+For a live end-to-end demo (`durable_openai_agent`'s replay journal and HITL `RunState` checkpoint, backed by this resource instead of a plain local path -- including a raw dump of the real entries this resource stores), see [`durable_openai_agent.md`](https://github.com/eric-thomas-dagster/dagster-community-components-cli/blob/main/examples/durable_openai_agent.md).

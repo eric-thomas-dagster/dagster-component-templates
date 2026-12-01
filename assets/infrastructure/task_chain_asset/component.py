@@ -339,7 +339,14 @@ class TaskChainAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
     retry_policy_max_retries: Optional[int] = Field(default=None, description="Max retries on asset failure. Defines a RetryPolicy. Retries the WHOLE chain from step 1, not just the failing step.")
     retry_policy_delay_seconds: Optional[int] = Field(default=None, description="Seconds between retries (default 1).")
-    retry_policy_backoff: str = Field(default="exponential", description="Backoff strategy: 'linear' or 'exponential'.")
+    retry_policy_backoff: Optional[str] = Field(
+        default="fixed",
+        description=(
+            "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own "
+            "BashOperator default), 'linear', or 'exponential'. null/None is treated the same "
+            "as 'fixed'."
+        ),
+    )
     pool: Optional[str] = Field(
         default=None,
         description=(
@@ -429,10 +436,16 @@ class TaskChainAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         _retry_policy = None
         if component.retry_policy_max_retries is not None:
             from dagster import Backoff, RetryPolicy
+            _backoff_name = (component.retry_policy_backoff or "fixed").lower()
+            # 'fixed' -> no backoff= kwarg at all. Confirmed against dagster's own
+            # calculate_delay(): backoff=None returns the constant base_delay on every
+            # attempt (no LINEAR/EXPONENTIAL member maps to "fixed" -- passing "fixed" to
+            # Backoff[...] raised a real KeyError before this fix).
+            _backoff = None if _backoff_name == "fixed" else Backoff[_backoff_name.upper()]
             _retry_policy = RetryPolicy(
                 max_retries=component.retry_policy_max_retries,
                 delay=component.retry_policy_delay_seconds or 1,
-                backoff=Backoff[component.retry_policy_backoff.upper()],
+                backoff=_backoff,
             )
 
         _freshness_policy_obj = (

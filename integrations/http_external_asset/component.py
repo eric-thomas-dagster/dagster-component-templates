@@ -495,7 +495,14 @@ class _RetryPolicySpec(dg.Model, dg.Resolvable):
     model_config = ConfigDict(extra="forbid")
     max_retries: int = Field(default=0)
     delay: Optional[float] = Field(default=None, description="Delay seconds between retries.")
-    backoff: Optional[Literal["linear", "exponential"]] = Field(default=None)
+    backoff: Optional[Literal["fixed", "linear", "exponential"]] = Field(
+        default="fixed",
+        description=(
+            "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own "
+            "BashOperator default), 'linear', or 'exponential'. null/None is treated the same "
+            "as 'fixed'."
+        ),
+    )
     jitter: Optional[Literal["full", "plus_minus"]] = Field(default=None)
 
 
@@ -738,7 +745,12 @@ def _build_retry_policy(spec: Optional[_RetryPolicySpec]):
     if spec is None or spec.max_retries <= 0:
         return None
     from dagster import Backoff, Jitter, RetryPolicy
-    backoff = Backoff[spec.backoff.upper()] if spec.backoff else None
+    _backoff_name = (spec.backoff or "fixed").lower()
+    # 'fixed' -> no backoff= kwarg at all. Confirmed against dagster's own
+    # calculate_delay(): backoff=None returns the constant base_delay on every
+    # attempt (no LINEAR/EXPONENTIAL member maps to "fixed" -- passing "fixed" to
+    # Backoff[...] raised a real KeyError before this fix).
+    backoff = None if _backoff_name == "fixed" else Backoff[_backoff_name.upper()]
     jitter_map = {"full": Jitter.FULL, "plus_minus": Jitter.PLUS_MINUS}
     return RetryPolicy(
         max_retries=spec.max_retries,

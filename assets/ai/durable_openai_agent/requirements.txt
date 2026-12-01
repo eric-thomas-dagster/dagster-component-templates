@@ -1,2 +1,21 @@
 openai-agents>=0.26.0
 openai>=1.30.0
+
+# The two pins below are NOT arbitrary -- confirmed live on Dagster+ Serverless
+# (2026-12-01). Serverless injects its own older OpenTelemetry auto-instrumentation
+# shadow copies of a few common libraries, which crash this component's dependency
+# chain at code-server boot / first run unless matched:
+#   - protobuf: the latest `dagster` pulls protobuf 7.x; Serverless's injected OTel
+#     layer ships an older protobuf *runtime* (6.33.6), and the gencode/runtime
+#     mismatch crash-loops the code server at boot. Pinning down to the sidecar's
+#     own version resolves cleanly against dagster's own constraint (no dagster
+#     downgrade needed).
+#   - anyio: Serverless's injected OTel layer also shadows `typing_extensions` with
+#     an older copy that predates `sentinel` (added in typing_extensions 4.14.0).
+#     anyio 4.11+ imports `sentinel` internally and crashes at first real run
+#     (constructing an `anyio.Event()`); anyio <4.11 never needs it.
+# Neither pin is needed for local dev or Hybrid deployments -- only Serverless's
+# auto-instrumentation layer causes this. Both are safe, recent-enough versions
+# otherwise.
+protobuf==6.33.6
+anyio>=4.10,<4.11

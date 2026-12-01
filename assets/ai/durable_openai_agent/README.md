@@ -128,6 +128,28 @@ attributes:
   storage_uri: s3://my-bucket/dagster/durable-openai-agent-state
 ```
 
+## Known Dagster+ Serverless compatibility note
+
+Confirmed live (2026-12-01): deploying this component to Dagster+ Serverless hits two real
+crashes caused by Serverless's own injected OpenTelemetry auto-instrumentation layer shadowing
+a couple of common libraries with older copies — not a bug in this component's own code:
+
+- **Code-server boot crash** (`VersionError: Detected incompatible Protobuf Gencode/Runtime
+  versions`): the latest `dagster` pulls `protobuf` 7.x; Serverless's injected OTel layer ships
+  an older protobuf *runtime* (6.33.6). Fixed by pinning `protobuf==6.33.6` (already in this
+  component's `requirements.txt`) — resolves cleanly against `dagster`'s own constraint, no
+  `dagster` downgrade needed.
+- **First-run crash** (`ImportError: cannot import name 'sentinel' from 'typing_extensions'`,
+  inside `anyio`): Serverless's injected layer also shadows `typing_extensions` with a copy
+  older than 4.14.0 (when `sentinel` was added); `anyio` 4.11+ imports it internally. Fixed by
+  pinning `anyio>=4.10,<4.11` (already in `requirements.txt`) — the last release before `anyio`
+  started needing it.
+
+Neither pin matters for local dev or Hybrid deployments — only Serverless's auto-instrumentation
+layer causes this. If a future `openai-agents`/`openai` release needs a newer `anyio`/`protobuf`
+than these pins allow, re-check whether Serverless's own OTel layer has caught up before
+loosening them.
+
 ## `durable_openai_agent` vs `openai_agent`
 
 Use **`durable_openai_agent`** when the agent's tools are hosted tools and/or local function

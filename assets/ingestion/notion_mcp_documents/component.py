@@ -736,7 +736,14 @@ class NotionMcpDocumentsComponent(dg.Component, dg.Model, dg.Resolvable):
     freshness_cron: Optional[str] = Field(default=None, description="Cron schedule string for the freshness policy.")
     retry_policy_max_retries: Optional[int] = Field(default=None, description="Max retries on asset failure (distinct from max_retries, which retries individual MCP tool calls).")
     retry_policy_delay_seconds: Optional[int] = Field(default=None, description="Seconds between asset-level retries (default 1).")
-    retry_policy_backoff: str = Field(default="exponential", description="Backoff strategy: 'linear' or 'exponential'.")
+    retry_policy_backoff: str = Field(
+        default="fixed",
+        description=(
+            "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own "
+            "BashOperator default), 'linear', or 'exponential'. null/None is treated the same "
+            "as 'fixed'."
+        ),
+    )
     include_preview_metadata: bool = Field(default=True, description="Include a sample data preview in metadata. Every cell is truncated to 200 chars (see _safe_preview_markdown) so a large page's full content can't blow past a materialization event's size limit.")
     preview_rows: int = Field(default=25, ge=1, le=500, description="Rows to include in the preview metadata.")
 
@@ -826,10 +833,16 @@ class NotionMcpDocumentsComponent(dg.Component, dg.Model, dg.Resolvable):
         _retry_policy = None
         if self.retry_policy_max_retries is not None:
             from dagster import Backoff, RetryPolicy
+            _backoff_name = (self.retry_policy_backoff or "fixed").lower()
+            # 'fixed' -> no backoff= kwarg at all. Confirmed against dagster's own
+            # calculate_delay(): backoff=None returns the constant base_delay on every
+            # attempt (no LINEAR/EXPONENTIAL member maps to "fixed" -- passing "fixed" to
+            # Backoff[...] raised a real KeyError before this fix).
+            _backoff = None if _backoff_name == "fixed" else Backoff[_backoff_name.upper()]
             _retry_policy = RetryPolicy(
                 max_retries=self.retry_policy_max_retries,
                 delay=self.retry_policy_delay_seconds or 1,
-                backoff=Backoff[self.retry_policy_backoff.upper()],
+                backoff=_backoff,
             )
 
         partitions_def = _build_partitions_def(

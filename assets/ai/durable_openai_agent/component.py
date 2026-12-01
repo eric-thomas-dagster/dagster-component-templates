@@ -45,6 +45,15 @@ pointed at this component's `approval_dir`) approves these tool calls with zero 
 to either gate — proven by a real end-to-end test in each gate's own test suite, not assumed.
 See the README's "Human-in-the-loop" section for the worked example.
 
+`state_store_resource_key` (optional): backs the replay journal AND the HITL RunState checkpoint
+with a shared `state_store_resource` (`StateStoreResource.get/set/clear`) instead of
+`journal_dir`/`approval_dir`'s own local-or-fsspec files. `approval_dir` is STILL required
+whenever `tools_requiring_approval` is set either way -- the pending-approval record itself
+always stays a real file there, since slack_approval_gate/teams_approval_gate read/write it as a
+file and are not being changed; only the checkpoint blob (nothing outside this component reads it
+directly) moves into the resource. See the README's "Optional: backing the journal and checkpoint
+with `state_store_resource_key`" section for the worked example.
+
 Use `durable_openai_agent` instead of `openai_agent` when: the agent's tool calls are
 hosted tools only (or local function tools you list in `tools`), you're on `retry_policy`
 and want retries to not re-bill completed turns, and you don't need MCP servers. Use
@@ -149,26 +158,39 @@ class _Journal:
     read once at construction, appended to in memory + rewritten on every miss, deleted on
     a fully successful run."""
 
-    def __init__(self, journal_dir: str, run_id: str, asset_name: str, logger=None):
+    def __init__(self, journal_dir: str, run_id: str, asset_name: str, logger=None, state_resource=None):
+        """`state_resource`, when given (a `StateStoreResource` from `state_store_resource_key`),
+        replaces the local/fsspec JSON file entirely -- every entry becomes its own
+        `state_resource.get/set(f"{run_id}:{asset_name}:{key}", ...)` call and `clear()` becomes
+        `state_resource.clear(prefix=f"{run_id}:{asset_name}:")`. `journal_dir` is still accepted
+        (and ignored) in that mode so callers don't need an `if` at the construction site."""
+        self._resource = state_resource
+        self._resource_prefix = f"{run_id}:{asset_name}:"
         self._path = os.path.join(os.path.expanduser(journal_dir), run_id, f"{asset_name}.json")
         self._logger = logger or (lambda msg: None)
         self.model_calls = 0
         self.model_replays = 0
         self.tool_calls = 0
         self.tool_replays = 0
-        if os.path.isfile(self._path):
-            try:
-                with open(self._path, "r", encoding="utf-8") as f:
-                    self._entries: Dict[str, str] = json.load(f)
-            except (OSError, ValueError):
+        if state_resource is None:
+            if os.path.isfile(self._path):
+                try:
+                    with open(self._path, "r", encoding="utf-8") as f:
+                        self._entries: Dict[str, str] = json.load(f)
+                except (OSError, ValueError):
+                    self._entries = {}
+            else:
                 self._entries = {}
-        else:
-            self._entries = {}
 
     def get(self, key: str) -> Optional[str]:
+        if self._resource is not None:
+            return self._resource.get(self._resource_prefix + key)
         return self._entries.get(key)
 
     def put(self, key: str, value_json: str) -> None:
+        if self._resource is not None:
+            self._resource.set(self._resource_prefix + key, value_json)
+            return
         self._entries[key] = value_json
         os.makedirs(os.path.dirname(self._path), exist_ok=True)
         tmp_path = self._path + ".tmp"
@@ -177,6 +199,9 @@ class _Journal:
         os.replace(tmp_path, self._path)
 
     def clear(self) -> None:
+        if self._resource is not None:
+            self._resource.clear(prefix=self._resource_prefix)
+            return
         try:
             if os.path.isfile(self._path):
                 os.remove(self._path)
@@ -358,19 +383,31 @@ def _describe_interruptions(interruptions: List[Any]) -> str:
 def _park(
     *, approval_dir: str, asset_name: str, state_json: Any, interruptions: List[Any],
     park_expires_hours: Optional[float], on_approval_timeout: str, max_resumes: int,
-    resume_count: int, of_run: str,
+    resume_count: int, of_run: str, state_resource=None,
 ) -> Dict[str, str]:
     """Writes the RunState checkpoint + the agentic_pipeline-shaped pending record a
     slack_approval_gate/teams_approval_gate `target: agentic_pipeline` instance can already
-    approve/reject unchanged. Returns {"key": ..., "checkpoint_id": ...}."""
+    approve/reject unchanged. Returns {"key": ..., "checkpoint_id": ...}.
+
+    The pending record itself ALWAYS stays a real file under `approval_dir` -- the gates read
+    it as a file via their own inlined `_ApprovalFS` and are not being changed. Only the
+    checkpoint blob (nothing outside this component ever reads it directly) moves into
+    `state_resource` when one is configured; `checkpoint_path` in the pending record then holds
+    a state-store key instead of a filesystem path -- `checkpoint_backend` says which."""
     fs = _ApprovalFS(approval_dir)
     fingerprint = _fingerprint([(item.tool_name, _interruption_args(item)) for item in interruptions])
     key = _approval_key(f"{asset_name}.{fingerprint[:12]}")
     checkpoint_id = key
 
-    fs.mkdir("checkpoints")
-    checkpoint_path = fs.path("checkpoints", f"{checkpoint_id}.json")
-    fs.write_json(checkpoint_path, state_json)
+    if state_resource is not None:
+        checkpoint_path = f"{asset_name}:checkpoint:{checkpoint_id}"
+        state_resource.set(checkpoint_path, json.dumps(state_json, default=str))
+        checkpoint_backend = "resource"
+    else:
+        fs.mkdir("checkpoints")
+        checkpoint_path = fs.path("checkpoints", f"{checkpoint_id}.json")
+        fs.write_json(checkpoint_path, state_json)
+        checkpoint_backend = "file"
 
     summary = _describe_interruptions(interruptions)
     now = datetime.now(timezone.utc)
@@ -391,6 +428,7 @@ def _park(
         "component": "durable_openai_agent", "asset_name": asset_name,
         "requested_at": now.isoformat(), "of_run": of_run,
         "checkpoint_id": checkpoint_id, "checkpoint_path": checkpoint_path,
+        "checkpoint_backend": checkpoint_backend,
         "expires_at": expires.isoformat() if expires else None, "on_timeout": on_approval_timeout,
         "resume_count": resume_count, "max_resumes": max_resumes,
     })
@@ -498,6 +536,20 @@ class DurableOpenAIAgentComponent(Component, Model, Resolvable):
         default=30,
         description="How often the generated `{asset_name}_approval_resume_sensor` checks `approval_dir` for a decision. Only relevant when `approval_dir` is set.",
     )
+    state_store_resource_key: Optional[str] = Field(
+        default=None,
+        description=(
+            "Optional StateStoreResource resource_key (from StateStoreResourceComponent) to "
+            "persist the replay journal and HITL RunState checkpoints in, instead of "
+            "journal_dir / approval_dir's checkpoints/ subfolder. Ignored when unset (falls "
+            "back to the plain local/fsspec paths). `approval_dir` is STILL required whenever "
+            "`tools_requiring_approval` is set, resource or not -- the pending-approval record "
+            "itself always stays a real file there, since slack_approval_gate/teams_approval_gate "
+            "read and write it as a file; only the RunState checkpoint blob (nothing outside "
+            "this component ever reads it) moves into the resource."
+        ),
+        json_schema_extra={"x-dagster-resource-type": ["StateStoreResource"]},
+    )
 
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name.")
     description: Optional[str] = Field(default=None, description="Asset description.")
@@ -588,6 +640,8 @@ class DurableOpenAIAgentComponent(Component, Model, Resolvable):
         park_expires_hours = self.park_expires_hours
         on_approval_timeout = self.on_approval_timeout
         max_resumes = self.max_resumes
+        state_store_resource_key = self.state_store_resource_key
+        required_resource_keys = {state_store_resource_key} if state_store_resource_key else set()
         group_name = self.group_name
         description = self.description
         owners = self.owners or []
@@ -621,6 +675,7 @@ class DurableOpenAIAgentComponent(Component, Model, Resolvable):
             retry_policy=_retry_policy,
             deps=deps_keys,
             automation_condition=self.automation_condition,
+            required_resource_keys=required_resource_keys,
         )
         def _durable_agent_asset(context: AssetExecutionContext) -> Dict[str, Any]:
             run_tags = context.run.tags
@@ -629,6 +684,10 @@ class DurableOpenAIAgentComponent(Component, Model, Resolvable):
             resume_rejection_message = run_tags.get("durable_openai_agent/rejection_message") or None
             resume_count = int(run_tags.get("durable_openai_agent/resume_count") or 0)
             resume_of_run = run_tags.get("durable_openai_agent/of_run") or None
+            state_resource = (
+                getattr(context.resources, state_store_resource_key, None)
+                if state_store_resource_key else None
+            )
 
             try:
                 result = _run_durable_agent(
@@ -656,6 +715,7 @@ class DurableOpenAIAgentComponent(Component, Model, Resolvable):
                     resume_rejection_message=resume_rejection_message,
                     resume_count=resume_count,
                     resume_of_run=resume_of_run,
+                    state_resource=state_resource,
                 )
             except Exception as e:  # noqa: BLE001
                 raise Failure(
@@ -813,6 +873,7 @@ def _run_durable_agent(
     resume_rejection_message: Optional[str],
     resume_count: int,
     resume_of_run: Optional[str],
+    state_resource=None,
 ) -> Dict[str, Any]:
     import agents
     from openai import AsyncOpenAI
@@ -821,7 +882,7 @@ def _run_durable_agent(
     if not api_key:
         raise RuntimeError(f"durable_openai_agent: env var {api_key_env_var!r} is not set.")
 
-    journal = _Journal(journal_dir, run_id, asset_name, logger=log.info if log else None)
+    journal = _Journal(journal_dir, run_id, asset_name, logger=log.info if log else None, state_resource=state_resource)
 
     client = AsyncOpenAI(api_key=api_key)
     inner_model = agents.OpenAIResponsesModel(model=model_name, openai_client=client)
@@ -856,8 +917,19 @@ def _run_durable_agent(
     # own, so that's exactly what run_sync expects).
     attempt_count = resume_count if resume_checkpoint_path else 0
     if resume_checkpoint_path:
-        fs = _ApprovalFS(approval_dir)
-        state_json = fs.read_json(resume_checkpoint_path)
+        if state_resource is not None:
+            raw = state_resource.get(resume_checkpoint_path)
+            if raw is None:
+                raise RuntimeError(
+                    f"durable_openai_agent: no checkpoint found in the state store for key "
+                    f"{resume_checkpoint_path!r} -- it may have been cleared, or this run was "
+                    "tagged to resume against a different state_store_resource_key than the one "
+                    "configured now."
+                )
+            state_json = json.loads(raw)
+        else:
+            fs = _ApprovalFS(approval_dir)
+            state_json = fs.read_json(resume_checkpoint_path)
         # RunState.from_json is async (confirmed: unlike to_json/get_interruptions/approve/
         # reject, which are plain sync methods) -- run it in its own, self-contained event loop
         # that closes before Runner.run_sync below creates its own (run_sync refuses to run
@@ -898,6 +970,7 @@ def _run_durable_agent(
             interruptions=result.interruptions, park_expires_hours=park_expires_hours,
             on_approval_timeout=on_approval_timeout, max_resumes=max_resumes,
             resume_count=attempt_count, of_run=resume_of_run or run_id,
+            state_resource=state_resource,
         )
         # The RunState (not the per-call journal) carries everything needed to resume -- its
         # job ends at the park boundary, same as on a normal success.

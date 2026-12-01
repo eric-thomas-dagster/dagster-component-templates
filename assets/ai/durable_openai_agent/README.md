@@ -88,6 +88,46 @@ one logical run (an agent that keeps requesting new approval-gated calls fails l
 of parking forever). Only local function tools can be approval-gated — hosted tools have no
 user-supplied callable to pause.
 
+## Optional: backing the journal and checkpoint with `state_store_resource_key`
+
+By default the replay journal (`journal_dir`) and the HITL `RunState` checkpoint (a
+`checkpoints/` subfolder under `approval_dir`) are plain local/fsspec JSON files. Set
+`state_store_resource_key` to a [`state_store_resource`](../../../resources/state_store_resource)
+instance's `resource_key` instead, and both move into that resource's `get`/`set`/`clear` store
+(local path or `s3://`/`gs://`/... via fsspec, same as `journal_dir`/`approval_dir` support
+today — the difference is one shared, reusable resource other components can also use, instead
+of each component inlining its own file I/O).
+
+**`approval_dir` is still required whenever `tools_requiring_approval` is set, resource or
+not.** The pending-approval record itself — the thing `slack_approval_gate`/`teams_approval_gate`
+read and write — always stays a real file there; those gates were not changed to know about
+`state_store_resource_key`, and shouldn't need to be. Only the RunState checkpoint *blob*
+(nothing outside this component ever reads it directly) moves into the resource — the pending
+record's `checkpoint_path` field then holds a state-store key instead of a file path, and a new
+`checkpoint_backend` field (`"file"` or `"resource"`) says which.
+
+```yaml
+type: dagster_community_components.DurableOpenAIAgentComponent
+attributes:
+  asset_name: account_closure_agent
+  prompt: "Close account 4821 per the customer's request."
+  tools:
+    - myproject.tools:close_account
+  tools_requiring_approval:
+    - myproject.tools:close_account
+  approval_dir: /var/dagster/account_closure_approvals   # still required -- the pending record stays a file here
+  state_store_resource_key: durable_agent_state           # journal + RunState checkpoint move here instead
+```
+
+paired with, elsewhere in the same project's `defs/`:
+
+```yaml
+type: dagster_community_components.StateStoreResourceComponent
+attributes:
+  resource_key: durable_agent_state
+  storage_uri: s3://my-bucket/dagster/durable-openai-agent-state
+```
+
 ## `durable_openai_agent` vs `openai_agent`
 
 Use **`durable_openai_agent`** when the agent's tools are hosted tools and/or local function
@@ -160,6 +200,7 @@ scratch.
 | `on_approval_timeout` | `Literal['reject', 'fail']` | `"reject"` | What the resume sensor does when `park_expires_hours` elapses with no decision written: 'reject' (default) resumes the run treating every pending tool call as rejected; 'fail' stops polling that approval and leaves it pa… _(full docs in schema.json + component README)_ |
 | `max_resumes` | `int` | `3` | Safety bound on repeated park cycles for one logical run -- if the agent keeps requesting new approval-gated calls past this many resumes, the run fails loudly instead of parking forever. |
 | `approval_poll_interval_seconds` | `int` | `30` | How often the generated `{asset_name}_approval_resume_sensor` checks `approval_dir` for a decision. Only relevant when `approval_dir` is set. |
+| `state_store_resource_key` | `str` | — | Optional StateStoreResource resource_key (from StateStoreResourceComponent) to persist the replay journal and HITL RunState checkpoints in, instead of journal_dir / approval_dir's checkpoints/ subfolder. Ignored when uns… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 

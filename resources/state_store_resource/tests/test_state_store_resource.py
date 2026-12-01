@@ -52,6 +52,32 @@ def test_clear_prefix_removes_only_matching_keys(tmp_path):
     assert r.get("run2:a") == 3
 
 
+def test_list_empty_store_returns_empty_list(tmp_path):
+    r = _resource(tmp_path)
+    assert r.list() == []
+    assert r.list(prefix="anything:") == []
+
+
+def test_list_prefix_returns_only_matching_keys(tmp_path):
+    r = _resource(tmp_path)
+    r.set("run1:a", 1)
+    r.set("run1:b", 2)
+    r.set("run2:a", 3)
+    assert sorted(r.list(prefix="run1:")) == ["run1:a", "run1:b"]
+    assert r.list(prefix="run2:") == ["run2:a"]
+    assert sorted(r.list()) == ["run1:a", "run1:b", "run2:a"]
+    assert r.list(prefix="nope:") == []
+
+
+def test_list_includes_ttl_expired_keys(tmp_path):
+    """list() does not apply TTL filtering -- only get() does."""
+    r = _resource(tmp_path)
+    r.set("k", "v", ttl_seconds=0.01)
+    time.sleep(0.05)
+    assert r.get("k") is None
+    assert r.list() == ["k"]
+
+
 def test_ttl_expiry_treats_entry_as_absent_after_ttl(tmp_path):
     r = _resource(tmp_path)
     r.set("k", "v", ttl_seconds=0.05)

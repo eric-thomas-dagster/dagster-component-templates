@@ -27,14 +27,14 @@ retry recovery" use case; it is not a distributed-coordination primitive.
 import json
 import time
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, List, Optional
 
 import dagster as dg
 from pydantic import Field
 
 
 class StateStoreResource(dg.ConfigurableResource):
-    """Persistent get/set/delete/clear key-value state, with optional per-key TTL."""
+    """Persistent get/set/delete/clear/list key-value state, with optional per-key TTL."""
 
     storage_uri: str
 
@@ -116,6 +116,15 @@ class StateStoreResource(dg.ConfigurableResource):
                 self._write_all(data)
         self._with_lock(_op)
 
+    def list(self, prefix: str = "") -> List[str]:
+        """Keys currently in the store whose name starts with `prefix` (default: every key).
+        Does not filter out TTL-expired entries -- a key an expired entry still occupies is
+        listed; `get` is what applies TTL expiry, not `list`."""
+        def _op():
+            data = self._read_all()
+            return [k for k in data if k.startswith(prefix)]
+        return self._with_lock(_op)
+
     def clear(self, prefix: Optional[str] = None) -> int:
         """Delete every key (prefix=None) or every key starting with prefix. Returns
         the number of keys deleted."""
@@ -137,10 +146,10 @@ class StateStoreResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """Register a StateStoreResource for use by other components, ops, or assets.
 
     Call `context.resources.<resource_key>.get(key)` / `.set(key, value,
-    ttl_seconds=...)` / `.delete(key)` / `.clear(prefix=...)` from your own op or
-    asset to persist state that survives a crash or retry within the same run (or
-    across runs, if you choose a fixed key) -- this component does not itself
-    materialize anything.
+    ttl_seconds=...)` / `.delete(key)` / `.list(prefix=...)` / `.clear(prefix=...)`
+    from your own op or asset to persist state that survives a crash or retry
+    within the same run (or across runs, if you choose a fixed key) -- this
+    component does not itself materialize anything.
     """
 
     resource_key: str = Field(default="state_store_resource", description="Key used to register this resource. Other components reference it via resource_key.")

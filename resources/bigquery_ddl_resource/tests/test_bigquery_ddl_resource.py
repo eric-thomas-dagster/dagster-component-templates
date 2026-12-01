@@ -72,17 +72,24 @@ def test_delete_dataset_reports_not_found_after(mock_client_cls, _mock_creds, mo
     assert result["exists_after_delete"] is False
 
 
-def test_requires_credentials(mod):
-    import os
+@patch("google.cloud.bigquery.Client")
+def test_no_credentials_falls_back_to_adc(mock_client_cls, mod, monkeypatch):
+    """No credentials/credentials_path/credentials_env_var/GOOGLE_APPLICATION_CREDENTIALS set
+    -> construction doesn't raise, and bigquery.Client is called with no `credentials=` kwarg at
+    all, so the real client library resolves Application Default Credentials itself."""
+    monkeypatch.delenv("GOOGLE_APPLICATION_CREDENTIALS", raising=False)
+    mock_client = MagicMock()
+    mock_client_cls.return_value = mock_client
+    created = MagicMock(location="US", labels=None)
+    mock_client.create_dataset.return_value = created
 
-    resource = mod.BigQueryDdlResource()
-    env_backup = os.environ.pop("GOOGLE_APPLICATION_CREDENTIALS", None)
-    try:
-        with pytest.raises(Exception, match="credentials"):
-            resource.ensure_dataset("analytics")
-    finally:
-        if env_backup is not None:
-            os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = env_backup
+    resource = mod.BigQueryDdlResource(project_id="my-proj")
+    resource.ensure_dataset("analytics")
+
+    mock_client_cls.assert_called_once()
+    _, kwargs = mock_client_cls.call_args
+    assert "credentials" not in kwargs
+    assert kwargs.get("project") == "my-proj"
 
 
 @patch("google.oauth2.service_account.Credentials.from_service_account_info", return_value=MagicMock())

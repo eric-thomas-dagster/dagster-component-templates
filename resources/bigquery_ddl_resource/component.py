@@ -52,7 +52,15 @@ def _bigquery_client(credentials, credentials_path, credentials_env_var, project
             with open(cred_path, "r") as fh:
                 creds_dict = json.load(fh)
     if creds_dict is None:
-        raise ValueError("provide credentials, credentials_path, credentials_env_var, or set GOOGLE_APPLICATION_CREDENTIALS.")
+        # No explicit credentials source given -- fall back to Application Default
+        # Credentials. Pass no `credentials=` kwarg at all so `bigquery.Client` resolves
+        # ADC itself (GOOGLE_APPLICATION_CREDENTIALS, the gcloud SDK's own default login,
+        # or the GCE/Cloud Run/Cloud Function metadata server, in that order -- confirmed
+        # against google-cloud-bigquery's own client construction, which already does this
+        # whenever `credentials` is omitted; no need to call `google.auth.default()`
+        # ourselves first).
+        project = project_id
+        return bigquery.Client(project=project, location=location), project
     sa_creds = service_account.Credentials.from_service_account_info(creds_dict)
     project = project_id or creds_dict.get("project_id")
     return bigquery.Client(credentials=sa_creds, project=project, location=location), project
@@ -293,7 +301,7 @@ class BigQueryDdlResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     resource_key: str = Field(default="bigquery_ddl_resource", description="Key used to register this resource. Other components reference it via resource_key.")
     credentials: Optional[Dict[str, Any]] = Field(default=None, description="Service-account JSON as a dict.")
     credentials_path: Optional[str] = Field(default=None, description="Path to a service-account JSON file.")
-    credentials_env_var: Optional[str] = Field(default=None, description="Env var containing the service-account JSON as a string (same convention as bigquery_resource's/dataproc_resource's gcp_credentials_env_var). Checked after credentials and credentials_path; falls back to GOOGLE_APPLICATION_CREDENTIALS if none of the three are set.")
+    credentials_env_var: Optional[str] = Field(default=None, description="Env var containing the service-account JSON as a string (same convention as bigquery_resource's/dataproc_resource's gcp_credentials_env_var). Checked after credentials and credentials_path; falls back to GOOGLE_APPLICATION_CREDENTIALS, then to full Application Default Credentials (gcloud SDK default login, or the GCE/Cloud Run/Cloud Function metadata server) if none of the three are set.")
     project_id: Optional[str] = Field(default=None, description="GCP project. Defaults to the service account's own project.")
     location: Optional[str] = Field(default=None, description="Default BigQuery location, e.g. 'US' or 'EU'. Can be overridden per ensure_dataset() call.")
 

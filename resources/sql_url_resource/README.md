@@ -104,3 +104,36 @@ unfilled parameter would. This is an inherent limitation of named-parameter SQL,
 something this resource works around; if you need a literal colon in a query that also
 has real bind parameters, escape or avoid it in that string (e.g. build it outside the
 query and bind it as its own parameter instead).
+
+## Hook-shaped methods (Airflow `DbApiHook` parity)
+
+Code converted from an Airflow `SqliteHook`/`PostgresHook`/generic DB-API hook commonly calls
+`get_records`/`get_first`/`get_pandas_df`/`insert_rows`/`run` rather than `execute`. This
+resource has all five, built on the same `get_engine()`/`execute()` machinery above:
+
+```python
+rows = sql_url_resource.get_records("SELECT id, name FROM users ORDER BY id")   # [(1, "Ada"), (2, "Bea")]
+first = sql_url_resource.get_first("SELECT id FROM users WHERE id = 999")       # None if no rows
+df = sql_url_resource.get_pandas_df("SELECT * FROM users")                      # requires pandas
+
+n = sql_url_resource.insert_rows("users", [(3, "Cy", True)], target_fields=["id", "name", "active"])
+
+# A ';'-separated multi-statement string, or an explicit list -- return_last=True (default)
+# returns only the last statement's rows, matching Airflow's own default.
+result = sql_url_resource.run("CREATE TABLE t (id INTEGER); INSERT INTO t VALUES (1); SELECT * FROM t")
+```
+
+- `get_records(query, params=None, max_rows=None) -> list[tuple]` -- same as `execute()` but
+  rows come back as tuples (positional order) instead of dicts.
+- `get_first(query, params=None) -> tuple | None` -- first row only, or `None`.
+- `get_pandas_df(query, params=None) -> pandas.DataFrame` -- optional dependency; raises a
+  clear `ImportError` if `pandas` isn't installed.
+- `insert_rows(table, rows, target_fields=None, replace=False, commit_every=1000) -> int` --
+  bulk insert via SQLAlchemy named bind params (portable across every dialect, not just
+  sqlite's `?` placeholder style). `replace=True` (upsert-on-conflict) is currently only
+  implemented for sqlite (`INSERT OR REPLACE`); other dialects raise `NotImplementedError`
+  rather than silently emitting a plain insert that would hit a constraint violation instead.
+- `run(sql, parameters=None, autocommit=None, return_last=True)` -- a single statement, a
+  `;`-separated multi-statement string, or an explicit `list[str]`. Splitting a string on `;`
+  is a plain text split, not a SQL parser -- pass a `list[str]` if any statement contains a
+  literal semicolon.

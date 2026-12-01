@@ -244,3 +244,141 @@ def test_missing_all_url_options_raises(mod):
     import pytest
     with pytest.raises(ValueError, match="connection_url"):
         mod.SQLUrlResourceComponent().build_defs(context=None)
+
+
+# --- hook-shaped return methods (Airflow DbApiHook parity) ------------------
+
+def test_get_records_returns_tuples(mod, db_url):
+    resource = mod.SQLUrlResource(connection_url=db_url)
+    _seed(resource, mod)
+
+    rows = resource.get_records("SELECT id, name FROM users ORDER BY id")
+
+    assert rows == [(1, "Ada"), (2, "Bea")]
+
+
+def test_get_records_max_rows(mod, db_url):
+    resource = mod.SQLUrlResource(connection_url=db_url)
+    _seed(resource, mod)
+
+    rows = resource.get_records("SELECT id FROM users ORDER BY id", max_rows=1)
+
+    assert rows == [(1,)]
+
+
+def test_get_first_returns_first_row_or_none(mod, db_url):
+    resource = mod.SQLUrlResource(connection_url=db_url)
+    _seed(resource, mod)
+
+    assert resource.get_first("SELECT id, name FROM users ORDER BY id") == (1, "Ada")
+    assert resource.get_first("SELECT id FROM users WHERE id = 999") is None
+
+
+def test_get_pandas_df_returns_dataframe(mod, db_url):
+    pd = pytest.importorskip("pandas")
+    resource = mod.SQLUrlResource(connection_url=db_url)
+    _seed(resource, mod)
+
+    df = resource.get_pandas_df("SELECT id, name FROM users ORDER BY id")
+
+    assert isinstance(df, pd.DataFrame)
+    assert list(df["name"]) == ["Ada", "Bea"]
+
+
+def test_get_pandas_df_with_positional_params(mod, db_url):
+    pytest.importorskip("pandas")
+    resource = mod.SQLUrlResource(connection_url=db_url)
+    _seed(resource, mod)
+
+    df = resource.get_pandas_df("SELECT name FROM users WHERE id = ?", [1])
+
+    assert list(df["name"]) == ["Ada"]
+
+
+def test_insert_rows_bulk_inserts(mod, db_url):
+    resource = mod.SQLUrlResource(connection_url=db_url)
+    _seed(resource, mod)
+
+    n = resource.insert_rows("users", [(3, "Cy", True), (4, "Di", False)], target_fields=["id", "name", "active"])
+
+    assert n == 2
+    rows = resource.get_records("SELECT id, name FROM users ORDER BY id")
+    assert rows == [(1, "Ada"), (2, "Bea"), (3, "Cy"), (4, "Di")]
+
+
+def test_insert_rows_empty_list_is_noop(mod, db_url):
+    resource = mod.SQLUrlResource(connection_url=db_url)
+    _seed(resource, mod)
+
+    assert resource.insert_rows("users", []) == 0
+
+
+def test_insert_rows_replace_sqlite(mod, db_url):
+    resource = mod.SQLUrlResource(connection_url=db_url)
+    _seed(resource, mod)
+
+    n = resource.insert_rows("users", [(1, "Ada-updated", True)], target_fields=["id", "name", "active"], replace=True)
+
+    assert n == 1
+    assert resource.get_first("SELECT name FROM users WHERE id = 1") == ("Ada-updated",)
+
+
+def test_insert_rows_replace_unsupported_dialect_raises(mod, db_url, monkeypatch):
+    """Exercise the dialect gate without needing a real non-sqlite driver installed --
+    monkeypatch get_engine() to report a non-sqlite dialect name, same engine otherwise."""
+    resource = mod.SQLUrlResource(connection_url=db_url)
+    real_engine = resource.get_engine()
+
+    class _FakeDialect:
+        name = "postgresql"
+
+    class _FakeEngine:
+        dialect = _FakeDialect()
+
+        def begin(self):
+            return real_engine.begin()
+
+    monkeypatch.setattr(mod.SQLUrlResource, "get_engine", lambda self: _FakeEngine())
+
+    with pytest.raises(NotImplementedError, match="sqlite"):
+        resource.insert_rows("users", [(1, "x")], replace=True)
+
+
+def test_run_single_statement_returns_rows(mod, db_url):
+    resource = mod.SQLUrlResource(connection_url=db_url)
+    _seed(resource, mod)
+
+    rows = resource.run("SELECT id, name FROM users ORDER BY id")
+
+    assert rows == [{"id": 1, "name": "Ada"}, {"id": 2, "name": "Bea"}]
+
+
+def test_run_multi_statement_return_last_true(mod, db_url):
+    resource = mod.SQLUrlResource(connection_url=db_url)
+
+    result = resource.run(
+        "CREATE TABLE t2 (id INTEGER); INSERT INTO t2 (id) VALUES (1); SELECT id FROM t2"
+    )
+
+    assert result == [{"id": 1}]
+
+
+def test_run_multi_statement_return_last_false(mod, db_url):
+    resource = mod.SQLUrlResource(connection_url=db_url)
+
+    result = resource.run(
+        "CREATE TABLE t3 (id INTEGER); INSERT INTO t3 (id) VALUES (1); SELECT id FROM t3",
+        return_last=False,
+    )
+
+    assert len(result) == 3
+    assert result[-1] == [{"id": 1}]
+
+
+def test_run_explicit_statement_list(mod, db_url):
+    resource = mod.SQLUrlResource(connection_url=db_url)
+    _seed(resource, mod)
+
+    result = resource.run(["SELECT id FROM users ORDER BY id"])
+
+    assert result == [{"id": 1}, {"id": 2}]

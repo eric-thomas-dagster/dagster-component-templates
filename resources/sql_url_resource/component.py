@@ -118,6 +118,162 @@ class SQLUrlResource(dg.ConfigurableResource):
                     all_rows.append([])
         return all_rows
 
+    def get_records(
+        self,
+        query: str,
+        params: Optional[Union[Dict[str, Any], List[Any], tuple]] = None,
+        max_rows: Optional[int] = None,
+    ) -> List[tuple]:
+        """Like `execute()`, but returns rows as tuples (column values in positional
+        order) instead of dicts -- matching Airflow's `DbApiHook.get_records()`, for
+        code written against that shape."""
+        from sqlalchemy import text
+
+        engine = self.get_engine()
+        with engine.connect() as conn:
+            if isinstance(params, dict):
+                result = conn.execute(text(query), params)
+            elif params:
+                result = conn.exec_driver_sql(query, tuple(params) if isinstance(params, list) else params)
+            else:
+                result = conn.exec_driver_sql(query)
+            if result.returns_rows:
+                rows = []
+                for i, row in enumerate(result):
+                    if max_rows is not None and i >= max_rows:
+                        break
+                    rows.append(tuple(row))
+            else:
+                rows = []
+            conn.commit()
+        return rows
+
+    def get_first(
+        self,
+        query: str,
+        params: Optional[Union[Dict[str, Any], List[Any], tuple]] = None,
+    ) -> Optional[tuple]:
+        """First row only (as a tuple), or `None` if the query returns no rows --
+        matching Airflow's `DbApiHook.get_first()`."""
+        rows = self.get_records(query, params=params, max_rows=1)
+        return rows[0] if rows else None
+
+    def get_pandas_df(
+        self,
+        query: str,
+        params: Optional[Union[Dict[str, Any], List[Any], tuple]] = None,
+    ):
+        """Query results as a `pandas.DataFrame` -- matching Airflow's
+        `DbApiHook.get_pandas_df()`. `pandas` is an optional dependency of this
+        resource (not required unless you call this method)."""
+        try:
+            import pandas as pd
+        except ImportError as e:
+            raise ImportError("get_pandas_df() requires pandas: pip install pandas") from e
+        from sqlalchemy import text
+
+        engine = self.get_engine()
+        with engine.connect() as conn:
+            if isinstance(params, dict):
+                return pd.read_sql(text(query), conn, params=params)
+            if params:
+                # pandas.read_sql's positional-param support is DBAPI-paramstyle-specific
+                # and inconsistent across dialects; go through exec_driver_sql (same
+                # positional-binding path execute()/get_records() already use) and build
+                # the DataFrame from the result instead, so this stays dialect-agnostic.
+                result = conn.exec_driver_sql(query, tuple(params) if isinstance(params, list) else params)
+                cols = list(result.keys()) if result.returns_rows else []
+                data = [tuple(row) for row in result] if result.returns_rows else []
+                return pd.DataFrame(data, columns=cols)
+            return pd.read_sql(text(query), conn)
+
+    def insert_rows(
+        self,
+        table: str,
+        rows: List[Union[tuple, list]],
+        target_fields: Optional[List[str]] = None,
+        replace: bool = False,
+        commit_every: int = 1000,
+    ) -> int:
+        """Bulk-insert `rows` (an iterable of tuples/lists, column values in
+        positional order) into `table` -- matching Airflow's `DbApiHook.insert_rows()`.
+        `target_fields`, if given, names the columns `rows`' values correspond to (an
+        explicit column list in the generated INSERT); omit it to rely on the table's
+        own natural column order. Batches every `commit_every` rows into one
+        transaction (default 1000, matching Airflow's own default). Returns the number
+        of rows inserted.
+
+        `replace=True` (upsert-on-conflict) is currently only implemented for sqlite
+        (`INSERT OR REPLACE`) -- other dialects need their own upsert syntax (e.g.
+        Postgres/MySQL `ON CONFLICT`/`ON DUPLICATE KEY`) and raise `NotImplementedError`
+        rather than silently falling back to a plain insert that would raise a
+        constraint violation instead.
+
+        Uses SQLAlchemy named bind parameters (`:c0`, `:c1`, ...) rather than a
+        DBAPI-driver-specific positional placeholder (`?`/`%s`), so this works
+        correctly across every dialect `connection_url` might point at, not just
+        sqlite.
+        """
+        from sqlalchemy import text
+
+        rows = list(rows)
+        if not rows:
+            return 0
+        n = len(rows[0])
+        param_names = [f"c{i}" for i in range(n)]
+        cols = f" ({', '.join(target_fields)})" if target_fields else ""
+        placeholders = ", ".join(f":{p}" for p in param_names)
+        verb = "INSERT"
+        engine = self.get_engine()
+        if replace:
+            if engine.dialect.name == "sqlite":
+                verb = "INSERT OR REPLACE"
+            else:
+                raise NotImplementedError(
+                    f"insert_rows(replace=True) is only implemented for sqlite; dialect "
+                    f"{engine.dialect.name!r} needs its own upsert syntax (e.g. ON CONFLICT)."
+                )
+        stmt = text(f"{verb} INTO {table}{cols} VALUES ({placeholders})")
+        inserted = 0
+        with engine.begin() as conn:
+            for i in range(0, len(rows), commit_every):
+                chunk = rows[i:i + commit_every]
+                conn.execute(stmt, [dict(zip(param_names, row)) for row in chunk])
+                inserted += len(chunk)
+        return inserted
+
+    def run(
+        self,
+        sql: Union[str, List[str]],
+        parameters: Optional[Union[Dict[str, Any], List[Any], tuple]] = None,
+        autocommit: Optional[bool] = None,
+        return_last: bool = True,
+    ):
+        """Run a single statement, or a `;`-separated multi-statement string (or an
+        explicit list of statements) -- matching Airflow's `DbApiHook.run()`.
+        `return_last=True` (the default, matching Airflow's own default) returns only
+        the LAST statement's rows; `return_last=False` returns a list of every
+        statement's rows, in order (same shape `execute_many()` returns). The same
+        `parameters` are applied to every statement when given.
+
+        Splitting a string on `;` is a plain text split, not a SQL parser -- a
+        statement containing a literal `;` inside a quoted string literal will split
+        incorrectly. Pass an explicit `List[str]` instead if any of your statements
+        contain a literal semicolon.
+        """
+        if isinstance(sql, str):
+            statements = [s.strip() for s in sql.split(";") if s.strip()]
+        else:
+            statements = list(sql)
+        if not statements:
+            return None if return_last else []
+        if len(statements) == 1:
+            rows = self.execute(statements[0], params=parameters, autocommit=autocommit if autocommit is not None else True)
+            return rows if return_last else [rows]
+        params_list = [parameters] * len(statements) if parameters is not None else None
+        all_rows = self.execute_many(statements, params_list=params_list)
+        return all_rows[-1] if return_last else all_rows
+
 
 class SQLUrlResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """Register a SQLUrlResource (connect via a single SQLAlchemy connection

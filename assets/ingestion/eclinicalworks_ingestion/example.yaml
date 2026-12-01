@@ -1,0 +1,9 @@
+type: dagster_community_components.EClinicalWorksIngestionComponent
+attributes:
+  asset_name: eclinicalworks_ingestion
+  base_url: "https://fhir4.eclinicalworks.com/fhir/r4/MYPRACTICE123"
+  client_id: "${ECW_CLIENT_ID}"
+  private_key: "${ECW_PRIVATE_KEY}"
+  resources: "Patient,Encounter,Observation"
+  destination: snowflake
+  dataset_name: eclinicalworks

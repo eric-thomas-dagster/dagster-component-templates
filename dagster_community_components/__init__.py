@@ -498,6 +498,7 @@ _CLASS_PATHS: dict[str, str] = {
     "DynatraceMetricsQueryComponent": "assets/sources/dynatrace_metrics_query/component.py",
     "DynatraceResource": "resources/dynatrace_resource/component.py",
     "DynatraceResourceComponent": "resources/dynatrace_resource/component.py",
+    "EClinicalWorksIngestionComponent": "assets/ingestion/eclinicalworks_ingestion/component.py",
     "EcommerceStandardizerComponent": "assets/analytics/ecommerce_standardizer/component.py",
     "EcsPipesAssetComponent": "assets/infrastructure/ecs_pipes_asset/component.py",
     "EgnyteIngestionComponent": "assets/ingestion/egnyte_ingestion/component.py",

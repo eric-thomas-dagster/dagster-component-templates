@@ -24800,6 +24800,53 @@
       "vendor": "Dynatrace"
     },
     {
+      "id": "eclinicalworks_ingestion",
+      "name": "eClinicalWorks Ingestion",
+      "category": "ingestion",
+      "description": "Ingest FHIR R4 resources (Patient, Encounter, Observation, ...) from eClinicalWorks using dlt's generic REST API source, with a real SMART-on-FHIR backend-services OAuth token flow.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/ingestion/eclinicalworks_ingestion",
+      "tags": [
+        "ingestion",
+        "eclinicalworks",
+        "fhir",
+        "healthcare",
+        "dlt",
+        "rest_api"
+      ],
+      "dependencies": {
+        "pip": [
+          "dlt>=1.0.0",
+          "pandas>=1.5.0",
+          "requests>=2.28.0",
+          "tabulate>=0.9.0",
+          "pyjwt>=2.8.0",
+          "cryptography>=41.0.0"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/eclinicalworks_ingestion/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/eclinicalworks_ingestion/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/eclinicalworks_ingestion/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/eclinicalworks_ingestion/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/eclinicalworks_ingestion/requirements.txt",
+      "vertical": "healthcare",
+      "icon": "Activity",
+      "agent_hints": {
+        "output_type": "pd.DataFrame",
+        "outputs": "Ingest FHIR R4 resources from eClinicalWorks using dlt's generic REST API source.",
+        "requires_pip": [
+          "dlt>=1.0.0",
+          "pandas>=1.5.0",
+          "requests>=2.28.0",
+          "tabulate>=0.9.0",
+          "pyjwt>=2.8.0",
+          "cryptography>=41.0.0"
+        ]
+      },
+      "vendor": "eClinicalWorks"
+    },
+    {
       "id": "ecommerce_standardizer",
       "name": "E-commerce Standardizer",
       "category": "analytics",
@@ -79174,5 +79221,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1508
+  "total": 1509
 }

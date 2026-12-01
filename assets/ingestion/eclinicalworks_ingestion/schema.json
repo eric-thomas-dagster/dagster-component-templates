@@ -1,0 +1,332 @@
+{
+  "component_type": "dagster_community_components.EClinicalWorksIngestionComponent",
+  "description": "Ingest FHIR R4 resources from eClinicalWorks using dlt's generic REST API source.",
+  "summary": "Ingest eClinicalWorks FHIR R4 resources (Patient, Encounter, Observation, ...).",
+  "category": "ingestion",
+  "vertical": "healthcare",
+  "icon": "Activity",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "dataframe",
+      "description": "pandas DataFrame with one row per FHIR resource (or MaterializeResult if destination is non-SQL / persist_only=true)."
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Name of the asset that will hold the data",
+      "required": true
+    },
+    "base_url": {
+      "type": "string",
+      "label": "Base Url",
+      "description": "Full FHIR R4 base URL including your practice code, e.g. 'https://fhir4.eclinicalworks.com/fhir/r4/MYPRACTICE123'. eClinicalWorks' own documentation is inconsistent about the host (some pages show 'fhir4.', others 'fhir.', with no '4') -- confirm yours against your practice's actual developer-portal app registration rather than guessing.",
+      "required": true
+    },
+    "practice_code": {
+      "type": "string",
+      "label": "Practice Code",
+      "description": "Practice code, if not already embedded in base_url. When set, appended as the final base_url path segment.",
+      "required": false,
+      "default": null
+    },
+    "client_id": {
+      "type": "string",
+      "label": "Client Id",
+      "description": "OAuth 2.0 client ID from your eClinicalWorks backend-services app registration.",
+      "required": true
+    },
+    "private_key": {
+      "ui:widget": "password",
+      "type": "string",
+      "label": "Private Key",
+      "description": "RSA private key (PEM format) matching the public key/JWKS registered on the app.",
+      "required": true
+    },
+    "kid": {
+      "type": "string",
+      "label": "Kid",
+      "description": "Key ID matching the registered JWK, if your app registration uses a JWK Set (not a single uploaded public key). Included as the JWT header 'kid' when set.",
+      "required": false,
+      "default": null
+    },
+    "token_endpoint": {
+      "type": "string",
+      "label": "Token Endpoint",
+      "description": "OAuth 2.0 token endpoint URL. When unset, discovered automatically via `{base_url}/.well-known/smart-configuration` (the standard SMART-on-FHIR discovery document) -- set this explicitly only if your practice's server doesn't serve that discovery document.",
+      "required": false,
+      "default": null
+    },
+    "scope": {
+      "type": "string",
+      "label": "Scope",
+      "description": "OAuth scope requested for the backend-services token, e.g. 'system/*.read' or a narrower 'system/Patient.read system/Encounter.read'.",
+      "required": false,
+      "default": "system/*.read"
+    },
+    "resources": {
+      "type": "string",
+      "label": "Resources",
+      "description": "Comma-separated FHIR R4 resource types to extract, e.g. 'Patient,Encounter'. Any real FHIR R4 resource type name works (case-sensitive, PascalCase) -- the default five are the ones eClinicalWorks' own docs call out explicitly, not an exhaustive or hardcoded list.",
+      "required": false,
+      "default": "Patient,Encounter,Observation,Condition,AllergyIntolerance"
+    },
+    "page_size": {
+      "type": "integer",
+      "label": "Page Size",
+      "description": "FHIR search '_count' parameter -- page size per request. Unset uses the server's own default.",
+      "required": false,
+      "default": null
+    },
+    "asset_shape": {
+      "type": "string",
+      "label": "Asset Shape",
+      "description": "'single' (default, matches every other multi-resource ingestion component in this repo): one asset, keyed `asset_name`, covering every resource in `resources` as a single unit -- rows from every resource are unioned into one returned DataFrame tagged by a `_resource_type` column. 'multi_asset': each resource in `resources` is instead its own independently-materializable asset, keyed `{asset_name}_{resource}`.",
+      "required": false,
+      "default": "single",
+      "enum": [
+        "single",
+        "multi_asset"
+      ],
+      "ui:widget": "select"
+    },
+    "on_schema_change": {
+      "type": "string",
+      "label": "On Schema Change",
+      "description": "What to do when incoming data's shape differs from the destination table's established schema. 'allow_all' (default): accept any change. 'allow_new_columns': accept new columns, reject a column's data type changing. 'block_all': reject both. A rejected change fails the run with a clear error.",
+      "required": false,
+      "default": "allow_all",
+      "enum": [
+        "allow_all",
+        "allow_new_columns",
+        "block_all"
+      ],
+      "ui:widget": "select"
+    },
+    "destination": {
+      "x-dagster-group": "destination",
+      "type": "string",
+      "label": "Destination",
+      "description": "dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena'). Leave empty for in-memory DuckDB -> DataFrame mode.",
+      "required": false,
+      "default": null,
+      "enum": [
+        "snowflake",
+        "bigquery",
+        "postgres",
+        "redshift",
+        "filesystem",
+        "duckdb",
+        "databricks",
+        "athena",
+        "clickhouse",
+        "mssql",
+        "motherduck"
+      ],
+      "ui:widget": "select"
+    },
+    "dataset_name": {
+      "x-dagster-group": "destination",
+      "type": "string",
+      "label": "Dataset Name",
+      "description": "Target dataset/schema in the destination. Defaults to the asset name.",
+      "required": false,
+      "default": null
+    },
+    "persist_only": {
+      "x-dagster-group": "destination",
+      "type": "boolean",
+      "label": "Persist Only",
+      "description": "If True with destination set: emit a MaterializeResult and skip DataFrame return. If False: query the destination back into a DataFrame (SQL destinations only).",
+      "required": false,
+      "default": false
+    },
+    "destination_credentials_url": {
+      "x-dagster-group": "destination",
+      "type": "string",
+      "label": "Destination Credentials Url",
+      "description": "Inline connection string passed to dlt's destination factory. If unset, dlt resolves credentials from env vars -- see ../DESTINATIONS.md.",
+      "required": false,
+      "default": null
+    },
+    "destination_credentials_env_var": {
+      "x-dagster-group": "destination",
+      "type": "string",
+      "label": "Destination Credentials Env Var",
+      "description": "Alternative to destination_credentials_url: name of an env var holding the connection string.",
+      "required": false,
+      "default": null
+    },
+    "bucket_url": {
+      "x-dagster-group": "destination",
+      "type": "string",
+      "label": "Bucket Url",
+      "description": "Bucket/path URL for filesystem-shaped storage. Required when destination='filesystem'. Also used as the staging area for destination='databricks'/'athena'.",
+      "required": false,
+      "default": null
+    },
+    "athena_query_result_bucket": {
+      "x-dagster-group": "destination",
+      "type": "string",
+      "label": "Athena Query Result Bucket",
+      "description": "Optional S3 path where Athena writes query results. Only used when destination='athena'.",
+      "required": false,
+      "default": null
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description",
+      "required": false,
+      "default": null
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Asset group for organization",
+      "required": false,
+      "default": "eclinicalworks_ingestion"
+    },
+    "owners": {
+      "type": "array",
+      "label": "Owners",
+      "description": "Asset owners -- team names or email addresses.",
+      "required": false,
+      "default": null
+    },
+    "asset_tags": {
+      "type": "string",
+      "label": "Asset Tags",
+      "description": "Additional key-value tags to apply to the asset.",
+      "required": false,
+      "default": null
+    },
+    "kinds": {
+      "type": "array",
+      "label": "Kinds",
+      "description": "Asset kinds for the Dagster catalog. Auto-inferred from destination and asset name if not set.",
+      "required": false,
+      "default": null
+    },
+    "freshness_max_lag_minutes": {
+      "type": "integer",
+      "label": "Freshness Max Lag Minutes",
+      "description": "Maximum acceptable lag in minutes before the asset is considered stale.",
+      "required": false,
+      "default": null
+    },
+    "freshness_cron": {
+      "type": "string",
+      "label": "Freshness Cron",
+      "description": "Cron schedule string for the freshness policy.",
+      "required": false,
+      "default": null
+    },
+    "include_preview_metadata": {
+      "type": "boolean",
+      "label": "Include Preview Metadata",
+      "description": "Include sample data preview in metadata",
+      "required": false,
+      "default": true
+    },
+    "preview_rows": {
+      "type": "integer",
+      "label": "Preview Rows",
+      "description": "Rows to include in the preview metadata when include_preview_metadata is True.",
+      "required": false,
+      "default": 25
+    },
+    "deps": {
+      "type": "array",
+      "label": "Deps",
+      "description": "Upstream asset keys this asset depends on.",
+      "required": false,
+      "default": null
+    },
+    "partition_type": {
+      "type": "string",
+      "label": "Partition Type",
+      "description": "Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', 'dynamic', or None for unpartitioned.",
+      "required": false,
+      "default": null
+    },
+    "partition_cron_schedule": {
+      "type": "string",
+      "label": "Partition Cron Schedule",
+      "description": "Required when partition_type='cron'.",
+      "required": false,
+      "default": null
+    },
+    "partition_cron_fmt": {
+      "type": "string",
+      "label": "Partition Cron Fmt",
+      "description": "strftime format for partition keys produced by partition_type='cron'.",
+      "required": false,
+      "default": "%Y-%m-%d"
+    },
+    "partition_end_offset": {
+      "type": "integer",
+      "label": "Partition End Offset",
+      "description": "Passed through to the underlying partitions definition.",
+      "required": false,
+      "default": 0
+    },
+    "partition_timezone": {
+      "type": "string",
+      "label": "Partition Timezone",
+      "description": "IANA timezone for the underlying partitions definition.",
+      "required": false,
+      "default": null
+    },
+    "partition_start": {
+      "type": "string",
+      "label": "Partition Start",
+      "description": "Partition start date in ISO format. Required for time-based partition types.",
+      "required": false,
+      "default": null
+    },
+    "partition_values": {
+      "type": "string",
+      "label": "Partition Values",
+      "description": "Comma-separated values for static or multi partitioning.",
+      "required": false,
+      "default": null
+    },
+    "dynamic_partition_name": {
+      "type": "string",
+      "label": "Dynamic Partition Name",
+      "description": "Name for DynamicPartitionsDefinition (when partition_type='dynamic').",
+      "required": false,
+      "default": null
+    },
+    "partition_dimensions": {
+      "type": "array",
+      "label": "Partition Dimensions",
+      "description": "Multi-axis partition spec. Overrides flat fields when set.",
+      "required": false,
+      "default": null
+    },
+    "retry_policy_max_retries": {
+      "type": "integer",
+      "label": "Retry Policy Max Retries",
+      "description": "Max retries on asset failure. Defines a RetryPolicy.",
+      "required": false,
+      "default": null
+    },
+    "retry_policy_delay_seconds": {
+      "type": "integer",
+      "label": "Retry Policy Delay Seconds",
+      "description": "Seconds between retries (default 1).",
+      "required": false,
+      "default": null
+    },
+    "retry_policy_backoff": {
+      "type": "string",
+      "label": "Retry Policy Backoff",
+      "description": "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'.",
+      "required": false,
+      "default": "fixed"
+    }
+  }
+}

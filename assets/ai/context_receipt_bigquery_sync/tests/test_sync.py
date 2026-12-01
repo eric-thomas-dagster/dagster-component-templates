@@ -330,8 +330,10 @@ def test_config_options_apply(comp):
     spec = list(defs.assets)[0]
     assert spec.op.retry_policy.max_retries == 3
     assert defs.schedules and list(defs.assets)[0].group_names_by_key
+    fixed_defs = component(comp, retry_policy_max_retries=2, retry_policy_backoff="fixed").build_defs(None)
+    assert list(fixed_defs.assets)[0].op.retry_policy.backoff is None
     with pytest.raises(ValueError):
-        component(comp, retry_policy_backoff="fixed").build_defs(None)
+        component(comp, retry_policy_backoff="bogus").build_defs(None)
     with pytest.raises(ValueError):
         component(comp, batch_size=0).build_defs(None)
 

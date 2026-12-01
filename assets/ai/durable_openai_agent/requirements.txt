@@ -1,0 +1,2 @@
+openai-agents>=0.26.0
+openai>=1.30.0

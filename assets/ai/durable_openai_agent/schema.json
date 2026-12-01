@@ -1,0 +1,166 @@
+{
+  "component_type": "dagster_community_components.DurableOpenAIAgentComponent",
+  "description": "Single-shot openai-agents SDK agent with a retry-safe replay journal -- a retry_policy retry after a mid-run crash doesn't re-bill completed LLM calls or re-fire hosted tool side effects.",
+  "category": "ai",
+  "icon": "si:openai",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "any",
+      "description": "{final_output, turns_run, input_tokens, output_tokens, total_tokens, journal_model_replays, journal_tool_replays}"
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "description": "Output Dagster asset name.",
+      "type": "string",
+      "label": "Asset Name",
+      "required": true
+    },
+    "prompt": {
+      "description": "User prompt sent to the agent.",
+      "type": "string",
+      "label": "Prompt",
+      "required": true
+    },
+    "instructions": {
+      "type": "string",
+      "label": "Instructions",
+      "description": "Agent instructions (system prompt).",
+      "required": false
+    },
+    "model": {
+      "type": "string",
+      "label": "Model",
+      "description": "OpenAI model id (e.g. gpt-4o, gpt-4o-mini).",
+      "default": "gpt-4o-mini",
+      "required": false
+    },
+    "api_key_env_var": {
+      "type": "string",
+      "label": "Api Key Env Var",
+      "description": "Env var holding the OpenAI API key.",
+      "required": false
+    },
+    "max_turns": {
+      "type": "integer",
+      "label": "Max Turns",
+      "description": "Max agent-loop turns before `agents.MaxTurnsExceeded` is raised.",
+      "required": false
+    },
+    "journal_dir": {
+      "type": "string",
+      "label": "Journal Dir",
+      "description": "Directory the replay journal is written under (one subfolder per run_id). Must be visible to EVERY attempt of a retried step — the same local disk (fine for an in-process/single-worker executor) or a shared/mounted path for a distributed step launcher that spins a fresh pod per retry. Cleared automatically after a fully successful run.",
+      "required": false
+    },
+    "tools": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Tools",
+      "description": "Local function tools, as 'module.path:function_name' references (colon-separated). Each resolved callable is wrapped with `agents.function_tool` AND its own replay journal entry (fingerprinted by name + args), so a retry doesn't re-fire an already-succeeded tool call's side effects.",
+      "required": false
+    },
+    "enable_web_search": {
+      "type": "boolean",
+      "label": "Enable Web Search",
+      "description": "Enable OpenAI's hosted web_search tool.",
+      "required": false
+    },
+    "enable_code_interpreter": {
+      "type": "boolean",
+      "label": "Enable Code Interpreter",
+      "description": "Enable OpenAI's hosted code_interpreter tool (auto-provisioned container).",
+      "required": false
+    },
+    "enable_file_search": {
+      "type": "boolean",
+      "label": "Enable File Search",
+      "description": "Enable OpenAI's hosted file_search tool. Requires file_search_vector_store_ids.",
+      "required": false
+    },
+    "file_search_vector_store_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "File Search Vector Store Ids",
+      "description": "Vector store ids to search. Required when enable_file_search is true.",
+      "required": false
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Dagster asset group name.",
+      "required": false
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false
+    },
+    "owners": {
+      "description": "Asset owners — team names (team:analytics) or email addresses.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Owners",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    },
+    "asset_tags": {
+      "description": "Key-value tags applied to the asset in the Dagster catalog, e.g. {\"domain\": \"finance\"}.",
+      "label": "Asset Tags",
+      "required": false,
+      "type": "object",
+      "ui:widget": "key-value"
+    },
+    "kinds": {
+      "description": "Asset kinds shown in the Dagster catalog (e.g. snowflake, python). Auto-inferred from component name if empty.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Kinds",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    },
+    "deps": {
+      "description": "Lineage-only upstream asset keys (no data passed at runtime).",
+      "items": {
+        "type": "string"
+      },
+      "label": "Deps",
+      "required": false,
+      "type": "array"
+    },
+    "retry_policy_max_retries": {
+      "description": "Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc.",
+      "label": "Retry Policy Max Retries",
+      "required": false,
+      "type": "integer"
+    },
+    "retry_policy_delay_seconds": {
+      "description": "Seconds between retries (default 1).",
+      "label": "Retry Policy Delay Seconds",
+      "required": false,
+      "type": "integer"
+    },
+    "retry_policy_backoff": {
+      "default": "fixed",
+      "description": "Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'.",
+      "enum": [
+        "exponential",
+        "linear",
+        "fixed"
+      ],
+      "label": "Retry Policy Backoff",
+      "required": false,
+      "type": "string",
+      "ui:widget": "select"
+    }
+  }
+}

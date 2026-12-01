@@ -1,0 +1,11 @@
+type: dagster_community_components.DurableOpenAIAgentComponent
+attributes:
+  asset_name: support_triage_agent
+  prompt: "Triage the latest support ticket and recommend a next action."
+  instructions: "You are a support triage assistant. Be concise."
+  model: gpt-4o-mini
+  api_key_env_var: OPENAI_API_KEY
+  enable_web_search: true
+  journal_dir: /var/dagster/durable_openai_agent_journal
+  retry_policy_max_retries: 3
+  retry_policy_delay_seconds: 30

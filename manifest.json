@@ -79126,9 +79126,53 @@
         "airflow parity",
         "sensor"
       ]
+    },
+    {
+      "id": "durable_openai_agent",
+      "name": "durable_openai_agent",
+      "category": "ai",
+      "description": "Single-shot openai-agents SDK agent with a retry-safe replay journal -- a retry_policy retry after a mid-run crash doesn't re-bill completed LLM calls or re-fire hosted tool side effects.",
+      "path": "assets/ai/durable_openai_agent",
+      "tags": [
+        "agentic"
+      ],
+      "icon": "Sparkles",
+      "type": "dagster_community_components.DurableOpenAIAgentComponent",
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/durable_openai_agent/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/durable_openai_agent/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/durable_openai_agent/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/durable_openai_agent/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/durable_openai_agent/requirements.txt",
+      "component_type": "dagster_community_components.DurableOpenAIAgentComponent",
+      "validation": {
+        "level": "unit",
+        "evidence": "assets/ai/durable_openai_agent/tests/test_durable_openai_agent.py",
+        "last_validated": "2026-12-01"
+      },
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "openai-agents>=0.26.0",
+          "openai>=1.30.0"
+        ]
+      },
+      "produces": [
+        "asset"
+      ],
+      "agent_hints": {
+        "output_type": "dict"
+      },
+      "keywords": [
+        "llm",
+        "genai",
+        "durable execution",
+        "retry",
+        "airflow parity"
+      ]
     }
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1507
+  "total": 1508
 }

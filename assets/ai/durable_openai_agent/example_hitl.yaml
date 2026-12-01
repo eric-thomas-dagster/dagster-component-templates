@@ -1,0 +1,12 @@
+type: dagster_community_components.DurableOpenAIAgentComponent
+attributes:
+  asset_name: account_closure_agent
+  prompt: "Close account 4821 per the customer's request."
+  tools:
+    - myproject.tools:close_account
+  tools_requiring_approval:
+    - myproject.tools:close_account
+  approval_dir: /var/dagster/account_closure_approvals
+  park_expires_hours: 24
+  on_approval_timeout: reject
+  max_resumes: 3

@@ -35,6 +35,59 @@ JSON file.
   on a distributed executor with no shared filesystem, point `journal_dir` at a mounted shared
   volume, or this component's durability guarantee doesn't hold.
 
+## Human-in-the-loop (HITL) tool approval
+
+Set `tools_requiring_approval` (a subset of `tools`) + `approval_dir` and the agent pauses
+instead of invoking those specific local function tools — the real `openai-agents` SDK's
+`needs_approval` mechanism (`agents.function_tool(..., needs_approval=True)`). Dagster has no
+native run-pause (`RunStatus` has no PAUSED), so "resume" is always a second run, same pattern
+`agentic_pipeline`'s own `approve: {mode: park}` step uses: the run ends **successfully** (not a
+failure) with the agent's `RunState` checkpointed to `approval_dir` and a pending-approval
+record written next to it; a generated `{asset_name}_approval_resume_sensor` watches for a
+decision and fires a new `RunRequest` that resumes the exact paused conversation.
+
+**No new gate component or `target` mode needed.** The pending record is written in the SAME
+shape `agentic_pipeline`'s own `approve` step uses (`key`, `fingerprint`, `summary`/`preview`,
+`approve_by_writing`) — the one subset of fields [`slack_approval_gate`](../../ai/slack_approval_gate)'s
+and [`teams_approval_gate`](../../ai/teams_approval_gate)'s existing `target: agentic_pipeline`
+code actually reads. Point an unmodified instance of either at this component's `approval_dir`
+and it approves/rejects these tool calls exactly the way it already approves parked pipeline
+steps — proven by a real, passing end-to-end test in each gate's own test suite
+(`test_durable_openai_agent_target.py`), not just claimed here.
+
+```yaml
+type: dagster_community_components.DurableOpenAIAgentComponent
+attributes:
+  asset_name: account_closure_agent
+  prompt: "Close account 4821 per the customer's request."
+  tools:
+    - myproject.tools:close_account
+  tools_requiring_approval:
+    - myproject.tools:close_account
+  approval_dir: /var/dagster/account_closure_approvals
+  park_expires_hours: 24
+  on_approval_timeout: reject
+```
+
+```yaml
+# Completely unmodified slack_approval_gate -- it doesn't know or care that the pending
+# records it's watching came from durable_openai_agent instead of agentic_pipeline.
+type: dagster_community_components.SlackApprovalGateComponent
+attributes:
+  asset_name: account_closure_gate
+  target: agentic_pipeline
+  approval_dir: /var/dagster/account_closure_approvals
+  slack_channel: C0123456789
+  approver_allowlist: [U_ONCALL]
+  required_approvers: 1
+```
+
+Scope: one decision (approve/reject) applies to every pending tool call shown in the SAME park
+cycle — no per-call granularity within one pause. `max_resumes` bounds repeated park cycles for
+one logical run (an agent that keeps requesting new approval-gated calls fails loudly instead
+of parking forever). Only local function tools can be approval-gated — hosted tools have no
+user-supplied callable to pause.
+
 ## `durable_openai_agent` vs `openai_agent`
 
 Use **`durable_openai_agent`** when the agent's tools are hosted tools and/or local function
@@ -101,6 +154,12 @@ scratch.
 | `enable_code_interpreter` | `bool` | `false` | Enable OpenAI's hosted code_interpreter tool (auto-provisioned container). |
 | `enable_file_search` | `bool` | `false` | Enable OpenAI's hosted file_search tool. Requires file_search_vector_store_ids. |
 | `file_search_vector_store_ids` | `List[str]` | — | Vector store ids to search. Required when enable_file_search is true. |
+| `tools_requiring_approval` | `List[str]` | — | Subset of `tools` (same 'module.path:function_name' strings) that pause the run for human approval instead of invoking immediately -- the real openai-agents SDK's `needs_approval` mechanism (`agents.function_tool(..., ne… _(full docs in schema.json + component README)_ |
+| `approval_dir` | `str` | — | Directory for HITL pending-approval records and RunState checkpoints (local path, or 's3://'/'gs://'/'abfs://' via fsspec). Required when `tools_requiring_approval` is set. Pending records are written in the SAME shape a… _(full docs in schema.json + component README)_ |
+| `park_expires_hours` | `float` | — | Hours a parked approval may wait before `on_approval_timeout` applies. Omit for no expiry. |
+| `on_approval_timeout` | `Literal['reject', 'fail']` | `"reject"` | What the resume sensor does when `park_expires_hours` elapses with no decision written: 'reject' (default) resumes the run treating every pending tool call as rejected; 'fail' stops polling that approval and leaves it pa… _(full docs in schema.json + component README)_ |
+| `max_resumes` | `int` | `3` | Safety bound on repeated park cycles for one logical run -- if the agent keeps requesting new approval-gated calls past this many resumes, the run fails loudly instead of parking forever. |
+| `approval_poll_interval_seconds` | `int` | `30` | How often the generated `{asset_name}_approval_resume_sensor` checks `approval_dir` for a decision. Only relevant when `approval_dir` is set. |
 
 [//]: # (FIELDS:END)
 

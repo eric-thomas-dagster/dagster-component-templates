@@ -34,17 +34,32 @@ Scope (v1, deliberate, not an oversight):
     executors without a shared filesystem, documented here rather than silently assumed
     away.
 
+Human-in-the-loop tool approval (`tools_requiring_approval` + `approval_dir`): the SDK's own
+`needs_approval` mechanism pauses the run on a gated local function tool; since Dagster has no
+run-pause (`RunStatus` has no PAUSED — same reason `agentic_pipeline`'s `approve: {mode: park}`
+step always resumes via a second run), this parks the same way: the RunState is checkpointed,
+a pending-approval record is written in agentic_pipeline's OWN field shape, and a generated
+`{asset_name}_approval_resume_sensor` resumes it once a decision is written. This means an
+EXISTING, unmodified `slack_approval_gate`/`teams_approval_gate` (`target: agentic_pipeline`,
+pointed at this component's `approval_dir`) approves these tool calls with zero code changes
+to either gate — proven by a real end-to-end test in each gate's own test suite, not assumed.
+See the README's "Human-in-the-loop" section for the worked example.
+
 Use `durable_openai_agent` instead of `openai_agent` when: the agent's tool calls are
 hosted tools only (or local function tools you list in `tools`), you're on `retry_policy`
 and want retries to not re-bill completed turns, and you don't need MCP servers. Use
 `openai_agent` when you need MCP tool servers, skills, or the outcome-ledger/hosted-
 code-execution-files machinery — none of that is replicated here.
 """
+import asyncio
 import functools
 import hashlib
 import importlib
 import json
 import os
+import re
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional, Union
 
 import dagster as dg
@@ -58,7 +73,10 @@ from dagster import (
     MetadataValue,
     Model,
     Resolvable,
+    SensorEvaluationContext,
+    SensorResult,
     asset,
+    sensor,
 )
 from pydantic import ConfigDict, Field, model_validator
 
@@ -177,11 +195,15 @@ def _build_journaled_model(inner, journal: "_Journal"):
     provider again. `stream_response` is a plain passthrough (not journaled) — this
     component only ever calls `Runner.run_sync`, which doesn't stream."""
     from agents import ModelResponse
+    from agents.models.interface import Model as _AgentsModelABC
     from pydantic import TypeAdapter
 
     _adapter = TypeAdapter(ModelResponse)
 
-    class _JournaledModel:
+    class _JournaledModel(_AgentsModelABC):
+        # Must actually subclass agents.models.interface.Model, not just duck-type it --
+        # agents.Agent.__post_init__ does `isinstance(self.model, (str, Model, type(None)))`
+        # and raises TypeError otherwise (confirmed: a bare class failed this check for real).
         def __init__(self):
             self._inner = inner
 
@@ -239,6 +261,142 @@ def _wrap_tool_callable(func, tool_name: str, journal: "_Journal"):
     return _wrapped
 
 
+# ── HITL park/resume: a pending tool-approval ends the run and a sensor resumes it ──
+#
+# Dagster has no run-pause (`RunStatus` has no PAUSED -- confirmed in `agentic_pipeline`'s own
+# `approve: {mode: park}` code), so "resume" is always a second run, same as that component's
+# pattern: checkpoint state as JSON, end the run successfully, let a sensor fire a new RunRequest
+# once a human decides. Here the checkpoint IS the SDK's own `agents.RunState.to_json()` instead of
+# a hand-rolled pipeline-state dict.
+#
+# The pending-record shape below deliberately matches agentic_pipeline's own `approve` step (mode:
+# park) field-for-field on the subset `slack_approval_gate`/`teams_approval_gate`'s existing,
+# UNMODIFIED `target: agentic_pipeline` code actually reads (`key`, `fingerprint`, `summary`/
+# `preview`, `approve_by_writing: {path, json: {approved, approver, reason, fingerprint,
+# approved_at}}` -- confirmed by reading both gates' source directly). This means an existing
+# slack_approval_gate/teams_approval_gate instance (`target: agentic_pipeline`, `approval_dir`
+# pointed at this component's `approval_dir`) can approve/reject THIS component's pending tool
+# calls with zero code changes to either gate -- see the cross-component test in
+# `assets/ai/slack_approval_gate/tests/test_durable_openai_agent_target.py` (and the teams_
+# approval_gate equivalent), which runs the real, unmodified gate code against a real pending
+# record this component writes.
+
+# ── Inline fs helper: local + cloud (s3://, gs://, abfs://) via fsspec. Byte-for-byte the same
+# class as slack_approval_gate's/teams_approval_gate's own `_ApprovalFS` -- inlined per this
+# repo's self-contained-component convention rather than imported. ──
+class _ApprovalFS:
+    """Uniform read/write over `approval_dir`. Plain paths use pathlib
+    (no fsspec dep); URIs (`s3://`, `gs://`, `abfs://`) route through
+    fsspec + the appropriate driver (`s3fs` / `gcsfs` / `adlfs` —
+    install what you need)."""
+    def __init__(self, root: str):
+        if "://" in root:
+            import fsspec
+            fs, rt = fsspec.core.url_to_fs(root)
+            self.fs, self.root, self.is_uri = fs, rt.rstrip("/"), True
+        else:
+            self.fs, self.root, self.is_uri = None, str(Path(root).expanduser().resolve()), False
+    def path(self, *parts: str) -> str:
+        pieces = [self.root, *[p.strip("/") for p in parts if p]]
+        return "/".join(pieces) if self.is_uri else str(Path(*pieces))
+    def exists(self, p: str) -> bool:
+        return bool(self.fs.exists(p)) if self.is_uri else Path(p).exists()
+    def mkdir(self, subdir: str = "") -> None:
+        target = self.path(subdir) if subdir else self.root
+        if self.is_uri:
+            try: self.fs.makedirs(target, exist_ok=True)
+            except Exception: pass
+        else:
+            Path(target).mkdir(parents=True, exist_ok=True)
+    def read_json(self, p: str) -> Any:
+        if self.is_uri:
+            with self.fs.open(p, "r") as f: return json.loads(f.read())
+        return json.loads(Path(p).read_text())
+    def write_json(self, p: str, obj: Any) -> None:
+        body = json.dumps(obj, indent=2, default=str)
+        if self.is_uri:
+            try: self.fs.makedirs("/".join(p.split("/")[:-1]), exist_ok=True)
+            except Exception: pass
+            with self.fs.open(p, "w") as f: f.write(body)
+        else:
+            Path(p).parent.mkdir(parents=True, exist_ok=True)
+            Path(p).write_text(body)
+    def glob(self, pattern: str) -> List[str]:
+        if self.is_uri:
+            proto = self.fs.protocol if isinstance(self.fs.protocol, str) else self.fs.protocol[0]
+            return [f"{proto}://{m}" for m in self.fs.glob(self.path(pattern))]
+        return [str(p) for p in Path(self.root).glob(pattern)]
+
+
+def _clip(s: Any, n: int = 2000) -> str:
+    s = "" if s is None else str(s)
+    return s if len(s) <= n else s[:n] + f"… [+{len(s) - n} chars]"
+
+
+def _approval_key(raw: Any) -> str:
+    """Filename-safe approval key (same convention as agentic_pipeline's own `_approval_key`):
+    sanitizing alone is lossy, so a key that had to change carries a short hash of the original."""
+    raw = str(raw)
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", raw)
+    if safe != raw:
+        safe = f"{safe}.{hashlib.sha256(raw.encode('utf-8')).hexdigest()[:8]}"
+    return safe
+
+
+def _interruption_args(item: Any) -> Any:
+    raw = item.raw_item
+    if isinstance(raw, dict):
+        return raw.get("arguments") or raw.get("input") or raw
+    return getattr(raw, "arguments", None) or getattr(raw, "input", None) or str(raw)
+
+
+def _describe_interruptions(interruptions: List[Any]) -> str:
+    lines = [f"- {item.tool_name}({_interruption_args(item)})" for item in interruptions]
+    return "Waiting for approval to run:\n" + "\n".join(lines)
+
+
+def _park(
+    *, approval_dir: str, asset_name: str, state_json: Any, interruptions: List[Any],
+    park_expires_hours: Optional[float], on_approval_timeout: str, max_resumes: int,
+    resume_count: int, of_run: str,
+) -> Dict[str, str]:
+    """Writes the RunState checkpoint + the agentic_pipeline-shaped pending record a
+    slack_approval_gate/teams_approval_gate `target: agentic_pipeline` instance can already
+    approve/reject unchanged. Returns {"key": ..., "checkpoint_id": ...}."""
+    fs = _ApprovalFS(approval_dir)
+    fingerprint = _fingerprint([(item.tool_name, _interruption_args(item)) for item in interruptions])
+    key = _approval_key(f"{asset_name}.{fingerprint[:12]}")
+    checkpoint_id = key
+
+    fs.mkdir("checkpoints")
+    checkpoint_path = fs.path("checkpoints", f"{checkpoint_id}.json")
+    fs.write_json(checkpoint_path, state_json)
+
+    summary = _describe_interruptions(interruptions)
+    now = datetime.now(timezone.utc)
+    expires = (now + timedelta(hours=float(park_expires_hours))) if park_expires_hours else None
+    token_path = fs.path(f"{key}.json")
+
+    fs.mkdir("pending")
+    fs.write_json(fs.path("pending", f"{key}.json"), {
+        # Fields slack_approval_gate's/teams_approval_gate's existing `target: agentic_pipeline`
+        # code reads: key, fingerprint, summary/preview, approve_by_writing. Everything else
+        # below is this component's OWN resume bookkeeping -- the gates ignore unknown fields.
+        "key": key, "fingerprint": fingerprint, "summary": summary, "preview": _clip(summary, 2000),
+        "approve_by_writing": {
+            "path": token_path,
+            "json": {"approved": True, "approver": "<you>", "reason": "<why>",
+                      "fingerprint": fingerprint, "approved_at": "<iso timestamp>"},
+        },
+        "component": "durable_openai_agent", "asset_name": asset_name,
+        "requested_at": now.isoformat(), "of_run": of_run,
+        "checkpoint_id": checkpoint_id, "checkpoint_path": checkpoint_path,
+        "expires_at": expires.isoformat() if expires else None, "on_timeout": on_approval_timeout,
+        "resume_count": resume_count, "max_resumes": max_resumes,
+    })
+    return {"key": key, "checkpoint_id": checkpoint_id}
+
+
 class DurableOpenAIAgentComponent(Component, Model, Resolvable):
     """Single-shot `openai-agents` SDK agent with a retry-safe replay journal.
 
@@ -290,6 +448,57 @@ class DurableOpenAIAgentComponent(Component, Model, Resolvable):
     enable_file_search: bool = Field(default=False, description="Enable OpenAI's hosted file_search tool. Requires file_search_vector_store_ids.")
     file_search_vector_store_ids: Optional[List[str]] = Field(default=None, description="Vector store ids to search. Required when enable_file_search is true.")
 
+    tools_requiring_approval: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Subset of `tools` (same 'module.path:function_name' strings) that pause the run "
+            "for human approval instead of invoking immediately -- the real openai-agents SDK's "
+            "`needs_approval` mechanism (`agents.function_tool(..., needs_approval=True)`). When "
+            "the agent calls one of these, the run ends successfully (not a failure) with a "
+            "pending-approval record written to `approval_dir`; a generated "
+            "`{asset_name}_approval_resume_sensor` resumes it once a decision is written. "
+            "Requires `approval_dir`. Only applies to local function `tools` -- hosted tools "
+            "(web_search/code_interpreter/file_search) cannot be approval-gated."
+        ),
+    )
+    approval_dir: Optional[str] = Field(
+        default=None,
+        description=(
+            "Directory for HITL pending-approval records and RunState checkpoints (local path, "
+            "or 's3://'/'gs://'/'abfs://' via fsspec). Required when `tools_requiring_approval` "
+            "is set. Pending records are written in the SAME shape agentic_pipeline's own "
+            "`approve: {mode: park}` step uses, so an EXISTING slack_approval_gate/"
+            "teams_approval_gate instance (target: agentic_pipeline, approval_dir pointed at "
+            "this same directory) can approve or reject them with no changes to those "
+            "components -- no new gate, no new 'target' mode needed."
+        ),
+    )
+    park_expires_hours: Optional[float] = Field(
+        default=None,
+        description="Hours a parked approval may wait before `on_approval_timeout` applies. Omit for no expiry.",
+    )
+    on_approval_timeout: Literal["reject", "fail"] = Field(
+        default="reject",
+        description=(
+            "What the resume sensor does when `park_expires_hours` elapses with no decision "
+            "written: 'reject' (default) resumes the run treating every pending tool call as "
+            "rejected; 'fail' stops polling that approval and leaves it parked for a person to "
+            "find (logged as an error on the sensor tick, not silently retried forever)."
+        ),
+    )
+    max_resumes: int = Field(
+        default=3, ge=1,
+        description=(
+            "Safety bound on repeated park cycles for one logical run -- if the agent keeps "
+            "requesting new approval-gated calls past this many resumes, the run fails loudly "
+            "instead of parking forever."
+        ),
+    )
+    approval_poll_interval_seconds: int = Field(
+        default=30,
+        description="How often the generated `{asset_name}_approval_resume_sensor` checks `approval_dir` for a decision. Only relevant when `approval_dir` is set.",
+    )
+
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name.")
     description: Optional[str] = Field(default=None, description="Asset description.")
     owners: Optional[List[str]] = Field(default=None, description="Asset owners.")
@@ -315,7 +524,9 @@ class DurableOpenAIAgentComponent(Component, Model, Resolvable):
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
-        return coerce_field_shapes(data, lists=('tools', 'owners', 'kinds', 'deps'), tags=('asset_tags',))
+        return coerce_field_shapes(
+            data, lists=('tools', 'owners', 'kinds', 'deps', 'tools_requiring_approval'), tags=('asset_tags',)
+        )
 
     @model_validator(mode="after")
     def _validate_file_search(self):
@@ -323,6 +534,23 @@ class DurableOpenAIAgentComponent(Component, Model, Resolvable):
             raise ValueError(
                 "durable_openai_agent: enable_file_search=true requires file_search_vector_store_ids."
             )
+        return self
+
+    @model_validator(mode="after")
+    def _validate_approval_fields(self):
+        if self.tools_requiring_approval:
+            if not self.approval_dir:
+                raise ValueError(
+                    "durable_openai_agent: tools_requiring_approval requires approval_dir "
+                    "(where pending-approval records and RunState checkpoints are written)."
+                )
+            unknown = set(self.tools_requiring_approval) - set(self.tools or [])
+            if unknown:
+                raise ValueError(
+                    f"durable_openai_agent: tools_requiring_approval entries {sorted(unknown)!r} "
+                    "are not in `tools` -- list the SAME 'module.path:function_name' string used "
+                    "there, not a bare tool name."
+                )
         return self
 
     @classmethod
@@ -355,6 +583,11 @@ class DurableOpenAIAgentComponent(Component, Model, Resolvable):
         enable_code_interpreter = self.enable_code_interpreter
         enable_file_search = self.enable_file_search
         file_search_vector_store_ids = self.file_search_vector_store_ids
+        tools_requiring_approval = self.tools_requiring_approval or []
+        approval_dir = self.approval_dir
+        park_expires_hours = self.park_expires_hours
+        on_approval_timeout = self.on_approval_timeout
+        max_resumes = self.max_resumes
         group_name = self.group_name
         description = self.description
         owners = self.owners or []
@@ -389,11 +622,18 @@ class DurableOpenAIAgentComponent(Component, Model, Resolvable):
             deps=deps_keys,
             automation_condition=self.automation_condition,
         )
-        def _durable_agent_asset(asset_context: AssetExecutionContext) -> Dict[str, Any]:
+        def _durable_agent_asset(context: AssetExecutionContext) -> Dict[str, Any]:
+            run_tags = context.run.tags
+            resume_checkpoint_path = run_tags.get("durable_openai_agent/resume_checkpoint")
+            resume_decision = run_tags.get("durable_openai_agent/decision")
+            resume_rejection_message = run_tags.get("durable_openai_agent/rejection_message") or None
+            resume_count = int(run_tags.get("durable_openai_agent/resume_count") or 0)
+            resume_of_run = run_tags.get("durable_openai_agent/of_run") or None
+
             try:
                 result = _run_durable_agent(
-                    log=asset_context.log,
-                    run_id=asset_context.run_id,
+                    log=context.log,
+                    run_id=context.run.run_id,
                     asset_name=asset_name,
                     prompt=prompt,
                     instructions=instructions,
@@ -406,6 +646,16 @@ class DurableOpenAIAgentComponent(Component, Model, Resolvable):
                     enable_code_interpreter=enable_code_interpreter,
                     enable_file_search=enable_file_search,
                     file_search_vector_store_ids=file_search_vector_store_ids,
+                    tools_requiring_approval=tools_requiring_approval,
+                    approval_dir=approval_dir,
+                    park_expires_hours=park_expires_hours,
+                    on_approval_timeout=on_approval_timeout,
+                    max_resumes=max_resumes,
+                    resume_checkpoint_path=resume_checkpoint_path,
+                    resume_decision=resume_decision,
+                    resume_rejection_message=resume_rejection_message,
+                    resume_count=resume_count,
+                    resume_of_run=resume_of_run,
                 )
             except Exception as e:  # noqa: BLE001
                 raise Failure(
@@ -413,8 +663,15 @@ class DurableOpenAIAgentComponent(Component, Model, Resolvable):
                     metadata={"error_class": MetadataValue.text(type(e).__name__)},
                 ) from e
 
-            asset_context.add_output_metadata({
-                "final_output": MetadataValue.md(str(result["final_output"]) or "_(empty)_"),
+            final_output = result["final_output"]
+            if result["status"] == "pending_approval":
+                final_output_md = f"_(pending approval — see `{result['pending_approval_key']}`)_"
+            else:
+                final_output_md = str(final_output) if final_output else "_(empty)_"
+
+            context.add_output_metadata({
+                "status": MetadataValue.text(result["status"]),
+                "final_output": MetadataValue.md(final_output_md),
                 "turns_run": MetadataValue.int(result["turns_run"]),
                 "model": MetadataValue.text(model_name),
                 "input_tokens": MetadataValue.int(result["input_tokens"]),
@@ -422,10 +679,113 @@ class DurableOpenAIAgentComponent(Component, Model, Resolvable):
                 "total_tokens": MetadataValue.int(result["total_tokens"]),
                 "journal_model_replays": MetadataValue.int(result["journal_model_replays"]),
                 "journal_tool_replays": MetadataValue.int(result["journal_tool_replays"]),
+                "pending_approval_key": MetadataValue.text(result.get("pending_approval_key") or ""),
             })
             return result
 
-        return Definitions(assets=[_durable_agent_asset])
+        sensors = []
+        if approval_dir:
+            sensors.append(_build_approval_resume_sensor(
+                asset_name=asset_name, approval_dir=approval_dir,
+                agent_asset_key=AssetKey.from_user_string(asset_name),
+                poll_interval_seconds=self.approval_poll_interval_seconds,
+            ))
+
+        return Definitions(assets=[_durable_agent_asset], sensors=sensors)
+
+
+def _build_approval_resume_sensor(*, asset_name: str, approval_dir: str, agent_asset_key: AssetKey, poll_interval_seconds: int):
+    """`{asset_name}_approval_resume_sensor`: polls `<approval_dir>/pending/*.json` for THIS
+    component's own pending records (filtered by `component`/`asset_name`) and, once a decision
+    token exists (written by a human directly, or by an UNMODIFIED slack_approval_gate/
+    teams_approval_gate `target: agentic_pipeline` instance pointed at the same `approval_dir`),
+    fires a RunRequest tagged with the checkpoint + decision so the asset's own compute function
+    resumes the parked `agents.RunState` instead of starting fresh. Mirrors agentic_pipeline's own
+    `<prefix>_approval_resume_sensor` cursor shape (a capped list of already-resolved keys)."""
+    sensor_name = f"{asset_name}_approval_resume_sensor"
+
+    @sensor(name=sensor_name, minimum_interval_seconds=poll_interval_seconds, default_status=dg.DefaultSensorStatus.RUNNING)
+    def _resume_sensor(context: SensorEvaluationContext):
+        fs = _ApprovalFS(approval_dir)
+        if not fs.is_uri and not Path(fs.root).exists():
+            return SensorResult(skip_reason=f"approval_dir does not exist yet: {fs.root}")
+
+        cursor_data = json.loads(context.cursor) if context.cursor else {}
+        resolved = set(cursor_data.get("resolved", []))
+
+        pending_paths = fs.glob("pending/*.json")
+        run_requests: List[dg.RunRequest] = []
+        newly_resolved: List[str] = []
+        actions: List[str] = []
+
+        for pending_path in pending_paths:
+            try:
+                pend = fs.read_json(pending_path)
+            except Exception as e:  # noqa: BLE001
+                context.log.warning(f"skipping malformed pending record {pending_path}: {e}")
+                continue
+
+            if pend.get("component") != "durable_openai_agent" or pend.get("asset_name") != asset_name:
+                continue  # another component's (or another instance's) pending record in the same dir
+            key = pend.get("key")
+            if not key or key in resolved:
+                continue
+
+            decision = None  # (approved: bool, reason: str)
+            token_path = fs.path(f"{key}.json")
+            if fs.exists(token_path):
+                try:
+                    tok = fs.read_json(token_path)
+                except Exception as e:  # noqa: BLE001
+                    context.log.warning(f"could not read decision token for {key!r}: {e}")
+                    continue
+                if tok.get("fingerprint") != pend.get("fingerprint"):
+                    context.log.warning(
+                        f"decision token for {key!r} has a mismatched fingerprint -- ignoring "
+                        "(stale or replayed token, not the decision for what was actually shown)."
+                    )
+                    continue
+                decision = (bool(tok.get("approved")), tok.get("reason") or "")
+            else:
+                expires_at = pend.get("expires_at")
+                if expires_at and datetime.now(timezone.utc) > datetime.fromisoformat(expires_at):
+                    if pend.get("on_timeout") == "fail":
+                        context.log.error(
+                            f"{key!r}: approval expired with on_timeout='fail' -- left parked; "
+                            "a person must write the decision token or clean up the pending record."
+                        )
+                        newly_resolved.append(key)  # stop polling a record that will never auto-resolve
+                        actions.append(f"{key}: expired, on_timeout=fail -- no longer polled")
+                        continue
+                    decision = (False, f"approval expired after {pend.get('on_timeout')!r} with no decision; auto-rejected.")
+
+            if decision is None:
+                continue
+
+            approved, reason = decision
+            checkpoint_id = pend.get("checkpoint_id")
+            run_requests.append(dg.RunRequest(
+                run_key=f"{asset_name}:resume:{checkpoint_id}",
+                asset_selection=[agent_asset_key],
+                tags={
+                    "durable_openai_agent/resume_checkpoint": pend.get("checkpoint_path"),
+                    "durable_openai_agent/decision": "approved" if approved else "rejected",
+                    "durable_openai_agent/rejection_message": reason,
+                    "durable_openai_agent/resume_count": str(int(pend.get("resume_count", 0)) + 1),
+                    "durable_openai_agent/of_run": pend.get("of_run") or "",
+                },
+            ))
+            newly_resolved.append(key)
+            actions.append(f"{key}: requested resume ({'approved' if approved else 'rejected'})")
+
+        new_cursor = json.dumps({"resolved": sorted(resolved | set(newly_resolved))[-500:]})
+        if run_requests:
+            return SensorResult(run_requests=run_requests, cursor=new_cursor)
+        if not actions:
+            return SensorResult(skip_reason=f"polled {len(pending_paths)} pending approval(s); nothing to resume", cursor=new_cursor)
+        return SensorResult(skip_reason="; ".join(actions), cursor=new_cursor)
+
+    return _resume_sensor
 
 
 def _run_durable_agent(
@@ -443,6 +803,16 @@ def _run_durable_agent(
     enable_code_interpreter: bool,
     enable_file_search: bool,
     file_search_vector_store_ids: Optional[List[str]],
+    tools_requiring_approval: List[str],
+    approval_dir: Optional[str],
+    park_expires_hours: Optional[float],
+    on_approval_timeout: str,
+    max_resumes: int,
+    resume_checkpoint_path: Optional[str],
+    resume_decision: Optional[str],
+    resume_rejection_message: Optional[str],
+    resume_count: int,
+    resume_of_run: Optional[str],
 ) -> Dict[str, Any]:
     import agents
     from openai import AsyncOpenAI
@@ -457,12 +827,13 @@ def _run_durable_agent(
     inner_model = agents.OpenAIResponsesModel(model=model_name, openai_client=client)
     journaled_model = _build_journaled_model(inner_model, journal)
 
+    approval_set = set(tools_requiring_approval or [])
     built_tools = []
     for path in tool_paths:
         func = _resolve(path, "tools")
         name = getattr(func, "__name__", path)
         wrapped = _wrap_tool_callable(func, name, journal)
-        built_tools.append(agents.function_tool(wrapped, name_override=name))
+        built_tools.append(agents.function_tool(wrapped, name_override=name, needs_approval=(path in approval_set)))
     if enable_web_search:
         built_tools.append(agents.WebSearchTool())
     if enable_code_interpreter:
@@ -477,24 +848,80 @@ def _run_durable_agent(
         tools=built_tools,
     )
 
+    run_config = agents.RunConfig(workflow_name=asset_name, tracing_disabled=True)
+
     # Runner.run_sync manages its own event loop internally and explicitly refuses to run
     # inside an already-running one -- it must be called directly here, NOT wrapped in
     # asyncio.run() (this compute function runs synchronously, with no event loop of its
     # own, so that's exactly what run_sync expects).
-    result = agents.Runner.run_sync(
-        agent, prompt, max_turns=max_turns,
-        run_config=agents.RunConfig(workflow_name=asset_name, tracing_disabled=True),
-    )
+    attempt_count = resume_count if resume_checkpoint_path else 0
+    if resume_checkpoint_path:
+        fs = _ApprovalFS(approval_dir)
+        state_json = fs.read_json(resume_checkpoint_path)
+        # RunState.from_json is async (confirmed: unlike to_json/get_interruptions/approve/
+        # reject, which are plain sync methods) -- run it in its own, self-contained event loop
+        # that closes before Runner.run_sync below creates its own (run_sync refuses to run
+        # inside one that's still open).
+        state = asyncio.run(agents.RunState.from_json(agent, state_json))
+        for item in state.get_interruptions():
+            if resume_decision == "approved":
+                state.approve(item)
+            else:
+                state.reject(item, rejection_message=resume_rejection_message)
+        result = agents.Runner.run_sync(agent, state, max_turns=max_turns, run_config=run_config)
+    else:
+        result = agents.Runner.run_sync(agent, prompt, max_turns=max_turns, run_config=run_config)
 
     input_tokens = sum(r.usage.input_tokens for r in result.raw_responses)
     output_tokens = sum(r.usage.output_tokens for r in result.raw_responses)
     total_tokens = sum(r.usage.total_tokens for r in result.raw_responses)
+
+    if result.interruptions:
+        if not approval_dir:
+            # Unreachable in practice -- tools_requiring_approval (the only way to get here)
+            # is validated at config time to require approval_dir. Fail loudly rather than
+            # silently discard the pending approval if that invariant is ever broken.
+            raise RuntimeError(
+                "durable_openai_agent: the agent requested tool approval but no approval_dir "
+                "is configured; this should be impossible (validated at config load)."
+            )
+        if attempt_count >= max_resumes:
+            raise RuntimeError(
+                f"durable_openai_agent '{asset_name}': exceeded max_resumes={max_resumes} resume "
+                "cycles without reaching a final answer -- the agent keeps requesting new "
+                "approval-gated tool calls. Failing instead of parking forever; raise max_resumes "
+                "if this is expected, or investigate why the agent won't converge."
+            )
+        state = result.to_state()
+        park_info = _park(
+            approval_dir=approval_dir, asset_name=asset_name, state_json=state.to_json(),
+            interruptions=result.interruptions, park_expires_hours=park_expires_hours,
+            on_approval_timeout=on_approval_timeout, max_resumes=max_resumes,
+            resume_count=attempt_count, of_run=resume_of_run or run_id,
+        )
+        # The RunState (not the per-call journal) carries everything needed to resume -- its
+        # job ends at the park boundary, same as on a normal success.
+        journal.clear()
+        return {
+            "status": "pending_approval",
+            "pending_approval_key": park_info["key"],
+            "checkpoint_id": park_info["checkpoint_id"],
+            "final_output": None,
+            "turns_run": len(result.raw_responses),
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+            "total_tokens": total_tokens,
+            "journal_model_replays": journal.model_replays,
+            "journal_tool_replays": journal.tool_replays,
+        }
 
     # Only clear the journal once the whole run succeeded -- a later unrelated run must
     # never read stale cached turns, but a retry of THIS run still needs it.
     journal.clear()
 
     return {
+        "status": "completed",
+        "pending_approval_key": None,
         "final_output": result.final_output,
         "turns_run": len(result.raw_responses),
         "input_tokens": input_tokens,

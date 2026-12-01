@@ -161,6 +161,52 @@
       "required": false,
       "type": "string",
       "ui:widget": "select"
+    },
+    "tools_requiring_approval": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Tools Requiring Approval",
+      "description": "Subset of `tools` (same 'module.path:function_name' strings) that pause the run for human approval instead of invoking immediately -- the real openai-agents SDK's `needs_approval` mechanism (`agents.function_tool(..., needs_approval=True)`). When the agent calls one of these, the run ends successfully (not a failure) with a pending-approval record written to `approval_dir`; a generated `{asset_name}_approval_resume_sensor` resumes it once a decision is written. Requires `approval_dir`. Only applies to local function `tools` -- hosted tools (web_search/code_interpreter/file_search) cannot be approval-gated.",
+      "required": false
+    },
+    "approval_dir": {
+      "type": "string",
+      "label": "Approval Dir",
+      "description": "Directory for HITL pending-approval records and RunState checkpoints (local path, or 's3://'/'gs://'/'abfs://' via fsspec). Required when `tools_requiring_approval` is set. Pending records are written in the SAME shape agentic_pipeline's own `approve: {mode: park}` step uses, so an EXISTING slack_approval_gate/teams_approval_gate instance (target: agentic_pipeline, approval_dir pointed at this same directory) can approve or reject them with no changes to those components -- no new gate, no new 'target' mode needed.",
+      "required": false
+    },
+    "park_expires_hours": {
+      "type": "number",
+      "label": "Park Expires Hours",
+      "description": "Hours a parked approval may wait before `on_approval_timeout` applies. Omit for no expiry.",
+      "required": false
+    },
+    "on_approval_timeout": {
+      "type": "string",
+      "enum": [
+        "reject",
+        "fail"
+      ],
+      "default": "reject",
+      "label": "On Approval Timeout",
+      "description": "What the resume sensor does when `park_expires_hours` elapses with no decision written: 'reject' (default) resumes the run treating every pending tool call as rejected; 'fail' stops polling that approval and leaves it parked for a person to find (logged as an error on the sensor tick, not silently retried forever).",
+      "required": false
+    },
+    "max_resumes": {
+      "type": "integer",
+      "default": 3,
+      "label": "Max Resumes",
+      "description": "Safety bound on repeated park cycles for one logical run -- if the agent keeps requesting new approval-gated calls past this many resumes, the run fails loudly instead of parking forever.",
+      "required": false
+    },
+    "approval_poll_interval_seconds": {
+      "type": "integer",
+      "default": 30,
+      "label": "Approval Poll Interval Seconds",
+      "description": "How often the generated `{asset_name}_approval_resume_sensor` checks `approval_dir` for a decision. Only relevant when `approval_dir` is set.",
+      "required": false
     }
   }
 }

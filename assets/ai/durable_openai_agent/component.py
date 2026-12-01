@@ -27,12 +27,13 @@ Scope (v1, deliberate, not an oversight):
     would need its own layer to be durable, which is scoped out to keep this component
     correct and bounded rather than silently non-durable for that case. Need MCP tools?
     Use `openai_agent` (hand-rolled loop, full MCP support, no replay journal) instead.
-  - `journal_dir` must be a path visible to EVERY attempt of a retried step — the same
-    local disk (fine for an in-process/single-worker executor) or a shared/mounted path
-    for a distributed step launcher that spins a fresh pod per retry. This component does
-    not implement cloud-bucket journal storage; that's a real gap for distributed
-    executors without a shared filesystem, documented here rather than silently assumed
-    away.
+  - `journal_dir` must be a path visible to EVERY attempt of a retried step. Confirmed live
+    on Dagster+ Serverless (2026-12-01): a retry of the same run keeps the same local disk,
+    so the plain local-path default works there too, not just for an in-process/
+    single-worker executor. A distributed executor that spins a genuinely fresh pod per
+    retry attempt (rather than retrying within the same run worker) is still a real case
+    this component doesn't handle on its own — use the optional `state_store_resource_key`
+    backend (local-or-cloud, see below) or a mounted shared volume in that case.
 
 Human-in-the-loop tool approval (`tools_requiring_approval` + `approval_dir`): the SDK's own
 `needs_approval` mechanism pauses the run on a gated local function tool; since Dagster has no
@@ -474,10 +475,11 @@ class DurableOpenAIAgentComponent(Component, Model, Resolvable):
         default="/tmp/dagster_durable_openai_agent_journal",
         description=(
             "Directory the replay journal is written under (one subfolder per run_id). Must be "
-            "visible to EVERY attempt of a retried step — the same local disk (fine for an "
-            "in-process/single-worker executor) or a shared/mounted path for a distributed step "
-            "launcher that spins a fresh pod per retry. Cleared automatically after a fully "
-            "successful run."
+            "visible to EVERY attempt of a retried step -- confirmed working as-is on Dagster+ "
+            "Serverless (a retry of the same run keeps the same local disk). A distributed "
+            "executor that spins a genuinely fresh pod per retry attempt still needs a mounted "
+            "shared volume or the optional state_store_resource_key backend instead. Cleared "
+            "automatically after a fully successful run."
         ),
     )
     tools: Optional[List[str]] = Field(

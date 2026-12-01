@@ -50,7 +50,7 @@
     "journal_dir": {
       "type": "string",
       "label": "Journal Dir",
-      "description": "Directory the replay journal is written under (one subfolder per run_id). Must be visible to EVERY attempt of a retried step — the same local disk (fine for an in-process/single-worker executor) or a shared/mounted path for a distributed step launcher that spins a fresh pod per retry. Cleared automatically after a fully successful run.",
+      "description": "Directory the replay journal is written under (one subfolder per run_id). Must be visible to EVERY attempt of a retried step -- confirmed working as-is on Dagster+ Serverless (a retry of the same run keeps the same local disk). A distributed executor that spins a genuinely fresh pod per retry attempt still needs a mounted shared volume or the optional state_store_resource_key backend instead. Cleared automatically after a fully successful run.",
       "required": false
     },
     "tools": {

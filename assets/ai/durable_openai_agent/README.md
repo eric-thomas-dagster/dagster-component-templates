@@ -29,11 +29,13 @@ JSON file.
   separate local orchestration that isn't captured by either journal above — it would need its
   own layer to be durable. Scoped out to keep this component correct and bounded rather than
   silently non-durable for that case.
-- **`journal_dir` must be visible to every attempt of a retried step** — the same local disk
-  (fine for an in-process/single-worker executor) or a shared/mounted path for a distributed
-  step launcher that spins a fresh pod per retry. There's no cloud-bucket journal backend here;
-  on a distributed executor with no shared filesystem, point `journal_dir` at a mounted shared
-  volume, or this component's durability guarantee doesn't hold.
+- **`journal_dir` must be visible to every attempt of a retried step.** Confirmed live on
+  Dagster+ Serverless (2026-12-01): a retry of the same run keeps the same local disk, so the
+  plain local-path default works there, not just for an in-process/single-worker executor. A
+  distributed executor that spins a genuinely fresh pod per retry attempt (rather than retrying
+  within the same run worker) is still a real case this component doesn't handle on its
+  own — point `journal_dir` at a mounted shared volume in that case, or use the optional
+  `state_store_resource_key` backend below instead of a plain path.
 
 ## Human-in-the-loop (HITL) tool approval
 

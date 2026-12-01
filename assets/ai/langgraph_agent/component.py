@@ -330,7 +330,13 @@ class LangGraphAgentComponent(Component, Model, Resolvable):
 
     retry_policy_max_retries: Optional[int] = Field(default=None, description="Max retries on failure.")
     retry_policy_delay_seconds: Optional[int] = Field(default=None, description="Seconds between retries.")
-    retry_policy_backoff: str = Field(default="exponential", description="'linear' or 'exponential'.")
+    retry_policy_backoff: str = Field(
+        default="fixed",
+        description=(
+            "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own "
+            "BashOperator default), 'linear', or 'exponential'."
+        ),
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -373,10 +379,16 @@ class LangGraphAgentComponent(Component, Model, Resolvable):
         _retry_policy = None
         if self.retry_policy_max_retries is not None:
             from dagster import Backoff, RetryPolicy
+            _backoff_name = (self.retry_policy_backoff or "fixed").lower()
+            # 'fixed' -> no backoff= kwarg at all. Confirmed against dagster's own
+            # calculate_delay(): backoff=None returns the constant base_delay on every
+            # attempt (no LINEAR/EXPONENTIAL member maps to "fixed" -- passing "fixed" to
+            # Backoff[...] raised a real KeyError before this fix).
+            _backoff = None if _backoff_name == "fixed" else Backoff[_backoff_name.upper()]
             _retry_policy = RetryPolicy(
                 max_retries=self.retry_policy_max_retries,
                 delay=self.retry_policy_delay_seconds or 1,
-                backoff=Backoff[self.retry_policy_backoff.upper()],
+                backoff=_backoff,
             )
 
         _default_description = (

@@ -460,7 +460,13 @@ class ContextReceiptBigQuerySyncComponent(dg.Component, dg.Model, dg.Resolvable)
     cron_schedule: Optional[str] = Field(default=None, description="Optional cron expression; when set, a schedule runs this sync (e.g. '*/10 * * * *').")
     retry_policy_max_retries: Optional[int] = Field(default=None, description="Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc.")
     retry_policy_delay_seconds: Optional[int] = Field(default=None, description="Seconds between retries (default 1).")
-    retry_policy_backoff: str = Field(default="exponential", description="Backoff strategy: 'linear' or 'exponential'.")
+    retry_policy_backoff: str = Field(
+        default="fixed",
+        description=(
+            "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own "
+            "BashOperator default), 'linear', or 'exponential'."
+        ),
+    )
     deps: Optional[List[str]] = Field(default=None, description="Lineage-only upstream asset keys (no data passed at runtime).")
 
     @model_validator(mode="before")
@@ -480,8 +486,8 @@ class ContextReceiptBigQuerySyncComponent(dg.Component, dg.Model, dg.Resolvable)
             raise ValueError("retry_max_attempts must be an integer between 1 and 20")
         if not 0 < self.retry_max_backoff_seconds <= 3600:
             raise ValueError("retry_max_backoff_seconds must be > 0 and <= 3600")
-        if self.retry_policy_backoff.lower() not in ("linear", "exponential"):
-            raise ValueError("retry_policy_backoff must be 'linear' or 'exponential'")
+        if self.retry_policy_backoff.lower() not in ("fixed", "linear", "exponential"):
+            raise ValueError("retry_policy_backoff must be 'fixed', 'linear' or 'exponential'")
         if self.reconcile_recent_receipts:
             import warnings
             warnings.warn("reconcile_recent_receipts is deprecated and ignored: late events are shipped by the event cursor", DeprecationWarning, stacklevel=2)
@@ -492,8 +498,14 @@ class ContextReceiptBigQuerySyncComponent(dg.Component, dg.Model, dg.Resolvable)
         freshness = _freshness_policy_compat(self.freshness_max_lag_minutes, self.freshness_cron) if self.freshness_max_lag_minutes is not None else None
         retry = None
         if self.retry_policy_max_retries is not None:
+            _backoff_name = (self.retry_policy_backoff or "fixed").lower()
+            # 'fixed' -> no backoff= kwarg at all. Confirmed against dagster's own
+            # calculate_delay(): backoff=None returns the constant base_delay on every
+            # attempt (no LINEAR/EXPONENTIAL member maps to "fixed" -- passing "fixed" to
+            # Backoff[...] raised a real KeyError before this fix).
+            _backoff = None if _backoff_name == "fixed" else dg.Backoff[_backoff_name.upper()]
             retry = dg.RetryPolicy(max_retries=self.retry_policy_max_retries, delay=self.retry_policy_delay_seconds or 1,
-                                   backoff=dg.Backoff[self.retry_policy_backoff.upper()])
+                                   backoff=_backoff)
         kwargs: Dict[str, Any] = {}
         if freshness is not None:
             kwargs["freshness_policy"] = freshness

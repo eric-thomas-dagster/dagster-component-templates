@@ -656,11 +656,11 @@ class RAGPipelineComponent(Component, Model, Resolvable):
     )
 
     retry_policy_backoff: str = Field(
-
-        default="exponential",
-
-        description="Backoff strategy: 'linear' or 'exponential'.",
-
+        default="fixed",
+        description=(
+            "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own "
+            "BashOperator default), 'linear', or 'exponential'."
+        ),
     )
 
 
@@ -1829,10 +1829,16 @@ def _build_ops_mode(comp: "RAGPipelineComponent") -> Definitions:
     _retry_policy = None
     if comp.retry_policy_max_retries is not None:
         from dagster import Backoff, RetryPolicy
+        _backoff_name = (comp.retry_policy_backoff or "fixed").lower()
+        # 'fixed' -> no backoff= kwarg at all. Confirmed against dagster's own
+        # calculate_delay(): backoff=None returns the constant base_delay on every
+        # attempt (no LINEAR/EXPONENTIAL member maps to "fixed" -- passing "fixed" to
+        # Backoff[...] raised a real KeyError before this fix).
+        _backoff = None if _backoff_name == "fixed" else Backoff[_backoff_name.upper()]
         _retry_policy = RetryPolicy(
             max_retries=comp.retry_policy_max_retries,
             delay=comp.retry_policy_delay_seconds or 1,
-            backoff=Backoff[comp.retry_policy_backoff.upper()],
+            backoff=_backoff,
         )
 
     _column_lineage_md = _column_lineage_metadata(comp)

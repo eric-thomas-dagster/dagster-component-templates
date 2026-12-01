@@ -529,7 +529,13 @@ class AnthropicLlmBatchComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc.",
     )
     retry_policy_delay_seconds: Optional[int] = Field(default=None, description="Seconds between retries (default 1).")
-    retry_policy_backoff: str = Field(default="exponential", description="Backoff strategy: 'linear' or 'exponential'.")
+    retry_policy_backoff: str = Field(
+        default="fixed",
+        description=(
+            "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own "
+            "BashOperator default), 'linear', or 'exponential'."
+        ),
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -580,10 +586,16 @@ class AnthropicLlmBatchComponent(dg.Component, dg.Model, dg.Resolvable):
         _kinds = set(self.kinds or ["anthropic", "llm"])
         retry_policy = None
         if self.retry_policy_max_retries is not None:
+            _backoff_name = (self.retry_policy_backoff or "fixed").lower()
+            # 'fixed' -> no backoff= kwarg at all. Confirmed against dagster's own
+            # calculate_delay(): backoff=None returns the constant base_delay on every
+            # attempt (no LINEAR/EXPONENTIAL member maps to "fixed" -- passing "fixed" to
+            # Backoff[...] raised a real KeyError before this fix).
+            _backoff = None if _backoff_name == "fixed" else dg.Backoff[_backoff_name.upper()]
             retry_policy = dg.RetryPolicy(
                 max_retries=self.retry_policy_max_retries,
                 delay=self.retry_policy_delay_seconds or 1,
-                backoff=dg.Backoff[self.retry_policy_backoff.upper()],
+                backoff=_backoff,
             )
 
         def _submit_or_reattach(context: dg.AssetExecutionContext, upstream: Any):

@@ -336,3 +336,10 @@ just swap the `approval_dir` value.
 
 For MS-shop customers running on Dagster+ Azure hybrid, `abfs://` +
 `adlfs` is the natural pairing.
+
+## Walkthrough demo
+
+For a live end-to-end demo showing `target: agentic_pipeline` approving a `durable_openai_agent`
+human-in-the-loop tool call — with zero changes to this component, proving its pending-record
+contract is shared, not special-cased — see
+[`durable_openai_agent.md`](https://github.com/eric-thomas-dagster/dagster-community-components-cli/blob/main/examples/durable_openai_agent.md).

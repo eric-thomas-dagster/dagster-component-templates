@@ -253,7 +253,15 @@ def _build_journaled_model(inner, journal: "_Journal"):
                 tracing, previous_response_id=previous_response_id,
                 conversation_id=conversation_id, prompt=prompt,
             )
-            journal.put(key, _adapter.dump_json(response).decode("utf-8"))
+            # exclude_unset=True -- confirmed by reproducing this live: a FRESH ModelResponse's
+            # output items (e.g. a function_call) have never-set fields like async_/caller/
+            # namespace, so the SDK's own later "build next turn's input" step naturally omits
+            # them. A plain dump_json (exclude_unset=False, the default) serializes those as
+            # explicit `null`s; validate_json on replay then marks them "set", so that SAME
+            # later step includes them -- producing a real `openai.BadRequestError: Unknown
+            # parameter 'input[N].async_'` on the next real API call after a replayed turn.
+            # exclude_unset keeps the round-trip indistinguishable from a fresh response.
+            journal.put(key, _adapter.dump_json(response, exclude_unset=True).decode("utf-8"))
             return response
 
         def stream_response(self, *args, **kwargs):
@@ -894,7 +902,17 @@ def _run_durable_agent(
         func = _resolve(path, "tools")
         name = getattr(func, "__name__", path)
         wrapped = _wrap_tool_callable(func, name, journal)
-        built_tools.append(agents.function_tool(wrapped, name_override=name, needs_approval=(path in approval_set)))
+        # failure_error_function=None (confirmed real SDK default behavior otherwise: a raised
+        # exception is caught and turned into an in-band "An error occurred while running the
+        # tool." message sent back to the model -- the run keeps going in the SAME process,
+        # never reaching Dagster, so retry_policy never engages and the journal never gets a
+        # chance to prove its value). This component's whole premise is that a tool failure can
+        # propagate to a REAL Dagster step failure + retry -- so the real exception must
+        # propagate out of Runner.run_sync, not be swallowed here.
+        built_tools.append(agents.function_tool(
+            wrapped, name_override=name, needs_approval=(path in approval_set),
+            failure_error_function=None,
+        ))
     if enable_web_search:
         built_tools.append(agents.WebSearchTool())
     if enable_code_interpreter:

@@ -232,3 +232,9 @@ attributes:
 
 Each entry resolves to a plain Python callable (`def lookup_account(account_id: str) -> dict: ...`),
 wrapped with `agents.function_tool` and its own replay-journal entry.
+
+## Walkthrough demo
+
+For a live end-to-end demo (a flaky tool proving the replay journal doesn't re-bill a completed
+LLM turn on retry, plus human-in-the-loop park/resume approved via an unmodified
+`slack_approval_gate`), see [`durable_openai_agent.md`](https://github.com/eric-thomas-dagster/dagster-community-components-cli/blob/main/examples/durable_openai_agent.md).

@@ -85,7 +85,15 @@ jobs:
                      google-cloud-dataproc matplotlib "paramiko>=3.0.0" "pgoutput>=0.1.0" "pinecone>=5.0.0" python-pptx \
                      "mysql-replication>=1.0.0" "pypdf>=3.0.0" "pyspark>=3.4" "qdrant-client>=1.7.0" quickjs-ng \
                      "rank-bm25>=0.2.2" sqlparse polars "dbt-core>=1.8.0" "dbt-duckdb>=1.8.0" \
-                     "markitdown[pptx,xlsx,docx,pdf]>=0.1.0"; do
+                     "markitdown[pptx,xlsx,docx,pdf]>=0.1.0" pyvespa \
+                     "google-cloud-aiplatform>=1.38.0" "google-cloud-bigquery-datatransfer>=3.11.0" \
+                     google-cloud-bigtable google-cloud-dataform google-cloud-dataplex \
+                     "google-cloud-datastream>=1.5.0" google-cloud-deployment-manager google-cloud-dlp \
+                     "google-cloud-documentai>=2.20.0" google-cloud-firestore "google-cloud-functions>=1.13.0" \
+                     google-cloud-logging google-cloud-monitoring "google-cloud-pubsub>=2.0.0" \
+                     "google-cloud-run>=0.10.0" google-cloud-spanner "google-cloud-storage>=2.0.0" \
+                     google-cloud-tasks google-cloud-texttospeech "google-cloud-translate>=3.12.0" \
+                     "google-cloud-vision>=3.4.0"; do
             pip install $pkg || echo "::warning::could not install $pkg; its contract tests will skip"
           done
           # Re-assert a known-good google-cloud-bigquery last: on some Python/Ubuntu runner

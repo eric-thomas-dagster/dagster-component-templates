@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.VectorStoreQueryComponent",
-  "description": "Component for querying vector stores.",
+  "description": "Query vector databases for semantic search using embeddings, returning the most relevant documents by similarity via Dagster's IO manager pattern.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

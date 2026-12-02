@@ -1200,6 +1200,11 @@ class SsisWorkspaceComponent(StateBackedComponent, Model, Resolvable):
         }
         state_path.write_text(json.dumps(snapshot, indent=2))
 
+    @classmethod
+    def get_form_config(cls):
+        from dagster.components.resolved.form_config import ComponentFormConfig
+        return ComponentFormConfig(label="SSIS Workspace", editable=True)
+
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
         """Bypass StateBackedComponent's whole state-file cache round-trip
         when `packages:` is set explicitly -- there's no external-system

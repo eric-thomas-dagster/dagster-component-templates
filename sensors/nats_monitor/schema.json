@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.NATSMonitorSensorComponent",
-  "description": "Component for monitoring a NATS JetStream consumer for new messages.",
+  "description": "Fetch messages from a durable NATS JetStream consumer each evaluation and acknowledge them after creating RunRequests -- JetStream tracks consumer position server-side, so no Dagster cursor is needed.",
   "category": "sensor",
   "icon": "si:natsio",
   "x-dagster-io": {

@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.LinkedInAdsIngestionComponent",
-  "description": "Component for ingesting LinkedIn Ads data using dlt - returns DataFrames.",
+  "description": "Ingest LinkedIn Ads data (campaigns, creatives, campaign groups, analytics, conversions) using dlt's REST API source against the LinkedIn Marketing API.",
   "summary": "Ingest LinkedIn Ads campaign and performance data.",
   "category": "ingestion",
   "vertical": "social",
@@ -19,7 +19,9 @@
       "required": true
     },
     "access_token": {
-      "x-dagster-required-unless": ["resource_key"],
+      "x-dagster-required-unless": [
+        "resource_key"
+      ],
       "type": "string",
       "label": "Access Token",
       "description": "LinkedIn OAuth 2.0 Access Token with r_ads and r_ads_reporting permissions. Use ${LINKEDIN_ACCESS_TOKEN} for env vars. Required unless resource_key is set.",
@@ -28,7 +30,9 @@
       "ui:widget": "password"
     },
     "resource_key": {
-      "x-dagster-required-unless": ["access_token"],
+      "x-dagster-required-unless": [
+        "access_token"
+      ],
       "type": "string",
       "label": "Resource Key",
       "description": "Optional resource key registered by a LinkedInAdsResourceComponent. When set, credentials are read from that resource at run time instead of access_token above -- lets one LinkedIn Ads credential serve both this ingestion connector and any other component registered against the same resource without configuring it twice.",
@@ -110,7 +114,7 @@
         "type": "string"
       },
       "label": "Owners",
-      "description": "Asset owners — team names (team:analytics) or email addresses.",
+      "description": "Asset owners \u2014 team names (team:analytics) or email addresses.",
       "required": false,
       "ui:widget": "list"
     },
@@ -161,7 +165,7 @@
       "x-dagster-group": "advanced",
       "type": "integer",
       "label": "Preview Rows",
-      "description": "How many rows to include in the preview. Large tables (>10× this number) are sampled randomly.",
+      "description": "How many rows to include in the preview. Large tables (>10\u00d7 this number) are sampled randomly.",
       "required": false,
       "default": 25
     },
@@ -169,7 +173,7 @@
       "x-dagster-group": "destination",
       "type": "string",
       "label": "Destination",
-      "description": "dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena', 'clickhouse', 'mssql', 'motherduck'). Leave empty for in-memory DuckDB → DataFrame mode.",
+      "description": "dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena', 'clickhouse', 'mssql', 'motherduck'). Leave empty for in-memory DuckDB \u2192 DataFrame mode.",
       "required": false,
       "default": null,
       "enum": [
@@ -207,14 +211,14 @@
     },
     "persist_only": {
       "x-dagster-group": "destination",
-      "description": "If True with destination set: emit a MaterializeResult and skip DataFrame return. If False: query the destination back into a DataFrame (only meaningful for SQL destinations — non-SQL destinations always emit MaterializeResult).",
+      "description": "If True with destination set: emit a MaterializeResult and skip DataFrame return. If False: query the destination back into a DataFrame (only meaningful for SQL destinations \u2014 non-SQL destinations always emit MaterializeResult).",
       "type": "boolean",
       "label": "Persist Only",
       "required": false,
       "default": false
     },
     "destination_credentials_url": {
-      "description": "Inline connection string passed to dlt's destination factory. Useful when one Dagster project ingests into multiple accounts of the same destination type. If unset, dlt resolves credentials from env vars — see ../DESTINATIONS.md.",
+      "description": "Inline connection string passed to dlt's destination factory. Useful when one Dagster project ingests into multiple accounts of the same destination type. If unset, dlt resolves credentials from env vars \u2014 see ../DESTINATIONS.md.",
       "type": "string",
       "label": "Destination Credentials Url",
       "required": false,

@@ -1563,6 +1563,11 @@ class SnowflakeWorkspaceComponent(StateBackedComponent, Model, Resolvable):
             merged["group_name"] = base_spec.group_name
         return merged
 
+    @classmethod
+    def get_form_config(cls):
+        from dagster.components.resolved.form_config import ComponentFormConfig
+        return ComponentFormConfig(label="Snowflake Workspace", editable=True)
+
     def build_defs_from_state(
         self, context: ComponentLoadContext, state_path: Optional[Path]
     ) -> Definitions:

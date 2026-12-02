@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.MatomoIngestionComponent",
-  "description": "Component for ingesting Matomo web analytics data using dlt.",
+  "description": "Ingest Matomo analytics report data using dlt's verified `matomo` source.",
   "summary": "Ingest Matomo web analytics data.",
   "category": "ingestion",
   "vertical": "marketing",

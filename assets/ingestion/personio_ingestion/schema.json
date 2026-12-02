@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.PersonioIngestionComponent",
-  "description": "Component for ingesting Personio HR management data using dlt.",
+  "description": "Ingest Personio HR data using dlt's verified `personio` source.",
   "summary": "Ingest Personio HR management data.",
   "category": "ingestion",
   "vertical": "finance-hr",
@@ -19,7 +19,9 @@
       "required": true
     },
     "client_id": {
-      "x-dagster-required-unless": ["resource_key"],
+      "x-dagster-required-unless": [
+        "resource_key"
+      ],
       "type": "string",
       "label": "Client Id",
       "description": "Personio API client ID for authentication. Required unless resource_key is set.",
@@ -27,7 +29,9 @@
       "default": null
     },
     "client_secret": {
-      "x-dagster-required-unless": ["resource_key"],
+      "x-dagster-required-unless": [
+        "resource_key"
+      ],
       "type": "string",
       "label": "Client Secret",
       "description": "Personio API client secret for authentication. Required unless resource_key is set.",
@@ -36,7 +40,10 @@
       "default": null
     },
     "resource_key": {
-      "x-dagster-required-unless": ["client_id", "client_secret"],
+      "x-dagster-required-unless": [
+        "client_id",
+        "client_secret"
+      ],
       "type": "string",
       "label": "Resource Key",
       "required": false,

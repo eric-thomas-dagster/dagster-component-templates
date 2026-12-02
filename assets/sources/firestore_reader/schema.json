@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.FirestoreReaderComponent",
-  "description": "Component for reading documents from a Google Cloud Firestore collection.",
+  "description": "Query documents from a Google Cloud Firestore collection, with support for filters, ordering, and limits, returning results as a DataFrame.",
   "category": "source",
   "icon": "si:firebase",
   "x-dagster-io": {

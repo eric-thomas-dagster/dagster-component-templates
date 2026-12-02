@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.SlackIngestionComponent",
-  "description": "Component for ingesting Slack workspace data using dlt.",
+  "description": "Ingest Slack workspace data using dlt's verified `slack` source.",
   "summary": "Ingest Slack channels, messages, and users.",
   "category": "ingestion",
   "vertical": "productivity",
@@ -19,7 +19,9 @@
       "required": true
     },
     "api_token": {
-      "x-dagster-required-unless": ["resource_key"],
+      "x-dagster-required-unless": [
+        "resource_key"
+      ],
       "type": "string",
       "label": "Api Token",
       "description": "Slack API token for authentication (Bot User OAuth Token). Required unless resource_key is set.",
@@ -28,7 +30,9 @@
       "ui:widget": "password"
     },
     "resource_key": {
-      "x-dagster-required-unless": ["api_token"],
+      "x-dagster-required-unless": [
+        "api_token"
+      ],
       "type": "string",
       "label": "Resource Key",
       "required": false,

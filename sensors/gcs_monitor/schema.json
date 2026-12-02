@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.GCSMonitorSensorComponent",
-  "description": "Component for monitoring a Google Cloud Storage bucket prefix for new objects.",
+  "description": "Monitor a Google Cloud Storage bucket prefix for new objects matching a pattern and trigger jobs with object metadata passed via run_config.",
   "category": "sensor",
   "icon": "si:googlecloud",
   "x-dagster-io": {

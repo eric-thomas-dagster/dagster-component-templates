@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.NotionIngestionComponent",
-  "description": "Component for ingesting Notion workspace databases using dlt.",
+  "description": "Ingest Notion database content using dlt's verified `notion` source.",
   "summary": "Ingest Notion workspace databases.",
   "category": "ingestion",
   "vertical": "productivity",
@@ -19,7 +19,9 @@
       "required": true
     },
     "api_key": {
-      "x-dagster-required-unless": ["resource_key"],
+      "x-dagster-required-unless": [
+        "resource_key"
+      ],
       "ui:widget": "password",
       "type": "string",
       "label": "Api Key",
@@ -28,7 +30,9 @@
       "default": null
     },
     "resource_key": {
-      "x-dagster-required-unless": ["api_key"],
+      "x-dagster-required-unless": [
+        "api_key"
+      ],
       "type": "string",
       "label": "Resource Key",
       "required": false,

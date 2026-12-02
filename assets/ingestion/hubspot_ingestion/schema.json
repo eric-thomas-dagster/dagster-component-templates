@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.HubSpotIngestionComponent",
-  "description": "Component for ingesting HubSpot CRM and marketing data using dlt.",
+  "description": "Ingest HubSpot CRM data using dlt's verified `hubspot` source.",
   "summary": "Ingest HubSpot CRM and marketing data.",
   "category": "ingestion",
   "vertical": "marketing",
@@ -19,7 +19,9 @@
       "required": true
     },
     "api_key": {
-      "x-dagster-required-unless": ["resource_key"],
+      "x-dagster-required-unless": [
+        "resource_key"
+      ],
       "ui:widget": "password",
       "type": "string",
       "label": "Api Key",
@@ -28,7 +30,9 @@
       "default": null
     },
     "resource_key": {
-      "x-dagster-required-unless": ["api_key"],
+      "x-dagster-required-unless": [
+        "api_key"
+      ],
       "type": "string",
       "label": "Resource Key",
       "required": false,

@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.OracleCDCMonitorSensorComponent",
-  "description": "Component for micro-batch Oracle CDC via LogMiner.",
+  "description": "Micro-batch change-data-capture sensor that reads Oracle's redo/archive logs via LogMiner, resuming from a stored SCN, classifying each row change as insert/update/delete with column-level before/after values, and batching a tick's changes into one run until it catches up to the database's current SCN.",
   "category": "sensor",
   "icon": "si:oracle",
   "x-dagster-io": {
@@ -64,7 +64,9 @@
     },
     "table_patterns": {
       "type": "array",
-      "items": { "type": "string" },
+      "items": {
+        "type": "string"
+      },
       "label": "Table Patterns",
       "description": "fnmatch-style glob patterns (e.g. 'ORDERS', 'ORDER_ITEMS_*') matched against table names within `schema_name`. Resolved against ALL_TABLES at the start of every tick (not cached).",
       "required": true
@@ -95,7 +97,10 @@
       "description": "'start_now' (default) -- start capturing changes from the database's CURRENT SCN on the very first tick; pair with a separate one-time snapshot/full-load of existing rows. 'from_beginning' -- start from the EARLIEST SCN still covered by an archived log in V$ARCHIVED_LOG. Fails loudly via skip_reason if no archived logs are available at all.",
       "required": false,
       "default": "start_now",
-      "enum": ["start_now", "from_beginning"]
+      "enum": [
+        "start_now",
+        "from_beginning"
+      ]
     },
     "op_name": {
       "type": "string",

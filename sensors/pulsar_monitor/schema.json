@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.PulsarMonitorSensorComponent",
-  "description": "Component for monitoring an Apache Pulsar topic for new messages.",
+  "description": "Create a durable subscription on an Apache Pulsar topic and receive up to a configured number of messages per evaluation, acknowledging them after creating RunRequests -- Pulsar tracks consumer position server-side.",
   "category": "sensor",
   "icon": "si:apachepulsar",
   "x-dagster-io": {

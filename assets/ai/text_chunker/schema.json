@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.TextChunkerComponent",
-  "description": "Component for chunking text into smaller pieces.",
+  "description": "Split text into chunks using fixed-token, sentence, paragraph, or semantic strategies for embedding generation, LLM processing, or batch operations.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

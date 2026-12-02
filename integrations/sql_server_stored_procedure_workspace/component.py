@@ -395,6 +395,11 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
             conn.commit()
         return {"status": "Succeeded", "rows_affected": None}
 
+    @classmethod
+    def get_form_config(cls):
+        from dagster.components.resolved.form_config import ComponentFormConfig
+        return ComponentFormConfig(label="SQL Server Stored Procedure Workspace", editable=True)
+
     def build_defs_from_state(self, context: dg.ComponentLoadContext, state_path: Optional[Path]) -> dg.Definitions:
         if state_path is None or not state_path.exists():
             return dg.Definitions()

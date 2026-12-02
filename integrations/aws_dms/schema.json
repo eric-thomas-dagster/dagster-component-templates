@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.AWSDMSComponent",
-  "description": "Component for importing AWS DMS and Zero ETL entities as Dagster assets.",
+  "description": "Imports AWS DMS and Zero ETL entities as Dagster assets for orchestrating database migrations and CDC replication, including starting replication tasks and tracking CDC latency/replication lag.",
   "category": "integration",
   "icon": "Plug",
   "x-dagster-io": {

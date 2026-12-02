@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.AzureStreamAnalyticsComponent",
-  "description": "Component for importing Azure Stream Analytics entities as Dagster assets.",
+  "description": "Imports Azure Stream Analytics jobs as Dagster assets for orchestrating real-time analytics workloads, with an observation sensor that monitors job status and health.",
   "category": "integration",
   "icon": "si:microsoftazure",
   "x-dagster-io": {

@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.PubSubMonitorSensorComponent",
-  "description": "Component for pulling messages from a Google Cloud Pub/Sub subscription.",
+  "description": "Pull messages from a Google Cloud Pub/Sub subscription each evaluation, acknowledging them after creating one RunRequest per message.",
   "category": "sensor",
   "icon": "Radar",
   "x-dagster-io": {

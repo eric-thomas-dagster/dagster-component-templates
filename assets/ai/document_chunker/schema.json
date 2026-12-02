@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DocumentChunkerComponent",
-  "description": "Component for splitting documents into chunks for embeddings and RAG.",
+  "description": "Split documents into chunks for RAG and embeddings, supporting fixed-size, semantic, recursive, sentence-based, and token-aware chunking strategies.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

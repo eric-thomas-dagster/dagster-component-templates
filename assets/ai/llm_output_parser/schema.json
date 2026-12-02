@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.LLMOutputParserComponent",
-  "description": "Component for parsing LLM output column in an upstream DataFrame.",
+  "description": "Parse and validate LLM output in an upstream DataFrame column into structured formats using Dagster's IO manager pattern.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

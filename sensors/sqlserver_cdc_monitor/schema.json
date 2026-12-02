@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.SQLServerCDCMonitorSensorComponent",
-  "description": "Component for micro-batch SQL Server CDC via `cdc.fn_cdc_get_all_changes_*`.",
+  "description": "Micro-batch change-data-capture sensor that reads SQL Server's native Change Data Capture tables via cdc.fn_cdc_get_all_changes_*, resuming from a stored LSN, classifying each row change as insert/update/delete with real before/after values, and batching a tick's changes into one run until it catches up to the server's current LSN.",
   "category": "sensor",
   "icon": "si:microsoftsqlserver",
   "x-dagster-io": {
@@ -48,7 +48,10 @@
       "description": "'pymssql' (pure Python, default) or 'pyodbc' (requires ODBC Driver 18 installed) -- matches mssql_resource's convention.",
       "required": false,
       "default": "pymssql",
-      "enum": ["pymssql", "pyodbc"]
+      "enum": [
+        "pymssql",
+        "pyodbc"
+      ]
     },
     "encrypt": {
       "type": "boolean",
@@ -72,7 +75,9 @@
     },
     "table_patterns": {
       "type": "array",
-      "items": { "type": "string" },
+      "items": {
+        "type": "string"
+      },
       "label": "Table Patterns",
       "description": "fnmatch-style glob patterns matched against 'schema.table' (e.g. 'dbo.orders', 'dbo.order_items_*'). Resolved against cdc.change_tables + sys.schemas/sys.tables at the start of every tick (not cached) -- a newly CDC-enabled table matching a wildcard is picked up automatically on its next tick, no restart required. A table can resolve to more than one capture instance (e.g. mid-migration); all matching instances for a matched table are queried.",
       "required": true
@@ -103,7 +108,10 @@
       "description": "'start_now' (default) -- skip all historical CDC data and start capturing changes from the server's CURRENT max LSN on the very first tick. Pair with a separate one-time snapshot/full-load of existing rows -- this sensor is the ongoing-changes half of a CDC pipeline, not an initial-load mechanism. 'from_beginning' -- start from the OLDEST LSN any tracked capture instance still retains (the minimum of each matched instance's own sys.fn_cdc_get_min_lsn). Rarely useful outside small/test databases with long CDC retention.",
       "required": false,
       "default": "start_now",
-      "enum": ["start_now", "from_beginning"]
+      "enum": [
+        "start_now",
+        "from_beginning"
+      ]
     },
     "op_name": {
       "type": "string",

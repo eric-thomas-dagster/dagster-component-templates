@@ -1309,6 +1309,11 @@ class AzureDataFactoryComponent(StateBackedComponent, Model, Resolvable):
         """
         return _get_adf_client(subscription_id, tenant_id, client_id, client_secret)
 
+    @classmethod
+    def get_form_config(cls):
+        from dagster.components.resolved.form_config import ComponentFormConfig
+        return ComponentFormConfig(label="Azure Data Factory", editable=True)
+
     def build_defs_from_state(
         self, context: ComponentLoadContext, state_path: Optional[Path]
     ) -> Definitions:

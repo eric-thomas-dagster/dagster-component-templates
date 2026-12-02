@@ -109,6 +109,7 @@
       "ui:widget": "checkbox"
     },
     "asset_key_prefix": {
+      "description": "Default: `['talend_cloud', <workspace_id_short>]`.",
       "label": "Asset Key Prefix",
       "type": "array",
       "items": {

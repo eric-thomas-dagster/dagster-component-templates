@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.StepFunctionsAssetComponent",
-  "description": "AWS Step Functions Asset Component.",
+  "description": "Discover AWS Step Functions state machines at prepare time and create one Dagster asset per state machine, starting and polling a real execution when materialized.",
   "category": "infrastructure",
   "icon": "Server",
   "x-dagster-io": {

@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.GoogleAnalyticsIngestionComponent",
-  "description": "Component for ingesting Google Analytics 4 data using dlt - returns DataFrames.",
+  "description": "Ingest Google Analytics 4 reporting data using dlt's verified `google_analytics` source.",
   "summary": "Ingest Google Analytics 4 website and app analytics data.",
   "category": "ingestion",
   "vertical": "marketing",
@@ -19,7 +19,9 @@
       "required": true
     },
     "property_id": {
-      "x-dagster-required-unless": ["resource_key"],
+      "x-dagster-required-unless": [
+        "resource_key"
+      ],
       "type": "string",
       "label": "Property Id",
       "description": "Google Analytics 4 Property ID (numeric, e.g., '123456789'). Find in GA4 Admin > Property Settings. Required unless resource_key is set.",
@@ -27,7 +29,9 @@
       "default": null
     },
     "resource_key": {
-      "x-dagster-required-unless": ["property_id"],
+      "x-dagster-required-unless": [
+        "property_id"
+      ],
       "type": "string",
       "label": "Resource Key",
       "required": false,

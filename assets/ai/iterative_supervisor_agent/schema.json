@@ -11,27 +11,32 @@
   },
   "attributes": {
     "step_asset_prefix": {
+      "description": "Prefix for the N step assets. Assets are named <prefix>_1, <prefix>_2, ...",
       "label": "Step Asset Prefix",
       "type": "string",
       "required": false,
       "default": "agent_step"
     },
     "synthesis_asset_name": {
+      "description": "Final synthesis asset name.",
       "label": "Synthesis Asset Name",
       "type": "string",
       "required": true
     },
     "task": {
+      "description": "The task the iterative agent works on.",
       "label": "Task",
       "type": "string",
       "required": true
     },
     "tools": {
+      "description": "Bounded list of tools the planner can pick at each step.",
       "label": "Tools",
       "type": "array",
       "required": true
     },
     "max_iterations": {
+      "description": "Max steps before forced termination. Also the number of step assets declared.",
       "label": "Max Iterations",
       "type": "integer",
       "required": false,
@@ -60,6 +65,7 @@
       "required": false
     },
     "temperature": {
+      "description": "Lower is better for tool-picking discipline.",
       "label": "Temperature",
       "type": "number",
       "required": false,

@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DynamodbReaderComponent",
-  "description": "Component for reading items from an AWS DynamoDB table. endpoint_url for DynamoDB Local, metadata for static asset metadata, optional polling_sensor for item-count change detection.",
+  "description": "Scan an AWS DynamoDB table and return all items as a DataFrame, with automatic pagination and an optional polling sensor for item-count change detection.",
   "category": "source",
   "icon": "si:amazondynamodb",
   "x-dagster-io": {

@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.VisionModelComponent",
-  "description": "Component for image analysis using vision-capable LLMs.",
+  "description": "Analyze images using GPT-4 Vision and Claude 3 models for OCR, image captioning, object detection, visual question answering, and content moderation.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

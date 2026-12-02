@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DataframeFromCsvComponent",
-  "description": "Read a CSV file and output a DataFrame.",
+  "description": "Read a CSV file from the local filesystem and output it as a pandas DataFrame asset, with environment variable substitution in the file path.",
   "category": "source",
   "icon": "Database",
   "x-dagster-io": {

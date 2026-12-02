@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.GoogleCloudRunJobsComponent",
-  "description": "Component for importing Google Cloud Run Jobs as Dagster assets.",
+  "description": "Imports Google Cloud Run Jobs as Dagster assets; each job becomes a materializable asset, and materialization triggers a new job execution via the Cloud Run Jobs API.",
   "category": "integration",
   "icon": "si:googlecloud",
   "x-dagster-io": {

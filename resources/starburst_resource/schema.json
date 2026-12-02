@@ -12,6 +12,7 @@
       "default": "starburst_resource"
     },
     "port": {
+      "description": "Trino coordinator port",
       "type": "integer",
       "label": "Port",
       "required": false,

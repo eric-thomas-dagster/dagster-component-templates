@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.GeoIpLookupComponent",
-  "description": "Component for enriching a DataFrame with geolocation data looked up from an IP address column.",
+  "description": "Enrich a DataFrame with geolocation data (city, country, lat/lng, postal code, subdivision, ASN) looked up from an IP address column.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {
@@ -194,7 +194,7 @@
     "partition_type": {
       "type": "string",
       "label": "Partition Type",
-      "description": "Enable partitioning: 'daily', 'weekly', 'monthly', 'hourly' for time-based; 'static' for a fixed set of values; 'multi' for date × static. Leave empty for unpartitioned.",
+      "description": "Enable partitioning: 'daily', 'weekly', 'monthly', 'hourly' for time-based; 'static' for a fixed set of values; 'multi' for date \u00d7 static. Leave empty for unpartitioned.",
       "required": false,
       "default": null,
       "enum": [
@@ -251,7 +251,7 @@
         "type": "string"
       },
       "label": "Owners",
-      "description": "Asset owners — team names (team:analytics) or email addresses.",
+      "description": "Asset owners \u2014 team names (team:analytics) or email addresses.",
       "required": false,
       "ui:widget": "list"
     },
@@ -290,7 +290,7 @@
     "column_lineage": {
       "type": "object",
       "label": "Column Lineage",
-      "description": "Column-level lineage: output column → list of upstream input columns it derives from.",
+      "description": "Column-level lineage: output column \u2192 list of upstream input columns it derives from.",
       "required": false,
       "ui:widget": "key-value"
     },

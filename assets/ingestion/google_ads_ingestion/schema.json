@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.GoogleAdsIngestionComponent",
-  "description": "Component for ingesting Google Ads data using dlt - returns DataFrames.",
+  "description": "Ingest Google Ads entity and reporting data using dlt's verified `google_ads` source.",
   "summary": "Ingest Google Ads campaign and performance data.",
   "category": "ingestion",
   "vertical": "marketing",

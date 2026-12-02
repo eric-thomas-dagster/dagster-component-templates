@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.FreshdeskIngestionComponent",
-  "description": "Component for ingesting Freshdesk customer support data using dlt.",
+  "description": "Ingest Freshdesk help-desk data using dlt's verified `freshdesk` source.",
   "summary": "Ingest Freshdesk tickets, contacts, companies, and agents.",
   "category": "ingestion",
   "vertical": "support",
@@ -19,7 +19,9 @@
       "required": true
     },
     "api_key": {
-      "x-dagster-required-unless": ["resource_key"],
+      "x-dagster-required-unless": [
+        "resource_key"
+      ],
       "type": "string",
       "label": "Api Key",
       "description": "Freshdesk API key for authentication. Required unless resource_key is set.",
@@ -28,7 +30,9 @@
       "default": null
     },
     "domain": {
-      "x-dagster-required-unless": ["resource_key"],
+      "x-dagster-required-unless": [
+        "resource_key"
+      ],
       "type": "string",
       "label": "Domain",
       "description": "Freshdesk domain (e.g., 'my-company' for my-company.freshdesk.com). Required unless resource_key is set.",
@@ -36,7 +40,10 @@
       "default": null
     },
     "resource_key": {
-      "x-dagster-required-unless": ["api_key", "domain"],
+      "x-dagster-required-unless": [
+        "api_key",
+        "domain"
+      ],
       "type": "string",
       "label": "Resource Key",
       "required": false,

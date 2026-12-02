@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.OpenAILLMComponent",
-  "description": "Component for processing text with OpenAI's GPT models.",
+  "description": "Process text data using OpenAI's GPT models (GPT-4, GPT-3.5-turbo, GPT-4-turbo) with support for batch processing, streaming, function calling, and cost tracking.",
   "category": "ai",
   "icon": "si:openai",
   "x-dagster-io": {

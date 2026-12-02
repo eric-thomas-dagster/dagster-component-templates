@@ -73,6 +73,7 @@
       "default": null
     },
     "asset_key_prefix": {
+      "description": "Default: `['informatica', 'idmc']`.",
       "label": "Asset Key Prefix",
       "type": "array",
       "items": {

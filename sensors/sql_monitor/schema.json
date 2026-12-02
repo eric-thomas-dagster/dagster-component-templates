@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.SQLMonitorSensorComponent",
-  "description": "Component for monitoring a SQL database table for new or updated rows.",
+  "description": "Query a SQL database table for rows past a watermark column (e.g. updated_at or an auto-increment id), storing the watermark in the sensor cursor and creating one RunRequest per matching row.",
   "category": "sensor",
   "icon": "Radar",
   "x-dagster-io": {
@@ -86,13 +86,13 @@
     "op_name": {
       "type": "string",
       "label": "Op Name",
-      "description": "Op name to key the run_config under. Emitted as `{'ops': {op_name: {'config': {...}}}}`. Defaults to 'config' for backward compat, but if the target job's op is not named 'config' (e.g. an @asset or @multi_asset with a custom name), set this to the actual op name — otherwise Dagster rejects the run config with 'Received unexpected config entry \"config\" at path root:ops'.",
+      "description": "Op name to key the run_config under. Emitted as `{'ops': {op_name: {'config': {...}}}}`. Defaults to 'config' for backward compat, but if the target job's op is not named 'config' (e.g. an @asset or @multi_asset with a custom name), set this to the actual op name \u2014 otherwise Dagster rejects the run config with 'Received unexpected config entry \"config\" at path root:ops'.",
       "required": false
     },
     "source_asset_key": {
       "type": "string",
       "label": "Source Asset Key",
-      "description": "Optional asset key (e.g. 'orders_source') to receive an AssetObservation on every tick that yields new rows. Metadata includes table, new_rows, last_event_id, last_watermark — lets an observable-source asset in the graph show a live timeline of row arrivals in the Dagster UI.",
+      "description": "Optional asset key (e.g. 'orders_source') to receive an AssetObservation on every tick that yields new rows. Metadata includes table, new_rows, last_event_id, last_watermark \u2014 lets an observable-source asset in the graph show a live timeline of row arrivals in the Dagster UI.",
       "required": false
     },
     "emit_materialization": {
@@ -105,7 +105,7 @@
     "partition_mode": {
       "type": "string",
       "label": "Partition Mode",
-      "description": "How the sensor surfaces detected rows to downstream assets: 'run_config' (default) — yields RunRequest with the row's data in run_config, same as today. 'dynamic_partition' — registers each new row as a dynamic partition via context.instance.add_dynamic_partitions(), then yields RunRequest(partition_key=...). Lets you track every processed row and re-run any specific one on demand from the UI -- the dynamic-task-mapping-by-items pattern (Airflow's `.expand()` over a SQL query). 'both' — does both: registers a dynamic partition AND embeds the row's data in run_config.",
+      "description": "How the sensor surfaces detected rows to downstream assets: 'run_config' (default) \u2014 yields RunRequest with the row's data in run_config, same as today. 'dynamic_partition' \u2014 registers each new row as a dynamic partition via context.instance.add_dynamic_partitions(), then yields RunRequest(partition_key=...). Lets you track every processed row and re-run any specific one on demand from the UI -- the dynamic-task-mapping-by-items pattern (Airflow's `.expand()` over a SQL query). 'both' \u2014 does both: registers a dynamic partition AND embeds the row's data in run_config.",
       "required": false
     },
     "dynamic_partitions_name": {

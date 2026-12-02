@@ -58,6 +58,7 @@
       "ui:widget": "checkbox"
     },
     "poll_interval_seconds": {
+      "description": "Seconds between polls of `SSISDB.catalog.executions.status`.",
       "type": "integer",
       "label": "Poll Interval (seconds)",
       "required": false,
@@ -79,6 +80,7 @@
       "ui:widget": "checkbox"
     },
     "observation_interval_seconds": {
+      "description": "Sensor tick interval. Only used when `polling_sensor: true`.",
       "type": "integer",
       "label": "Observation Interval (seconds)",
       "required": false,

@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.SQSMonitorSensorComponent",
-  "description": "Component for polling an AWS SQS queue for new messages.",
+  "description": "Poll an AWS SQS queue for messages each evaluation, creating one RunRequest per message and deleting consumed messages from the queue.",
   "category": "sensor",
   "icon": "Radar",
   "x-dagster-io": {
@@ -38,7 +38,7 @@
     "max_messages_per_poll": {
       "type": "integer",
       "label": "Max Messages Per Poll",
-      "description": "Maximum number of messages to receive per evaluation (1–10, SQS limit)",
+      "description": "Maximum number of messages to receive per evaluation (1\u201310, SQS limit)",
       "required": false,
       "default": 10
     },

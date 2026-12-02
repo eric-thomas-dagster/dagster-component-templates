@@ -920,6 +920,11 @@ class AwsBatchWorkspaceComponent(StateBackedComponent, Model, Resolvable):
                     })
         state_path.write_text(json.dumps({"job_definitions": job_definitions}, default=str))
 
+    @classmethod
+    def get_form_config(cls):
+        from dagster.components.resolved.form_config import ComponentFormConfig
+        return ComponentFormConfig(label="AWS Batch Workspace", editable=True)
+
     def build_defs_from_state(self, context: ComponentLoadContext, state_path: Optional[Path]) -> Definitions:
         if state_path is None or not state_path.exists():
             if hasattr(context, "log"):

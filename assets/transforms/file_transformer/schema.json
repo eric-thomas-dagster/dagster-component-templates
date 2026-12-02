@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.FileTransformerComponent",
-  "description": "Component for transforming files between formats.",
+  "description": "Transform files between CSV, JSON, Parquet, and Excel formats, triggered by file sensors or on a schedule.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

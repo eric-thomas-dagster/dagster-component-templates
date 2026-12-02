@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.WandbReaderComponent",
-  "description": "Component for fetching W&B experiment runs and metrics.",
+  "description": "Fetch Weights & Biases experiment run metadata, config parameters, and summary metrics, flattened into a DataFrame.",
   "category": "source",
   "icon": "si:weightsandbiases",
   "x-dagster-io": {

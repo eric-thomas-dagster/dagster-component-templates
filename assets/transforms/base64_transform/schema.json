@@ -57,24 +57,28 @@
       "required": false
     },
     "description": {
+      "description": "Asset description.",
       "type": "string",
       "label": "Description",
       "description": "",
       "required": false
     },
     "group_name": {
+      "description": "Dagster asset group name.",
       "type": "string",
       "label": "Group Name",
       "description": "",
       "required": false
     },
     "tags": {
+      "description": "Catalog tags.",
       "type": "array",
       "label": "Tags",
       "description": "",
       "required": false
     },
     "owners": {
+      "description": "Asset owners.",
       "type": "array",
       "label": "Owners",
       "description": "",

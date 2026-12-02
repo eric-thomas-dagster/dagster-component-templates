@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.ConversationMemoryComponent",
-  "description": "Component for managing conversation memory.",
+  "description": "Manage conversation history and context for multi-turn LLM interactions using Dagster's IO manager pattern, maintaining state across message-producing upstream assets.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

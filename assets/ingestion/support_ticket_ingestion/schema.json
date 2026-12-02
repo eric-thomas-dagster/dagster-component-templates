@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.SupportTicketIngestionComponent",
-  "description": "Component for ingesting support ticket data from help desk platforms.",
+  "description": "Ingest support ticket data from help-desk platforms using dlt -- Zendesk via dlt's verified `zendesk_support` source, with other platforms emitting sample data for prototyping.",
   "summary": "Ingest support tickets from help desk platforms.",
   "category": "ingestion",
   "vertical": "support",

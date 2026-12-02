@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.AWSSageMakerComponent",
-  "description": "Component for importing AWS SageMaker entities as Dagster assets.",
+  "description": "Imports AWS SageMaker training, batch transform, and processing jobs plus pipelines as Dagster assets by discovering recently completed jobs (last 30 days) as templates for new runs, with an optional observation sensor for training job completions.",
   "category": "integration",
   "icon": "si:amazonsagemaker",
   "x-dagster-io": {

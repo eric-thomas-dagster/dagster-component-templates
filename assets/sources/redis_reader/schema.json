@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.RedisReaderComponent",
-  "description": "Component for reading keys from a Redis instance.",
+  "description": "Scan a Redis instance for keys matching a glob pattern and read their values, auto-detecting or using an explicit Redis data type.",
   "category": "source",
   "icon": "si:redis",
   "x-dagster-io": {

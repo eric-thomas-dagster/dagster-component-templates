@@ -11,16 +11,19 @@
   },
   "attributes": {
     "plan_asset_name": {
+      "description": "Planner asset name.",
       "label": "Plan Asset Name",
       "type": "string",
       "required": true
     },
     "synthesis_asset_name": {
+      "description": "Synthesizer asset name.",
       "label": "Synthesis Asset Name",
       "type": "string",
       "required": true
     },
     "task": {
+      "description": "The task the planner is planning against.",
       "label": "Task",
       "type": "string",
       "required": true
@@ -32,6 +35,7 @@
       "description": "Bounded list of {name, description, server (stdio/http/sse) or server_resource_key (an MCPServerResource component's resource_key) -- exactly one of the two per tool, mcp_tool_name, args_schema_hint}."
     },
     "model": {
+      "description": "OpenAI-compatible model name.",
       "label": "Model",
       "type": "string",
       "required": false,
@@ -67,6 +71,7 @@
       "default": 800
     },
     "synthesis_system_message": {
+      "description": "Optional override for the synthesizer's system prompt.",
       "label": "Synthesis System Message",
       "type": "string",
       "required": false

@@ -44,16 +44,19 @@
       "ui:widget": "select"
     },
     "email_env_var": {
+      "description": "Env var holding the SnapLogic account email (auth_mode=basic).",
       "label": "Email Env Var",
       "type": "string",
       "required": false
     },
     "password_env_var": {
+      "description": "Env var holding the SnapLogic account password (auth_mode=basic).",
       "label": "Password Env Var",
       "type": "string",
       "required": false
     },
     "jwt_token_env_var": {
+      "description": "Env var holding a SnapLogic JWT bearer token (auth_mode=jwt).",
       "label": "JWT Token Env Var",
       "type": "string",
       "required": false
@@ -80,18 +83,21 @@
       "ui:widget": "select"
     },
     "poll_interval_seconds": {
+      "description": "Interval between runtime-API polls in execution_mode=poll.",
       "label": "Poll Interval Seconds",
       "type": "integer",
       "required": false,
       "default": 15
     },
     "poll_timeout_seconds": {
+      "description": "Hard timeout for execution_mode=poll.",
       "label": "Poll Timeout Seconds",
       "type": "integer",
       "required": false,
       "default": 1800
     },
     "asset_key_prefix": {
+      "description": "Key prefix for all emitted AssetKeys.",
       "label": "Asset Key Prefix",
       "type": "array",
       "items": {
@@ -141,6 +147,7 @@
       "ui:widget": "list"
     },
     "polling_sensor": {
+      "description": "Opt-in sensor that polls the runtime API for every declared task and emits AssetObservation per newly completed run (covers both Dagster-triggered and the integration team's own scheduled runs).",
       "label": "Polling Sensor",
       "type": "boolean",
       "required": false,
@@ -148,12 +155,14 @@
       "ui:widget": "checkbox"
     },
     "observation_interval_seconds": {
+      "description": "Sensor poll cadence.",
       "label": "Observation Interval Seconds",
       "type": "integer",
       "required": false,
       "default": 300
     },
     "freshness_lag_threshold_seconds": {
+      "description": "If set, adds an asset_check per task failing when the last Completed run is older than this many seconds.",
       "label": "Freshness Lag Threshold (seconds)",
       "type": "integer",
       "required": false,

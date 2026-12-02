@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.TextModeratorComponent",
-  "description": "Component for content moderation and safety detection.",
+  "description": "Detect toxic content, hate speech, PII, profanity, and inappropriate content using the OpenAI Moderation API, Perspective API, transformer models, or LLM-based methods.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

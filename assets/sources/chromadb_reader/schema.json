@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.ChromadbReaderComponent",
-  "description": "Component for querying a ChromaDB collection.",
+  "description": "Query a ChromaDB collection for similar documents using text queries or pre-computed embeddings, returning results as a DataFrame.",
   "category": "source",
   "icon": "Database",
   "x-dagster-io": {

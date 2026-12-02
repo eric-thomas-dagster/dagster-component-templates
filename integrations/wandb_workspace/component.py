@@ -175,6 +175,11 @@ if _HAS_STATE_BACKED:
                 snapshot["projects"] = [p for p in snapshot["projects"] if self.project_selector.matches(p["name"])]
             state_path.write_text(json.dumps(snapshot, indent=2))
 
+        @classmethod
+        def get_form_config(cls):
+            from dagster.components.resolved.form_config import ComponentFormConfig
+            return ComponentFormConfig(label="W&B Workspace", editable=True)
+
         def build_defs_from_state(
             self, context: dg.ComponentLoadContext, state_path: Optional[Path],
         ) -> dg.Definitions:

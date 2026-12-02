@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.EmbeddingsGeneratorComponent",
-  "description": "Component for generating text embeddings for RAG and semantic search.",
+  "description": "Generate vector embeddings for text using OpenAI, Cohere, Sentence Transformers, Hugging Face, or litellm, with batch processing, dimension reduction, similarity computation, and cost tracking.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

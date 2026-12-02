@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.GooglePubSubComponent",
-  "description": "Component for importing Google Cloud Pub/Sub entities as Dagster assets.",
+  "description": "Imports Google Cloud Pub/Sub topics and subscriptions as observable Dagster assets, recording queue configuration metadata to track message queue status and throughput.",
   "category": "integration",
   "icon": "si:googlepubsub",
   "x-dagster-io": {

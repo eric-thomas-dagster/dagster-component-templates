@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.EntityExtractorComponent",
-  "description": "Component for extracting named entities from text.",
+  "description": "Extract named entities from text using LLM-based (GPT/Claude), spaCy, or transformer-based NER methods.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

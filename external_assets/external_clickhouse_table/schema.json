@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.ExternalClickHouseTableComponent",
-  "description": "Resource for connecting to ClickHouse.",
+  "description": "Declare a ClickHouse table as an observable external asset in Dagster, for use alongside clickhouse_table_observation_sensor to monitor row counts, disk size, active parts, and engine type.",
   "category": "external",
   "icon": "Link",
   "x-dagster-io": {

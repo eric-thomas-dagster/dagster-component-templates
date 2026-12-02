@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.SchemaFitComponent",
-  "description": "Component for LLM-driven schema mapping and transformation.",
+  "description": "Use an LLM to automatically map a source DataFrame's columns to a target schema, applying direct copies, concatenation, splitting, formatting, or computed transformations.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

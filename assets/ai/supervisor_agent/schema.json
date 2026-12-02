@@ -55,30 +55,35 @@
       "required": false
     },
     "temperature": {
+      "description": "LLM temperature.",
       "label": "Temperature",
       "type": "number",
       "required": false,
       "default": 0.2
     },
     "planner_max_tokens": {
+      "description": "Max tokens for the planner's response.",
       "label": "Planner Max Tokens",
       "type": "integer",
       "required": false,
       "default": 400
     },
     "tool_max_tokens": {
+      "description": "Max tokens per tool call.",
       "label": "Tool Max Tokens",
       "type": "integer",
       "required": false,
       "default": 400
     },
     "synthesis_max_tokens": {
+      "description": "Max tokens for the synthesizer's response.",
       "label": "Synthesis Max Tokens",
       "type": "integer",
       "required": false,
       "default": 600
     },
     "synthesis_system_message": {
+      "description": "Optional override for the synthesizer's system prompt. Default: 'You are a research synthesizer. Given the original task and the outputs from each picked tool, write a concise, grounded answer that cites which tool provided each fact.'",
       "label": "Synthesis System Message",
       "type": "string",
       "required": false

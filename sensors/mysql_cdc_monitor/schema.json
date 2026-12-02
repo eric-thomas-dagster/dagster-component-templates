@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.MySQLCDCMonitorSensorComponent",
-  "description": "Component for micro-batch MySQL CDC via the binary log (binlog).",
+  "description": "Micro-batch change-data-capture sensor that reads MySQL's binary log (binlog), resuming from a stored position, classifying each row change as insert/update/delete, and batching a tick's changes into one run until it catches up to the server's current position.",
   "category": "sensor",
   "icon": "si:mysql",
   "x-dagster-io": {
@@ -63,7 +63,9 @@
     },
     "table_patterns": {
       "type": "array",
-      "items": { "type": "string" },
+      "items": {
+        "type": "string"
+      },
       "label": "Table Patterns",
       "description": "fnmatch-style glob patterns (e.g. 'orders', 'order_items_*') matched against bare table names within `database`. Resolved against INFORMATION_SCHEMA.TABLES at the start of every tick (not cached), so a new table matching a wildcard is picked up automatically on its next tick -- no restart required.",
       "required": true
@@ -94,7 +96,10 @@
       "description": "'binlog' (default) -- resume from a stored binlog file+position. 'gtid' -- resume from a stored GTID set via the server's auto-position mechanism. Requires gtid_mode=ON and enforce_gtid_consistency=ON on the MySQL server -- this sensor does NOT auto-detect whether GTID mode is enabled; selecting 'gtid' against a server without it fails loudly via skip_reason instead of silently falling back.",
       "required": false,
       "default": "binlog",
-      "enum": ["binlog", "gtid"]
+      "enum": [
+        "binlog",
+        "gtid"
+      ]
     },
     "on_first_run": {
       "type": "string",
@@ -102,7 +107,10 @@
       "description": "'start_now' (default) -- skip all historical binlog and start capturing changes from the server's CURRENT position on the very first tick. Pair with a separate one-time snapshot/full-load of existing rows (e.g. this registry's own full-table ingestion components) -- this sensor is the ongoing-changes half of a CDC pipeline, not an initial-load mechanism. 'from_beginning' -- start from the EARLIEST binlog file the server still retains. Fails loudly if that file has already aged out under the server's binlog retention settings -- rarely useful outside small/test servers with long retention.",
       "required": false,
       "default": "start_now",
-      "enum": ["start_now", "from_beginning"]
+      "enum": [
+        "start_now",
+        "from_beginning"
+      ]
     },
     "op_name": {
       "type": "string",

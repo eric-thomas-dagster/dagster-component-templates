@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.FilesystemMonitorSensorComponent",
-  "description": "Component for monitoring filesystem directories for new files.",
+  "description": "Monitor a local filesystem directory for new files matching a pattern and trigger jobs with file metadata passed via run_config.",
   "category": "sensor",
   "icon": "Radar",
   "x-dagster-io": {
@@ -72,13 +72,13 @@
     "partition_mode": {
       "type": "string",
       "label": "Partition Mode",
-      "description": "How the sensor surfaces detected files: 'run_config' (default — embed file metadata in run_config), 'static_partition' (yield RunRequest(partition_key=<from partition_key_template>) — use when the target asset has a static/dynamic partitions_def), or 'dynamic_partition' (also registers each key on the given DynamicPartitionsDefinition first).",
+      "description": "How the sensor surfaces detected files: 'run_config' (default \u2014 embed file metadata in run_config), 'static_partition' (yield RunRequest(partition_key=<from partition_key_template>) \u2014 use when the target asset has a static/dynamic partitions_def), or 'dynamic_partition' (also registers each key on the given DynamicPartitionsDefinition first).",
       "required": false
     },
     "partition_key_template": {
       "type": "string",
       "label": "Partition Key Template",
-      "description": "Template for the partition key per detected file. Fields: {file_path}, {file_name}, {file_stem} (filename without extension). Default `{file_stem}` — e.g. `/tmp/approvals/t3.json` → `t3`.",
+      "description": "Template for the partition key per detected file. Fields: {file_path}, {file_name}, {file_stem} (filename without extension). Default `{file_stem}` \u2014 e.g. `/tmp/approvals/t3.json` \u2192 `t3`.",
       "required": false
     },
     "dynamic_partitions_name": {

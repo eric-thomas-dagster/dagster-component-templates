@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.GitHubIngestionComponent",
-  "description": "Component for ingesting GitHub repository data using dlt.",
+  "description": "Ingest GitHub repository activity (issues, pull requests, comments, reactions) using dlt's verified `github_reactions` source.",
   "summary": "Ingest GitHub repositories, issues, and pull requests.",
   "category": "ingestion",
   "vertical": "devops-observability",
@@ -19,7 +19,9 @@
       "required": true
     },
     "access_token": {
-      "x-dagster-required-unless": ["resource_key"],
+      "x-dagster-required-unless": [
+        "resource_key"
+      ],
       "type": "string",
       "label": "Access Token",
       "description": "GitHub Personal Access Token for API authentication. Required unless resource_key is set.",
@@ -28,7 +30,9 @@
       "ui:widget": "password"
     },
     "resource_key": {
-      "x-dagster-required-unless": ["access_token"],
+      "x-dagster-required-unless": [
+        "access_token"
+      ],
       "type": "string",
       "label": "Resource Key",
       "required": false,

@@ -122,6 +122,11 @@ class StarburstResourceComponent(_TrinoResourceBase):
     resource_key: str = "starburst_resource"
     port: int = 443
 
+    @classmethod
+    def get_form_config(cls):
+        from dagster.components.resolved.form_config import ComponentFormConfig
+        return ComponentFormConfig(label="Starburst Resource", editable=True)
+
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         # Build a StarburstResource instance (subclass of TrinoResource) so
         # downstream consumers can do `isinstance(r, StarburstResource)` if

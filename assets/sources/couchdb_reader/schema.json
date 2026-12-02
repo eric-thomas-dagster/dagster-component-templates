@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.CouchdbReaderComponent",
-  "description": "Component for querying documents from an Apache CouchDB database.",
+  "description": "Query documents from an Apache CouchDB database using the Mango (_find) query API and return results as a DataFrame.",
   "category": "source",
   "icon": "si:apachecouchdb",
   "x-dagster-io": {

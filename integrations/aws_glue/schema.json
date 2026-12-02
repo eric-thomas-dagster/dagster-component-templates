@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.AWSGlueComponent",
-  "description": "Component for importing AWS Glue entities as Dagster assets.",
+  "description": "Imports AWS Glue services as Dagster assets via StateBackedComponent (separating discovery from definition), with state-backed caching, comprehensive orchestration, lineage tracking, and observation capabilities.",
   "category": "integration",
   "icon": "si:awsglue",
   "x-dagster-io": {
@@ -142,24 +142,28 @@
       "default": null
     },
     "partition_type": {
+      "description": "Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', 'dynamic', or None for unpartitioned.",
       "type": "string",
       "label": "Partition Type",
       "required": false,
       "default": null
     },
     "partition_start": {
+      "description": "Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types.",
       "type": "string",
       "label": "Partition Start",
       "required": false,
       "default": null
     },
     "partition_values": {
+      "description": "Comma-separated values for static or multi partitioning, e.g. 'customer_a,customer_b,customer_c'.",
       "type": "string",
       "label": "Partition Values",
       "required": false,
       "default": null
     },
     "dynamic_partition_name": {
+      "description": "Name for DynamicPartitionsDefinition (when partition_type='dynamic').",
       "type": "string",
       "label": "Dynamic Partition Name",
       "required": false,

@@ -44,6 +44,7 @@
       "ui:widget": "select"
     },
     "wait_for_completion": {
+      "description": "Only used when `action: execute`. If true, poll getworkflowdetails until a terminal status; if false, return once pmcmd accepts the trigger.",
       "label": "Wait For Completion",
       "type": "boolean",
       "required": false,
@@ -51,18 +52,21 @@
       "ui:widget": "checkbox"
     },
     "poll_interval_seconds": {
+      "description": "Seconds between `pmcmd getworkflowdetails` polls.",
       "label": "Poll Interval Seconds",
       "type": "integer",
       "required": false,
       "default": 30
     },
     "timeout_seconds": {
+      "description": "Overall timeout for a synchronous workflow. Set 0 for no timeout.",
       "label": "Timeout Seconds",
       "type": "integer",
       "required": false,
       "default": 3600
     },
     "polling_sensor": {
+      "description": "If true, emit a sensor that polls the last-run status for each workflow and emits AssetObservation on new terminal states.",
       "label": "Polling Sensor",
       "type": "boolean",
       "required": false,
@@ -70,18 +74,21 @@
       "ui:widget": "checkbox"
     },
     "observation_interval_seconds": {
+      "description": "Sensor tick interval. Only used when `polling_sensor: true`.",
       "label": "Observation Interval Seconds",
       "type": "integer",
       "required": false,
       "default": 300
     },
     "freshness_lag_threshold_seconds": {
+      "description": "If set, attach an asset check per workflow that fails when the last successful run is older than this many seconds.",
       "type": "integer",
       "label": "Freshness Lag Threshold (seconds)",
       "required": false,
       "default": null
     },
     "asset_key_prefix": {
+      "description": "Prefix for every emitted asset key. Default: `['informatica', 'powercenter', <repository>]`.",
       "label": "Asset Key Prefix",
       "type": "array",
       "items": {

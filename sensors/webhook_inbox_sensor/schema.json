@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.WebhookInboxSensorComponent",
-  "description": "Component for polling a local webhook inbox JSONL file for new callbacks.",
+  "description": "Poll a local JSONL 'inbox' file for new inbound webhook callbacks and trigger jobs automatically -- paired with a separate webhook receiver since Dagster sensors can't bind a port themselves.",
   "category": "sensor",
   "icon": "Radar",
   "x-dagster-io": {

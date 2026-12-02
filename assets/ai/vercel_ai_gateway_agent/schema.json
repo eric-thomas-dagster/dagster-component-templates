@@ -16,11 +16,13 @@
       "required": true
     },
     "prompt": {
+      "description": "User prompt sent on the first turn.",
       "label": "Prompt",
       "type": "string",
       "required": true
     },
     "system_prompt": {
+      "description": "System prompt.",
       "label": "System Prompt",
       "type": "string",
       "required": false
@@ -32,30 +34,35 @@
       "description": "Fallback chain on invocation error."
     },
     "api_key_env_var": {
+      "description": "Env var with the Vercel API token (create at https://vercel.com/account/tokens).",
       "label": "API Key Env Var",
       "type": "string",
       "required": false,
       "default": "VERCEL_API_TOKEN"
     },
     "api_base_url": {
+      "description": "Vercel AI Gateway base URL (rarely overridden).",
       "label": "API Base URL",
       "type": "string",
       "required": false,
       "default": "https://ai-gateway.vercel.sh/v1"
     },
     "temperature": {
+      "description": "Sampling temperature.",
       "label": "Temperature",
       "type": "number",
       "required": false,
       "default": 0.0
     },
     "max_tokens": {
+      "description": "Max tokens per model call.",
       "label": "Max Tokens",
       "type": "integer",
       "required": false,
       "default": 2048
     },
     "max_iterations": {
+      "description": "Max tool-call rounds.",
       "label": "Max Iterations",
       "type": "integer",
       "required": false,

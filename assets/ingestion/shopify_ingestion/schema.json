@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.ShopifyIngestionComponent",
-  "description": "Component for ingesting Shopify e-commerce data using dlt.",
+  "description": "Ingest Shopify e-commerce data using dlt's verified `shopify_dlt` source.",
   "summary": "Ingest Shopify orders, products, and customers.",
   "category": "ingestion",
   "vertical": "crm-sales",
@@ -19,7 +19,9 @@
       "required": true
     },
     "shop_url": {
-      "x-dagster-required-unless": ["resource_key"],
+      "x-dagster-required-unless": [
+        "resource_key"
+      ],
       "type": "string",
       "label": "Shop Url",
       "description": "Shopify store URL (e.g., https://my-shop.myshopify.com). Required unless resource_key is set.",
@@ -27,7 +29,9 @@
       "default": null
     },
     "private_app_password": {
-      "x-dagster-required-unless": ["resource_key"],
+      "x-dagster-required-unless": [
+        "resource_key"
+      ],
       "type": "string",
       "label": "Private App Password",
       "description": "Shopify Admin API access token. Required unless resource_key is set.",
@@ -36,7 +40,10 @@
       "default": null
     },
     "resource_key": {
-      "x-dagster-required-unless": ["shop_url", "private_app_password"],
+      "x-dagster-required-unless": [
+        "shop_url",
+        "private_app_password"
+      ],
       "type": "string",
       "label": "Resource Key",
       "required": false,
@@ -100,7 +107,7 @@
         "type": "string"
       },
       "label": "Owners",
-      "description": "Asset owners — team names (team:analytics) or email addresses.",
+      "description": "Asset owners \u2014 team names (team:analytics) or email addresses.",
       "required": false,
       "ui:widget": "list"
     },
@@ -151,7 +158,7 @@
       "x-dagster-group": "advanced",
       "type": "integer",
       "label": "Preview Rows",
-      "description": "How many rows to include in the preview. Large tables (>10× this number) are sampled randomly.",
+      "description": "How many rows to include in the preview. Large tables (>10\u00d7 this number) are sampled randomly.",
       "required": false,
       "default": 25
     },
@@ -159,7 +166,7 @@
       "x-dagster-group": "destination",
       "type": "string",
       "label": "Destination",
-      "description": "dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena', 'clickhouse', 'mssql', 'motherduck'). Leave empty for in-memory DuckDB → DataFrame mode.",
+      "description": "dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena', 'clickhouse', 'mssql', 'motherduck'). Leave empty for in-memory DuckDB \u2192 DataFrame mode.",
       "required": false,
       "default": null,
       "enum": [
@@ -197,14 +204,14 @@
     },
     "persist_only": {
       "x-dagster-group": "destination",
-      "description": "If True with destination set: emit a MaterializeResult and skip DataFrame return. If False: query the destination back into a DataFrame (only meaningful for SQL destinations — non-SQL destinations always emit MaterializeResult).",
+      "description": "If True with destination set: emit a MaterializeResult and skip DataFrame return. If False: query the destination back into a DataFrame (only meaningful for SQL destinations \u2014 non-SQL destinations always emit MaterializeResult).",
       "type": "boolean",
       "label": "Persist Only",
       "required": false,
       "default": false
     },
     "destination_credentials_url": {
-      "description": "Inline connection string passed to dlt's destination factory. Useful when one Dagster project ingests into multiple accounts of the same destination type. If unset, dlt resolves credentials from env vars — see ../DESTINATIONS.md.",
+      "description": "Inline connection string passed to dlt's destination factory. Useful when one Dagster project ingests into multiple accounts of the same destination type. If unset, dlt resolves credentials from env vars \u2014 see ../DESTINATIONS.md.",
       "type": "string",
       "label": "Destination Credentials Url",
       "required": false,

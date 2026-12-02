@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.AWSKinesisComponent",
-  "description": "Component for importing AWS Kinesis entities as Dagster assets.",
+  "description": "Imports AWS Kinesis Firehose delivery streams and Kinesis Data Analytics applications as Dagster assets; materialization triggers stream delivery or starts an analytics application, with an optional observation sensor for active streams and running applications.",
   "category": "integration",
   "icon": "si:amazonkinesis",
   "x-dagster-io": {

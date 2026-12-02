@@ -531,6 +531,11 @@ class TM1WorkspaceComponent(StateBackedComponent, Model, Resolvable):
 
         state_path.write_text(json.dumps(snapshot, indent=2, default=str))
 
+    @classmethod
+    def get_form_config(cls):
+        from dagster.components.resolved.form_config import ComponentFormConfig
+        return ComponentFormConfig(label="TM1 Workspace", editable=True)
+
     def build_defs_from_state(
         self,
         context: ComponentLoadContext,

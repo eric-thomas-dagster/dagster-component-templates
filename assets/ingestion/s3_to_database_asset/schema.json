@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.S3ToDatabaseAssetComponent",
-  "description": "Component for loading files from S3 into a database table.",
+  "description": "Load files from S3 into a database table, designed to work with S3 sensors that pass file information via run_config.",
   "summary": "Load files stored in Amazon S3 into a database table.",
   "category": "ingestion",
   "vertical": "cloud-storage",
@@ -129,7 +129,7 @@
         "type": "string"
       },
       "label": "Owners",
-      "description": "Asset owners — team names (team:analytics) or email addresses.",
+      "description": "Asset owners \u2014 team names (team:analytics) or email addresses.",
       "required": false,
       "ui:widget": "list"
     },

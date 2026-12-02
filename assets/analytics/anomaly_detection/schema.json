@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.AnomalyDetectionComponent",
-  "description": "Component for detecting anomalies in data.",
+  "description": "Detect anomalies and outliers in customer behavior, transactions, and business metrics using statistical methods.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

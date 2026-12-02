@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.CassandraReaderComponent",
-  "description": "Component for executing CQL queries against an Apache Cassandra keyspace.",
+  "description": "Execute a CQL query against an Apache Cassandra keyspace and return the results as a DataFrame asset.",
   "category": "source",
   "icon": "si:apachecassandra",
   "x-dagster-io": {

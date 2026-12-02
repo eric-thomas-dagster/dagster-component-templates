@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.WorkableIngestionComponent",
-  "description": "Component for ingesting Workable recruitment pipeline data using dlt.",
+  "description": "Ingest Workable recruiting data using dlt's verified `workable` source.",
   "summary": "Ingest Workable recruitment pipeline data.",
   "category": "ingestion",
   "vertical": "finance-hr",

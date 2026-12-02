@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.LLMPromptExecutorComponent",
-  "description": "Component for executing prompts against LLM APIs row-by-row over an upstream DataFrame.",
+  "description": "Execute prompts against LLM APIs (OpenAI, Anthropic, Cohere, Hugging Face) row-by-row over an upstream DataFrame of prompt text.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

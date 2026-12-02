@@ -588,6 +588,11 @@ class PrefectWorkspaceComponent(StateBackedComponent, Model, Resolvable):
             deployments = [d for d in deployments if self.deployment_selector.matches(d["full_name"])]
         state_path.write_text(json.dumps(deployments, indent=2))
 
+    @classmethod
+    def get_form_config(cls):
+        from dagster.components.resolved.form_config import ComponentFormConfig
+        return ComponentFormConfig(label="Prefect Workspace", editable=True)
+
     def build_defs_from_state(
         self, context: ComponentLoadContext, state_path: Optional[Path],
     ) -> Definitions:

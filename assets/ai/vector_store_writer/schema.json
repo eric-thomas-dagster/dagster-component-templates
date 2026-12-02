@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.VectorStoreWriterComponent",
-  "description": "Component for writing embeddings to vector stores.",
+  "description": "Write embeddings to vector databases (Pinecone, ChromaDB, Qdrant, FAISS, AWS S3 Vectors) with metadata and batch operations via Dagster's IO manager pattern.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

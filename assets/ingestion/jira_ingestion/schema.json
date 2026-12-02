@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.JiraIngestionComponent",
-  "description": "Component for ingesting Jira issue tracking data using dlt.",
+  "description": "Ingest Jira project tracking data using dlt's verified `jira` source.",
   "summary": "Ingest Jira issue tracking data.",
   "category": "ingestion",
   "vertical": "devops-observability",
@@ -19,7 +19,9 @@
       "required": true
     },
     "domain": {
-      "x-dagster-required-unless": ["resource_key"],
+      "x-dagster-required-unless": [
+        "resource_key"
+      ],
       "type": "string",
       "label": "Domain",
       "description": "Jira domain (e.g., your-company.atlassian.net). Required unless resource_key is set.",
@@ -27,7 +29,9 @@
       "default": null
     },
     "email": {
-      "x-dagster-required-unless": ["resource_key"],
+      "x-dagster-required-unless": [
+        "resource_key"
+      ],
       "type": "string",
       "label": "Email",
       "description": "Email address for Jira authentication. Required unless resource_key is set.",
@@ -35,7 +39,9 @@
       "default": null
     },
     "api_token": {
-      "x-dagster-required-unless": ["resource_key"],
+      "x-dagster-required-unless": [
+        "resource_key"
+      ],
       "type": "string",
       "label": "Api Token",
       "description": "Jira API token for authentication. Required unless resource_key is set.",
@@ -44,7 +50,11 @@
       "ui:widget": "password"
     },
     "resource_key": {
-      "x-dagster-required-unless": ["domain", "email", "api_token"],
+      "x-dagster-required-unless": [
+        "domain",
+        "email",
+        "api_token"
+      ],
       "type": "string",
       "label": "Resource Key",
       "required": false,

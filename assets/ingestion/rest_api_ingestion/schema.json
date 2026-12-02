@@ -1,9 +1,8 @@
 {
   "component_type": "dagster_community_components.RestApiIngestionComponent",
-  "description": "Component for fetching data from REST APIs.",
+  "description": "Fetch data from REST API endpoints and materialize the response as a Dagster asset, with support for authentication, various response formats, and caching.",
   "summary": "Fetch and ingest data from any REST API endpoint you configure.",
   "category": "ingestion",
-
   "vertical": "internal",
   "icon": "ArrowUpFromLine",
   "x-dagster-io": {
@@ -66,7 +65,7 @@
     "auth_type": {
       "type": "string",
       "label": "Auth Type",
-      "description": "Authentication type — leave empty for no auth.",
+      "description": "Authentication type \u2014 leave empty for no auth.",
       "required": false,
       "default": null,
       "enum": [
@@ -172,7 +171,7 @@
         "type": "string"
       },
       "label": "Owners",
-      "description": "Asset owners — team names (team:analytics) or email addresses.",
+      "description": "Asset owners \u2014 team names (team:analytics) or email addresses.",
       "required": false,
       "ui:widget": "list"
     },
@@ -234,7 +233,7 @@
       "x-dagster-group": "advanced",
       "type": "integer",
       "label": "Preview Rows",
-      "description": "How many rows to include in the preview. Large tables (>10× this number) are sampled randomly.",
+      "description": "How many rows to include in the preview. Large tables (>10\u00d7 this number) are sampled randomly.",
       "required": false,
       "default": 25
     },
@@ -279,7 +278,14 @@
       "required": false,
       "x-dagster-widget": "column"
     },
-    "dynamic_partition_name": {"x-dagster-group": "partitions", "type": "string", "label": "Dynamic Partition Name", "description": "Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'.", "required": false, "default": null},
+    "dynamic_partition_name": {
+      "x-dagster-group": "partitions",
+      "type": "string",
+      "label": "Dynamic Partition Name",
+      "description": "Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'.",
+      "required": false,
+      "default": null
+    },
     "backfill_policy": {
       "x-dagster-group": "partitions",
       "type": "string",

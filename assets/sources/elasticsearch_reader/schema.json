@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.ElasticsearchReaderComponent",
-  "description": "Component for searching and querying an Elasticsearch index.",
+  "description": "Search an Elasticsearch index using simple text search or the full Elasticsearch query DSL, returning matching documents as a DataFrame.",
   "category": "source",
   "icon": "si:elasticsearch",
   "x-dagster-io": {

@@ -17,28 +17,33 @@
       "required": true
     },
     "prompt": {
+      "description": "User prompt sent to the model on the first turn.",
       "type": "string",
       "label": "User Prompt",
       "required": true
     },
     "system_prompt": {
+      "description": "System instruction.",
       "type": "string",
       "label": "System Prompt",
       "required": false
     },
     "api_key_env_var": {
+      "description": "Env var with the Gemini API key.",
       "type": "string",
       "label": "API Key Env Var",
       "required": false,
       "default": "GEMINI_API_KEY"
     },
     "temperature": {
+      "description": "Sampling temperature.",
       "type": "number",
       "label": "Temperature",
       "required": false,
       "default": 0.0
     },
     "max_output_tokens": {
+      "description": "Max output tokens per model call.",
       "type": "integer",
       "label": "Max Output Tokens",
       "required": false,
@@ -52,6 +57,7 @@
       "default": 0
     },
     "max_iterations": {
+      "description": "Max tool-call rounds.",
       "type": "integer",
       "label": "Max Iterations",
       "required": false,

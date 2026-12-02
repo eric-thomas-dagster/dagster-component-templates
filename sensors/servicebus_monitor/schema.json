@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.ServiceBusMonitorSensorComponent",
-  "description": "Component for polling an Azure Service Bus queue or topic subscription.",
+  "description": "Poll an Azure Service Bus queue or topic subscription for new messages each evaluation, completing (deleting) them after creating one RunRequest per message.",
   "category": "sensor",
   "icon": "si:microsoftazure",
   "x-dagster-io": {

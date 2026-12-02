@@ -1517,6 +1517,11 @@ class FabricWorkspaceComponent(StateBackedComponent, Model, Resolvable):
             for d in (declarations or [])
         ]
 
+    @classmethod
+    def get_form_config(cls):
+        from dagster.components.resolved.form_config import ComponentFormConfig
+        return ComponentFormConfig(label="Fabric Workspace", editable=True)
+
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
         """Bypass StateBackedComponent's whole state-file cache round-trip when every enabled
         category is explicitly declared (notebooks:/pipelines:/dataflows:, with

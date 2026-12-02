@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.GoogleDataflowComponent",
-  "description": "Component for importing Google Cloud Dataflow jobs as Dagster assets.",
+  "description": "Imports Google Cloud Dataflow batch and streaming jobs as Dagster assets (batch jobs are materializable, streaming jobs are observable), with an optional observation sensor for job status.",
   "category": "integration",
   "icon": "Plug",
   "x-dagster-io": {

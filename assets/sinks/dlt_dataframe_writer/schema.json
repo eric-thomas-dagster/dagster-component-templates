@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DLTDataFrameWriterComponent",
-  "description": "Component for writing pandas DataFrames to any database using dlt (data load tool).",
+  "description": "Write a pandas DataFrame to any dlt-supported destination database, with automatic schema evolution and credential management.",
   "category": "sink",
   "icon": "Database",
   "x-dagster-io": {

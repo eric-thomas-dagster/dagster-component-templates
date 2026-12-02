@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DatabaseQueryComponent",
-  "description": "Component for executing SQL queries and materializing results.",
+  "description": "Execute a SQL query against any SQLAlchemy-compatible database and materialize the results as a Dagster asset.",
   "category": "source",
   "icon": "Database",
   "x-dagster-io": {

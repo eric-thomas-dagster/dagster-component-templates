@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.PostgresCDCMonitorSensorComponent",
-  "description": "Component for micro-batch PostgreSQL CDC via logical replication (pgoutput).",
+  "description": "Micro-batch change-data-capture sensor that decodes a PostgreSQL logical replication slot via the built-in pgoutput protocol, classifying each row change as insert/update/delete and batching a tick's changes into one run with no server-side plugin required.",
   "category": "sensor",
   "icon": "si:postgresql",
   "x-dagster-io": {

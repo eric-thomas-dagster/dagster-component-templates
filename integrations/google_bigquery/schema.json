@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.GoogleBigQueryComponent",
-  "description": "Component for importing BigQuery entities as Dagster assets.",
+  "description": "Imports BigQuery scheduled queries and stored procedures as Dagster assets with comprehensive orchestration and observation capabilities, letting materialization trigger query execution or call procedures directly from Dagster.",
   "category": "integration",
   "icon": "si:googlebigquery",
   "x-dagster-io": {

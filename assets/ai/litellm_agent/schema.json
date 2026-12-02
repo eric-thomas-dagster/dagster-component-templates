@@ -30,27 +30,32 @@
       "required": true
     },
     "system_prompt": {
+      "description": "System prompt prepended to the message list.",
       "type": "string",
       "label": "System Prompt",
       "required": false
     },
     "api_key_env_var": {
+      "description": "Env var holding the provider API key.",
       "type": "string",
       "label": "API Key Env Var",
       "required": false
     },
     "api_base_env_var": {
+      "description": "Env var holding a custom API base URL (proxies, self-hosted).",
       "type": "string",
       "label": "API Base Env Var",
       "required": false
     },
     "temperature": {
+      "description": "Sampling temperature.",
       "type": "number",
       "label": "Temperature",
       "required": false,
       "default": 0.0
     },
     "max_tokens": {
+      "description": "Max tokens per model call.",
       "type": "integer",
       "label": "Max Tokens",
       "required": false,

@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.ZeroShotClassifierComponent",
-  "description": "Component for zero-shot text classification using HuggingFace transformers.",
+  "description": "Classify text into arbitrary categories using HuggingFace zero-shot classification models, requiring no labelled training data.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

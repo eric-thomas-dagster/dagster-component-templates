@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.ModerationScorerComponent",
-  "description": "Component for scoring content for moderation decisions.",
+  "description": "Score and flag user-generated content using rule-based moderation algorithms.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

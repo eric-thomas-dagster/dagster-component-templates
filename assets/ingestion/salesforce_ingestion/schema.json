@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.SalesforceIngestionComponent",
-  "description": "Component for ingesting Salesforce CRM data using dlt.",
+  "description": "Ingest Salesforce CRM objects via simple-salesforce + dlt (describe()-driven field selection, Bulk API with a standard-SOQL fallback), supporting arbitrary custom objects, a custom WHERE fragment, and a custom incremental field.",
   "summary": "Ingest Salesforce CRM records such as accounts, contacts, leads, and opportunities.",
   "category": "ingestion",
   "vertical": "crm-sales",
@@ -19,7 +19,9 @@
       "required": true
     },
     "username": {
-      "x-dagster-required-unless": ["resource_key"],
+      "x-dagster-required-unless": [
+        "resource_key"
+      ],
       "type": "string",
       "label": "Username",
       "description": "Salesforce username. Required unless resource_key is set.",
@@ -27,7 +29,9 @@
       "default": null
     },
     "password": {
-      "x-dagster-required-unless": ["resource_key"],
+      "x-dagster-required-unless": [
+        "resource_key"
+      ],
       "type": "string",
       "label": "Password",
       "description": "Salesforce password. Required unless resource_key is set.",
@@ -36,7 +40,9 @@
       "default": null
     },
     "security_token": {
-      "x-dagster-required-unless": ["resource_key"],
+      "x-dagster-required-unless": [
+        "resource_key"
+      ],
       "type": "string",
       "label": "Security Token",
       "description": "Salesforce security token (from Settings > Personal Setup > Reset My Security Token). Required unless resource_key is set.",
@@ -45,7 +51,11 @@
       "default": null
     },
     "resource_key": {
-      "x-dagster-required-unless": ["username", "password", "security_token"],
+      "x-dagster-required-unless": [
+        "username",
+        "password",
+        "security_token"
+      ],
       "type": "string",
       "label": "Resource Key",
       "required": false,

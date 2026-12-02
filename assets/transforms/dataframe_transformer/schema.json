@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DataFrameTransformerComponent",
-  "description": "Component for transforming DataFrames from upstream assets.",
+  "description": "Transform a DataFrame passed in automatically from an upstream asset via Dagster's IO manager pattern, with no extra dependency wiring needed.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

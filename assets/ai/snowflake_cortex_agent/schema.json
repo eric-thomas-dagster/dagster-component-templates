@@ -17,46 +17,54 @@
       "required": true
     },
     "prompt": {
+      "description": "User prompt sent to the model on the first turn.",
       "type": "string",
       "label": "User Prompt",
       "required": true
     },
     "system_prompt": {
+      "description": "System prompt prepended.",
       "type": "string",
       "label": "System Prompt",
       "required": false
     },
     "account_url_env_var": {
+      "description": "Env var with `https://<account>.snowflakecomputing.com`.",
       "type": "string",
       "label": "Account URL Env Var",
       "default": "SNOWFLAKE_ACCOUNT_URL",
       "required": false
     },
     "auth_token_env_var": {
+      "description": "Env var with the Snowflake PAT / OAuth bearer token used in the Authorization header.",
       "type": "string",
       "label": "PAT / OAuth Token Env Var",
       "default": "SNOWFLAKE_PAT",
       "required": false
     },
     "temperature": {
+      "description": "Sampling temperature.",
       "type": "number",
       "label": "Temperature",
       "default": 0.0,
       "required": false
     },
     "max_tokens": {
+      "description": "Max tokens per model call.",
       "type": "integer",
       "label": "Max Tokens",
       "default": 2048,
       "required": false
     },
     "max_iterations": {
+      "description": "Max tool-call rounds.",
       "type": "integer",
       "label": "Max Iterations",
       "default": 10,
       "required": false
     },
     "request_timeout_seconds": {
+      "description": "HTTP request timeout.",
       "type": "integer",
       "label": "Request Timeout (sec)",
       "default": 60,

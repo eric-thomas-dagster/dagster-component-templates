@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.ZendeskIngestionComponent",
-  "description": "Component for ingesting Zendesk customer support data using dlt.",
+  "description": "Ingest Zendesk support data using dlt's verified `zendesk` source.",
   "summary": "Ingest Zendesk customer support data.",
   "category": "ingestion",
   "vertical": "support",
@@ -19,7 +19,9 @@
       "required": true
     },
     "subdomain": {
-      "x-dagster-required-unless": ["resource_key"],
+      "x-dagster-required-unless": [
+        "resource_key"
+      ],
       "type": "string",
       "label": "Subdomain",
       "description": "Zendesk subdomain (e.g., 'my-company' for my-company.zendesk.com) Required unless resource_key is set.",
@@ -27,7 +29,9 @@
       "default": null
     },
     "email": {
-      "x-dagster-required-unless": ["resource_key"],
+      "x-dagster-required-unless": [
+        "resource_key"
+      ],
       "type": "string",
       "label": "Email",
       "description": "Email address for Zendesk authentication Required unless resource_key is set.",
@@ -35,7 +39,9 @@
       "default": null
     },
     "api_token": {
-      "x-dagster-required-unless": ["resource_key"],
+      "x-dagster-required-unless": [
+        "resource_key"
+      ],
       "type": "string",
       "label": "Api Token",
       "description": "Zendesk API token for authentication Required unless resource_key is set.",
@@ -44,7 +50,11 @@
       "default": null
     },
     "resource_key": {
-      "x-dagster-required-unless": ["subdomain", "email", "api_token"],
+      "x-dagster-required-unless": [
+        "subdomain",
+        "email",
+        "api_token"
+      ],
       "type": "string",
       "label": "Resource Key",
       "required": false,

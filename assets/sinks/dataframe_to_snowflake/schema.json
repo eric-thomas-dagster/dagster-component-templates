@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DataframeToSnowflakeComponent",
-  "description": "Write a DataFrame to a Snowflake table.",
+  "description": "Write a pandas DataFrame to a Snowflake table using the native Snowflake Connector for Python, auto-creating the table if needed.",
   "category": "sink",
   "icon": "si:snowflake",
   "x-dagster-io": {

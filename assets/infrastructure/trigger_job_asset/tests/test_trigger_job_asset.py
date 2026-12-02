@@ -153,7 +153,13 @@ def test_timeout_seconds_fails_a_slow_triggered_job(mod, instance, defs_module_s
         [asset_def], resources={"io_manager": dg.InMemoryIOManager()}, instance=instance, raise_on_error=False,
     )
     assert not result.success
-    assert time.monotonic() - start < 1
+    # Proves the triggering step fails fast via the Future timeout, not that slow_job's own
+    # background thread is reaped -- shutdown(wait=False) deliberately lets it keep running
+    # (see _run_with_timeout's own docstring). Budget generously past timeout_seconds=0.05
+    # for real thread-scheduling overhead under a loaded test process (observed up to ~2.3s
+    # when many other tests' own background threads are still live) -- a bound near 1s made
+    # this genuinely flaky, not a regression in the timeout mechanism itself.
+    assert time.monotonic() - start < 4
 
 
 def test_requires_exactly_one_of_job_name_or_asset_keys(mod):

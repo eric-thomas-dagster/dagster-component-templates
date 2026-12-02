@@ -75,10 +75,10 @@ jobs:
                      "google-cloud-speech>=2.20.0" dagster-iceberg pdfplumber "python-docx>=0.8.11" "openpyxl>=3.0.0" \
                      dagster-msteams slack_sdk beautifulsoup4 langchain-core transformers sentence-transformers \
                      "dagster-aws>=0.29" "boto3>=1.34" "dagster-sling>=0.24.0" mcp graphql-core \
-                     aws-encryption-sdk dagster-databricks dagster-dbt dagster-powerbi "google-cloud-dataflow-client>=0.8.0" \
-                     google-cloud-dataproc matplotlib "paramiko>=3.0.0" "pgoutput>=0.1.0" "pinecone-client>=3.0.0" python-pptx \
+                     aws-encryption-sdk dagster-databricks "dagster-dbt>=0.29.0" dagster-powerbi "google-cloud-dataflow-client>=0.8.0" \
+                     google-cloud-dataproc matplotlib "paramiko>=3.0.0" "pgoutput>=0.1.0" "pinecone>=5.0.0" python-pptx \
                      "mysql-replication>=1.0.0" "pypdf>=3.0.0" "pyspark>=3.4" "qdrant-client>=1.7.0" quickjs-ng \
-                     "rank-bm25>=0.2.2" sqlparse polars; do
+                     "rank-bm25>=0.2.2" sqlparse polars "dbt-core>=1.8.0" "dbt-duckdb>=1.8.0"; do
             pip install $pkg || echo "::warning::could not install $pkg; its contract tests will skip"
           done
           # Re-assert a known-good google-cloud-bigquery last: on some Python/Ubuntu runner
@@ -87,7 +87,10 @@ jobs:
           # like `DatasetReference`/`Table`/`TableReference` -- a broken-namespace-package symptom, not
           # a version this repo's own code is incompatible with. Reinstalling explicitly afterward
           # forces pip to reconcile back to a complete, working bigquery install.
-          pip install --force-reinstall --no-deps "google-cloud-bigquery>=3.11.0" || echo "::warning::could not reinstall google-cloud-bigquery; its contract tests will skip"
+          # (--no-deps previously used here likely left a broken partial install when some
+          # transitive dep was absent/stale; reinstalling WITH deps lets pip resolve a complete,
+          # consistent set instead.)
+          pip install --force-reinstall --upgrade "google-cloud-bigquery>=3.11.0" || echo "::warning::could not reinstall google-cloud-bigquery; its contract tests will skip"
       - name: Discover this shard's tests/ directories
         # Sharded across 6 groups (x2 Python versions = 12 jobs): running all ~500 directories in ONE
         # pytest process segfaulted partway through (confirmed locally, reproducibly, around the same

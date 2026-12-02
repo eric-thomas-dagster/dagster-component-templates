@@ -24,38 +24,55 @@
       "type": "string",
       "label": "Host",
       "description": "SFTP host. Required unless resource_key is set.",
-      "required": false
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "port": {
       "type": "integer",
       "label": "Port",
       "description": "SFTP port. Ignored when resource_key is set.",
-      "required": false
+      "required": false,
+      "default": 22
     },
     "username_env_var": {
       "type": "string",
-      "label": "Username Env Var",
+      "label": "Username variable",
       "description": "Env var with SFTP username. Required unless resource_key is set.",
-      "required": false
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "password_env_var": {
       "type": "string",
-      "label": "Password Env Var",
+      "label": "Password variable",
       "description": "Env var with SFTP password. Ignored when resource_key is set.",
-      "required": false
+      "required": false,
+      "x-dagster-required-unless": [
+        "private_key_env_var",
+        "resource_key"
+      ]
     },
     "private_key_env_var": {
       "type": "string",
-      "label": "Private Key Env Var",
+      "label": "Key file variable",
       "description": "Env var with path to SSH private key file. Ignored when resource_key is set.",
-      "required": false
+      "required": false,
+      "x-dagster-required-unless": [
+        "password_env_var",
+        "resource_key"
+      ]
     },
     "resource_key": {
       "type": "string",
-      "label": "Resource Key",
+      "label": "Saved connection",
       "description": "Optional resource key registered by an SFTPResourceComponent. When set, the connection comes from that resource's own get_client() method instead of the inline host/username_env_var/password_env_var/private_key_env_var above -- used by BOTH the sensor half and the asset half of this component.",
       "required": false,
-      "x-dagster-resource-type": ["SFTPResource"]
+      "x-dagster-resource-type": [
+        "SFTPResource"
+      ]
     },
     "known_hosts_path": {
       "type": "string",
@@ -65,13 +82,13 @@
     },
     "auto_accept_unknown_host_key": {
       "type": "boolean",
-      "label": "Auto Accept Unknown Host Key",
+      "label": "Trust the server's host key on first connect",
       "description": "If True, automatically accept unknown host keys (insecure). Default False rejects unknown hosts.",
       "required": false
     },
     "remote_path": {
       "type": "string",
-      "label": "Remote Path",
+      "label": "Folder",
       "description": "Remote directory path to monitor.",
       "required": true
     },
@@ -79,19 +96,22 @@
       "type": "string",
       "label": "File Pattern",
       "description": "Glob-style filename filter, e.g. '*.csv'.",
-      "required": false
+      "required": false,
+      "default": "*"
     },
     "minimum_interval_seconds": {
       "type": "integer",
       "label": "Minimum Interval Seconds",
       "description": "Seconds between polls.",
-      "required": false
+      "required": false,
+      "default": 300
     },
     "min_file_age_seconds": {
       "type": "integer",
       "label": "Min File Age Seconds",
       "description": "Skip a file more recently modified than this many seconds ago -- guards against a file still being written/uploaded.",
-      "required": false
+      "required": false,
+      "default": 60
     },
     "max_files_per_tick": {
       "type": "integer",
@@ -148,10 +168,26 @@
       "required": false
     },
     "destination": {
+      "x-dagster-group": "destination",
       "type": "string",
       "label": "Destination",
-      "description": "dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena', 'clickhouse', 'mssql', 'motherduck'). Leave empty for in-memory DuckDB.",
-      "required": false
+      "description": "dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena', 'clickhouse', 'mssql', 'motherduck'). Leave empty for in-memory DuckDB \u2192 DataFrame mode.",
+      "required": false,
+      "default": null,
+      "enum": [
+        "snowflake",
+        "bigquery",
+        "postgres",
+        "redshift",
+        "filesystem",
+        "duckdb",
+        "databricks",
+        "athena",
+        "clickhouse",
+        "mssql",
+        "motherduck"
+      ],
+      "ui:widget": "select"
     },
     "dataset_name": {
       "type": "string",
@@ -160,10 +196,244 @@
       "required": false
     },
     "destination_credentials_url": {
+      "description": "Inline connection string passed to dlt's destination factory. Useful when one Dagster project ingests into multiple accounts of the same destination type. If unset, dlt resolves credentials from env vars \u2014 see ../DESTINATIONS.md.",
       "type": "string",
       "label": "Destination Credentials Url",
-      "description": "Inline connection string passed to dlt's destination factory. If unset, dlt resolves credentials from env vars -- see ../DESTINATIONS.md.",
-      "required": false
+      "required": false,
+      "x-dagster-destination-fields": {
+        "trigger_field": "destination",
+        "options": {
+          "snowflake": {
+            "fields": [
+              {
+                "name": "account",
+                "label": "Account",
+                "required": true,
+                "description": "e.g. xy12345.us-east-1"
+              },
+              {
+                "name": "username",
+                "label": "Username",
+                "required": true
+              },
+              {
+                "name": "password",
+                "label": "Password",
+                "required": true,
+                "widget": "password"
+              },
+              {
+                "name": "database",
+                "label": "Database",
+                "required": true
+              },
+              {
+                "name": "warehouse",
+                "label": "Warehouse",
+                "required": false
+              },
+              {
+                "name": "role",
+                "label": "Role",
+                "required": false
+              }
+            ],
+            "template": {
+              "base": "snowflake://{username}:{password}@{account}/{database}",
+              "query_params": {
+                "warehouse": "warehouse",
+                "role": "role"
+              }
+            }
+          },
+          "postgres": {
+            "fields": [
+              {
+                "name": "host",
+                "label": "Host",
+                "required": true
+              },
+              {
+                "name": "port",
+                "label": "Port",
+                "required": false,
+                "default": "5432"
+              },
+              {
+                "name": "username",
+                "label": "Username",
+                "required": true
+              },
+              {
+                "name": "password",
+                "label": "Password",
+                "required": true,
+                "widget": "password"
+              },
+              {
+                "name": "database",
+                "label": "Database",
+                "required": true
+              }
+            ],
+            "template": {
+              "base": "postgresql://{username}:{password}@{host}:{port}/{database}"
+            }
+          },
+          "redshift": {
+            "fields": [
+              {
+                "name": "host",
+                "label": "Host",
+                "required": true
+              },
+              {
+                "name": "port",
+                "label": "Port",
+                "required": false,
+                "default": "5439"
+              },
+              {
+                "name": "username",
+                "label": "Username",
+                "required": true
+              },
+              {
+                "name": "password",
+                "label": "Password",
+                "required": true,
+                "widget": "password"
+              },
+              {
+                "name": "database",
+                "label": "Database",
+                "required": true
+              }
+            ],
+            "template": {
+              "base": "redshift://{username}:{password}@{host}:{port}/{database}"
+            }
+          },
+          "clickhouse": {
+            "fields": [
+              {
+                "name": "host",
+                "label": "Host",
+                "required": true
+              },
+              {
+                "name": "port",
+                "label": "Port",
+                "required": false,
+                "default": "9000",
+                "description": "Native TCP port (not the HTTP interface port)"
+              },
+              {
+                "name": "username",
+                "label": "Username",
+                "required": false,
+                "default": "default"
+              },
+              {
+                "name": "password",
+                "label": "Password",
+                "required": true,
+                "widget": "password"
+              },
+              {
+                "name": "database",
+                "label": "Database",
+                "required": true
+              },
+              {
+                "name": "secure",
+                "label": "Secure (TLS)",
+                "required": false,
+                "default": "0",
+                "description": "1 for HTTPS/TLS, 0 otherwise"
+              }
+            ],
+            "template": {
+              "base": "clickhouse://{username}:{password}@{host}:{port}/{database}",
+              "query_params": {
+                "secure": "secure"
+              }
+            }
+          },
+          "mssql": {
+            "fields": [
+              {
+                "name": "host",
+                "label": "Host",
+                "required": true
+              },
+              {
+                "name": "port",
+                "label": "Port",
+                "required": false,
+                "default": "1433"
+              },
+              {
+                "name": "username",
+                "label": "Username",
+                "required": true
+              },
+              {
+                "name": "password",
+                "label": "Password",
+                "required": true,
+                "widget": "password"
+              },
+              {
+                "name": "database",
+                "label": "Database",
+                "required": true
+              },
+              {
+                "name": "encrypt",
+                "label": "Encrypt",
+                "required": false,
+                "default": "no",
+                "description": "'yes' to require SSL (e.g. Azure SQL); 'no' for a local unencrypted instance"
+              }
+            ],
+            "template": {
+              "base": "mssql://{username}:{password}@{host}:{port}/{database}",
+              "query_params": {
+                "encrypt": "encrypt"
+              }
+            }
+          },
+          "motherduck": {
+            "fields": [
+              {
+                "name": "database",
+                "label": "Database",
+                "required": false,
+                "description": "Defaults to 'my_db' on MotherDuck's side if left blank"
+              },
+              {
+                "name": "token",
+                "label": "Service Token",
+                "required": true,
+                "widget": "password"
+              }
+            ],
+            "template": {
+              "base": "md:{database}",
+              "query_params": {
+                "token": "motherduck_token"
+              }
+            }
+          },
+          "bigquery": {
+            "credential_format": "json_blob",
+            "description": "Paste the full GCP service-account key JSON (GCP Console -> IAM & Admin -> Service Accounts -> your account -> Keys -> Add Key -> JSON). Used verbatim -- dlt's GcpServiceAccountCredentials parses a raw JSON string directly, so no connection-string assembly happens here.",
+            "placeholder": "{\n  \"type\": \"service_account\",\n  \"project_id\": \"...\",\n  \"private_key\": \"...\",\n  \"client_email\": \"...\"\n}"
+          }
+        },
+        "related_env_var_field": "destination_credentials_env_var"
+      }
     },
     "destination_credentials_env_var": {
       "type": "string",
@@ -172,16 +442,41 @@
       "required": false
     },
     "bucket_url": {
+      "x-dagster-group": "destination",
       "type": "string",
       "label": "Bucket Url",
-      "description": "Bucket/path URL for filesystem-shaped storage. Required when destination='filesystem'; also used as the staging area for 'databricks'/'athena'.",
-      "required": false
+      "required": false,
+      "default": null,
+      "description": "Bucket/path URL for filesystem-shaped storage (e.g. 's3://my-bucket/path', 'gs://my-bucket/path', 'az://my-container/path', or 'file:///local/path'). Required when destination='filesystem' (the final write target). Also used as the staging area when destination='databricks' or 'athena', both of which require an intermediate filesystem stage before the warehouse-side load -- dlt resolves the bucket's credentials from the destination-appropriate standard environment variables (e.g. AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY) unless destination_credentials_url/destination_credentials_env_var is set.",
+      "x-dagster-visible-when": {
+        "field": "destination",
+        "values": [
+          "filesystem",
+          "databricks",
+          "athena"
+        ]
+      },
+      "x-dagster-label-by": {
+        "field": "destination",
+        "labels": {
+          "filesystem": "Storage location",
+          "databricks": "Staging bucket",
+          "athena": "Staging bucket"
+        }
+      }
     },
     "athena_query_result_bucket": {
       "type": "string",
       "label": "Athena Query Result Bucket",
-      "description": "Optional S3 path where Athena writes query results. Only used when destination='athena'.",
-      "required": false
+      "required": false,
+      "default": null,
+      "description": "Optional S3 path where Athena writes query results (e.g. 's3://my-bucket/results/'). Only used when destination='athena'. May be omitted to use Athena-managed query results instead.",
+      "x-dagster-visible-when": {
+        "field": "destination",
+        "values": [
+          "athena"
+        ]
+      }
     },
     "table_name": {
       "type": "string",
@@ -196,10 +491,9 @@
         "replace_file",
         "none"
       ],
-      "label": "Dedup Mode",
-      "description": "Rerun/duplicate safety. Every row is stamped with `_source_file` (the full remote path), `_source_modified` (the file's modified-time, epoch seconds), `_source_size` (bytes), and `_loaded_at` (load timestamp). 'skip_if_loaded' (default): before loading, check whether a row with the SAME `_source_file` AND `_source_modified` AND `_source_size` already exists in the destination table -- keyed on the file's full identity (not path alone), so a feed that re-uses a filename (e.g. a daily `orders.csv`) still loads each day's genuinely new content instead of treating 'same path' as 'already loaded'. 'replace_file': delete any existing rows for `_source_file` (path alone -- an explicit 'replace this path's data' action) first, then insert. 'none': always append (today's old, duplicate-prone behavior -- opt in only if you really want every rerun to duplicate). Only enforceable against a SQL-backed destination -- for a non-SQL destination (filesystem, weaviate, ...) this is skipped with a warning regardless of this setting, since the loaded rows can't be queried back.",
-      "required": false,
-      "default": "skip_if_loaded"
+      "label": "Repeat files",
+      "description": "Rerun/duplicate safety. Every row is stamped with `_source_file` (the full remote path), `_source_modified` (the file's modified-time, epoch seconds), `_source_size` (bytes), and `_loaded_at` (load timestamp). 'skip_if_loaded' (default): before loading, check whether a row with the SAME `_source_file` AND `_source_modified` AND `_source_size` already exists in the destination table -- keyed on the file's full identity (not path alone), so a feed that re-uses a filename (e.g. a daily `orders.csv`) still loads each day's genuinely new content instead of treating 'same path' as 'already loaded'. 'replace_file': delete any existing rows for `_source_file` (path alone -- an explicit 'replace this path's data' action) first, then insert. 'none': always append (today's old, duplicate-prone behavior -- opt in only if you really want every rerun to duplicate). Only enforceable against a SQL-backed destination -- for a non-SQL destination (filesystem, weaviate, ...) this is skipped with a warning regardless of this setting, since the loaded rows can't be queried back. Required here so a new component always picks one explicitly; a pre-existing YAML config that omits this field keeps running with the Python default ('skip_if_loaded'), unaffected by this form-level change.",
+      "required": true
     },
     "on_schema_change": {
       "type": "string",
@@ -221,13 +515,20 @@
       ],
       "label": "On Success",
       "description": "What to do to the remote file after a successful load. 'archive' moves it under archive_path (which must already exist on the server); 'delete' removes it.",
-      "required": false
+      "required": false,
+      "default": "leave"
     },
     "archive_path": {
       "type": "string",
       "label": "Archive Path",
       "description": "Required when on_success='archive'. Remote directory to move successfully-loaded files into.",
-      "required": false
+      "required": true,
+      "x-dagster-visible-when": {
+        "field": "on_success",
+        "values": [
+          "archive"
+        ]
+      }
     },
     "on_failure": {
       "type": "string",
@@ -237,13 +538,20 @@
       ],
       "label": "On Failure",
       "description": "What to do to the remote file after a failed load. 'quarantine' moves it under quarantine_path (which must already exist on the server) -- this is a best-effort side action; the run still fails either way.",
-      "required": false
+      "required": false,
+      "default": "leave"
     },
     "quarantine_path": {
       "type": "string",
       "label": "Quarantine Path",
       "description": "Required when on_failure='quarantine'. Remote directory to move failed files into.",
-      "required": false
+      "required": true,
+      "x-dagster-visible-when": {
+        "field": "on_failure",
+        "values": [
+          "quarantine"
+        ]
+      }
     },
     "retry_policy_max_retries": {
       "description": "Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc.",
@@ -311,7 +619,8 @@
       "type": "string",
       "label": "Schedule Timezone",
       "description": "IANA timezone for schedule_cron (e.g. 'America/New_York'). Ignored when schedule_cron is unset.",
-      "required": false
+      "required": false,
+      "default": "UTC"
     },
     "on_missing_file": {
       "type": "string",
@@ -321,7 +630,8 @@
       ],
       "label": "On Missing File",
       "description": "What a SELF-RESOLVING run (schedule_cron, or a manual Materialize with no run config) does when no new matching file is found. 'fail' (default) raises a clear failure so it alerts; 'skip' returns a clean no-op MaterializeResult. Meaningless for the sensor-driven path -- the sensor simply doesn't fire a run when nothing is new, so this field has no effect there.",
-      "required": false
+      "required": false,
+      "default": "fail"
     }
   },
   "tags": [

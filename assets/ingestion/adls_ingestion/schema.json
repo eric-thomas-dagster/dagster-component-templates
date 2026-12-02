@@ -30,13 +30,13 @@
     },
     "storage_account_name": {
       "type": "string",
-      "label": "Storage Account Name",
+      "label": "Storage account",
       "description": "Azure Storage account name (e.g. 'mydatalake').",
       "required": true
     },
     "container_name": {
       "type": "string",
-      "label": "Container Name",
+      "label": "Container",
       "description": "ADLS Gen2 container (filesystem) to monitor.",
       "required": true
     },
@@ -78,10 +78,12 @@
     },
     "resource_key": {
       "type": "string",
-      "label": "Resource Key",
+      "label": "Saved connection",
       "description": "Optional resource key registered elsewhere, exposing a get_client() method returning a DataLakeServiceClient. When set, the connection comes from that resource instead of any of the fields above -- used by BOTH the sensor half and the asset half of this component. Satisfied by AdlsResourceComponent (resources/adls_resource), which exposes the same get_client() contract.",
       "required": false,
-      "x-dagster-resource-type": ["AdlsResource"]
+      "x-dagster-resource-type": [
+        "AdlsResource"
+      ]
     },
     "directory_path": {
       "type": "string",
@@ -113,7 +115,8 @@
       "type": "integer",
       "label": "Minimum Interval Seconds",
       "description": "Seconds between polls. Ignored when schedule_cron is set.",
-      "required": false
+      "required": false,
+      "default": 300
     },
     "max_files_per_tick": {
       "type": "integer",
@@ -194,10 +197,26 @@
       "required": false
     },
     "destination": {
+      "x-dagster-group": "destination",
       "type": "string",
       "label": "Destination",
-      "description": "dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena', 'clickhouse', 'mssql', 'motherduck'). Leave empty for in-memory DuckDB.",
-      "required": false
+      "description": "dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena', 'clickhouse', 'mssql', 'motherduck'). Leave empty for in-memory DuckDB \u2192 DataFrame mode.",
+      "required": false,
+      "default": null,
+      "enum": [
+        "snowflake",
+        "bigquery",
+        "postgres",
+        "redshift",
+        "filesystem",
+        "duckdb",
+        "databricks",
+        "athena",
+        "clickhouse",
+        "mssql",
+        "motherduck"
+      ],
+      "ui:widget": "select"
     },
     "dataset_name": {
       "type": "string",
@@ -206,10 +225,244 @@
       "required": false
     },
     "destination_credentials_url": {
+      "description": "Inline connection string passed to dlt's destination factory. Useful when one Dagster project ingests into multiple accounts of the same destination type. If unset, dlt resolves credentials from env vars \u2014 see ../DESTINATIONS.md.",
       "type": "string",
       "label": "Destination Credentials Url",
-      "description": "Inline connection string passed to dlt's destination factory. If unset, dlt resolves credentials from env vars -- see ../DESTINATIONS.md.",
-      "required": false
+      "required": false,
+      "x-dagster-destination-fields": {
+        "trigger_field": "destination",
+        "options": {
+          "snowflake": {
+            "fields": [
+              {
+                "name": "account",
+                "label": "Account",
+                "required": true,
+                "description": "e.g. xy12345.us-east-1"
+              },
+              {
+                "name": "username",
+                "label": "Username",
+                "required": true
+              },
+              {
+                "name": "password",
+                "label": "Password",
+                "required": true,
+                "widget": "password"
+              },
+              {
+                "name": "database",
+                "label": "Database",
+                "required": true
+              },
+              {
+                "name": "warehouse",
+                "label": "Warehouse",
+                "required": false
+              },
+              {
+                "name": "role",
+                "label": "Role",
+                "required": false
+              }
+            ],
+            "template": {
+              "base": "snowflake://{username}:{password}@{account}/{database}",
+              "query_params": {
+                "warehouse": "warehouse",
+                "role": "role"
+              }
+            }
+          },
+          "postgres": {
+            "fields": [
+              {
+                "name": "host",
+                "label": "Host",
+                "required": true
+              },
+              {
+                "name": "port",
+                "label": "Port",
+                "required": false,
+                "default": "5432"
+              },
+              {
+                "name": "username",
+                "label": "Username",
+                "required": true
+              },
+              {
+                "name": "password",
+                "label": "Password",
+                "required": true,
+                "widget": "password"
+              },
+              {
+                "name": "database",
+                "label": "Database",
+                "required": true
+              }
+            ],
+            "template": {
+              "base": "postgresql://{username}:{password}@{host}:{port}/{database}"
+            }
+          },
+          "redshift": {
+            "fields": [
+              {
+                "name": "host",
+                "label": "Host",
+                "required": true
+              },
+              {
+                "name": "port",
+                "label": "Port",
+                "required": false,
+                "default": "5439"
+              },
+              {
+                "name": "username",
+                "label": "Username",
+                "required": true
+              },
+              {
+                "name": "password",
+                "label": "Password",
+                "required": true,
+                "widget": "password"
+              },
+              {
+                "name": "database",
+                "label": "Database",
+                "required": true
+              }
+            ],
+            "template": {
+              "base": "redshift://{username}:{password}@{host}:{port}/{database}"
+            }
+          },
+          "clickhouse": {
+            "fields": [
+              {
+                "name": "host",
+                "label": "Host",
+                "required": true
+              },
+              {
+                "name": "port",
+                "label": "Port",
+                "required": false,
+                "default": "9000",
+                "description": "Native TCP port (not the HTTP interface port)"
+              },
+              {
+                "name": "username",
+                "label": "Username",
+                "required": false,
+                "default": "default"
+              },
+              {
+                "name": "password",
+                "label": "Password",
+                "required": true,
+                "widget": "password"
+              },
+              {
+                "name": "database",
+                "label": "Database",
+                "required": true
+              },
+              {
+                "name": "secure",
+                "label": "Secure (TLS)",
+                "required": false,
+                "default": "0",
+                "description": "1 for HTTPS/TLS, 0 otherwise"
+              }
+            ],
+            "template": {
+              "base": "clickhouse://{username}:{password}@{host}:{port}/{database}",
+              "query_params": {
+                "secure": "secure"
+              }
+            }
+          },
+          "mssql": {
+            "fields": [
+              {
+                "name": "host",
+                "label": "Host",
+                "required": true
+              },
+              {
+                "name": "port",
+                "label": "Port",
+                "required": false,
+                "default": "1433"
+              },
+              {
+                "name": "username",
+                "label": "Username",
+                "required": true
+              },
+              {
+                "name": "password",
+                "label": "Password",
+                "required": true,
+                "widget": "password"
+              },
+              {
+                "name": "database",
+                "label": "Database",
+                "required": true
+              },
+              {
+                "name": "encrypt",
+                "label": "Encrypt",
+                "required": false,
+                "default": "no",
+                "description": "'yes' to require SSL (e.g. Azure SQL); 'no' for a local unencrypted instance"
+              }
+            ],
+            "template": {
+              "base": "mssql://{username}:{password}@{host}:{port}/{database}",
+              "query_params": {
+                "encrypt": "encrypt"
+              }
+            }
+          },
+          "motherduck": {
+            "fields": [
+              {
+                "name": "database",
+                "label": "Database",
+                "required": false,
+                "description": "Defaults to 'my_db' on MotherDuck's side if left blank"
+              },
+              {
+                "name": "token",
+                "label": "Service Token",
+                "required": true,
+                "widget": "password"
+              }
+            ],
+            "template": {
+              "base": "md:{database}",
+              "query_params": {
+                "token": "motherduck_token"
+              }
+            }
+          },
+          "bigquery": {
+            "credential_format": "json_blob",
+            "description": "Paste the full GCP service-account key JSON (GCP Console -> IAM & Admin -> Service Accounts -> your account -> Keys -> Add Key -> JSON). Used verbatim -- dlt's GcpServiceAccountCredentials parses a raw JSON string directly, so no connection-string assembly happens here.",
+            "placeholder": "{\n  \"type\": \"service_account\",\n  \"project_id\": \"...\",\n  \"private_key\": \"...\",\n  \"client_email\": \"...\"\n}"
+          }
+        },
+        "related_env_var_field": "destination_credentials_env_var"
+      }
     },
     "destination_credentials_env_var": {
       "type": "string",
@@ -218,16 +471,41 @@
       "required": false
     },
     "bucket_url": {
+      "x-dagster-group": "destination",
       "type": "string",
       "label": "Bucket Url",
-      "description": "Bucket/path URL for filesystem-shaped storage. Required when destination='filesystem'; also used as the staging area for 'databricks'/'athena'.",
-      "required": false
+      "required": false,
+      "default": null,
+      "description": "Bucket/path URL for filesystem-shaped storage (e.g. 's3://my-bucket/path', 'gs://my-bucket/path', 'az://my-container/path', or 'file:///local/path'). Required when destination='filesystem' (the final write target). Also used as the staging area when destination='databricks' or 'athena', both of which require an intermediate filesystem stage before the warehouse-side load -- dlt resolves the bucket's credentials from the destination-appropriate standard environment variables (e.g. AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY) unless destination_credentials_url/destination_credentials_env_var is set.",
+      "x-dagster-visible-when": {
+        "field": "destination",
+        "values": [
+          "filesystem",
+          "databricks",
+          "athena"
+        ]
+      },
+      "x-dagster-label-by": {
+        "field": "destination",
+        "labels": {
+          "filesystem": "Storage location",
+          "databricks": "Staging bucket",
+          "athena": "Staging bucket"
+        }
+      }
     },
     "athena_query_result_bucket": {
       "type": "string",
       "label": "Athena Query Result Bucket",
-      "description": "Optional S3 path where Athena writes query results. Only used when destination='athena'.",
-      "required": false
+      "required": false,
+      "default": null,
+      "description": "Optional S3 path where Athena writes query results (e.g. 's3://my-bucket/results/'). Only used when destination='athena'. May be omitted to use Athena-managed query results instead.",
+      "x-dagster-visible-when": {
+        "field": "destination",
+        "values": [
+          "athena"
+        ]
+      }
     },
     "table_name": {
       "type": "string",
@@ -242,10 +520,9 @@
         "replace_file",
         "none"
       ],
-      "label": "Dedup Mode",
-      "description": "Rerun/duplicate safety. Every row is stamped with `_source_file` (the full 'adls://storage_account/container/path' URI), `_source_modified` (the file's last_modified, ISO string), `_source_size` (bytes), and `_loaded_at` (load timestamp). 'skip_if_loaded' (default): before loading, check whether a row with the SAME `_source_file` AND `_source_modified` AND `_source_size` already exists -- keyed on the file's full identity (not path alone), so a file that reuses a path (e.g. a daily `orders.csv`) still loads each day's genuinely new content. 'replace_file': delete any existing rows for `_source_file` (path alone) first, then insert. 'none': always append (duplicate-prone). Only enforceable against a SQL-backed destination.",
-      "required": false,
-      "default": "skip_if_loaded"
+      "label": "Repeat files",
+      "description": "Rerun/duplicate safety. Every row is stamped with `_source_file` (the full 'adls://storage_account/container/path' URI), `_source_modified` (the file's last_modified, ISO string), `_source_size` (bytes), and `_loaded_at` (load timestamp). 'skip_if_loaded' (default): before loading, check whether a row with the SAME `_source_file` AND `_source_modified` AND `_source_size` already exists -- keyed on the file's full identity (not path alone), so a file that reuses a path (e.g. a daily `orders.csv`) still loads each day's genuinely new content. 'replace_file': delete any existing rows for `_source_file` (path alone) first, then insert. 'none': always append (duplicate-prone). Only enforceable against a SQL-backed destination. Required here so a new component always picks one explicitly; a pre-existing YAML config that omits this field keeps running with the Python default ('skip_if_loaded'), unaffected by this form-level change.",
+      "required": true
     },
     "on_schema_change": {
       "type": "string",
@@ -274,7 +551,13 @@
       "type": "string",
       "label": "Archive Path",
       "description": "Required when on_success='archive'. Directory path (within the same container) to move successfully-loaded files under. The rename this performs needs a hierarchical namespace (HNS/ADLS Gen2) enabled on the storage account -- already a requirement for this whole component (it uses the ADLS Gen2-specific DataLakeServiceClient throughout, not the plain Blob SDK), so any account reachable by this component can already use 'archive' safely.",
-      "required": false
+      "required": true,
+      "x-dagster-visible-when": {
+        "field": "on_success",
+        "values": [
+          "archive"
+        ]
+      }
     },
     "on_failure": {
       "type": "string",
@@ -284,13 +567,20 @@
       ],
       "label": "On Failure",
       "description": "What to do to the file after a load fails for a FILE-CONTENT reason. 'quarantine' renames it under quarantine_path (best-effort side action; the run still fails either way). Never applies to an ENVIRONMENT error.",
-      "required": false
+      "required": false,
+      "default": "leave"
     },
     "quarantine_path": {
       "type": "string",
       "label": "Quarantine Path",
       "description": "Required when on_failure='quarantine'. Directory path (within the same container) to move failed files under.",
-      "required": false
+      "required": true,
+      "x-dagster-visible-when": {
+        "field": "on_failure",
+        "values": [
+          "quarantine"
+        ]
+      }
     },
     "retry_policy_max_retries": {
       "description": "Max retries on asset failure. Defines a RetryPolicy.",

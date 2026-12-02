@@ -6,7 +6,7 @@ Simplified API:
 - Auto-selects pandas/polars based on data size (IMPLEMENTATION DETAIL)
 """
 
-from typing import Optional, List, Dict, Any, Union
+from typing import Optional, List, Dict, Any, Union, Literal
 import dagster as dg
 from dagster import AssetKey, asset_check, AssetCheckResult, AssetCheckExecutionContext, MetadataValue, DagsterEventType, EventRecordsFilter
 from pydantic import BaseModel, Field, model_validator
@@ -15,8 +15,15 @@ import numpy as np
 import os
 
 import re
-from scipy import stats
 from enum import Enum
+
+# scipy is NOT a hard dependency -- only the checks that actually do a real
+# statistical test (Benford's law chi-square, distribution_change's KS-test,
+# correlation's significance p-value) need it. A module-level `from scipy
+# import stats` here used to make the WHOLE component -- including row
+# count and null checks that have nothing to do with scipy -- fail to import
+# when scipy wasn't installed. Each of those three methods imports it
+# locally instead.
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -155,7 +162,10 @@ def _derive_range_bounds_from_tolerance(min_value, max_value, column_config: Dic
     tolerance_pct = column_config.get("tolerance_pct")
     if target_value is None or tolerance_pct is None:
         return min_value, max_value
-    tolerance_check_type = column_config.get("tolerance_check_type", "equal_to")
+    # `.get(key, default)` only falls back when the KEY IS ABSENT -- but
+    # RangeCheckColumnSpec (a typed Pydantic model) always includes this key, explicitly set to
+    # None when the user didn't configure it. `or` catches both "absent" and "present but None".
+    tolerance_check_type = column_config.get("tolerance_check_type") or "equal_to"
     tolerance_amount = abs(target_value) * (tolerance_pct / 100.0)
     if tolerance_check_type == "equal_to":
         if min_value is None:
@@ -1474,7 +1484,17 @@ class NullCheckConfig(BaseCheckConfig):
 
 class StaticThresholdConfig(BaseCheckConfig):
     """Configuration for static threshold checks."""
-    metric: str = Field("num_rows", description="Metric to check (num_rows, sum, avg, etc.)")
+    metric: str = Field(
+        "num_rows",
+        description=(
+            "Either the literal 'num_rows', or 'type:column' (e.g. 'mean:price', 'sum:amount') "
+            "where type is one of: null_count, null_pct, distinct_count, mean, sum, min, max, "
+            "std, var, median, mode, range, iqr, skew, kurt, cv, zscore, outlier_count. "
+            "There is no 'avg' -- use 'mean'. A bare 'sum' (no ':column') is invalid, since sum "
+            "needs a column to sum. On data_source_type='database', mode/skew/kurt are not "
+            "supported (they raise a clear error directing you to dataframe processing instead)."
+        ),
+    )
     min_value: Optional[float] = Field(None, description="Minimum expected value")
     max_value: Optional[float] = Field(None, description="Maximum expected value")
 
@@ -1518,14 +1538,46 @@ class PatternMatchingConfig(BaseCheckConfig):
     match_percentage: float = Field(95.0, description="Minimum percentage of values that should match")
 
 
+class DataTypeCheckColumnSpec(BaseModel):
+    """One column/expected-type pair for data_type_check. A typed model (rather than a bare
+    dict) so schema.json carries the real, closed set of expected_type values instead of an
+    opaque Dict[str, str] a UI wizard would have to reverse-engineer from the execution code."""
+    column: str = Field(..., description="Column name to validate")
+    expected_type: Literal["integer", "float", "string", "boolean", "datetime"] = Field(
+        ..., description="Expected data type for this column"
+    )
+
+
 class DataTypeCheckConfig(BaseCheckConfig):
     """Configuration for data type validation checks."""
-    columns: List[Dict[str, str]] = Field(..., description="Column name and expected data type pairs")
+    columns: List[DataTypeCheckColumnSpec] = Field(..., description="Column name and expected data type pairs")
+
+
+class RangeCheckColumnSpec(BaseModel):
+    """One column's range-check configuration. Either set min_value/max_value directly, or use
+    the tolerance-based shortcut (target_value + tolerance_pct [+ tolerance_check_type]) --
+    matching Airflow's SQLColumnCheckOperator equal_to/geq_to/leq_to + tolerance convention.
+    min_value/max_value are derived from target_value +/- abs(target_value)*tolerance_pct/100
+    when not set explicitly; an explicitly-set min_value/max_value always wins over a derived
+    one."""
+    column: str = Field(..., description="Column to range-check")
+    min_value: Optional[float] = Field(None, description="Minimum allowed value (explicit, or derived from target_value/tolerance_pct if unset)")
+    max_value: Optional[float] = Field(None, description="Maximum allowed value (explicit, or derived from target_value/tolerance_pct if unset)")
+    target_value: Optional[float] = Field(None, description="Center value for the tolerance-based shortcut")
+    tolerance_pct: Optional[float] = Field(None, description="Tolerance as a percentage of target_value, for the tolerance-based shortcut")
+    tolerance_check_type: Optional[Literal["equal_to", "geq_to", "leq_to"]] = Field(
+        None,
+        description=(
+            "How tolerance_pct derives bounds from target_value: 'equal_to' (default, derives "
+            "both min_value and max_value), 'geq_to' (derives only min_value), 'leq_to' (derives "
+            "only max_value)."
+        ),
+    )
 
 
 class RangeCheckConfig(BaseCheckConfig):
     """Configuration for range validation checks."""
-    columns: List[Dict[str, Any]] = Field(..., description=(
+    columns: List[RangeCheckColumnSpec] = Field(..., description=(
         "Column configurations with min/max values. Each entry: {column, min_value?, max_value?}. "
         "As a tolerance-based shortcut (matching Airflow's SQLColumnCheckOperator equal_to/geq_to/"
         "leq_to + tolerance), set {column, target_value, tolerance_pct, tolerance_check_type?} "
@@ -1543,23 +1595,45 @@ class RangeCheckConfig(BaseCheckConfig):
         # via len(...) == 0, i.e. a raised exception there is read as "0 failures" and the
         # check silently PASSES rather than failing. A bad tolerance_check_type must therefore
         # never reach that code path at all -- it's rejected while the component itself is
-        # still loading, same as this repo's other config-shape validators.
+        # still loading, same as this repo's other config-shape validators. Now also enforced
+        # directly by RangeCheckColumnSpec.tolerance_check_type's own Literal type (so an
+        # invalid value is rejected even earlier, at field parse time) -- this validator stays
+        # as a defensive backstop and still has to handle a plain dict too, since callers can
+        # construct this config directly from YAML/dict data as well as from the typed model.
         valid = {"equal_to", "geq_to", "leq_to"}
         for col in (self.columns or []):
-            if not isinstance(col, dict):
-                continue
-            check_type = col.get("tolerance_check_type")
+            check_type = col.get("tolerance_check_type") if isinstance(col, dict) else getattr(col, "tolerance_check_type", None)
+            column_name = col.get("column") if isinstance(col, dict) else getattr(col, "column", None)
             if check_type is not None and check_type not in valid:
                 raise ValueError(
                     f"range_check: tolerance_check_type must be one of {sorted(valid)}; "
-                    f"got {check_type!r} for column {col.get('column')!r}"
+                    f"got {check_type!r} for column {column_name!r}"
                 )
+        return self
+
+
+class UniquenessCheckColumnSpec(BaseModel):
+    """One uniqueness-check entry: EITHER a single column (set `column`) OR a column
+    combination checked for joint uniqueness, e.g. (region, amount) together (set `columns`,
+    a list of 2+ column names) -- set exactly one of the two, never both."""
+    column: Optional[str] = Field(None, description="Single column to check for duplicate values. Set this OR `columns`, not both.")
+    columns: Optional[List[str]] = Field(None, description="2+ columns checked for joint/combination uniqueness (e.g. ['region', 'amount']). Set this OR `column`, not both.")
+    max_duplicates: int = Field(0, description="Number of duplicate values to tolerate before failing (0 = require zero duplicates)")
+    max_duplicate_pct: Optional[float] = Field(None, description="Percentage of duplicate values to tolerate (0-100), as an alternative to max_duplicates")
+
+    @model_validator(mode="after")
+    def _validate_exactly_one_of_column_or_columns(self):
+        if bool(self.column) == bool(self.columns):
+            raise ValueError(
+                "uniqueness_check: each entry must set exactly one of 'column' (single-column "
+                "uniqueness) or 'columns' (multi-column combination uniqueness), not both/neither."
+            )
         return self
 
 
 class UniquenessCheckConfig(BaseCheckConfig):
     """Configuration for uniqueness validation checks."""
-    columns: List[Dict[str, Any]] = Field(..., description="Column configurations for uniqueness checks. Each entry may set 'max_duplicates' (int, default 0) and/or 'max_duplicate_pct' (float 0-100, default None) to tolerate some duplication instead of requiring zero duplicates.")
+    columns: List[UniquenessCheckColumnSpec] = Field(..., description="Column configurations for uniqueness checks. Each entry may set 'max_duplicates' (int, default 0) and/or 'max_duplicate_pct' (float 0-100, default None) to tolerate some duplication instead of requiring zero duplicates.")
 
 
 class DistinctCheckConfig(BaseCheckConfig):
@@ -1574,7 +1648,7 @@ class DistinctCheckConfig(BaseCheckConfig):
 
 class PredictedRangeConfig(BaseCheckConfig):
     """Configuration for predicted range checks."""
-    metric: str = Field(..., description="Metric to predict")
+    metric: str = Field(..., description="Metric to predict. Same 'num_rows' or 'type:column' format as static_threshold's own metric field (see StaticThresholdConfig.metric for the full list of accepted types -- null_count, null_pct, distinct_count, mean, sum, min, max, std, var, median, mode, range, iqr, skew, kurt, etc.).")
     method: PredictionMethod = Field(PredictionMethod.MOVING_AVERAGE, description="Prediction method")
     confidence: float = Field(0.95, description="Confidence level for prediction")
     history: int = Field(10, description="Number of historical data points to use")
@@ -1582,21 +1656,21 @@ class PredictedRangeConfig(BaseCheckConfig):
 
 class PercentDeltaConfig(BaseCheckConfig):
     """Configuration for percent delta checks."""
-    metric: str = Field(..., description="Metric to compare")
+    metric: str = Field(..., description="Metric to compare. Same 'num_rows' or 'type:column' format as static_threshold's own metric field (see StaticThresholdConfig.metric for the full list of accepted types -- null_count, null_pct, distinct_count, mean, sum, min, max, std, var, median, mode, range, iqr, skew, kurt, etc.).")
     max_delta: float = Field(..., description="Maximum allowed percent change")
     history: int = Field(10, description="Number of historical data points to use")
 
 
 class DistributionChangeConfig(BaseCheckConfig):
     """Configuration for distribution change checks."""
-    metric: str = Field(..., description="Metric to analyze")
+    metric: str = Field(..., description="Metric to analyze. Same 'num_rows' or 'type:column' format as static_threshold's own metric field (see StaticThresholdConfig.metric for the full list of accepted types -- null_count, null_pct, distinct_count, mean, sum, min, max, std, var, median, mode, range, iqr, skew, kurt, etc.).")
     method: StatisticalTestMethod = Field(StatisticalTestMethod.KS_TEST, description="Statistical test method")
     significance_level: float = Field(0.05, description="Significance level for the test")
 
 
 class AnomalyDetectionConfig(BaseCheckConfig):
     """Configuration for anomaly detection checks."""
-    metric: str = Field(..., description="Metric to analyze for anomalies")
+    metric: str = Field(..., description="Metric to analyze for anomalies. Same 'num_rows' or 'type:column' format as static_threshold's own metric field (see StaticThresholdConfig.metric for the full list of accepted types -- null_count, null_pct, distinct_count, mean, sum, min, max, std, var, median, mode, range, iqr, skew, kurt, etc.).")
     method: AnomalyDetectionMethod = Field(AnomalyDetectionMethod.Z_SCORE, description="Anomaly detection method")
     threshold: float = Field(2.0, description="Threshold for anomaly detection")
     history: int = Field(10, description="Number of historical data points to use")
@@ -2145,7 +2219,21 @@ class EnhancedDataQualityChecks(dg.Component, dg.Model, dg.Resolvable):
         # Enable the check by default if not specified
         enable_key = f'enable_{check_name}'
         component_data[enable_key] = check_config.get('enable', True)
-        
+
+        # `severity` (a BaseCheckConfig field every check type inherits) was never forwarded
+        # here for 17 of 18 check types -- only duration_anomaly_check's generic field-tuple
+        # loop happened to include it. Every executor reads it back via
+        # `_get_check_config_value('severity', 'WARN')`, whose fallback is a suffix match
+        # (`_flat_config` keys ending in `_severity`) -- so as long as it's stored under
+        # `{check_name}_severity` here, that lookup finds it regardless of whether the check's
+        # OTHER fields happen to be stored bare (row_count_check) or prefixed (everything
+        # else). A configured `severity: ERROR` was silently discarded and every check always
+        # fell back to WARN (or, for the handful of executors missing a `severity=` kwarg
+        # entirely, whatever AssetCheckResult's own framework default is) regardless of what
+        # was actually configured, for every check type except duration_anomaly_check.
+        if 'severity' in check_config:
+            component_data[f'{check_name}_severity'] = check_config['severity']
+
         # Map fields based on check type
         if check_name == 'row_count_check':
             if 'min_rows' in check_config:
@@ -3621,6 +3709,7 @@ class EnhancedDataQualityChecks(dg.Component, dg.Model, dg.Resolvable):
             return AssetCheckResult(
                 passed=passed,
                 description=f"Null check: {len(failed_groups)}/{total_groups} groups failed",
+                severity=self._get_check_severity({"severity": self._get_check_config_value('severity', 'WARN')}),  # Was missing entirely -- fell back to AssetCheckResult's own framework default regardless of configured severity
                 metadata=build_metadata(
                     query="null_check",
                     query_result=len(failed_groups),
@@ -3645,7 +3734,7 @@ class EnhancedDataQualityChecks(dg.Component, dg.Model, dg.Resolvable):
             return AssetCheckResult(
                 passed=passed,
                 description=f"Null check: {total_nulls} null values found",
-                severity=self._get_check_severity({"severity": "WARN"}),  # Default to WARN for null checks
+                severity=self._get_check_severity({"severity": self._get_check_config_value('severity', 'WARN')}),  # Honors the configured severity; WARN only if unset
                 metadata=build_metadata(
                     query="null_check",
                     query_result=total_nulls,
@@ -3671,7 +3760,7 @@ class EnhancedDataQualityChecks(dg.Component, dg.Model, dg.Resolvable):
         return AssetCheckResult(
             passed=passed,
             description=f"Null check: {total_nulls} null values found across {len(columns)} columns",
-            severity=self._get_check_severity({"severity": "WARN"}),  # Default to WARN for null checks
+            severity=self._get_check_severity({"severity": self._get_check_config_value('severity', 'WARN')}),  # Honors the configured severity; WARN only if unset
             metadata={
                 "total_nulls": MetadataValue.int(total_nulls),
                 "null_counts": MetadataValue.json(null_counts),
@@ -3725,7 +3814,7 @@ class EnhancedDataQualityChecks(dg.Component, dg.Model, dg.Resolvable):
                 return AssetCheckResult(
                     passed=passed,
                     description=f"Static threshold check: {len(failed_groups)}/{total_groups} groups failed",
-                    severity=self._get_check_severity({"severity": "WARN"}),  # Default to WARN for static threshold checks
+                    severity=self._get_check_severity({"severity": self._get_check_config_value('severity', 'WARN')}),  # Honors the configured severity; WARN only if unset
                     metadata=build_metadata(
                         query=f"static_threshold_{metric}",
                         query_result=len(failed_groups),
@@ -3756,13 +3845,14 @@ class EnhancedDataQualityChecks(dg.Component, dg.Model, dg.Resolvable):
                 return AssetCheckResult(
                     passed=passed,
                     description=f"Static threshold check ({'PASSED' if passed else 'FAILED'})",
+                    severity=self._get_check_severity({"severity": self._get_check_config_value('severity', 'WARN')}),  # Was missing entirely -- fell back to AssetCheckResult's own framework default regardless of configured severity
                     metadata=build_metadata(
                         query=f"static_threshold_{metric}",
                         query_result=metric_value,
                         df=filtered_df
                     )
                 )
-                
+
         except Exception as e:
             return AssetCheckResult(
                 passed=False,
@@ -3812,7 +3902,7 @@ class EnhancedDataQualityChecks(dg.Component, dg.Model, dg.Resolvable):
             return AssetCheckResult(
                 passed=passed,
                 description=f"Static threshold check ({'PASSED' if passed else 'FAILED'})",
-                severity=self._get_check_severity({"severity": "WARN"}),  # Default to WARN for static threshold checks
+                severity=self._get_check_severity({"severity": self._get_check_config_value('severity', 'WARN')}),  # Honors the configured severity; WARN only if unset
                 metadata=build_metadata(
                     query=f"static_threshold_{metric}",
                     query_result=metric_value
@@ -3823,7 +3913,7 @@ class EnhancedDataQualityChecks(dg.Component, dg.Model, dg.Resolvable):
             return AssetCheckResult(
                 passed=False,
                 description=f"Static threshold check failed: {str(e)}",
-                severity=self._get_check_severity({"severity": "WARN"}),  # Default to WARN for static threshold checks
+                severity=self._get_check_severity({"severity": self._get_check_config_value('severity', 'WARN')}),  # Honors the configured severity; WARN only if unset
                 metadata=build_metadata(
                     query="static_threshold",
                     query_result="ERROR",
@@ -4457,9 +4547,11 @@ result['match_percentage']
                     "prediction_method": MetadataValue.text(str(self._get_check_config_value('predicted_range_method', 'moving_average'))),
                     "dataframe_type": MetadataValue.text(type(filtered_df).__module__.split('.')[0]),
                     "filtered": MetadataValue.bool(filtered_df is not df),
+                    **({"expected_min": MetadataValue.float(result["expected_min"])} if result.get("expected_min") is not None else {}),
+                    **({"expected_max": MetadataValue.float(result["expected_max"])} if result.get("expected_max") is not None else {}),
                 }
             )
-            
+
         except Exception as e:
             return AssetCheckResult(
                 passed=False,
@@ -4489,9 +4581,11 @@ result['match_percentage']
                     "loaded_history": MetadataValue.json(result.get("loaded_history", {})),
                     "dataframe_type": MetadataValue.text(type(filtered_df).__module__.split('.')[0]),
                     "filtered": MetadataValue.bool(filtered_df is not df),
+                    **({"expected_min": MetadataValue.float(result["expected_min"])} if result.get("expected_min") is not None else {}),
+                    **({"expected_max": MetadataValue.float(result["expected_max"])} if result.get("expected_max") is not None else {}),
                 }
             )
-            
+
         except Exception as e:
             return AssetCheckResult(
                 passed=False,
@@ -4574,6 +4668,8 @@ result['match_percentage']
                     "method": MetadataValue.text(method),
                     "dataframe_type": MetadataValue.text(type(filtered_df).__module__.split('.')[0]),
                     "filtered": MetadataValue.bool(filtered_df is not df),
+                    **({"expected_min": MetadataValue.float(result["expected_min"])} if result.get("expected_min") is not None else {}),
+                    **({"expected_max": MetadataValue.float(result["expected_max"])} if result.get("expected_max") is not None else {}),
                 }
             )
             
@@ -5955,6 +6051,16 @@ len(result['failed_column_names'])
             else:
                 max_deviation = 0.0
 
+            # expected_min/expected_max: the predicted range this check already computes per
+            # group, surfaced at the top level so a UI can shade an expected-value band without
+            # reaching into group_predictions itself. Single group (the common, non-grouped
+            # case): exactly that group's (lower_bound, upper_bound). Multiple groups: the
+            # envelope across all of them (min of all lower bounds, max of all upper bounds) --
+            # a reasonable single pair, not a precise per-group band.
+            ranges = [v["predicted_range"] for v in predictions.values() if v.get("predicted_range")]
+            expected_min = min(r[0] for r in ranges) if ranges else None
+            expected_max = max(r[1] for r in ranges) if ranges else None
+
             # Step 6: Store current values for future predictions
             # Note: Current values are now stored in metadata, not files
 
@@ -5965,6 +6071,8 @@ len(result['failed_column_names'])
                 "total_groups": total_groups,
                 "failed_groups": len(failed_groups),
                 "allowed_failures": allowed_failures,
+                "expected_min": expected_min,
+                "expected_max": expected_max,
                 "group_predictions": predictions,
                 "method": method,
                 "confidence": confidence,
@@ -6002,6 +6110,8 @@ len(result['failed_column_names'])
         storage mechanism.
         """
         try:
+            from scipy import stats
+
             history = self._get_check_config_value('distribution_change_history', 10)
             historical_data = self._load_historical_data(context, "distribution_change", metric, group_by, history)
 
@@ -6476,14 +6586,22 @@ len(result['failed_column_names'])
                 passed = percent_delta <= self._get_check_config_value('percent_delta_threshold', 20.0)
                 
                 
+                threshold_pct = self._get_check_config_value('percent_delta_threshold', 20.0)
+                expected_min_group = historical_avg * (1 - threshold_pct / 100)
+                expected_max_group = historical_avg * (1 + threshold_pct / 100)
+                if expected_min_group > expected_max_group:
+                    expected_min_group, expected_max_group = expected_max_group, expected_min_group
+
                 group_deltas[group_key] = {
                     "passed": passed,
                     "reason": "Delta within threshold" if passed else "Delta exceeds threshold",
                     "current_value": current_value,
                     "historical_average": historical_avg,
                     "percent_delta": percent_delta,
-                    "threshold": self._get_check_config_value('percent_delta_threshold', 20.0),
-                    "history_count": len(group_history)
+                    "threshold": threshold_pct,
+                    "history_count": len(group_history),
+                    "expected_min": expected_min_group,
+                    "expected_max": expected_max_group,
                 }
             
             # Step 4: Apply allowed failures logic
@@ -6499,6 +6617,11 @@ len(result['failed_column_names'])
                 max_delta = max(deltas) if deltas else 0.0
             else:
                 max_delta = 0.0
+
+            expected_mins = [v["expected_min"] for v in group_deltas.values() if "expected_min" in v]
+            expected_maxs = [v["expected_max"] for v in group_deltas.values() if "expected_max" in v]
+            expected_min = min(expected_mins) if expected_mins else None
+            expected_max = max(expected_maxs) if expected_maxs else None
             
             return {
                 "passed": overall_passed,
@@ -6509,6 +6632,8 @@ len(result['failed_column_names'])
                 "failed_groups": failed_groups,
                 "allowed_failures": allowed_failures,
                 "group_deltas": group_deltas,
+                "expected_min": expected_min,
+                "expected_max": expected_max,
                 "current_values_for_storage": current_values if isinstance(current_values, dict) else {"__total__": float(current_values) if isinstance(current_values, (int, float)) else 0.0},
                 "loaded_history": historical_data,
             }
@@ -6572,14 +6697,22 @@ len(result['failed_column_names'])
                 # Check against threshold
                 passed = percent_delta <= self._get_check_config_value('percent_delta_threshold', 20.0)
                 
+                threshold_pct = self._get_check_config_value('percent_delta_threshold', 20.0)
+                expected_min_group = historical_avg * (1 - threshold_pct / 100)
+                expected_max_group = historical_avg * (1 + threshold_pct / 100)
+                if expected_min_group > expected_max_group:
+                    expected_min_group, expected_max_group = expected_max_group, expected_min_group
+
                 group_deltas[group_key] = {
                     "passed": passed,
                     "reason": "Delta within threshold" if passed else "Delta exceeds threshold",
                     "current_value": current_value,
                     "historical_average": historical_avg,
                     "percent_delta": percent_delta,
-                    "threshold": self._get_check_config_value('percent_delta_threshold', 20.0),
-                    "history_count": len(group_history)
+                    "threshold": threshold_pct,
+                    "history_count": len(group_history),
+                    "expected_min": expected_min_group,
+                    "expected_max": expected_max_group,
                 }
             
             # Step 4: Apply allowed failures logic
@@ -6595,6 +6728,11 @@ len(result['failed_column_names'])
                 max_delta = max(deltas) if deltas else 0.0
             else:
                 max_delta = 0.0
+
+            expected_mins = [v["expected_min"] for v in group_deltas.values() if "expected_min" in v]
+            expected_maxs = [v["expected_max"] for v in group_deltas.values() if "expected_max" in v]
+            expected_min = min(expected_mins) if expected_mins else None
+            expected_max = max(expected_maxs) if expected_maxs else None
             
             return {
                 "passed": overall_passed,
@@ -6605,6 +6743,8 @@ len(result['failed_column_names'])
                 "failed_groups": failed_groups,
                 "allowed_failures": allowed_failures,
                 "group_deltas": group_deltas,
+                "expected_min": expected_min,
+                "expected_max": expected_max,
                 "current_values_for_storage": current_values if isinstance(current_values, dict) else {"__total__": float(current_values) if isinstance(current_values, (int, float)) else 0.0},
                 "loaded_history": historical_data,
             }
@@ -6766,6 +6906,8 @@ len(result['failed_column_names'])
     def _calculate_correlation(self, df, column_x: str, column_y: str) -> tuple:
         """Calculate correlation between two columns using specified method."""
         try:
+            from scipy import stats
+
             # Use helper method to select columns
             selected_df = _select_columns(df, [column_x, column_y])
             
@@ -6917,6 +7059,7 @@ len(result['failed_column_names'])
                 
                 # Calculate anomaly score using specified method
                 anomaly_score = self._calculate_anomaly_score(group_history, current_value, method)
+                expected_min_group, expected_max_group = self._calculate_anomaly_expected_range(group_history, method, threshold)
                 
                 # Check against threshold
                 passed = anomaly_score <= threshold
@@ -6928,7 +7071,9 @@ len(result['failed_column_names'])
                     "anomaly_score": anomaly_score,
                     "threshold": threshold,
                     "history_count": len(group_history),
-                    "method": method
+                    "method": method,
+                    "expected_min": expected_min_group,
+                    "expected_max": expected_max_group,
                 }
             
             # Step 4: Apply allowed failures logic
@@ -6943,6 +7088,11 @@ len(result['failed_column_names'])
                 max_anomaly_score = max(scores) if scores else 0.0
             else:
                 max_anomaly_score = 0.0
+
+            expected_mins = [v["expected_min"] for v in group_anomalies.values() if v.get("expected_min") is not None]
+            expected_maxs = [v["expected_max"] for v in group_anomalies.values() if v.get("expected_max") is not None]
+            expected_min = min(expected_mins) if expected_mins else None
+            expected_max = max(expected_maxs) if expected_maxs else None
             
             return {
                 "passed": overall_passed,
@@ -6953,6 +7103,8 @@ len(result['failed_column_names'])
                 "anomalous_groups": anomalous_groups,
                 "allowed_failures": allowed_failures,
                 "group_anomalies": group_anomalies,
+                "expected_min": expected_min,
+                "expected_max": expected_max,
                 "current_values_for_storage": current_values if isinstance(current_values, dict) else {"__total__": float(current_values) if isinstance(current_values, (int, float)) else 0.0},
                 "method": self._get_check_config_value('anomaly_detection_method', 'z_score'),
                 "loaded_history": historical_data,
@@ -7062,7 +7214,7 @@ len(result['failed_column_names'])
 
     def _calculate_anomaly_score(self, historical_values: list, current_value: float, method: str) -> float:
         """Calculate anomaly score using specified method."""
-        
+
         if method == "z_score":
             return self._calculate_z_score_anomaly(historical_values, current_value)
         elif method == "iqr":
@@ -7072,6 +7224,34 @@ len(result['failed_column_names'])
         else:
             # Default to z-score
             return self._calculate_z_score_anomaly(historical_values, current_value)
+
+    def _calculate_anomaly_expected_range(self, historical_values: list, method: str, threshold: float):
+        """The "not anomalous" value range this check's threshold implies, so a UI can shade an
+        expected band next to the current value (same idea as predicted_range's predicted_range
+        and percent_delta's expected_min/expected_max). Only z_score and iqr have a value-space
+        bound that falls directly out of the method's own math; isolation_forest's score isn't a
+        simple distance from a center, so it returns (None, None) rather than a fabricated range.
+        """
+        if method == "z_score":
+            if len(historical_values) < 2:
+                return None, None
+            mean_val = float(np.mean(historical_values))
+            std_val = float(np.std(historical_values, ddof=1))
+            if std_val == 0:
+                return mean_val, mean_val
+            return mean_val - threshold * std_val, mean_val + threshold * std_val
+        elif method == "iqr":
+            if len(historical_values) < 4:
+                return None, None
+            sorted_values = sorted(historical_values)
+            q1 = float(np.percentile(sorted_values, 25))
+            q3 = float(np.percentile(sorted_values, 75))
+            iqr = q3 - q1
+            if iqr == 0:
+                return q1, q3
+            return q1 - threshold * iqr, q3 + threshold * iqr
+        else:
+            return None, None
 
     def _calculate_z_score_anomaly(self, historical_values: list, current_value: float) -> float:
         """Calculate anomaly score using z-score method."""
@@ -7491,13 +7671,17 @@ len(result['failed_column_names'])
             failed_checks = []
             
             for column_config in uniqueness_columns:
-                # Handle both single column and multi-column uniqueness
-                if "column" in column_config:
+                # Handle both single column and multi-column uniqueness. Truthy checks, not mere
+                # key-presence (`"column" in column_config`): UniquenessCheckColumnSpec (a typed
+                # Pydantic model) always includes BOTH keys, with whichever one the caller didn't
+                # set explicitly present as None -- key-presence alone can no longer tell single
+                # from combination.
+                if column_config.get("column"):
                     # Single column uniqueness
                     column_name = column_config["column"]
                     columns_to_check = [column_name]
                     check_name = f"column_{column_name}"
-                elif "columns" in column_config:
+                elif column_config.get("columns"):
                     # Multi-column uniqueness
                     columns_to_check = column_config["columns"]
                     check_name = f"columns_{'_'.join(columns_to_check)}"

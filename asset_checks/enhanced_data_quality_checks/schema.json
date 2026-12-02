@@ -222,7 +222,28 @@
     "data_type_check": {
       "type": "array",
       "items": {
-        "type": "string"
+        "type": "object",
+        "properties": {
+          "column": {
+            "type": "string",
+            "description": "Column name to validate"
+          },
+          "expected_type": {
+            "type": "string",
+            "enum": [
+              "integer",
+              "float",
+              "string",
+              "boolean",
+              "datetime"
+            ],
+            "description": "Expected data type for this column"
+          }
+        },
+        "required": [
+          "column",
+          "expected_type"
+        ]
       },
       "label": "Data Type Check",
       "description": "List of data type validation checks for columns",
@@ -233,10 +254,44 @@
     "range_check": {
       "type": "array",
       "items": {
-        "type": "string"
+        "type": "object",
+        "properties": {
+          "column": {
+            "type": "string",
+            "description": "Column to range-check"
+          },
+          "min_value": {
+            "type": "number",
+            "description": "Minimum allowed value (explicit, or derived from target_value/tolerance_pct if unset)"
+          },
+          "max_value": {
+            "type": "number",
+            "description": "Maximum allowed value (explicit, or derived from target_value/tolerance_pct if unset)"
+          },
+          "target_value": {
+            "type": "number",
+            "description": "Center value for the tolerance-based shortcut"
+          },
+          "tolerance_pct": {
+            "type": "number",
+            "description": "Tolerance as a percentage of target_value, for the tolerance-based shortcut"
+          },
+          "tolerance_check_type": {
+            "type": "string",
+            "enum": [
+              "equal_to",
+              "geq_to",
+              "leq_to"
+            ],
+            "description": "How tolerance_pct derives bounds from target_value: 'equal_to' (default, derives both min_value and max_value), 'geq_to' (derives only min_value), 'leq_to' (derives only max_value)."
+          }
+        },
+        "required": [
+          "column"
+        ]
       },
       "label": "Range Check",
-      "description": "Range Check",
+      "description": "Column configurations with min/max values, or a tolerance-based shortcut (target_value + tolerance_pct + optional tolerance_check_type), matching Airflow SQLColumnCheckOperator conventions.",
       "required": false,
       "default": null,
       "ui:widget": "list"
@@ -244,7 +299,29 @@
     "uniqueness_check": {
       "type": "array",
       "items": {
-        "type": "string"
+        "type": "object",
+        "properties": {
+          "column": {
+            "type": "string",
+            "description": "Single column to check for duplicate values. Set this OR columns, not both."
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "2+ columns checked for joint/combination uniqueness (e.g. ['region', 'amount']). Set this OR column, not both."
+          },
+          "max_duplicates": {
+            "type": "integer",
+            "description": "Number of duplicate values to tolerate before failing (0 = require zero duplicates)",
+            "default": 0
+          },
+          "max_duplicate_pct": {
+            "type": "number",
+            "description": "Percentage of duplicate values to tolerate (0-100), as an alternative to max_duplicates"
+          }
+        }
       },
       "label": "Uniqueness Check",
       "description": "List of uniqueness validation checks for column combinations",

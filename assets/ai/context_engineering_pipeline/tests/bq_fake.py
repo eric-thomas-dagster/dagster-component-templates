@@ -6,7 +6,7 @@ corners (type coercion, NULL ordering, JSON functions) can differ, so passing he
 
 Usage:
     client = FakeBigQueryClient(project="proj")
-    monkeypatch.setitem(sys.modules, "google.cloud.bigquery", install_fake_bigquery(client))   # also registers google / google.cloud
+    install_fake_bigquery(client, monkeypatch)   # registers google / google.cloud / google.cloud.bigquery, all torn down after the test
     # a dagster-gcp style resource: FakeBigQueryResource(client) with .get_client() as a context manager
 """
 import atexit
@@ -224,14 +224,34 @@ class FakeBigQueryResource:
         yield self._client
 
 
-def install_fake_bigquery(client: FakeBigQueryClient) -> types.ModuleType:
-    """Return a module usable as `google.cloud.bigquery`; also makes `from google.cloud import bigquery` work."""
+def install_fake_bigquery(client: FakeBigQueryClient, monkeypatch=None) -> types.ModuleType:
+    """Return a module usable as `google.cloud.bigquery`; also makes `from google.cloud import bigquery` work.
+
+    Pass `monkeypatch` (always do, from here on) so the `google`/`google.cloud` parent-package
+    stubs this installs are torn down after the test too, not just the leaf
+    `google.cloud.bigquery` key -- `sys.modules.setdefault` (the old behavior, still used when no
+    monkeypatch is given) is never tracked by `monkeypatch.setitem`, so those two stay in
+    `sys.modules` forever once any test calls this, and `google.cloud`'s `.bigquery` attribute
+    keeps pointing at THIS fake even after a later test's `monkeypatch.setitem(sys.modules,
+    "google.cloud.bigquery", ...)` correctly restores the leaf key -- `from google.cloud import
+    bigquery` resolves via the stale parent's attribute, not the restored sys.modules entry,
+    so unrelated bigquery_ddl_resource-style tests running later in the same process see this
+    fake's class stand-ins (no `DatasetReference`/`Table`/`TableReference`) instead of the real
+    library. Confirmed via a real, reproducing CI failure, not theorized.
+    """
     mod = types.ModuleType("google.cloud.bigquery")
     mod.Client = lambda *a, **k: client
     for cls in (QueryJobConfig, LoadJobConfig, ScalarQueryParameter, ArrayQueryParameter, SchemaField):
         setattr(mod, cls.__name__, cls)
-    google = sys.modules.setdefault("google", types.ModuleType("google"))
-    cloud = sys.modules.setdefault("google.cloud", types.ModuleType("google.cloud"))
+    google = types.ModuleType("google")
+    cloud = types.ModuleType("google.cloud")
     google.cloud, cloud.bigquery = cloud, mod
-    sys.modules["google.cloud.bigquery"] = mod
+    if monkeypatch is not None:
+        monkeypatch.setitem(sys.modules, "google", google)
+        monkeypatch.setitem(sys.modules, "google.cloud", cloud)
+        monkeypatch.setitem(sys.modules, "google.cloud.bigquery", mod)
+    else:
+        sys.modules.setdefault("google", google)
+        sys.modules.setdefault("google.cloud", cloud)
+        sys.modules["google.cloud.bigquery"] = mod
     return mod

@@ -156,7 +156,7 @@ def test_databricks_refresh_chunks_staging_inserts_under_the_marker_cap(mod, tmp
 def test_bigquery_concurrent_refreshes_do_not_share_a_staging_table(mod, monkeypatch):
     client = FakeBigQueryClient("proj")
     client.create_dataset("proj.ds")
-    monkeypatch.setitem(sys.modules, "google.cloud.bigquery", install_fake_bigquery(client))
+    install_fake_bigquery(client, monkeypatch)
     a = mod.BigQueryContextReceiptStore("proj.ds", client_factory=lambda: client, table_prefix="t_")
     b = mod.BigQueryContextReceiptStore("proj.ds", client_factory=lambda: client, table_prefix="t_")
     for i in range(3):

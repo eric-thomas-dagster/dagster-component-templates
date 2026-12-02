@@ -26,7 +26,7 @@ def mod():
 def client(monkeypatch):
     c = FakeBigQueryClient("proj")
     c.create_dataset("proj.ds")
-    monkeypatch.setitem(sys.modules, "google.cloud.bigquery", install_fake_bigquery(c))
+    install_fake_bigquery(c, monkeypatch)
     return c
 
 

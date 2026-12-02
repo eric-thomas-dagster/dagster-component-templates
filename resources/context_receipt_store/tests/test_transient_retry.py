@@ -118,7 +118,7 @@ def bq(mod, monkeypatch):
     plan, sleeps = Plan(), []
     inner = FakeBigQueryClient("proj")
     inner.create_dataset("proj.ds")
-    monkeypatch.setitem(sys.modules, "google.cloud.bigquery", install_fake_bigquery(inner))
+    install_fake_bigquery(inner, monkeypatch)
     client = FlakyBQClient(inner, plan)
     store = mod.BigQueryContextReceiptStore("proj.ds", client_factory=lambda: client, table_prefix="t_",
                                             retry_sleep=sleeps.append, retry_rng=UpperRng())
@@ -286,7 +286,7 @@ def test_a_transient_probe_failure_is_not_mistaken_for_a_missing_column(mod, mon
     plan, sleeps = Plan(), []
     inner = FakeBigQueryClient("proj")
     inner.create_dataset("proj.ds")
-    monkeypatch.setitem(sys.modules, "google.cloud.bigquery", install_fake_bigquery(inner))
+    install_fake_bigquery(inner, monkeypatch)
     plan.add("query", "dagster_partition_key FROM", ServiceUnavailable, times=None)
     store = mod.BigQueryContextReceiptStore("proj.ds", client_factory=lambda: FlakyBQClient(inner, plan), retry_sleep=sleeps.append)
     with pytest.raises(ServiceUnavailable):
@@ -668,7 +668,7 @@ def test_async_bigquery_transient_vs_permanent(mod, monkeypatch):
     plan, sleeps = Plan(), []
     inner = FakeBigQueryClient("proj")
     inner.create_dataset("proj.ds")
-    monkeypatch.setitem(sys.modules, "google.cloud.bigquery", install_fake_bigquery(inner))
+    install_fake_bigquery(inner, monkeypatch)
     client = FlakyBQClient(inner, plan)
     store = mod.AsyncBigQueryContextReceiptStore("proj.ds", client_factory=lambda: client, table_prefix="t_",
                                                  retry_sleep=sleeps.append, retry_rng=UpperRng())

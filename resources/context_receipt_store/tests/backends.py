@@ -30,7 +30,7 @@ def make_store(kind, mod, tmp_path, monkeypatch, *, async_writes=False):
     if kind == "bigquery-fake":
         client = FakeBigQueryClient("proj")
         client.create_dataset("proj.ds")
-        monkeypatch.setitem(sys.modules, "google.cloud.bigquery", install_fake_bigquery(client))
+        install_fake_bigquery(client, monkeypatch)
         cls = mod.AsyncBigQueryContextReceiptStore if async_writes else mod.BigQueryContextReceiptStore
         return cls("proj.ds", client_factory=lambda: client, table_prefix="t_")
     cls = mod.AsyncSqlContextReceiptStore if async_writes else mod.SqlContextReceiptStore

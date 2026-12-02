@@ -112,10 +112,10 @@ class Flaky:
         return out
 
 
-def fresh_bq():
+def fresh_bq(monkeypatch):
     client = FakeBigQueryClient(project="proj")
     client.create_dataset("proj.ctx", exists_ok=True)
-    return client, install_fake_bigquery(client)
+    return client, install_fake_bigquery(client, monkeypatch)
 
 
 def sync(comp, store, client, mod, **kw):
@@ -296,21 +296,21 @@ def _final_cursors(store):
     return int(b["receipt_cursor"]), int(b["event_cursor"])
 
 
-def _count_statements(comp, store):
-    client, mod = fresh_bq()
+def _count_statements(comp, store, monkeypatch):
+    client, mod = fresh_bq(monkeypatch)
     c = Flaky(client, lambda n, k, a: None)
     sync(comp, store, c, mod, batch_size=2)
     return c.n
 
 
 @pytest.mark.parametrize("when", ["before", "after"])
-def test_kill_at_every_statement_then_rerun_ships_everything_exactly_once(comp, store, when):
+def test_kill_at_every_statement_then_rerun_ships_everything_exactly_once(comp, store, when, monkeypatch):
     _scenario(store)
-    total = _count_statements(comp, store)
+    total = _count_statements(comp, store, monkeypatch)
     assert total > 30                                                      # several batches x (DELETE x3, loads, probe, state ...)
     want_cursors = _final_cursors(store)
     for k in range(total):
-        client, mod = fresh_bq()
+        client, mod = fresh_bq(monkeypatch)
         c = Flaky(client, lambda n, kind, arg, k=k: (when, Kill(f"killed at statement {k}")) if n == k else None)
         with pytest.raises(Kill):
             sync(comp, store, c, mod, batch_size=2)
@@ -332,7 +332,7 @@ def test_kill_at_every_statement_then_rerun_ships_everything_exactly_once(comp, 
 def test_crash_replay_matrix_can_fail(comp, store, monkeypatch):
     """Mutation check: if the cursor were written BEFORE the batch is loaded, killing the load loses data forever -- the matrix must catch it."""
     _scenario(store)
-    total = _count_statements(comp, store)
+    total = _count_statements(comp, store, monkeypatch)
     want = _final_cursors(store)
     real_sync_batch, real_write = comp._sync_batch, comp._write_state
 
@@ -343,7 +343,7 @@ def test_crash_replay_matrix_can_fail(comp, store, monkeypatch):
     monkeypatch.setattr(comp, "_write_state", lambda *a, **k: None)
     broken = 0
     for k in range(total):
-        client, mod = fresh_bq()
+        client, mod = fresh_bq(monkeypatch)
         c = Flaky(client, lambda n, kind, arg, k=k: ("before", Kill("x")) if n == k else None)
         try:
             sync(comp, store, c, mod, batch_size=2)

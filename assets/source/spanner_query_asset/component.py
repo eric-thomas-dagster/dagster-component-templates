@@ -22,6 +22,7 @@ from dagster import (
     Component,
     ComponentLoadContext,
     Definitions,
+    Failure,
     MetadataValue,
     Model,
     Output,
@@ -255,22 +256,34 @@ class SpannerQueryAssetComponent(Component, Model, Resolvable):
             }
             spanner_param_types_dict = {k: type_map[v] for k, v in param_types_in.items() if v in type_map}
 
-            sa_creds = service_account.Credentials.from_service_account_info(creds_dict)
-            client = spanner.Client(project=project_id, credentials=sa_creds)
-            instance = client.instance(instance_id)
-            database = instance.database(database_id)
+            # Built BEFORE any Spanner call, not inline inside execute_sql()'s own argument list:
+            # `with database.snapshot()` itself already issues a real session-creation RPC (Spanner's
+            # client library creates a session as part of starting a snapshot), so building the final
+            # query text first means a real connection failure can't hide that this step ran.
+            final_sql = _substitute_partition(sql, _partition_vars(context))
 
-            context.log.info(f"Spanner query → {project_id}/{instance_id}/{database_id}")
+            try:
+                sa_creds = service_account.Credentials.from_service_account_info(creds_dict)
+                client = spanner.Client(project=project_id, credentials=sa_creds)
+                instance = client.instance(instance_id)
+                database = instance.database(database_id)
 
-            with database.snapshot() as snapshot:
-                results = snapshot.execute_sql(
-                    _substitute_partition(sql, _partition_vars(context)),
-                    params=params,
-                    param_types=spanner_param_types_dict or None,
-                )
-                results.fields  # force metadata fetch
-                columns = [f.name for f in results.fields]
-                rows = list(results)
+                context.log.info(f"Spanner query → {project_id}/{instance_id}/{database_id}")
+
+                with database.snapshot() as snapshot:
+                    results = snapshot.execute_sql(
+                        final_sql,
+                        params=params,
+                        param_types=spanner_param_types_dict or None,
+                    )
+                    results.fields  # force metadata fetch
+                    columns = [f.name for f in results.fields]
+                    rows = list(results)
+            except Exception as e:  # noqa: BLE001
+                raise Failure(
+                    f"spanner_query_asset '{self.asset_name}': could not query "
+                    f"{project_id}/{instance_id}/{database_id} -- {e}"
+                ) from e
 
             df = pd.DataFrame(rows, columns=columns)
             preview = df.head(10).to_markdown(index=False) if not df.empty else "(no rows)"

@@ -1,0 +1,739 @@
+"""OpenaiUsageIngestionComponent -- Ingest OpenAI's organization-level usage and cost
+analytics using dlt's generic REST API source.
+
+**This is billing/ops telemetry, NOT conversation content.** It covers two real,
+documented Admin-key-only endpoints -- token usage and spend, bucketed by day and
+groupable by project/API key/model/line-item -- not anything about what was actually
+said in a completion. For ChatGPT Enterprise/Edu compliance (conversation/auth) export
+logs, see the separate chatgpt_enterprise_ingestion component.
+
+Real API facts, confirmed via OpenAI's own current API reference
+(developers.openai.com/api/reference/resources/organization/subresources/usage, the
+Costs endpoint docs, and the TypeScript/Ruby SDK source for the exact response field
+names) and the official cookbook example
+(cookbook.openai.com/examples/completions_usage_api) as of 2026-12-02, not guessed:
+
+- Base URL: `https://api.openai.com/v1`.
+- Auth: `Authorization: Bearer <OPENAI_ADMIN_KEY>` -- an **Admin API key**, distinct
+  from a regular project API key. Created from the organization settings page by an
+  org owner.
+- `GET /organization/costs` -- cost data bucketed by time. `bucket_width` is
+  documented as accepting only "1d" for this endpoint (unlike completions usage,
+  below). `group_by` accepts any of: project_id, user_id, line_item, api_key_id,
+  api_source.
+- `GET /organization/usage/completions` -- completions token/request usage, bucketed
+  by time. `bucket_width` accepts "1m", "1h" or "1d" (default "1d"). `group_by`
+  accepts any of: project_id, user_id, api_key_id, model, batch, service_tier.
+  Additional filters: `project_ids`, `user_ids`, `api_key_ids`, `models` (each a
+  repeated query param).
+- Both endpoints share the same response envelope: `{"object": "page", "data": [...],
+  "has_more": bool, "next_page": str | null}`. Each entry in `data` is a `"bucket"`
+  object (`start_time`, `end_time`, plus a nested `results` array -- the actual
+  per-group rows, each with its own `object` discriminator like
+  `"organization.usage.completions.result"` or `"organization.costs.result"`).
+  Pagination is a true opaque cursor: the next request's `page` param is the previous
+  response's `next_page` (NOT an offset or page number), until `next_page` is null.
+- `start_time` (Unix seconds, inclusive) is required by both endpoints; `end_time` is
+  optional.
+- OpenAI's own docs note the Usage API and the Costs API can disagree with each other
+  and that **neither should be used for financial reconciliation** -- treat this as
+  operational visibility, not an invoice source of truth.
+- NOT covered here (a clean, structurally different follow-up, not scoped into this
+  component): `GET /batches` and `GET /fine_tuning/jobs` are job-history listings with
+  their own `after`-cursor pagination shape, not usage/cost report buckets.
+
+dlt's own normalizer automatically unnests each bucket's `results` array into a child
+table (`{resource_name}__results`) when loading to a SQL-backed destination -- that
+child table, not the parent bucket table, is what carries the real per-group
+usage/cost rows this component returns.
+
+By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Set
+`destination` to persist directly to any dlt-supported destination (snowflake,
+bigquery, postgres, filesystem, etc.). See `assets/ingestion/DESTINATIONS.md` for the
+full configuration reference.
+"""
+
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Literal, Optional, Union
+
+import pandas as pd
+import dlt
+from dagster import (
+    EnvVar,
+    AssetExecutionContext,
+    AssetKey,
+    Component,
+    ComponentLoadContext,
+    Definitions,
+    MaterializeResult,
+    MetadataValue,
+    Model,
+    Output,
+    Resolvable,
+    asset,
+)
+from pydantic import Field
+
+
+# BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
+from typing import Any, Dict, List, Optional, Union  # noqa: E402,F401
+from pydantic import model_validator  # noqa: E402,F401
+
+
+def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
+    """Accept the shapes people (and LLMs) naturally write for common boilerplate fields."""
+    if not isinstance(data, dict):
+        return data
+    out = dict(data)
+    for k in lists:  # List[str]: "a" / "a, b" -> ["a", "b"]; strip + drop empties
+        v = out.get(k)
+        if isinstance(v, str):
+            v = v.split(",")
+        if isinstance(v, (list, tuple)):
+            out[k] = [x.strip() if isinstance(x, str) else x for x in v if not (isinstance(x, str) and not x.strip())]
+    for k in csv:  # comma-separated str given as a list -> "a,b"
+        v = out.get(k)
+        if isinstance(v, (list, tuple, set)):
+            out[k] = ",".join(str(x).strip() for x in v)
+    for k in tags:  # Dict[str, str]: scalars -> str, ["k=v"] / ["k:v"] -> {k: v}
+        v = out.get(k)
+        if isinstance(v, (list, tuple)) and v and all(isinstance(x, str) and ("=" in x or ":" in x) for x in v):
+            v = dict((p.strip() for p in (x.split("=", 1) if "=" in x else x.split(":", 1))) for x in v)
+        if isinstance(v, dict):
+            out[k] = {str(a).strip(): (str(b).lower() if isinstance(b, bool) else str(b)) for a, b in v.items() if b is not None}
+    for k in strs:  # str (or Dict[str, str]) fields: a numeric-looking YAML scalar resolves to int/float/bool
+        v = out.get(k)
+        if isinstance(v, bool):
+            out[k] = "true" if v else "false"
+        elif isinstance(v, (int, float)):
+            out[k] = str(v)
+        elif isinstance(v, dict):
+            out[k] = {str(a): (("true" if b is True else "false") if isinstance(b, bool) else (str(b) if isinstance(b, (int, float)) else b)) for a, b in v.items()}
+    return out
+# END field-shape normalization
+
+
+_RESOURCE_PATHS = {
+    "costs": "/organization/costs",
+    "completions_usage": "/organization/usage/completions",
+}
+_COMPLETIONS_FILTER_PARAMS = {
+    "project_ids": "project_ids", "user_ids": "user_ids",
+    "api_key_ids": "api_key_ids", "models": "models",
+}
+
+
+def _to_unix_seconds(iso_date: str) -> int:
+    """'2026-11-01' or '2026-11-01T00:00:00Z' -> Unix seconds, matching the API's
+    required start_time/end_time shape."""
+    dt = datetime.fromisoformat(iso_date.replace("Z", "+00:00"))
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return int(dt.timestamp())
+
+
+class OpenaiUsageIngestionComponent(Component, Model, Resolvable):
+    """Ingest OpenAI organization usage/cost analytics using dlt's generic REST API
+    source. See module docstring for the real, verified API facts.
+
+    Example:
+
+        ```yaml
+        type: dagster_community_components.OpenaiUsageIngestionComponent
+        attributes:
+          asset_name: openai_usage
+          admin_api_key_env_var: OPENAI_ADMIN_KEY
+          start_date: "2026-11-01"
+        ```
+    """
+
+    asset_name: str = Field(description="Name of the asset that will hold the data")
+    admin_api_key_env_var: str = Field(
+        description=(
+            "Env var holding an OpenAI Admin API key -- a distinct credential from a regular "
+            "project API key. Created by an organization owner from the organization settings "
+            "page. Both /organization/costs and /organization/usage/completions are Admin-key-only."
+        )
+    )
+    resources: str = Field(
+        default="costs,completions_usage",
+        description=(
+            "Comma-separated resources to extract: 'costs' (GET /organization/costs, bucketed "
+            "spend data) and/or 'completions_usage' (GET /organization/usage/completions, "
+            "bucketed token/request usage). OpenAI's own docs note the two can disagree and "
+            "neither should be used for financial reconciliation."
+        ),
+    )
+    start_date: Optional[str] = Field(
+        default=None,
+        description=(
+            "ISO date (e.g. '2026-11-01') -- the initial 'start_time' value (converted to Unix "
+            "seconds) for an unpartitioned run. On a partitioned run, the partition's own time "
+            "window is used instead (start_time=window start, end_time=window end) and this "
+            "field is ignored. Required when partition_type is unset."
+        ),
+    )
+    end_date: Optional[str] = Field(
+        default=None,
+        description="ISO date for the 'end_time' query param on an unpartitioned run. Leave unset to fetch through the API's own default upper bound.",
+    )
+    bucket_width: Optional[str] = Field(
+        default=None,
+        description=(
+            "'bucket_width' query param. completions_usage accepts '1m', '1h' or '1d' (API default "
+            "'1d'); costs only documents support for '1d'. Leave unset for the API's own default."
+        ),
+    )
+    group_by: Optional[str] = Field(
+        default=None,
+        description=(
+            "Comma-separated 'group_by' dimensions, sent as repeated query params. costs accepts "
+            "project_id, user_id, line_item, api_key_id, api_source. completions_usage accepts "
+            "project_id, user_id, api_key_id, model, batch, service_tier. Passed through as given "
+            "-- not validated against either vocabulary, since the two differ and a future API "
+            "version may add more."
+        ),
+    )
+    project_ids: Optional[str] = Field(default=None, description="Comma-separated project id filter. Only applied to the completions_usage resource (the costs endpoint does not document this filter).")
+    user_ids: Optional[str] = Field(default=None, description="Comma-separated user id filter. Only applied to the completions_usage resource.")
+    api_key_ids: Optional[str] = Field(default=None, description="Comma-separated API key id filter. Only applied to the completions_usage resource.")
+    models: Optional[str] = Field(default=None, description="Comma-separated model name filter, e.g. 'gpt-4o,gpt-4o-mini'. Only applied to the completions_usage resource.")
+    page_limit: Optional[int] = Field(default=None, description="'limit' query param -- page size per list request. Unset uses the API's own default.")
+
+    asset_shape: Literal["single", "multi_asset"] = Field(
+        default="single",
+        description=(
+            "'single' (default, matches every other multi-resource ingestion component in this "
+            "repo): one asset, keyed `asset_name`, covering every resource in `resources` as a "
+            "single unit -- rows from every resource are unioned into one returned DataFrame "
+            "tagged by a `_resource_type` column. 'multi_asset': each resource in `resources` is "
+            "instead its own independently-materializable asset, keyed `{asset_name}_{resource}`."
+        ),
+    )
+    on_schema_change: Literal["allow_all", "allow_new_columns", "block_all"] = Field(
+        default="allow_all",
+        description=(
+            "What to do when incoming data's shape differs from the destination table's "
+            "established schema. 'allow_all' (default): accept any change. "
+            "'allow_new_columns': accept new columns, reject a column's data type changing. "
+            "'block_all': reject both. A rejected change fails the run with a clear error."
+        ),
+    )
+
+    # --- Destination fields (see ../DESTINATIONS.md) --------------------------
+
+    destination: Optional[str] = Field(
+        default=None,
+        description=(
+            "dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', "
+            "'redshift', 'filesystem', 'duckdb', 'databricks', 'athena'). Leave empty for "
+            "in-memory DuckDB -> DataFrame mode."
+        ),
+    )
+    dataset_name: Optional[str] = Field(default=None, description="Target dataset/schema in the destination. Defaults to the asset name.")
+    persist_only: bool = Field(
+        default=False,
+        description="If True with destination set: emit a MaterializeResult and skip DataFrame return. If False: query the destination back into a DataFrame (SQL destinations only).",
+    )
+    destination_credentials_url: Optional[str] = Field(default=None, description="Inline connection string passed to dlt's destination factory. If unset, dlt resolves credentials from env vars -- see ../DESTINATIONS.md.")
+    destination_credentials_env_var: Optional[str] = Field(default=None, description="Alternative to destination_credentials_url: name of an env var holding the connection string.")
+    bucket_url: Optional[str] = Field(
+        default=None,
+        description="Bucket/path URL for filesystem-shaped storage. Required when destination='filesystem'. Also used as the staging area for destination='databricks'/'athena'.",
+    )
+    athena_query_result_bucket: Optional[str] = Field(default=None, description="Optional S3 path where Athena writes query results. Only used when destination='athena'.")
+
+    # --- Standard asset metadata -----------------------------------------------
+
+    description: Optional[str] = Field(default=None, description="Asset description")
+    group_name: Optional[str] = Field(default="openai_usage_ingestion", description="Asset group for organization")
+    owners: Optional[List[str]] = Field(default=None, description="Asset owners -- team names or email addresses.")
+    asset_tags: Optional[Union[Dict[str, Any], List[str]]] = Field(default=None, description="Additional key-value tags to apply to the asset.")
+    kinds: Optional[List[str]] = Field(default=None, description="Asset kinds for the Dagster catalog. Auto-inferred from destination and asset name if not set.")
+    freshness_max_lag_minutes: Optional[int] = Field(default=None, description="Maximum acceptable lag in minutes before the asset is considered stale.")
+    freshness_cron: Optional[str] = Field(default=None, description="Cron schedule string for the freshness policy.")
+    include_preview_metadata: bool = Field(default=True, description="Include sample data preview in metadata")
+    preview_rows: int = Field(default=25, ge=1, le=500, description="Rows to include in the preview metadata when include_preview_metadata is True.")
+    deps: Optional[List[str]] = Field(default=None, description="Upstream asset keys this asset depends on.")
+
+    partition_type: Optional[str] = Field(default=None, description="Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', or None for unpartitioned. A time-based type drives the real start_time/end_time window sent to the API -- the natural fit for a usage/cost report.")
+    partition_cron_schedule: Optional[str] = Field(default=None, description="Required when partition_type='cron'.")
+    partition_cron_fmt: Optional[str] = Field(default="%Y-%m-%d", description="strftime format for partition keys produced by partition_type='cron'.")
+    partition_end_offset: int = Field(default=0, description="Passed through to the underlying partitions definition.")
+    partition_timezone: Optional[str] = Field(default=None, description="IANA timezone for the underlying partitions definition.")
+    partition_start: Optional[str] = Field(default=None, description="Partition start date in ISO format. Required for time-based partition types.")
+    partition_values: Optional[Union[str, List[str]]] = Field(default=None, description="Comma-separated values for static or multi partitioning.")
+    dynamic_partition_name: Optional[str] = Field(default=None, description="Name for DynamicPartitionsDefinition (when partition_type='dynamic').")
+    partition_dimensions: Optional[List[Dict[str, Any]]] = Field(default=None, description="Multi-axis partition spec. Overrides flat fields when set.")
+
+    retry_policy_max_retries: Optional[int] = Field(default=None, description="Max retries on asset failure. Defines a RetryPolicy.")
+    retry_policy_delay_seconds: Optional[int] = Field(default=None, description="Seconds between retries (default 1).")
+    retry_policy_backoff: str = Field(
+        default="fixed",
+        description=(
+            "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own "
+            "BashOperator default), 'linear', or 'exponential'. null/None is treated the same "
+            "as 'fixed'."
+        ),
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_field_shapes(cls, data):
+        return coerce_field_shapes(
+            data, lists=('owners', 'kinds', 'deps'),
+            csv=('partition_values',), tags=('asset_tags',),
+        )
+
+    @model_validator(mode="after")
+    def _validate_start_date(self):
+        if not self.partition_type and not self.start_date:
+            raise ValueError(
+                "openai_usage_ingestion: start_date is required when partition_type is unset "
+                "(there is no partition time window to derive start_time from)."
+            )
+        return self
+
+    def _resolve_destination(self):
+        if not self.destination:
+            return "duckdb"
+        creds = None
+        if self.destination_credentials_url:
+            creds = self.destination_credentials_url
+        elif self.destination_credentials_env_var:
+            creds = EnvVar(self.destination_credentials_env_var).get_value()
+        if creds:
+            factory = getattr(dlt.destinations, self.destination, None)
+            if factory is not None:
+                return factory(credentials=creds)
+        return self.destination
+
+    def _resolve_destination_with_bucket(self):
+        if self.destination == "filesystem" and self.bucket_url:
+            creds = None
+            if self.destination_credentials_url:
+                creds = self.destination_credentials_url
+            elif self.destination_credentials_env_var:
+                creds = EnvVar(self.destination_credentials_env_var).get_value()
+            return dlt.destinations.filesystem(bucket_url=self.bucket_url, credentials=creds)
+        if self.destination == "athena" and self.athena_query_result_bucket:
+            creds = None
+            if self.destination_credentials_url:
+                creds = self.destination_credentials_url
+            elif self.destination_credentials_env_var:
+                creds = EnvVar(self.destination_credentials_env_var).get_value()
+            athena_kwargs = {"query_result_bucket": self.athena_query_result_bucket}
+            if creds:
+                athena_kwargs["credentials"] = creds
+            return dlt.destinations.athena(**athena_kwargs)
+        return self._resolve_destination()
+
+    def _resolve_staging(self):
+        if self.destination not in ("databricks", "athena"):
+            return None
+        if self.bucket_url:
+            return dlt.destinations.filesystem(bucket_url=self.bucket_url)
+        return "filesystem"
+
+    @classmethod
+    def get_form_config(cls):
+        from dagster.components.resolved.form_config import ComponentFormConfig
+        return ComponentFormConfig(label='OpenAI Usage Ingestion', editable=True)
+
+    def _build_rest_api_config(self, resources_list, api_key: str, start_time: int, end_time: Optional[int]) -> Dict[str, Any]:
+        """Builds dlt rest_api_source's config dict for the real, verified shape shared
+        by both endpoints: a time-bucketed, opaque-cursor-paginated report (response has
+        `data`/`has_more`/`next_page`; `next_page` becomes the next request's `page`).
+        Each bucket's own nested `results` array is unnested by dlt's normalizer into a
+        `{resource}__results` child table -- that child table carries the real rows."""
+        from dlt.sources.helpers.rest_client.paginators import JSONResponseCursorPaginator
+
+        resources: List[Dict[str, Any]] = []
+        for r in resources_list:
+            params: Dict[str, Any] = {"start_time": start_time}
+            if end_time is not None:
+                params["end_time"] = end_time
+            if self.bucket_width:
+                params["bucket_width"] = self.bucket_width
+            if self.group_by:
+                params["group_by"] = [v.strip() for v in self.group_by.split(",") if v.strip()]
+            if self.page_limit:
+                params["limit"] = self.page_limit
+            if r == "completions_usage":
+                for field_name, param_name in _COMPLETIONS_FILTER_PARAMS.items():
+                    value = getattr(self, field_name)
+                    if value:
+                        params[param_name] = [v.strip() for v in value.split(",") if v.strip()]
+
+            resources.append({
+                "name": r,
+                "endpoint": {
+                    "path": _RESOURCE_PATHS[r],
+                    "params": params,
+                    "data_selector": "data",
+                    "paginator": JSONResponseCursorPaginator(
+                        cursor_path="next_page", cursor_param="page", has_more_path="has_more",
+                    ),
+                },
+            })
+
+        return {
+            "client": {
+                "base_url": "https://api.openai.com/v1",
+                "auth": {"type": "bearer", "token": api_key},
+            },
+            "resources": resources,
+        }
+
+    def build_defs(self, context: ComponentLoadContext) -> Definitions:
+        component = self
+        asset_name = self.asset_name
+        description = self.description or "Ingest OpenAI organization usage and cost analytics using dlt's generic REST API source."
+        group_name = self.group_name
+        include_preview = self.include_preview_metadata
+        preview_rows = self.preview_rows
+        destination = self.destination
+        dataset_name = self.dataset_name or asset_name
+        persist_only = self.persist_only
+        on_schema_change = self.on_schema_change
+        resources_list = [r.strip() for r in self.resources.split(",") if r.strip()]
+        for r in resources_list:
+            if r not in _RESOURCE_PATHS:
+                raise ValueError(f"openai_usage_ingestion: unknown resource {r!r}; must be one of {sorted(_RESOURCE_PATHS)}.")
+        output_names = {r: f"{asset_name}_{r}" for r in resources_list}
+
+        _kind_map = {
+            "snowflake": "snowflake", "bigquery": "bigquery", "redshift": "redshift",
+            "postgres": "postgres", "postgresql": "postgres", "mysql": "mysql",
+            "mssql": "mssql", "clickhouse": "clickhouse", "duckdb": "duckdb",
+            "motherduck": "duckdb", "databricks": "databricks", "athena": "athena",
+            "filesystem": "filesystem", "delta": "delta", "iceberg": "iceberg",
+        }
+        _inferred_kinds = list(self.kinds or [])
+        if destination and destination in _kind_map:
+            _inferred_kinds.append(_kind_map[destination])
+        if not _inferred_kinds:
+            _inferred_kinds = ["openai", "python"]
+        _inferred_kinds = list(dict.fromkeys(_inferred_kinds))
+
+        _all_tags = dict(self.asset_tags or {})
+        for _kind in _inferred_kinds:
+            _all_tags[f"dagster/kind/{_kind}"] = ""
+
+        _freshness_policy = None
+        if self.freshness_max_lag_minutes is not None:
+            _freshness_policy = _freshness_policy_compat(self.freshness_max_lag_minutes, self.freshness_cron)
+        owners = self.owners or []
+
+        partitions_def = _build_partitions_def(
+            self.partition_type, self.partition_start, self.partition_values,
+            self.dynamic_partition_name, self.partition_dimensions,
+            cron_schedule=self.partition_cron_schedule, cron_fmt=self.partition_cron_fmt or "%Y-%m-%d",
+            end_offset=self.partition_end_offset, timezone=self.partition_timezone,
+        )
+
+        _retry_policy = None
+        if self.retry_policy_max_retries is not None:
+            from dagster import Backoff, RetryPolicy
+            _backoff_name = (self.retry_policy_backoff or "fixed").lower()
+            _backoff = None if _backoff_name == "fixed" else Backoff[_backoff_name.upper()]
+            _retry_policy = RetryPolicy(
+                max_retries=self.retry_policy_max_retries,
+                delay=self.retry_policy_delay_seconds or 1,
+                backoff=_backoff,
+            )
+
+        def _resolve_window(context: AssetExecutionContext):
+            if context.has_partition_key:
+                window = context.partition_time_window
+                return _to_unix_seconds(window.start.isoformat()), _to_unix_seconds(window.end.isoformat())
+            start = _to_unix_seconds(component.start_date)
+            end = _to_unix_seconds(component.end_date) if component.end_date else None
+            return start, end
+
+        def _run_pipeline(context, selected_resources):
+            from dlt.sources.rest_api import rest_api_source
+
+            start_time, end_time = _resolve_window(context)
+            api_key = EnvVar(component.admin_api_key_env_var).get_value()
+            if not api_key:
+                raise RuntimeError(
+                    f"openai_usage_ingestion: env var {component.admin_api_key_env_var!r} is not set "
+                    "(environment/auth error, not a data error)."
+                )
+            config = component._build_rest_api_config(selected_resources, api_key, start_time, end_time)
+            if on_schema_change != "allow_all":
+                config["resource_defaults"] = {"schema_contract": _resolve_schema_contract(on_schema_change)}
+
+            pipeline = dlt.pipeline(
+                pipeline_name=f"{asset_name}_pipeline",
+                destination=component._resolve_destination_with_bucket(),
+                staging=component._resolve_staging(),
+                dataset_name=dataset_name,
+            )
+            context.log.info(f"openai_usage_ingestion: extracting {selected_resources!r} for start_time={start_time!r} end_time={end_time!r}")
+            load_info = pipeline.run(rest_api_source(config))
+            context.log.info(f"openai_usage_ingestion: load complete: {load_info}")
+            return pipeline
+
+        if self.asset_shape == "single":
+            @asset(
+                key=AssetKey.from_user_string(asset_name), description=description,
+                owners=owners, tags=_all_tags, freshness_policy=_freshness_policy,
+                group_name=group_name, partitions_def=partitions_def, retry_policy=_retry_policy,
+                deps=[AssetKey.from_user_string(k) for k in (self.deps or [])],
+            )
+            def openai_usage_ingestion_asset(context: AssetExecutionContext):
+                pipeline = _run_pipeline(context, resources_list)
+
+                base_metadata = {
+                    "destination": MetadataValue.text(destination or "duckdb (in-memory)"),
+                    "dataset_name": MetadataValue.text(dataset_name),
+                    "pipeline_name": MetadataValue.text(f"{asset_name}_pipeline"),
+                    "resources_requested": MetadataValue.json(resources_list),
+                }
+                non_sql_destinations = {"filesystem", "delta", "iceberg"}
+                is_non_sql = destination in non_sql_destinations
+                if persist_only or is_non_sql:
+                    if is_non_sql and not persist_only:
+                        context.log.warning(f"destination={destination!r} is not SQL-backed; cannot return DataFrame. Set persist_only=true to silence this warning.")
+                    return MaterializeResult(metadata=base_metadata)
+
+                all_data = []
+                resource_metadata = {}
+                with pipeline.sql_client() as client:
+                    for r in resources_list:
+                        table = f"{r}__results"
+                        try:
+                            with client.execute_query(f"SELECT * FROM {dataset_name}.{table}") as cur:
+                                df = cur.df()
+                            if len(df) > 0:
+                                df["_resource_type"] = r
+                                all_data.append(df)
+                                resource_metadata[r] = len(df)
+                        except Exception as e:
+                            context.log.warning(f"Could not load {table}: {e}")
+
+                if not all_data:
+                    context.log.warning("No data extracted from OpenAI usage/cost endpoints.")
+                    return Output(value=pd.DataFrame(), metadata=base_metadata)
+
+                combined_df = pd.concat(all_data, ignore_index=True)
+                metadata = {
+                    **base_metadata,
+                    "row_count": MetadataValue.int(len(combined_df)),
+                    "column_count": MetadataValue.int(len(combined_df.columns)),
+                    "resources_loaded": MetadataValue.json(list(resource_metadata.keys())),
+                }
+                for resource, rows in resource_metadata.items():
+                    metadata[f"rows_{resource}"] = MetadataValue.int(rows)
+                if include_preview and len(combined_df) > 0:
+                    try:
+                        _prev = combined_df.sample(min(preview_rows, len(combined_df))) if len(combined_df) > preview_rows * 10 else combined_df.head(preview_rows)
+                        metadata["preview"] = MetadataValue.md(_prev.to_markdown(index=False))
+                    except Exception as _e:
+                        context.log.warning(f"preview emission failed: {_e}")
+                return Output(value=combined_df, metadata=metadata)
+
+            return Definitions(assets=[openai_usage_ingestion_asset])
+
+        from dagster import AssetOut, multi_asset
+
+        outs = {
+            output_names[r]: AssetOut(
+                description=f"OpenAI usage/cost resource reader: {r}",
+                is_required=False, group_name=group_name, owners=owners,
+                tags=_all_tags, freshness_policy=_freshness_policy,
+            )
+            for r in resources_list
+        }
+
+        @multi_asset(
+            outs=outs, name=asset_name, can_subset=True, partitions_def=partitions_def,
+            retry_policy=_retry_policy, deps=[AssetKey.from_user_string(k) for k in (self.deps or [])],
+        )
+        def openai_usage_ingestion_assets(context: AssetExecutionContext):
+            try:
+                selected_output_names = set(context.op_execution_context.selected_output_names)
+            except Exception:  # noqa: BLE001
+                selected_output_names = set(output_names.values())
+            selected = [r for r in resources_list if output_names[r] in selected_output_names]
+            if not selected:
+                context.log.info("openai_usage_ingestion: no resources selected; skipping.")
+                return
+
+            pipeline = _run_pipeline(context, selected)
+            non_sql_destinations = {"filesystem", "delta", "iceberg"}
+            is_non_sql = destination in non_sql_destinations
+
+            if persist_only or is_non_sql:
+                if is_non_sql and not persist_only:
+                    context.log.warning(f"destination={destination!r} is not SQL-backed; cannot return a DataFrame. Set persist_only=true to silence this warning.")
+                for r in selected:
+                    yield MaterializeResult(
+                        asset_key=AssetKey.from_user_string(output_names[r]),
+                        metadata={
+                            "destination": MetadataValue.text(destination or "duckdb (in-memory)"),
+                            "dataset_name": MetadataValue.text(dataset_name),
+                            "pipeline_name": MetadataValue.text(f"{asset_name}_pipeline"),
+                            "resource": MetadataValue.text(r),
+                        },
+                    )
+                return
+
+            with pipeline.sql_client() as client:
+                for r in selected:
+                    table = f"{r}__results"
+                    try:
+                        with client.execute_query(f"SELECT * FROM {dataset_name}.{table}") as cur:
+                            df = cur.df()
+                    except Exception as e:
+                        context.log.warning(f"Could not load {table}: {e}")
+                        df = pd.DataFrame()
+
+                    metadata = {
+                        "destination": MetadataValue.text(destination or "duckdb (in-memory)"),
+                        "dataset_name": MetadataValue.text(dataset_name),
+                        "pipeline_name": MetadataValue.text(f"{asset_name}_pipeline"),
+                        "resource": MetadataValue.text(r),
+                        "row_count": MetadataValue.int(len(df)),
+                    }
+                    if include_preview and len(df) > 0:
+                        try:
+                            _prev = df.sample(min(preview_rows, len(df))) if len(df) > preview_rows * 10 else df.head(preview_rows)
+                            metadata["preview"] = MetadataValue.md(_prev.to_markdown(index=False))
+                        except Exception as _e:
+                            context.log.warning(f"preview emission failed: {_e}")
+                    yield Output(value=df, output_name=output_names[r], metadata=metadata)
+
+        return Definitions(assets=[openai_usage_ingestion_assets])
+
+
+# BEGIN partitions helper (inlined per component; keep copies identical, see tests/test_partition_port_ingestion.py)
+def _build_partitions_def(
+    partition_type, partition_start, partition_values, dynamic_partition_name,
+    partition_dimensions, cron_schedule=None, cron_fmt="%Y-%m-%d", end_offset=0, timezone=None,
+):
+    from dagster import (
+        DailyPartitionsDefinition, WeeklyPartitionsDefinition,
+        MonthlyPartitionsDefinition, HourlyPartitionsDefinition,
+        StaticPartitionsDefinition, MultiPartitionsDefinition,
+        DynamicPartitionsDefinition,
+    )
+
+    if partition_dimensions and partition_type:
+        raise ValueError("Set either partition_type (flat-fields shape) or partition_dimensions (multi-axis shape), not both.")
+
+    def _build_axis(spec):
+        t = spec.get("type")
+        _end_offset = spec.get("end_offset", 0)
+        _timezone = spec.get("timezone")
+        if t in ("daily", "weekly", "monthly", "hourly") and not spec.get("start"):
+            raise ValueError(f"partition dimension type={t!r} requires 'start' (ISO date)")
+        if t == "daily":
+            return DailyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "weekly":
+            return WeeklyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "monthly":
+            return MonthlyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "hourly":
+            return HourlyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "cron":
+            from dagster import TimeWindowPartitionsDefinition
+            if not spec.get("start"):
+                raise ValueError(f"partition dimension type={t!r} requires 'start' (ISO date)")
+            if not spec.get("cron_schedule"):
+                raise ValueError("partition dimension type='cron' requires 'cron_schedule'")
+            return TimeWindowPartitionsDefinition(start=spec["start"], fmt=spec.get("fmt") or "%Y-%m-%d", cron_schedule=spec["cron_schedule"], end_offset=_end_offset, timezone=_timezone)
+        if t == "static":
+            vals = spec.get("values") or []
+            if isinstance(vals, str):
+                vals = [v.strip() for v in vals.split(",") if v.strip()]
+            if not vals:
+                raise ValueError("partition dimension type='static' requires non-empty 'values'")
+            return StaticPartitionsDefinition(list(vals))
+        if t == "dynamic":
+            name = spec.get("dynamic_partition_name") or spec.get("name")
+            if not name:
+                raise ValueError("partition dimension type='dynamic' requires a name")
+            return DynamicPartitionsDefinition(name=name)
+        raise ValueError(f"unknown partition type: {t!r}")
+
+    if partition_dimensions:
+        if len(partition_dimensions) == 1:
+            return _build_axis(partition_dimensions[0])
+        axes = {d["name"]: _build_axis(d) for d in partition_dimensions}
+        return MultiPartitionsDefinition(axes)
+
+    if not partition_type:
+        return None
+    if isinstance(partition_values, (list, tuple)):
+        _values = [str(v).strip() for v in partition_values if str(v).strip()]
+    else:
+        _values = [v.strip() for v in (str(partition_values) if partition_values else "").split(",") if v.strip()]
+    if partition_type in ("daily", "weekly", "monthly", "hourly", "cron") and not partition_start:
+        raise ValueError(f"partition_type={partition_type!r} requires partition_start (ISO date, e.g. '2024-01-01').")
+    if partition_type == "daily":
+        return DailyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "weekly":
+        return WeeklyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "monthly":
+        return MonthlyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "hourly":
+        return HourlyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "cron":
+        from dagster import TimeWindowPartitionsDefinition
+        if not cron_schedule:
+            raise ValueError("partition_type='cron' requires cron_schedule, e.g. '0 0 * * 1-5' for weekdays only.")
+        return TimeWindowPartitionsDefinition(start=partition_start, fmt=cron_fmt, cron_schedule=cron_schedule, end_offset=end_offset, timezone=timezone)
+    if partition_type == "static":
+        if not _values:
+            raise ValueError("partition_type='static' requires partition_values (comma-separated).")
+        return StaticPartitionsDefinition(_values)
+    if partition_type == "dynamic":
+        if not dynamic_partition_name:
+            raise ValueError("partition_type='dynamic' requires dynamic_partition_name.")
+        return DynamicPartitionsDefinition(name=dynamic_partition_name)
+    if partition_type == "multi":
+        if not _values:
+            raise ValueError("partition_type='multi' requires partition_values (comma-separated).")
+        if not partition_start:
+            raise ValueError("partition_type='multi' requires partition_start (the date axis start).")
+        return MultiPartitionsDefinition({
+            "date": DailyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone),
+            "static_dim": StaticPartitionsDefinition(_values),
+        })
+    raise ValueError(f"unknown partition_type: {partition_type!r}")
+# END partitions helper
+
+
+# BEGIN dlt-schema-contract helper (inlined per component; keep copies identical, see tests/test_dlt_advanced_options_ingestion.py)
+_SCHEMA_CONTRACT_MAP = {
+    "allow_all": {"tables": "evolve", "columns": "evolve", "data_type": "evolve"},
+    "allow_new_columns": {"tables": "evolve", "columns": "evolve", "data_type": "freeze"},
+    "block_all": {"tables": "evolve", "columns": "freeze", "data_type": "freeze"},
+}
+
+
+def _resolve_schema_contract(on_schema_change):
+    contract = _SCHEMA_CONTRACT_MAP.get(on_schema_change)
+    if contract is None:
+        raise ValueError(f"on_schema_change={on_schema_change!r} must be one of {sorted(_SCHEMA_CONTRACT_MAP)}.")
+    return dict(contract)
+# END dlt-schema-contract helper
+
+
+# BEGIN freshness-policy compat (inlined per component; keep copies identical, see tests/test_freshness_policy_compat.py)
+def _freshness_policy_compat(max_lag_minutes, cron_schedule=None):
+    """Build a FreshnessPolicy on the current Dagster API (time_window / cron) and on the older constructor."""
+    from datetime import timedelta
+
+    from dagster import FreshnessPolicy
+
+    lag = timedelta(minutes=max_lag_minutes)
+    if hasattr(FreshnessPolicy, "time_window"):
+        if cron_schedule:
+            return FreshnessPolicy.cron(deadline_cron=cron_schedule, lower_bound_delta=lag)
+        return FreshnessPolicy.time_window(fail_window=lag)
+    return FreshnessPolicy(maximum_lag_minutes=max_lag_minutes, cron_schedule=cron_schedule)
+# END freshness-policy compat

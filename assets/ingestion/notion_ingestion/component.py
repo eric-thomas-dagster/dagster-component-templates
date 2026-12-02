@@ -779,6 +779,7 @@ class NotionIngestionComponent(Component, Model, Resolvable):
         component = self
 
         # Infer kinds from destination + asset name
+        # BEGIN destination kind inference (see tests/test_destination_kind_inference_drift.py)
         _kind_map = {
             "snowflake": "snowflake", "bigquery": "bigquery", "redshift": "redshift",
             "postgres": "postgres", "postgresql": "postgres", "mysql": "mysql",
@@ -789,6 +790,7 @@ class NotionIngestionComponent(Component, Model, Resolvable):
             "qdrant": "qdrant", "lancedb": "lance", "lance": "lance",
             "huggingface": "huggingface",
         }
+        # END destination kind inference
         _inferred_kinds = list(self.kinds or [])
         if destination and destination in _kind_map:
             _inferred_kinds.append(_kind_map[destination])

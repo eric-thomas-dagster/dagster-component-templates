@@ -1,0 +1,370 @@
+{
+  "component_type": "dagster_community_components.AnthropicUsageIngestionComponent",
+  "description": "Ingest Anthropic's Claude API organization-level usage and cost analytics using dlt's generic REST API source.",
+  "summary": "Ingest Anthropic Claude API org usage, cost, and Claude Code activity analytics -- billing/ops telemetry, not conversation content.",
+  "category": "ingestion",
+  "vertical": "it",
+  "icon": "si:anthropic",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "dataframe",
+      "description": "pandas DataFrame with one row per usage/cost bucket or Claude Code activity record (or MaterializeResult if destination is non-SQL / persist_only=true)."
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Name of the asset that will hold the data",
+      "required": true
+    },
+    "admin_api_key_env_var": {
+      "type": "string",
+      "label": "Admin Api Key Env Var",
+      "description": "Env var holding an Anthropic Admin API key (sk-ant-admin...) -- organization-admin-only data, not a regular API key.",
+      "required": true
+    },
+    "report_type": {
+      "type": "string",
+      "label": "Report Type",
+      "description": "'usage': token usage via GET /v1/organizations/analytics/usage (beta). 'cost': spend via GET /v1/organizations/analytics/cost (beta). 'claude_code': Claude Code activity (commits, lines of code, sessions, tool accept/reject counts, per-model cost) via GET /v1/organizations/usage_report/claude_code (not a beta endpoint).",
+      "required": false,
+      "default": "usage",
+      "enum": [
+        "usage",
+        "cost",
+        "claude_code"
+      ],
+      "ui:widget": "select"
+    },
+    "starting_at": {
+      "type": "string",
+      "label": "Starting At",
+      "description": "Required when partition_type is unset. For report_type='usage'/'cost': RFC 3339 timestamp, e.g. '2026-11-01T00:00:00Z' (inclusive). For report_type='claude_code': a single day, 'YYYY-MM-DD' (this endpoint has no range, only one day per call). On a partitioned run, the partition's own time window drives this instead and the field is ignored.",
+      "required": false,
+      "default": null
+    },
+    "ending_at": {
+      "type": "string",
+      "label": "Ending At",
+      "description": "report_type='usage'/'cost' only (ignored for 'claude_code', which has no range). RFC 3339 timestamp, exclusive -- required when time_bucket_width is set. On a partitioned run, the partition window's own end is used instead.",
+      "required": false,
+      "default": null
+    },
+    "time_bucket_width": {
+      "type": "string",
+      "label": "Time Bucket Width",
+      "description": "report_type='usage' only. Bucket granularity for the returned rows. ending_at is required when this is set.",
+      "required": false,
+      "default": null,
+      "enum": [
+        "1m",
+        "1h",
+        "1d"
+      ],
+      "ui:widget": "select"
+    },
+    "bucket_width": {
+      "type": "string",
+      "label": "Bucket Width",
+      "description": "report_type='cost' only. '1d' is the only value Anthropic's cost endpoint currently accepts.",
+      "required": false,
+      "default": "1d",
+      "enum": [
+        "1d"
+      ],
+      "ui:widget": "select"
+    },
+    "group_by": {
+      "type": "array",
+      "label": "Group By",
+      "description": "Dimensions to group rows by (up to 5 for 'usage', e.g. 'model', 'workspace_id', 'api_key_id', 'actor_id'; 'cost' accepts 'description' or 'workspace_id'). Not validated against an exhaustive enum -- Anthropic's docs show representative examples, not a full list.",
+      "required": false,
+      "default": null
+    },
+    "models": {
+      "type": "array",
+      "label": "Models",
+      "description": "report_type='usage' only. Filter to specific model ids.",
+      "required": false,
+      "default": null
+    },
+    "workspace_ids": {
+      "type": "array",
+      "label": "Workspace Ids",
+      "description": "Filter to specific workspace ids. Valid for 'usage' and 'cost'.",
+      "required": false,
+      "default": null
+    },
+    "api_key_ids": {
+      "type": "array",
+      "label": "Api Key Ids",
+      "description": "report_type='usage' only. Filter to specific API key ids.",
+      "required": false,
+      "default": null
+    },
+    "actor_ids": {
+      "type": "array",
+      "label": "Actor Ids",
+      "description": "report_type='usage' only. Filter to specific actor ids.",
+      "required": false,
+      "default": null
+    },
+    "page_limit": {
+      "type": "integer",
+      "label": "Page Limit",
+      "description": "Rows (usage: 1-1000, default 20) or buckets (cost: 1-31, default 7; claude_code: default 20, max 1000) per page. Unset uses the API's own default.",
+      "required": false,
+      "default": null
+    },
+    "asset_shape": {
+      "type": "string",
+      "label": "Asset Shape",
+      "description": "'single' (default): one asset named `asset_name` holding the selected report. 'multi_asset': kept for consistency with other ingestion components, but this component fetches only one report_type per asset, so this has no additional effect today.",
+      "required": false,
+      "default": "single",
+      "enum": [
+        "single",
+        "multi_asset"
+      ],
+      "ui:widget": "select"
+    },
+    "on_schema_change": {
+      "type": "string",
+      "label": "On Schema Change",
+      "description": "What to do when incoming data's shape differs from the destination table's established schema. 'allow_all' (default): accept any change. 'allow_new_columns': accept new columns, reject a column's data type changing. 'block_all': reject both. A rejected change fails the run with a clear error.",
+      "required": false,
+      "default": "allow_all",
+      "enum": [
+        "allow_all",
+        "allow_new_columns",
+        "block_all"
+      ],
+      "ui:widget": "select"
+    },
+    "destination": {
+      "x-dagster-group": "destination",
+      "type": "string",
+      "label": "Destination",
+      "description": "dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena'). Leave empty for in-memory DuckDB -> DataFrame mode.",
+      "required": false,
+      "default": null,
+      "enum": [
+        "snowflake",
+        "bigquery",
+        "postgres",
+        "redshift",
+        "filesystem",
+        "duckdb",
+        "databricks",
+        "athena",
+        "clickhouse",
+        "mssql",
+        "motherduck"
+      ],
+      "ui:widget": "select"
+    },
+    "dataset_name": {
+      "x-dagster-group": "destination",
+      "type": "string",
+      "label": "Dataset Name",
+      "description": "Target dataset/schema in the destination. Defaults to the asset name.",
+      "required": false,
+      "default": null
+    },
+    "persist_only": {
+      "x-dagster-group": "destination",
+      "type": "boolean",
+      "label": "Persist Only",
+      "description": "If True with destination set: emit a MaterializeResult and skip DataFrame return. If False: query the destination back into a DataFrame (SQL destinations only).",
+      "required": false,
+      "default": false
+    },
+    "destination_credentials_url": {
+      "x-dagster-group": "destination",
+      "type": "string",
+      "label": "Destination Credentials Url",
+      "description": "Inline connection string passed to dlt's destination factory. If unset, dlt resolves credentials from env vars -- see ../DESTINATIONS.md.",
+      "required": false,
+      "default": null
+    },
+    "destination_credentials_env_var": {
+      "x-dagster-group": "destination",
+      "type": "string",
+      "label": "Destination Credentials Env Var",
+      "description": "Alternative to destination_credentials_url: name of an env var holding the connection string.",
+      "required": false,
+      "default": null
+    },
+    "bucket_url": {
+      "x-dagster-group": "destination",
+      "type": "string",
+      "label": "Bucket Url",
+      "description": "Bucket/path URL for filesystem-shaped storage. Required when destination='filesystem'. Also used as the staging area for destination='databricks'/'athena'.",
+      "required": false,
+      "default": null
+    },
+    "athena_query_result_bucket": {
+      "x-dagster-group": "destination",
+      "type": "string",
+      "label": "Athena Query Result Bucket",
+      "description": "Optional S3 path where Athena writes query results. Only used when destination='athena'.",
+      "required": false,
+      "default": null
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description",
+      "required": false,
+      "default": null
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Asset group for organization",
+      "required": false,
+      "default": "anthropic_usage_ingestion"
+    },
+    "owners": {
+      "type": "array",
+      "label": "Owners",
+      "description": "Asset owners -- team names or email addresses.",
+      "required": false,
+      "default": null
+    },
+    "asset_tags": {
+      "type": "string",
+      "label": "Asset Tags",
+      "description": "Additional key-value tags to apply to the asset.",
+      "required": false,
+      "default": null
+    },
+    "kinds": {
+      "type": "array",
+      "label": "Kinds",
+      "description": "Asset kinds for the Dagster catalog. Auto-inferred from destination and asset name if not set.",
+      "required": false,
+      "default": null
+    },
+    "freshness_max_lag_minutes": {
+      "type": "integer",
+      "label": "Freshness Max Lag Minutes",
+      "description": "Maximum acceptable lag in minutes before the asset is considered stale.",
+      "required": false,
+      "default": null
+    },
+    "freshness_cron": {
+      "type": "string",
+      "label": "Freshness Cron",
+      "description": "Cron schedule string for the freshness policy.",
+      "required": false,
+      "default": null
+    },
+    "include_preview_metadata": {
+      "type": "boolean",
+      "label": "Include Preview Metadata",
+      "description": "Include sample data preview in metadata",
+      "required": false,
+      "default": true
+    },
+    "preview_rows": {
+      "type": "integer",
+      "label": "Preview Rows",
+      "description": "Rows to include in the preview metadata when include_preview_metadata is True.",
+      "required": false,
+      "default": 25
+    },
+    "deps": {
+      "type": "array",
+      "label": "Deps",
+      "description": "Upstream asset keys this asset depends on.",
+      "required": false,
+      "default": null
+    },
+    "partition_type": {
+      "type": "string",
+      "label": "Partition Type",
+      "description": "Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', or None for unpartitioned. A time-based type drives the real 'starting_at'/'ending_at' window sent to the API.",
+      "required": false,
+      "default": null
+    },
+    "partition_cron_schedule": {
+      "type": "string",
+      "label": "Partition Cron Schedule",
+      "description": "Required when partition_type='cron'.",
+      "required": false,
+      "default": null
+    },
+    "partition_cron_fmt": {
+      "type": "string",
+      "label": "Partition Cron Fmt",
+      "description": "strftime format for partition keys produced by partition_type='cron'.",
+      "required": false,
+      "default": "%Y-%m-%d"
+    },
+    "partition_end_offset": {
+      "type": "integer",
+      "label": "Partition End Offset",
+      "description": "Passed through to the underlying partitions definition.",
+      "required": false,
+      "default": 0
+    },
+    "partition_timezone": {
+      "type": "string",
+      "label": "Partition Timezone",
+      "description": "IANA timezone for the underlying partitions definition.",
+      "required": false,
+      "default": null
+    },
+    "partition_start": {
+      "type": "string",
+      "label": "Partition Start",
+      "description": "Partition start date in ISO format. Required for time-based partition types.",
+      "required": false,
+      "default": null
+    },
+    "partition_values": {
+      "type": "string",
+      "label": "Partition Values",
+      "description": "Comma-separated values for static or multi partitioning.",
+      "required": false,
+      "default": null
+    },
+    "dynamic_partition_name": {
+      "type": "string",
+      "label": "Dynamic Partition Name",
+      "description": "Name for DynamicPartitionsDefinition (when partition_type='dynamic').",
+      "required": false,
+      "default": null
+    },
+    "partition_dimensions": {
+      "type": "array",
+      "label": "Partition Dimensions",
+      "description": "Multi-axis partition spec. Overrides flat fields when set.",
+      "required": false,
+      "default": null
+    },
+    "retry_policy_max_retries": {
+      "type": "integer",
+      "label": "Retry Policy Max Retries",
+      "description": "Max retries on asset failure. Defines a RetryPolicy.",
+      "required": false,
+      "default": null
+    },
+    "retry_policy_delay_seconds": {
+      "type": "integer",
+      "label": "Retry Policy Delay Seconds",
+      "description": "Seconds between retries (default 1).",
+      "required": false,
+      "default": null
+    },
+    "retry_policy_backoff": {
+      "type": "string",
+      "label": "Retry Policy Backoff",
+      "description": "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'.",
+      "required": false,
+      "default": "fixed"
+    }
+  }
+}

@@ -470,3 +470,15 @@ def test_dedup_mode_defaults_to_skip_if_loaded_without_being_set_explicitly(mod)
     assert second.success
     md = {k: (v.value if hasattr(v, "value") else v) for k, v in second.asset_materializations_for_node("sftp_orders")[0].metadata.items()}
     assert md.get("files_skipped_already_loaded") == ["/incoming/orders.csv"]
+
+
+def test_kinds_include_destination_not_just_python(mod):
+    component = _build(mod, destination="snowflake")
+    spec = list(component.build_defs(context=None).assets[0].specs)[0]
+    assert spec.kinds == {"sftp", "snowflake"}
+
+
+def test_kinds_omit_python_when_no_destination_set(mod):
+    component = _build(mod)
+    spec = list(component.build_defs(context=None).assets[0].specs)[0]
+    assert spec.kinds == {"sftp"}

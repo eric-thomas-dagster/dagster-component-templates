@@ -1,0 +1,11 @@
+type: dagster_community_components.AnthropicUsageIngestionComponent
+attributes:
+  asset_name: anthropic_usage
+  admin_api_key_env_var: ANTHROPIC_ADMIN_API_KEY
+  report_type: usage
+  starting_at: "2026-11-01T00:00:00Z"
+  ending_at: "2026-12-01T00:00:00Z"
+  time_bucket_width: "1d"
+  group_by: ["model", "workspace_id"]
+  destination: snowflake
+  dataset_name: anthropic_usage

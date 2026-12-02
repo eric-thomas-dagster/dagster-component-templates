@@ -1,0 +1,9 @@
+type: dagster_community_components.OpenaiUsageIngestionComponent
+attributes:
+  asset_name: openai_usage
+  admin_api_key_env_var: OPENAI_ADMIN_KEY
+  start_date: "2026-11-01"
+  resources: costs,completions_usage
+  group_by: project_id,model
+  destination: snowflake
+  dataset_name: openai_usage

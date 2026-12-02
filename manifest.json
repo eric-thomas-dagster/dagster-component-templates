@@ -6280,6 +6280,69 @@
       "vendor": "Anthropic"
     },
     {
+      "id": "anthropic_usage_ingestion",
+      "name": "Anthropic Usage Ingestion",
+      "category": "ingestion",
+      "description": "Ingest Anthropic's Claude API organization-level usage and cost analytics (token usage, spend by workspace/API key/model, Claude Code activity) using dlt's generic REST API source.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/ingestion/anthropic_usage_ingestion",
+      "tags": [
+        "ingestion",
+        "anthropic",
+        "claude",
+        "usage",
+        "cost",
+        "billing",
+        "analytics",
+        "dlt",
+        "rest_api"
+      ],
+      "dependencies": {
+        "pip": [
+          "dlt>=1.0.0",
+          "pandas>=1.5.0",
+          "requests>=2.28.0",
+          "tabulate>=0.9.0"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/anthropic_usage_ingestion/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/anthropic_usage_ingestion/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/anthropic_usage_ingestion/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/anthropic_usage_ingestion/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/anthropic_usage_ingestion/requirements.txt",
+      "vertical": "it",
+      "icon": "si:anthropic",
+      "vendor": "Anthropic",
+      "validation": {
+        "level": "code",
+        "evidence": "component's own tests/ directory (mocked HTTP boundary; real rest_api_source + JSONResponseCursorPaginator config verified against the installed dlt package)"
+      },
+      "agent_hints": {
+        "output_type": "pd.DataFrame",
+        "outputs": "Ingest Anthropic Claude API organization usage and cost analytics (token usage, spend, Claude Code activity) using dlt's generic REST API source.",
+        "anti_use": "NOT for ingesting conversation/message content -- this is org-admin billing/ops telemetry only, requires an Admin API key (sk-ant-admin...), not a regular API key.",
+        "requires_pip": [
+          "dlt>=1.0.0",
+          "pandas>=1.5.0",
+          "requests>=2.28.0",
+          "tabulate>=0.9.0"
+        ]
+      },
+      "keywords": [
+        "ingest",
+        "extract load",
+        "el",
+        "read from",
+        "claude api usage",
+        "token usage",
+        "spend",
+        "cost analytics",
+        "claude code analytics",
+        "admin api"
+      ]
+    },
+    {
       "id": "apollo_ingestion",
       "name": "Apollo.io Ingestion",
       "category": "ingestion",
@@ -52908,6 +52971,68 @@
       "vendor": "OpenAI"
     },
     {
+      "id": "openai_usage_ingestion",
+      "name": "OpenAI Usage Ingestion",
+      "category": "ingestion",
+      "description": "Ingest OpenAI organization-level usage and cost analytics (token usage and spend, bucketed by day, groupable by project/API key/model) using dlt's generic REST API source.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/ingestion/openai_usage_ingestion",
+      "tags": [
+        "ingestion",
+        "openai",
+        "usage",
+        "cost",
+        "billing",
+        "analytics",
+        "dlt",
+        "rest_api"
+      ],
+      "dependencies": {
+        "pip": [
+          "dlt>=1.0.0",
+          "pandas>=1.5.0",
+          "requests>=2.28.0",
+          "tabulate>=0.9.0"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/openai_usage_ingestion/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/openai_usage_ingestion/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/openai_usage_ingestion/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/openai_usage_ingestion/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/openai_usage_ingestion/requirements.txt",
+      "vertical": "it",
+      "icon": "si:openai",
+      "vendor": "OpenAI",
+      "validation": {
+        "level": "code",
+        "evidence": "component's own tests/ directory (mocked HTTP boundary; real rest_api_source + JSONResponseCursorPaginator config verified against the installed dlt package)"
+      },
+      "agent_hints": {
+        "output_type": "pd.DataFrame",
+        "outputs": "Ingest OpenAI organization usage and cost analytics (bucketed usage/spend data) using dlt's generic REST API source.",
+        "anti_use": "NOT for ingesting conversation content -- this is org-admin billing/ops telemetry only, requires an Admin API key, not a regular project API key. Usage and Costs endpoints can disagree with each other per OpenAI's own docs; do not use for financial reconciliation.",
+        "requires_pip": [
+          "dlt>=1.0.0",
+          "pandas>=1.5.0",
+          "requests>=2.28.0",
+          "tabulate>=0.9.0"
+        ]
+      },
+      "keywords": [
+        "ingest",
+        "extract load",
+        "el",
+        "read from",
+        "openai usage",
+        "token usage",
+        "spend",
+        "cost analytics",
+        "admin api",
+        "organization api"
+      ]
+    },
+    {
       "id": "openapi_ingestion",
       "name": "OpenAPI Asset",
       "category": "ingestion",
@@ -82976,5 +83101,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1539
+  "total": 1541
 }

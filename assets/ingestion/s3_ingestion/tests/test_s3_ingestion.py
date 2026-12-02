@@ -433,3 +433,21 @@ def test_sensor_name_still_resolves_a_default_when_schedule_cron_is_set(mod):
 def test_dedup_mode_defaults_to_skip_if_loaded_without_being_set_explicitly(mod):
     component = _build(mod)
     assert component.dedup_mode == "skip_if_loaded"
+
+
+def test_kinds_include_destination_not_just_python(mod):
+    component = _build(mod, destination="snowflake")
+    spec = list(component.build_defs(context=None).assets[0].specs)[0]
+    assert spec.kinds == {"s3", "snowflake"}
+
+
+def test_kinds_omit_python_when_no_destination_set(mod):
+    component = _build(mod)
+    spec = list(component.build_defs(context=None).assets[0].specs)[0]
+    assert spec.kinds == {"s3"}
+
+
+def test_kinds_still_honor_user_supplied_kinds(mod):
+    component = _build(mod, destination="bigquery", kinds=["custom"])
+    spec = list(component.build_defs(context=None).assets[0].specs)[0]
+    assert spec.kinds == {"s3", "bigquery", "custom"}

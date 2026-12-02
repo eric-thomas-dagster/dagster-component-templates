@@ -673,7 +673,24 @@ class GcsIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
                 backoff=_backoff,
             )
 
-        kinds = set(self.kinds or []) | {"gcs", "python"}
+        # BEGIN destination kind inference (see tests/test_destination_kind_inference_drift.py)
+        _kind_map = {
+            "snowflake": "snowflake", "bigquery": "bigquery", "redshift": "redshift",
+            "postgres": "postgres", "postgresql": "postgres", "mysql": "mysql",
+            "mssql": "mssql", "clickhouse": "clickhouse", "duckdb": "duckdb",
+            "motherduck": "duckdb", "databricks": "databricks", "athena": "athena",
+            "synapse": "azure", "fabric": "azure", "filesystem": "filesystem",
+            "delta": "delta", "iceberg": "iceberg", "weaviate": "weaviate",
+            "qdrant": "qdrant", "lancedb": "lance", "lance": "lance",
+            "huggingface": "huggingface",
+        }
+        # END destination kind inference
+        _inferred_kinds = list(self.kinds or []) + ["gcs"]
+        if self.destination and self.destination in _kind_map:
+            _inferred_kinds.append(_kind_map[self.destination])
+        if not _inferred_kinds:
+            _inferred_kinds = ["python"]
+        kinds = set(dict.fromkeys(_inferred_kinds))
         asset_key = dg.AssetKey.from_user_string(self.asset_name)
 
         @dg.asset(

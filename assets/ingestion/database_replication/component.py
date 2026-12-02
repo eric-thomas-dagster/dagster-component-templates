@@ -313,13 +313,13 @@ class DatabaseReplicationComponent(dg.Component, dg.Model, dg.Resolvable):
             config["update_key"] = column
             config["primary_key"] = primary_key
             config["source_options"] = {"range": f"{start.strftime(fmt)},{last.strftime(fmt)}"}
-            if self.partition_replace and replace:
-                config["target_options"] = {
-                    "pre_sql": (
-                        f"DELETE FROM {target_table} WHERE {column} >= '{start.strftime(fmt)}' "
-                        f"AND {column} < '{end.strftime(fmt)}'"
-                    )
-                }
+            # partition_replace's delete is executed directly in Python before the Sling CLI
+            # run (see _run's _delete_partition_window), NOT via Sling's own target_options.pre_sql
+            # -- pre_sql/post_sql are gated behind a paid "Sling CLI Pro" license as of recent
+            # Sling CLI releases (confirmed: a free/open-source install fails at runtime with
+            # "unable to validate CLI Pro token. Please see
+            # https://docs.slingdata.io/sling-cli/cli-pro to enable pre_sql / post_sql"), so this
+            # must not depend on it.
         if select_columns:
             config["select"] = select_columns
         if where_clause:
@@ -330,6 +330,24 @@ class DatabaseReplicationComponent(dg.Component, dg.Model, dg.Resolvable):
             target_options["column_casing"] = column_casing
             config["target_options"] = target_options
         return config
+
+    def _partition_delete_sql(self, spec: StreamSpec, window) -> "tuple[str, str]":
+        """The (target_table, DELETE sql) for one spec's partition window -- same
+        table/column/bounds math `_stream_config` uses, kept in sync with it deliberately
+        (duplicated rather than threaded through as shared state, since it's cheap and
+        `_stream_config`'s own validation already covers the same required-field checks)."""
+        from datetime import timedelta
+
+        target_table = spec.target_table or spec.source_table
+        column = spec.partition_column or self.partition_column
+        start, end = window
+        last = end - timedelta(seconds=1)
+        fmt = "%Y-%m-%d %H:%M:%S"
+        sql = (
+            f"DELETE FROM {target_table} WHERE {column} >= '{start.strftime(fmt)}' "
+            f"AND {column} < '{end.strftime(fmt)}'"
+        )
+        return target_table, sql
 
     # --------------------------------------------------------------- definitions
 
@@ -498,6 +516,46 @@ class DatabaseReplicationComponent(dg.Component, dg.Model, dg.Resolvable):
                 gone = ("does not exist", "doesn't exist", "not found", "no such table", "invalid object name")
                 return not any(phrase in text for phrase in gone)
 
+        def _delete_partition_window(context, sling_resource, window):
+            """Deletes each spec's partition window directly through Sling's own connector
+            (`sling.Connection(name).exec(sql)`, a real SQL execution against the named
+            connection -- NOT `sling.Sling(src_conn=...).stream()`, which only runs
+            SELECT-shaped queries: confirmed by reproducing a real DuckDB DELETE through it
+            and getting back a parser error, since it wraps whatever SQL it's given inside
+            `select * from (<sql>) as t`), instead of Sling CLI's `target_options.pre_sql`
+            hook -- pre_sql/post_sql are gated behind a paid "Sling CLI Pro" license as of
+            recent Sling CLI releases (confirmed: fails at runtime with "unable to validate
+            CLI Pro token" on a free/open-source install), so a real user without one would
+            see every partitioned run silently stop deleting old data, not just a local quirk.
+
+            `Connection(name).exec()` needs `name` resolvable as an env var holding the
+            connection's JSON (dagster_sling's own `SlingResource.prepare_environment()`
+            convention -- confirmed by reading its source, `env[conn.name] =
+            json.dumps(connection_dict)`), so that's set up here the same way `replicate()`
+            does internally, rather than depending on it having already run.
+
+            `exec()` itself has a real quirk on a statement with no result rows (a DELETE
+            returns none): it raises `IndexError` trying to parse a JSON payload line from
+            empty stdout -- confirmed the underlying `sling conns exec` command and the
+            DELETE itself both already succeeded by that point (verified against a real
+            DuckDB file: rows gone, then the same IndexError on return-value parsing), so
+            this is caught and treated as success, not re-raised.
+            """
+            import os
+
+            import sling
+
+            os.environ.update(sling_resource.prepare_environment())
+            for spec in specs:
+                if spec.source_table in no_target_yet:
+                    continue
+                table, delete_sql = self._partition_delete_sql(spec, window)
+                try:
+                    sling.Connection(target_conn_name).exec(delete_sql)
+                except IndexError:
+                    pass  # the delete already ran; this is exec()'s own empty-result parsing quirk
+                context.log.info(f"{table}: deleted existing rows in this partition's window")
+
         def _run(context, sling_resource):
             if partitions_def is not None and self.partition_replace:
                 target_url = next(
@@ -509,6 +567,8 @@ class DatabaseReplicationComponent(dg.Component, dg.Model, dg.Resolvable):
                     if not _target_exists(target_url, table):
                         context.log.info(f"{table} does not exist yet; loading it without deleting first.")
                         no_target_yet.add(spec.source_table)
+                if context.has_partition_key:
+                    _delete_partition_window(context, sling_resource, _window(context))
             yield from _with_numeric_row_count(sling_resource.replicate(
                 context=context,
                 replication_config=_replication_config(),

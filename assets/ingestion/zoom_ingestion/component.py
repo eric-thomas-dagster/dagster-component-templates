@@ -334,7 +334,7 @@ class ZoomIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    access_token: str = Field(description='Zoom OAuth2 access token (Server-to-Server OAuth app). Use ${ZOOM_ACCESS_TOKEN} for env vars.')
+    access_token: Optional[str] = Field(default=None, description='Zoom OAuth2 access token (Server-to-Server OAuth app). Use ${ZOOM_ACCESS_TOKEN} for env vars.')
 
     user_id: Optional[str] = Field(default=None, description="Zoom user ID to scope meetings/webinars to. Defaults to 'me' (the token's own user).")
 
@@ -796,6 +796,12 @@ class ZoomIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Zoom ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+                if self.access_token is None:
+                    raise ValueError(
+                        f"{self.asset_name}: access_token is not set. If it's templated from an environment "
+                        "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                        "before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": "https://api.zoom.us/v2",
@@ -939,6 +945,12 @@ class ZoomIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+            if self.access_token is None:
+                raise ValueError(
+                    f"{self.asset_name}: access_token is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://api.zoom.us/v2",

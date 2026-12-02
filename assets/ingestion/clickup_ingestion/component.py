@@ -338,7 +338,7 @@ class ClickUpIngestionComponent(Component, Model, Resolvable):
 
     team_id: str = Field(description='ClickUp team (workspace) ID.')
 
-    api_token: str = Field(description='ClickUp personal API token or OAuth2 token. Use ${CLICKUP_API_TOKEN} for env vars.')
+    api_token: Optional[str] = Field(default=None, description='ClickUp personal API token or OAuth2 token. Use ${CLICKUP_API_TOKEN} for env vars.')
 
     resources: str = Field(
         default="spaces,folders,lists",
@@ -802,6 +802,13 @@ class ClickUpIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting ClickUp ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+
+                if self.api_token is None:
+                    raise ValueError(
+                        f"{self.asset_name}: api_token is not set. If it's templated from an "
+                        "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": "https://api.clickup.com/api/v2",
@@ -942,6 +949,13 @@ class ClickUpIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+
+            if component.api_token is None:
+                raise ValueError(
+                    f"{component.asset_name}: api_token is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://api.clickup.com/api/v2",

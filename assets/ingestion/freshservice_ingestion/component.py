@@ -338,7 +338,7 @@ class FreshserviceIngestionComponent(Component, Model, Resolvable):
 
     domain: str = Field(description='Freshservice domain.')
 
-    api_key: str = Field(description="Freshservice API key, used as the HTTP Basic auth username (password is the literal string 'X').")
+    api_key: Optional[str] = Field(default=None, description="Freshservice API key, used as the HTTP Basic auth username (password is the literal string 'X').")
 
     resources: str = Field(
         default="tickets,requesters",
@@ -794,6 +794,13 @@ class FreshserviceIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Freshservice ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+
+                if self.api_key is None:
+                    raise ValueError(
+                        f"{self.asset_name}: api_key is not set. If it's templated from an "
+                        "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": f"https://{self.domain}/api/v2",
@@ -937,6 +944,13 @@ class FreshserviceIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+
+            if self.api_key is None:
+                raise ValueError(
+                    f"{self.asset_name}: api_key is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": f"https://{self.domain}/api/v2",

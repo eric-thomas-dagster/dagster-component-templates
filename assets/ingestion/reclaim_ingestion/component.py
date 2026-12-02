@@ -425,7 +425,7 @@ class ReclaimIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    api_token: str = Field(description="Reclaim.ai API token (Bearer), generated at app.reclaim.ai/settings/developer.")
+    api_token: Optional[str] = Field(default=None, description="Reclaim.ai API token (Bearer), generated at app.reclaim.ai/settings/developer.")
 
     resources: str = Field(
         default="tasks,events,habits",
@@ -901,6 +901,13 @@ class ReclaimIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Reclaim.ai ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+                if component.api_token is None:
+                    raise ValueError(
+                        f"{component.asset_name}: api_token is not set. If it's templated from "
+                        "an environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
+
                 config_resources = _build_resources_config(resources, event_start_date, event_end_date)
                 config = {
                     "client": {
@@ -1040,6 +1047,13 @@ class ReclaimIngestionComponent(Component, Model, Resolvable):
                 f"Starting Reclaim.ai ingestion for {selected_names!r}, "
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
+
+            if component.api_token is None:
+                raise ValueError(
+                    f"{component.asset_name}: api_token is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
 
             config_resources = _build_resources_config(",".join(selected_names), event_start_date, event_end_date)
             # Map each selected logical resource (tasks/events/habits) to the dlt resource

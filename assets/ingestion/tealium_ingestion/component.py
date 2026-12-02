@@ -427,7 +427,7 @@ class TealiumIngestionComponent(Component, Model, Resolvable):
     account: str = Field(description="Tealium account name.")
     profile: str = Field(description="Tealium profile name (within the account).")
     username: str = Field(description="Tealium API username (email), used with api_key to mint a 30-minute bearer token via the v3 auth endpoint.")
-    api_key: str = Field(description="Tealium API key, used in place of a password in the v3 auth endpoint's `key` form field.")
+    api_key: Optional[str] = Field(default=None, description="Tealium API key, used in place of a password in the v3 auth endpoint's `key` form field.")
 
     lookup_attribute_id: str = Field(
         description="The visitor attribute ID to look up by (e.g. 'crm_id', 'email_hash') -- passed as the `attributeId` query param on every visitor-profile call."
@@ -894,6 +894,12 @@ class TealiumIngestionComponent(Component, Model, Resolvable):
 
                 import requests as _requests
 
+                if component.api_key is None:
+                    raise ValueError(
+                        f"{component.asset_name}: api_key is not set. If it's templated from an environment "
+                        "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                        "before this asset runs."
+                    )
                 _auth_resp = _requests.post(
                     f"https://platform.tealiumapis.com/v3/auth/accounts/{component.account}/profiles/{component.profile}",
                     data={"username": component.username, "key": component.api_key},
@@ -1046,6 +1052,12 @@ class TealiumIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+            if component.api_key is None:
+                raise ValueError(
+                    f"{component.asset_name}: api_key is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
             _auth_resp = _requests.post(
                 f"https://platform.tealiumapis.com/v3/auth/accounts/{component.account}/profiles/{component.profile}",
                 data={"username": component.username, "key": component.api_key},

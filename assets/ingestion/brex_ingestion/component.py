@@ -335,7 +335,7 @@ class BrexIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    api_key: str = Field(description='Brex API key (generated in the Brex dashboard), used as a bearer token.')
+    api_key: Optional[str] = Field(default=None, description='Brex API key (generated in the Brex dashboard), used as a bearer token.')
 
     resources: str = Field(
         default="users,transfers",
@@ -785,6 +785,12 @@ class BrexIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Brex ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+                if self.api_key is None:
+                    raise ValueError(
+                        f"{asset_name}: api_key is not set. If it's templated from an environment "
+                        "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                        "before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": "https://api.brex.com",
@@ -931,6 +937,12 @@ class BrexIngestionComponent(Component, Model, Resolvable):
 
             context.log.info(f"Starting Brex ingestion for {selected_names!r}, destination={destination or 'duckdb (in-memory)'}")
 
+            if self.api_key is None:
+                raise ValueError(
+                    f"{asset_name}: api_key is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://api.brex.com",

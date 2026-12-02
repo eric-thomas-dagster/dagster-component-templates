@@ -474,7 +474,7 @@ class TikTokAdsIngestionComponent(Component, Model, Resolvable):
         description="Name of the asset that will hold the TikTok Ads data"
     )
 
-    access_token: str = Field(
+    access_token: Optional[str] = Field(default=None,
         description="TikTok Marketing API Access Token. Use ${TIKTOK_ACCESS_TOKEN} for env vars."
     )
 
@@ -1089,6 +1089,12 @@ class TikTokAdsIngestionComponent(Component, Model, Resolvable):
 
                 # Build REST API configuration for TikTok Marketing API
                 # Base URL: https://business-api.tiktok.com/open_api/v1.3
+                if access_token is None:
+                    raise ValueError(
+                        f"{asset_name}: access_token is not set. If it's templated from an environment "
+                        "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                        "before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": "https://business-api.tiktok.com/open_api/v1.3",
@@ -1279,6 +1285,12 @@ class TikTokAdsIngestionComponent(Component, Model, Resolvable):
                 dataset_name=dataset_name,
             )
 
+            if access_token is None:
+                raise ValueError(
+                    f"{asset_name}: access_token is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://business-api.tiktok.com/open_api/v1.3",

@@ -311,7 +311,7 @@ class TogglTrackIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    api_token: str = Field(description="Toggl Track API token, used as the HTTP Basic auth username (password is the literal string 'api_token').")
+    api_token: Optional[str] = Field(default=None, description="Toggl Track API token, used as the HTTP Basic auth username (password is the literal string 'api_token').")
 
     workspace_id: Optional[str] = Field(default=None, description='Toggl workspace ID. Required for projects/clients resources; not needed for time_entries.')
 
@@ -747,6 +747,12 @@ class TogglTrackIngestionComponent(Component, Model, Resolvable):
                 context.log.info(f"Starting Toggl Track ingestion, destination={destination or 'duckdb (in-memory)'}")
 
                 resources_list = [r.strip() for r in resources.split(",")]
+                if self.api_token is None:
+                    raise ValueError(
+                        f"{self.asset_name}: api_token is not set. If it's templated from an environment "
+                        "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                        "before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": "https://api.track.toggl.com/api/v9",
@@ -919,6 +925,12 @@ class TogglTrackIngestionComponent(Component, Model, Resolvable):
                     "projects": {"name": "projects", "endpoint": {"path": f"workspaces/{self.workspace_id}/projects", "data_selector": "$"}},
                     "clients": {"name": "clients", "endpoint": {"path": f"workspaces/{self.workspace_id}/clients", "data_selector": "$"}},
                 })
+            if self.api_token is None:
+                raise ValueError(
+                    f"{self.asset_name}: api_token is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://api.track.toggl.com/api/v9",

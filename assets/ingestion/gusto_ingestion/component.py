@@ -339,7 +339,7 @@ class GustoIngestionComponent(Component, Model, Resolvable):
 
     company_id: str = Field(description='Gusto company UUID.')
 
-    access_token: str = Field(description='Gusto OAuth2 access token. Use ${GUSTO_ACCESS_TOKEN} for env vars.')
+    access_token: Optional[str] = Field(default=None, description='Gusto OAuth2 access token. Use ${GUSTO_ACCESS_TOKEN} for env vars.')
 
     resources: str = Field(
         default="employees,payrolls,time_off_requests",
@@ -790,6 +790,13 @@ class GustoIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Gusto ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+
+                if self.access_token is None:
+                    raise ValueError(
+                        f"{self.asset_name}: access_token is not set. If it's templated from an "
+                        "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": "https://api.gusto.com/v1",
@@ -932,6 +939,13 @@ class GustoIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+
+            if self.access_token is None:
+                raise ValueError(
+                    f"{self.asset_name}: access_token is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://api.gusto.com/v1",

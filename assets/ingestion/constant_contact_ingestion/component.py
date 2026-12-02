@@ -339,9 +339,9 @@ class ConstantContactIngestionComponent(Component, Model, Resolvable):
 
     client_id: str = Field(description='Constant Contact app client ID (used for the OAuth2 refresh-token exchange).')
 
-    client_secret: str = Field(description='Constant Contact app client secret.')
+    client_secret: Optional[str] = Field(default=None, description='Constant Contact app client secret.')
 
-    refresh_token: str = Field(description="OAuth2 refresh token obtained once via Constant Contact's OAuth consent flow -- no static API-key-only path exists for this API.")
+    refresh_token: Optional[str] = Field(default=None, description="OAuth2 refresh token obtained once via Constant Contact's OAuth consent flow -- no static API-key-only path exists for this API.")
 
     resources: str = Field(
         default="contacts,contact_lists",
@@ -776,6 +776,14 @@ class ConstantContactIngestionComponent(Component, Model, Resolvable):
 
         def _fetch_access_token():
             import requests as _requests
+
+            _missing = [n for n, v in [("client_secret", self.client_secret), ("refresh_token", self.refresh_token)] if v is None]
+            if _missing:
+                raise ValueError(
+                    f"{asset_name}: missing required credential field(s): {', '.join(_missing)}. "
+                    "If templated from environment variables (e.g. \"{{ env.YOUR_VAR }}\"), make sure "
+                    "they have values before this asset runs."
+                )
 
             _token_resp = _requests.post(
                 "https://authz.constantcontact.com/oauth2/default/v1/token",

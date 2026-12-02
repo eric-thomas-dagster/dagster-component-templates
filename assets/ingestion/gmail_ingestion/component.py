@@ -336,7 +336,7 @@ class GmailIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    access_token: str = Field(description='Google OAuth2 access token scoped for gmail.readonly. Use ${GMAIL_ACCESS_TOKEN} for env vars.')
+    access_token: Optional[str] = Field(default=None, description='Google OAuth2 access token scoped for gmail.readonly. Use ${GMAIL_ACCESS_TOKEN} for env vars.')
 
     query: Optional[str] = Field(default=None, description="Gmail search query to filter messages (e.g. 'after:2024/01/01'). Only used for the messages resource.")
 
@@ -780,6 +780,12 @@ class GmailIngestionComponent(Component, Model, Resolvable):
             return [_map[r] for r in names if r in _map]
 
         def _build_client_config():
+            if component.access_token is None:
+                raise ValueError(
+                    f"{asset_name}: access_token is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
             return {
                 "base_url": "https://gmail.googleapis.com/gmail/v1/users/me",
                 "auth": {"type": "bearer", "token": component.access_token},

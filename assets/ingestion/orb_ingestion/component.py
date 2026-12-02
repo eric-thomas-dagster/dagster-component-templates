@@ -391,7 +391,7 @@ class OrbIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    api_key: str = Field(description="Orb API key, sent as an HTTP bearer token (Authorization: Bearer <api_key>).")
+    api_key: Optional[str] = Field(default=None, description="Orb API key, sent as an HTTP bearer token (Authorization: Bearer <api_key>).")
 
     resources: str = Field(
         default="customers,subscriptions",
@@ -844,6 +844,13 @@ class OrbIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Orb ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+                if self.api_key is None:
+                    raise ValueError(
+                        f"{self.asset_name}: api_key is not set. If it's templated from an environment "
+                        "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                        "before this asset runs."
+                    )
+
                 config = {
                     "client": {
                         "base_url": ORB_API_BASE_URL,
@@ -982,6 +989,7 @@ class OrbIngestionComponent(Component, Model, Resolvable):
                 f"Starting Orb ingestion for {selected_names!r}, "
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
+
 
             config = {
                 "client": {

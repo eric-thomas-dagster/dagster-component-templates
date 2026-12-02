@@ -393,7 +393,7 @@ class AttentiveIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    api_key: str = Field(description="Attentive private-application API key (Bearer), created in the Integrations setup page.")
+    api_key: Optional[str] = Field(default=None, description="Attentive private-application API key (Bearer), created in the Integrations setup page.")
 
     resources: str = Field(
         default="segments,webhooks",
@@ -849,6 +849,12 @@ class AttentiveIngestionComponent(Component, Model, Resolvable):
             context.log.info(f"Starting Attentive ingestion, destination={destination or 'duckdb (in-memory)'}")
 
             config_resources = _build_resources_config(resources)
+            if component.api_key is None:
+                raise ValueError(
+                    f"{asset_name}: api_key is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://api.attentivemobile.com",
@@ -989,6 +995,12 @@ class AttentiveIngestionComponent(Component, Model, Resolvable):
             )
 
             config_resources = _build_resources_config(",".join(selected_names))
+            if component.api_key is None:
+                raise ValueError(
+                    f"{asset_name}: api_key is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://api.attentivemobile.com",

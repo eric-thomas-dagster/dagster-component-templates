@@ -338,7 +338,7 @@ class ChargifyIngestionComponent(Component, Model, Resolvable):
 
     subdomain: str = Field(description='Chargify subdomain (for mysite.chargify.com).')
 
-    api_key: str = Field(description="Chargify API key, used as the HTTP Basic auth username (password is the literal string 'x').")
+    api_key: Optional[str] = Field(default=None, description="Chargify API key, used as the HTTP Basic auth username (password is the literal string 'x').")
 
     resources: str = Field(
         default="subscriptions,customers",
@@ -801,6 +801,12 @@ class ChargifyIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Chargify (Maxio Advanced Billing) ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+                if self.api_key is None:
+                    raise ValueError(
+                        f"{asset_name}: api_key is not set. If it's templated from an environment "
+                        "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                        "before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": f"https://{self.subdomain}.chargify.com",
@@ -940,6 +946,12 @@ class ChargifyIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+            if self.api_key is None:
+                raise ValueError(
+                    f"{asset_name}: api_key is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": f"https://{self.subdomain}.chargify.com",

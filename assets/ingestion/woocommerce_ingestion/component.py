@@ -316,7 +316,7 @@ class WooCommerceIngestionComponent(Component, Model, Resolvable):
 
     consumer_key: str = Field(description='WooCommerce REST API consumer key, used as the HTTP Basic auth username.')
 
-    consumer_secret: str = Field(description='WooCommerce REST API consumer secret, used as the HTTP Basic auth password.')
+    consumer_secret: Optional[str] = Field(default=None, description='WooCommerce REST API consumer secret, used as the HTTP Basic auth password.')
 
     resources: str = Field(
         default="products,orders",
@@ -766,6 +766,12 @@ class WooCommerceIngestionComponent(Component, Model, Resolvable):
                 context.log.info(f"Starting WooCommerce ingestion, destination={destination or 'duckdb (in-memory)'}")
 
                 resources_list = [r.strip() for r in resources.split(",")]
+                if self.consumer_secret is None:
+                    raise ValueError(
+                        f"{self.asset_name}: consumer_secret is not set. If it's templated from an environment "
+                        "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                        "before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": self.store_url.rstrip("/") + "/wp-json/wc/v3",
@@ -906,6 +912,12 @@ class WooCommerceIngestionComponent(Component, Model, Resolvable):
             )
 
             _map = _build_resource_map(context)
+            if self.consumer_secret is None:
+                raise ValueError(
+                    f"{self.asset_name}: consumer_secret is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": self.store_url.rstrip("/") + "/wp-json/wc/v3",

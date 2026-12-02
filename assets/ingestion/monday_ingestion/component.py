@@ -357,7 +357,7 @@ class MondayIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    api_token: str = Field(description="monday.com personal or API token, sent raw in the Authorization header (no 'Bearer ' prefix).")
+    api_token: Optional[str] = Field(default=None, description="monday.com personal or API token, sent raw in the Authorization header (no 'Bearer ' prefix).")
 
     board_id: Optional[str] = Field(default=None, description="Specific board ID to pull items from (enables the items resource). Not needed for boards/users.")
 
@@ -852,6 +852,12 @@ class MondayIngestionComponent(Component, Model, Resolvable):
                     return row
 
                 def _post_graphql(query):
+                    if api_token is None:
+                        raise ValueError(
+                            f"{asset_name}: api_token is not set. If it's templated from an environment "
+                            "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                            "before this asset runs."
+                        )
                     resp = requests.post(
                         "https://api.monday.com/v2",
                         json={"query": query},
@@ -1087,6 +1093,12 @@ class MondayIngestionComponent(Component, Model, Resolvable):
                 return row
 
             def _post_graphql(query):
+                if api_token is None:
+                    raise ValueError(
+                        f"{asset_name}: api_token is not set. If it's templated from an environment "
+                        "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                        "before this asset runs."
+                    )
                 resp = requests.post(
                     "https://api.monday.com/v2",
                     json={"query": query},

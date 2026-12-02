@@ -311,7 +311,7 @@ class AcuitySchedulingIngestionComponent(Component, Model, Resolvable):
 
     user_id: str = Field(description='Acuity numeric user ID, used as the HTTP Basic auth username.')
 
-    api_key: str = Field(description='Acuity API key, used as the HTTP Basic auth password.')
+    api_key: Optional[str] = Field(default=None, description='Acuity API key, used as the HTTP Basic auth password.')
 
     resources: str = Field(
         default="appointments,clients",
@@ -742,6 +742,13 @@ class AcuitySchedulingIngestionComponent(Component, Model, Resolvable):
 
             context.log.info(f"Starting Acuity Scheduling ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+            if self.api_key is None:
+                raise ValueError(
+                    f"{asset_name}: api_key is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
+
             config = {
                 "client": {
                     "base_url": "https://acuityscheduling.com/api/v1",
@@ -893,6 +900,13 @@ class AcuitySchedulingIngestionComponent(Component, Model, Resolvable):
                 f"Starting Acuity Scheduling ingestion for {selected_names!r}, "
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
+
+            if self.api_key is None:
+                raise ValueError(
+                    f"{asset_name}: api_key is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
 
             config = {
                 "client": {

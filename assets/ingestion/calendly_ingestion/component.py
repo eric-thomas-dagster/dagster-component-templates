@@ -309,7 +309,7 @@ class CalendlyIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    access_token: str = Field(description='Calendly personal access token. Use ${CALENDLY_ACCESS_TOKEN} for env vars.')
+    access_token: Optional[str] = Field(default=None, description='Calendly personal access token. Use ${CALENDLY_ACCESS_TOKEN} for env vars.')
 
     organization_uri: Optional[str] = Field(default=None, description='Organization URI to scope events/memberships to (optional).')
 
@@ -763,6 +763,12 @@ class CalendlyIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Calendly ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+                if self.access_token is None:
+                    raise ValueError(
+                        f"{asset_name}: access_token is not set. If it's templated from an environment "
+                        "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                        "before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": "https://api.calendly.com",
@@ -897,6 +903,12 @@ class CalendlyIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+            if self.access_token is None:
+                raise ValueError(
+                    f"{asset_name}: access_token is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://api.calendly.com",

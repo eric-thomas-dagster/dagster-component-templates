@@ -335,7 +335,7 @@ class WebflowIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    access_token: str = Field(description='Webflow API access token. Use ${WEBFLOW_ACCESS_TOKEN} for env vars.')
+    access_token: Optional[str] = Field(default=None, description='Webflow API access token. Use ${WEBFLOW_ACCESS_TOKEN} for env vars.')
 
     site_id: Optional[str] = Field(default=None, description="Site ID to scope collections to (required if 'collections' is in resources).")
 
@@ -793,6 +793,12 @@ class WebflowIngestionComponent(Component, Model, Resolvable):
                 context.log.info(f"Starting Webflow ingestion, destination={destination or 'duckdb (in-memory)'}")
 
                 resources_list = [r.strip() for r in resources.split(",")]
+                if self.access_token is None:
+                    raise ValueError(
+                        f"{self.asset_name}: access_token is not set. If it's templated from an environment "
+                        "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                        "before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": "https://api.webflow.com/v2",
@@ -957,6 +963,12 @@ class WebflowIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+            if self.access_token is None:
+                raise ValueError(
+                    f"{self.asset_name}: access_token is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://api.webflow.com/v2",

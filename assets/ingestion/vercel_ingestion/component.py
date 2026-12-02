@@ -311,7 +311,7 @@ class VercelIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    access_token: str = Field(description='Vercel personal or team access token.')
+    access_token: Optional[str] = Field(default=None, description='Vercel personal or team access token.')
 
     team_id: Optional[str] = Field(default=None, description='Vercel team ID. Required if the token has access to multiple teams.')
 
@@ -764,6 +764,12 @@ class VercelIngestionComponent(Component, Model, Resolvable):
                 context.log.info(f"Starting Vercel ingestion, destination={destination or 'duckdb (in-memory)'}")
 
                 resources_list = [r.strip() for r in resources.split(",")]
+                if self.access_token is None:
+                    raise ValueError(
+                        f"{self.asset_name}: access_token is not set. If it's templated from an environment "
+                        "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                        "before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": "https://api.vercel.com",
@@ -904,6 +910,12 @@ class VercelIngestionComponent(Component, Model, Resolvable):
             )
 
             _map = _build_resource_map(context)
+            if self.access_token is None:
+                raise ValueError(
+                    f"{self.asset_name}: access_token is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://api.vercel.com",

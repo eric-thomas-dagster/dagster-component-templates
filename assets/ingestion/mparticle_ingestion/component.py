@@ -419,7 +419,7 @@ class MParticleIngestionComponent(Component, Model, Resolvable):
 
     account_id: str = Field(description="mParticle numeric account ID, required as the `accountId` query param on the (legacy-prefix) Audiences endpoints.")
     client_id: str = Field(description="mParticle API Credential client ID (Settings -> API Credentials), used for the OAuth2 client_credentials token exchange.")
-    client_secret: str = Field(description="mParticle API Credential client secret, used for the OAuth2 client_credentials token exchange.")
+    client_secret: Optional[str] = Field(default=None, description="mParticle API Credential client secret, used for the OAuth2 client_credentials token exchange.")
     workspace_id: Optional[str] = Field(
         default=None,
         description="mParticle workspace ID. Required to emit the 'workspace_audiences' and 'calculated_attributes' resources; both are skipped if unset.",
@@ -881,6 +881,13 @@ class MParticleIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting mParticle ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+                if component.client_secret is None:
+                    raise ValueError(
+                        f"{asset_name}: client_secret is not set. If it's templated from an environment "
+                        "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                        "before this asset runs."
+                    )
+
                 import requests as _requests
 
                 _token_resp = _requests.post(
@@ -1035,6 +1042,13 @@ class MParticleIngestionComponent(Component, Model, Resolvable):
                 f"Starting mParticle ingestion for {selected_names!r}, "
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
+
+            if component.client_secret is None:
+                raise ValueError(
+                    f"{asset_name}: client_secret is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
 
             import requests as _requests
 

@@ -403,7 +403,7 @@ class PostmanIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    api_key: str = Field(description="Postman API key, sent as the X-Api-Key header. Generated in Postman account settings under API keys.")
+    api_key: Optional[str] = Field(default=None, description="Postman API key, sent as the X-Api-Key header. Generated in Postman account settings under API keys.")
 
     resources: str = Field(
         default="collections,workspaces",
@@ -863,6 +863,13 @@ class PostmanIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Postman ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+                if component.api_key is None:
+                    raise ValueError(
+                        f"{component.asset_name}: api_key is not set. If it's templated from "
+                        "an environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
+
                 config_resources = _build_resources_config(resources)
                 config = {
                     "client": {
@@ -1002,6 +1009,13 @@ class PostmanIngestionComponent(Component, Model, Resolvable):
                 f"Starting Postman ingestion for {selected_names!r}, "
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
+
+            if component.api_key is None:
+                raise ValueError(
+                    f"{component.asset_name}: api_key is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
 
             config_resources = _build_resources_config(",".join(selected_names))
             config = {

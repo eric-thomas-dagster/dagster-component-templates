@@ -336,7 +336,7 @@ class DeelIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    api_token: str = Field(description='Deel API bearer token. Use ${DEEL_API_TOKEN} for env vars.')
+    api_token: Optional[str] = Field(default=None, description='Deel API bearer token. Use ${DEEL_API_TOKEN} for env vars.')
 
     client_id: Optional[str] = Field(default=None, description='Deel OAuth2 client ID (sent as x-client-id header; only needed for OAuth2 apps, not personal API tokens).')
 
@@ -795,6 +795,13 @@ class DeelIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Deel ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+
+                if self.api_token is None:
+                    raise ValueError(
+                        f"{self.asset_name}: api_token is not set. If it's templated from an "
+                        "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": "https://api.letsdeel.com/rest",
@@ -936,6 +943,13 @@ class DeelIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+
+            if self.api_token is None:
+                raise ValueError(
+                    f"{self.asset_name}: api_token is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://api.letsdeel.com/rest",

@@ -336,7 +336,7 @@ class BuildkiteIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    api_token: str = Field(description='Buildkite API access token.')
+    api_token: Optional[str] = Field(default=None, description='Buildkite API access token.')
 
     org_slug: Optional[str] = Field(default=None, description='Organization slug. Required for pipelines/builds resources; not needed for organizations.')
 
@@ -788,6 +788,12 @@ class BuildkiteIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Buildkite ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+                if self.api_token is None:
+                    raise ValueError(
+                        f"{asset_name}: api_token is not set. If it's templated from an environment "
+                        "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                        "before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": "https://api.buildkite.com/v2",
@@ -941,6 +947,12 @@ class BuildkiteIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+            if self.api_token is None:
+                raise ValueError(
+                    f"{asset_name}: api_token is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://api.buildkite.com/v2",

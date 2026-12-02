@@ -311,7 +311,7 @@ class ChargebeeIngestionComponent(Component, Model, Resolvable):
 
     site: str = Field(description='Chargebee site name (for mysite.chargebee.com).')
 
-    api_key: str = Field(description='Chargebee API key, used as the HTTP Basic auth username (password is blank).')
+    api_key: Optional[str] = Field(default=None, description='Chargebee API key, used as the HTTP Basic auth username (password is blank).')
 
     resources: str = Field(
         default="customers,subscriptions,invoices",
@@ -766,6 +766,12 @@ class ChargebeeIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Chargebee ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+                if self.api_key is None:
+                    raise ValueError(
+                        f"{asset_name}: api_key is not set. If it's templated from an environment "
+                        "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                        "before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": f"https://{self.site}.chargebee.com/api/v2",
@@ -900,6 +906,12 @@ class ChargebeeIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+            if self.api_key is None:
+                raise ValueError(
+                    f"{asset_name}: api_key is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": f"https://{self.site}.chargebee.com/api/v2",

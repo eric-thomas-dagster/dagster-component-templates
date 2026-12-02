@@ -493,15 +493,15 @@ class TwitterAdsIngestionComponent(Component, Model, Resolvable):
         description="Twitter API Consumer Key (API Key). Use ${TWITTER_CONSUMER_KEY} for env vars."
     )
 
-    consumer_secret: str = Field(
+    consumer_secret: Optional[str] = Field(default=None,
         description="Twitter API Consumer Secret (API Secret). Use ${TWITTER_CONSUMER_SECRET} for env vars."
     )
 
-    access_token: str = Field(
+    access_token: Optional[str] = Field(default=None,
         description="Twitter Access Token. Use ${TWITTER_ACCESS_TOKEN} for env vars."
     )
 
-    access_token_secret: str = Field(
+    access_token_secret: Optional[str] = Field(default=None,
         description="Twitter Access Token Secret. Use ${TWITTER_ACCESS_TOKEN_SECRET} for env vars."
     )
 
@@ -1067,6 +1067,13 @@ class TwitterAdsIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+            _missing = [n for n, v in [("consumer_secret", consumer_secret), ("access_token", access_token), ("access_token_secret", access_token_secret)] if v is None]
+            if _missing:
+                raise ValueError(
+                    f"{asset_name}: missing required credential field(s): {', '.join(_missing)}. "
+                    "If templated from environment variables (e.g. \"{{ env.YOUR_VAR }}\"), make sure "
+                    "they have values before this asset runs."
+                )
             account_ids = [a.strip() for a in account_ids_str.split(',')]
             resources_list = [r.strip() for r in resources_str.split(',')]
             context.log.info(f"Resources to extract: {resources_list}")
@@ -1428,6 +1435,13 @@ class TwitterAdsIngestionComponent(Component, Model, Resolvable):
                 f"{selected_names!r}, destination={destination or 'duckdb (in-memory)'}"
             )
 
+            _missing = [n for n, v in [("consumer_secret", consumer_secret), ("access_token", access_token), ("access_token_secret", access_token_secret)] if v is None]
+            if _missing:
+                raise ValueError(
+                    f"{asset_name}: missing required credential field(s): {', '.join(_missing)}. "
+                    "If templated from environment variables (e.g. \"{{ env.YOUR_VAR }}\"), make sure "
+                    "they have values before this asset runs."
+                )
             account_ids = [a.strip() for a in account_ids_str.split(',')]
 
             from datetime import datetime, timedelta

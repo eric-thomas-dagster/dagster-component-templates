@@ -397,7 +397,7 @@ class LatticeIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    api_key: str = Field(
+    api_key: Optional[str] = Field(default=None,
         description=(
             "Lattice API key (Bearer token), generated at Admin > Platform > API keys "
             "in the Lattice admin UI. Shown in full only once at creation -- store it "
@@ -854,7 +854,14 @@ class LatticeIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Lattice ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+
                 config_resources = _build_resources_config(resources)
+                if component.api_key is None:
+                    raise ValueError(
+                        f"{component.asset_name}: api_key is not set. If it's templated from an "
+                        "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": "https://api.latticehq.com",
@@ -994,7 +1001,14 @@ class LatticeIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+
             config_resources = _build_resources_config(",".join(selected_names))
+            if component.api_key is None:
+                raise ValueError(
+                    f"{component.asset_name}: api_key is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://api.latticehq.com",

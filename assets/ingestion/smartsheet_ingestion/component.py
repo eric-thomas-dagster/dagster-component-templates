@@ -334,7 +334,7 @@ class SmartsheetIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    access_token: str = Field(description='Smartsheet API access token (personal or from an OAuth2 app).')
+    access_token: Optional[str] = Field(default=None, description='Smartsheet API access token (personal or from an OAuth2 app).')
 
     sheet_id: Optional[str] = Field(default=None, description="Specific sheet ID to pull row data from (enables the sheet_rows resource). Find it via the sheets resource or the sheet's own URL.")
 
@@ -788,6 +788,13 @@ class SmartsheetIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Smartsheet ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+                if self.access_token is None:
+                    raise ValueError(
+                        f"{self.asset_name}: access_token is not set. If it's templated from "
+                        "an environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
+
                 resources_list = [r.strip() for r in resources.split(",")]
                 config = {
                     "client": {
@@ -940,6 +947,13 @@ class SmartsheetIngestionComponent(Component, Model, Resolvable):
                 f"Starting Smartsheet ingestion for {selected_names!r}, "
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
+
+            if self.access_token is None:
+                raise ValueError(
+                    f"{self.asset_name}: access_token is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
 
             config = {
                 "client": {

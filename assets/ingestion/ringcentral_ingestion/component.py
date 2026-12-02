@@ -337,7 +337,7 @@ class RingCentralIngestionComponent(Component, Model, Resolvable):
 
     client_id: str = Field(description='RingCentral app client ID.')
 
-    client_secret: str = Field(description='RingCentral app client secret.')
+    client_secret: Optional[str] = Field(default=None, description='RingCentral app client secret.')
 
     jwt_token: str = Field(description='Pre-issued RingCentral JWT credential (from an admin-created Custom Rest API app with JWT flow enabled).')
 
@@ -795,6 +795,13 @@ class RingCentralIngestionComponent(Component, Model, Resolvable):
 
             resources_list = [r.strip() for r in resources.split(",")]
 
+            if self.client_secret is None:
+                raise ValueError(
+                    f"{self.asset_name}: client_secret is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
+
             _token_resp = _requests.post(
                 "https://platform.ringcentral.com/restapi/oauth/token",
                 data={"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer", "assertion": self.jwt_token},
@@ -954,6 +961,13 @@ class RingCentralIngestionComponent(Component, Model, Resolvable):
                 f"Starting RingCentral ingestion for {selected_names!r}, "
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
+
+            if component.client_secret is None:
+                raise ValueError(
+                    f"{component.asset_name}: client_secret is not set. If it's templated from "
+                    "an environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
 
             _token_resp = _requests.post(
                 "https://platform.ringcentral.com/restapi/oauth/token",

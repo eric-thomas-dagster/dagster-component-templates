@@ -334,7 +334,7 @@ class PaddleIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    api_key: str = Field(description='Paddle API key.')
+    api_key: Optional[str] = Field(default=None, description='Paddle API key.')
 
     sandbox: Optional[bool] = Field(default=None, description="Set true to use Paddle's sandbox environment.")
 
@@ -795,6 +795,13 @@ class PaddleIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Paddle ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+                if self.api_key is None:
+                    raise ValueError(
+                        f"{self.asset_name}: api_key is not set. If it's templated from an environment "
+                        "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                        "before this asset runs."
+                    )
+
                 _base = "https://sandbox-api.paddle.com" if self.sandbox else "https://api.paddle.com"
                 config = {
                     "client": {
@@ -938,6 +945,7 @@ class PaddleIngestionComponent(Component, Model, Resolvable):
                 f"Starting Paddle ingestion for {selected_names!r}, "
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
+
 
             _base = "https://sandbox-api.paddle.com" if component.sandbox else "https://api.paddle.com"
             config = {

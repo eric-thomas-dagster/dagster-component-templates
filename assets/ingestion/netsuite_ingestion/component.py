@@ -352,11 +352,11 @@ class NetSuiteIngestionComponent(Component, Model, Resolvable):
 
     consumer_key: str = Field(description='OAuth1.0a consumer key from a NetSuite Integration record.')
 
-    consumer_secret: str = Field(description='OAuth1.0a consumer secret.')
+    consumer_secret: Optional[str] = Field(default=None, description='OAuth1.0a consumer secret.')
 
     token_id: str = Field(description='OAuth1.0a access token ID.')
 
-    token_secret: str = Field(description='OAuth1.0a access token secret.')
+    token_secret: Optional[str] = Field(default=None, description='OAuth1.0a access token secret.')
 
     resources: str = Field(
         default="customer,invoice",
@@ -817,6 +817,13 @@ class NetSuiteIngestionComponent(Component, Model, Resolvable):
         }
 
         def _build_auth():
+            _missing = [n for n, v in [("consumer_secret", component.consumer_secret), ("token_secret", component.token_secret)] if v is None]
+            if _missing:
+                raise ValueError(
+                    f"{asset_name}: missing required credential field(s): {', '.join(_missing)}. "
+                    "If templated from environment variables (e.g. \"{{ env.YOUR_VAR }}\"), make sure "
+                    "they have values before this asset runs."
+                )
             try:
                 from requests_oauthlib import OAuth1
             except ImportError as _e:

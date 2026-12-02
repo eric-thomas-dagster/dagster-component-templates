@@ -339,7 +339,7 @@ class OmniIngestionComponent(Component, Model, Resolvable):
 
     organization: str = Field(description='Omni organization subdomain (from https://{organization}.omniapp.co).')
 
-    api_key: str = Field(description='Omni API key. Use ${OMNI_API_KEY} for env vars.')
+    api_key: Optional[str] = Field(default=None, description='Omni API key. Use ${OMNI_API_KEY} for env vars.')
 
     resources: str = Field(
         default="dashboards,models",
@@ -792,6 +792,13 @@ class OmniIngestionComponent(Component, Model, Resolvable):
 
             context.log.info(f"Starting Omni ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+            if self.api_key is None:
+                raise ValueError(
+                    f"{self.asset_name}: api_key is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
+
             resources_list = [r.strip() for r in resources.split(",")]
             config = {
                 "client": {
@@ -934,6 +941,7 @@ class OmniIngestionComponent(Component, Model, Resolvable):
                 f"Starting Omni ingestion for {selected_names!r}, "
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
+
 
             config = {
                 "client": {

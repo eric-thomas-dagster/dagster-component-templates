@@ -334,9 +334,9 @@ class TrelloIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    api_key: str = Field(description='Trello API key. Use ${TRELLO_API_KEY} for env vars.')
+    api_key: Optional[str] = Field(default=None, description='Trello API key. Use ${TRELLO_API_KEY} for env vars.')
 
-    api_token: str = Field(description='Trello API token. Use ${TRELLO_API_TOKEN} for env vars.')
+    api_token: Optional[str] = Field(default=None, description='Trello API token. Use ${TRELLO_API_TOKEN} for env vars.')
 
     resources: str = Field(
         default="boards,cards,lists",
@@ -796,6 +796,13 @@ class TrelloIngestionComponent(Component, Model, Resolvable):
                 context.log.info(f"Starting Trello ingestion, destination={destination or 'duckdb (in-memory)'}")
 
                 resources_list = [r.strip() for r in resources.split(",")]
+                _missing = [n for n, v in [("api_key", self.api_key), ("api_token", self.api_token)] if v is None]
+                if _missing:
+                    raise ValueError(
+                        f"{self.asset_name}: missing required credential field(s): {', '.join(_missing)}. "
+                        "If templated from environment variables (e.g. \"{{ env.YOUR_VAR }}\"), make sure "
+                        "they have values before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": "https://api.trello.com/1",
@@ -945,6 +952,13 @@ class TrelloIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+            _missing = [n for n, v in [("api_key", self.api_key), ("api_token", self.api_token)] if v is None]
+            if _missing:
+                raise ValueError(
+                    f"{self.asset_name}: missing required credential field(s): {', '.join(_missing)}. "
+                    "If templated from environment variables (e.g. \"{{ env.YOUR_VAR }}\"), make sure "
+                    "they have values before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://api.trello.com/1",

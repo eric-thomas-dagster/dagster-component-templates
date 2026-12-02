@@ -350,7 +350,7 @@ class WorkableIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset to create")
 
-    api_token: str = Field(description="Workable API token for authentication")
+    api_token: Optional[str] = Field(default=None, description="Workable API token for authentication")
 
     subdomain: str = Field(description="Workable subdomain (e.g., 'your-company' from your-company.workable.com)")
 
@@ -888,6 +888,12 @@ class WorkableIngestionComponent(Component, Model, Resolvable):
                     dataset_name=dataset_name,
                 )
 
+                if api_token is None:
+                    raise ValueError(
+                        f"{asset_name}: api_token is not set. If it's templated from an environment "
+                        "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                        "before this asset runs."
+                    )
                 source = workable_source(
                     api_token=api_token,
                     subdomain=subdomain,
@@ -1032,6 +1038,12 @@ class WorkableIngestionComponent(Component, Model, Resolvable):
                 dataset_name=dataset_name,
             )
 
+            if api_token is None:
+                raise ValueError(
+                    f"{asset_name}: api_token is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
             source = workable_source(
                 api_token=api_token,
                 subdomain=subdomain,

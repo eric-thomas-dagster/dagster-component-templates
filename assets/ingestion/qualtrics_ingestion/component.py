@@ -337,7 +337,7 @@ class QualtricsIngestionComponent(Component, Model, Resolvable):
 
     datacenter_id: str = Field(description='Qualtrics datacenter ID (found in your account settings or the Qualtrics URL).')
 
-    api_token: str = Field(description='Qualtrics API token.')
+    api_token: Optional[str] = Field(default=None, description='Qualtrics API token.')
 
     directory_id: Optional[str] = Field(default=None, description='Directory (Contact List) ID. Required for the mailing_lists resource.')
 
@@ -800,6 +800,13 @@ class QualtricsIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Qualtrics ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+                if self.api_token is None:
+                    raise ValueError(
+                        f"{self.asset_name}: api_token is not set. If it's templated from an "
+                        "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
+
                 config = {
                     "client": {
                         "base_url": f"https://{self.datacenter_id}.qualtrics.com/API/v3",
@@ -945,6 +952,13 @@ class QualtricsIngestionComponent(Component, Model, Resolvable):
                 f"Starting Qualtrics ingestion for {selected_names!r}, "
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
+
+            if component.api_token is None:
+                raise ValueError(
+                    f"{component.asset_name}: api_token is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
 
             config = {
                 "client": {

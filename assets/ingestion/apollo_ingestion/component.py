@@ -417,7 +417,7 @@ class ApolloIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    api_key: str = Field(description="Apollo.io API key, sent as the 'x-api-key' header (created under Settings -> Integrations -> API Keys in the Apollo UI).")
+    api_key: Optional[str] = Field(default=None, description="Apollo.io API key, sent as the 'x-api-key' header (created under Settings -> Integrations -> API Keys in the Apollo UI).")
 
     resources: str = Field(
         default="people,organizations,contacts",
@@ -876,6 +876,12 @@ class ApolloIngestionComponent(Component, Model, Resolvable):
             context.log.info(f"Starting Apollo.io ingestion, destination={destination or 'duckdb (in-memory)'}")
 
             config_resources = _build_resources_config(resources, page_size)
+            if component.api_key is None:
+                raise ValueError(
+                    f"{asset_name}: api_key is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://api.apollo.io/api/v1",
@@ -1016,6 +1022,12 @@ class ApolloIngestionComponent(Component, Model, Resolvable):
             )
 
             config_resources = _build_resources_config(",".join(selected_names), page_size)
+            if component.api_key is None:
+                raise ValueError(
+                    f"{asset_name}: api_key is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://api.apollo.io/api/v1",

@@ -363,13 +363,13 @@ class GoogleAdsIngestionComponent(Component, Model, Resolvable):
 
     customer_id: str = Field(description="Google Ads Customer ID (10-digit number, format: XXX-XXX-XXXX or XXXXXXXXXX)")
 
-    developer_token: str = Field(description="Google Ads API Developer Token.")
+    developer_token: Optional[str] = Field(default=None, description="Google Ads API Developer Token.")
 
     client_id: str = Field(description="Google OAuth Client ID.")
 
-    client_secret: str = Field(description="Google OAuth Client Secret.")
+    client_secret: Optional[str] = Field(default=None, description="Google OAuth Client Secret.")
 
-    refresh_token: str = Field(description="Google OAuth Refresh Token.")
+    refresh_token: Optional[str] = Field(default=None, description="Google OAuth Refresh Token.")
 
     use_service_account: bool = Field(default=False, description="Use service account instead of OAuth credentials")
 
@@ -933,6 +933,15 @@ class GoogleAdsIngestionComponent(Component, Model, Resolvable):
         max_rows_per_resource = self.max_rows_per_resource
 
         def _build_auth_config():
+            _missing = [n for n, v in [("developer_token", developer_token)] if v is None]
+            if not use_service_account:
+                _missing += [n for n, v in [("client_secret", client_secret), ("refresh_token", refresh_token)] if v is None]
+            if _missing:
+                raise ValueError(
+                    f"{asset_name}: missing required credential field(s): {', '.join(_missing)}. "
+                    "If templated from environment variables (e.g. \"{{ env.YOUR_VAR }}\"), make sure "
+                    "they have values before this asset runs."
+                )
             auth_config = {
                 "dev_token": developer_token,
                 "customer_id": customer_id,

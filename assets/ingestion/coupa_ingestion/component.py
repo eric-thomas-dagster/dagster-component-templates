@@ -341,7 +341,7 @@ class CoupaIngestionComponent(Component, Model, Resolvable):
 
     client_id: str = Field(description='Coupa OAuth2 client_credentials client ID (integration user).')
 
-    client_secret: str = Field(description='Coupa OAuth2 client_credentials client secret.')
+    client_secret: Optional[str] = Field(default=None, description='Coupa OAuth2 client_credentials client secret.')
 
     resources: str = Field(
         default="suppliers,purchase_orders",
@@ -776,6 +776,13 @@ class CoupaIngestionComponent(Component, Model, Resolvable):
 
         def _fetch_access_token():
             import requests as _requests
+
+            if self.client_secret is None:
+                raise ValueError(
+                    f"{asset_name}: client_secret is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
 
             _token_resp = _requests.post(
                 f"https://{self.instance}.coupahost.com/oauth2/token",

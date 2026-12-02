@@ -470,7 +470,7 @@ class LogRocketIngestionComponent(Component, Model, Resolvable):
 
     app_id: str = Field(description="LogRocket application/project ID. Required path segment for every LogRocket API call, alongside org_id -- find it in the LogRocket dashboard URL or under Settings > API Keys.")
 
-    api_key: str = Field(description="LogRocket API key, sent as `Authorization: token <api_key>` (LogRocket's custom 'token' auth scheme, NOT Bearer). Created in the LogRocket dashboard under Settings > API Keys.")
+    api_key: Optional[str] = Field(default=None, description="LogRocket API key, sent as `Authorization: token <api_key>` (LogRocket's custom 'token' auth scheme, NOT Bearer). Created in the LogRocket dashboard under Settings > API Keys.")
 
     resources: str = Field(
         default="audit_logs,session_exports",
@@ -940,7 +940,14 @@ class LogRocketIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting LogRocket ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+
                 config_resources = _build_resources_config(resources, export_start_date)
+                if component.api_key is None:
+                    raise ValueError(
+                        f"{component.asset_name}: api_key is not set. If it's templated from an "
+                        "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": f"https://api.logrocket.com/v1/orgs/{component.org_id}/apps/{component.app_id}",
@@ -1085,7 +1092,14 @@ class LogRocketIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+
             config_resources = _build_resources_config(",".join(selected_names), export_start_date)
+            if component.api_key is None:
+                raise ValueError(
+                    f"{component.asset_name}: api_key is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": f"https://api.logrocket.com/v1/orgs/{component.org_id}/apps/{component.app_id}",

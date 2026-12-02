@@ -339,7 +339,7 @@ class EgnyteIngestionComponent(Component, Model, Resolvable):
 
     domain: str = Field(description='Egnyte domain (for mycompany.egnyte.com).')
 
-    access_token: str = Field(description="OAuth2 access token from Egnyte's authorization flow. Egnyte tokens issued to internal/first-party apps are often long-lived; verify your token's actual expiry.")
+    access_token: Optional[str] = Field(default=None, description="OAuth2 access token from Egnyte's authorization flow. Egnyte tokens issued to internal/first-party apps are often long-lived; verify your token's actual expiry.")
 
     folder_path: Optional[str] = Field(default=None, description="Folder path to list files/folders from (enables the files resource), e.g. '/Shared/Reports'.")
 
@@ -806,6 +806,13 @@ class EgnyteIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Egnyte ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+
+                if self.access_token is None:
+                    raise ValueError(
+                        f"{self.asset_name}: access_token is not set. If it's templated from an "
+                        "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": f"https://{self.domain}.egnyte.com",
@@ -945,6 +952,13 @@ class EgnyteIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+
+            if self.access_token is None:
+                raise ValueError(
+                    f"{self.asset_name}: access_token is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": f"https://{self.domain}.egnyte.com",

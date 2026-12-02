@@ -338,7 +338,7 @@ class ExpensifyIngestionComponent(Component, Model, Resolvable):
 
     partner_user_id: str = Field(description='Expensify partnerUserID. Use ${EXPENSIFY_PARTNER_USER_ID} for env vars.')
 
-    partner_user_secret: str = Field(description='Expensify partnerUserSecret. Use ${EXPENSIFY_PARTNER_USER_SECRET} for env vars.')
+    partner_user_secret: Optional[str] = Field(default=None, description='Expensify partnerUserSecret. Use ${EXPENSIFY_PARTNER_USER_SECRET} for env vars.')
 
     resources: str = Field(
         default="report_list,transaction_list",
@@ -772,6 +772,12 @@ class ExpensifyIngestionComponent(Component, Model, Resolvable):
             )
 
         def _build_expensify_resources(names):
+            if self.partner_user_secret is None:
+                raise ValueError(
+                    f"{asset_name}: partner_user_secret is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
             _creds = {"partnerUserID": self.partner_user_id, "partnerUserSecret": self.partner_user_secret}
             _map = {
                 "report_list": "reportList", "transaction_list": "transactionList",

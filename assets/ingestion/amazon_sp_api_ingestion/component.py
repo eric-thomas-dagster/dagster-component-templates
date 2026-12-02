@@ -152,8 +152,8 @@ class AmazonSpApiIngestionComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
     lwa_client_id: str = Field(description="Login With Amazon (LWA) client ID from your SP-API app registration in Seller Central / Developer Console.")
-    lwa_client_secret: str = Field(description="LWA client secret matching lwa_client_id.")
-    lwa_refresh_token: str = Field(description="Long-lived LWA refresh token obtained from the seller's authorization (the OAuth consent flow run once per selling partner).")
+    lwa_client_secret: Optional[str] = Field(default=None, description="LWA client secret matching lwa_client_id.")
+    lwa_refresh_token: Optional[str] = Field(default=None, description="Long-lived LWA refresh token obtained from the seller's authorization (the OAuth consent flow run once per selling partner).")
     region: Literal["na", "eu", "fe"] = Field(default="na", description="SP-API region: 'na' (North America), 'eu' (Europe), or 'fe' (Far East). Selects the correct sellingpartnerapi-*.amazon.com host.")
     marketplace_ids: str = Field(
         description=(
@@ -325,6 +325,13 @@ class AmazonSpApiIngestionComponent(Component, Model, Resolvable):
         return ComponentFormConfig(label='Amazon SP-API Ingestion', editable=True)
 
     def _get_access_token(self) -> str:
+        _missing = [n for n, v in [("lwa_client_secret", self.lwa_client_secret), ("lwa_refresh_token", self.lwa_refresh_token)] if v is None]
+        if _missing:
+            raise ValueError(
+                f"{self.asset_name}: missing required credential field(s): {', '.join(_missing)}. "
+                "If templated from environment variables (e.g. \"{{ env.YOUR_VAR }}\"), make sure "
+                "they have values before this asset runs."
+            )
         return exchange_lwa_refresh_token(self.lwa_client_id, self.lwa_client_secret, self.lwa_refresh_token)
 
     def _build_rest_api_config(self, resources_list, access_token: str) -> Dict[str, Any]:

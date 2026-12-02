@@ -339,7 +339,7 @@ class OktaManagementIngestionComponent(Component, Model, Resolvable):
 
     org_url: str = Field(description='Your Okta org URL.')
 
-    api_token: str = Field(description='Okta API token (SSWS), created under Security > API > Tokens.')
+    api_token: Optional[str] = Field(default=None, description='Okta API token (SSWS), created under Security > API > Tokens.')
 
     resources: str = Field(
         default="users,groups",
@@ -798,6 +798,13 @@ class OktaManagementIngestionComponent(Component, Model, Resolvable):
 
             context.log.info(f"Starting Okta (Management API) ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+            if self.api_token is None:
+                raise ValueError(
+                    f"{self.asset_name}: api_token is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
+
             resources_list = [r.strip() for r in resources.split(",")]
             config = {
                 "client": {
@@ -946,6 +953,7 @@ class OktaManagementIngestionComponent(Component, Model, Resolvable):
                 f"Starting Okta (Management API) ingestion for {selected_names!r}, "
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
+
 
             config = {
                 "client": {

@@ -336,7 +336,7 @@ class PaylocityIngestionComponent(Component, Model, Resolvable):
 
     company_id: str = Field(description='Paylocity company ID.')
 
-    access_token: str = Field(description='Paylocity OAuth2 access token (client-credentials grant). Use ${PAYLOCITY_ACCESS_TOKEN} for env vars.')
+    access_token: Optional[str] = Field(default=None, description='Paylocity OAuth2 access token (client-credentials grant). Use ${PAYLOCITY_ACCESS_TOKEN} for env vars.')
 
     resources: str = Field(
         default="employees",
@@ -790,6 +790,13 @@ class PaylocityIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Paylocity ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+                if self.access_token is None:
+                    raise ValueError(
+                        f"{self.asset_name}: access_token is not set. If it's templated from an environment "
+                        "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                        "before this asset runs."
+                    )
+
                 config = {
                     "client": {
                         "base_url": "https://api.paylocity.com/api/v2",
@@ -931,6 +938,7 @@ class PaylocityIngestionComponent(Component, Model, Resolvable):
                 f"Starting Paylocity ingestion for {selected_names!r}, "
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
+
 
             config = {
                 "client": {

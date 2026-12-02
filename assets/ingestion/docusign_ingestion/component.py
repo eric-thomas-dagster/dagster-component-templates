@@ -316,7 +316,7 @@ class DocuSignIngestionComponent(Component, Model, Resolvable):
 
     user_id: str = Field(description='GUID of the DocuSign user being impersonated (must have granted one-time JWT consent).')
 
-    private_key: str = Field(description='RSA private key (PEM format) matching the public key registered on the Integration Key.')
+    private_key: Optional[str] = Field(default=None, description='RSA private key (PEM format) matching the public key registered on the Integration Key.')
 
     account_id: Optional[str] = Field(default=None, description='Specific DocuSign account ID to use. If unset, the default account from the JWT userinfo response is used.')
 
@@ -743,6 +743,13 @@ class DocuSignIngestionComponent(Component, Model, Resolvable):
                     "docusign_ingestion requires the 'pyjwt' and 'cryptography' packages for "
                     "JWT-grant auth. Install them (see requirements.txt)."
                 ) from _e
+
+            if self.private_key is None:
+                raise ValueError(
+                    f"{asset_name}: private_key is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
 
             _auth_host = "account-d.docusign.com" if self.use_demo_env else "account.docusign.com"
 

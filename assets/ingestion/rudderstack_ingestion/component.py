@@ -418,7 +418,7 @@ class RudderStackIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    service_access_token: str = Field(
+    service_access_token: Optional[str] = Field(default=None,
         description="RudderStack workspace-level Service Access Token (Bearer), created under Workspace Settings -> Access Tokens."
     )
 
@@ -904,6 +904,13 @@ class RudderStackIngestionComponent(Component, Model, Resolvable):
 
             context.log.info(f"Starting RudderStack ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+            if component.service_access_token is None:
+                raise ValueError(
+                    f"{component.asset_name}: service_access_token is not set. If it's templated "
+                    "from an environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
+
             base_url = "https://api.eu.rudderstack.com" if region == "eu" else "https://api.rudderstack.com"
             config_resources = _build_resources_config(
                 resources, audit_log_created_after, audit_log_per_page,
@@ -1049,6 +1056,13 @@ class RudderStackIngestionComponent(Component, Model, Resolvable):
                 f"Starting RudderStack ingestion for {selected_names!r}, "
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
+
+            if component.service_access_token is None:
+                raise ValueError(
+                    f"{component.asset_name}: service_access_token is not set. If it's templated "
+                    "from an environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
 
             base_url = "https://api.eu.rudderstack.com" if region == "eu" else "https://api.rudderstack.com"
             config_resources = _build_resources_config(

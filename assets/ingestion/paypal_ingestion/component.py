@@ -311,7 +311,7 @@ class PayPalIngestionComponent(Component, Model, Resolvable):
 
     client_id: str = Field(description='PayPal REST app client ID.')
 
-    client_secret: str = Field(description='PayPal REST app client secret.')
+    client_secret: Optional[str] = Field(default=None, description='PayPal REST app client secret.')
 
     resources: str = Field(
         default="transactions",
@@ -729,6 +729,13 @@ class PayPalIngestionComponent(Component, Model, Resolvable):
 
         def _get_access_token():
             import requests as _requests
+
+            if component.client_secret is None:
+                raise ValueError(
+                    f"{component.asset_name}: client_secret is not set. If it's templated from "
+                    "an environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
 
             _token_resp = _requests.post(
                 "https://api-m.paypal.com/v1/oauth2/token",

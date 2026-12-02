@@ -342,7 +342,7 @@ class JiraServiceManagementIngestionComponent(Component, Model, Resolvable):
 
     email: str = Field(description='Atlassian account email for HTTP Basic auth.')
 
-    api_token: str = Field(description='Atlassian API token, used as the Basic auth password.')
+    api_token: Optional[str] = Field(default=None, description='Atlassian API token, used as the Basic auth password.')
 
     resources: str = Field(
         default="servicedesks,requests",
@@ -798,7 +798,14 @@ class JiraServiceManagementIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Jira Service Management ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+
                 resources_list = [r.strip() for r in resources.split(",")]
+                if self.api_token is None:
+                    raise ValueError(
+                        f"{self.asset_name}: api_token is not set. If it's templated from an "
+                        "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": f"https://{self.site_domain}.atlassian.net/rest/servicedeskapi",
@@ -944,6 +951,13 @@ class JiraServiceManagementIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+
+            if self.api_token is None:
+                raise ValueError(
+                    f"{self.asset_name}: api_token is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": f"https://{self.site_domain}.atlassian.net/rest/servicedeskapi",

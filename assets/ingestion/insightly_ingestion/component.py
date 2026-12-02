@@ -339,7 +339,7 @@ class InsightlyIngestionComponent(Component, Model, Resolvable):
 
     pod: str = Field(description="Insightly pod identifier (from your Insightly URL, e.g. 'na1').")
 
-    api_key: str = Field(description='Insightly API key (HTTP Basic username, blank password). Use ${INSIGHTLY_API_KEY} for env vars.')
+    api_key: Optional[str] = Field(default=None, description='Insightly API key (HTTP Basic username, blank password). Use ${INSIGHTLY_API_KEY} for env vars.')
 
     resources: str = Field(
         default="contacts,leads,organisations,opportunities,projects",
@@ -790,7 +790,14 @@ class InsightlyIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Insightly ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+
                 resources_list = [r.strip() for r in resources.split(",")]
+                if self.api_key is None:
+                    raise ValueError(
+                        f"{self.asset_name}: api_key is not set. If it's templated from an "
+                        "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": f"https://api.{self.pod}.insightly.com/v3.1",
@@ -933,6 +940,13 @@ class InsightlyIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+
+            if self.api_key is None:
+                raise ValueError(
+                    f"{self.asset_name}: api_key is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": f"https://api.{self.pod}.insightly.com/v3.1",

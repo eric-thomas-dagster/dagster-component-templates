@@ -337,7 +337,7 @@ class ActiveCampaignIngestionComponent(Component, Model, Resolvable):
 
     account: str = Field(description='ActiveCampaign account subdomain (from https://{account}.api-us1.com).')
 
-    api_token: str = Field(description='ActiveCampaign API token. Use ${ACTIVECAMPAIGN_API_TOKEN} for env vars.')
+    api_token: Optional[str] = Field(default=None, description='ActiveCampaign API token. Use ${ACTIVECAMPAIGN_API_TOKEN} for env vars.')
 
     resources: str = Field(
         default="contacts,deals,accounts,lists,campaigns",
@@ -788,6 +788,13 @@ class ActiveCampaignIngestionComponent(Component, Model, Resolvable):
 
             context.log.info(f"Starting ActiveCampaign ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+            if self.api_token is None:
+                raise ValueError(
+                    f"{asset_name}: api_token is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
+
             config = {
                 "client": {
                     "base_url": f"https://{self.account}.api-us1.com/api/3",
@@ -929,6 +936,13 @@ class ActiveCampaignIngestionComponent(Component, Model, Resolvable):
                 f"Starting ActiveCampaign ingestion for {selected_names!r}, "
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
+
+            if self.api_token is None:
+                raise ValueError(
+                    f"{asset_name}: api_token is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
 
             config = {
                 "client": {

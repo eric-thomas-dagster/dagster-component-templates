@@ -390,7 +390,7 @@ class ScaleAIIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    api_key: str = Field(description="Scale AI API key, used as the HTTP Basic auth username (password is left blank).")
+    api_key: Optional[str] = Field(default=None, description="Scale AI API key, used as the HTTP Basic auth username (password is left blank).")
 
     resources: str = Field(
         default="tasks,batches,projects",
@@ -843,6 +843,13 @@ class ScaleAIIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Scale AI ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+                if component.api_key is None:
+                    raise ValueError(
+                        f"{component.asset_name}: api_key is not set. If it's templated from "
+                        "an environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
+
                 config_resources = _build_resources_config(resources)
                 config = {
                     "client": {
@@ -982,6 +989,13 @@ class ScaleAIIngestionComponent(Component, Model, Resolvable):
                 f"Starting Scale AI ingestion for {selected_names!r}, "
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
+
+            if component.api_key is None:
+                raise ValueError(
+                    f"{component.asset_name}: api_key is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
 
             config_resources = _build_resources_config(",".join(selected_names))
             config = {

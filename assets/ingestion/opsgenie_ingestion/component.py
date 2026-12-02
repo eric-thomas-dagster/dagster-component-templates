@@ -333,7 +333,7 @@ class OpsgenieIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    api_key: str = Field(description='Opsgenie API key. Use ${OPSGENIE_API_KEY} for env vars.')
+    api_key: Optional[str] = Field(default=None, description='Opsgenie API key. Use ${OPSGENIE_API_KEY} for env vars.')
 
     resources: str = Field(
         default="alerts,schedules,teams,users",
@@ -787,6 +787,13 @@ class OpsgenieIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Opsgenie ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+                if self.api_key is None:
+                    raise ValueError(
+                        f"{self.asset_name}: api_key is not set. If it's templated from an environment "
+                        "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                        "before this asset runs."
+                    )
+
                 resources_list = [r.strip() for r in resources.split(",")]
                 config = {
                     "client": {
@@ -929,6 +936,7 @@ class OpsgenieIngestionComponent(Component, Model, Resolvable):
                 f"Starting Opsgenie ingestion for {selected_names!r}, "
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
+
 
             config = {
                 "client": {

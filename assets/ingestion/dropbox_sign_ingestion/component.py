@@ -335,7 +335,7 @@ class DropboxSignIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    api_key: str = Field(description='Dropbox Sign API key, used as the HTTP Basic auth username (password is blank).')
+    api_key: Optional[str] = Field(default=None, description='Dropbox Sign API key, used as the HTTP Basic auth username (password is blank).')
 
     resources: str = Field(
         default="signature_requests,templates",
@@ -792,6 +792,13 @@ class DropboxSignIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Dropbox Sign ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+
+                if self.api_key is None:
+                    raise ValueError(
+                        f"{self.asset_name}: api_key is not set. If it's templated from an "
+                        "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": "https://api.hellosign.com/v3",
@@ -931,6 +938,13 @@ class DropboxSignIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+
+            if self.api_key is None:
+                raise ValueError(
+                    f"{self.asset_name}: api_key is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://api.hellosign.com/v3",

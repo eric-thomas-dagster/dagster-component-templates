@@ -334,7 +334,7 @@ class SurveyMonkeyIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    access_token: str = Field(description='SurveyMonkey OAuth2 access token. Use ${SURVEYMONKEY_ACCESS_TOKEN} for env vars.')
+    access_token: Optional[str] = Field(default=None, description='SurveyMonkey OAuth2 access token. Use ${SURVEYMONKEY_ACCESS_TOKEN} for env vars.')
 
     survey_id: Optional[str] = Field(default=None, description="Survey ID to pull responses for (required if 'responses' is in resources).")
 
@@ -788,6 +788,13 @@ class SurveyMonkeyIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting SurveyMonkey ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+                if self.access_token is None:
+                    raise ValueError(
+                        f"{self.asset_name}: access_token is not set. If it's templated from "
+                        "an environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
+
                 resources_list = [r.strip() for r in resources.split(",")]
                 config = {
                     "client": {
@@ -944,6 +951,13 @@ class SurveyMonkeyIngestionComponent(Component, Model, Resolvable):
                 f"Starting SurveyMonkey ingestion for {selected_names!r}, "
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
+
+            if self.access_token is None:
+                raise ValueError(
+                    f"{self.asset_name}: access_token is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
 
             config = {
                 "client": {

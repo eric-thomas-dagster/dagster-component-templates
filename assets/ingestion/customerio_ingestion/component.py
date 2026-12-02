@@ -335,7 +335,7 @@ class CustomerIOIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    app_api_key: str = Field(description='Customer.io App API bearer token.')
+    app_api_key: Optional[str] = Field(default=None, description='Customer.io App API bearer token.')
 
     resources: str = Field(
         default="campaigns,segments",
@@ -793,6 +793,13 @@ class CustomerIOIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Customer.io ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+
+                if self.app_api_key is None:
+                    raise ValueError(
+                        f"{self.asset_name}: app_api_key is not set. If it's templated from an "
+                        "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": "https://api.customer.io/v1",
@@ -932,6 +939,13 @@ class CustomerIOIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+
+            if self.app_api_key is None:
+                raise ValueError(
+                    f"{self.asset_name}: app_api_key is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://api.customer.io/v1",

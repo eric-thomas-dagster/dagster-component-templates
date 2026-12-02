@@ -334,7 +334,7 @@ class OptimizelyIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    access_token: str = Field(description='Optimizely Personal Access Token.')
+    access_token: Optional[str] = Field(default=None, description='Optimizely Personal Access Token.')
 
     project_id: Optional[str] = Field(default=None, description='Project ID. Required for experiments/audiences resources; not needed for projects.')
 
@@ -789,6 +789,13 @@ class OptimizelyIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Optimizely (Feature Experimentation) ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+                if self.access_token is None:
+                    raise ValueError(
+                        f"{self.asset_name}: access_token is not set. If it's templated from an environment "
+                        "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                        "before this asset runs."
+                    )
+
                 resources_list = [r.strip() for r in resources.split(",")]
                 config = {
                     "client": {
@@ -942,6 +949,7 @@ class OptimizelyIngestionComponent(Component, Model, Resolvable):
                 f"Starting Optimizely (Feature Experimentation) ingestion for {selected_names!r}, "
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
+
 
             config = {
                 "client": {

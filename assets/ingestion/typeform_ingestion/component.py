@@ -334,7 +334,7 @@ class TypeformIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    access_token: str = Field(description='Typeform personal access token. Use ${TYPEFORM_ACCESS_TOKEN} for env vars.')
+    access_token: Optional[str] = Field(default=None, description='Typeform personal access token. Use ${TYPEFORM_ACCESS_TOKEN} for env vars.')
 
     form_id: Optional[str] = Field(default=None, description="Specific form ID to pull responses for (required if 'responses' is in resources).")
 
@@ -789,6 +789,12 @@ class TypeformIngestionComponent(Component, Model, Resolvable):
                 context.log.info(f"Starting Typeform ingestion, destination={destination or 'duckdb (in-memory)'}")
 
                 resources_list = [r.strip() for r in resources.split(",")]
+                if self.access_token is None:
+                    raise ValueError(
+                        f"{self.asset_name}: access_token is not set. If it's templated from an environment "
+                        "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                        "before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": "https://api.typeform.com",
@@ -945,6 +951,12 @@ class TypeformIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+            if self.access_token is None:
+                raise ValueError(
+                    f"{self.asset_name}: access_token is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://api.typeform.com",

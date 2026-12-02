@@ -339,7 +339,7 @@ class TalkdeskIngestionComponent(Component, Model, Resolvable):
 
     client_id: str = Field(description='Talkdesk OAuth2 client_credentials client ID.')
 
-    client_secret: str = Field(description='Talkdesk OAuth2 client_credentials client secret.')
+    client_secret: Optional[str] = Field(default=None, description='Talkdesk OAuth2 client_credentials client secret.')
 
     resources: str = Field(
         default="contacts,campaigns",
@@ -798,6 +798,13 @@ class TalkdeskIngestionComponent(Component, Model, Resolvable):
 
                 import requests as _requests
 
+                if self.client_secret is None:
+                    raise ValueError(
+                        f"{self.asset_name}: client_secret is not set. If it's templated from "
+                        "an environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
+
                 resources_list = [r.strip() for r in resources.split(",")]
 
                 _token_resp = _requests.post(
@@ -955,6 +962,13 @@ class TalkdeskIngestionComponent(Component, Model, Resolvable):
                 f"Starting Talkdesk ingestion for {selected_names!r}, "
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
+
+            if self.client_secret is None:
+                raise ValueError(
+                    f"{self.asset_name}: client_secret is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
 
             _token_resp = _requests.post(
                 f"https://{self.account_subdomain}.talkdesk.com/oauth/token",

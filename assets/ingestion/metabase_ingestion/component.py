@@ -339,7 +339,7 @@ class MetabaseIngestionComponent(Component, Model, Resolvable):
 
     instance_url: str = Field(description='Base URL of your Metabase instance (self-hosted or Cloud).')
 
-    api_key: str = Field(description='Metabase API key (newer versions; Settings > Admin > API Keys).')
+    api_key: Optional[str] = Field(default=None, description='Metabase API key (newer versions; Settings > Admin > API Keys).')
 
     resources: str = Field(
         default="databases,cards,collections",
@@ -792,6 +792,13 @@ class MetabaseIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Metabase ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+                if self.api_key is None:
+                    raise ValueError(
+                        f"{self.asset_name}: api_key is not set. If it's templated from an environment "
+                        "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                        "before this asset runs."
+                    )
+
                 resources_list = [r.strip() for r in resources.split(",")]
                 config = {
                     "client": {
@@ -940,6 +947,13 @@ class MetabaseIngestionComponent(Component, Model, Resolvable):
                 f"Starting Metabase ingestion for {selected_names!r}, "
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
+
+            if self.api_key is None:
+                raise ValueError(
+                    f"{self.asset_name}: api_key is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
 
             config = {
                 "client": {

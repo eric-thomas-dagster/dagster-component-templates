@@ -334,7 +334,7 @@ class PandaDocIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    api_key: str = Field(description='PandaDoc API key.')
+    api_key: Optional[str] = Field(default=None, description='PandaDoc API key.')
 
     resources: str = Field(
         default="documents,templates",
@@ -793,6 +793,13 @@ class PandaDocIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting PandaDoc ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+                if self.api_key is None:
+                    raise ValueError(
+                        f"{self.asset_name}: api_key is not set. If it's templated from an environment "
+                        "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                        "before this asset runs."
+                    )
+
                 config = {
                     "client": {
                         "base_url": "https://api.pandadoc.com/public/v1",
@@ -935,6 +942,7 @@ class PandaDocIngestionComponent(Component, Model, Resolvable):
                 f"Starting PandaDoc ingestion for {selected_names!r}, "
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
+
 
             config = {
                 "client": {

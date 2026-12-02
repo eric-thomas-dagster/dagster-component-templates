@@ -353,7 +353,7 @@ class MatomoIngestionComponent(Component, Model, Resolvable):
 
     api_url: str = Field(description="Matomo instance URL (e.g., https://analytics.example.com)")
 
-    api_token: str = Field(description="Matomo API token for authentication")
+    api_token: Optional[str] = Field(default=None, description="Matomo API token for authentication")
 
     site_id: str = Field(description="Matomo site ID to extract data from")
 
@@ -886,6 +886,13 @@ class MatomoIngestionComponent(Component, Model, Resolvable):
                     f"destination={destination or 'duckdb (in-memory)'}"
                 )
 
+                if api_token is None:
+                    raise ValueError(
+                        f"{asset_name}: api_token is not set. If it's templated from an environment "
+                        "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                        "before this asset runs."
+                    )
+
                 pipeline = dlt.pipeline(
                     pipeline_name=f"{asset_name}_pipeline",
                     destination=component._resolve_destination_with_bucket(),
@@ -1021,6 +1028,13 @@ class MatomoIngestionComponent(Component, Model, Resolvable):
                 f"Starting Matomo ingestion for {selected_reports!r}: site={site_id}, "
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
+
+            if api_token is None:
+                raise ValueError(
+                    f"{asset_name}: api_token is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
 
             pipeline = dlt.pipeline(
                 pipeline_name=f"{asset_name}_pipeline",

@@ -338,7 +338,7 @@ class HoneycombIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    api_key: str = Field(description='Honeycomb API key.')
+    api_key: Optional[str] = Field(default=None, description='Honeycomb API key.')
 
     eu_instance: Optional[bool] = Field(default=None, description='Set true if your Honeycomb environment is hosted in the EU (api.eu1.honeycomb.io).')
 
@@ -773,8 +773,15 @@ class HoneycombIngestionComponent(Component, Model, Resolvable):
 
             context.log.info(f"Starting Honeycomb ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+
             resources_list = [r.strip() for r in resources.split(",")]
             _base = "https://api.eu1.honeycomb.io" if self.eu_instance else "https://api.honeycomb.io"
+            if self.api_key is None:
+                raise ValueError(
+                    f"{self.asset_name}: api_key is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": _base,

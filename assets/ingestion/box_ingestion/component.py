@@ -341,7 +341,7 @@ class BoxIngestionComponent(Component, Model, Resolvable):
 
     client_id: str = Field(description='Box app client ID (configured for Client Credentials Grant).')
 
-    client_secret: str = Field(description='Box app client secret.')
+    client_secret: Optional[str] = Field(default=None, description='Box app client secret.')
 
     box_subject_type: str = Field(description="Box CCG subject type: 'enterprise' or 'user'.")
 
@@ -797,6 +797,13 @@ class BoxIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Box ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+                if self.client_secret is None:
+                    raise ValueError(
+                        f"{asset_name}: client_secret is not set. If it's templated from an environment "
+                        "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                        "before this asset runs."
+                    )
+
                 import requests as _requests
 
                 _token_resp = _requests.post(
@@ -955,6 +962,13 @@ class BoxIngestionComponent(Component, Model, Resolvable):
                 return
 
             context.log.info(f"Starting Box ingestion for {selected_names!r}, destination={destination or 'duckdb (in-memory)'}")
+
+            if self.client_secret is None:
+                raise ValueError(
+                    f"{asset_name}: client_secret is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
 
             import requests as _requests
 

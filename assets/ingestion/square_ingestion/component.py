@@ -333,7 +333,7 @@ class SquareIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    access_token: str = Field(description='Square access token (Personal Access Token or OAuth2 token).')
+    access_token: Optional[str] = Field(default=None, description='Square access token (Personal Access Token or OAuth2 token).')
 
     resources: str = Field(
         default="customers,payments",
@@ -785,6 +785,13 @@ class SquareIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Square ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+                if self.access_token is None:
+                    raise ValueError(
+                        f"{self.asset_name}: access_token is not set. If it's templated from "
+                        "an environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
+
                 resources_list = [r.strip() for r in resources.split(",")]
                 config = {
                     "client": {
@@ -933,6 +940,13 @@ class SquareIngestionComponent(Component, Model, Resolvable):
                 f"Starting Square ingestion for {selected_names!r}, "
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
+
+            if component.access_token is None:
+                raise ValueError(
+                    f"{component.asset_name}: access_token is not set. If it's templated from "
+                    "an environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
 
             config = {
                 "client": {

@@ -335,7 +335,7 @@ class GreenhouseHarvestIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    api_key: str = Field(description='Greenhouse Harvest API key (HTTP Basic username, blank password). Use ${GREENHOUSE_API_KEY} for env vars.')
+    api_key: Optional[str] = Field(default=None, description='Greenhouse Harvest API key (HTTP Basic username, blank password). Use ${GREENHOUSE_API_KEY} for env vars.')
 
     resources: str = Field(
         default="applications,candidates,jobs,job_posts,offers",
@@ -786,6 +786,13 @@ class GreenhouseHarvestIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Greenhouse ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+
+                if self.api_key is None:
+                    raise ValueError(
+                        f"{self.asset_name}: api_key is not set. If it's templated from an "
+                        "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": "https://harvest.greenhouse.io/v1",
@@ -928,6 +935,13 @@ class GreenhouseHarvestIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+
+            if self.api_key is None:
+                raise ValueError(
+                    f"{self.asset_name}: api_key is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://harvest.greenhouse.io/v1",

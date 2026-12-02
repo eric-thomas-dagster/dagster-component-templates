@@ -335,7 +335,7 @@ class CloseCrmIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    api_key: str = Field(description='Close API key (used as HTTP Basic username, blank password). Use ${CLOSE_API_KEY} for env vars.')
+    api_key: Optional[str] = Field(default=None, description='Close API key (used as HTTP Basic username, blank password). Use ${CLOSE_API_KEY} for env vars.')
 
     resources: str = Field(
         default="leads,contacts,activities,opportunities",
@@ -794,6 +794,13 @@ class CloseCrmIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Close CRM ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+
+                if self.api_key is None:
+                    raise ValueError(
+                        f"{self.asset_name}: api_key is not set. If it's templated from an "
+                        "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": "https://api.close.com/api/v1",
@@ -934,6 +941,13 @@ class CloseCrmIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+
+            if component.api_key is None:
+                raise ValueError(
+                    f"{component.asset_name}: api_key is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://api.close.com/api/v1",

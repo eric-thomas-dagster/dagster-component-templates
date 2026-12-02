@@ -335,7 +335,7 @@ class AdpWorkforceNowIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    access_token: str = Field(description='ADP OAuth2 access token (obtained via mutual-TLS client credentials flow -- see README). Use ${ADP_ACCESS_TOKEN} for env vars.')
+    access_token: Optional[str] = Field(default=None, description='ADP OAuth2 access token (obtained via mutual-TLS client credentials flow -- see README). Use ${ADP_ACCESS_TOKEN} for env vars.')
 
     resources: str = Field(
         default="workers,work_assignments",
@@ -785,6 +785,12 @@ class AdpWorkforceNowIngestionComponent(Component, Model, Resolvable):
 
             context.log.info(f"Starting ADP Workforce Now ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+            if self.access_token is None:
+                raise ValueError(
+                    f"{asset_name}: access_token is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://api.adp.com",
@@ -934,6 +940,12 @@ class AdpWorkforceNowIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+            if self.access_token is None:
+                raise ValueError(
+                    f"{asset_name}: access_token is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://api.adp.com",

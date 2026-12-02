@@ -405,7 +405,7 @@ class ChorusByZoomInfoIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    api_token: str = Field(description="Chorus by ZoomInfo API token, sent as the raw 'Authorization' header value (NO 'Bearer ' prefix). Generated under Settings -> API in the Chorus app.")
+    api_token: Optional[str] = Field(default=None, description="Chorus by ZoomInfo API token, sent as the raw 'Authorization' header value (NO 'Bearer ' prefix). Generated under Settings -> API in the Chorus app.")
 
     resources: str = Field(
         default="engagements,users",
@@ -855,7 +855,14 @@ class ChorusByZoomInfoIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Chorus by ZoomInfo ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+
                 config_resources = _build_resources_config(resources)
+                if component.api_token is None:
+                    raise ValueError(
+                        f"{component.asset_name}: api_token is not set. If it's templated from an "
+                        "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": "https://chorus.ai",
@@ -995,7 +1002,14 @@ class ChorusByZoomInfoIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+
             config_resources = _build_resources_config(",".join(selected_names))
+            if component.api_token is None:
+                raise ValueError(
+                    f"{component.asset_name}: api_token is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://chorus.ai",

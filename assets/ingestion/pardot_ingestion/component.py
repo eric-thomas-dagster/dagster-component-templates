@@ -406,8 +406,8 @@ class PardotIngestionComponent(Component, Model, Resolvable):
         description="Pardot/Account Engagement Business Unit ID (18 chars, starts with '0Uv'; found in Account Engagement Settings -> Business Unit Id). Sent as the required Pardot-Business-Unit-Id header on every request."
     )
     client_id: str = Field(description="Salesforce Connected App Consumer Key, used for the OAuth2 refresh_token exchange.")
-    client_secret: str = Field(description="Salesforce Connected App Consumer Secret, used for the OAuth2 refresh_token exchange.")
-    refresh_token: str = Field(description="OAuth2 refresh token obtained once via the Connected App's OAuth consent flow.")
+    client_secret: Optional[str] = Field(default=None, description="Salesforce Connected App Consumer Secret, used for the OAuth2 refresh_token exchange.")
+    refresh_token: Optional[str] = Field(default=None, description="OAuth2 refresh token obtained once via the Connected App's OAuth consent flow.")
     use_sandbox: bool = Field(
         default=False,
         description="If True, authenticate against test.salesforce.com and use the pi.demo.pardot.com API host instead of production.",
@@ -849,6 +849,14 @@ class PardotIngestionComponent(Component, Model, Resolvable):
             )
 
         def _get_access_token():
+            _missing = [n for n, v in [("client_secret", component.client_secret), ("refresh_token", component.refresh_token)] if v is None]
+            if _missing:
+                raise ValueError(
+                    f"{asset_name}: missing required credential field(s): {', '.join(_missing)}. "
+                    "If templated from environment variables (e.g. \"{{ env.YOUR_VAR }}\"), make sure "
+                    "they have values before this asset runs."
+                )
+
             import requests as _requests
 
             _login_host = "test.salesforce.com" if use_sandbox else "login.salesforce.com"

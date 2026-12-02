@@ -339,7 +339,7 @@ class FronteggIngestionComponent(Component, Model, Resolvable):
 
     client_id: str = Field(description='Frontegg vendor client ID.')
 
-    api_key: str = Field(description='Frontegg vendor API key/secret.')
+    api_key: Optional[str] = Field(default=None, description='Frontegg vendor API key/secret.')
 
     region: Optional[str] = Field(default=None, description="Frontegg region: 'us' (default), 'eu', 'ca', or 'au'.")
 
@@ -776,6 +776,13 @@ class FronteggIngestionComponent(Component, Model, Resolvable):
 
         def _fetch_access_token():
             import requests as _requests
+
+            if component.api_key is None:
+                raise ValueError(
+                    f"{asset_name}: api_key is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
 
             _region_map = {"eu": "api.frontegg.com", "us": "api.us.frontegg.com", "ca": "api.ca.frontegg.com", "au": "api.au.frontegg.com"}
             _base = f"https://{_region_map.get(component.region or 'eu', 'api.frontegg.com')}"

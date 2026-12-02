@@ -106,6 +106,13 @@ def _mint_hotjar_token(client_id: str, client_secret: str, api_base: str = HOTJA
     """
     import requests
 
+    if client_secret is None:
+        raise ValueError(
+            "client_secret is not set. If it's templated from an environment variable "
+            "(e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value before "
+            "this asset runs."
+        )
+
     response = requests.post(
         f"{api_base}/oauth/token",
         data={
@@ -520,7 +527,7 @@ class HotjarIngestionComponent(Component, Model, Resolvable):
             "Hotjar app under Organization Settings -> API."
         )
     )
-    client_secret: str = Field(
+    client_secret: Optional[str] = Field(default=None,
         description=(
             "Hotjar API client secret (OAuth2 client_credentials flow), generated "
             "alongside client_id in the Hotjar app under Organization Settings -> API."

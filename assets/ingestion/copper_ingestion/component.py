@@ -336,7 +336,7 @@ class CopperIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    api_key: str = Field(description='Copper API key. Use ${COPPER_API_KEY} for env vars.')
+    api_key: Optional[str] = Field(default=None, description='Copper API key. Use ${COPPER_API_KEY} for env vars.')
 
     user_email: str = Field(description='Email of the Copper user the API key belongs to (required by Copper as X-PW-UserEmail).')
 
@@ -791,6 +791,13 @@ class CopperIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Copper CRM ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+
+                if self.api_key is None:
+                    raise ValueError(
+                        f"{self.asset_name}: api_key is not set. If it's templated from an "
+                        "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": "https://api.copper.com/developer_api/v1",
@@ -931,6 +938,13 @@ class CopperIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+
+            if self.api_key is None:
+                raise ValueError(
+                    f"{self.asset_name}: api_key is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://api.copper.com/developer_api/v1",

@@ -338,7 +338,7 @@ class BigCommerceIngestionComponent(Component, Model, Resolvable):
 
     store_hash: str = Field(description="BigCommerce store hash (from your store's API path).")
 
-    access_token: str = Field(description='BigCommerce API access token, sent as the X-Auth-Token header.')
+    access_token: Optional[str] = Field(default=None, description='BigCommerce API access token, sent as the X-Auth-Token header.')
 
     resources: str = Field(
         default="products,customers",
@@ -788,6 +788,12 @@ class BigCommerceIngestionComponent(Component, Model, Resolvable):
 
             context.log.info(f"Starting BigCommerce ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+            if self.access_token is None:
+                raise ValueError(
+                    f"{asset_name}: access_token is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": f"https://api.bigcommerce.com/stores/{self.store_hash}/v3",
@@ -937,6 +943,12 @@ class BigCommerceIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+            if self.access_token is None:
+                raise ValueError(
+                    f"{asset_name}: access_token is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": f"https://api.bigcommerce.com/stores/{self.store_hash}/v3",

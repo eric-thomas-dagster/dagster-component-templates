@@ -366,8 +366,8 @@ class DropboxIngestionComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
     client_id: str = Field(description="Dropbox app client ID (used for the OAuth2 refresh-token exchange).")
-    client_secret: str = Field(description="Dropbox app client secret.")
-    refresh_token: str = Field(description="OAuth2 refresh token obtained once via Dropbox's OAuth consent flow (token_access_type=offline) -- Dropbox deprecated long-lived static access tokens, so there is no simpler static-token path.")
+    client_secret: Optional[str] = Field(default=None, description="Dropbox app client secret.")
+    refresh_token: Optional[str] = Field(default=None, description="OAuth2 refresh token obtained once via Dropbox's OAuth consent flow (token_access_type=offline) -- Dropbox deprecated long-lived static access tokens, so there is no simpler static-token path.")
     folder_path: str = Field(default="", description="Dropbox folder path to list, e.g. '/Reports'. Empty string lists the root.")
     recursive: bool = Field(default=True, description="List all nested subfolders' contents too, not just the immediate folder.")
 
@@ -806,6 +806,14 @@ class DropboxIngestionComponent(Component, Model, Resolvable):
             context.log.info(f"Starting Dropbox ingestion, destination={destination or 'duckdb (in-memory)'}")
 
             resources_list = [r.strip() for r in resources.split(",")]
+
+            _missing = [n for n, v in [("client_secret", client_secret), ("refresh_token", refresh_token)] if v is None]
+            if _missing:
+                raise ValueError(
+                    f"{asset_name}: missing required credential field(s): {', '.join(_missing)}. "
+                    "If templated from environment variables (e.g. \"{{ env.YOUR_VAR }}\"), make sure "
+                    "they have values before this asset runs."
+                )
 
             _token_resp = requests.post(
                 "https://api.dropboxapi.com/oauth2/token",

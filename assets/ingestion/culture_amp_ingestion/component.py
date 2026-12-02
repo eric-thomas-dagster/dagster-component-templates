@@ -118,7 +118,7 @@ def _build_resources_config(resources: str) -> List[Dict[str, Any]]:
     return config_resources
 
 
-def _build_auth_config(client_id: str, client_secret: str, scopes: str) -> Dict[str, Any]:
+def _build_auth_config(client_id: str, client_secret: Optional[str], scopes: str) -> Dict[str, Any]:
     """Build dlt's built-in `oauth2_client_credentials` auth config for
     Culture Amp's OAuth2 Client Credentials flow.
 
@@ -127,6 +127,12 @@ def _build_auth_config(client_id: str, client_secret: str, scopes: str) -> Dict[
     `access_token_request_data` passthrough -- Culture Amp's token endpoint
     requires this in addition to client_id/client_secret/grant_type.
     """
+    if client_secret is None:
+        raise ValueError(
+            "culture_amp_ingestion: client_secret is not set. If it's templated from an "
+            "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has "
+            "a value before this asset runs."
+        )
     scope_list = [s.strip() for s in scopes.split(",") if s.strip()]
     return {
         "type": "oauth2_client_credentials",
@@ -442,7 +448,7 @@ class CultureAmpIngestionComponent(Component, Model, Resolvable):
     client_id: str = Field(
         description="Culture Amp Partner API OAuth2 client ID, issued when your integration is registered as a Culture Amp Product & Technology Partner."
     )
-    client_secret: str = Field(
+    client_secret: Optional[str] = Field(default=None,
         description="Culture Amp Partner API OAuth2 client secret, paired with client_id."
     )
     scopes: str = Field(

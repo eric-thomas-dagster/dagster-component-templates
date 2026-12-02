@@ -203,7 +203,7 @@ class EClinicalWorksIngestionComponent(Component, Model, Resolvable):
         description="Practice code, if not already embedded in base_url. When set, appended as the final base_url path segment.",
     )
     client_id: str = Field(description="OAuth 2.0 client ID from your eClinicalWorks backend-services app registration.")
-    private_key: str = Field(description="RSA private key (PEM format) matching the public key/JWKS registered on the app.")
+    private_key: Optional[str] = Field(default=None, description="RSA private key (PEM format) matching the public key/JWKS registered on the app.")
     kid: Optional[str] = Field(default=None, description="Key ID matching the registered JWK, if your app registration uses a JWK Set (not a single uploaded public key). Included as the JWT header 'kid' when set.")
     token_endpoint: Optional[str] = Field(
         default=None,
@@ -374,6 +374,12 @@ class EClinicalWorksIngestionComponent(Component, Model, Resolvable):
         return self.base_url
 
     def _get_access_token(self) -> str:
+        if self.private_key is None:
+            raise ValueError(
+                f"{self.asset_name}: private_key is not set. If it's templated from an environment "
+                "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                "before this asset runs."
+            )
         base_url = self._resolved_base_url()
         token_endpoint = self.token_endpoint or discover_smart_token_endpoint(base_url)
         return exchange_smart_backend_services_token(token_endpoint, self.client_id, self.private_key, self.scope, self.kid)

@@ -338,7 +338,7 @@ class BasecampIngestionComponent(Component, Model, Resolvable):
 
     account_id: str = Field(description='Basecamp account ID (from your Basecamp URL).')
 
-    access_token: str = Field(description='Basecamp OAuth2 access token. Use ${BASECAMP_ACCESS_TOKEN} for env vars.')
+    access_token: Optional[str] = Field(default=None, description='Basecamp OAuth2 access token. Use ${BASECAMP_ACCESS_TOKEN} for env vars.')
 
     resources: str = Field(
         default="projects",
@@ -771,6 +771,12 @@ class BasecampIngestionComponent(Component, Model, Resolvable):
             context.log.info(f"Starting Basecamp ingestion, destination={destination or 'duckdb (in-memory)'}")
 
             resources_list = [r.strip() for r in resources.split(",")]
+            if self.access_token is None:
+                raise ValueError(
+                    f"{asset_name}: access_token is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": f"https://3.basecampapi.com/{self.account_id}",

@@ -334,7 +334,7 @@ class StatsigIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    console_api_key: str = Field(description='Statsig Console API key.')
+    console_api_key: Optional[str] = Field(default=None, description='Statsig Console API key.')
 
     project_id: Optional[str] = Field(default=None, description='Project ID. Required for feature_gates/dynamic_configs/experiments resources; not needed for projects.')
 
@@ -791,6 +791,13 @@ class StatsigIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Statsig ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+                if self.console_api_key is None:
+                    raise ValueError(
+                        f"{self.asset_name}: console_api_key is not set. If it's templated from "
+                        "an environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
+
                 resources_list = [r.strip() for r in resources.split(",")]
                 config = {
                     "client": {
@@ -945,6 +952,13 @@ class StatsigIngestionComponent(Component, Model, Resolvable):
                 f"Starting Statsig ingestion for {selected_names!r}, "
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
+
+            if component.console_api_key is None:
+                raise ValueError(
+                    f"{component.asset_name}: console_api_key is not set. If it's templated from "
+                    "an environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
 
             config = {
                 "client": {

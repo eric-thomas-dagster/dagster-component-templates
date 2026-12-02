@@ -321,9 +321,9 @@ class QuickBooksIngestionComponent(Component, Model, Resolvable):
 
     client_id: str = Field(description='QuickBooks app client ID (used for the OAuth2 refresh-token exchange).')
 
-    client_secret: str = Field(description='QuickBooks app client secret.')
+    client_secret: Optional[str] = Field(default=None, description='QuickBooks app client secret.')
 
-    refresh_token: str = Field(description="OAuth2 refresh token obtained once via QuickBooks' OAuth consent flow. Expires after ~100 days of inactivity.")
+    refresh_token: Optional[str] = Field(default=None, description="OAuth2 refresh token obtained once via QuickBooks' OAuth consent flow. Expires after ~100 days of inactivity.")
 
     realm_id: str = Field(description='QuickBooks company (realm) ID.')
 
@@ -760,6 +760,14 @@ class QuickBooksIngestionComponent(Component, Model, Resolvable):
 
         def _fetch_access_token():
             import requests as _requests
+
+            _missing = [n for n, v in [("client_secret", self.client_secret), ("refresh_token", self.refresh_token)] if v is None]
+            if _missing:
+                raise ValueError(
+                    f"{self.asset_name}: missing required credential field(s): {', '.join(_missing)}. "
+                    "If templated from environment variables (e.g. \"{{ env.YOUR_VAR }}\"), make sure "
+                    "they have values before this asset runs."
+                )
 
             _token_resp = _requests.post(
                 "https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer",

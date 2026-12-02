@@ -339,7 +339,7 @@ class ZuoraIngestionComponent(Component, Model, Resolvable):
 
     client_id: str = Field(description='Zuora OAuth client ID.')
 
-    client_secret: str = Field(description='Zuora OAuth client secret.')
+    client_secret: Optional[str] = Field(default=None, description='Zuora OAuth client secret.')
 
     resources: str = Field(
         default="accounts,subscriptions",
@@ -784,6 +784,12 @@ class ZuoraIngestionComponent(Component, Model, Resolvable):
             import requests as _requests
 
             _base = self.base_url.rstrip("/")
+            if self.client_secret is None:
+                raise ValueError(
+                    f"{self.asset_name}: client_secret is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
             _token_resp = _requests.post(
                 f"{_base}/oauth/token",
                 data={"grant_type": "client_credentials", "client_id": self.client_id, "client_secret": self.client_secret},

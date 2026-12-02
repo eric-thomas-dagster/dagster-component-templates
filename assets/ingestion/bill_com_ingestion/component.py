@@ -340,7 +340,7 @@ class BillComIngestionComponent(Component, Model, Resolvable):
 
     username: str = Field(description='Bill.com login username.')
 
-    password: str = Field(description='Bill.com login password.')
+    password: Optional[str] = Field(default=None, description='Bill.com login password.')
 
     organization_id: str = Field(description='Bill.com organization ID.')
 
@@ -794,6 +794,13 @@ class BillComIngestionComponent(Component, Model, Resolvable):
 
             context.log.info(f"Starting Bill.com ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+            if self.password is None:
+                raise ValueError(
+                    f"{asset_name}: password is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
+
             import requests as _requests
 
             _login_resp = _requests.post(
@@ -959,6 +966,13 @@ class BillComIngestionComponent(Component, Model, Resolvable):
                 f"Starting Bill.com ingestion for {selected_names!r}, "
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
+
+            if self.password is None:
+                raise ValueError(
+                    f"{asset_name}: password is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
 
             _login_resp = _requests.post(
                 "https://gateway.bill.com/connect/v3/login",

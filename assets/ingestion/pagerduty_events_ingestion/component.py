@@ -308,7 +308,7 @@ class PagerDutyIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    api_token: str = Field(description='PagerDuty REST API token. Use ${PAGERDUTY_API_TOKEN} for env vars.')
+    api_token: Optional[str] = Field(default=None, description='PagerDuty REST API token. Use ${PAGERDUTY_API_TOKEN} for env vars.')
 
     resources: str = Field(
         default="incidents,services,schedules",
@@ -742,6 +742,13 @@ class PagerDutyIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting PagerDuty ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+                if self.api_token is None:
+                    raise ValueError(
+                        f"{self.asset_name}: api_token is not set. If it's templated from an environment "
+                        "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                        "before this asset runs."
+                    )
+
                 config = {
                     "client": {
                         "base_url": "https://api.pagerduty.com",
@@ -888,6 +895,7 @@ class PagerDutyIngestionComponent(Component, Model, Resolvable):
                 f"Starting PagerDuty ingestion for {selected_names!r}, "
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
+
 
             config = {
                 "client": {

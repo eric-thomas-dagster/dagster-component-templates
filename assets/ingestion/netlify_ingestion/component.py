@@ -424,7 +424,7 @@ class NetlifyIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    access_token: str = Field(
+    access_token: Optional[str] = Field(default=None,
         description=(
             "Netlify personal access token (Bearer), generated at app.netlify.com "
             "under User settings > Applications > Personal access tokens."
@@ -898,7 +898,14 @@ class NetlifyIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Netlify ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+
                 config_resources = _build_resources_config(resources, site_id)
+                if component.access_token is None:
+                    raise ValueError(
+                        f"{component.asset_name}: access_token is not set. If it's templated from an "
+                        "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": "https://api.netlify.com/api/v1/",
@@ -1038,7 +1045,14 @@ class NetlifyIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+
             config_resources = _build_resources_config(",".join(selected_names), site_id)
+            if component.access_token is None:
+                raise ValueError(
+                    f"{component.asset_name}: access_token is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://api.netlify.com/api/v1/",

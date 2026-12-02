@@ -342,7 +342,7 @@ class BitbucketIngestionComponent(Component, Model, Resolvable):
 
     email: str = Field(description='Atlassian account email for HTTP Basic auth.')
 
-    api_token: str = Field(description='Atlassian API token (scoped), used as the Basic auth password.')
+    api_token: Optional[str] = Field(default=None, description='Atlassian API token (scoped), used as the Basic auth password.')
 
     repo_slug: Optional[str] = Field(default=None, description='Repository slug. Required for pullrequests/commits/issues resources; not needed for repositories.')
 
@@ -794,6 +794,12 @@ class BitbucketIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Bitbucket ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+                if self.api_token is None:
+                    raise ValueError(
+                        f"{asset_name}: api_token is not set. If it's templated from an environment "
+                        "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                        "before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": "https://api.bitbucket.org/2.0",
@@ -945,6 +951,12 @@ class BitbucketIngestionComponent(Component, Model, Resolvable):
 
             context.log.info(f"Starting Bitbucket ingestion for {selected_names!r}, destination={destination or 'duckdb (in-memory)'}")
 
+            if self.api_token is None:
+                raise ValueError(
+                    f"{asset_name}: api_token is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://api.bitbucket.org/2.0",

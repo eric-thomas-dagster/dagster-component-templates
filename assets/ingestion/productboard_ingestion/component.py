@@ -308,7 +308,7 @@ class ProductboardIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    access_token: str = Field(description='Productboard API access token.')
+    access_token: Optional[str] = Field(default=None, description='Productboard API access token.')
 
     resources: str = Field(
         default="notes,features",
@@ -758,6 +758,13 @@ class ProductboardIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Productboard ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+                if self.access_token is None:
+                    raise ValueError(
+                        f"{self.asset_name}: access_token is not set. If it's templated from "
+                        "an environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
+
                 config = {
                     "client": {
                         "base_url": "https://api.productboard.com",
@@ -897,6 +904,13 @@ class ProductboardIngestionComponent(Component, Model, Resolvable):
                 f"Starting Productboard ingestion for {selected_names!r}, "
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
+
+            if component.access_token is None:
+                raise ValueError(
+                    f"{component.asset_name}: access_token is not set. If it's templated from "
+                    "an environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
 
             config = {
                 "client": {

@@ -336,7 +336,7 @@ class LeverIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    api_key: str = Field(description='Lever API key (HTTP Basic username, blank password). Use ${LEVER_API_KEY} for env vars.')
+    api_key: Optional[str] = Field(default=None, description='Lever API key (HTTP Basic username, blank password). Use ${LEVER_API_KEY} for env vars.')
 
     resources: str = Field(
         default="opportunities,postings,users,stages",
@@ -787,7 +787,14 @@ class LeverIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Lever ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+
                 resources_list = [r.strip() for r in resources.split(",")]
+                if self.api_key is None:
+                    raise ValueError(
+                        f"{self.asset_name}: api_key is not set. If it's templated from an "
+                        "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": "https://api.lever.co/v1",
@@ -930,6 +937,13 @@ class LeverIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+
+            if self.api_key is None:
+                raise ValueError(
+                    f"{self.asset_name}: api_key is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://api.lever.co/v1",

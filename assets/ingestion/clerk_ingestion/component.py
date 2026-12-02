@@ -335,7 +335,7 @@ class ClerkIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    secret_key: str = Field(description='Clerk secret key (starts with sk_).')
+    secret_key: Optional[str] = Field(default=None, description='Clerk secret key (starts with sk_).')
 
     resources: str = Field(
         default="users,organizations",
@@ -793,6 +793,13 @@ class ClerkIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Clerk ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+
+                if self.secret_key is None:
+                    raise ValueError(
+                        f"{self.asset_name}: secret_key is not set. If it's templated from an "
+                        "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": "https://api.clerk.com/v1",
@@ -932,6 +939,13 @@ class ClerkIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+
+            if self.secret_key is None:
+                raise ValueError(
+                    f"{self.asset_name}: secret_key is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://api.clerk.com/v1",

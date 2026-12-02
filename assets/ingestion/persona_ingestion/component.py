@@ -333,7 +333,7 @@ class PersonaIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    api_key: str = Field(description='Persona API key.')
+    api_key: Optional[str] = Field(default=None, description='Persona API key.')
 
     resources: str = Field(
         default="inquiries,accounts",
@@ -792,6 +792,13 @@ class PersonaIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Persona ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+                if self.api_key is None:
+                    raise ValueError(
+                        f"{self.asset_name}: api_key is not set. If it's templated from an "
+                        "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
+
                 config = {
                     "client": {
                         "base_url": "https://api.withpersona.com/api/v1",
@@ -934,6 +941,13 @@ class PersonaIngestionComponent(Component, Model, Resolvable):
                 f"Starting Persona ingestion for {selected_names!r}, "
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
+
+            if component.api_key is None:
+                raise ValueError(
+                    f"{component.asset_name}: api_key is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
 
             config = {
                 "client": {

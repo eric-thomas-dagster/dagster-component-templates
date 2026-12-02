@@ -153,8 +153,8 @@ class Dv360IngestionComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
     client_id: str = Field(description="Google OAuth 2.0 Client ID.")
-    client_secret: str = Field(description="Google OAuth 2.0 Client Secret.")
-    refresh_token: str = Field(
+    client_secret: Optional[str] = Field(default=None, description="Google OAuth 2.0 Client Secret.")
+    refresh_token: Optional[str] = Field(default=None,
         description=(
             "Google OAuth 2.0 Refresh Token. Must have been issued with the "
             "'https://www.googleapis.com/auth/display-video' scope granted -- this "
@@ -330,6 +330,13 @@ class Dv360IngestionComponent(Component, Model, Resolvable):
         return ComponentFormConfig(label='DV360 Ingestion', editable=True)
 
     def _get_access_token(self) -> str:
+        _missing = [n for n, v in [("client_secret", self.client_secret), ("refresh_token", self.refresh_token)] if v is None]
+        if _missing:
+            raise ValueError(
+                f"{self.asset_name}: missing required credential field(s): {', '.join(_missing)}. "
+                "If templated from environment variables (e.g. \"{{ env.YOUR_VAR }}\"), make sure "
+                "they have values before this asset runs."
+            )
         return exchange_google_refresh_token(self.client_id, self.client_secret, self.refresh_token)
 
     def _build_rest_api_config(self, resources_list, access_token: str) -> Dict[str, Any]:

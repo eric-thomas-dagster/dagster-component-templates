@@ -339,9 +339,9 @@ class ZohoDeskIngestionComponent(Component, Model, Resolvable):
 
     client_id: str = Field(description='Zoho app client ID (used for the OAuth2 refresh-token exchange).')
 
-    client_secret: str = Field(description='Zoho app client secret.')
+    client_secret: Optional[str] = Field(default=None, description='Zoho app client secret.')
 
-    refresh_token: str = Field(description="OAuth2 refresh token obtained once via Zoho's OAuth consent flow.")
+    refresh_token: Optional[str] = Field(default=None, description="OAuth2 refresh token obtained once via Zoho's OAuth consent flow.")
 
     org_id: str = Field(description='Zoho Desk organization ID (required on most API calls).')
 
@@ -791,6 +791,13 @@ class ZohoDeskIngestionComponent(Component, Model, Resolvable):
             import requests as _requests
 
             _dc = self.datacenter or "com"
+            _missing = [n for n, v in [("refresh_token", self.refresh_token), ("client_secret", self.client_secret)] if v is None]
+            if _missing:
+                raise ValueError(
+                    f"{self.asset_name}: missing required credential field(s): {', '.join(_missing)}. "
+                    "If templated from environment variables (e.g. \"{{ env.YOUR_VAR }}\"), make sure "
+                    "they have values before this asset runs."
+                )
             _token_resp = _requests.post(
                 f"https://accounts.zoho.{_dc}/oauth/v2/token",
                 data={

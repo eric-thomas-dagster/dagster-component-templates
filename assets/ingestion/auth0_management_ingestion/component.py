@@ -341,7 +341,7 @@ class Auth0ManagementIngestionComponent(Component, Model, Resolvable):
 
     client_id: str = Field(description='Auth0 Machine-to-Machine application client ID (authorized for the Management API).')
 
-    client_secret: str = Field(description='Auth0 M2M application client secret.')
+    client_secret: Optional[str] = Field(default=None, description='Auth0 M2M application client secret.')
 
     resources: str = Field(
         default="users,roles",
@@ -791,6 +791,13 @@ class Auth0ManagementIngestionComponent(Component, Model, Resolvable):
 
             context.log.info(f"Starting Auth0 (Management API) ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+            if self.client_secret is None:
+                raise ValueError(
+                    f"{asset_name}: client_secret is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
+
             import requests as _requests
 
             _token_resp = _requests.post(
@@ -952,6 +959,13 @@ class Auth0ManagementIngestionComponent(Component, Model, Resolvable):
                 f"Starting Auth0 (Management API) ingestion for {selected_names!r}, "
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
+
+            if self.client_secret is None:
+                raise ValueError(
+                    f"{asset_name}: client_secret is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
 
             import requests as _requests
 

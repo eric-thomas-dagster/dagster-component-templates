@@ -468,7 +468,7 @@ class DominoDataLabIngestionComponent(Component, Model, Resolvable):
         ),
     )
 
-    api_key: str = Field(
+    api_key: Optional[str] = Field(default=None,
         description=(
             "Domino API key, sent as the X-Domino-Api-Key header. Generated "
             "per-user in Domino's Account Settings > API Key."
@@ -930,7 +930,14 @@ class DominoDataLabIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Domino Data Lab ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+
                 config_resources = _build_resources_config(resources)
+                if component.api_key is None:
+                    raise ValueError(
+                        f"{component.asset_name}: api_key is not set. If it's templated from an "
+                        "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": component.deployment_url.rstrip("/"),
@@ -1075,7 +1082,14 @@ class DominoDataLabIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+
             config_resources = _build_resources_config(",".join(selected_names))
+            if component.api_key is None:
+                raise ValueError(
+                    f"{component.asset_name}: api_key is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": component.deployment_url.rstrip("/"),

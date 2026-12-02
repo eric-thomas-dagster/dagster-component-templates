@@ -404,7 +404,7 @@ class AmperityIngestionComponent(Component, Model, Resolvable):
 
     tenant: str = Field(description="Amperity tenant subdomain (for https://mycompany.amperity.com).")
 
-    access_token: str = Field(
+    access_token: Optional[str] = Field(default=None,
         description=(
             "Amperity JWT access token (Bearer), generated under Settings -> Security -> "
             "API keys -> 'Get token'. Short-lived (expiration chosen at generation time)."
@@ -879,6 +879,12 @@ class AmperityIngestionComponent(Component, Model, Resolvable):
             config_resources = _build_resources_config(
                 resources, audit_events_happened_from, audit_events_happened_to, audit_events_limit,
             )
+            if component.access_token is None:
+                raise ValueError(
+                    f"{asset_name}: access_token is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": f"https://{component.tenant}.amperity.com",
@@ -1021,6 +1027,12 @@ class AmperityIngestionComponent(Component, Model, Resolvable):
             config_resources = _build_resources_config(
                 ",".join(selected_names), audit_events_happened_from, audit_events_happened_to, audit_events_limit,
             )
+            if component.access_token is None:
+                raise ValueError(
+                    f"{asset_name}: access_token is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": f"https://{component.tenant}.amperity.com",

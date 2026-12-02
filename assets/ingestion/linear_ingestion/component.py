@@ -330,7 +330,7 @@ class LinearIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    api_key: str = Field(description="Linear personal API key or OAuth2 access token. Sent raw in the Authorization header (no 'Bearer ' prefix for a personal API key).")
+    api_key: Optional[str] = Field(default=None, description="Linear personal API key or OAuth2 access token. Sent raw in the Authorization header (no 'Bearer ' prefix for a personal API key).")
 
     resources: str = Field(
         default="issues,projects,teams",
@@ -794,6 +794,12 @@ class LinearIngestionComponent(Component, Model, Resolvable):
         def _make_resource(name, query_template, node_path, supports_filter, filter_gql):
             @dlt.resource(name=name)
             def _resource():
+                if api_key is None:
+                    raise ValueError(
+                        f"{asset_name}: api_key is not set. If it's templated from an environment "
+                        "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                        "before this asset runs."
+                    )
                 cursor = None
                 while True:
                     after_clause = f', after: "{cursor}"' if cursor else ""

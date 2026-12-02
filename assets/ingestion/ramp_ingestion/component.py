@@ -333,7 +333,7 @@ class RampIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    access_token: str = Field(description='Ramp OAuth2 access token (client-credentials grant). Use ${RAMP_ACCESS_TOKEN} for env vars.')
+    access_token: Optional[str] = Field(default=None, description='Ramp OAuth2 access token (client-credentials grant). Use ${RAMP_ACCESS_TOKEN} for env vars.')
 
     resources: str = Field(
         default="transactions,cards",
@@ -785,6 +785,13 @@ class RampIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Ramp ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+                if self.access_token is None:
+                    raise ValueError(
+                        f"{self.asset_name}: access_token is not set. If it's templated from "
+                        "an environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
+
                 resources_list_inner = [r.strip() for r in resources.split(",")]
                 config = {
                     "client": {
@@ -926,6 +933,13 @@ class RampIngestionComponent(Component, Model, Resolvable):
                 f"Starting Ramp ingestion for {selected_names!r}, "
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
+
+            if self.access_token is None:
+                raise ValueError(
+                    f"{self.asset_name}: access_token is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
 
             config = {
                 "client": {

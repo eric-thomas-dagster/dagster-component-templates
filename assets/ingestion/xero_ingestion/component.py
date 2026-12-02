@@ -337,9 +337,9 @@ class XeroIngestionComponent(Component, Model, Resolvable):
 
     client_id: str = Field(description='Xero app client ID (used for the OAuth2 refresh-token exchange).')
 
-    client_secret: str = Field(description='Xero app client secret.')
+    client_secret: Optional[str] = Field(default=None, description='Xero app client secret.')
 
-    refresh_token: str = Field(description="OAuth2 refresh token obtained once via Xero's OAuth consent flow (PKCE).")
+    refresh_token: Optional[str] = Field(default=None, description="OAuth2 refresh token obtained once via Xero's OAuth consent flow (PKCE).")
 
     resources: str = Field(
         default="Invoices,Contacts",
@@ -783,6 +783,13 @@ class XeroIngestionComponent(Component, Model, Resolvable):
 
         def _fetch_xero_auth():
             import requests as _requests
+            _missing = [n for n, v in [("refresh_token", self.refresh_token), ("client_secret", self.client_secret)] if v is None]
+            if _missing:
+                raise ValueError(
+                    f"{self.asset_name}: missing required credential field(s): {', '.join(_missing)}. "
+                    "If templated from environment variables (e.g. \"{{ env.YOUR_VAR }}\"), make sure "
+                    "they have values before this asset runs."
+                )
 
             _token_resp = _requests.post(
                 "https://identity.xero.com/connect/token",

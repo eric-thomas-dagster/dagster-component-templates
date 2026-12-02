@@ -97,6 +97,11 @@ def _get_zoominfo_access_token(client_id: str, client_secret: str) -> str:
     response's `access_token` field is a short-lived (expires_in seconds)
     bearer token used for subsequent Data API calls.
     """
+    if client_secret is None:
+        raise ValueError(
+            "client_secret is not set. If it's templated from an environment variable "
+            '(e.g. "{{ env.YOUR_VAR }}"), make sure that variable has a value before this asset runs.'
+        )
     response = requests.post(
         "https://api.zoominfo.com/gtm/oauth/v1/token",
         auth=(client_id, client_secret),
@@ -447,7 +452,7 @@ class ZoomInfoIngestionComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
     client_id: str = Field(description="ZoomInfo OAuth2 Client Credentials client ID (generated in the ZoomInfo Admin Portal; requires an existing paid contract).")
-    client_secret: str = Field(description="ZoomInfo OAuth2 Client Credentials client secret.")
+    client_secret: Optional[str] = Field(default=None, description="ZoomInfo OAuth2 Client Credentials client secret.")
 
     resources: str = Field(
         default="contacts_search,companies_search",

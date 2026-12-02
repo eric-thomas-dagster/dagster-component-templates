@@ -336,7 +336,7 @@ class ConcurIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    access_token: str = Field(description='SAP Concur OAuth2 access token. Use ${CONCUR_ACCESS_TOKEN} for env vars.')
+    access_token: Optional[str] = Field(default=None, description='SAP Concur OAuth2 access token. Use ${CONCUR_ACCESS_TOKEN} for env vars.')
 
     datacenter_url: Optional[str] = Field(default=None, description='Region-specific Concur API base (e.g. us/eu/cn datacenter). Defaults to the US datacenter.')
 
@@ -793,6 +793,13 @@ class ConcurIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting SAP Concur ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+
+                if self.access_token is None:
+                    raise ValueError(
+                        f"{self.asset_name}: access_token is not set. If it's templated from an "
+                        "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": f"{_datacenter_base}/v4",
@@ -933,6 +940,13 @@ class ConcurIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+
+            if component.access_token is None:
+                raise ValueError(
+                    f"{component.asset_name}: access_token is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": f"{_datacenter_base}/v4",

@@ -338,7 +338,7 @@ class AdyenIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    api_key: str = Field(description='Adyen API key, sent as the X-API-Key header.')
+    api_key: Optional[str] = Field(default=None, description='Adyen API key, sent as the X-API-Key header.')
 
     is_live: Optional[bool] = Field(default=None, description='Set true for the live environment. Defaults to the test environment.')
 
@@ -801,6 +801,12 @@ class AdyenIngestionComponent(Component, Model, Resolvable):
             else:
                 _base = "https://management-test.adyen.com/v3"
 
+            if self.api_key is None:
+                raise ValueError(
+                    f"{asset_name}: api_key is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": _base,
@@ -958,6 +964,12 @@ class AdyenIngestionComponent(Component, Model, Resolvable):
             else:
                 _base = "https://management-test.adyen.com/v3"
 
+            if self.api_key is None:
+                raise ValueError(
+                    f"{asset_name}: api_key is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": _base,

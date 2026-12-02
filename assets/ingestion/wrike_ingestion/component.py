@@ -333,7 +333,7 @@ class WrikeIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    access_token: str = Field(description='Wrike permanent access token (Apps & Integrations > API).')
+    access_token: Optional[str] = Field(default=None, description='Wrike permanent access token (Apps & Integrations > API).')
 
     resources: str = Field(
         default="tasks,folders",
@@ -791,6 +791,12 @@ class WrikeIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Wrike ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+                if self.access_token is None:
+                    raise ValueError(
+                        f"{self.asset_name}: access_token is not set. If it's templated from an environment "
+                        "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                        "before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": "https://www.wrike.com/api/v4",
@@ -934,6 +940,12 @@ class WrikeIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+            if self.access_token is None:
+                raise ValueError(
+                    f"{self.asset_name}: access_token is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://www.wrike.com/api/v4",

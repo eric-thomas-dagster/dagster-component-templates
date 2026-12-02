@@ -344,7 +344,7 @@ class DynamicsCrmIngestionComponent(Component, Model, Resolvable):
 
     client_id: str = Field(description='Azure AD app registration client ID (with API permissions granted for Dataverse).')
 
-    client_secret: str = Field(description='Azure AD app registration client secret.')
+    client_secret: Optional[str] = Field(default=None, description='Azure AD app registration client secret.')
 
     resources: str = Field(
         default="accounts,contacts",
@@ -779,6 +779,13 @@ class DynamicsCrmIngestionComponent(Component, Model, Resolvable):
 
         def _fetch_access_token(org_url):
             import requests as _requests
+
+            if self.client_secret is None:
+                raise ValueError(
+                    f"{asset_name}: client_secret is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
 
             _token_resp = _requests.post(
                 f"https://login.microsoftonline.com/{self.tenant_id}/oauth2/v2.0/token",

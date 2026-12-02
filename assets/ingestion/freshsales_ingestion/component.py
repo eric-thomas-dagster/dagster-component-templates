@@ -392,7 +392,7 @@ class FreshsalesIngestionComponent(Component, Model, Resolvable):
 
     domain: str = Field(description='Freshworks subdomain (for <domain>.myfreshworks.com).')
 
-    api_key: str = Field(description="Freshsales API key, sent as 'Authorization: Token token=<api_key>' (generated under Settings -> API Settings in the Freshsales UI).")
+    api_key: Optional[str] = Field(default=None, description="Freshsales API key, sent as 'Authorization: Token token=<api_key>' (generated under Settings -> API Settings in the Freshsales UI).")
 
     resources: str = Field(
         default="contacts,leads,deals,sales_accounts",
@@ -842,7 +842,14 @@ class FreshsalesIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Freshsales (Freshworks CRM) ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+
                 config_resources = _build_resources_config(resources)
+                if component.api_key is None:
+                    raise ValueError(
+                        f"{component.asset_name}: api_key is not set. If it's templated from an "
+                        "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": f"https://{component.domain}.myfreshworks.com/crm/sales/api",
@@ -982,7 +989,14 @@ class FreshsalesIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+
             config_resources = _build_resources_config(",".join(selected_names))
+            if component.api_key is None:
+                raise ValueError(
+                    f"{component.asset_name}: api_key is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": f"https://{component.domain}.myfreshworks.com/crm/sales/api",

@@ -336,7 +336,7 @@ class CircleCIIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    api_token: str = Field(description='CircleCI personal API token.')
+    api_token: Optional[str] = Field(default=None, description='CircleCI personal API token.')
 
     project_slug: Optional[str] = Field(default=None, description="Project slug (e.g. 'gh/my-org/my-repo'). Required for the project_pipelines resource.")
 
@@ -802,6 +802,13 @@ class CircleCIIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting CircleCI ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+
+                if self.api_token is None:
+                    raise ValueError(
+                        f"{self.asset_name}: api_token is not set. If it's templated from an "
+                        "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": "https://circleci.com/api/v2",
@@ -946,6 +953,12 @@ class CircleCIIngestionComponent(Component, Model, Resolvable):
 
             if "project_pipelines" in selected_names and not component.project_slug:
                 context.log.warning("Resource 'project_pipelines' requires project_slug to be set; skipping.")
+            if self.api_token is None:
+                raise ValueError(
+                    f"{self.asset_name}: api_token is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://circleci.com/api/v2",

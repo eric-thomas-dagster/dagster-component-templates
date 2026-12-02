@@ -333,7 +333,7 @@ class ZohoCrmIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    access_token: str = Field(description='Zoho OAuth2 access token. Use ${ZOHO_ACCESS_TOKEN} for env vars.')
+    access_token: Optional[str] = Field(default=None, description='Zoho OAuth2 access token. Use ${ZOHO_ACCESS_TOKEN} for env vars.')
 
     resources: str = Field(
         default="Leads,Contacts,Accounts,Deals",
@@ -787,6 +787,12 @@ class ZohoCrmIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Zoho CRM ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+                if self.access_token is None:
+                    raise ValueError(
+                        f"{self.asset_name}: access_token is not set. If it's templated from an environment "
+                        "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                        "before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": "https://www.zohoapis.com/crm/v3",
@@ -929,6 +935,12 @@ class ZohoCrmIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+            if self.access_token is None:
+                raise ValueError(
+                    f"{self.asset_name}: access_token is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://www.zohoapis.com/crm/v3",

@@ -335,7 +335,7 @@ class ConvertKitIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    api_key: str = Field(description='ConvertKit (Kit) v4 API key, sent as the X-Kit-Api-Key header.')
+    api_key: Optional[str] = Field(default=None, description='ConvertKit (Kit) v4 API key, sent as the X-Kit-Api-Key header.')
 
     resources: str = Field(
         default="subscribers,tags",
@@ -794,6 +794,13 @@ class ConvertKitIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting ConvertKit (Kit) ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+
+                if self.api_key is None:
+                    raise ValueError(
+                        f"{self.asset_name}: api_key is not set. If it's templated from an "
+                        "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
                 config = {
                     "client": {
                         "base_url": "https://api.kit.com/v4",
@@ -933,6 +940,13 @@ class ConvertKitIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+
+            if self.api_key is None:
+                raise ValueError(
+                    f"{self.asset_name}: api_key is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
             config = {
                 "client": {
                     "base_url": "https://api.kit.com/v4",

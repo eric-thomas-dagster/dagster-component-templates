@@ -324,7 +324,7 @@ class PinterestAdsIngestionComponent(Component, Model, Resolvable):
         description="Name of the asset that will hold the Pinterest Ads data"
     )
 
-    access_token: str = Field(
+    access_token: Optional[str] = Field(default=None,
         description="Pinterest OAuth 2.0 Access Token with ads:read scope. Use ${PINTEREST_ACCESS_TOKEN} for env vars."
     )
 
@@ -1057,6 +1057,13 @@ class PinterestAdsIngestionComponent(Component, Model, Resolvable):
                     f"destination={destination or 'duckdb (in-memory)'}"
                 )
 
+                if access_token is None:
+                    raise ValueError(
+                        f"{asset_name}: access_token is not set. If it's templated from an "
+                        "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
+
                 # Parse account IDs
                 ad_account_ids = [a.strip() for a in ad_account_ids_str.split(',')]
                 context.log.info(f"Resources to extract: {resources_list}")
@@ -1229,6 +1236,13 @@ class PinterestAdsIngestionComponent(Component, Model, Resolvable):
                 f"Starting Pinterest Ads ingestion for {selected_types!r}, accounts: "
                 f"{ad_account_ids_str}, destination={destination or 'duckdb (in-memory)'}"
             )
+
+            if access_token is None:
+                raise ValueError(
+                    f"{asset_name}: access_token is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
 
             ad_account_ids = [a.strip() for a in ad_account_ids_str.split(',')]
             start_date_str, end_date_str = _resolve_date_range(context)

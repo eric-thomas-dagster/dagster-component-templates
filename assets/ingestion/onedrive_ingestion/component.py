@@ -343,7 +343,7 @@ class OneDriveIngestionComponent(Component, Model, Resolvable):
 
     client_id: str = Field(description='Azure AD app registration client ID (granted Files.Read.All or Sites.Read.All application permission, admin-consented).')
 
-    client_secret: str = Field(description='Azure AD app registration client secret.')
+    client_secret: Optional[str] = Field(default=None, description='Azure AD app registration client secret.')
 
     drive_id: str = Field(description="Target drive ID (a user's OneDrive or a SharePoint document library's drive ID).")
 
@@ -778,6 +778,13 @@ class OneDriveIngestionComponent(Component, Model, Resolvable):
             from dlt.sources.rest_api import rest_api_source
 
             context.log.info(f"Starting OneDrive / SharePoint (Microsoft Graph) ingestion, destination={destination or 'duckdb (in-memory)'}")
+
+            if self.client_secret is None:
+                raise ValueError(
+                    f"{self.asset_name}: client_secret is not set. If it's templated from an environment "
+                    "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
+                    "before this asset runs."
+                )
 
             import requests as _requests
 

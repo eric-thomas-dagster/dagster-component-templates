@@ -336,7 +336,7 @@ class StatuspageIngestionComponent(Component, Model, Resolvable):
 
     page_id: str = Field(description='Statuspage page ID.')
 
-    api_key: str = Field(description='Statuspage API key. Use ${STATUSPAGE_API_KEY} for env vars.')
+    api_key: Optional[str] = Field(default=None, description='Statuspage API key. Use ${STATUSPAGE_API_KEY} for env vars.')
 
     resources: str = Field(
         default="incidents,components",
@@ -789,6 +789,13 @@ class StatuspageIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Statuspage ingestion, destination={destination or 'duckdb (in-memory)'}")
 
+                if self.api_key is None:
+                    raise ValueError(
+                        f"{self.asset_name}: api_key is not set. If it's templated from an "
+                        "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                        "variable has a value before this asset runs."
+                    )
+
                 resources_list = [r.strip() for r in resources.split(",")]
                 config = {
                     "client": {
@@ -931,6 +938,13 @@ class StatuspageIngestionComponent(Component, Model, Resolvable):
                 f"Starting Statuspage ingestion for {selected_names!r}, "
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
+
+            if component.api_key is None:
+                raise ValueError(
+                    f"{component.asset_name}: api_key is not set. If it's templated from an "
+                    "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
+                    "variable has a value before this asset runs."
+                )
 
             config = {
                 "client": {

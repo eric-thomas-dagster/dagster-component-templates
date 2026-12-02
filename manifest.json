@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
   "repository": "https://github.com/eric-thomas-dagster/dagster-component-templates",
-  "last_updated": "2026-12-01",
+  "last_updated": "2026-12-02",
   "components": [
     {
       "id": "ab_controls",
@@ -12388,6 +12388,64 @@
         "extract load",
         "el",
         "read from"
+      ]
+    },
+    {
+      "id": "chatgpt_enterprise_ingestion",
+      "name": "ChatGPT Enterprise Ingestion",
+      "category": "ingestion",
+      "description": "Ingest OpenAI's ChatGPT Enterprise/Edu Compliance Logs Platform export logs using dlt's generic REST API source.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/ingestion/chatgpt_enterprise_ingestion",
+      "tags": [
+        "ingestion",
+        "chatgpt",
+        "openai",
+        "dlt",
+        "rest_api"
+      ],
+      "dependencies": {
+        "pip": [
+          "dlt>=1.0.0",
+          "pandas>=1.5.0",
+          "requests>=2.28.0",
+          "tabulate>=0.9.0"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/chatgpt_enterprise_ingestion/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/chatgpt_enterprise_ingestion/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/chatgpt_enterprise_ingestion/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/chatgpt_enterprise_ingestion/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/chatgpt_enterprise_ingestion/requirements.txt",
+      "vertical": "it",
+      "icon": "si:openai",
+      "vendor": "OpenAI",
+      "validation": {
+        "level": "code",
+        "evidence": "component's own tests/ directory (mocked HTTP boundary; real rest_api_source config verified against the installed dlt package)"
+      },
+      "agent_hints": {
+        "output_type": "pd.DataFrame",
+        "outputs": "Ingest OpenAI's ChatGPT Enterprise/Edu Compliance Logs Platform export logs (conversation/auth event logs for eDiscovery/DLP/SIEM) using dlt's generic REST API source.",
+        "anti_use": "NOT for ingesting a personal ChatGPT user's own conversation history -- no such API exists (only a manual, non-programmatic 'export my data' button). This component is for org-level Compliance Logs Platform exports only, which requires ChatGPT Enterprise or Edu and a distinct Enterprise Compliance API key, not available on Team/Plus/Free.",
+        "requires_pip": [
+          "dlt>=1.0.0",
+          "pandas>=1.5.0",
+          "requests>=2.28.0",
+          "tabulate>=0.9.0"
+        ]
+      },
+      "keywords": [
+        "ingest",
+        "extract load",
+        "el",
+        "read from",
+        "chatgpt enterprise",
+        "compliance logs",
+        "org export",
+        "openai compliance api",
+        "ediscovery"
       ]
     },
     {
@@ -36073,6 +36131,60 @@
         "el",
         "read from"
       ]
+    },
+    {
+      "id": "granola_ingestion",
+      "name": "Granola Ingestion",
+      "category": "ingestion",
+      "description": "Ingest meeting notes and transcripts from Granola (granola.ai), the AI meeting notetaker, using dlt's generic REST API source.",
+      "path": "assets/ingestion/granola_ingestion",
+      "tags": [],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/granola_ingestion/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/granola_ingestion/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/granola_ingestion/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/granola_ingestion/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/granola_ingestion/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dlt>=1.0.0",
+          "pandas>=1.5.0",
+          "requests>=2.28.0",
+          "tabulate>=0.9.0"
+        ]
+      },
+      "vertical": "productivity",
+      "icon": "Mic",
+      "vendor": "Granola",
+      "keywords": [
+        "meeting notes",
+        "ai notetaker",
+        "transcripts",
+        "knowledge base",
+        "ingest",
+        "extract load",
+        "el",
+        "read from"
+      ],
+      "produces": [
+        "asset"
+      ],
+      "agent_hints": {
+        "output_type": "pd.DataFrame",
+        "outputs": "Ingest Granola meeting notes and transcripts using dlt's generic REST API source.",
+        "side_effects": "Good source for context_engineering_pipeline: meeting notes/transcripts are unstructured knowledge well-suited to chunking and indexing.",
+        "requires_pip": [
+          "dlt>=1.0.0",
+          "pandas>=1.5.0",
+          "requests>=2.28.0",
+          "tabulate>=0.9.0"
+        ]
+      },
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-02"
+      }
     },
     {
       "id": "graph_first_assets",
@@ -82864,5 +82976,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1537
+  "total": 1539
 }

@@ -1,0 +1,311 @@
+{
+  "component_type": "dagster_community_components.ChatgptEnterpriseIngestionComponent",
+  "description": "Ingest OpenAI's ChatGPT Enterprise/Edu Compliance Logs Platform export logs using dlt's generic REST API source.",
+  "summary": "Ingest ChatGPT Enterprise/Edu compliance (conversation/auth) export logs -- not personal ChatGPT history.",
+  "category": "ingestion",
+  "vertical": "it",
+  "icon": "ShieldCheck",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "dataframe",
+      "description": "pandas DataFrame with one row per compliance log entry (or MaterializeResult if destination is non-SQL / persist_only=true)."
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Name of the asset that will hold the data",
+      "required": true
+    },
+    "principal_id": {
+      "type": "string",
+      "label": "Principal Id",
+      "description": "The workspace UUID (e.g. 'f7f33107-5fb9-4ee1-8922-3eae76b5b5a0') or organization id (e.g. 'org-p13k3klgno5cqxbf0q8hpgrk') this compliance key is scoped to. The URL scope segment ('workspaces' vs 'organizations') is derived automatically: an id starting with 'org-' uses 'organizations', anything else uses 'workspaces'.",
+      "required": true
+    },
+    "compliance_api_key_env_var": {
+      "type": "string",
+      "label": "Compliance Api Key Env Var",
+      "description": "Env var holding the Enterprise Compliance API key -- a distinct credential from the general workspace Admin key used for other ChatGPT Admin API endpoints. Created by a workspace owner/admin; requires ChatGPT Enterprise or Edu (not available on Team, Plus or Free).",
+      "required": true
+    },
+    "event_type": {
+      "type": "string",
+      "label": "Event Type",
+      "description": "Filters logs to one event type, e.g. 'AUTH_LOG' (the one example OpenAI's own docs name explicitly). The full set of real event type values is not published anywhere this component's author could verify -- leave unset to fetch all types, or pass whatever real value your own org's reference docs/API explorer show.",
+      "required": false,
+      "default": null
+    },
+    "page_limit": {
+      "type": "integer",
+      "label": "Page Limit",
+      "description": "'limit' query param -- page size per list request. Unset uses the API's own default.",
+      "required": false,
+      "default": null
+    },
+    "start_date": {
+      "type": "string",
+      "label": "Start Date",
+      "description": "ISO 8601 timestamp (e.g. '2026-11-01T00:00:00Z') -- the initial 'after' value for an unpartitioned run. On a partitioned run, the partition's own time window start is used instead and this field is ignored. Required when partition_type is unset.",
+      "required": false,
+      "default": null
+    },
+    "fetch_log_detail": {
+      "type": "boolean",
+      "label": "Fetch Log Detail",
+      "description": "When True (default), also calls GET .../logs/{id} for every log entry returned by the list endpoint, matching OpenAI's own cookbook script's two-step list-then-fetch pattern -- the list response's own fields were never confirmed to already carry full log content. Set False if your org's event types return full content directly in the list response (confirm against your own reference docs first).",
+      "required": false,
+      "default": true
+    },
+    "asset_shape": {
+      "type": "string",
+      "label": "Asset Shape",
+      "description": "'single' (default): one asset named `asset_name` holding the logs. 'multi_asset': kept for consistency with other ingestion components, but this component has only one real resource (logs), so this has no additional effect today.",
+      "required": false,
+      "default": "single",
+      "enum": [
+        "single",
+        "multi_asset"
+      ],
+      "ui:widget": "select"
+    },
+    "on_schema_change": {
+      "type": "string",
+      "label": "On Schema Change",
+      "description": "What to do when incoming data's shape differs from the destination table's established schema. 'allow_all' (default): accept any change. 'allow_new_columns': accept new columns, reject a column's data type changing. 'block_all': reject both. A rejected change fails the run with a clear error.",
+      "required": false,
+      "default": "allow_all",
+      "enum": [
+        "allow_all",
+        "allow_new_columns",
+        "block_all"
+      ],
+      "ui:widget": "select"
+    },
+    "destination": {
+      "x-dagster-group": "destination",
+      "type": "string",
+      "label": "Destination",
+      "description": "dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena'). Leave empty for in-memory DuckDB -> DataFrame mode.",
+      "required": false,
+      "default": null,
+      "enum": [
+        "snowflake",
+        "bigquery",
+        "postgres",
+        "redshift",
+        "filesystem",
+        "duckdb",
+        "databricks",
+        "athena",
+        "clickhouse",
+        "mssql",
+        "motherduck"
+      ],
+      "ui:widget": "select"
+    },
+    "dataset_name": {
+      "x-dagster-group": "destination",
+      "type": "string",
+      "label": "Dataset Name",
+      "description": "Target dataset/schema in the destination. Defaults to the asset name.",
+      "required": false,
+      "default": null
+    },
+    "persist_only": {
+      "x-dagster-group": "destination",
+      "type": "boolean",
+      "label": "Persist Only",
+      "description": "If True with destination set: emit a MaterializeResult and skip DataFrame return. If False: query the destination back into a DataFrame (SQL destinations only).",
+      "required": false,
+      "default": false
+    },
+    "destination_credentials_url": {
+      "x-dagster-group": "destination",
+      "type": "string",
+      "label": "Destination Credentials Url",
+      "description": "Inline connection string passed to dlt's destination factory. If unset, dlt resolves credentials from env vars -- see ../DESTINATIONS.md.",
+      "required": false,
+      "default": null
+    },
+    "destination_credentials_env_var": {
+      "x-dagster-group": "destination",
+      "type": "string",
+      "label": "Destination Credentials Env Var",
+      "description": "Alternative to destination_credentials_url: name of an env var holding the connection string.",
+      "required": false,
+      "default": null
+    },
+    "bucket_url": {
+      "x-dagster-group": "destination",
+      "type": "string",
+      "label": "Bucket Url",
+      "description": "Bucket/path URL for filesystem-shaped storage. Required when destination='filesystem'. Also used as the staging area for destination='databricks'/'athena'.",
+      "required": false,
+      "default": null
+    },
+    "athena_query_result_bucket": {
+      "x-dagster-group": "destination",
+      "type": "string",
+      "label": "Athena Query Result Bucket",
+      "description": "Optional S3 path where Athena writes query results. Only used when destination='athena'.",
+      "required": false,
+      "default": null
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description",
+      "required": false,
+      "default": null
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Asset group for organization",
+      "required": false,
+      "default": "chatgpt_enterprise_ingestion"
+    },
+    "owners": {
+      "type": "array",
+      "label": "Owners",
+      "description": "Asset owners -- team names or email addresses.",
+      "required": false,
+      "default": null
+    },
+    "asset_tags": {
+      "type": "string",
+      "label": "Asset Tags",
+      "description": "Additional key-value tags to apply to the asset.",
+      "required": false,
+      "default": null
+    },
+    "kinds": {
+      "type": "array",
+      "label": "Kinds",
+      "description": "Asset kinds for the Dagster catalog. Auto-inferred from destination and asset name if not set.",
+      "required": false,
+      "default": null
+    },
+    "freshness_max_lag_minutes": {
+      "type": "integer",
+      "label": "Freshness Max Lag Minutes",
+      "description": "Maximum acceptable lag in minutes before the asset is considered stale.",
+      "required": false,
+      "default": null
+    },
+    "freshness_cron": {
+      "type": "string",
+      "label": "Freshness Cron",
+      "description": "Cron schedule string for the freshness policy.",
+      "required": false,
+      "default": null
+    },
+    "include_preview_metadata": {
+      "type": "boolean",
+      "label": "Include Preview Metadata",
+      "description": "Include sample data preview in metadata",
+      "required": false,
+      "default": true
+    },
+    "preview_rows": {
+      "type": "integer",
+      "label": "Preview Rows",
+      "description": "Rows to include in the preview metadata when include_preview_metadata is True.",
+      "required": false,
+      "default": 25
+    },
+    "deps": {
+      "type": "array",
+      "label": "Deps",
+      "description": "Upstream asset keys this asset depends on.",
+      "required": false,
+      "default": null
+    },
+    "partition_type": {
+      "type": "string",
+      "label": "Partition Type",
+      "description": "Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', or None for unpartitioned. A time-based type drives the real 'after' time-window param sent to the API -- the natural fit, since the Compliance Logs Platform only retains 30 days.",
+      "required": false,
+      "default": null
+    },
+    "partition_cron_schedule": {
+      "type": "string",
+      "label": "Partition Cron Schedule",
+      "description": "Required when partition_type='cron'.",
+      "required": false,
+      "default": null
+    },
+    "partition_cron_fmt": {
+      "type": "string",
+      "label": "Partition Cron Fmt",
+      "description": "strftime format for partition keys produced by partition_type='cron'.",
+      "required": false,
+      "default": "%Y-%m-%d"
+    },
+    "partition_end_offset": {
+      "type": "integer",
+      "label": "Partition End Offset",
+      "description": "Passed through to the underlying partitions definition.",
+      "required": false,
+      "default": 0
+    },
+    "partition_timezone": {
+      "type": "string",
+      "label": "Partition Timezone",
+      "description": "IANA timezone for the underlying partitions definition.",
+      "required": false,
+      "default": null
+    },
+    "partition_start": {
+      "type": "string",
+      "label": "Partition Start",
+      "description": "Partition start date in ISO format. Required for time-based partition types.",
+      "required": false,
+      "default": null
+    },
+    "partition_values": {
+      "type": "string",
+      "label": "Partition Values",
+      "description": "Comma-separated values for static or multi partitioning.",
+      "required": false,
+      "default": null
+    },
+    "dynamic_partition_name": {
+      "type": "string",
+      "label": "Dynamic Partition Name",
+      "description": "Name for DynamicPartitionsDefinition (when partition_type='dynamic').",
+      "required": false,
+      "default": null
+    },
+    "partition_dimensions": {
+      "type": "array",
+      "label": "Partition Dimensions",
+      "description": "Multi-axis partition spec. Overrides flat fields when set.",
+      "required": false,
+      "default": null
+    },
+    "retry_policy_max_retries": {
+      "type": "integer",
+      "label": "Retry Policy Max Retries",
+      "description": "Max retries on asset failure. Defines a RetryPolicy.",
+      "required": false,
+      "default": null
+    },
+    "retry_policy_delay_seconds": {
+      "type": "integer",
+      "label": "Retry Policy Delay Seconds",
+      "description": "Seconds between retries (default 1).",
+      "required": false,
+      "default": null
+    },
+    "retry_policy_backoff": {
+      "type": "string",
+      "label": "Retry Policy Backoff",
+      "description": "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'.",
+      "required": false,
+      "default": "fixed"
+    }
+  }
+}

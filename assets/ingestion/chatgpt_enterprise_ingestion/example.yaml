@@ -1,0 +1,8 @@
+type: dagster_community_components.ChatgptEnterpriseIngestionComponent
+attributes:
+  asset_name: chatgpt_compliance_logs
+  principal_id: "f7f33107-5fb9-4ee1-8922-3eae76b5b5a0"
+  compliance_api_key_env_var: COMPLIANCE_API_KEY
+  start_date: "2026-11-01T00:00:00Z"
+  destination: snowflake
+  dataset_name: chatgpt_compliance

@@ -96,8 +96,11 @@ def test_wait_false_returns_immediately_with_a_real_run_id(mod, instance, defs_m
     assert run_id
 
     # Give the background thread a moment to actually finish the triggered run, then
-    # confirm it really executed (not just created-and-abandoned).
-    for _ in range(50):
+    # confirm it really executed (not just created-and-abandoned). Budget generously past
+    # slow_job's own 5s sleep + real subprocess/launch overhead (observed up to ~5.4s on a
+    # loaded CI runner) -- a tight budget right at the sleep duration made this genuinely
+    # racy, not just the earlier elapsed-time assertion (confirmed via a real CI failure).
+    for _ in range(150):
         triggered_run = instance.get_run_by_id(run_id)
         if triggered_run.is_finished:
             break

@@ -1,0 +1,7 @@
+type: dagster_community_components.GranolaIngestionComponent
+attributes:
+  asset_name: granola_ingestion
+  api_key_env_var: GRANOLA_API_KEY
+  resources: "notes,transcripts"
+  destination: snowflake
+  dataset_name: granola

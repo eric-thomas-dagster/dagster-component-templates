@@ -10,7 +10,16 @@ def _resource(mod, monkeypatch, docs=None):
     defs = comp.build_defs(context=None)
     resource = defs.resources["vespa_resource"]
     fake = FakeVespaApp(docs=docs if docs is not None else {})
-    monkeypatch.setattr(resource, "_app", lambda: fake)
+    # Patch the real `vespa.application.Vespa` constructor that `_app()` calls, not an
+    # attribute on `resource` itself: `resource` is a frozen pydantic ConfigurableResource
+    # (confirmed: dg.ConfigurableResource.model_config has frozen=True), and setting an
+    # arbitrary instance attribute on a frozen model -- even an undeclared one like `_app`,
+    # which is a plain method, not a field -- raised a real pydantic ValidationError
+    # ("Instance is frozen") in CI (both Python 3.10 and 3.12), even though the exact same
+    # pydantic/pydantic-core/dagster versions never reproduced this locally. Patching the
+    # dependency `_app()` constructs, instead of `_app` itself, sidesteps the whole class of
+    # frozen-instance setattr behavior regardless of why it differed.
+    monkeypatch.setattr("vespa.application.Vespa", lambda *a, **k: fake)
     return resource, fake
 
 

@@ -674,28 +674,46 @@ def test_include_exposures_still_works_against_a_fusion_shaped_manifest(mod, com
 
 
 def test_sqlglot_lineage_patch_applies_and_is_idempotent(mod):
+    import inspect
+
     import dagster_dbt.core.dbt_cli_event as cli_event_mod
     import dagster_dbt.core.dbt_event_iterator as iterator_mod
 
     # The module fixture already imported this component once (patching at
     # module-load time), so by the time this test runs the patch should
-    # already be in place -- confirm that, then confirm calling it again
-    # (simulating a second component instance loading in the same process)
-    # is a safe no-op rather than crashing or double-wrapping.
-    assert getattr(
+    # already be in place OR the installed dagster-dbt's own
+    # _build_column_lineage_metadata has already incorporated the upstream
+    # fix (dagster-io/dagster#34098) -- the patch function itself detects
+    # this ("optimized_node_sql" in src) and correctly no-ops, which is NOT
+    # a bug: asserting the marker unconditionally made this test fail
+    # against any dagster-dbt release that ships the real fix, which is the
+    # SAME working outcome, just via a different (better) code path.
+    patched = getattr(
         cli_event_mod._build_column_lineage_metadata,
         "_is_sqlglot_lineage_compat_patch",
         False,
     )
-    assert cli_event_mod._build_column_lineage_metadata is iterator_mod._build_column_lineage_metadata
+    if not patched:
+        try:
+            src = inspect.getsource(cli_event_mod._build_column_lineage_metadata)
+        except OSError:
+            src = ""
+        assert "optimized_node_sql" in src, (
+            "sqlglot lineage patch neither applied nor detected as already-fixed upstream -- "
+            "see _patch_sqlglot_column_lineage_compat's own warning log for why"
+        )
+    else:
+        assert cli_event_mod._build_column_lineage_metadata is iterator_mod._build_column_lineage_metadata
 
+    # Idempotent either way: calling it again (simulating a second component
+    # instance loading in the same process) must not crash or double-wrap,
+    # and must leave the patched-or-not state exactly as it already was.
     mod._patch_sqlglot_column_lineage_compat()
     mod._patch_sqlglot_column_lineage_compat()
 
-    assert getattr(
-        cli_event_mod._build_column_lineage_metadata,
-        "_is_sqlglot_lineage_compat_patch",
-        False,
+    assert (
+        getattr(cli_event_mod._build_column_lineage_metadata, "_is_sqlglot_lineage_compat_patch", False)
+        == patched
     )
 
 

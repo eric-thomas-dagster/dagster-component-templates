@@ -56,8 +56,14 @@ jobs:
           pip install --upgrade pip
           # sqlglot and duckdb are PINNED to the versions the fake-warehouse tests (bq_fake.py / sql_fake.py) were written against:
           # they patch sqlglot's BigQuery/Snowflake/Databricks -> DuckDB translation, which differs between releases.
+          # pydantic is PINNED: agentic_pipeline/tools/gen_agentic_pipeline_ops_schema.py checks
+          # in a committed ops_schema.json generated via model.model_json_schema() -- that
+          # output's exact shape has changed across pydantic releases, so an unpinned install can
+          # resolve a version that legitimately produces a different (not wrong) schema and trips
+          # the drift check. Pinned to the version this repo's checked-in generated files were
+          # last produced against.
           pip install "dagster>=1.10.0" dagster-duckdb pandas pytest pyyaml chromadb "duckdb==1.5.6" "duckdb-engine==0.17.0" "sqlalchemy>=2" \
-                      "sqlglot==28.0.0" jsonschema tabulate pyarrow litellm requests fsspec \
+                      "sqlglot==28.0.0" "pydantic==2.13.5" jsonschema tabulate pyarrow litellm requests fsspec \
                       dlt cryptography scikit-learn geopandas \
                       google-auth google-api-python-client google-cloud-bigquery reportlab pillow
       - name: Install torch (CPU-only wheel -- reranker/sentiment_analyzer/zero_shot_classifier need it)
@@ -78,7 +84,8 @@ jobs:
                      aws-encryption-sdk dagster-databricks "dagster-dbt>=0.29.0" dagster-powerbi "google-cloud-dataflow-client>=0.8.0" \
                      google-cloud-dataproc matplotlib "paramiko>=3.0.0" "pgoutput>=0.1.0" "pinecone>=5.0.0" python-pptx \
                      "mysql-replication>=1.0.0" "pypdf>=3.0.0" "pyspark>=3.4" "qdrant-client>=1.7.0" quickjs-ng \
-                     "rank-bm25>=0.2.2" sqlparse polars "dbt-core>=1.8.0" "dbt-duckdb>=1.8.0"; do
+                     "rank-bm25>=0.2.2" sqlparse polars "dbt-core>=1.8.0" "dbt-duckdb>=1.8.0" \
+                     "markitdown[pptx,xlsx,docx,pdf]>=0.1.0"; do
             pip install $pkg || echo "::warning::could not install $pkg; its contract tests will skip"
           done
           # Re-assert a known-good google-cloud-bigquery last: on some Python/Ubuntu runner

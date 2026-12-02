@@ -1,0 +1,5 @@
+type: dagster_community_components.N8nResourceComponent
+attributes:
+  resource_key: n8n_resource
+  base_url: "http://localhost:5678"
+  api_key_env_var: N8N_API_KEY

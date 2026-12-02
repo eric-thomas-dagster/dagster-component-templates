@@ -1,0 +1,1 @@
+presto-python-client>=0.8.3

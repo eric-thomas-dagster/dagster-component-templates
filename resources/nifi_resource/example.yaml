@@ -1,0 +1,6 @@
+type: dagster_community_components.NiFiResourceComponent
+attributes:
+  resource_key: nifi_resource
+  base_url: "https://my-nifi-instance:8443"
+  username: admin
+  password_env_var: NIFI_PASSWORD

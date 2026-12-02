@@ -1,0 +1,75 @@
+{
+  "component_type": "dagster_community_components.IbmMqResourceComponent",
+  "description": "Register an IBM MQ resource (put_message/get_message via pymqi) for use by other components, ops, or assets -- the Dagster equivalent of apache-airflow-providers-ibm-mq's MQHook. Requires IBM MQ's own licensed C client libraries to actually run (see README/component docstring); validated via mocked tests, not a live queue manager.",
+  "category": "resource",
+  "icon": "Mail",
+  "x-dagster-io": {},
+  "x-dagster-provides": [
+    "ibmmq_resource"
+  ],
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Key used to register this resource.",
+      "required": false,
+      "default": "ibmmq_resource"
+    },
+    "host": {
+      "type": "string",
+      "label": "Host",
+      "description": "IBM MQ queue manager host/IP, as a literal value. Set this OR host_env_var.",
+      "required": false,
+      "default": null
+    },
+    "host_env_var": {
+      "type": "string",
+      "label": "Host Env Var",
+      "description": "Env var containing the host, as an alternative to the literal host field. Set this OR host.",
+      "required": false,
+      "default": null
+    },
+    "port": {
+      "type": "integer",
+      "label": "Port",
+      "description": "IBM MQ listener port (1414 is the standard default).",
+      "required": false,
+      "default": 1414
+    },
+    "queue_manager": {
+      "type": "string",
+      "label": "Queue Manager",
+      "description": "Queue manager name, e.g. 'QM1' (the dev-mode Docker image's default).",
+      "required": true
+    },
+    "channel": {
+      "type": "string",
+      "label": "Channel",
+      "description": "Server-connection channel name. 'DEV.APP.SVRCONN' is the IBM MQ developer-mode image's default app channel.",
+      "required": false,
+      "default": "DEV.APP.SVRCONN"
+    },
+    "username_env_var": {
+      "type": "string",
+      "label": "Username Env Var",
+      "description": "Env var holding the MQ username, if channel authentication is configured. The dev-mode image's default app user is 'app' with no password unless MQ_APP_PASSWORD is set.",
+      "required": false,
+      "default": null
+    },
+    "password_env_var": {
+      "type": "string",
+      "label": "Password Env Var",
+      "description": "Env var holding the MQ password, if channel authentication is configured.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    }
+  },
+  "tags": [
+    "resource",
+    "ibm",
+    "messaging",
+    "enterprise"
+  ],
+  "name": "IBM MQ Resource"
+}

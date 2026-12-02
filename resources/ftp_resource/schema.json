@@ -1,0 +1,84 @@
+{
+  "component_type": "dagster_community_components.FTPResourceComponent",
+  "description": "Register an FTP (or FTPS) resource for reading and writing files over the legacy FTP protocol",
+  "category": "resource",
+  "icon": "FolderOpen",
+  "x-dagster-io": {},
+  "x-dagster-provides": [
+    "ftp_resource"
+  ],
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Key used to register this resource. Other components reference it via resource_key.",
+      "required": false,
+      "default": "ftp_resource"
+    },
+    "host": {
+      "type": "string",
+      "label": "Host",
+      "description": "FTP server hostname or IP",
+      "required": true
+    },
+    "port": {
+      "type": "integer",
+      "label": "Port",
+      "description": "FTP control port",
+      "required": false,
+      "default": 21
+    },
+    "username": {
+      "type": "string",
+      "label": "Username",
+      "description": "FTP username",
+      "required": false,
+      "default": null
+    },
+    "username_env_var": {
+      "type": "string",
+      "label": "Username Env Var",
+      "description": "Environment variable holding the FTP username. Set this OR username.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "password_env_var": {
+      "type": "string",
+      "label": "Password Env Var",
+      "description": "Environment variable holding the FTP password",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "use_tls": {
+      "type": "boolean",
+      "label": "Use Tls",
+      "description": "Use FTPS (explicit TLS, ftplib.FTP_TLS) instead of plain FTP. Plain FTP sends credentials and data in cleartext -- prefer FTPS whenever the server supports it.",
+      "required": false,
+      "default": false
+    },
+    "passive_mode": {
+      "type": "boolean",
+      "label": "Passive Mode",
+      "description": "Passive mode (recommended, works through NAT/firewalls without extra server config). Active mode requires the server to connect back to the client, rarely viable from a Dagster run.",
+      "required": false,
+      "default": true
+    },
+    "timeout_seconds": {
+      "type": "integer",
+      "label": "Timeout Seconds",
+      "description": "Connection + command timeout in seconds.",
+      "required": false,
+      "default": 30
+    }
+  },
+  "tags": [
+    "resource",
+    "ftp",
+    "ftps",
+    "file-transfer",
+    "legacy"
+  ],
+  "name": "FTP Resource"
+}

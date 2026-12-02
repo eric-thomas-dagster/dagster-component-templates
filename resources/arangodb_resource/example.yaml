@@ -1,0 +1,7 @@
+type: dagster_community_components.ArangoDBResourceComponent
+attributes:
+  resource_key: arangodb_resource
+  hosts: "http://localhost:8529"
+  database: "_system"
+  username: root
+  password_env_var: ARANGODB_PASSWORD

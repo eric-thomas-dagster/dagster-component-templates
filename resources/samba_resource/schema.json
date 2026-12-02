@@ -1,0 +1,76 @@
+{
+  "component_type": "dagster_community_components.SambaResourceComponent",
+  "description": "Register a Samba/SMB (Windows file share) resource for file transfer -- the Dagster equivalent of Airflow's SambaHook.",
+  "category": "resource",
+  "icon": "FolderOpen",
+  "x-dagster-io": {},
+  "x-dagster-provides": [
+    "samba_resource"
+  ],
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Key used to register this resource. Other components/assets reference it via resource_key.",
+      "required": false,
+      "default": "samba_resource"
+    },
+    "host": {
+      "type": "string",
+      "label": "Host",
+      "description": "Samba/SMB server hostname or IP.",
+      "required": true
+    },
+    "port": {
+      "type": "integer",
+      "label": "Port",
+      "description": "SMB port (445 for SMB2/3, the default; 139 for legacy NetBIOS-over-TCP).",
+      "required": false,
+      "default": 445
+    },
+    "share_name": {
+      "type": "string",
+      "label": "Share Name",
+      "description": "The SMB share name (e.g. 'finance' for \\\\server\\finance).",
+      "required": true
+    },
+    "username": {
+      "type": "string",
+      "label": "Username",
+      "description": "SMB username.",
+      "required": false,
+      "default": ""
+    },
+    "password_env_var": {
+      "type": "string",
+      "label": "Password Env Var",
+      "description": "Env var holding the SMB password.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "domain": {
+      "type": "string",
+      "label": "Domain",
+      "description": "Windows domain/workgroup, if the share requires domain-qualified auth (DOMAIN\\username). Leave unset for a local/workgroup account.",
+      "required": false,
+      "default": null
+    },
+    "timeout_seconds": {
+      "type": "integer",
+      "label": "Timeout Seconds",
+      "description": "Connection timeout in seconds.",
+      "required": false,
+      "default": 60
+    }
+  },
+  "tags": [
+    "resource",
+    "samba",
+    "smb",
+    "cifs",
+    "file-transfer",
+    "windows"
+  ],
+  "name": "Samba Resource"
+}

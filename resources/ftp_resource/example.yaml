@@ -1,0 +1,6 @@
+type: dagster_community_components.FTPResourceComponent
+attributes:
+  resource_key: ftp_resource
+  host: ftp.example.com
+  username: deploy
+  password_env_var: FTP_PASSWORD

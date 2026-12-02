@@ -1,0 +1,7 @@
+type: dagster_community_components.VerticaResourceComponent
+attributes:
+  resource_key: vertica_resource
+  host: localhost
+  port: 5433
+  database: VMart
+  user: dbadmin

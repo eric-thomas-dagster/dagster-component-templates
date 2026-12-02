@@ -1,0 +1,6 @@
+type: dagster_community_components.VespaResourceComponent
+attributes:
+  resource_key: vespa_resource
+  endpoint_url: "http://localhost"
+  port: 8080
+  schema_name: my_documents

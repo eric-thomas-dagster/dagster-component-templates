@@ -1,0 +1,6 @@
+type: dagster_community_components.IbmMqResourceComponent
+attributes:
+  resource_key: ibmmq_resource
+  host_env_var: IBMMQ_HOST
+  queue_manager: QM1
+  channel: DEV.APP.SVRCONN

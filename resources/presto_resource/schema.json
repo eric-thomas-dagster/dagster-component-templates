@@ -1,0 +1,77 @@
+{
+  "component_type": "dagster_community_components.PrestoResourceComponent",
+  "description": "Register a PrestoDB distributed SQL query engine resource for use by other components -- the original Presto lineage, separate from Trino/Starburst since the 2019 fork.",
+  "category": "resource",
+  "icon": "Database",
+  "x-dagster-io": {},
+  "x-dagster-provides": [
+    "presto_resource"
+  ],
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Key used to register this resource. Other components reference it via resource_key.",
+      "required": false,
+      "default": "presto_resource"
+    },
+    "host": {
+      "type": "string",
+      "label": "Host",
+      "description": "Presto coordinator host",
+      "required": false,
+      "default": "localhost"
+    },
+    "port": {
+      "type": "integer",
+      "label": "Port",
+      "description": "Presto coordinator port",
+      "required": false,
+      "default": 8080
+    },
+    "user": {
+      "type": "string",
+      "label": "User",
+      "description": "Presto user name",
+      "required": false,
+      "default": "dagster"
+    },
+    "catalog": {
+      "type": "string",
+      "label": "Catalog",
+      "description": "Default catalog, e.g. 'system', 'hive', 'tpch' -- PrestoDB's own built-in catalogs (jmx/memory/system/tpcds/tpch) differ from a typical Trino deployment's, which commonly defaults to 'iceberg'.",
+      "required": false,
+      "default": "system"
+    },
+    "schema_name": {
+      "type": "string",
+      "label": "Schema Name",
+      "description": "Default schema within the catalog",
+      "required": false,
+      "default": null
+    },
+    "password_env_var": {
+      "type": "string",
+      "label": "Password Env Var",
+      "description": "Environment variable holding the Presto password (for basic auth). PrestoDB runs with no auth by default for local/dev deployments.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "source": {
+      "type": "string",
+      "label": "Source",
+      "description": "Presto's own query-attribution tag, visible in the coordinator's query history/UI as the query's 'source'. A Presto-specific concept with no Trino equivalent field name.",
+      "required": false,
+      "default": "dagster-community-components"
+    }
+  },
+  "tags": [
+    "resource",
+    "presto",
+    "prestodb",
+    "sql",
+    "distributed-sql"
+  ],
+  "name": "Presto Resource"
+}

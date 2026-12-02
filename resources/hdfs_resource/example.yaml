@@ -1,0 +1,5 @@
+type: dagster_community_components.HDFSResourceComponent
+attributes:
+  resource_key: hdfs_resource
+  webhdfs_url: "http://namenode:9870"
+  username: hdfs

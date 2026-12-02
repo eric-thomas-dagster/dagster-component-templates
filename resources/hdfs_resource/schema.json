@@ -1,0 +1,56 @@
+{
+  "component_type": "dagster_community_components.HDFSResourceComponent",
+  "description": "Register an HDFS resource for reading and writing files over WebHDFS -- the Dagster equivalent of Airflow's apache-airflow-providers-apache-hdfs (WebHDFSHook). Common in on-prem/legacy Hadoop shops migrating off Airflow.",
+  "category": "resource",
+  "icon": "Database",
+  "x-dagster-io": {},
+  "x-dagster-provides": [
+    "hdfs_resource"
+  ],
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Key used to register this resource. Other components reference it via resource_key.",
+      "required": false,
+      "default": "hdfs_resource"
+    },
+    "webhdfs_url": {
+      "type": "string",
+      "label": "Webhdfs Url",
+      "description": "Base URL of the HDFS NameNode's WebHDFS endpoint, e.g. 'http://namenode:9870'. Set this OR webhdfs_url_env_var.",
+      "required": false,
+      "default": null
+    },
+    "webhdfs_url_env_var": {
+      "type": "string",
+      "label": "Webhdfs Url Env Var",
+      "description": "Env var holding the WebHDFS base URL. Set this OR webhdfs_url.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "username": {
+      "type": "string",
+      "label": "Username",
+      "description": "HDFS user to act as, sent as the 'user.name' query parameter (WebHDFS's own simple-auth mechanism -- NOT a real password-checked login; any string is accepted when the cluster has security/Kerberos off, which is the common case for a dev/test cluster). Leave unset to use WebHDFS's default web user.",
+      "required": false,
+      "default": null
+    },
+    "timeout_seconds": {
+      "type": "integer",
+      "label": "Timeout Seconds",
+      "description": "HTTP request timeout in seconds for every call this resource makes.",
+      "required": false,
+      "default": 30
+    }
+  },
+  "tags": [
+    "resource",
+    "hdfs",
+    "hadoop",
+    "webhdfs",
+    "file-transfer"
+  ],
+  "name": "HDFS Resource"
+}

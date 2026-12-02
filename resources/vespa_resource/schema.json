@@ -1,0 +1,62 @@
+{
+  "component_type": "dagster_community_components.VespaResourceComponent",
+  "description": "Register a Vespa resource (feed/query/get/delete against an already-deployed Vespa application) for use by other components",
+  "category": "resource",
+  "icon": "Database",
+  "x-dagster-io": {},
+  "x-dagster-provides": [
+    "vespa_resource"
+  ],
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Key used to register this resource. Other components reference it via resource_key.",
+      "required": false,
+      "default": "vespa_resource"
+    },
+    "endpoint_url": {
+      "type": "string",
+      "label": "Endpoint Url",
+      "description": "Base URL of the already-deployed Vespa instance, e.g. 'http://localhost' or 'https://my-app.vespa-external.aws-us-east-1c.z.vespa-app.cloud'.",
+      "required": true,
+      "default": null
+    },
+    "port": {
+      "type": "integer",
+      "label": "Port",
+      "description": "Port -- defaults to 8080, the standard Vespa container query/feed port. Confirmed live: pyvespa does NOT default to 8080 itself when this is left as None against a plain host URL, it tries port 80 and fails -- set this to None only when endpoint_url already encodes the right port/scheme (e.g. a Vespa Cloud HTTPS endpoint on 443).",
+      "required": false,
+      "default": 8080
+    },
+    "schema_name": {
+      "type": "string",
+      "label": "Schema Name",
+      "description": "The Vespa schema (document type) name every feed/query/get/delete call targets. Must already exist in the deployed application package -- this resource does not deploy schemas.",
+      "required": true,
+      "default": null
+    },
+    "namespace": {
+      "type": "string",
+      "label": "Namespace",
+      "description": "Vespa document namespace. Leave unset to use schema_name as the namespace (pyvespa's own default).",
+      "required": false,
+      "default": null
+    },
+    "timeout_seconds": {
+      "type": "integer",
+      "label": "Timeout Seconds",
+      "description": "Per-request timeout in seconds for every call this resource makes.",
+      "required": false,
+      "default": 30
+    }
+  },
+  "tags": [
+    "resource",
+    "vespa",
+    "vector-db",
+    "search",
+    "ai"
+  ],
+  "name": "Vespa Resource"
+}

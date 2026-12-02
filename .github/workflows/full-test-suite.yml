@@ -74,9 +74,20 @@ jobs:
                      dagster-snowflake "deltalake>=0.15.0" "pyiceberg[sql-sqlite]>=0.6.0" databricks-sdk \
                      "google-cloud-speech>=2.20.0" dagster-iceberg pdfplumber "python-docx>=0.8.11" "openpyxl>=3.0.0" \
                      dagster-msteams slack_sdk beautifulsoup4 langchain-core transformers sentence-transformers \
-                     "dagster-aws>=0.29" "boto3>=1.34" "dagster-sling>=0.24.0" mcp graphql-core; do
+                     "dagster-aws>=0.29" "boto3>=1.34" "dagster-sling>=0.24.0" mcp graphql-core \
+                     aws-encryption-sdk dagster-databricks dagster-dbt dagster-powerbi "google-cloud-dataflow-client>=0.8.0" \
+                     google-cloud-dataproc matplotlib "paramiko>=3.0.0" "pgoutput>=0.1.0" "pinecone-client>=3.0.0" python-pptx \
+                     "mysql-replication>=1.0.0" "pypdf>=3.0.0" "pyspark>=3.4" "qdrant-client>=1.7.0" quickjs-ng \
+                     "rank-bm25>=0.2.2" sqlparse polars; do
             pip install $pkg || echo "::warning::could not install $pkg; its contract tests will skip"
           done
+          # Re-assert a known-good google-cloud-bigquery last: on some Python/Ubuntu runner
+          # combinations one of the many packages above (observed on the hosted 3.10/3.12 runners,
+          # not reproducible locally) leaves `google.cloud.bigquery` importable but missing attributes
+          # like `DatasetReference`/`Table`/`TableReference` -- a broken-namespace-package symptom, not
+          # a version this repo's own code is incompatible with. Reinstalling explicitly afterward
+          # forces pip to reconcile back to a complete, working bigquery install.
+          pip install --force-reinstall --no-deps "google-cloud-bigquery>=3.11.0" || echo "::warning::could not reinstall google-cloud-bigquery; its contract tests will skip"
       - name: Discover this shard's tests/ directories
         # Sharded across 6 groups (x2 Python versions = 12 jobs): running all ~500 directories in ONE
         # pytest process segfaulted partway through (confirmed locally, reproducibly, around the same

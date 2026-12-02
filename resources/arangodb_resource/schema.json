@@ -1,0 +1,105 @@
+{
+  "component_type": "dagster_community_components.ArangoDBResourceComponent",
+  "x-dagster-io": {},
+  "x-dagster-provides": [
+    "arangodb_resource"
+  ],
+  "category": "resource",
+  "type": "object",
+  "properties": {
+    "resource_key": {
+      "type": "string",
+      "default": "arangodb_resource",
+      "description": "Key used to register this resource. Other components reference it via resource_key."
+    },
+    "hosts": {
+      "type": "string",
+      "default": "http://localhost:8529",
+      "description": "ArangoDB coordinator URL(s), e.g. 'http://localhost:8529'. Comma-separate multiple coordinator URLs for a cluster."
+    },
+    "hosts_env_var": {
+      "type": "string",
+      "description": "Env var holding the hosts value instead of a literal. Set this OR hosts."
+    },
+    "database": {
+      "type": "string",
+      "default": "_system",
+      "description": "Database name to connect to."
+    },
+    "username": {
+      "type": "string",
+      "default": "root",
+      "description": "ArangoDB username."
+    },
+    "password_env_var": {
+      "type": "string",
+      "description": "Env var holding the ArangoDB password. Leave unset for a no-auth instance (e.g. ARANGO_NO_AUTH=1 dev containers).",
+      "ui:widget": "password"
+    },
+    "timeout_seconds": {
+      "type": "integer",
+      "default": 60,
+      "description": "HTTP request timeout in seconds for every AQL call this resource makes."
+    }
+  },
+  "required": [],
+  "description": "Register an ArangoDB resource (AQL queries over a multi-model document/graph database) for use by other components.",
+  "tags": [
+    "resource",
+    "arangodb",
+    "database",
+    "graph",
+    "document"
+  ],
+  "icon": "Database",
+  "name": "ArangoDB Resource",
+  "attributes": {
+    "resource_key": {
+      "description": "Key used to register this resource. Other components reference it via resource_key.",
+      "type": "string",
+      "label": "Resource Key",
+      "required": false,
+      "default": "arangodb_resource"
+    },
+    "hosts": {
+      "description": "ArangoDB coordinator URL(s), e.g. 'http://localhost:8529'. Comma-separate multiple coordinator URLs for a cluster.",
+      "type": "string",
+      "label": "Hosts",
+      "required": false,
+      "default": "http://localhost:8529"
+    },
+    "hosts_env_var": {
+      "description": "Env var holding the hosts value instead of a literal. Set this OR hosts.",
+      "type": "string",
+      "label": "Hosts Env Var",
+      "required": false
+    },
+    "database": {
+      "description": "Database name to connect to.",
+      "type": "string",
+      "label": "Database",
+      "required": false,
+      "default": "_system"
+    },
+    "username": {
+      "description": "ArangoDB username.",
+      "type": "string",
+      "label": "Username",
+      "required": false,
+      "default": "root"
+    },
+    "password_env_var": {
+      "description": "Env var holding the ArangoDB password. Leave unset for a no-auth instance (e.g. ARANGO_NO_AUTH=1 dev containers).",
+      "type": "string",
+      "label": "Password Env Var",
+      "required": false
+    },
+    "timeout_seconds": {
+      "description": "HTTP request timeout in seconds for every AQL call this resource makes.",
+      "type": "integer",
+      "label": "Timeout Seconds",
+      "required": false,
+      "default": 60
+    }
+  }
+}

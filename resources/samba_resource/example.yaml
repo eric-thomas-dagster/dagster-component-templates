@@ -1,0 +1,7 @@
+type: dagster_community_components.SambaResourceComponent
+attributes:
+  resource_key: samba_resource
+  host: fileserver.example.com
+  share_name: finance
+  username: deploy
+  password_env_var: SAMBA_PASSWORD

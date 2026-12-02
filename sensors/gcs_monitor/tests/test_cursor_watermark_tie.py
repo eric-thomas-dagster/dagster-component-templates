@@ -8,8 +8,6 @@ while objects strictly older than the watermark are still skipped as before.
 Mocks google.cloud.storage only -- never the sensor's own cursor logic. This component
 had no committed tests before this fix.
 """
-import sys
-import types
 from datetime import datetime, timezone
 
 import dagster as dg
@@ -50,9 +48,19 @@ class _FakeGCSClient:
 
 
 def _sensor(mod, monkeypatch, blobs):
-    fake_storage_mod = types.ModuleType("google.cloud.storage")
-    fake_storage_mod.Client = lambda project=None: _FakeGCSClient(blobs)
-    monkeypatch.setitem(sys.modules, "google.cloud.storage", fake_storage_mod)
+    # Patch the attribute on the REAL (already-installed) google.cloud.storage module, not
+    # sys.modules["google.cloud.storage"] itself: `from google.cloud import storage` (what
+    # component.py does) resolves via the `google.cloud` namespace package's own cached
+    # `storage` attribute once anything in the process has imported it for real -- which
+    # happens well before this fixture runs when this file is collected alongside other
+    # tests/ directories in the same pytest process (every real CI shard). Swapping the
+    # sys.modules entry only fools a *fresh* `from google.cloud import storage` done before
+    # that attribute gets cached, so it silently stopped working outside this file's own
+    # isolated run. Matches sensors/s3_monitor/tests/test_cursor_watermark_tie.py's own
+    # `monkeypatch.setattr(boto3, "client", ...)` pattern -- patch the real module's
+    # attribute directly instead of trying to replace the whole module.
+    from google.cloud import storage as real_storage_mod
+    monkeypatch.setattr(real_storage_mod, "Client", lambda project=None: _FakeGCSClient(blobs))
 
     component = mod.GCSMonitorSensorComponent(
         sensor_name="watch", bucket_name="my-bucket", prefix="incoming/",

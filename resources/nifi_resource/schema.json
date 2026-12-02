@@ -1,0 +1,69 @@
+{
+  "component_type": "dagster_community_components.NiFiResourceComponent",
+  "name": "NiFi Resource",
+  "category": "resource",
+  "icon": "Workflow",
+  "description": "Register a NiFiResource for driving Apache NiFi's real REST API directly -- start/stop a process group's components and read its status, the reusable Airflow-NiFi-operator-equivalent action, not itself an asset.",
+  "version": "1.0.0",
+  "author": "Dagster Community",
+  "x-dagster-io": {},
+  "x-dagster-provides": [
+    "nifi_resource"
+  ],
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Key used to register this resource. Other components/assets reference it via resource_key.",
+      "required": false,
+      "default": "nifi_resource"
+    },
+    "base_url": {
+      "type": "string",
+      "label": "Base Url",
+      "description": "NiFi instance base URL, e.g. 'https://localhost:9443'. No trailing slash.",
+      "required": true
+    },
+    "username": {
+      "type": "string",
+      "label": "Username",
+      "description": "NiFi single-user-auth username. Set this OR username_env_var.",
+      "required": false
+    },
+    "username_env_var": {
+      "type": "string",
+      "label": "Username Env Var",
+      "description": "Env var containing the NiFi username. Set this OR username.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "password_env_var": {
+      "type": "string",
+      "label": "Password Env Var",
+      "description": "Env var holding the NiFi single-user-auth password, exchanged for a bearer token via POST /nifi-api/access/token.",
+      "required": true,
+      "ui:widget": "env_var"
+    },
+    "verify_ssl": {
+      "type": "boolean",
+      "label": "Verify Ssl",
+      "description": "Verify the NiFi instance's TLS certificate (default True). NiFi defaults to HTTPS with a self-signed cert on a fresh/self-hosted install -- set this False for a local/dev instance with an untrusted cert. Leave True against any NiFi instance with a real, CA-signed certificate.",
+      "required": false,
+      "default": true
+    },
+    "timeout_seconds": {
+      "type": "integer",
+      "label": "Timeout Seconds",
+      "description": "HTTP request timeout in seconds for every call this resource makes.",
+      "required": false,
+      "default": 30
+    }
+  },
+  "tags": [
+    "resource",
+    "nifi",
+    "data-flow",
+    "airflow-parity"
+  ],
+  "vendor": "Apache"
+}

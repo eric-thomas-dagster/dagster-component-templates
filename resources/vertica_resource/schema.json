@@ -1,0 +1,85 @@
+{
+  "component_type": "dagster_community_components.VerticaResourceComponent",
+  "description": "Register a Vertica columnar analytics database resource for use by other components",
+  "category": "resource",
+  "icon": "Database",
+  "x-dagster-io": {},
+  "x-dagster-provides": [
+    "vertica_resource"
+  ],
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Key used to register this resource. Other components reference it via resource_key.",
+      "required": false,
+      "default": "vertica_resource"
+    },
+    "host": {
+      "type": "string",
+      "label": "Host",
+      "description": "Vertica host.",
+      "required": false,
+      "default": "localhost"
+    },
+    "host_env_var": {
+      "type": "string",
+      "label": "Host Env Var",
+      "description": "Env var containing the Vertica host, as an alternative to the literal host field.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "port": {
+      "type": "integer",
+      "label": "Port",
+      "description": "Vertica port.",
+      "required": false,
+      "default": 5433
+    },
+    "database": {
+      "type": "string",
+      "label": "Database",
+      "description": "Vertica database name.",
+      "required": false,
+      "default": "VMart"
+    },
+    "user": {
+      "type": "string",
+      "label": "User",
+      "description": "Vertica user name. Vertica Community Edition's default superuser is 'dbadmin' with no password unless one was configured.",
+      "required": false,
+      "default": "dbadmin"
+    },
+    "password_env_var": {
+      "type": "string",
+      "label": "Password Env Var",
+      "description": "Environment variable holding the Vertica password. Leave unset for a Community Edition instance with no password configured.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "autocommit": {
+      "type": "boolean",
+      "label": "Autocommit",
+      "description": "Auto-commit each statement. vertica-python itself defaults this to False; True here so execute_query's DDL/DML 'just works' without a separate commit call.",
+      "required": false,
+      "default": true
+    },
+    "connection_timeout_seconds": {
+      "type": "integer",
+      "label": "Connection Timeout Seconds",
+      "description": "Socket connection timeout in seconds.",
+      "required": false,
+      "default": null
+    }
+  },
+  "tags": [
+    "resource",
+    "vertica",
+    "sql",
+    "mpp",
+    "analytics database"
+  ],
+  "name": "Vertica Resource"
+}

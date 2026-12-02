@@ -484,6 +484,26 @@ def _extract_approval_metadata(message: Dict[str, Any]) -> Optional[Dict[str, An
     return None
 
 
+def _parse_graph_timestamp(value: str):
+    """Parse a Microsoft Graph `createdDateTime`-style timestamp.
+
+    Graph's own `chatMessage` reference documents this field as
+    `yyyy-MM-ddTHH:mm:ss.fffffffZ` -- 7 fractional-second digits. Python's
+    `datetime.fromisoformat` only accepts exactly 0, 3 or 6 fractional digits
+    before 3.11 (confirmed: raises `ValueError: Invalid isoformat string` on
+    Python 3.10 for a real 7-digit Graph timestamp) -- silently swallowed
+    wherever this was called inside a broad `except Exception`, making every
+    message in the channel look "outside the lookback window" and the sensor
+    report zero pending approvals with no visible error. Truncating/padding
+    the fractional part to exactly 6 digits before parsing works on every
+    supported Python version regardless of how many digits the source sent.
+    """
+    import re
+    iso = value.replace("Z", "+00:00")
+    iso = re.sub(r"\.(\d+)", lambda m: "." + (m.group(1) + "000000")[:6], iso, count=1)
+    return datetime.fromisoformat(iso)
+
+
 def _iter_teams_approval_messages(bearer: str, team_id: str, channel_id: str, lookback_hours: float, max_pages: int = 10):
     """Yields {message_id, payload} for every _dagster_metadata-tagged message in the channel,
     newest first, stopping once messages fall outside the lookback window or max_pages is hit --
@@ -499,7 +519,7 @@ def _iter_teams_approval_messages(bearer: str, team_id: str, channel_id: str, lo
         stop = False
         for m in body.get("value", []) or []:
             created = m.get("createdDateTime")
-            if created and datetime.fromisoformat(created.replace("Z", "+00:00")) < cutoff:
+            if created and _parse_graph_timestamp(created) < cutoff:
                 stop = True
                 break
             payload = _extract_approval_metadata(m)

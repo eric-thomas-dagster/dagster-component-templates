@@ -1,0 +1,9 @@
+type: dagster_community_components.TradeDeskIngestionComponent
+attributes:
+  asset_name: trade_desk_ingestion
+  partner_id: "abc1234"
+  login_env_var: TTD_LOGIN
+  password_env_var: TTD_PASSWORD
+  resources: "advertisers,campaigns"
+  destination: snowflake
+  dataset_name: trade_desk

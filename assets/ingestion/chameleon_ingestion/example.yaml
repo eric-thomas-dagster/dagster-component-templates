@@ -1,0 +1,5 @@
+type: dagster_community_components.ChameleonIngestionComponent
+attributes:
+  asset_name: chameleon_ingestion
+  api_secret_env_var: CHAMELEON_API_SECRET
+  resources: "profiles,companies,tours"

@@ -1,0 +1,11 @@
+type: dagster_community_components.AmazonSpApiIngestionComponent
+attributes:
+  asset_name: amazon_sp_api_ingestion
+  lwa_client_id: "${SP_API_CLIENT_ID}"
+  lwa_client_secret: "${SP_API_CLIENT_SECRET}"
+  lwa_refresh_token: "${SP_API_REFRESH_TOKEN}"
+  marketplace_ids: "ATVPDKIKX0DER"
+  resources: "orders,fba_inventory"
+  orders_created_after: "2024-01-01T00:00:00Z"
+  destination: snowflake
+  dataset_name: amazon_sp_api

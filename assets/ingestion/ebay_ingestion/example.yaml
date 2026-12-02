@@ -1,0 +1,8 @@
+type: dagster_community_components.EbayIngestionComponent
+attributes:
+  asset_name: ebay_seller_data
+  client_id_env_var: EBAY_CLIENT_ID
+  client_secret_env_var: EBAY_CLIENT_SECRET
+  refresh_token_env_var: EBAY_REFRESH_TOKEN
+  marketplace_id: EBAY_US
+  resources: [orders, inventory_items]

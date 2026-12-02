@@ -1,0 +1,11 @@
+type: dagster_community_components.AmazonAdsIngestionComponent
+attributes:
+  asset_name: amazon_ads_ingestion
+  client_id: "${AMAZON_ADS_CLIENT_ID}"
+  client_secret_env_var: AMAZON_ADS_CLIENT_SECRET
+  refresh_token_env_var: AMAZON_ADS_REFRESH_TOKEN
+  profile_id: "123456789"
+  region: NA
+  resources: "profiles,sp_campaigns,sb_campaigns,sd_campaigns"
+  destination: snowflake
+  dataset_name: amazon_ads

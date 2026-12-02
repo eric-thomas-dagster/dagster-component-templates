@@ -1,0 +1,7 @@
+type: dagster_community_components.UnleashIngestionComponent
+attributes:
+  asset_name: unleash_ingestion
+  base_url: "https://my-unleash-instance.example.com"
+  api_token: "${UNLEASH_API_TOKEN}"
+  project_id: "default"
+  resources: "projects"

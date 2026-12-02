@@ -1,0 +1,6 @@
+type: dagster_community_components.SplitIngestionComponent
+attributes:
+  asset_name: split_ingestion
+  api_token: "${SPLIT_API_TOKEN}"
+  workspace_id: "my-workspace-id"
+  resources: "workspaces"

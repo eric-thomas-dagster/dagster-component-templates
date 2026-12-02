@@ -5676,6 +5676,108 @@
       "icon": "Shuffle"
     },
     {
+      "id": "amazon_ads_ingestion",
+      "name": "amazon_ads_ingestion",
+      "category": "ingestion",
+      "description": "Ingest Amazon Advertising profiles and Sponsored Products/Brands/Display campaigns using dlt's generic REST API source.",
+      "path": "assets/ingestion/amazon_ads_ingestion",
+      "tags": [],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/amazon_ads_ingestion/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/amazon_ads_ingestion/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/amazon_ads_ingestion/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/amazon_ads_ingestion/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/amazon_ads_ingestion/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dlt>=1.0.0",
+          "pandas>=1.5.0",
+          "requests>=2.28.0",
+          "tabulate>=0.9.0"
+        ]
+      },
+      "icon": "si:amazon",
+      "vendor": "Amazon",
+      "produces": [
+        "asset"
+      ],
+      "keywords": [
+        "amazon ads",
+        "amazon advertising",
+        "sponsored products",
+        "sponsored brands",
+        "sponsored display",
+        "ppc",
+        "advertising",
+        "ingest",
+        "extract load"
+      ],
+      "validation": {
+        "level": "code",
+        "evidence": "Structural -- mocked HTTP (LWA token exchange + dlt pipeline), 9 tests, no live Amazon Ads account."
+      },
+      "agent_hints": {
+        "when_to_use": "Ingesting Amazon Advertising campaign/profile data (Sponsored Products/Brands/Display) into a warehouse. Report-level metrics (impressions/clicks/spend) are NOT covered -- those need Amazon's async report request/poll/download flow, out of scope for this component.",
+        "requires_pip": [
+          "dlt",
+          "requests"
+        ]
+      }
+    },
+    {
+      "id": "amazon_sp_api_ingestion",
+      "name": "amazon_sp_api_ingestion",
+      "category": "ingestion",
+      "description": "Ingest Amazon Selling Partner API data (orders, catalog items, FBA inventory) using dlt's generic REST API source, LWA-only auth (no AWS SigV4/IAM required as of Amazon's October 2023 change).",
+      "path": "assets/ingestion/amazon_sp_api_ingestion",
+      "tags": [],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/amazon_sp_api_ingestion/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/amazon_sp_api_ingestion/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/amazon_sp_api_ingestion/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/amazon_sp_api_ingestion/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/amazon_sp_api_ingestion/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dlt>=1.0.0",
+          "pandas>=1.5.0",
+          "requests>=2.28.0",
+          "tabulate>=0.9.0"
+        ]
+      },
+      "icon": "si:amazon",
+      "vendor": "Amazon",
+      "vertical": "ecommerce",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-02"
+      },
+      "agent_hints": {
+        "inputs": "None (root ingestion) -- hits Amazon SP-API directly.",
+        "outputs": "DataFrame with columns from orders, catalog items, and/or FBA inventory summaries, tagged by _resource_type when asset_shape=single.",
+        "side_effects": "Read-only. Requires an SP-API app registration + a selling partner's OAuth authorization (refresh token). Rate-limited per Amazon's own SP-API throttling (varies by endpoint).",
+        "anti_uses": "Not for Amazon Ads (use amazon_ads_ingestion) -- different product, different credentials. Does not cover the async Reports API or PII-requiring operations (needs a separate Restricted Data Token) -- both explicitly scoped out, see README.",
+        "output_type": "pd.DataFrame"
+      },
+      "produces": [
+        "asset"
+      ],
+      "keywords": [
+        "amazon seller",
+        "sp-api",
+        "selling partner api",
+        "fba",
+        "marketplace",
+        "orders",
+        "ingest",
+        "extract load",
+        "el",
+        "read from"
+      ]
+    },
+    {
       "id": "amperity_ingestion",
       "name": "Amperity Ingestion",
       "category": "ingestion",
@@ -6225,6 +6327,57 @@
         "extract load",
         "el",
         "read from"
+      ]
+    },
+    {
+      "id": "appcues_ingestion",
+      "name": "Appcues Ingestion",
+      "category": "ingestion",
+      "description": "Ingest Appcues public API data (flows) using dlt's generic REST API source.",
+      "path": "assets/ingestion/appcues_ingestion",
+      "tags": [
+        "ingestion",
+        "appcues",
+        "dlt",
+        "rest_api"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/appcues_ingestion/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/appcues_ingestion/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/appcues_ingestion/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/appcues_ingestion/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/appcues_ingestion/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dlt>=1.0.0",
+          "pandas>=1.5.0",
+          "requests>=2.28.0",
+          "tabulate>=0.9.0"
+        ]
+      },
+      "icon": "Compass",
+      "keywords": [
+        "appcues",
+        "product-led growth",
+        "onboarding",
+        "in-app guides",
+        "flows",
+        "plg"
+      ],
+      "validation": {
+        "level": "code",
+        "evidence": "Unit tests mock dlt.pipeline() only (never iterates resource generators, so no live HTTP call is made); real endpoint/auth facts confirmed against Appcues public API docs (api.appcues.com/v2/docs) and the archived Airbyte Appcues connector, not a live account."
+      },
+      "agent_hints": {
+        "when_to_use": "Ingesting Appcues in-app flow metadata (not user-level events or analytics -- see README scope note: only the confirmed bulk-list /flows endpoint is implemented).",
+        "requires_pip": [
+          "dlt",
+          "requests"
+        ]
+      },
+      "produces": [
+        "asset"
       ]
     },
     {
@@ -11961,6 +12114,58 @@
       "icon": "Link"
     },
     {
+      "id": "chameleon_ingestion",
+      "name": "Chameleon Ingestion",
+      "category": "ingestion",
+      "description": "Ingest Chameleon analytics data (user profiles, companies, tours) using dlt's generic REST API source.",
+      "path": "assets/ingestion/chameleon_ingestion",
+      "tags": [
+        "ingestion",
+        "chameleon",
+        "dlt",
+        "rest_api"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/chameleon_ingestion/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/chameleon_ingestion/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/chameleon_ingestion/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/chameleon_ingestion/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/chameleon_ingestion/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dlt>=1.0.0",
+          "pandas>=1.5.0",
+          "requests>=2.28.0",
+          "tabulate>=0.9.0"
+        ]
+      },
+      "icon": "Compass",
+      "keywords": [
+        "chameleon",
+        "trychameleon",
+        "product-led growth",
+        "onboarding",
+        "in-app guides",
+        "tours",
+        "plg"
+      ],
+      "validation": {
+        "level": "code",
+        "evidence": "Unit tests mock dlt.pipeline() only (never iterates resource generators, so no live HTTP call is made); real endpoint/auth facts confirmed against Chameleon developer docs (developers.chameleon.io) and its quickstart curl example, not a live account."
+      },
+      "agent_hints": {
+        "when_to_use": "Ingesting Chameleon user profile, company, and tour (in-product experience) data. Microsurvey responses, Segments, Data Properties, and Data Imports are NOT covered -- see README scope note.",
+        "requires_pip": [
+          "dlt",
+          "requests"
+        ]
+      },
+      "produces": [
+        "asset"
+      ]
+    },
+    {
       "id": "chargebee_customer_upsert",
       "name": "Chargebee Customer Upsert",
       "category": "reverse_etl",
@@ -16133,6 +16338,56 @@
         "transform",
         "reshape"
       ]
+    },
+    {
+      "id": "criteo_ingestion",
+      "name": "criteo_ingestion",
+      "category": "ingestion",
+      "description": "Ingest advertiser data and campaign performance statistics from the Criteo Marketing Solutions API using dlt's generic REST API source.",
+      "path": "assets/ingestion/criteo_ingestion",
+      "tags": [],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/criteo_ingestion/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/criteo_ingestion/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/criteo_ingestion/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/criteo_ingestion/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/criteo_ingestion/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dlt>=1.0.0",
+          "pandas>=1.5.0",
+          "requests>=2.28.0",
+          "tabulate>=0.9.0"
+        ]
+      },
+      "component_type": "dagster_community_components.CriteoIngestionComponent",
+      "icon": "si:criteo",
+      "vendor": "Criteo",
+      "produces": [
+        "asset",
+        "multi_asset"
+      ],
+      "keywords": [
+        "criteo",
+        "retargeting",
+        "performance advertising",
+        "advertising",
+        "campaigns",
+        "statistics report"
+      ],
+      "validation": {
+        "level": "code",
+        "evidence": "tests/ in the component dir: auth token exchange, rest_api config shape for both advertisers and statistics resources, api_version override, statistics date-range validation, single-asset and multi-asset build_defs -- against a faked dlt.pipeline() and faked HTTP auth call. Real API facts (base URL, oauth2/token endpoint, /advertisers/me, /statistics/report request body) confirmed directly against Criteo's own live developer docs (developers.criteo.com) at build time. Not run against a live Criteo account."
+      },
+      "agent_hints": {
+        "when_to_use": "User needs Criteo advertiser data or campaign performance statistics in a Dagster pipeline. Requires a Criteo Partners Portal app registered with grant type 'Client Credentials'.",
+        "anti_uses": "Not for campaign/ad-set entity listing -- Criteo's /marketing-solutions/campaigns/search and /ad-sets/search endpoints are not implemented (their HTTP method couldn't be confirmed at build time). Use the statistics resource's CampaignId/AdsetId dimensions for campaign-level data instead.",
+        "requires_pip": [
+          "dlt",
+          "requests"
+        ]
+      }
     },
     {
       "id": "crm_data_standardizer",
@@ -25226,6 +25481,55 @@
       ]
     },
     {
+      "id": "dv360_ingestion",
+      "name": "dv360_ingestion",
+      "category": "ingestion",
+      "description": "Ingest Google Display & Video 360 (DV360) entities using dlt's generic REST API source.",
+      "path": "assets/ingestion/dv360_ingestion",
+      "tags": [],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/dv360_ingestion/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/dv360_ingestion/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/dv360_ingestion/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/dv360_ingestion/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/dv360_ingestion/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dlt>=1.0.0",
+          "pandas>=1.5.0",
+          "requests>=2.28.0",
+          "tabulate>=0.9.0"
+        ]
+      },
+      "icon": "si:google",
+      "vendor": "Google",
+      "produces": [
+        "asset"
+      ],
+      "validation": {
+        "level": "code",
+        "evidence": "tests/: 10 mocked tests covering build_defs (single + multi_asset shapes), resource validation (partner- vs advertiser-scoped), REST config shape, cursor paginator, destination resolution, and token-exchange error handling. No live Google Marketing Platform account."
+      },
+      "agent_hints": {
+        "output_type": "pd.DataFrame",
+        "outputs": "Ingest Google Display & Video 360 (DV360) entities using dlt's generic REST API source.",
+        "anti_uses": "Not for Google Ads data (use google_ads_ingestion instead) -- DV360 is a separate Google Marketing Platform product with its own API and credentials.",
+        "requires_pip": [
+          "dlt>=1.0.0",
+          "pandas>=1.5.0",
+          "requests>=2.28.0",
+          "tabulate>=0.9.0"
+        ]
+      },
+      "keywords": [
+        "ingest",
+        "extract load",
+        "el",
+        "read from"
+      ]
+    },
+    {
       "id": "dynamic_fanout_asset",
       "name": "dynamic_fanout_asset",
       "category": "transformation",
@@ -25832,6 +26136,60 @@
         "connect"
       ],
       "vendor": "Dynatrace"
+    },
+    {
+      "id": "ebay_ingestion",
+      "name": "ebay_ingestion",
+      "category": "ingestion",
+      "description": "Ingest eBay seller data (orders, inventory, fulfillment policies) using dlt's generic REST API source against eBay's REST Sell APIs.",
+      "path": "assets/ingestion/ebay_ingestion",
+      "tags": [],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/ebay_ingestion/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/ebay_ingestion/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/ebay_ingestion/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/ebay_ingestion/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/ebay_ingestion/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dlt>=1.0.0",
+          "requests"
+        ]
+      },
+      "icon": "si:ebay",
+      "vendor": "eBay",
+      "vertical": "ecommerce",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-02"
+      },
+      "produces": [
+        "asset"
+      ],
+      "keywords": [
+        "ebay api",
+        "ebay seller",
+        "marketplace",
+        "sell api",
+        "fulfillment",
+        "inventory",
+        "ingest",
+        "extract load",
+        "el",
+        "read from"
+      ],
+      "agent_hints": {
+        "inputs": "None (root ingestion) -- hits eBay's REST Sell APIs.",
+        "outputs": "DataFrame with columns from eBay orders, inventory items, and fulfillment policies.",
+        "side_effects": "Read-only. Requires an eBay OAuth refresh_token obtained via a one-time interactive user-consent authorization (not performed by this component) plus the app's client_id/client_secret.",
+        "anti_uses": "For Shopify/Etsy/BigCommerce use their dedicated ingestion components. For a generic REST API use rest_api_ingestion.",
+        "requires_pip": [
+          "dlt",
+          "requests"
+        ],
+        "output_type": "pd.DataFrame"
+      }
     },
     {
       "id": "eclinicalworks_ingestion",
@@ -26814,6 +27172,59 @@
         "transform",
         "reshape"
       ]
+    },
+    {
+      "id": "etsy_ingestion",
+      "name": "etsy_ingestion",
+      "category": "ingestion",
+      "description": "Ingest Etsy shop data (listings, receipts/orders, reviews) using dlt's generic REST API source.",
+      "path": "assets/ingestion/etsy_ingestion",
+      "tags": [],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/etsy_ingestion/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/etsy_ingestion/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/etsy_ingestion/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/etsy_ingestion/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/etsy_ingestion/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dlt>=1.0.0",
+          "requests"
+        ]
+      },
+      "icon": "si:etsy",
+      "vendor": "Etsy",
+      "vertical": "ecommerce",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-02"
+      },
+      "produces": [
+        "asset"
+      ],
+      "keywords": [
+        "etsy api",
+        "etsy shop",
+        "marketplace",
+        "handmade",
+        "listings",
+        "ingest",
+        "extract load",
+        "el",
+        "read from"
+      ],
+      "agent_hints": {
+        "inputs": "None (root ingestion) -- hits Etsy's Open API v3.",
+        "outputs": "DataFrame with columns from Etsy shop, listings, receipts (orders), and reviews.",
+        "side_effects": "Read-only. Requires an Etsy OAuth refresh_token obtained via a one-time interactive PKCE authorization (not performed by this component) plus the app's keystring.",
+        "anti_uses": "For Shopify/BigCommerce/WooCommerce use their dedicated ingestion components. For a generic REST API use rest_api_ingestion.",
+        "requires_pip": [
+          "dlt",
+          "requests"
+        ],
+        "output_type": "pd.DataFrame"
+      }
     },
     {
       "id": "event_automation",
@@ -31185,6 +31596,56 @@
         "reshape"
       ],
       "icon": "Shuffle"
+    },
+    {
+      "id": "flagsmith_ingestion",
+      "name": "flagsmith_ingestion",
+      "category": "ingestion",
+      "description": "Ingest Flagsmith feature-flag and project data using dlt's generic REST API source.",
+      "path": "assets/ingestion/flagsmith_ingestion",
+      "tags": [],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/flagsmith_ingestion/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/flagsmith_ingestion/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/flagsmith_ingestion/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/flagsmith_ingestion/example.yaml",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dlt>=1.0.0",
+          "pandas>=1.5.0",
+          "requests>=2.28.0",
+          "tabulate>=0.9.0"
+        ]
+      },
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/flagsmith_ingestion/requirements.txt",
+      "component_type": "dagster_community_components.FlagsmithIngestionComponent",
+      "icon": "Flag",
+      "vendor": "Flagsmith",
+      "produces": [
+        "asset",
+        "multi_asset"
+      ],
+      "keywords": [
+        "flagsmith",
+        "feature flags",
+        "feature flagging",
+        "self-hosted",
+        "experimentation",
+        "remote config"
+      ],
+      "validation": {
+        "level": "code",
+        "evidence": "tests/ in the component dir: auth header shape (Api-Key prefix), rest_api config for projects/environments/features/segments resources, base_url override for self-hosted instances, single-asset and multi-asset build_defs -- against a faked dlt.pipeline(). Real API facts (Authorization: Api-Key <token> header, cloud vs self-hosted base_url) confirmed against Flagsmith's own docs. Not run against a live Flagsmith instance."
+      },
+      "agent_hints": {
+        "when_to_use": "User needs Flagsmith feature-flag/project/segment data in a Dagster pipeline. Flagsmith is commonly self-hosted -- set base_url to the self-hosted instance URL instead of the cloud default.",
+        "anti_uses": "For LaunchDarkly use launchdarkly_ingestion; for Split.io use split_ingestion; for Unleash use unleash_ingestion; for GrowthBook use growthbook_ingestion -- these are distinct feature-flag platforms with different APIs, not interchangeable.",
+        "requires_pip": [
+          "dlt",
+          "requests"
+        ]
+      }
     },
     {
       "id": "flink_job_run_asset",
@@ -35924,6 +36385,56 @@
         "genai"
       ],
       "icon": "favicon:groq.com"
+    },
+    {
+      "id": "growthbook_ingestion",
+      "name": "growthbook_ingestion",
+      "category": "ingestion",
+      "description": "Ingest GrowthBook feature-flag and experiment data using dlt's generic REST API source.",
+      "path": "assets/ingestion/growthbook_ingestion",
+      "tags": [],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/growthbook_ingestion/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/growthbook_ingestion/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/growthbook_ingestion/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/growthbook_ingestion/example.yaml",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dlt>=1.0.0",
+          "pandas>=1.5.0",
+          "requests>=2.28.0",
+          "tabulate>=0.9.0"
+        ]
+      },
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/growthbook_ingestion/requirements.txt",
+      "component_type": "dagster_community_components.GrowthBookIngestionComponent",
+      "icon": "Flag",
+      "vendor": "GrowthBook",
+      "produces": [
+        "asset",
+        "multi_asset"
+      ],
+      "keywords": [
+        "growthbook",
+        "feature flags",
+        "a/b testing",
+        "experimentation",
+        "self-hosted",
+        "open source"
+      ],
+      "validation": {
+        "level": "code",
+        "evidence": "tests/ in the component dir: Bearer Secret Key auth, rest_api config for features/experiments resources (unscoped by project, unlike its siblings), base_url override for self-hosted instances, single-asset and multi-asset build_defs -- against a faked dlt.pipeline(). Real API facts confirmed against GrowthBook's own docs. Not run against a live GrowthBook instance."
+      },
+      "agent_hints": {
+        "when_to_use": "User needs GrowthBook feature-flag or A/B experiment-result data in a Dagster pipeline. GrowthBook is commonly self-hosted -- set base_url to the self-hosted instance URL instead of the cloud default.",
+        "anti_uses": "For LaunchDarkly use launchdarkly_ingestion; for Split.io use split_ingestion; for Unleash use unleash_ingestion; for Flagsmith use flagsmith_ingestion -- these are distinct feature-flag platforms with different APIs, not interchangeable.",
+        "requires_pip": [
+          "dlt",
+          "requests"
+        ]
+      }
     },
     {
       "id": "gusto_ingestion",
@@ -46807,6 +47318,57 @@
         "usage-based-billing"
       ],
       "vendor": "Metronome"
+    },
+    {
+      "id": "microsoft_advertising_ingestion",
+      "name": "microsoft_advertising_ingestion",
+      "category": "ingestion",
+      "description": "Ingest Microsoft Advertising (Bing Ads) Campaign Management data (campaigns, ad groups, ads) using dlt's generic REST API source against Microsoft's RPC-over-HTTP REST surface.",
+      "path": "assets/ingestion/microsoft_advertising_ingestion",
+      "tags": [],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/microsoft_advertising_ingestion/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/microsoft_advertising_ingestion/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/microsoft_advertising_ingestion/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/microsoft_advertising_ingestion/example.yaml",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dlt>=1.0.0",
+          "requests>=2.28"
+        ]
+      },
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/microsoft_advertising_ingestion/requirements.txt",
+      "component_type": "dagster_community_components.MicrosoftAdvertisingIngestionComponent",
+      "icon": "Megaphone",
+      "vendor": "Microsoft",
+      "produces": [
+        "asset"
+      ],
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-01"
+      },
+      "keywords": [
+        "bing ads",
+        "microsoft advertising",
+        "ppc",
+        "search ads",
+        "ingest",
+        "extract load",
+        "el",
+        "read from"
+      ],
+      "agent_hints": {
+        "output_type": "pd.DataFrame",
+        "outputs": "Campaigns, ad groups, and ads from Microsoft Advertising Campaign Management, via its RPC-over-HTTP REST surface.",
+        "anti_uses": "Not for Reporting (async submit/poll/download) or the Bulk API (TSV-at-scale) -- both explicitly scoped out, see README.",
+        "requires_pip": [
+          "dlt>=1.0.0",
+          "pandas>=1.5.0",
+          "requests>=2.28"
+        ]
+      }
     },
     {
       "id": "minio_io_manager",
@@ -60700,6 +61262,57 @@
       "vendor": "Recurly"
     },
     {
+      "id": "reddit_ads_ingestion",
+      "name": "Reddit Ads Ingestion",
+      "category": "ingestion",
+      "description": "Ingest Reddit Ads data (ad accounts, campaigns, ad groups, ads, reports) using dlt's REST API source against the real Reddit Ads API.",
+      "path": "assets/ingestion/reddit_ads_ingestion",
+      "tags": [
+        "ingestion",
+        "reddit",
+        "ads"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/reddit_ads_ingestion/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/reddit_ads_ingestion/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/reddit_ads_ingestion/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/reddit_ads_ingestion/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/reddit_ads_ingestion/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dlt[rest_api]>=0.4.0",
+          "pandas>=1.5.0",
+          "requests"
+        ]
+      },
+      "icon": "si:reddit",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-02"
+      },
+      "agent_hints": {
+        "inputs": "None (root ingestion) -- hits the real Reddit Ads API.",
+        "outputs": "DataFrame with columns from Reddit Ads ad accounts, campaigns, ad groups, ads, and campaign-level performance reports.",
+        "side_effects": "Read-only. Requires Reddit Ads API OAuth2 credentials (client_id/client_secret/refresh_token, adsread/adsedit scope). Rate-limited per Reddit Ads API tier.",
+        "anti_uses": "For generic REST APIs use rest_api_ingestion. For writing back to Reddit Ads use its dedicated writer (if available).",
+        "output_type": "pd.DataFrame"
+      },
+      "produces": [
+        "asset"
+      ],
+      "keywords": [
+        "reddit marketing",
+        "reddit ads",
+        "ingest",
+        "extract load",
+        "el",
+        "read from"
+      ],
+      "vertical": "social",
+      "vendor": "Reddit"
+    },
+    {
       "id": "redis_reader",
       "name": "Redis Reader",
       "category": "source",
@@ -68184,6 +68797,57 @@
       "icon": "ArrowUpFromLine"
     },
     {
+      "id": "snapchat_ads_ingestion",
+      "name": "Snapchat Ads Ingestion",
+      "category": "ingestion",
+      "description": "Ingest Snapchat Ads data (organizations, ad accounts, campaigns, ad squads, ads, stats) using dlt's REST API source against the real Snapchat Marketing API.",
+      "path": "assets/ingestion/snapchat_ads_ingestion",
+      "tags": [
+        "ingestion",
+        "snapchat",
+        "ads"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/snapchat_ads_ingestion/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/snapchat_ads_ingestion/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/snapchat_ads_ingestion/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/snapchat_ads_ingestion/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/snapchat_ads_ingestion/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dlt[rest_api]>=0.4.0",
+          "pandas>=1.5.0",
+          "requests"
+        ]
+      },
+      "icon": "si:snapchat",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-02"
+      },
+      "agent_hints": {
+        "inputs": "None (root ingestion) -- hits the real Snapchat Marketing API.",
+        "outputs": "DataFrame with columns from Snapchat Ads organizations, ad accounts, campaigns, ad squads, ads, and spend/impression/swipe stats.",
+        "side_effects": "Read-only. Requires Snapchat Marketing API OAuth2 credentials (client_id/client_secret/refresh_token). Rate-limited per Snapchat Ads API tier.",
+        "anti_uses": "For generic REST APIs use rest_api_ingestion. For writing back to Snapchat Ads use its dedicated writer (if available).",
+        "output_type": "pd.DataFrame"
+      },
+      "produces": [
+        "asset"
+      ],
+      "keywords": [
+        "snapchat marketing",
+        "snap ads",
+        "ingest",
+        "extract load",
+        "el",
+        "read from"
+      ],
+      "vertical": "social",
+      "vendor": "Snapchat"
+    },
+    {
       "id": "snaplogic_project",
       "name": "SnapLogic Project",
       "category": "integration",
@@ -70321,6 +70985,56 @@
         "aggregate"
       ],
       "icon": "BarChart2"
+    },
+    {
+      "id": "split_ingestion",
+      "name": "split_ingestion",
+      "category": "ingestion",
+      "description": "Ingest Split (split.io) feature-flag and workspace data using dlt's generic REST API source.",
+      "path": "assets/ingestion/split_ingestion",
+      "tags": [],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/split_ingestion/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/split_ingestion/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/split_ingestion/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/split_ingestion/example.yaml",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dlt>=1.0.0",
+          "pandas>=1.5.0",
+          "requests>=2.28.0",
+          "tabulate>=0.9.0"
+        ]
+      },
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/split_ingestion/requirements.txt",
+      "component_type": "dagster_community_components.SplitIngestionComponent",
+      "icon": "Flag",
+      "vendor": "Split",
+      "produces": [
+        "asset",
+        "multi_asset"
+      ],
+      "keywords": [
+        "split.io",
+        "split",
+        "harness",
+        "feature flags",
+        "feature flagging",
+        "experimentation"
+      ],
+      "validation": {
+        "level": "code",
+        "evidence": "tests/ in the component dir: Bearer Admin API key auth, rest_api config for workspaces/splits/segments resources scoped under a workspace id, single-asset and multi-asset build_defs -- against a faked dlt.pipeline(). Real base URL/auth confirmed against Split's own Admin API docs; the exact split/segment path shape under a workspace is inferred from URL-path convention and documented as unverified in the README. Not run against a live Split account."
+      },
+      "agent_hints": {
+        "when_to_use": "User needs Split.io (Harness) feature-flag/workspace data in a Dagster pipeline.",
+        "anti_uses": "For LaunchDarkly use launchdarkly_ingestion; for Flagsmith use flagsmith_ingestion; for Unleash use unleash_ingestion; for GrowthBook use growthbook_ingestion -- these are distinct feature-flag platforms with different APIs, not interchangeable.",
+        "requires_pip": [
+          "dlt",
+          "requests"
+        ]
+      }
     },
     {
       "id": "spreadsheet_financial_extractor",
@@ -75981,6 +76695,56 @@
       "vendor": "Totango"
     },
     {
+      "id": "trade_desk_ingestion",
+      "name": "trade_desk_ingestion",
+      "category": "ingestion",
+      "description": "Ingest advertiser and campaign entities from The Trade Desk's Platform API using dlt's generic REST API source.",
+      "path": "assets/ingestion/trade_desk_ingestion",
+      "tags": [],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/trade_desk_ingestion/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/trade_desk_ingestion/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/trade_desk_ingestion/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/trade_desk_ingestion/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/trade_desk_ingestion/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dlt>=1.0.0",
+          "pandas>=1.5.0",
+          "requests>=2.28.0",
+          "tabulate>=0.9.0"
+        ]
+      },
+      "component_type": "dagster_community_components.TradeDeskIngestionComponent",
+      "icon": "Megaphone",
+      "vendor": "The Trade Desk",
+      "produces": [
+        "asset",
+        "multi_asset"
+      ],
+      "keywords": [
+        "the trade desk",
+        "ttd",
+        "programmatic advertising",
+        "dsp",
+        "demand side platform",
+        "advertising"
+      ],
+      "validation": {
+        "level": "code",
+        "evidence": "tests/ in the component dir: TTD-Auth token exchange, rest_api config for advertiser/campaign query resources, single-asset and multi-asset build_defs -- against a faked dlt.pipeline() and faked HTTP auth call. Auth flow and base URL corroborated by multiple third-party integration guides (TTD's own docs require an authenticated Partner Portal session, not independently fetchable); query endpoint shapes are a best-effort starting point, documented as unverified in the README. Not run against a live TTD account."
+      },
+      "agent_hints": {
+        "when_to_use": "User needs The Trade Desk advertiser/campaign data in a Dagster pipeline. Requires a TTD Partner Portal API token or login credentials.",
+        "anti_uses": "Reporting/performance metrics are not covered (TTD's reporting is async job/poll/download, out of scope for this REST resource).",
+        "requires_pip": [
+          "dlt",
+          "requests"
+        ]
+      }
+    },
+    {
       "id": "train_test_splitter",
       "name": "Train/Test Splitter",
       "category": "transformation",
@@ -77476,6 +78240,56 @@
       ]
     },
     {
+      "id": "unleash_ingestion",
+      "name": "unleash_ingestion",
+      "category": "ingestion",
+      "description": "Ingest Unleash feature-flag and project data using dlt's generic REST API source.",
+      "path": "assets/ingestion/unleash_ingestion",
+      "tags": [],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/unleash_ingestion/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/unleash_ingestion/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/unleash_ingestion/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/unleash_ingestion/example.yaml",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dlt>=1.0.0",
+          "pandas>=1.5.0",
+          "requests>=2.28.0",
+          "tabulate>=0.9.0"
+        ]
+      },
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/unleash_ingestion/requirements.txt",
+      "component_type": "dagster_community_components.UnleashIngestionComponent",
+      "icon": "Flag",
+      "vendor": "Unleash",
+      "produces": [
+        "asset",
+        "multi_asset"
+      ],
+      "keywords": [
+        "unleash",
+        "feature flags",
+        "feature flagging",
+        "self-hosted",
+        "open source",
+        "experimentation"
+      ],
+      "validation": {
+        "level": "code",
+        "evidence": "tests/ in the component dir: raw (unprefixed) API-key auth header, rest_api config for project-scoped features resources (the unscoped endpoint was removed in Unleash v5), required base_url (no safe cloud default since Unleash is self-hosted-first), single-asset and multi-asset build_defs -- against a faked dlt.pipeline(). Real API facts confirmed against Unleash's own docs. Not run against a live Unleash instance."
+      },
+      "agent_hints": {
+        "when_to_use": "User needs Unleash feature-flag/project data in a Dagster pipeline. Unleash is self-hosted-first -- base_url is required, there is no cloud default.",
+        "anti_uses": "For LaunchDarkly use launchdarkly_ingestion; for Split.io use split_ingestion; for Flagsmith use flagsmith_ingestion; for GrowthBook use growthbook_ingestion -- these are distinct feature-flag platforms with different APIs, not interchangeable.",
+        "requires_pip": [
+          "dlt",
+          "requests"
+        ]
+      }
+    },
+    {
       "id": "unpivot",
       "name": "unpivot",
       "category": "transformation",
@@ -77513,6 +78327,57 @@
         "reshape"
       ],
       "icon": "Shuffle"
+    },
+    {
+      "id": "userpilot_ingestion",
+      "name": "Userpilot Ingestion",
+      "category": "ingestion",
+      "description": "Ingest Userpilot lookup data (flows, user/company properties) using dlt's generic REST API source.",
+      "path": "assets/ingestion/userpilot_ingestion",
+      "tags": [
+        "ingestion",
+        "userpilot",
+        "dlt",
+        "rest_api"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/userpilot_ingestion/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/userpilot_ingestion/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/userpilot_ingestion/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/userpilot_ingestion/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/userpilot_ingestion/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dlt>=1.0.0",
+          "pandas>=1.5.0",
+          "requests>=2.28.0",
+          "tabulate>=0.9.0"
+        ]
+      },
+      "icon": "Compass",
+      "keywords": [
+        "userpilot",
+        "product-led growth",
+        "onboarding",
+        "in-app guides",
+        "flows",
+        "plg"
+      ],
+      "validation": {
+        "level": "code",
+        "evidence": "Unit tests mock dlt.pipeline() only (never iterates resource generators, so no live HTTP call is made); real endpoint/auth facts confirmed against Userpilot public docs (docs.userpilot.com), not a live account."
+      },
+      "agent_hints": {
+        "when_to_use": "Ingesting Userpilot flow/property lookup metadata. The real Bulk Data Export API (raw events/users/companies) is an async submit-poll-download job and is NOT covered -- see README scope note.",
+        "requires_pip": [
+          "dlt",
+          "requests"
+        ]
+      },
+      "produces": [
+        "asset"
+      ]
     },
     {
       "id": "vanta_controls_ingestion",
@@ -81999,5 +82864,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1525
+  "total": 1537
 }

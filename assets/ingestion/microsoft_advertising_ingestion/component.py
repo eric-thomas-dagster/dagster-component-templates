@@ -1,0 +1,753 @@
+"""MicrosoftAdvertisingIngestionComponent -- Ingest Microsoft Advertising (formerly Bing
+Ads) Campaign Management data using dlt's generic REST API source.
+
+Microsoft Advertising has no dlt-maintained verified-source package. This component wraps
+its REST API directly, same "no official source" pattern as eclinicalworks_ingestion in
+this directory.
+
+Two things worth knowing up front, confirmed via Microsoft's own 2026 migration
+announcements (https://learn.microsoft.com/en-us/advertising/guides/migrate-to-rest,
+https://about.ads.microsoft.com/en/blog/post/april-2026/evolving-the-microsoft-advertising-api-platform):
+
+1. **The REST API is NOT resource-oriented REST -- it's RPC-over-HTTP.** Every call is a
+   POST to a `{ServiceName}/v13/{OperationName}` path (e.g.
+   `CampaignManagement/v13/GetCampaignsByAccountId`), with a JSON body mirroring the old
+   SOAP operation's parameters, and the response is a JSON object carrying the SOAP
+   operation's result shape (e.g. `{"Campaigns": [...]}`). This is confirmed from
+   Microsoft's own migration guide and operation reference pages; it is NOT a guess.
+2. **The exact REST *header* names for auth context (developer token, customer id,
+   account id) are confirmed for the SOAP SDK's header set, but Microsoft's REST docs for
+   the equivalent HTTP headers were not independently confirmed while researching this
+   component** -- only a community report of a working REST call to
+   `CampaignManagement/v13/GetCampaignsByAccountId`. This component sends them as
+   `DeveloperToken`, `CustomerAccountId`, `CustomerId`, and `Authorization: Bearer
+   {access_token}` (the SOAP header names, PascalCase, carried over as HTTP headers --
+   Microsoft's own REST migration guide describes REST bodies as "mirroring" the SOAP
+   element names). **Confirm these against a real account/response before depending on
+   this in production** -- same honesty standard as eclinicalworks_ingestion's base-URL
+   caveat.
+
+**Scoped OUT, explicitly, not silently**: the Reporting service (async submit-report /
+poll-status / download-file lifecycle, a materially different shape than a paginated GET/
+POST resource) and the Bulk service (TSV-at-scale uploads/downloads). Both would need
+their own dedicated async-polling implementation, not a straightforward REST resource --
+a reasonable follow-up, not attempted here. SOAP-only operations with no REST equivalent
+are out of scope by definition (Microsoft's own migration guide says the REST surface
+covers Campaign Management; other services are migrating on Microsoft's own timeline,
+with SOAP fully retiring 2027-01-31).
+
+Covers Campaign Management's three core read operations: `GetCampaignsByAccountId`,
+`GetAdGroupsByCampaignId` (one call per returned campaign), and `GetAdsByAdGroupId` (one
+call per returned ad group) -- a real parent/child fan-out, same shape as any other
+hierarchical ads-platform API in this repo.
+
+By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame.
+Set `destination` to persist directly to any dlt-supported destination
+(snowflake, bigquery, postgres, filesystem, etc.). See
+`assets/ingestion/DESTINATIONS.md` for the full configuration reference.
+"""
+
+from typing import Any, Dict, List, Literal, Optional, Union
+
+import pandas as pd
+import dlt
+from dagster import (
+    EnvVar,
+    AssetExecutionContext,
+    AssetKey,
+    Component,
+    ComponentLoadContext,
+    Definitions,
+    MaterializeResult,
+    MetadataValue,
+    Model,
+    Output,
+    Resolvable,
+    asset,
+)
+from pydantic import Field
+
+
+# BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
+from typing import Any, Dict, List, Optional, Union  # noqa: E402,F401
+from pydantic import model_validator  # noqa: E402,F401
+
+
+def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
+    """Accept the shapes people (and LLMs) naturally write for common boilerplate fields."""
+    if not isinstance(data, dict):
+        return data
+    out = dict(data)
+    for k in lists:  # List[str]: "a" / "a, b" -> ["a", "b"]; strip + drop empties
+        v = out.get(k)
+        if isinstance(v, str):
+            v = v.split(",")
+        if isinstance(v, (list, tuple)):
+            out[k] = [x.strip() if isinstance(x, str) else x for x in v if not (isinstance(x, str) and not x.strip())]
+    for k in csv:  # comma-separated str given as a list -> "a,b"
+        v = out.get(k)
+        if isinstance(v, (list, tuple, set)):
+            out[k] = ",".join(str(x).strip() for x in v)
+    for k in tags:  # Dict[str, str]: scalars -> str, ["k=v"] / ["k:v"] -> {k: v}
+        v = out.get(k)
+        if isinstance(v, (list, tuple)) and v and all(isinstance(x, str) and ("=" in x or ":" in x) for x in v):
+            v = dict((p.strip() for p in (x.split("=", 1) if "=" in x else x.split(":", 1))) for x in v)
+        if isinstance(v, dict):
+            out[k] = {str(a).strip(): (str(b).lower() if isinstance(b, bool) else str(b)) for a, b in v.items() if b is not None}
+    for k in strs:  # str (or Dict[str, str]) fields: a numeric-looking YAML scalar resolves to int/float/bool
+        v = out.get(k)
+        if isinstance(v, bool):
+            out[k] = "true" if v else "false"
+        elif isinstance(v, (int, float)):
+            out[k] = str(v)
+        elif isinstance(v, dict):
+            out[k] = {str(a): (("true" if b is True else "false") if isinstance(b, bool) else (str(b) if isinstance(b, (int, float)) else b)) for a, b in v.items()}
+    return out
+# END field-shape normalization
+
+
+# BEGIN Microsoft identity platform OAuth2 refresh-token grant (inlined per component)
+def exchange_refresh_token(tenant_id: str, client_id: str, client_secret: str, refresh_token: str, scope: str) -> str:
+    """POSTs the Microsoft identity platform (Azure AD) OAuth2 refresh-token grant and
+    returns the access_token string. Confirmed endpoint shape against Microsoft's own
+    identity-platform docs: `https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token`,
+    grant_type=refresh_token. Raises requests.HTTPError (an environment/auth error -- the
+    caller should NOT treat this as a bad-data/quarantine case) on a non-2xx response."""
+    import requests as _requests
+
+    token_endpoint = f"https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token"
+    resp = _requests.post(
+        token_endpoint,
+        data={
+            "grant_type": "refresh_token",
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "refresh_token": refresh_token,
+            "scope": scope,
+        },
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    resp.raise_for_status()
+    return resp.json()["access_token"]
+# END Microsoft identity platform OAuth2 refresh-token grant
+
+
+_RESOURCE_TYPES = {"campaigns", "ad_groups", "ads"}
+
+
+class MicrosoftAdvertisingIngestionComponent(Component, Model, Resolvable):
+    """Ingest Microsoft Advertising (Bing Ads) Campaign Management data using dlt's generic
+    REST API source.
+
+    Example:
+
+        ```yaml
+        type: dagster_community_components.MicrosoftAdvertisingIngestionComponent
+        attributes:
+          asset_name: microsoft_advertising_ingestion
+          customer_id: "123456789"
+          account_id: "987654321"
+          client_id: "${MS_ADS_CLIENT_ID}"
+          client_secret_env_var: MS_ADS_CLIENT_SECRET
+          refresh_token_env_var: MS_ADS_REFRESH_TOKEN
+          developer_token_env_var: MS_ADS_DEVELOPER_TOKEN
+        ```
+    """
+
+    asset_name: str = Field(description="Name of the asset that will hold the data")
+
+    tenant_id: str = Field(
+        default="common",
+        description=(
+            "Microsoft identity platform (Azure AD) tenant id for your app registration's "
+            "token endpoint, e.g. a GUID, or 'common'/'organizations'/'consumers' for a "
+            "multi-tenant app registration. Microsoft Advertising accounts are most often "
+            "registered as multi-tenant apps, so 'common' (the default) is correct unless "
+            "your app registration is single-tenant."
+        ),
+    )
+    client_id: str = Field(description="OAuth 2.0 client (application) ID from your Microsoft Entra ID (Azure AD) app registration.")
+    client_secret_env_var: str = Field(description="Env var holding the OAuth 2.0 client secret from your app registration.")
+    refresh_token_env_var: str = Field(
+        description=(
+            "Env var holding a user-consented OAuth refresh token (obtained once via the "
+            "Microsoft identity platform's authorization-code flow with scope "
+            "'https://ads.microsoft.com/msads.manage offline_access' -- this one-time "
+            "interactive consent step is not performed by this component). Refresh tokens "
+            "expire after 90 days of inactivity (confirmed against Microsoft's own token-"
+            "refresh docs) -- re-run the consent flow if calls start failing with "
+            "AADSTS700082/invalid_grant."
+        )
+    )
+    oauth_scope: str = Field(
+        default="https://ads.microsoft.com/msads.manage offline_access",
+        description="OAuth scope requested on refresh. Microsoft's docs are inconsistent about 'msads.manage' vs 'ads.manage' across different guide pages -- confirm the exact scope your app registration was granted before changing this default.",
+    )
+    developer_token_env_var: str = Field(description="Env var holding your Microsoft Advertising developer token (one universal token per application, issued instantly via the Microsoft Advertising Developer Portal).")
+    customer_id: str = Field(description="Microsoft Advertising CustomerId (the manager/customer account identifier) that owns account_id.")
+    account_id: str = Field(description="Microsoft Advertising AccountId to extract campaign data from.")
+
+    campaign_type: str = Field(
+        default="Search",
+        description="Microsoft Advertising CampaignType filter for GetCampaignsByAccountId (e.g. 'Search', 'Shopping', 'DynamicSearchAds', 'Audience', 'Hotel'). The API defaults to 'Search' if unset, so this is set explicitly rather than relying on that implicit default.",
+    )
+    resources: str = Field(
+        default="campaigns,ad_groups,ads",
+        description=(
+            "Comma-separated resources to extract: 'campaigns' (GetCampaignsByAccountId), "
+            "'ad_groups' (GetAdGroupsByCampaignId, one call per campaign returned), 'ads' "
+            "(GetAdsByAdGroupId, one call per ad group returned -- requires 'ad_groups' "
+            "also be selected, since ad group ids come from that resource)."
+        ),
+    )
+
+    asset_shape: Literal["single", "multi_asset"] = Field(
+        default="single",
+        description=(
+            "'single' (default, matches every other multi-resource ingestion component in this "
+            "repo): one asset, keyed `asset_name`, covering every resource in `resources` as a "
+            "single unit -- rows from every resource are unioned into one returned DataFrame "
+            "tagged by a `_resource_type` column. 'multi_asset': each resource in `resources` is "
+            "instead its own independently-materializable asset, keyed `{asset_name}_{resource}`."
+        ),
+    )
+    on_schema_change: Literal["allow_all", "allow_new_columns", "block_all"] = Field(
+        default="allow_all",
+        description=(
+            "What to do when incoming data's shape differs from the destination table's "
+            "established schema. 'allow_all' (default): accept any change. "
+            "'allow_new_columns': accept new columns, reject a column's data type changing. "
+            "'block_all': reject both. A rejected change fails the run with a clear error."
+        ),
+    )
+
+    # --- Destination fields (see ../DESTINATIONS.md) --------------------------
+
+    destination: Optional[str] = Field(
+        default=None,
+        description=(
+            "dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', "
+            "'redshift', 'filesystem', 'duckdb', 'databricks', 'athena'). Leave empty for "
+            "in-memory DuckDB -> DataFrame mode."
+        ),
+    )
+    dataset_name: Optional[str] = Field(default=None, description="Target dataset/schema in the destination. Defaults to the asset name.")
+    persist_only: bool = Field(
+        default=False,
+        description="If True with destination set: emit a MaterializeResult and skip DataFrame return. If False: query the destination back into a DataFrame (SQL destinations only).",
+    )
+    destination_credentials_url: Optional[str] = Field(default=None, description="Inline connection string passed to dlt's destination factory. If unset, dlt resolves credentials from env vars -- see ../DESTINATIONS.md.")
+    destination_credentials_env_var: Optional[str] = Field(default=None, description="Alternative to destination_credentials_url: name of an env var holding the connection string.")
+    bucket_url: Optional[str] = Field(
+        default=None,
+        description="Bucket/path URL for filesystem-shaped storage. Required when destination='filesystem'. Also used as the staging area for destination='databricks'/'athena'.",
+    )
+    athena_query_result_bucket: Optional[str] = Field(default=None, description="Optional S3 path where Athena writes query results. Only used when destination='athena'.")
+
+    # --- Standard asset metadata -----------------------------------------------
+
+    description: Optional[str] = Field(default=None, description="Asset description")
+    group_name: Optional[str] = Field(default="microsoft_advertising_ingestion", description="Asset group for organization")
+    owners: Optional[List[str]] = Field(default=None, description="Asset owners -- team names or email addresses.")
+    asset_tags: Optional[Union[Dict[str, Any], List[str]]] = Field(default=None, description="Additional key-value tags to apply to the asset.")
+    kinds: Optional[List[str]] = Field(default=None, description="Asset kinds for the Dagster catalog. Auto-inferred from destination and asset name if not set.")
+    freshness_max_lag_minutes: Optional[int] = Field(default=None, description="Maximum acceptable lag in minutes before the asset is considered stale.")
+    freshness_cron: Optional[str] = Field(default=None, description="Cron schedule string for the freshness policy.")
+    include_preview_metadata: bool = Field(default=True, description="Include sample data preview in metadata")
+    preview_rows: int = Field(default=25, ge=1, le=500, description="Rows to include in the preview metadata when include_preview_metadata is True.")
+    deps: Optional[List[str]] = Field(default=None, description="Upstream asset keys this asset depends on.")
+
+    partition_type: Optional[str] = Field(default=None, description="Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', 'dynamic', or None for unpartitioned.")
+    partition_cron_schedule: Optional[str] = Field(default=None, description="Required when partition_type='cron'.")
+    partition_cron_fmt: Optional[str] = Field(default="%Y-%m-%d", description="strftime format for partition keys produced by partition_type='cron'.")
+    partition_end_offset: int = Field(default=0, description="Passed through to the underlying partitions definition.")
+    partition_timezone: Optional[str] = Field(default=None, description="IANA timezone for the underlying partitions definition.")
+    partition_start: Optional[str] = Field(default=None, description="Partition start date in ISO format. Required for time-based partition types.")
+    partition_values: Optional[Union[str, List[str]]] = Field(default=None, description="Comma-separated values for static or multi partitioning.")
+    dynamic_partition_name: Optional[str] = Field(default=None, description="Name for DynamicPartitionsDefinition (when partition_type='dynamic').")
+    partition_dimensions: Optional[List[Dict[str, Any]]] = Field(default=None, description="Multi-axis partition spec. Overrides flat fields when set.")
+
+    retry_policy_max_retries: Optional[int] = Field(default=None, description="Max retries on asset failure. Defines a RetryPolicy.")
+    retry_policy_delay_seconds: Optional[int] = Field(default=None, description="Seconds between retries (default 1).")
+    retry_policy_backoff: str = Field(
+        default="fixed",
+        description=(
+            "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own "
+            "BashOperator default), 'linear', or 'exponential'. null/None is treated the same "
+            "as 'fixed'."
+        ),
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_field_shapes(cls, data):
+        return coerce_field_shapes(data, lists=('owners', 'kinds', 'deps'), csv=('partition_values',), tags=('asset_tags',))
+
+    @model_validator(mode="after")
+    def _validate_resources(self):
+        requested = [r.strip() for r in self.resources.split(",") if r.strip()]
+        unknown = [r for r in requested if r not in _RESOURCE_TYPES]
+        if unknown:
+            raise ValueError(
+                f"microsoft_advertising_ingestion: unrecognized resource(s) {unknown!r} -- "
+                f"known resources are {sorted(_RESOURCE_TYPES)}."
+            )
+        if "ads" in requested and "ad_groups" not in requested:
+            raise ValueError(
+                "microsoft_advertising_ingestion: resources='ads' requires 'ad_groups' also "
+                "be selected -- ad group ids (needed to call GetAdsByAdGroupId) come from "
+                "that resource."
+            )
+        return self
+
+    def _resolve_destination(self):
+        if not self.destination:
+            return "duckdb"
+        creds = None
+        if self.destination_credentials_url:
+            creds = self.destination_credentials_url
+        elif self.destination_credentials_env_var:
+            creds = EnvVar(self.destination_credentials_env_var).get_value()
+        if creds:
+            factory = getattr(dlt.destinations, self.destination, None)
+            if factory is not None:
+                return factory(credentials=creds)
+        return self.destination
+
+    def _resolve_destination_with_bucket(self):
+        if self.destination == "filesystem" and self.bucket_url:
+            creds = None
+            if self.destination_credentials_url:
+                creds = self.destination_credentials_url
+            elif self.destination_credentials_env_var:
+                creds = EnvVar(self.destination_credentials_env_var).get_value()
+            return dlt.destinations.filesystem(bucket_url=self.bucket_url, credentials=creds)
+        if self.destination == "athena" and self.athena_query_result_bucket:
+            creds = None
+            if self.destination_credentials_url:
+                creds = self.destination_credentials_url
+            elif self.destination_credentials_env_var:
+                creds = EnvVar(self.destination_credentials_env_var).get_value()
+            athena_kwargs = {"query_result_bucket": self.athena_query_result_bucket}
+            if creds:
+                athena_kwargs["credentials"] = creds
+            return dlt.destinations.athena(**athena_kwargs)
+        return self._resolve_destination()
+
+    def _resolve_staging(self):
+        if self.destination not in ("databricks", "athena"):
+            return None
+        if self.bucket_url:
+            return dlt.destinations.filesystem(bucket_url=self.bucket_url)
+        return "filesystem"
+
+    @classmethod
+    def get_form_config(cls):
+        from dagster.components.resolved.form_config import ComponentFormConfig
+        return ComponentFormConfig(label='Microsoft Advertising Ingestion', editable=True)
+
+    def _get_access_token(self) -> str:
+        client_secret = EnvVar(self.client_secret_env_var).get_value()
+        refresh_token = EnvVar(self.refresh_token_env_var).get_value()
+        return exchange_refresh_token(self.tenant_id, self.client_id, client_secret, refresh_token, self.oauth_scope)
+
+    def _build_rest_api_config(self, resources_list, access_token: str, developer_token: str) -> Dict[str, Any]:
+        """Builds dlt rest_api_source's config dict against Microsoft Advertising's
+        RPC-over-HTTP Campaign Management REST surface: every operation is a POST to
+        `CampaignManagement/v13/{OperationName}`, body mirrors the old SOAP operation's
+        parameters, response is a JSON object with a top-level array field named after the
+        entity (confirmed against Microsoft's own operation reference pages -- e.g.
+        GetCampaignsByAccountId's response has a top-level "Campaigns" array)."""
+        base_headers = {
+            "Authorization": f"Bearer {access_token}",
+            "DeveloperToken": developer_token,
+            "CustomerId": self.customer_id,
+            "CustomerAccountId": self.account_id,
+            "Content-Type": "application/json",
+        }
+
+        resources: List[Dict[str, Any]] = []
+
+        if "campaigns" in resources_list:
+            resources.append({
+                "name": "campaigns",
+                "endpoint": {
+                    "path": "CampaignManagement/v13/GetCampaignsByAccountId",
+                    "method": "POST",
+                    "json": {"AccountId": self.account_id, "CampaignType": [self.campaign_type], "ReturnAdditionalFields": None},
+                    "headers": base_headers,
+                    "data_selector": "Campaigns",
+                },
+            })
+
+        if "ad_groups" in resources_list:
+            resources.append({
+                "name": "ad_groups",
+                "endpoint": {
+                    "path": "CampaignManagement/v13/GetAdGroupsByCampaignId",
+                    "method": "POST",
+                    "json": {"CampaignId": {"type": "resolve", "resource": "campaigns", "field": "Id"}},
+                    "headers": base_headers,
+                    "data_selector": "AdGroups",
+                },
+            })
+
+        if "ads" in resources_list:
+            resources.append({
+                "name": "ads",
+                "endpoint": {
+                    "path": "CampaignManagement/v13/GetAdsByAdGroupId",
+                    "method": "POST",
+                    "json": {"AdGroupId": {"type": "resolve", "resource": "ad_groups", "field": "Id"}, "AdTypes": None},
+                    "headers": base_headers,
+                    "data_selector": "Ads",
+                },
+            })
+
+        return {
+            "client": {"base_url": "https://campaign.api.bingads.microsoft.com/"},
+            "resources": resources,
+        }
+
+    def build_defs(self, context: ComponentLoadContext) -> Definitions:
+        component = self
+        asset_name = self.asset_name
+        description = self.description or "Ingest Microsoft Advertising Campaign Management data using dlt's generic REST API source."
+        group_name = self.group_name
+        include_preview = self.include_preview_metadata
+        preview_rows = self.preview_rows
+        destination = self.destination
+        dataset_name = self.dataset_name or asset_name
+        persist_only = self.persist_only
+        on_schema_change = self.on_schema_change
+        resources_list = [r.strip() for r in self.resources.split(",") if r.strip()]
+        output_names = {r: f"{asset_name}_{r}" for r in resources_list}
+
+        _kind_map = {
+            "snowflake": "snowflake", "bigquery": "bigquery", "redshift": "redshift",
+            "postgres": "postgres", "postgresql": "postgres", "mysql": "mysql",
+            "mssql": "mssql", "clickhouse": "clickhouse", "duckdb": "duckdb",
+            "motherduck": "duckdb", "databricks": "databricks", "athena": "athena",
+            "filesystem": "filesystem", "delta": "delta", "iceberg": "iceberg",
+        }
+        _inferred_kinds = list(self.kinds or [])
+        if destination and destination in _kind_map:
+            _inferred_kinds.append(_kind_map[destination])
+        if not _inferred_kinds:
+            _inferred_kinds = ["microsoftadvertising", "python"]
+        _inferred_kinds = list(dict.fromkeys(_inferred_kinds))
+
+        _all_tags = dict(self.asset_tags or {})
+        for _kind in _inferred_kinds:
+            _all_tags[f"dagster/kind/{_kind}"] = ""
+
+        _freshness_policy = None
+        if self.freshness_max_lag_minutes is not None:
+            _freshness_policy = _freshness_policy_compat(self.freshness_max_lag_minutes, self.freshness_cron)
+        owners = self.owners or []
+
+        partitions_def = _build_partitions_def(
+            self.partition_type, self.partition_start, self.partition_values,
+            self.dynamic_partition_name, self.partition_dimensions,
+            cron_schedule=self.partition_cron_schedule, cron_fmt=self.partition_cron_fmt or "%Y-%m-%d",
+            end_offset=self.partition_end_offset, timezone=self.partition_timezone,
+        )
+
+        _retry_policy = None
+        if self.retry_policy_max_retries is not None:
+            from dagster import Backoff, RetryPolicy
+            _backoff_name = (self.retry_policy_backoff or "fixed").lower()
+            _backoff = None if _backoff_name == "fixed" else Backoff[_backoff_name.upper()]
+            _retry_policy = RetryPolicy(
+                max_retries=self.retry_policy_max_retries,
+                delay=self.retry_policy_delay_seconds or 1,
+                backoff=_backoff,
+            )
+
+        def _run_pipeline(context, selected_resources):
+            from dlt.sources.rest_api import rest_api_source
+            import requests as _requests
+
+            context.log.info(f"microsoft_advertising_ingestion: acquiring OAuth access token for {selected_resources!r}")
+            try:
+                access_token = component._get_access_token()
+            except _requests.HTTPError as e:
+                raise RuntimeError(f"microsoft_advertising_ingestion: token acquisition failed (environment/auth error, not a data error): {e}") from e
+            developer_token = EnvVar(component.developer_token_env_var).get_value()
+
+            config = component._build_rest_api_config(selected_resources, access_token, developer_token)
+            if on_schema_change != "allow_all":
+                config["resource_defaults"] = {"schema_contract": _resolve_schema_contract(on_schema_change)}
+
+            pipeline = dlt.pipeline(
+                pipeline_name=f"{asset_name}_pipeline",
+                destination=component._resolve_destination_with_bucket(),
+                staging=component._resolve_staging(),
+                dataset_name=dataset_name,
+            )
+            context.log.info(f"microsoft_advertising_ingestion: extracting {selected_resources!r} for account {component.account_id}")
+            load_info = pipeline.run(rest_api_source(config))
+            context.log.info(f"microsoft_advertising_ingestion: load complete: {load_info}")
+            return pipeline
+
+        if self.asset_shape == "single":
+            @asset(
+                retry_policy=_retry_policy, partitions_def=partitions_def,
+                key=AssetKey.from_user_string(asset_name), description=description,
+                owners=owners, tags=_all_tags, freshness_policy=_freshness_policy,
+                group_name=group_name, deps=[AssetKey.from_user_string(k) for k in (self.deps or [])],
+            )
+            def microsoft_advertising_ingestion_asset(context: AssetExecutionContext):
+                pipeline = _run_pipeline(context, resources_list)
+
+                base_metadata = {
+                    "destination": MetadataValue.text(destination or "duckdb (in-memory)"),
+                    "dataset_name": MetadataValue.text(dataset_name),
+                    "pipeline_name": MetadataValue.text(f"{asset_name}_pipeline"),
+                    "resources_requested": MetadataValue.json(resources_list),
+                }
+                non_sql_destinations = {"filesystem", "delta", "iceberg"}
+                is_non_sql = destination in non_sql_destinations
+                if persist_only or is_non_sql:
+                    if is_non_sql and not persist_only:
+                        context.log.warning(f"destination={destination!r} is not SQL-backed; cannot return DataFrame. Set persist_only=true to silence this warning.")
+                    return MaterializeResult(metadata=base_metadata)
+
+                all_data = []
+                resource_metadata = {}
+                with pipeline.sql_client() as client:
+                    for r in resources_list:
+                        table = r.lower()
+                        try:
+                            with client.execute_query(f"SELECT * FROM {dataset_name}.{table}") as cur:
+                                df = cur.df()
+                            if len(df) > 0:
+                                df["_resource_type"] = r
+                                all_data.append(df)
+                                resource_metadata[r] = len(df)
+                        except Exception as e:
+                            context.log.warning(f"Could not load {r}: {e}")
+
+                if not all_data:
+                    context.log.warning("No data extracted from Microsoft Advertising.")
+                    return Output(value=pd.DataFrame(), metadata=base_metadata)
+
+                combined_df = pd.concat(all_data, ignore_index=True)
+                metadata = {
+                    **base_metadata,
+                    "row_count": MetadataValue.int(len(combined_df)),
+                    "column_count": MetadataValue.int(len(combined_df.columns)),
+                    "resources_loaded": MetadataValue.json(list(resource_metadata.keys())),
+                }
+                for resource, rows in resource_metadata.items():
+                    metadata[f"rows_{resource}"] = MetadataValue.int(rows)
+                if include_preview and len(combined_df) > 0:
+                    try:
+                        _prev = combined_df.sample(min(preview_rows, len(combined_df))) if len(combined_df) > preview_rows * 10 else combined_df.head(preview_rows)
+                        metadata["preview"] = MetadataValue.md(_prev.to_markdown(index=False))
+                    except Exception as _e:
+                        context.log.warning(f"preview emission failed: {_e}")
+                return Output(value=combined_df, metadata=metadata)
+
+            return Definitions(assets=[microsoft_advertising_ingestion_asset])
+
+        from dagster import AssetOut, multi_asset
+
+        outs = {
+            output_names[r]: AssetOut(
+                description=f"Microsoft Advertising resource reader: {r}",
+                is_required=False, group_name=group_name, owners=owners,
+                tags=_all_tags, freshness_policy=_freshness_policy,
+            )
+            for r in resources_list
+        }
+
+        @multi_asset(
+            outs=outs, name=asset_name, can_subset=True, partitions_def=partitions_def,
+            retry_policy=_retry_policy, deps=[AssetKey.from_user_string(k) for k in (self.deps or [])],
+        )
+        def microsoft_advertising_ingestion_assets(context: AssetExecutionContext):
+            try:
+                selected_output_names = set(context.op_execution_context.selected_output_names)
+            except Exception:  # noqa: BLE001
+                selected_output_names = set(output_names.values())
+            selected = [r for r in resources_list if output_names[r] in selected_output_names]
+            if not selected:
+                context.log.info("microsoft_advertising_ingestion: no resources selected; skipping.")
+                return
+
+            pipeline = _run_pipeline(context, selected)
+            non_sql_destinations = {"filesystem", "delta", "iceberg"}
+            is_non_sql = destination in non_sql_destinations
+
+            if persist_only or is_non_sql:
+                if is_non_sql and not persist_only:
+                    context.log.warning(f"destination={destination!r} is not SQL-backed; cannot return a DataFrame. Set persist_only=true to silence this warning.")
+                for r in selected:
+                    yield MaterializeResult(
+                        asset_key=AssetKey.from_user_string(output_names[r]),
+                        metadata={
+                            "destination": MetadataValue.text(destination or "duckdb (in-memory)"),
+                            "dataset_name": MetadataValue.text(dataset_name),
+                            "pipeline_name": MetadataValue.text(f"{asset_name}_pipeline"),
+                            "resource": MetadataValue.text(r),
+                        },
+                    )
+                return
+
+            with pipeline.sql_client() as client:
+                for r in selected:
+                    table = r.lower()
+                    try:
+                        with client.execute_query(f"SELECT * FROM {dataset_name}.{table}") as cur:
+                            df = cur.df()
+                    except Exception as e:
+                        context.log.warning(f"Could not load {r}: {e}")
+                        df = pd.DataFrame()
+
+                    metadata = {
+                        "destination": MetadataValue.text(destination or "duckdb (in-memory)"),
+                        "dataset_name": MetadataValue.text(dataset_name),
+                        "pipeline_name": MetadataValue.text(f"{asset_name}_pipeline"),
+                        "resource": MetadataValue.text(r),
+                        "row_count": MetadataValue.int(len(df)),
+                    }
+                    if include_preview and len(df) > 0:
+                        try:
+                            _prev = df.sample(min(preview_rows, len(df))) if len(df) > preview_rows * 10 else df.head(preview_rows)
+                            metadata["preview"] = MetadataValue.md(_prev.to_markdown(index=False))
+                        except Exception as _e:
+                            context.log.warning(f"preview emission failed: {_e}")
+                    yield Output(value=df, output_name=output_names[r], metadata=metadata)
+
+        return Definitions(assets=[microsoft_advertising_ingestion_assets])
+
+
+# BEGIN partitions helper (inlined per component; keep copies identical, see tests/test_partition_port_ingestion.py)
+def _build_partitions_def(
+    partition_type, partition_start, partition_values, dynamic_partition_name,
+    partition_dimensions, cron_schedule=None, cron_fmt="%Y-%m-%d", end_offset=0, timezone=None,
+):
+    from dagster import (
+        DailyPartitionsDefinition, WeeklyPartitionsDefinition,
+        MonthlyPartitionsDefinition, HourlyPartitionsDefinition,
+        StaticPartitionsDefinition, MultiPartitionsDefinition,
+        DynamicPartitionsDefinition,
+    )
+
+    if partition_dimensions and partition_type:
+        raise ValueError("Set either partition_type (flat-fields shape) or partition_dimensions (multi-axis shape), not both.")
+
+    def _build_axis(spec):
+        t = spec.get("type")
+        _end_offset = spec.get("end_offset", 0)
+        _timezone = spec.get("timezone")
+        if t in ("daily", "weekly", "monthly", "hourly") and not spec.get("start"):
+            raise ValueError(f"partition dimension type={t!r} requires 'start' (ISO date)")
+        if t == "daily":
+            return DailyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "weekly":
+            return WeeklyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "monthly":
+            return MonthlyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "hourly":
+            return HourlyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "cron":
+            from dagster import TimeWindowPartitionsDefinition
+            if not spec.get("start"):
+                raise ValueError(f"partition dimension type={t!r} requires 'start' (ISO date)")
+            if not spec.get("cron_schedule"):
+                raise ValueError("partition dimension type='cron' requires 'cron_schedule'")
+            return TimeWindowPartitionsDefinition(start=spec["start"], fmt=spec.get("fmt") or "%Y-%m-%d", cron_schedule=spec["cron_schedule"], end_offset=_end_offset, timezone=_timezone)
+        if t == "static":
+            vals = spec.get("values") or []
+            if isinstance(vals, str):
+                vals = [v.strip() for v in vals.split(",") if v.strip()]
+            if not vals:
+                raise ValueError("partition dimension type='static' requires non-empty 'values'")
+            return StaticPartitionsDefinition(list(vals))
+        if t == "dynamic":
+            name = spec.get("dynamic_partition_name") or spec.get("name")
+            if not name:
+                raise ValueError("partition dimension type='dynamic' requires a name")
+            return DynamicPartitionsDefinition(name=name)
+        raise ValueError(f"unknown partition type: {t!r}")
+
+    if partition_dimensions:
+        if len(partition_dimensions) == 1:
+            return _build_axis(partition_dimensions[0])
+        axes = {d["name"]: _build_axis(d) for d in partition_dimensions}
+        return MultiPartitionsDefinition(axes)
+
+    if not partition_type:
+        return None
+    if isinstance(partition_values, (list, tuple)):
+        _values = [str(v).strip() for v in partition_values if str(v).strip()]
+    else:
+        _values = [v.strip() for v in (str(partition_values) if partition_values else "").split(",") if v.strip()]
+    if partition_type in ("daily", "weekly", "monthly", "hourly", "cron") and not partition_start:
+        raise ValueError(f"partition_type={partition_type!r} requires partition_start (ISO date, e.g. '2024-01-01').")
+    if partition_type == "daily":
+        return DailyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "weekly":
+        return WeeklyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "monthly":
+        return MonthlyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "hourly":
+        return HourlyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "cron":
+        from dagster import TimeWindowPartitionsDefinition
+        if not cron_schedule:
+            raise ValueError("partition_type='cron' requires cron_schedule, e.g. '0 0 * * 1-5' for weekdays only.")
+        return TimeWindowPartitionsDefinition(start=partition_start, fmt=cron_fmt, cron_schedule=cron_schedule, end_offset=end_offset, timezone=timezone)
+    if partition_type == "static":
+        if not _values:
+            raise ValueError("partition_type='static' requires partition_values (comma-separated).")
+        return StaticPartitionsDefinition(_values)
+    if partition_type == "dynamic":
+        if not dynamic_partition_name:
+            raise ValueError("partition_type='dynamic' requires dynamic_partition_name.")
+        return DynamicPartitionsDefinition(name=dynamic_partition_name)
+    if partition_type == "multi":
+        if not _values:
+            raise ValueError("partition_type='multi' requires partition_values (comma-separated).")
+        if not partition_start:
+            raise ValueError("partition_type='multi' requires partition_start (the date axis start).")
+        return MultiPartitionsDefinition({
+            "date": DailyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone),
+            "static_dim": StaticPartitionsDefinition(_values),
+        })
+    raise ValueError(f"unknown partition_type: {partition_type!r}")
+# END partitions helper
+
+
+# BEGIN dlt-schema-contract helper (inlined per component; keep copies identical, see tests/test_dlt_advanced_options_ingestion.py)
+_SCHEMA_CONTRACT_MAP = {
+    "allow_all": {"tables": "evolve", "columns": "evolve", "data_type": "evolve"},
+    "allow_new_columns": {"tables": "evolve", "columns": "evolve", "data_type": "freeze"},
+    "block_all": {"tables": "evolve", "columns": "freeze", "data_type": "freeze"},
+}
+
+
+def _resolve_schema_contract(on_schema_change):
+    contract = _SCHEMA_CONTRACT_MAP.get(on_schema_change)
+    if contract is None:
+        raise ValueError(f"on_schema_change={on_schema_change!r} must be one of {sorted(_SCHEMA_CONTRACT_MAP)}.")
+    return dict(contract)
+# END dlt-schema-contract helper
+
+
+# BEGIN freshness-policy compat (inlined per component; keep copies identical, see tests/test_freshness_policy_compat.py)
+def _freshness_policy_compat(max_lag_minutes, cron_schedule=None):
+    """Build a FreshnessPolicy on the current Dagster API (time_window / cron) and on the older constructor."""
+    from datetime import timedelta
+
+    from dagster import FreshnessPolicy
+
+    lag = timedelta(minutes=max_lag_minutes)
+    if hasattr(FreshnessPolicy, "time_window"):
+        if cron_schedule:
+            return FreshnessPolicy.cron(deadline_cron=cron_schedule, lower_bound_delta=lag)
+        return FreshnessPolicy.time_window(fail_window=lag)
+    return FreshnessPolicy(maximum_lag_minutes=max_lag_minutes, cron_schedule=cron_schedule)
+# END freshness-policy compat

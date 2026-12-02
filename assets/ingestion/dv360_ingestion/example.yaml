@@ -1,0 +1,11 @@
+type: dagster_community_components.Dv360IngestionComponent
+attributes:
+  asset_name: dv360_ingestion
+  partner_id: "123456"
+  advertiser_id: "7891011"
+  client_id: "${DV360_CLIENT_ID}"
+  client_secret: "${DV360_CLIENT_SECRET}"
+  refresh_token: "${DV360_REFRESH_TOKEN}"
+  resources: "advertisers,campaigns"
+  destination: snowflake
+  dataset_name: dv360

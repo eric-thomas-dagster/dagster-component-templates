@@ -1,0 +1,5 @@
+type: dagster_community_components.GrowthBookIngestionComponent
+attributes:
+  asset_name: growthbook_ingestion
+  api_token: "${GROWTHBOOK_API_TOKEN}"
+  resources: "features"

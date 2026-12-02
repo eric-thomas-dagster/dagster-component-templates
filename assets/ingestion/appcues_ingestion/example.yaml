@@ -1,0 +1,7 @@
+type: dagster_community_components.AppcuesIngestionComponent
+attributes:
+  asset_name: appcues_ingestion
+  account_id: "12345"
+  api_key_env_var: APPCUES_API_KEY
+  api_secret_env_var: APPCUES_API_SECRET
+  resources: "flows"

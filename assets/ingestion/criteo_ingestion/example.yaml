@@ -1,0 +1,11 @@
+type: dagster_community_components.CriteoIngestionComponent
+attributes:
+  asset_name: criteo_ingestion
+  client_id_env_var: CRITEO_CLIENT_ID
+  client_secret_env_var: CRITEO_CLIENT_SECRET
+  advertiser_ids: "123456,789012"
+  start_date: "2026-01-01"
+  end_date: "2026-01-31"
+  resources: "advertisers,statistics"
+  destination: snowflake
+  dataset_name: criteo

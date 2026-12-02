@@ -1,0 +1,7 @@
+type: dagster_community_components.SnapchatAdsIngestionComponent
+attributes:
+  asset_name: snapchat_ads_data
+  client_id_env_var: SNAPCHAT_CLIENT_ID
+  client_secret_env_var: SNAPCHAT_CLIENT_SECRET
+  refresh_token_env_var: SNAPCHAT_REFRESH_TOKEN
+  resources: "campaigns,stats"

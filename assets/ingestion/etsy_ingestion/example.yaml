@@ -1,0 +1,8 @@
+type: dagster_community_components.EtsyIngestionComponent
+attributes:
+  asset_name: etsy_shop_data
+  api_key_env_var: ETSY_KEYSTRING
+  client_id_env_var: ETSY_CLIENT_ID
+  refresh_token_env_var: ETSY_REFRESH_TOKEN
+  shop_id: "12345678"
+  resources: [shop, listings, receipts]

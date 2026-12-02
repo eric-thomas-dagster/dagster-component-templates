@@ -1,0 +1,6 @@
+type: dagster_community_components.FlagsmithIngestionComponent
+attributes:
+  asset_name: flagsmith_ingestion
+  api_token: "${FLAGSMITH_API_TOKEN}"
+  project_id: "123"
+  resources: "projects"

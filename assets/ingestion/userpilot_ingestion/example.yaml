@@ -1,0 +1,5 @@
+type: dagster_community_components.UserpilotIngestionComponent
+attributes:
+  asset_name: userpilot_ingestion
+  api_key_env_var: USERPILOT_API_KEY
+  resources: "flows,user_properties,company_properties"

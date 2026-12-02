@@ -1,0 +1,8 @@
+type: dagster_community_components.RedditAdsIngestionComponent
+attributes:
+  asset_name: reddit_ads_data
+  client_id_env_var: REDDIT_ADS_CLIENT_ID
+  client_secret_env_var: REDDIT_ADS_CLIENT_SECRET
+  refresh_token_env_var: REDDIT_ADS_REFRESH_TOKEN
+  ad_account_ids: "a2_abc123"
+  resources: "campaigns,reports"

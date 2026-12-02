@@ -88,7 +88,7 @@ def test_wait_false_returns_immediately_with_a_real_run_id(mod, instance, defs_m
     result = dg.materialize([asset_def], resources={"io_manager": dg.InMemoryIOManager()}, instance=instance)
     elapsed = time.monotonic() - start
     assert result.success
-    assert elapsed < 1  # slow_job sleeps 1s -- this must not have waited for it
+    assert elapsed < 3  # slow_job sleeps 5s -- this must not have waited for it
 
     md = result.asset_materializations_for_node("d__trigger")[0].metadata
     assert md["waited"].value is False

@@ -19,7 +19,11 @@ def boom():
 @dg.asset
 def slow():
     import time
-    time.sleep(1)
+    # Long enough that wait=False's own subprocess-launch overhead (observed up to ~1.5s on a
+    # loaded shared CI runner) can never be mistaken for having waited on this sleep -- a 1s
+    # sleep left too little headroom against that overhead and made the wait=False timing
+    # assertion genuinely flaky (confirmed via a real CI failure, not theorized).
+    time.sleep(5)
     return 1
 
 

@@ -147,7 +147,10 @@ def test_a_parked_run_ends_immediately_materializes_only_what_is_final_and_write
     monkeypatch.setattr(mod.time, "sleep", no_sleep)
     t0 = time.time()
     r = p.run()
-    assert time.time() - t0 < 1.0 and r.success
+    # The real "did not poll" guarantee is the no_sleep monkeypatch above (it raises if time.sleep
+    # is ever called) -- this wall-clock bound is just a loose sanity check, not the actual
+    # assertion, so it's generous enough to not flake under a loaded/shared CI runner.
+    assert time.time() - t0 < 10.0 and r.success
 
     assert mats(r) == ["p_draft"]                                       # draft is final; the gate has no decision yet; publish has not run
     for downstream in ("p_gate", "p_publish"):

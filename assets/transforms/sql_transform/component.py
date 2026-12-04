@@ -211,11 +211,36 @@ class SqlTransformComponent(dg.Component, dg.Model, dg.Resolvable):
             "is wrapped in CREATE TABLE / INSERT INTO `destination_table`."
         ),
     )
-    if_exists: Literal["replace", "append"] = Field(
+    if_exists: Literal["replace", "append", "overwrite_partition"] = Field(
         default="replace",
         description=(
-            "'replace' issues DROP TABLE IF EXISTS + CREATE TABLE AS. "
-            "'append' issues INSERT INTO. Ignored when return_dataframe=true."
+            "'replace' issues DROP TABLE IF EXISTS + CREATE TABLE AS -- wipes every OTHER "
+            "partition too, not just the one this run materializes. 'append' issues INSERT INTO "
+            "-- rerunning the same partition duplicates its rows. 'overwrite_partition' issues "
+            "DELETE WHERE <partition_columns-derived condition> then INSERT INTO -- idempotent "
+            "per partition, safe for backfills/reruns; requires partition_columns and a single "
+            "partition_key per run (not a backfill range). Ignored when return_dataframe=true."
+        ),
+    )
+    partition_columns: Optional[Dict[str, str]] = Field(
+        default=None,
+        description=(
+            "Required when if_exists='overwrite_partition'. Maps each partition dimension name to "
+            "the destination table's own column holding that dimension's value, e.g. "
+            "{date: capture_date, site: site_id}. For a single-axis (non-multi) partitions_def, "
+            "supply exactly one entry (any key name) -- its column is matched against the plain "
+            "partition_key. Values are always bound as real SQL parameters, never string-"
+            "interpolated."
+        ),
+    )
+    checks: Optional[List[Dict[str, Any]]] = Field(
+        default=None,
+        description=(
+            "Optional blocking/non-blocking checks run after the transform writes. Each entry: "
+            "name (required), sql (required -- a query whose first row's first column is a "
+            "violation count; 0 passes, any other value fails), blocking (bool, default false). "
+            "sql is rendered with the same template_vars/auto-injected partition context as the "
+            "main `sql` field."
         ),
     )
     upstream_asset_keys: Optional[Union[str, List[str]]] = Field(
@@ -445,6 +470,7 @@ class SqlTransformComponent(dg.Component, dg.Model, dg.Resolvable):
         template_vars = self.template_vars or {}
         return_dataframe = self.return_dataframe
         if_exists = self.if_exists
+        partition_columns = self.partition_columns
         upstream_keys = [
             dg.AssetKey.from_user_string(k) for k in (self.upstream_asset_keys or [])
         ]
@@ -486,6 +512,13 @@ class SqlTransformComponent(dg.Component, dg.Model, dg.Resolvable):
             cron_schedule=self.partition_cron_schedule,
             cron_fmt=self.partition_cron_fmt or "%Y-%m-%d", end_offset=self.partition_end_offset, timezone=self.partition_timezone,
         )
+        if partitions_def is not None and if_exists == "replace" and not return_dataframe:
+            raise ValueError(
+                f"{asset_name}: if_exists='replace' on a partitioned asset would DROP + recreate "
+                "the WHOLE table using only the materializing partition's SELECT result, wiping "
+                "every OTHER partition's data on every run. Set if_exists='overwrite_partition' "
+                "(idempotent per partition; needs partition_columns) or 'append' instead."
+            )
         _backfill_policy_obj = None
         if partitions_def is not None and self.backfill_policy == "single_run":
             _backfill_policy_obj = dg.BackfillPolicy.single_run()
@@ -527,49 +560,8 @@ class SqlTransformComponent(dg.Component, dg.Model, dg.Resolvable):
             # Auto-inject Dagster context vars into the template environment.
             # Mirrors the Snowflake TemplatedSQLComponent convention so the
             # same partition_key / asset_key bindings work across backends.
-            auto_vars: Dict[str, Any] = {
-                "asset_key": "/".join(context.asset_key.path),
-                "run_id": context.run_id,
-            }
-            if context.has_partition_key:
-                pk = context.partition_key
-                auto_vars["partition_key"] = pk
-                auto_vars["partition_keys"] = [pk]
-            elif context.has_partition_key_range:
-                # single_run backfill: one run spans many partitions. Expose the
-                # whole list but NOT a single `partition_key` (ambiguous).
-                auto_vars["partition_keys"] = list(context.partition_keys)
-            if context.has_partition_key or context.has_partition_key_range:
-                # Time-window partitions also expose start/end (for a range:
-                # start of the first partition .. end of the last)
-                try:
-                    pk_range = context.partition_key_range
-                    auto_vars["partition_key_range_start"] = pk_range.start
-                    auto_vars["partition_key_range_end"] = pk_range.end
-                except Exception:
-                    pass
-                try:
-                    tw = context.partition_time_window
-                    auto_vars["partition_time_window_start"] = tw.start.isoformat()
-                    auto_vars["partition_time_window_end"] = tw.end.isoformat()
-                except Exception:
-                    pass
-            # User-supplied vars win on conflict
-            merged_vars = {**auto_vars, **template_vars}
-
-            # Render the template. Prefer Jinja2 (supports `{% if %}` / `{% for %}`
-            # / filters). Fall back to plain str.replace if Jinja2 isn't installed
-            # — backward compatible with the existing simple `{{ name }}` shape.
-            try:
-                import jinja2
-                rendered_sql = jinja2.Template(
-                    sql_template, undefined=jinja2.StrictUndefined
-                ).render(**merged_vars)
-            except ImportError:
-                rendered_sql = sql_template
-                for k, v in merged_vars.items():
-                    rendered_sql = rendered_sql.replace("{{ " + k + " }}", str(v))
-                    rendered_sql = rendered_sql.replace("{{" + k + "}}", str(v))
+            merged_vars = {**_build_auto_vars(context), **template_vars}
+            rendered_sql = _render_sql_template(sql_template, merged_vars)
 
             engine = sqlalchemy.create_engine(url)
             try:
@@ -598,19 +590,43 @@ class SqlTransformComponent(dg.Component, dg.Model, dg.Resolvable):
                     raise ValueError(
                         "destination_table is required unless return_dataframe=true."
                     )
+                overwrite_params: Optional[Dict[str, Any]] = None
                 if if_exists == "replace":
                     drop_dml = f"DROP TABLE IF EXISTS {destination_table}"
                     ctas_dml = f"CREATE TABLE {destination_table} AS\n{rendered_sql}"
                     statements = [drop_dml, ctas_dml]
                     op = "CREATE TABLE AS (replace)"
+                elif if_exists == "overwrite_partition":
+                    if not partition_columns:
+                        raise ValueError("if_exists='overwrite_partition' requires partition_columns.")
+                    overwrite_params = _build_partition_overwrite_params(context, partition_columns)
+                    table_exists = sqlalchemy.inspect(engine).has_table(destination_table)
+                    if not table_exists:
+                        # First run: nothing to delete yet -- an initial CTAS, same as
+                        # if_exists='replace' would do on an empty table.
+                        statements = [f"CREATE TABLE {destination_table} AS\n{rendered_sql}"]
+                        overwrite_params = None
+                        op = "CREATE TABLE AS (overwrite_partition, first run)"
+                    else:
+                        where_clause = " AND ".join(f"{col} = :{col}" for col in overwrite_params)
+                        statements = [
+                            f"DELETE FROM {destination_table} WHERE {where_clause}",
+                            f"INSERT INTO {destination_table}\n{rendered_sql}",
+                        ]
+                        op = "DELETE+INSERT (overwrite_partition)"
                 else:
                     statements = [f"INSERT INTO {destination_table}\n{rendered_sql}"]
                     op = "INSERT INTO (append)"
 
                 with engine.begin() as conn:
-                    for stmt in statements:
+                    for i, stmt in enumerate(statements):
                         context.log.info(f"Executing:\n{stmt}\n")
-                        conn.execute(sqlalchemy.text(stmt))
+                        # Only the DELETE (statement 0, when overwrite_partition) binds
+                        # params -- partition values are never string-interpolated into SQL.
+                        if overwrite_params is not None and i == 0:
+                            conn.execute(sqlalchemy.text(stmt), overwrite_params)
+                        else:
+                            conn.execute(sqlalchemy.text(stmt))
                     try:
                         result = conn.execute(
                             sqlalchemy.text(f"SELECT COUNT(*) FROM {destination_table}")
@@ -635,7 +651,147 @@ class SqlTransformComponent(dg.Component, dg.Model, dg.Resolvable):
                 metadata["dagster/row_count"] = dg.MetadataValue.int(rows_written)
             return dg.MaterializeResult(metadata=metadata)
 
-        return dg.Definitions(assets=[_sql_transform_asset])
+        check_defs = self._build_checks(dg.AssetKey.from_user_string(asset_name), url_env_var)
+
+        return dg.Definitions(assets=[_sql_transform_asset], asset_checks=check_defs or None)
+
+    def _build_checks(self, asset_key: "dg.AssetKey", url_env_var: str) -> List[Any]:
+        """One @dg.asset_check per `checks:` entry: `sql`'s first row's first
+        column is a violation count (0 passes, any other value fails), run
+        against the same connection/template-rendering as the main
+        transform. Rendered with the same auto-injected partition context,
+        so a check can reference {{ partition_key }}/etc. too."""
+        if not self.checks:
+            return []
+        import os
+
+        defs: List[Any] = []
+        for i, check_cfg in enumerate(self.checks):
+            if not isinstance(check_cfg, dict) or not check_cfg.get("name") or not check_cfg.get("sql"):
+                raise ValueError(f"checks[{i}] must be a mapping with at least 'name' and 'sql'.")
+            defs.append(_make_sql_transform_check(
+                asset_key=asset_key,
+                check_name=check_cfg["name"],
+                check_sql_template=check_cfg["sql"],
+                blocking=bool(check_cfg.get("blocking", False)),
+                url_env_var=url_env_var,
+                template_vars=self.template_vars or {},
+            ))
+        return defs
+
+
+def _make_sql_transform_check(asset_key, check_name, check_sql_template, blocking, url_env_var, template_vars):
+    """Factory function, not a default-argument trick inside the `checks:` loop
+    -- a plain closure over loop variables would have every check share the
+    LAST entry's sql/name (the same late-binding bug this registry's other
+    per-item factory functions already guard against)."""
+    import os
+
+    @dg.asset_check(asset=asset_key, name=check_name, blocking=blocking)
+    def _check(context: dg.AssetCheckExecutionContext):
+        import sqlalchemy
+
+        url = os.environ.get(url_env_var)
+        if not url:
+            raise ValueError(f"Env var {url_env_var} is not set. Expected a SQLAlchemy connection URL.")
+        merged_vars = {**_build_auto_vars(context), **template_vars}
+        rendered = _render_sql_template(check_sql_template, merged_vars)
+        engine = sqlalchemy.create_engine(url)
+        try:
+            with engine.begin() as conn:
+                result = conn.execute(sqlalchemy.text(rendered))
+                row = result.fetchone()
+                count = row[0] if row else 0
+        finally:
+            engine.dispose()
+        return dg.AssetCheckResult(passed=(count in (0, None)), metadata={"violation_count": count})
+
+    return _check
+
+
+def _build_auto_vars(context) -> Dict[str, Any]:
+    """Dagster context vars auto-injected into the template environment --
+    same bindings (partition_key/partition_keys/run_id/asset_key/etc.) for
+    both the main transform's SQL and each `checks:` entry's SQL.
+    AssetCheckExecutionContext has no `.asset_key`/`.run_id` the way
+    AssetExecutionContext does (confirmed via `dir()`) -- `.check_specs[0]
+    .asset_key` and `.run.run_id` work for both context types."""
+    auto_vars: Dict[str, Any] = {"run_id": context.run.run_id}
+    try:
+        auto_vars["asset_key"] = "/".join(context.asset_key.path)
+    except AttributeError:
+        try:
+            auto_vars["asset_key"] = "/".join(context.check_specs[0].asset_key.path)
+        except Exception:
+            pass
+    if context.has_partition_key:
+        pk = context.partition_key
+        auto_vars["partition_key"] = pk
+        auto_vars["partition_keys"] = [pk]
+    elif context.has_partition_key_range:
+        auto_vars["partition_keys"] = list(context.partition_keys)
+    if context.has_partition_key or context.has_partition_key_range:
+        try:
+            pk_range = context.partition_key_range
+            auto_vars["partition_key_range_start"] = pk_range.start
+            auto_vars["partition_key_range_end"] = pk_range.end
+        except Exception:
+            pass
+        try:
+            tw = context.partition_time_window
+            auto_vars["partition_time_window_start"] = tw.start.isoformat()
+            auto_vars["partition_time_window_end"] = tw.end.isoformat()
+        except Exception:
+            pass
+    return auto_vars
+
+
+def _render_sql_template(sql_template: str, merged_vars: Dict[str, Any]) -> str:
+    """Prefer Jinja2 (supports `{% if %}` / `{% for %}` / filters). Fall back
+    to plain str.replace if Jinja2 isn't installed -- backward compatible
+    with the simple `{{ name }}` shape."""
+    try:
+        import jinja2
+        return jinja2.Template(sql_template, undefined=jinja2.StrictUndefined).render(**merged_vars)
+    except ImportError:
+        rendered_sql = sql_template
+        for k, v in merged_vars.items():
+            rendered_sql = rendered_sql.replace("{{ " + k + " }}", str(v))
+            rendered_sql = rendered_sql.replace("{{" + k + "}}", str(v))
+        return rendered_sql
+
+
+def _build_partition_overwrite_params(context, partition_columns: Dict[str, str]) -> Dict[str, Any]:
+    """Return {destination_column: value} for the current run's partition, to
+    bind via SQLAlchemy's named-parameter syntax (:column) in the DELETE
+    WHERE clause -- never string-interpolated. Single-axis partitions_def:
+    partition_columns must have exactly one entry; its column is matched
+    against the plain partition_key. Multi-axis (MultiPartitionsDefinition):
+    each entry's column is matched against that dimension's value."""
+    if not context.has_partition_key:
+        raise ValueError(
+            "if_exists='overwrite_partition' requires a single partition_key per run (not a "
+            "backfill range) -- set backfill_policy='multi_run' or leave it unset."
+        )
+    pk = context.partition_key
+    keys_by_dimension = getattr(pk, "keys_by_dimension", None)
+    if keys_by_dimension:
+        params = {}
+        for dim, column in partition_columns.items():
+            if dim not in keys_by_dimension:
+                raise ValueError(
+                    f"if_exists='overwrite_partition': partition_columns key {dim!r} is not a real "
+                    f"partition dimension (have: {sorted(keys_by_dimension)})."
+                )
+            params[column] = keys_by_dimension[dim]
+        return params
+    if len(partition_columns) != 1:
+        raise ValueError(
+            "if_exists='overwrite_partition': partition_columns must have exactly one entry for a "
+            "single-axis partitions_def."
+        )
+    column = next(iter(partition_columns.values()))
+    return {column: str(pk)}
 
 
 def _build_partitions_def(

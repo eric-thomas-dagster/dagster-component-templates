@@ -70,14 +70,31 @@
     "if_exists": {
       "type": "string",
       "label": "If Exists",
-      "description": "'replace' = DROP TABLE IF EXISTS + CREATE TABLE AS. 'append' = INSERT INTO. Ignored when return_dataframe=true.",
+      "description": "'replace' = DROP TABLE IF EXISTS + CREATE TABLE AS (wipes every OTHER partition too). 'append' = INSERT INTO (rerunning a partition duplicates it). 'overwrite_partition' = DELETE WHERE <partition_columns> + INSERT INTO -- idempotent per partition; requires partition_columns and a single partition_key per run. Ignored when return_dataframe=true.",
       "required": false,
       "default": "replace",
       "enum": [
         "replace",
-        "append"
+        "append",
+        "overwrite_partition"
       ],
       "ui:widget": "select"
+    },
+    "partition_columns": {
+      "type": "object",
+      "label": "Partition Columns",
+      "description": "Required when if_exists='overwrite_partition'. Maps each partition dimension name to the destination table's own column holding that dimension's value, e.g. {date: capture_date, site: site_id}. Values are always bound as real SQL parameters, never string-interpolated.",
+      "required": false,
+      "default": null,
+      "ui:widget": "key-value"
+    },
+    "checks": {
+      "type": "array",
+      "items": {"type": "object"},
+      "label": "Checks",
+      "description": "Optional blocking/non-blocking checks run after the transform writes. Each entry: name (required), sql (required -- a query whose first row's first column is a violation count; 0 passes, any other value fails), blocking (bool, default false).",
+      "required": false,
+      "default": null
     },
     "upstream_asset_keys": {
       "type": "array",

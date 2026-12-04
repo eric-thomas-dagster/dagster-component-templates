@@ -39,3 +39,37 @@ attributes:
   #   {{ partition_time_window_end }}
   #   {{ asset_key }}                        slash-joined asset key
   #   {{ run_id }}                           the current Dagster run id
+
+---
+# A PARTITIONED transform must NOT use if_exists: replace -- that would DROP +
+# recreate the whole table using only the materializing partition's SELECT
+# result, wiping every other partition on every run (the component raises a
+# clear error at build time if you try). Use overwrite_partition instead:
+# idempotent reruns/backfills, DELETE WHERE <partition_columns> + INSERT.
+type: dagster_community_components.SqlTransformComponent
+attributes:
+  asset_name: site_kpis
+  connection_url_env_var: WAREHOUSE_URL
+  destination_table: marts.site_kpis
+  if_exists: overwrite_partition
+  partition_columns:
+    date: business_date
+    site: site_id
+  partition_dimensions:
+    - { name: date, type: daily, start: "2024-01-01" }
+    - { name: site, type: static, values: "dc_01,dc_02,dc_03" }
+  sql: |
+    {% raw %}
+    SELECT business_date, site_id, SUM(revenue) AS revenue
+    FROM marts.daily_transactions
+    WHERE business_date = '{{ partition_key.keys_by_dimension.date }}'
+      AND site_id = '{{ partition_key.keys_by_dimension.site }}'
+    GROUP BY business_date, site_id
+    {% endraw %}
+
+  # Optional blocking/non-blocking checks: sql's first column is a violation
+  # count (0 passes, >0 fails), run via the same connection after the write.
+  checks:
+    - name: no_negative_revenue
+      sql: "SELECT COUNT(*) FROM marts.site_kpis WHERE revenue < 0"
+      blocking: true

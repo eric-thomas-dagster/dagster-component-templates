@@ -36,6 +36,34 @@ attributes:
 
 Each entry requires at least `asset_name` and `sql`; any other field this component supports (`destination_table`, `template_vars`, `deps`, `partition_type`, `freshness_max_lag_minutes`, ...) can be set per-entry too. `asset_name`/`sql` at the top level and `transforms:` are mutually exclusive — set one or the other, not both.
 
+## Idempotent partitioned writes (`if_exists: overwrite_partition`)
+
+A partitioned asset with **`if_exists: replace` is rejected at build time** — `replace` issues `DROP TABLE IF EXISTS` + `CREATE TABLE AS <this partition's SELECT>`, which would wipe every *other* partition's data on every single-partition run, not just the one being materialized. `append` avoids that but duplicates rows on a rerun/backfill.
+
+**`if_exists: overwrite_partition`** is the idempotent choice: `DELETE FROM <destination_table> WHERE <partition_columns-derived condition>` then `INSERT INTO`, inside one transaction. Requires **`partition_columns`** (`{dimension_name: destination_column}`) and a single `partition_key` per run (not a backfill range — set `backfill_policy: multi_run` or leave `backfill_policy` unset). The DELETE's values are always bound as real SQL parameters, never string-interpolated. On the very first run (destination table doesn't exist yet), it falls back to a plain `CREATE TABLE AS` — there's nothing to delete yet.
+
+```yaml
+if_exists: overwrite_partition
+partition_columns:
+  date: business_date       # single-axis: exactly one entry, matched against the plain partition_key
+  site: site_id             # multi-axis (MultiPartitionsDefinition): one entry per dimension
+```
+
+For a multi-axis partition, reference each dimension's value in `sql` via `{{ partition_key.keys_by_dimension.<dimension_name> }}` (Jinja falls back to dict-item access on `keys_by_dimension`, a plain dict) — `{{ partition_key }}` alone renders the combined key string (e.g. `2024-01-01|dc_01`), not a single dimension's value.
+
+## Checks (`checks:`)
+
+Optional blocking/non-blocking checks run after the transform writes, against the same connection:
+
+```yaml
+checks:
+  - name: no_negative_revenue
+    sql: "SELECT COUNT(*) FROM marts.site_kpis WHERE revenue < 0"
+    blocking: true
+```
+
+Each entry's `sql` is a query whose first row's first column is a violation count (0 passes, any other value fails) — rendered with the same auto-injected partition context (`{{ partition_key }}`, etc.) and `template_vars` as the main transform's `sql`.
+
 ## How it works
 
 Connection is via a single SQLAlchemy URL env var, so any warehouse with a SQLAlchemy dialect works:
@@ -117,10 +145,13 @@ When the asset runs, the following are available in the template (no need to dec
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `partition_columns` | `Dict[str, str]` | — | Required when if_exists='overwrite_partition'. Maps each partition dimension name to the destination table's own column holding that dimension's value, e.g. {date: capture_date, site: site_id}. For a single-axis (non-mul… _(full docs in schema.json + component README)_ |
 | `partition_type` | `str` | — | Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', 'cron', or None for unpartitioned. |
 | `partition_start` | `str` | — | Partition start date in ISO format (e.g. '2024-01-01'). Required for time-based partition types. |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_date_column` | `Union[str, int]` | — | Column used to filter the upstream DataFrame to the current date partition key. |
 | `partition_values` | `Union[str, List[str]]` | — | Comma-separated values for static or multi partitioning, e.g. 'acme,globex,initech'. |
 | `partition_static_dim` | `str` | — | Dimension name for the static axis in multi-partitioning, e.g. 'customer'. |
@@ -133,13 +164,13 @@ When the asset runs, the following are available in the template (no need to dec
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on failure. Defines a RetryPolicy. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `if_exists` | `Literal['replace', 'append']` | `"replace"` | 'replace' issues DROP TABLE IF EXISTS + CREATE TABLE AS. 'append' issues INSERT INTO. Ignored when return_dataframe=true. |
+| `if_exists` | `Literal['replace', 'append', 'overwrite_partition']` | `"replace"` | 'replace' issues DROP TABLE IF EXISTS + CREATE TABLE AS -- wipes every OTHER partition too, not just the one this run materializes. 'append' issues INSERT INTO -- rerunning the same partition duplicates its rows. 'overwr… _(full docs in schema.json + component README)_ |
 
 ### Other
 
@@ -151,6 +182,7 @@ When the asset runs, the following are available in the template (no need to dec
 | `sql` | `str` | — | The SELECT body. Required unless `transforms:` is set. Will be wrapped in `CREATE TABLE <dest> AS <sql>` or `INSERT INTO <dest> <sql>` based on if_exists. This string is resolved by dg's own component-YAML Jinja templati… _(full docs in schema.json + component README)_ |
 | `template_vars` | `Dict[str, str]` | — | Variables to interpolate into the SQL template. Rendered via Jinja2 when installed (so `{% if ... %}` / `{% for ... %}` work), otherwise a simple `{{ name }}` str.replace fallback. |
 | `return_dataframe` | `bool` | `false` | When true, execute the SQL as a SELECT and return its result as a DataFrame asset (no CTAS / INSERT). Useful for inline reads downstream of pandas transforms. When false (default), the SQL is wrapped in CREATE TABLE / IN… _(full docs in schema.json + component README)_ |
+| `checks` | `List[Dict[str, Any]]` | — | Optional blocking/non-blocking checks run after the transform writes. Each entry: name (required), sql (required -- a query whose first row's first column is a violation count; 0 passes, any other value fails), blocking… _(full docs in schema.json + component README)_ |
 | `upstream_asset_keys` | `Union[str, List[str]]` | — | Upstream Dagster asset keys this transform depends on. Typically external_snowflake_table / external_bigquery_table assets that represent the source warehouse tables. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 

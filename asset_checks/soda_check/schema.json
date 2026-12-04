@@ -53,7 +53,7 @@
     "variables": {
       "type": "object",
       "label": "Variables",
-      "description": "Scan variables, e.g. {MIN_ROWS: '1'} for a SodaCL check referencing ${MIN_ROWS}. Equivalent to `soda scan ... -v MIN_ROWS=1`.",
+      "description": "Scan variables, e.g. {MIN_ROWS: '1'} for a SodaCL check referencing ${MIN_ROWS}. Equivalent to `soda scan ... -v MIN_ROWS=1`. An unquoted numeric/boolean YAML scalar (e.g. {MIN_ROWS: 1}) is coerced to its string form.",
       "required": false,
       "additionalProperties": {"type": "string"}
     },

@@ -11,6 +11,20 @@ being made (see the component-wishlist-open.md this session worked from):
   5. `working_directory` resolves a relative path INSIDE the Soda configuration (e.g. a
      DuckDB `path:`) the same way a shell `cd` would.
   6. `blocking` sets AssetCheckSpec(blocking=True) so a failed check fails the run.
+
+Round-2 wishlist items (also confirmed against a real soda-core 3.5.6 + DuckDB scan):
+  7. A SodaCL check with an explicit `name:` attribute reports THAT name verbatim in
+     get_scan_results()["checks"][i]["name"] (confirmed live), not the check string -- the
+     result-matching logic must key on the explicit name when one is set, or the check
+     always falls into "no result returned by Soda scan".
+  8. `variables` now tolerates a numeric/boolean YAML scalar (e.g. `variables: {N: 1}`),
+     stringifying it before pydantic validation and before Scan.add_variables() -- which
+     itself requires string values.
+  9. `working_directory` must also scope the build_defs-time SodaCL pre-parse (which
+     discovers per-check AssetCheckSpecs) -- not just scan execution -- or a
+     working_directory-relative checks_yaml_paths silently collapses to the aggregate
+     fallback (confirmed live: the pre-parse couldn't find the file against the process's
+     own cwd).
 """
 import dagster as dg
 import duckdb
@@ -192,6 +206,85 @@ def test_blocking_by_asset_key_overrides_the_plain_default(tmp_path):
     defs2 = comp_unmatched.build_defs(None)
     spec2 = next(iter(defs2.asset_checks[0].check_specs))
     assert spec2.blocking is False
+
+
+def test_named_check_result_is_matched_by_its_explicit_name(tmp_path):
+    """A check with SodaCL `name:` reports that name (not the check string) in
+    get_scan_results() -- confirmed live. Before the fix this always fell into the
+    "no result returned by Soda scan" branch."""
+    _make_db(tmp_path)
+    config = _write_config(tmp_path)
+    checks = _write_checks(
+        tmp_path,
+        "checks for orders:\n"
+        "  - row_count > 0:\n"
+        "      name: my_named_check\n"
+        "  - min(amount) >= 0\n",
+    )
+
+    comp = SodaCheckComponent(
+        asset_key="warehouse/orders", data_source_name="wh",
+        checks_yaml_paths=[str(checks)], soda_configuration_path=str(config),
+    )
+    result = _materialize(comp)
+    evals = {e.check_name: e for e in result.get_asset_check_evaluations()}
+    assert len(evals) == 2
+    named = evals["orders__row_count"]
+    assert named.passed is True
+    assert "no result returned" not in str(named.metadata.get("error", ""))
+    assert named.metadata["check"].value == "my_named_check"
+    assert evals["orders__min_amount"].passed is False
+
+
+def test_variables_coerces_numeric_and_boolean_yaml_scalars(tmp_path):
+    """A `defs.yaml` with `variables: {MIN_ROWS: 1}` parses MIN_ROWS as an int via YAML --
+    pydantic's Dict[str, str] rejects that before coercion. The component must stringify it
+    both so construction succeeds and so Scan.add_variables() (which requires str values)
+    gets a usable value."""
+    _make_db(tmp_path)
+    config = _write_config(tmp_path)
+    checks = _write_checks(tmp_path, "checks for orders:\n  - row_count > ${MIN_ROWS}\n")
+
+    comp = SodaCheckComponent(
+        asset_key="warehouse/orders", data_source_name="wh",
+        checks_yaml_paths=[str(checks)], soda_configuration_path=str(config),
+        variables={"MIN_ROWS": 1},
+    )
+    assert comp.variables == {"MIN_ROWS": "1"}
+    result = _materialize(comp)
+    evals = {e.check_name: e for e in result.get_asset_check_evaluations()}
+    assert len(evals) == 1
+    assert next(iter(evals.values())).passed is True
+
+
+def test_working_directory_scopes_the_build_defs_pre_parse(tmp_path):
+    """checks_yaml_paths relative to working_directory (not the process cwd) must still be
+    discovered at build_defs time, so per-check AssetCheckSpecs are produced instead of
+    silently collapsing to the single aggregate check."""
+    soda_dir = tmp_path / "soda_project"
+    soda_dir.mkdir()
+    _make_db(soda_dir)
+    config = _write_config(soda_dir, relative_path=True)
+    _write_checks(soda_dir, "checks for orders:\n  - row_count > 0\n  - min(amount) >= 0\n")
+
+    comp = SodaCheckComponent(
+        asset_key="warehouse/orders", data_source_name="wh",
+        checks_yaml_paths=["checks.yml"],
+        soda_configuration_path=str(config),
+        working_directory=str(soda_dir),
+    )
+    defs = comp.build_defs(None)
+    specs = list(defs.asset_checks[0].check_specs)
+    assert {s.name for s in specs} == {"orders__row_count", "orders__min_amount"}
+
+    @dg.asset(key=dg.AssetKey(["warehouse", "orders"]))
+    def orders():
+        return 1
+
+    result = dg.materialize([orders, *defs.asset_checks], raise_on_error=False)
+    evals = {e.check_name: e for e in result.get_asset_check_evaluations()}
+    assert evals["orders__row_count"].passed is True
+    assert evals["orders__min_amount"].passed is False
 
 
 def test_aggregate_fallback_reads_real_counts_and_error_flag(tmp_path):

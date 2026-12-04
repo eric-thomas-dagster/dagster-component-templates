@@ -18,6 +18,44 @@ import dagster as dg
 from pydantic import Field
 
 
+# BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
+from typing import Any, Dict, List, Optional, Union  # noqa: E402,F401
+from pydantic import model_validator  # noqa: E402,F401
+
+
+def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
+    """Accept the shapes people (and LLMs) naturally write for common boilerplate fields."""
+    if not isinstance(data, dict):
+        return data
+    out = dict(data)
+    for k in lists:  # List[str]: "a" / "a, b" -> ["a", "b"]; strip + drop empties
+        v = out.get(k)
+        if isinstance(v, str):
+            v = v.split(",")
+        if isinstance(v, (list, tuple)):
+            out[k] = [x.strip() if isinstance(x, str) else x for x in v if not (isinstance(x, str) and not x.strip())]
+    for k in csv:  # comma-separated str given as a list -> "a,b"
+        v = out.get(k)
+        if isinstance(v, (list, tuple, set)):
+            out[k] = ",".join(str(x).strip() for x in v)
+    for k in tags:  # Dict[str, str]: scalars -> str, ["k=v"] / ["k:v"] -> {k: v}
+        v = out.get(k)
+        if isinstance(v, (list, tuple)) and v and all(isinstance(x, str) and ("=" in x or ":" in x) for x in v):
+            v = dict((p.strip() for p in (x.split("=", 1) if "=" in x else x.split(":", 1))) for x in v)
+        if isinstance(v, dict):
+            out[k] = {str(a).strip(): (str(b).lower() if isinstance(b, bool) else str(b)) for a, b in v.items() if b is not None}
+    for k in strs:  # str (or Dict[str, str]) fields: a numeric-looking YAML scalar resolves to int/float/bool
+        v = out.get(k)
+        if isinstance(v, bool):
+            out[k] = "true" if v else "false"
+        elif isinstance(v, (int, float)):
+            out[k] = str(v)
+        elif isinstance(v, dict):
+            out[k] = {str(a): (("true" if b is True else "false") if isinstance(b, bool) else (str(b) if isinstance(b, (int, float)) else b)) for a, b in v.items()}
+    return out
+# END field-shape normalization
+
+
 class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
     """Run a Soda scan as N Dagster asset checks (one per SodaCL check).
 
@@ -76,7 +114,9 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description=(
             "Scan variables, e.g. {MIN_ROWS: '1'} for a SodaCL check referencing "
-            "${MIN_ROWS}. Equivalent to `soda scan ... -v MIN_ROWS=1`."
+            "${MIN_ROWS}. Equivalent to `soda scan ... -v MIN_ROWS=1`. An unquoted "
+            "numeric/boolean YAML scalar (e.g. {MIN_ROWS: 1}) is coerced to its string "
+            "form, since Soda's own `add_variables()` requires string values."
         ),
     )
     working_directory: Optional[str] = Field(
@@ -107,6 +147,11 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
 
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_field_shapes(cls, data):
+        return coerce_field_shapes(data, strs=('variables',))
+
     @classmethod
     def get_description(cls) -> str:
         return "Run a Soda scan — one Dagster asset check per SodaCL check (community)."
@@ -131,7 +176,6 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
             if isinstance(self.checks_yaml_paths, str)
             else list(self.checks_yaml_paths)
         )
-        paths = _expand_sodacl_paths(raw_paths)
         default_asset_key = AssetKey(self.asset_key.split("/"))
         akmap = {
             ds: AssetKey(k.split("/"))
@@ -140,11 +184,23 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
         _self = self
 
         # Pre-parse every SodaCL file to enumerate checks. If we can't, fall
-        # back to one aggregate asset_check.
-        parsed = _parse_sodacl_files(
-            paths, default_asset_key, akmap,
-            blocking=self.blocking, blocking_by_asset_key=self.blocking_by_asset_key,
-        )
+        # back to one aggregate asset_check. build_defs runs at code-location-load
+        # time -- before any Scan object exists -- so working_directory must be
+        # applied here too (confirmed live: with checks_yaml_paths relative to
+        # working_directory, _expand_sodacl_paths/_parse_sodacl_files resolved
+        # them against the process's own cwd, found nothing, and silently fell
+        # back to the single aggregate check).
+        old_cwd = os.getcwd()
+        try:
+            if self.working_directory:
+                os.chdir(self.working_directory)
+            paths = _expand_sodacl_paths(raw_paths)
+            parsed = _parse_sodacl_files(
+                paths, default_asset_key, akmap,
+                blocking=self.blocking, blocking_by_asset_key=self.blocking_by_asset_key,
+            )
+        finally:
+            os.chdir(old_cwd)
 
         if parsed:
             specs = [p["spec"] for p in parsed]
@@ -154,8 +210,14 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
             # so matching a pre-parsed spec back to its scan result by check string needs
             # the same substitution, or any check using a variable always reports "no result
             # returned by Soda scan" below.
+            #
+            # A check with an explicit SodaCL `name:` attribute reports THAT name verbatim
+            # in get_scan_results()["checks"][i]["name"] instead of the check string or its
+            # substituted form (confirmed live against soda-core 3.5.6) -- so a named check
+            # must be matched by its explicit name, not by check_str, or it always falls
+            # into the "no result returned by Soda scan" branch below.
             check_str_to_name = {
-                _substitute_scan_variables(p["check_str"], self.variables): p["spec"].name
+                (p["explicit_name"] or _substitute_scan_variables(p["check_str"], self.variables)): p["spec"].name
                 for p in parsed
             }
             name_to_meta_severity = {p["spec"].name: p["meta_severity"] for p in parsed}
@@ -424,7 +486,7 @@ def _parse_sodacl_files(
                 continue
 
             for item in items:
-                check_str, meta_severity = _normalize_check_item(item)
+                check_str, meta_severity, explicit_name = _normalize_check_item(item)
                 if not check_str:
                     continue
                 base = _name_for_soda_check(check_str)
@@ -445,33 +507,41 @@ def _parse_sodacl_files(
                     ),
                     "check_str": check_str.strip(),
                     "meta_severity": meta_severity,
+                    "explicit_name": explicit_name,
                 })
 
     return out
 
 
 def _normalize_check_item(item) -> tuple:
-    """Pull the check string + (optional) severity out of a SodaCL list item.
+    """Pull the check string + (optional) severity + (optional) explicit name out of a
+    SodaCL list item.
 
     SodaCL allows two shapes per check:
       - `missing_count(x) = 0`                 (str)
-      - `missing_count(x) = 0:` with attrs     (single-key dict)
+      - `missing_count(x) = 0:` with attrs     (single-key dict) -- attrs may include a
+        top-level `name:` (confirmed live: get_scan_results()["checks"][i]["name"] reports
+        this explicit name verbatim, not the check string, when one is set).
     """
     if isinstance(item, str):
-        return item.strip(), None
+        return item.strip(), None, None
     if isinstance(item, dict) and len(item) == 1:
         check_str, attrs = next(iter(item.items()))
         if not isinstance(check_str, str):
-            return None, None
+            return None, None, None
         meta_severity = None
+        explicit_name = None
         if isinstance(attrs, dict):
             # Soda allows `attributes.severity` or top-level `warn:` / `fail:` thresholds.
             attributes = attrs.get("attributes") or {}
             meta_severity = attributes.get("severity") if isinstance(attributes, dict) else None
             if meta_severity is None and "warn" in attrs:
                 meta_severity = "WARN"
-        return check_str.strip(), meta_severity
-    return None, None
+            raw_name = attrs.get("name")
+            if isinstance(raw_name, str) and raw_name.strip():
+                explicit_name = raw_name.strip()
+        return check_str.strip(), meta_severity, explicit_name
+    return None, None, None
 
 
 def _resolve_severity(

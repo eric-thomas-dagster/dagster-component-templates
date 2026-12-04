@@ -125,6 +125,85 @@
       "required": false,
       "default": null,
       "ui:widget": "code"
+    },
+    "demo_mode": {
+      "type": "boolean",
+      "label": "Demo Mode",
+      "description": "Skip the real Redshift Data API / EventBridge calls entirely. Discovery returns a synthetic catalog (1 procedure, 1 matview, 0 scheduled queries); execute, refresh, and asset checks all log a simulated lifecycle instead of running real SQL.",
+      "required": false,
+      "default": false,
+      "ui:widget": "checkbox"
+    },
+    "asset_overrides": {
+      "type": "object",
+      "label": "Asset Overrides",
+      "description": "Per-SCHEDULED-QUERY-asset overrides keyed by the emitted asset's name (e.g. 'scheduled_query_<rule_name>'). Supports depends_on: [upstream_key, ...]. For procedures/materialized views, use procedures_by_name / matviews_by_name instead.",
+      "required": false,
+      "default": null
+    },
+    "procedures_by_name": {
+      "type": "object",
+      "label": "Procedures By Name",
+      "description": "Per-procedure overrides keyed by procedure name: key, group_name, description, deps (merged), metadata (merged), tags (merged), kinds (replaces), owners (replaces), params (named Redshift Data API parameters bound via :name placeholders -- never string-interpolated; {partition_key}/{run_id} substituted at execute time).",
+      "required": false,
+      "default": null
+    },
+    "matviews_by_name": {
+      "type": "object",
+      "label": "Matviews By Name",
+      "description": "Per-materialized-view overrides keyed by the view's simple name (schema stripped). Same keys as procedures_by_name, minus params.",
+      "required": false,
+      "default": null
+    },
+    "asset_checks_by_name": {
+      "type": "object",
+      "label": "Asset Checks By Name",
+      "description": "Optional blocking/non-blocking checks keyed by procedure or materialized-view simple name. Per-entry keys: sql (a query whose first row's first column is a violation count; 0 passes, >0 fails), blocking (bool, default false), description.",
+      "required": false,
+      "default": null
+    },
+    "partition_type": {
+      "type": "string",
+      "label": "Partition Type",
+      "description": "'daily'|'weekly'|'monthly'|'hourly'|'cron'|'static'|'dynamic', or None for unpartitioned. Applies the SAME partitions_def to every procedure and materialized view.",
+      "required": false,
+      "default": null,
+      "enum": ["daily", "weekly", "monthly", "hourly", "cron", "static", "dynamic"],
+      "ui:widget": "select"
+    },
+    "partition_start": {
+      "type": "string",
+      "label": "Partition Start",
+      "description": "ISO start date for time-based partition types (e.g. '2024-01-01').",
+      "required": false,
+      "default": null
+    },
+    "partition_cron_schedule": {
+      "type": "string",
+      "label": "Partition Cron Schedule",
+      "description": "Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence.",
+      "required": false
+    },
+    "partition_cron_fmt": {
+      "type": "string",
+      "label": "Partition Cron Fmt",
+      "description": "strftime format for partition keys produced by partition_type='cron'.",
+      "default": "%Y-%m-%d",
+      "required": false
+    },
+    "partition_values": {
+      "type": "string",
+      "label": "Partition Values",
+      "description": "Comma-separated values for partition_type='static'.",
+      "required": false,
+      "default": null
+    },
+    "dynamic_partition_name": {
+      "type": "string",
+      "label": "Dynamic Partition Name",
+      "description": "Name for DynamicPartitionsDefinition (when partition_type='dynamic').",
+      "required": false,
+      "default": null
     }
   },
   "tags": [

@@ -1,6 +1,12 @@
 # AWS Redshift
 
-Imports AWS Redshift stored procedures and materialized views as Dagster assets using the Redshift Data API. Materialization executes the stored procedure (`CALL`) or refreshes the materialized view (`REFRESH MATERIALIZED VIEW`).
+Imports AWS Redshift stored procedures, materialized views, and EventBridge-scheduled queries as Dagster assets using the Redshift Data API. Materialization executes the stored procedure (`CALL`), refreshes the materialized view (`REFRESH MATERIALIZED VIEW`), or re-runs the scheduled query with its own `RedshiftDataParameters`.
+
+## State-backed: discovery runs once, not on every reload
+
+Uses `StateBackedComponent` so `pg_proc`/`pg_matviews`/EventBridge discovery happens once (`write_state_to_path`, cached to disk) instead of on every code-location load -- `build_defs_from_state` builds every asset from the cache with zero network calls. A missing credential or unreachable cluster falls back to an empty cached state rather than crashing the whole code location (same convention as `sql_server_stored_procedure_workspace`/`warehouse_schema_assets`). Refresh with `dg utils refresh-defs-state` or `dagster dev`.
+
+`demo_mode: true` replaces every real Redshift Data API / EventBridge call with a synthetic/simulated equivalent (a fixed 1-procedure, 1-matview catalog; `CALL`/`REFRESH`/checks all log a simulated lifecycle) -- use it to exercise the whole shape (params templating, partitions, checks) with no real Redshift cluster available.
 
 ## Required packages
 
@@ -28,6 +34,16 @@ botocore>=1.29.0
 | `group_name` | `str` | `"aws_redshift"` | Asset group name for all imported assets |
 | `description` | `str` | — | Description for the AWS Redshift component |
 
+### Partitions
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `partition_type` | `str` | — | Partition type: 'daily'\|'weekly'\|'monthly'\|'hourly'\|'cron'\|'static'\|'dynamic', or None for unpartitioned. Applies the SAME partitions_def to every procedure and materialized view. |
+| `partition_start` | `str` | — | ISO start date for time-based partition types (e.g. '2024-01-01'). |
+| `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence. |
+| `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. |
+| `partition_values` | `Union[str, List[str]]` | — | Comma-separated values for partition_type='static'. |
+
 ### Source / target
 
 | Field | Type | Default | Description |
@@ -43,12 +59,18 @@ botocore>=1.29.0
 | `aws_session_token` | `str` | — | AWS session token for temporary credentials (optional) |
 | `db_user` | `str` | — | Database user (optional if using IAM authentication) |
 | `secret_arn` | `str` | — | AWS Secrets Manager ARN for database credentials (optional) |
+| `demo_mode` | `bool` | `false` | Skip the real Redshift Data API / EventBridge calls entirely. Discovery returns a synthetic catalog (1 procedure, 1 matview, 0 scheduled queries); execute, refresh, and asset checks all log a simulated lifecycle instead… _(full docs in schema.json + component README)_ |
 | `import_scheduled_queries` | `bool` | `true` | Import scheduled queries as materializable assets |
 | `import_stored_procedures` | `bool` | `true` | Import stored procedures as materializable assets |
 | `import_materialized_views` | `bool` | `true` | Import materialized views as materializable assets |
 | `exclude_name_pattern` | `str` | — | Regex pattern to exclude entities by name |
 | `schema_name` | `str` | `"public"` | Schema name to query for procedures and views |
-| `asset_overrides` | `Dict[str, AssetOverride]` | — | Per-asset overrides keyed by the emitted asset's name (e.g. `procedure_daily_rollup`, `matview_customer_summary`). Today supports `depends_on: [upstream_key, ...]` to add Dagster asset dependencies. Matches the pattern u… _(full docs in schema.json + component README)_ |
+| `asset_overrides` | `Dict[str, AssetOverride]` | — | Per-SCHEDULED-QUERY-asset overrides keyed by the emitted asset's name (e.g. `scheduled_query_<rule_name>`). Supports `depends_on: [upstream_key, ...]`. For procedures/materialized views, use procedures_by_name / matviews… _(full docs in schema.json + component README)_ |
+| `procedures_by_name` | `Dict[str, Dict[str, Any]]` | — | Per-procedure overrides keyed by procedure name. Per-procedure keys (all optional): key, group_name, description, deps (merged), metadata (merged), tags (merged), kinds (replaces), owners (replaces), params (dict of name… _(full docs in schema.json + component README)_ |
+| `matviews_by_name` | `Dict[str, Dict[str, Any]]` | — | Per-materialized-view overrides keyed by the view's simple name (schema stripped). Same keys as procedures_by_name, minus params (REFRESH MATERIALIZED VIEW takes none). |
+| `asset_checks_by_name` | `Dict[str, Dict[str, Any]]` | — | Optional blocking/non-blocking checks keyed by procedure or materialized-view simple name. Per-entry keys: sql (required -- a query whose first row's first column is a violation count; 0 passes, >0 fails), blocking (bool… _(full docs in schema.json + component README)_ |
+| `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'). |
+| `defs_state` | `ResolvedDefsStateConfig` | `DefsStateConfigArgs.local_filesystem()` | — |
 
 [//]: # (FIELDS:END)
 
@@ -69,22 +91,57 @@ attributes:
 
 ## Asset Dependencies & Lineage
 
-Because this component enumerates many assets from one config, dependencies are declared per-asset via `asset_overrides` (keyed by the emitted asset's name). Matches the pattern used by the official [`DatabricksWorkspaceComponent`](https://docs.dagster.io/integrations/libraries/databricks/databricks-workspace-component#managing-dependencies).
+**Procedures and materialized views** get the FULL AssetSpec override shape via `procedures_by_name` / `matviews_by_name`, keyed by procedure name / the view's simple name (schema stripped) -- not just `depends_on`:
 
 ```yaml
 attributes:
   cluster_identifier: my-cluster
   database: analytics
-  asset_overrides:
-    procedure_daily_rollup:
-      depends_on:
-        - raw_orders              # simple asset key
-        - raw/schema/orders       # slash-delimited → hierarchical AssetKey
-    matview_customer_summary:
-      depends_on:
-        - feature_store/customer_features
+  procedures_by_name:
+    daily_rollup:
+      key: marts/daily_rollup        # replaces the default procedure_<name> key
+      group_name: marts
+      deps: [raw/schema/orders]      # merged onto the default (empty) deps
+      tags: {tier: gold}             # merged
+      owners: [team:data]            # replaces
+      kinds: [redshift, procedure]   # replaces
+      params:                        # named CALL parameters -- see below
+        business_date: "{partition_key}"
+  matviews_by_name:
+    customer_summary:
+      key: marts/customer_summary
+      deps: [feature_store/customer_features]
 ```
 
-The declared deps draw lineage edges in the Dagster asset graph — no data is loaded at runtime. Use them to express that a specific imported Redshift stored procedure or materialized view depends on upstream tables or assets produced elsewhere in your project. Assets without a matching entry in `asset_overrides` are emitted with no upstream deps (the default).
+**Scheduled queries** (EventBridge-rule-derived) keep the older, `depends_on`-only `asset_overrides`, keyed by the emitted asset's name (e.g. `scheduled_query_<rule_name>`) -- unchanged, matching the pattern used by the official [`DatabricksWorkspaceComponent`](https://docs.dagster.io/integrations/libraries/databricks/databricks-workspace-component#managing-dependencies):
+
+```yaml
+attributes:
+  asset_overrides:
+    scheduled_query_daily-rollup:
+      depends_on: [raw_orders]
+```
+
+All declared deps draw lineage edges in the Dagster asset graph — no data is loaded at runtime. Assets without a matching override entry are emitted with no upstream deps (the default).
 
 Dependencies can also be wired externally via `map_resolved_asset_specs()` in `definitions.py` — the same approach used by [Dagster Designer](https://github.com/eric-thomas-dagster/dagster_designer).
+
+## Named CALL parameters, partitions, and checks
+
+```yaml
+attributes:
+  procedures_by_name:
+    daily_rollup:
+      params:
+        business_date: "{partition_key}"
+  partition_type: daily
+  partition_start: "2024-01-01"
+  asset_checks_by_name:
+    daily_rollup:
+      sql: "SELECT COUNT(*) FROM marts.daily_rollup WHERE total IS NULL"
+      blocking: true
+```
+
+- `procedures_by_name.<name>.params` binds named Redshift Data API `Parameters` (`CALL schema.proc(:business_date)` + a `Parameters: [{name, value}]` list) -- never string-interpolated into the SQL text. `{partition_key}`/`{run_id}` are substituted into each value at execute time, same template tokens `aws_glue`/`sql_server_stored_procedure_workspace` already use.
+- Every imported procedure and materialized view can share one `partitions_def` via the standard `partition_type`/`partition_start`/`partition_cron_schedule`/`partition_values`/`dynamic_partition_name` fields (same shape as `sql_server_stored_procedure_workspace`/`aws_glue`).
+- `asset_checks_by_name.<name>` adds an optional blocking/non-blocking `AssetCheckResult`: `sql` is a query whose first row's first column is a violation count (0 passes, any other value fails), run via the Redshift Data API -- keyed by procedure name or the materialized view's simple name.

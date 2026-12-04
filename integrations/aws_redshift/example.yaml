@@ -21,3 +21,34 @@ attributes:
 
   group_name: redshift_prod
   description: Production Redshift data warehouse operations
+
+  # Per-procedure overrides: real key/group/tags/owners/kinds, plus named
+  # CALL parameters (bound via Redshift Data API Parameters, never string-
+  # interpolated). {partition_key}/{run_id} are substituted at execute time.
+  procedures_by_name:
+    load_silver_claims:
+      key: silver/claims
+      group_name: silver
+      params:
+        business_date: "{partition_key}"
+
+  # Per-materialized-view overrides (same shape, minus params).
+  matviews_by_name:
+    customer_summary:
+      key: marts/customer_summary
+      deps: [silver/claims]
+
+  # Every imported procedure/matview can share one partitions_def.
+  partition_type: daily
+  partition_start: "2024-01-01"
+
+  # Optional blocking/non-blocking checks: a SQL query whose first column is
+  # a violation count (0 passes, >0 fails), run via the Redshift Data API.
+  asset_checks_by_name:
+    load_silver_claims:
+      sql: "SELECT COUNT(*) FROM silver.claims WHERE claim_id IS NULL"
+      blocking: true
+
+  # Smoke-test the whole shape (discovery, params templating, partitions,
+  # checks) with no real Redshift cluster available.
+  # demo_mode: true

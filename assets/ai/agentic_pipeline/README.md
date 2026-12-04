@@ -1318,8 +1318,45 @@ Plan → execute → verify → replan → synthesize. The open-ended multi-step
 | `max_replans` | | `2` | Hard cap on replanning cycles. |
 | `synthesize` | | `true` | Whether to synthesize a final answer from the executed steps. |
 | `on_fail` | | `continue` | `continue` \| `fail` — what happens when the plan can't complete. |
+| `task_retry_policy_max_retries` | | — | `per_step_ops=True` only. Max retries on a single planned task's own execution (see "Real per-task execution" below). Unset: no RetryPolicy, same as every other step kind. |
+| `task_retry_policy_delay_seconds` | | `1` | Seconds between a task's own retries. |
+| `task_retry_policy_backoff` | | `fixed` | `fixed` \| `linear` \| `exponential`. |
 
 Result: `status` (completed/max_steps/failed), `n_replans`, `n_steps_executed`, `plan` (initial task list), `steps` (executed task records, output clipped to 800 chars).
+
+#### Real per-task execution (`per_step_ops=True`)
+
+By default (and always in bundled/`per_step_ops=False` mode), every planned task's execution, verification and
+replanning happen inside ONE opaque Python function — one Dagster step total, no per-task retries, logs, or
+lineage. `per_step_ops=True` changes this automatically for a `plan` step specifically (no separate toggle —
+there's no meaningful choice to expose once real op composition is available): the step is expanded into a
+*fixed* chain of up to `max_steps` real ops, named `{prefix}_{step_id}__slot_1` … `__slot_N` in the Dagster UI's
+run graph. Each slot either does real work (plans on slot 1, executes + verifies one task, replans the remaining
+queue on failure) or is a cheap no-op pass-through once the plan finished early — either way a real, individually
+retriable, individually logged step. The last slot always synthesizes and writes the step's result in the exact
+same shape shown above, so nothing downstream needs to know which mode built it.
+
+This is modeled directly on Apache Airflow's AIP-113 ("Planner Task"): a fixed, declared shape (the slot chain's
+length), with the *content* of each slot decided at run time by the planner. `inputs: {port: {from: task_id}}` on
+a planned task (the planner's own JSON can include this, reusing this component's existing named-port
+convention — the same `{from: step_id}` shape documented under "Typed named inputs" below, one level down: task
+ids within a plan, not pipeline step ids) lets a task's prompt be built from *only* the specific earlier tasks it
+actually needs, instead of every completed task's output — validated so a task can only reference an earlier
+task (in the same plan, or already completed from a prior replan round); an invalid reference triggers one
+automatic re-prompt, then has its `inputs` stripped (not discarded) if still invalid.
+
+**`task_retry_policy_max_retries` changes a task failure's own meaning, on purpose.** Without it, an executor
+exception is caught and treated as a *soft* task failure — the planner replans a different approach around it,
+same as always. With it set, an executor exception is instead *re-raised* from the slot op, so Dagster's own
+RetryPolicy retries the **whole slot** from scratch (replanning logic included, if it's slot 1) up to
+`max_retries` times, failing the run for real if still failing after that. Use it for genuinely transient,
+retry-worthy failures (a rate limit, a network blip) — not for failures where a different approach is the right
+response, which is what the default (no retry policy) already handles via replanning.
+
+**Honest, confirmed limit this does not close:** two planned tasks with no data dependency on each other still
+execute in strict chain order, one slot after another — there is no wall-clock parallelism recovery for
+`inputs`-independent tasks. A later version could batch ready, mutually-independent tasks within one slot (this
+component already uses a thread/process pool elsewhere for exactly this kind of fan-out); not built here.
 
 ### `op: decide`
 

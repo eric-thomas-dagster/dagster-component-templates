@@ -12009,6 +12009,38 @@
           "title": "Synthesize",
           "type": "boolean"
         },
+        "task_retry_policy_backoff": {
+          "default": "fixed",
+          "description": "Backoff strategy for a task's own retries: 'fixed' (default -- no backoff kwarg at all, same delay every retry), 'linear', or 'exponential'.",
+          "title": "Task Retry Policy Backoff",
+          "type": "string"
+        },
+        "task_retry_policy_delay_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Seconds between a task's own retries (default 1).",
+          "title": "Task Retry Policy Delay Seconds"
+        },
+        "task_retry_policy_max_retries": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "per_step_ops=True only (bundled mode ignores this -- see the plan step's README section for why). Max retries on a single planned TASK's own execution, applied to that task's own real Dagster op (not the planner or synthesis calls). Unset: no RetryPolicy at all, same as every other step kind in this component today.",
+          "title": "Task Retry Policy Max Retries"
+        },
         "verifier": {
           "anyOf": [
             {

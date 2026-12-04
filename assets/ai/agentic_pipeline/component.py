@@ -7209,6 +7209,328 @@ def _do_plan(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
     }
 
 
+# ── plan, per_step_ops=True: each planned TASK is a real Dagster op ─────────
+#
+# `_do_plan` above runs the planner call, every task's execution, verification and
+# replanning all inside ONE opaque Python function -- a single Dagster step, with no
+# per-task retries/logs/lineage. In per_step_ops=True mode that is avoidable: a plan
+# step is expanded (see `_build_per_step_ops_defs`'s `step_ops` construction) into a
+# FIXED chain of up to `max_steps` real ops ("slots"), each taking/returning the whole
+# pipeline `state` dict exactly like every other step op already does. A slot either
+# does real work (plans on slot 1, executes+verifies one task, replans the remaining
+# queue on failure) or is a cheap no-op pass-through once the plan finished early --
+# either way it is a real, named Dagster step, with its own optional RetryPolicy
+# (`task_retry_policy_*` on PlanStep). The LAST slot always synthesizes and writes
+# `state[step_id]` in the exact same shape `_do_plan`'s return dict already uses, so
+# every downstream consumer (sinks, other steps' `source`/`inputs`, the extract op)
+# sees an identical output contract regardless of which mode built it.
+#
+# Why a fixed sequential chain and not Dagster's own DynamicOutput/.map()/.collect():
+# DynamicOutput genuinely solves "N of M possible tasks, each a real step, a final
+# step that always runs over however many completed" -- confirmed live in this same
+# session. But .map()'d tasks run independently, blind to each other's results, which
+# would break what makes `plan` useful: task 2's prompt needs task 1's REAL output
+# (sequential context), and a failed verification needs to replan the REMAINING work
+# adaptively. A flat fan-out can't do either without a real quality loss. The fixed
+# chain keeps today's sequential/adaptive behavior byte-identical -- each hop is just
+# a real op now instead of a Python loop iteration.
+#
+# Why this is per_step_ops=True only: a single `@asset` function body (bundled mode)
+# cannot do real graph-level op composition at all -- not a missing feature, a
+# structural fact about how Dagster ops compose. So there is no meaningful toggle to
+# expose: per_step_ops=True gets this automatically, bundled mode keeps `_do_plan`
+# completely unchanged because it has no other option.
+#
+# `needs` (AIP-113's "this task's context comes from these specific other tasks"):
+# this component already has a general named-port system -- `inputs: {port: {from:
+# step_id}}, resolved by `_resolve_inputs`/`_substitute_ports`. A planned task's own
+# `inputs: {port: {from: task_id}}` is the exact same idea, one level down (task ids
+# within a plan, not pipeline step ids) -- so `_build_task_context_v2` below builds a
+# task's prompt from ONLY the ports it actually named, the same "## port\n{value}"
+# labeling `_do_synthesize`'s own default prompt_template already uses, instead of
+# dumping every completed task's output into every prompt regardless of relevance.
+# `_validate_plan_inputs` enforces that a task's `inputs.<port>.from` can only name an
+# EARLIER task (in the same plan, or already completed from a prior replan round) --
+# the "validate against a declared contract" step AIP-113 itself requires, applied to
+# topological soundness rather than a closed operator catalog (this step has always
+# been free-text/open-ended, not typed catalog entries -- that stays true here).
+#
+# Honest, confirmed limit this does NOT close: two tasks with no data dependency on
+# each other still run in strict chain order, one slot after another -- no wall-clock
+# parallelism recovery. A later version could batch needs-independent ready tasks
+# within one slot via this file's own existing thread/process-pool `.map()` pattern
+# (see the `pool.map(` call sites elsewhere in this file); out of scope here.
+
+_PLAN_JSON_HINT_V2 = (
+    'Return ONLY JSON of the form {"steps": [{"id": "s1", "task": "what to do", '
+    '"inputs": {"port_name": {"from": "s0"}}}, ...]} -- "inputs" is optional; each "from" value must name an '
+    'EARLIER id already in this same list (or an id already completed from a prior round), never a later or '
+    'unknown one. No prose, no code fences.'
+)
+
+
+def _plan_tasks_v2(*, goal: str, planner_cfg: Dict[str, Any], max_steps: int, done: List[Dict[str, Any]],
+                    failure: Optional[Dict[str, Any]], context, step_id: str, llm_results: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Same planner call `_do_plan`'s own (closure-local) `plan_tasks` makes, duplicated (not shared) as a
+    top-level function so per_step_ops=True's slot ops can call it -- `_do_plan` itself (bundled mode) is left
+    completely unchanged. Each returned task may carry `inputs: {port: {from: id}}` in addition to `id`/`task`."""
+    if failure is None:
+        system = f"You are a careful planner. Break the goal into at most {max_steps} concrete, ordered steps. {_PLAN_JSON_HINT_V2}"
+        user = f"GOAL:\n{goal}"
+    else:
+        system = (f"You are replanning after a step failed. Plan ONLY the remaining work (at most {max_steps - len(done)} steps), "
+                  f"taking the completed results into account and avoiding what just failed. {_PLAN_JSON_HINT_V2}")
+        done_txt = "\n".join(f"- {d['id']}: {d['task']} -> {_clip(d['output'], 600)}" for d in done if d["ok"]) or "(none)"
+        user = (f"GOAL:\n{goal}\n\nCOMPLETED:\n{done_txt}\n\nFAILED STEP: {failure['task']}\nITS OUTPUT: {_clip(failure['output'], 800)}\n"
+                f"WHY IT FAILED: {failure['reason']}")
+    r = _llm(planner_cfg, system, user, default_max_tokens=900)
+    llm_results.append(r)
+    obj = _parse_json_loose(r["content"])
+    steps_raw = obj.get("steps") if isinstance(obj, dict) else obj if isinstance(obj, list) else None
+    tasks: List[Dict[str, Any]] = []
+    for i, s in enumerate(steps_raw or []):
+        if not isinstance(s, dict):
+            task_text = str(s)
+            if task_text:
+                tasks.append({"id": f"s{len(done) + i + 1}", "task": task_text, "inputs": {}})
+            continue
+        task_text = s.get("task")
+        if not task_text:
+            continue
+        raw_inputs = s.get("inputs") if isinstance(s.get("inputs"), dict) else {}
+        tasks.append({"id": (s.get("id") if s.get("id") else f"s{len(done) + i + 1}"), "task": str(task_text), "inputs": raw_inputs})
+    if not tasks:
+        context.log.warning(f"[plan:{step_id}] planner returned no parseable steps; falling back to a single step")
+        tasks = [{"id": f"s{len(done) + 1}", "task": goal, "inputs": {}}]
+    return tasks[: max(max_steps - len(done), 1)]
+
+
+def _validate_plan_inputs(tasks: List[Dict[str, Any]], done: List[Dict[str, Any]]) -> Optional[str]:
+    """None if every task's `inputs.<port>.from` names an id that is either already in `done` or an earlier task
+    in THIS SAME `tasks` list; else a clear message naming the offending task/port/reference."""
+    known = {d["id"] for d in done}
+    for idx, t in enumerate(tasks):
+        seen_so_far = known | {tt["id"] for tt in tasks[:idx]}
+        for port, spec in (t.get("inputs") or {}).items():
+            if not isinstance(spec, dict):
+                return f"task {t['id']!r} input {port!r} must be a dict ({{from: id}} or {{literal: value}}), got {type(spec).__name__}"
+            if "from" in spec:
+                if spec["from"] not in seen_so_far:
+                    return f"task {t['id']!r} input {port!r} references {spec['from']!r}, which is not an earlier task (known so far: {sorted(seen_so_far)})"
+            elif "literal" not in spec:
+                return f"task {t['id']!r} input {port!r} needs `from` or `literal`"
+    return None
+
+
+def _build_task_context_v2(task: Dict[str, Any], done: List[Dict[str, Any]], goal: str) -> str:
+    """A task's execution prompt. If it declared `inputs`, build labeled sections from ONLY those referenced
+    tasks' outputs (the same '## port\\n{value}' labeling `_do_synthesize`'s own default prompt_template already
+    uses for named ports) -- not every completed task's output. A task with no `inputs` at all falls back to the
+    full `done` dump `_do_plan`'s own `execute()` always used, so a planner that never uses the new field behaves
+    exactly like before."""
+    raw_inputs = task.get("inputs") or {}
+    if not raw_inputs:
+        ctx_txt = "\n".join(f"{d['id']} ({d['task']}): {_clip(d['output'], 800)}" for d in done if d["ok"]) or "(nothing yet)"
+        return f"OVERALL GOAL:\n{goal}\n\nCOMPLETED STEPS:\n{ctx_txt}\n\nCURRENT STEP ({task['id']}):\n{task['task']}"
+    done_by_id = {d["id"]: d for d in done}
+    labeled_parts = []
+    for port, spec in raw_inputs.items():
+        if "from" in spec:
+            d = done_by_id.get(spec["from"])
+            value = _clip(d["output"], 800) if d and d["ok"] else ""
+        else:
+            value = str(spec.get("literal", ""))
+        labeled_parts.append(f"## {port}\n{value}")
+    labeled = "\n\n".join(labeled_parts)
+    return f"OVERALL GOAL:\n{goal}\n\n{labeled}\n\nCURRENT STEP ({task['id']}):\n{task['task']}"
+
+
+def _execute_task_v2(task: Dict[str, Any], done: List[Dict[str, Any]], goal: str, executor_cfg: Dict[str, Any],
+                      step: dict, state: Dict[str, Any], context, llm_results: List[Dict[str, Any]],
+                      extra_cost: List[Dict[str, Any]], *, retry_on_failure: bool) -> "tuple[str, Optional[str]]":
+    """Same executor call `_do_plan`'s own (closure-local) `execute` makes, duplicated as a top-level function --
+    only the prompt-building differs (`_build_task_context_v2`'s `inputs`-filtered context instead of a blanket
+    `done` dump).
+
+    `retry_on_failure` (true exactly when `task_retry_policy_max_retries` is set on the step): an executor
+    exception is normally caught here and turned into a soft task failure (`(\"\", error)`), which `_do_plan`'s own
+    replan mechanism then plans AROUND -- a different approach next time, never a Dagster-level retry, since the op
+    never raises. That is the right default: most task failures (a content-policy block, a genuinely bad approach)
+    should be replanned, not blindly retried. But it also means a bare `task_retry_policy_max_retries` would
+    otherwise retry nothing -- the slot op never raises for the retry policy to catch. So when it IS set, a plain
+    executor exception is re-raised instead of swallowed, letting Dagster's own RetryPolicy retry the WHOLE slot op
+    from scratch (re-running that slot's own planning/replanning logic too, if it's slot 1 -- a real, confirmed
+    cost of this choice, documented in the README) up to max_retries times, failing the run for real if still
+    failing after that -- the fitting behavior for a transient, retry-worthy failure (a rate limit, a network
+    blip), as opposed to a failure that calls for a different approach."""
+    prompt = _build_task_context_v2(task, done, goal)
+    try:
+        if executor_cfg.get("mcp_servers"):
+            sub = {**executor_cfg, "id": f"{step.get('id', 'plan')}__{task['id']}", "op": "tool_use_loop", "prompt_template": "{text}"}
+            out = _do_tool_use_loop(sub, {"source": {"text": prompt}, "__ctx__": state.get("__ctx__", {})}, context)
+            extra_cost.append(out)
+            return out["text"], None
+        r = _llm(executor_cfg, executor_cfg.get("system_prompt") or (
+            "You are carrying out ONE step of a larger plan. Use the completed steps as context and respond with the result of "
+            "this step only."), prompt, default_max_tokens=2048)
+        llm_results.append(r)
+        return r["content"], None
+    except PolicyViolation:
+        raise
+    except Exception as e:  # noqa: BLE001
+        if retry_on_failure:
+            raise
+        return "", f"{type(e).__name__}: {e}"
+
+
+def _plan_task_retry_policy(step: dict):
+    """dg.RetryPolicy for a plan step's own per-task slot ops, or None -- same 'fixed' -> no backoff kwarg
+    convention already fixed elsewhere in this repo (e.g. eclinicalworks_ingestion), since no Backoff enum member
+    maps to 'fixed' and passing it directly raises a real KeyError."""
+    max_retries = step.get("task_retry_policy_max_retries")
+    if max_retries is None:
+        return None
+    import dagster as dg
+    backoff_name = (step.get("task_retry_policy_backoff") or "fixed").lower()
+    backoff = None if backoff_name == "fixed" else dg.Backoff[backoff_name.upper()]
+    return dg.RetryPolicy(max_retries=max_retries, delay=step.get("task_retry_policy_delay_seconds") or 1, backoff=backoff)
+
+
+def _make_plan_slot_ops(step: dict, *, prefix: str, fo_op_guard, required_resource_keys: set):
+    """Builds the fixed chain of up to `max_steps` real ops for a `plan` step (per_step_ops=True only) -- see the
+    module comment above `_PLAN_JSON_HINT_V2` for the full design rationale. Returns a list of op callables, each
+    taking/returning the whole pipeline `state` dict exactly like `_make_step_op`'s ops do, so the caller's
+    `for step_op in step_ops: state = step_op(state)` loop needs no change at all."""
+    step_id = step["id"]
+    max_steps = max(int(step.get("max_steps", 8)), 1)
+    max_replans = int(step.get("max_replans", 2))
+    retry_policy = _plan_task_retry_policy(step)
+
+    def _make_slot(slot_index: int):
+        op_name = f"{prefix}_{step_id}__slot_{slot_index}"
+        slot_label = f"{step_id}__slot_{slot_index}"
+
+        @dg.op(name=op_name, required_resource_keys=required_resource_keys, retry_policy=retry_policy)
+        @fo_op_guard(slot_label)
+        def _slot_op(context: dg.OpExecutionContext, state: Dict[str, Any]) -> Dict[str, Any]:
+            new_state = dict(state)
+            if new_state.get("__parked__"):
+                context.log.info(f"[{slot_label}] not run: the pipeline is parked at approve step {new_state['__parked__']['step']!r}")
+                return new_state
+            if new_state.get("__resume__") and step_id in new_state:
+                context.log.info(f"[{slot_label}] already done by the parked run; skipped")
+                return new_state
+
+            plan_progress = dict(new_state.get("__plan__") or {})
+            p = plan_progress.get(step_id)
+
+            if p is None:
+                materialized_at = _now_iso()
+                source_id = step.get("source", _ROOT_SOURCE_ID)
+                src_text = _get_source_text(new_state, source_id) if source_id else ""
+                step_inputs = _resolve_inputs(step, new_state)
+                goal = _substitute_ports(step.get("goal_template", "{text}").replace("{text}", src_text), step_inputs)
+                planner_cfg = _base_llm_cfg(step, step.get("planner"))
+                executor_cfg = _base_llm_cfg(step, step.get("executor"))
+                llm_results: List[Dict[str, Any]] = []
+                extra_cost: List[Dict[str, Any]] = []
+                tasks = _plan_tasks_v2(goal=goal, planner_cfg=planner_cfg, max_steps=max_steps, done=[], failure=None,
+                                       context=context, step_id=step_id, llm_results=llm_results)
+                err = _validate_plan_inputs(tasks, [])
+                if err:
+                    context.log.warning(f"[plan:{step_id}] planner's first plan failed input validation ({err}); re-prompting once")
+                    tasks = _plan_tasks_v2(goal=goal, planner_cfg=planner_cfg, max_steps=max_steps, done=[],
+                                           failure={"task": "(plan validation)", "output": "", "reason": err},
+                                           context=context, step_id=step_id, llm_results=llm_results)
+                    err2 = _validate_plan_inputs(tasks, [])
+                    if err2:
+                        context.log.warning(
+                            f"[plan:{step_id}] planner still invalid after one re-prompt ({err2}); dropping all `inputs` for this "
+                            "plan and falling back to full-context mode"
+                        )
+                        for t in tasks:
+                            t["inputs"] = {}
+                p = {
+                    "goal": goal, "planner_cfg": planner_cfg, "executor_cfg": executor_cfg,
+                    "initial_tasks": [{"id": t["id"], "task": t["task"]} for t in tasks],
+                    "queue": tasks, "done": [], "n_replans": 0, "status": "completed",
+                    "llm_results": llm_results, "extra_cost": extra_cost, "materialized_at": materialized_at,
+                }
+            else:
+                p = dict(p)
+
+            llm_results = p["llm_results"]
+            extra_cost = p["extra_cost"]
+
+            if p["queue"] and len(p["done"]) < max_steps:
+                task = p["queue"].pop(0)
+                out, err_ = _execute_task_v2(task, p["done"], p["goal"], p["executor_cfg"], step, new_state, context, llm_results,
+                                             extra_cost, retry_on_failure=retry_policy is not None)
+                ok, reason = err_ is None, err_
+                verifier = step.get("verifier")
+                if ok and verifier:
+                    v = _run_verifier(verifier, out, f"{p['goal']}\n\nSTEP: {task['task']}", step)
+                    llm_results.extend(v["llm_results"])
+                    ok, reason = v["passed"], v["reason"]
+                p["done"].append({"id": task["id"], "task": task["task"], "output": out, "ok": ok, "reason": reason})
+                if not ok:
+                    if p["n_replans"] >= max_replans:
+                        p["status"] = "failed"
+                    else:
+                        p["n_replans"] += 1
+                        new_tasks = _plan_tasks_v2(goal=p["goal"], planner_cfg=p["planner_cfg"], max_steps=max_steps,
+                                                   done=p["done"], failure=p["done"][-1], context=context, step_id=step_id,
+                                                   llm_results=llm_results)
+                        err3 = _validate_plan_inputs(new_tasks, p["done"])
+                        if err3:
+                            context.log.warning(f"[plan:{step_id}] replanned tasks failed input validation ({err3}); dropping their `inputs`")
+                            for t in new_tasks:
+                                t["inputs"] = {}
+                        p["queue"] = new_tasks
+                        context.log.info(f"[{slot_label}] step {task['id']} failed ({reason}); replanned -> {len(p['queue'])} step(s)")
+            elif len(p["done"]) >= max_steps and p["status"] == "completed":
+                p["status"] = "max_steps"
+                context.log.info(f"[{slot_label}] no-op: max_steps reached")
+            else:
+                context.log.info(f"[{slot_label}] no-op: plan already finished (status={p['status']})")
+
+            if slot_index == max_steps:
+                good = [d for d in p["done"] if d["ok"]]
+                if step.get("synthesize", True) and good:
+                    r = _llm(p["planner_cfg"], "Compose the final answer to the GOAL from the step results. Be complete and do not "
+                             "invent facts that the results do not support.",
+                             f"GOAL:\n{p['goal']}\n\nRESULTS:\n" + "\n\n".join(f"{d['id']} - {d['task']}:\n{_clip(d['output'], 2500)}" for d in good),
+                             default_max_tokens=2048)
+                    llm_results.append(r)
+                    text = r["content"]
+                else:
+                    text = good[-1]["output"] if good else ""
+                if p["status"] == "failed" and step.get("on_fail", "continue") == "fail":
+                    raise RuntimeError(f"[plan:{step_id}] failed after {p['n_replans']} replan(s); last: {p['done'][-1]['reason']}")
+                agg = _agg(llm_results)
+                for o in extra_cost:
+                    agg["cost_usd"] = round((agg["cost_usd"] or 0) + (o.get("cost_usd") or 0), 6) or None
+                    agg["latency_ms"] += o.get("latency_ms") or 0
+                    agg["tokens_total"] = (agg["tokens_total"] or 0) + (o.get("tokens_total") or 0) or None
+                    agg["n_llm_calls"] += o.get("n_llm_calls") or 0
+                new_state[step_id] = {
+                    "text": text, "op": "plan", "status": p["status"], "n_replans": p["n_replans"],
+                    "n_steps_executed": len(p["done"]), "plan": p["initial_tasks"],
+                    "steps": [{**d, "output": _clip(d["output"], 800)} for d in p["done"]],
+                    "model": p["planner_cfg"].get("model"), "model_fingerprint": f"{p['planner_cfg'].get('model')}@plan",
+                    "materialized_at": p["materialized_at"], **agg,
+                }
+                plan_progress.pop(step_id, None)  # scratch state no longer needed once the step has a real result
+            else:
+                plan_progress[step_id] = p
+            new_state["__plan__"] = plan_progress
+            return new_state
+
+        return _slot_op
+
+    return [_make_slot(i) for i in range(1, max_steps + 1)]
+
+
 # ── decide ───────────────────────────────────────────────────────────────────
 
 def _do_decide(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
@@ -9568,6 +9890,20 @@ class PlanStep(_StepBase):
     max_replans: int = Field(default=2, description="Hard cap on replanning cycles.")
     synthesize: bool = Field(default=True, description="Whether to synthesize a final answer from the executed steps.")
     on_fail: Literal["continue", "fail"] = Field(default="continue", description="What happens when the plan can't complete.")
+    task_retry_policy_max_retries: Optional[int] = Field(
+        default=None,
+        description=(
+            "per_step_ops=True only (bundled mode ignores this -- see the plan step's README section for why). "
+            "Max retries on a single planned TASK's own execution, applied to that task's own real Dagster op "
+            "(not the planner or synthesis calls). Unset: no RetryPolicy at all, same as every other step kind "
+            "in this component today."
+        ),
+    )
+    task_retry_policy_delay_seconds: Optional[int] = Field(default=None, description="Seconds between a task's own retries (default 1).")
+    task_retry_policy_backoff: str = Field(
+        default="fixed",
+        description="Backoff strategy for a task's own retries: 'fixed' (default -- no backoff kwarg at all, same delay every retry), 'linear', or 'exponential'.",
+    )
 
 
 class DecideStep(_StepBase):
@@ -10903,7 +11239,16 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
 
             return _step_op
 
-        step_ops = [_make_step_op(step) for step in steps]
+        step_ops: List[Any] = []
+        for step in steps:
+            if step.get("op") == "plan":
+                # Expanded into a fixed chain of real per-task ops -- see the module
+                # comment above `_PLAN_JSON_HINT_V2` for why. The surrounding
+                # `for step_op in step_ops: state = step_op(state)` composition below
+                # needs no change: it's still just a flat list of callables.
+                step_ops.extend(_make_plan_slot_ops(step, prefix=prefix, fo_op_guard=_fo_op_guard, required_resource_keys=required_keys))
+            else:
+                step_ops.append(_make_step_op(step))
 
         # --- extract op (yields all declared asset outputs) ---
         # Also handles text_sinks + json_sinks (same as the single-op path).

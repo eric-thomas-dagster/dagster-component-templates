@@ -3,6 +3,8 @@ no AWS/cloud account needed, same testability tier as chromadb/faiss. `dg.materi
 throughout. The other 5 providers (chromadb, pinecone, qdrant, faiss, s3vectors) are untouched by
 this change and are not re-tested here.
 """
+import pathlib
+
 import dagster as dg
 import pandas as pd
 import pytest
@@ -89,3 +91,40 @@ def test_track_retrieval_count_increments_via_real_lancedb_update(tmp_path):
     tbl = db.open_table("kb")
     rows = tbl.to_pandas()
     assert rows.iloc[0]["retrieval_count"] == 2
+
+
+def test_interop_queries_what_vector_store_writer_actually_wrote(tmp_path):
+    """The real bug this closes: VectorStoreQueryComponent could already query an existing
+    lancedb table, but nothing in this repo could ever populate one -- VectorStoreWriterComponent
+    had no lancedb branch at all. Proves the two components actually interoperate end to end,
+    not just that each one's own fake/pre-seeded table shape happens to match."""
+    import importlib.util
+
+    writer_path = (
+        pathlib.Path(__file__).resolve().parent.parent.parent / "vector_store_writer" / "component.py"
+    )
+    spec = importlib.util.spec_from_file_location("vector_store_writer_component_for_interop", writer_path)
+    writer_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(writer_mod)
+
+    connection_string = str(tmp_path / "lance")
+    writer = writer_mod.VectorStoreWriterComponent(
+        asset_name="vecs", provider="lancedb", collection_name="kb",
+        upstream_asset_key="embeddings", connection_string=connection_string, id_column="doc_id",
+    )
+
+    @dg.asset(name="embeddings")
+    def embeddings():
+        return pd.DataFrame([
+            {"doc_id": "c0", "embedding": [1.0, 0.0], "text": "cat"},
+            {"doc_id": "c1", "embedding": [0.0, 1.0], "text": "dog"},
+        ])
+
+    writer_defs = writer.build_defs(None)
+    dg.materialize([embeddings, *writer_defs.assets], raise_on_error=True)
+
+    comp = _component(connection_string=connection_string, top_k=1)
+    result = _materialize(comp, pd.DataFrame({"embedding": [[1.0, 0.0]]}), raise_on_error=True)
+    df = result.asset_value("results")
+    assert list(df["id"]) == ["c0"]
+    assert df.iloc[0]["metadata"]["text"] == "cat"

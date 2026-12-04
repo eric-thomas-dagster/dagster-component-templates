@@ -24,15 +24,15 @@
     "provider": {
       "type": "string",
       "label": "Provider",
-      "description": "Provider: 'pinecone', 'weaviate', 'chromadb', 'faiss', 'qdrant', 's3vectors'",
+      "description": "Provider: 'pinecone', 'chromadb', 'faiss', 'qdrant', 's3vectors', 'lancedb'",
       "required": true,
       "enum": [
         "pinecone",
-        "weaviate",
         "chromadb",
         "faiss",
         "qdrant",
-        "s3vectors"
+        "s3vectors",
+        "lancedb"
       ],
       "ui:widget": "select"
     },

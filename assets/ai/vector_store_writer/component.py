@@ -441,7 +441,7 @@ class VectorStoreWriterComponent(Component, Model, Resolvable):
     """
 
     asset_name: str = Field(description="Name of the asset")
-    provider: str = Field(description="Provider: 'pinecone', 'chromadb', 'faiss', 'qdrant', 's3vectors'")
+    provider: str = Field(description="Provider: 'pinecone', 'chromadb', 'faiss', 'qdrant', 's3vectors', 'lancedb'")
     collection_name: str = Field(description="Collection/index name")
     embedding_column: Union[str, int] = Field(default="embedding", description="Column with embeddings")
     text_column: Union[str, int] = Field(default="text", description="Column with text")
@@ -748,7 +748,7 @@ class VectorStoreWriterComponent(Component, Model, Resolvable):
                 raise ValueError(
                     f"VectorStoreWriterComponent: prune_missing_sources is not supported for provider={self.provider!r} "
                     f"({'faiss has no delete API -- would need a full index rebuild' if self.provider == 'faiss' else 'not yet implemented for s3vectors'}). "
-                    "Supported providers: chromadb, pinecone, qdrant."
+                    "Supported providers: chromadb, pinecone, qdrant, lancedb."
                 )
         return self
 
@@ -1163,6 +1163,52 @@ class VectorStoreWriterComponent(Component, Model, Resolvable):
                         vectorBucketName=vector_bucket_name, indexName=collection_name,
                         vectors=vectors[i:i + min(batch_size, 500)],
                     )
+
+            elif provider == "lancedb":
+                # vector_store_query's own lancedb read side already expects an existing
+                # table it can db.open_table(collection_name) and reads the id back from a
+                # column literally named "chunk_id" -- this write side creates that same
+                # shape so the two components actually interoperate, closing the gap where
+                # vector_store_query could query lancedb but nothing in this repo could ever
+                # populate one. Confirmed live against the installed lancedb 0.41.0: a plain
+                # list[dict] schema (uniform keys across rows, required for pyarrow's
+                # from_pylist) with a "vector" column (lancedb's own convention), and
+                # merge_insert(key_col).when_matched_update_all().when_not_matched_insert_all()
+                # as the real upsert API.
+                import lancedb
+
+                db = lancedb.connect(connection_string or "./lancedb_data")
+
+                ids = df[_effective_id_column].astype(str).tolist() if _effective_id_column else [f"doc_{i}" for i in range(len(df))]
+                records = []
+                for i, (_, row) in enumerate(df.iterrows()):
+                    record: Dict[str, Any] = {"chunk_id": ids[i], "vector": [float(x) for x in row[embedding_column]]}
+                    if text_column in df.columns:
+                        record[text_column] = row[text_column]
+                    for col in _effective_metadata_columns:
+                        if col in df.columns:
+                            record[col] = row[col]
+                    records.append(record)
+
+                try:
+                    tbl = db.open_table(collection_name)
+                    (
+                        tbl.merge_insert("chunk_id")
+                        .when_matched_update_all()
+                        .when_not_matched_insert_all()
+                        .execute(records)
+                    )
+                except ValueError:
+                    tbl = db.create_table(collection_name, data=records, mode="create", exist_ok=True)
+
+                if prune_missing_sources:
+                    this_run_ids = set(ids)
+                    existing_ids = set(tbl.to_pandas()["chunk_id"].astype(str))
+                    stale_ids = existing_ids - this_run_ids
+                    if stale_ids:
+                        quoted = ", ".join("'{}'".format(str(s).replace("'", "''")) for s in stale_ids)
+                        tbl.delete(f"chunk_id IN ({quoted})")
+                        context.log.info(f"prune_missing_sources: deleted {len(stale_ids)} vector(s) no longer in the source")
 
             else:
                 raise ValueError(f"Unsupported provider: {provider}")

@@ -2,17 +2,21 @@
 
 > **🔑 API key required.** This component calls an LLM provider. Set `OPENAI_API_KEY` for OpenAI (default), or configure an alternate provider (Anthropic / Azure OpenAI / Ollama / etc.) via the component's `provider`, `model`, and `api_key_env_var` fields. See the schema for the exact field names this component exposes.
 
-Write embeddings to vector databases (Pinecone, ChromaDB, Qdrant, FAISS, AWS S3 Vectors) with metadata and batch operations. Works seamlessly with Dagster's IO manager pattern - connect embedding assets and automatically store vectors!
+Write embeddings to vector databases (Pinecone, ChromaDB, Qdrant, FAISS, AWS S3 Vectors, LanceDB) with metadata and batch operations. Works seamlessly with Dagster's IO manager pattern - connect embedding assets and automatically store vectors!
 
 ## Purpose
 
-Store vector embeddings for semantic search and RAG systems. Supports ChromaDB (local), Pinecone (cloud), Qdrant, FAISS, and AWS S3 Vectors.
+Store vector embeddings for semantic search and RAG systems. Supports ChromaDB (local), Pinecone (cloud), Qdrant, FAISS, AWS S3 Vectors, and LanceDB (embedded/local).
 
 ## AWS S3 Vectors (`provider: s3vectors`)
 
 Native vector storage in S3 (GA since December 2025) -- no separate vector database to run or pay for if you're already on AWS. Requires `vector_bucket_name` and `aws_region` (both required only for this provider). The vector bucket and index are created automatically on first write if they don't already exist, with `dataType: float32` and `distanceMetric: cosine` (hardcoded, matching how the existing Qdrant branch also hardcodes cosine distance rather than exposing a config field). Writes batch at a hard AWS limit of 500 vectors per call regardless of `batch_size`.
 
 `demo_mode` (default `true`) is specific to this provider -- it writes to a local JSON file instead of a real AWS account, so you can build and test a pipeline before paying for anything. Point [`VectorStoreQueryComponent`](../vector_store_query)'s `connection_string` at the same path (and set its `demo_mode: true` too) to query what this component wrote in demo mode. Set `demo_mode: false` for a real bucket.
+
+## LanceDB (`provider: lancedb`)
+
+Embedded/local -- no account, server, or API key, same tier as FAISS. `connection_string` is a local directory (default `./lancedb_data`); `collection_name` is the table name, created on first write via `db.create_table` and upserted into on every later write via `merge_insert("chunk_id").when_matched_update_all().when_not_matched_insert_all()` -- a real, confirmed `lancedb` 0.41.0 API, matching the same upsert pattern [`context_engineering_pipeline`](../context_engineering_pipeline)'s own `write_vector_store` op already uses for this provider. The id column is always stored as `chunk_id` and the embedding as `vector` (lancedb's own vector-column convention) -- this is also exactly the shape [`VectorStoreQueryComponent`](../vector_store_query)'s `provider: lancedb` already expects to read, so the two components interoperate directly. `prune_missing_sources` is supported (via `tbl.delete(...)`, same as chromadb/pinecone/qdrant).
 
 ### Bucket/index creation is idempotent
 
@@ -148,7 +152,7 @@ Returns a dictionary with status information:
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Name of the asset |
-| `provider` | `str` | Provider: 'pinecone', 'chromadb', 'faiss', 'qdrant', 's3vectors' |
+| `provider` | `str` | Provider: 'pinecone', 'chromadb', 'faiss', 'qdrant', 's3vectors', 'lancedb' |
 | `collection_name` | `str` | Collection/index name |
 
 ### Connection
@@ -205,7 +209,7 @@ Returns a dictionary with status information:
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. |
 
 ### Other
 
@@ -337,6 +341,7 @@ attributes:
 - chromadb >= 0.4.0, pinecone-client >= 3.0.0
 - qdrant-client >= 1.7.0, faiss-cpu >= 1.7.4
 - boto3 >= 1.43 (s3vectors; demo_mode needs no AWS dependency at all)
+- lancedb >= 0.13.0 (embedded/local, no account needed)
 - pandas >= 2.0.0, numpy >= 1.24.0
 
 ## Asset Dependencies & Lineage

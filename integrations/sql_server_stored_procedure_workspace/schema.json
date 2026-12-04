@@ -30,6 +30,20 @@
       "description": "Filter which stored procedures become Dagster assets. Omit for every procedure in every schema.",
       "required": false
     },
+    "procedures": {
+      "type": "array",
+      "label": "Procedures",
+      "description": "Explicitly declare procedures (schema_name/procedure_name) instead of discovering them from sys.procedures/sys.schemas -- skips the whole state-file cache round-trip, so a generated/offline project can load, be checked, and dry-run without ever hitting a real SQL Server.",
+      "required": false,
+      "default": null
+    },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "Log the EXEC [schema].[procedure] statement each execute-mode procedure would run and skip the real SQL Server connection entirely. Only affects action='execute'.",
+      "required": false,
+      "default": false
+    },
     "assets_by_procedure": {
       "type": "object",
       "label": "Assets By Procedure",

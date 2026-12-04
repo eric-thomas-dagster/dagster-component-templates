@@ -141,6 +141,19 @@ class SqlServerConnectionConfig(dg.Model):
     )
 
 
+class SqlServerProcedureDeclaration(dg.Model):
+    """One explicitly declared stored procedure -- set `procedures:` on the component to
+    use this list instead of querying sys.procedures/sys.schemas for discovery. No state
+    file is written or read at all in this mode (build_defs bypasses StateBackedComponent's
+    cache round-trip entirely, same convention as ssis_workspace's own `packages:` field) --
+    useful for a converter-generated static definition (e.g. migrating a known set of ADF/
+    SSIS-adjacent stored procedures) where the deploy pipeline already knows exactly which
+    procedures exist and doesn't want a live SQL Server connection just to list them."""
+
+    schema_name: str = Field(description="SQL Server schema (e.g. 'dbo').")
+    procedure_name: str = Field(description="Procedure name, without the schema prefix.")
+
+
 class SqlServerProcedureSelector(dg.Model):
     """Filter which stored procedures become Dagster assets. Omit for every procedure in every schema."""
 
@@ -189,6 +202,26 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
         ),
     )
     procedure_selector: Optional[SqlServerProcedureSelector] = Field(default=None, description="Filter which procedures become assets. Omit for every procedure.")
+    procedures: Optional[List[SqlServerProcedureDeclaration]] = Field(
+        default=None,
+        description=(
+            "Explicitly declare procedures (name only) instead of discovering them from "
+            "sys.procedures/sys.schemas -- skips the whole StateBackedComponent cache "
+            "round-trip (no state file read or written), so a generated/offline project can "
+            "load, be `dg check`'d, and dry-run without ever hitting a real SQL Server. Same "
+            "convention as ssis_workspace's own `packages:` field."
+        ),
+    )
+    dry_run: bool = Field(
+        default=False,
+        description=(
+            "Log the `EXEC [schema].[procedure] @p = :p` statement each execute-mode "
+            "procedure would run (same SQLAlchemy named-parameter binding the real path "
+            "uses) and skip the real SQL Server connection entirely -- same convention as "
+            "ssis_workspace/sql_to_database_asset/adls_to_database_asset's own dry_run flag. "
+            "Only affects action='execute'; action='noop' never executes anything either way."
+        ),
+    )
     assets_by_procedure: Optional[Dict[str, Dict[str, Any]]] = Field(
         default=None,
         description=(
@@ -383,13 +416,16 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
         return {"status": "Succeeded", "rows_affected": rng.randint(10, 5000)}
 
     def _execute_procedure(self, engine, proc: Dict[str, Any], params: Dict[str, Any], context) -> Dict[str, Any]:
-        if self.demo_mode:
-            return self._execute_procedure_demo(f"{proc['schema_name']}.{proc['procedure_name']}", context)
-        from sqlalchemy import text
-
         qualified_name = f"[{proc['schema_name']}].[{proc['procedure_name']}]"
         param_sql = ", ".join(f"@{name} = :{name}" for name in params)
         exec_sql = f"EXEC {qualified_name}" + (f" {param_sql}" if param_sql else "")
+        if self.demo_mode:
+            return self._execute_procedure_demo(f"{proc['schema_name']}.{proc['procedure_name']}", context)
+        if self.dry_run:
+            context.log.info(f"[DRY RUN] {exec_sql}" + (f"  -- params={params}" if params else ""))
+            return {"status": "dry_run — not executed", "rows_affected": None}
+        from sqlalchemy import text
+
         with engine.connect() as conn:
             conn.execute(text(exec_sql), params)
             conn.commit()
@@ -400,6 +436,21 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
         from dagster.components.resolved.form_config import ComponentFormConfig
         return ComponentFormConfig(label="SQL Server Stored Procedure Workspace", editable=True)
 
+    def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        """Bypass StateBackedComponent's whole state-file cache round-trip when
+        `procedures:` is set explicitly -- there's no external-system state worth caching
+        when the caller already told us exactly which procedures exist, so
+        write_state_to_path/build_defs_from_state (and the state file they'd otherwise
+        read/write) are skipped entirely. Same convention as ssis_workspace's own
+        `packages:` bypass."""
+        if self.procedures is not None:
+            declared = self._apply_selector([
+                {"schema_name": p.schema_name, "procedure_name": p.procedure_name}
+                for p in self.procedures
+            ])
+            return self._build_defs_from_procedures(declared)
+        return super().build_defs(context)
+
     def build_defs_from_state(self, context: dg.ComponentLoadContext, state_path: Optional[Path]) -> dg.Definitions:
         if state_path is None or not state_path.exists():
             return dg.Definitions()
@@ -407,10 +458,11 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
 
         state = json.loads(state_path.read_text())
         procedures = state.get("procedures", [])
-        server_host = state.get("server_host", "")
         if not procedures:
             return dg.Definitions()
+        return self._build_defs_from_procedures(procedures)
 
+    def _build_defs_from_procedures(self, procedures: List[Dict[str, Any]]) -> dg.Definitions:
         partitions_def = _build_sql_server_partitions_def(
             self.partition_type, self.partition_start, self.partition_values,
             self.dynamic_partition_name, self.partition_cron_schedule, self.partition_cron_fmt or "%Y-%m-%d",
@@ -432,7 +484,7 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
 
             @dg.multi_asset(specs=specs, can_subset=True, name="sql_server_procedures")
             def _execute(context: dg.AssetExecutionContext):
-                exec_engine = None if _self.demo_mode else _self._build_engine()
+                exec_engine = None if (_self.demo_mode or _self.dry_run) else _self._build_engine()
                 selected = context.selected_asset_keys
                 selected_specs = [s for s in specs if s.key in selected]
                 key_to_qualified = {s.key: qn for qn, s in specs_by_qualified_name.items()}

@@ -29,6 +29,18 @@ attributes:
     include: ["Load*", "Sync*"]
     exclude: ["*_test*"]
 
+  # Alternative to discovery: declare the exact procedure list and skip the
+  # state-file cache round-trip entirely (no live SQL Server needed to load,
+  # `dg check`, or dry-run this project). Mutually usable alongside
+  # procedure_selector above (the selector still filters a declared list).
+  # procedures:
+  #   - {schema_name: dbo, procedure_name: LoadSilverClaims}
+  #   - {schema_name: dbo, procedure_name: LoadGoldClaims}
+
+  # Log the EXEC statement each execute-mode procedure would run and skip
+  # the real connection entirely.
+  # dry_run: true
+
   # Per-procedure overrides, keyed by qualified name '<schema>.<procedure>'.
   # Mirrors dagster-databricks's assets_by_task_key shape. `deps:` is the
   # only way to declare a real run order between procedures (SQL Server has

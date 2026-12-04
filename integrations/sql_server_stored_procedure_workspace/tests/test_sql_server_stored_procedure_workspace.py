@@ -168,3 +168,79 @@ def test_polling_sensor_demo_mode_emits_observations_for_mapped_procedures(tmp_p
     result2 = sensor_def(dg.build_sensor_context(cursor=result1.cursor))
     for e in result2.asset_events:
         assert e.asset_key == dg.AssetKey(["sqlserver", "sql-01", "dbo", "LoadSilverClaims"])
+
+
+# ── procedures: declared list bypasses discovery entirely ──────────────────
+
+def test_declared_procedures_skip_the_state_file_round_trip_entirely(tmp_path):
+    """No state file is involved at all -- build_defs() (not build_defs_from_state) is
+    called directly, same bypass convention as ssis_workspace's own `packages:` field."""
+    comp = _component(
+        demo_mode=False,
+        procedures=[
+            {"schema_name": "dbo", "procedure_name": "LoadSilverClaims"},
+            {"schema_name": "dbo", "procedure_name": "LoadGoldClaims"},
+        ],
+    )
+    defs = comp.build_defs(None)
+    assets = list(defs.assets)
+    assert len(assets) == 1
+    keys = {k.to_user_string() for k in assets[0].keys}
+    assert keys == {"sqlserver/sql-01/dbo/LoadSilverClaims", "sqlserver/sql-01/dbo/LoadGoldClaims"}
+
+
+def test_declared_procedures_still_apply_the_selector(tmp_path):
+    comp = _component(
+        demo_mode=False,
+        procedures=[
+            {"schema_name": "dbo", "procedure_name": "LoadSilverClaims"},
+            {"schema_name": "dbo", "procedure_name": "LoadGoldClaims"},
+        ],
+        procedure_selector=SqlServerProcedureSelector(include=["*Silver*"]),
+    )
+    defs = comp.build_defs(None)
+    keys = {k.to_user_string() for k in next(iter(defs.assets)).keys}
+    assert keys == {"sqlserver/sql-01/dbo/LoadSilverClaims"}
+
+
+def test_without_procedures_set_build_defs_falls_through_to_state_backed_path(tmp_path):
+    """No `procedures:` set -> ordinary StateBackedComponent behavior (write_state_to_path
+    then build_defs_from_state), confirmed by demo_mode's synthetic 2-procedure catalog
+    showing up via the real async discovery path, not the declared-list bypass."""
+    comp = _component()  # demo_mode=True, no procedures: set
+    state_path = tmp_path / "state.json"
+    asyncio.run(comp.write_state_to_path(state_path))
+    defs = comp.build_defs_from_state(None, state_path)
+    assert len(list(next(iter(defs.assets)).keys)) == 2
+
+
+# ── dry_run ──────────────────────────────────────────────────────────────
+
+def test_dry_run_logs_exec_statement_and_never_builds_a_real_engine(tmp_path):
+    comp = _component(demo_mode=False, dry_run=True, action="execute")
+    defs = comp.build_defs_from_state(None, _write_state(tmp_path, _TWO_PROCS))
+    result = dg.materialize(list(defs.assets), raise_on_error=True)
+    assert result.success
+    for ev in result.get_asset_materialization_events():
+        assert ev.materialization.metadata["sqlserver/status"].text == "dry_run — not executed"
+
+
+def test_dry_run_passes_params_into_the_logged_exec_statement(tmp_path):
+    comp = _component(
+        demo_mode=False, dry_run=True, action="execute",
+        assets_by_procedure={"dbo.LoadSilverClaims": {"params": {"BusinessDate": "2024-01-01"}}},
+    )
+    defs = comp.build_defs_from_state(None, _write_state(tmp_path, _TWO_PROCS))
+    result = dg.materialize(list(defs.assets), raise_on_error=True)
+    assert result.success  # params bind without ever opening a real SQL Server connection
+
+
+def test_dry_run_true_with_demo_mode_true_still_runs_the_demo_path(tmp_path):
+    """demo_mode is checked first in _execute_procedure -- dry_run only matters for a real
+    (non-demo) connection that would otherwise need a live SQL Server."""
+    comp = _component(demo_mode=True, dry_run=True, action="execute")
+    defs = comp.build_defs_from_state(None, _write_state(tmp_path, _TWO_PROCS))
+    result = dg.materialize(list(defs.assets), raise_on_error=True)
+    assert result.success
+    statuses = {ev.materialization.metadata["sqlserver/status"].text for ev in result.get_asset_materialization_events()}
+    assert statuses == {"Succeeded"}

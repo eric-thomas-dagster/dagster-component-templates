@@ -84,6 +84,20 @@ The sensor queries `msdb.dbo.sysjobhistory` joined to `msdb.dbo.sysjobs`, filter
 
 Use it to exercise the whole component shape — `can_subset` ordering, `assets_by_procedure` overrides, the sensor — with no real SQL Server available. `_build_engine()` itself raises loudly if ever reached while `demo_mode: true`, as a backstop against a future code path silently falling through to a real connection attempt.
 
+## Declared procedures — skip discovery entirely
+
+Set `procedures: [{schema_name, procedure_name}, ...]` to declare the exact procedure list instead of discovering it from `sys.procedures`/`sys.schemas`. This bypasses the whole `StateBackedComponent` state-file cache round-trip (no state file is read or written at all) — useful for a converter-generated static definition (e.g. migrating a known set of stored procedures from ADF/SSIS) where the deploy pipeline already knows exactly which procedures exist and doesn't want a live SQL Server connection just to list them. Same convention as `ssis_workspace`'s own `packages:` field.
+
+```yaml
+procedures:
+  - {schema_name: dbo, procedure_name: LoadSilverClaims}
+  - {schema_name: dbo, procedure_name: LoadGoldClaims}
+```
+
+## `dry_run`
+
+Set `dry_run: true` to log the `EXEC [schema].[procedure] @p = :p` statement each `action: execute` procedure would run (the same SQLAlchemy named-parameter binding the real path uses — parameters are never string-interpolated) and skip the real SQL Server connection entirely. Combine with `procedures:` above for a fully offline dry-run of a generated project, with no connection details needed at all.
+
 ## Companion components
 
 - **`ssis_workspace`** — the SSIS-package sibling for the same SQL Server estate; many shops run both stored procedures and SSIS packages side by side.
@@ -125,6 +139,8 @@ Use it to exercise the whole component shape — `can_subset` ordering, `assets_
 |---|---|---|---|
 | `demo_mode` | `bool` | `false` | Skip the real SQL Server connection entirely. Discovery returns a small synthetic procedure catalog (2 procedures); execute, the polling sensor, all log a simulated lifecycle instead of running real T-SQL. Use to smoke-t… _(full docs in schema.json + component README)_ |
 | `procedure_selector` | `SqlServerProcedureSelector` | — | Filter which procedures become assets. Omit for every procedure. |
+| `procedures` | `List[SqlServerProcedureDeclaration]` | — | Explicitly declare procedures (name only) instead of discovering them from sys.procedures/sys.schemas -- skips the whole StateBackedComponent cache round-trip (no state file read or written), so a generated/offline proje… _(full docs in schema.json + component README)_ |
+| `dry_run` | `bool` | `false` | Log the `EXEC [schema].[procedure] @p = :p` statement each execute-mode procedure would run (same SQLAlchemy named-parameter binding the real path uses) and skip the real SQL Server connection entirely -- same convention… _(full docs in schema.json + component README)_ |
 | `assets_by_procedure` | `Dict[str, Dict[str, Any]]` | — | Per-procedure overrides keyed by qualified name ('<schema>.<procedure>'). Mirrors the official dagster-databricks DatabricksWorkspaceComponent.assets_by_task_key shape. Per-procedure keys (all optional): key, group_name… _(full docs in schema.json + component README)_ |
 | `action` | `str` | `"noop"` | noop (default) = external asset, declare-only, materialize does nothing. execute = materialize runs EXEC [schema].[procedure] (with assets_by_procedure.params bound as parameters, never string-interpolated). Subsettable… _(full docs in schema.json + component README)_ |
 | `polling_sensor` | `bool` | `false` | If true, adds ONE sensor (not one per procedure) that polls msdb.dbo.sysjobhistory for completions of each procedure's sql_agent_job_name (set via assets_by_procedure) and emits AssetObservation for runs Dagster did not… _(full docs in schema.json + component README)_ |

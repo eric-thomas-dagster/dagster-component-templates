@@ -66,7 +66,7 @@
       "type": "array",
       "items": { "type": "object" },
       "label": "Steps",
-      "description": "Ordered list of {id, op, ...op-specific fields} dicts. Each step's `source:` names a prior step's id to read from; defaults to the immediately preceding step. The first step must be op='chunk'. Valid ops: 'chunk', 'extract' (method: llm|spacy), 'resolve', 'write_graph' (provider: networkx|neo4j|falkordb, sync_mode: upsert|replace_sources|replace_all).",
+      "description": "Ordered list of {id, op, ...op-specific fields} dicts. Each step's `source:` names a prior step's id to read from; defaults to the immediately preceding step. The first step must be op='chunk'. Valid ops: 'chunk', 'extract' (method: llm|spacy), 'resolve' (embedding_similarity_threshold: Optional[float] cosine cutoff for near-duplicate name merging; review_margin: Optional[float], requires embedding_similarity_threshold -- logs every candidate pair whose cosine score falls within [threshold - review_margin, threshold + review_margin] to review_output_path, regardless of merge outcome, for human belongs/doesn't/can't-tell labeling and later calibration via the embedding_merge_calibration_check component; review_output_path: str, required when review_margin is set -- JSONL file path, appended to), 'write_graph' (provider: networkx|neo4j|falkordb, sync_mode: upsert|replace_sources|replace_all, prune_missing_sources: bool -- unlike replace_sources, also deletes edges whose sources have vanished from this run entirely; refused when partitioned). execution_mode='sql' instead requires exactly [extract, write_graph(provider=sql_tables)] -- see `execution_mode`.",
       "required": true
     },
     "group_name": {

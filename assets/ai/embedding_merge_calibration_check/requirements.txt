@@ -1,0 +1,1 @@
+# No external dependencies required -- stdlib json/os only, no network or paid calls.

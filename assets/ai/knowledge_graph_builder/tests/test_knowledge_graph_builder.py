@@ -561,6 +561,90 @@ def test_resolve_llm_adjudication_requires_model(mod):
         mod._do_resolve(df, {"embedding_similarity_threshold": 0.0, "llm_adjudication": True}, _Logger())
 
 
+# ─── resolve: review_margin / review_output_path (calibration logging) ─────
+
+def _review_df():
+    """Three ORG-type entities, each paired with the SAME person (so the PERSON bucket
+    never produces a pair) -- isolates the ORG bucket to exactly the 3 candidate pairs
+    this test controls cosine scores for via a monkeypatched `_cosine`/`_embed_texts`."""
+    return pd.DataFrame([
+        {"subject": "Acme", "subject_type": "ORG", "relation": "employs", "object": "Noone", "object_type": "PERSON"},
+        {"subject": "Acme2", "subject_type": "ORG", "relation": "employs", "object": "Noone", "object_type": "PERSON"},
+        {"subject": "Zeta", "subject_type": "ORG", "relation": "employs", "object": "Noone", "object_type": "PERSON"},
+    ])
+
+
+def _patch_fixed_cosine_scores(monkeypatch, mod, scores: dict):
+    """scores: {frozenset({name_a, name_b}): cosine_score}. _embed_texts is patched to pass
+    each canonical name straight through as its own "vector" so _cosine can look it up."""
+    monkeypatch.setattr(mod, "_embed_texts", lambda texts, provider, model, api_key_env_var: list(texts))
+    monkeypatch.setattr(mod, "_cosine", lambda a, b: scores[frozenset([a, b])])
+
+
+def test_resolve_review_margin_without_embedding_threshold_raises(mod):
+    with pytest.raises(ValueError, match="embedding_similarity_threshold"):
+        mod._do_resolve(_review_df(), {"review_margin": 0.1, "review_output_path": "/tmp/unused.jsonl"}, _Logger())
+
+
+def test_resolve_review_margin_without_review_output_path_raises(mod):
+    with pytest.raises(ValueError, match="review_output_path"):
+        mod._do_resolve(_review_df(), {"embedding_similarity_threshold": 0.8, "review_margin": 0.1}, _Logger())
+
+
+def test_resolve_review_margin_logs_in_band_pairs_only_merged_and_rejected(mod, monkeypatch, tmp_path):
+    path = str(tmp_path / "review.jsonl")
+    _patch_fixed_cosine_scores(monkeypatch, mod, {
+        frozenset(["Acme", "Acme2"]): 0.75,  # in [0.65, 0.95], below 0.8 threshold -> logged, not merged
+        frozenset(["Acme", "Zeta"]): 0.85,   # in [0.65, 0.95], at/above 0.8 threshold -> logged, merged
+        frozenset(["Acme2", "Zeta"]): 0.40,  # outside the band entirely -> never logged
+    })
+    out = mod._do_resolve(_review_df(), {
+        "embedding_similarity_threshold": 0.8,
+        "review_margin": 0.15,
+        "review_output_path": path,
+    }, _Logger())
+
+    assert os.path.exists(path)
+    with open(path) as f:
+        records = [json.loads(line) for line in f if line.strip()]
+    assert len(records) == 2  # only the two in-band pairs, never the out-of-band one
+
+    by_pair = {frozenset([r["name_a"], r["name_b"]]): r for r in records}
+    assert frozenset(["Acme2", "Zeta"]) not in by_pair  # out-of-band pair never written
+
+    rejected = by_pair[frozenset(["Acme", "Acme2"])]
+    assert rejected["merged"] is False
+    assert rejected["cosine_score"] == pytest.approx(0.75)
+    assert rejected["llm_adjudication_result"] is None
+    assert rejected["entity_type"] == "ORG"
+    assert "label" not in rejected  # left for a human to fill in afterward
+    assert "timestamp" in rejected and rejected["timestamp"]
+
+    merged_pair = by_pair[frozenset(["Acme", "Zeta"])]
+    assert merged_pair["merged"] is True
+    assert merged_pair["cosine_score"] == pytest.approx(0.85)
+
+    # the actual merge decisions landed correctly regardless of logging: Acme+Zeta merged, Acme2 did not.
+    assert "Acme2" in out.attrs["entities"]
+    assert sum(1 for name in out.attrs["entities"] if name in ("Acme", "Zeta")) == 1
+
+
+def test_resolve_review_log_appends_across_multiple_runs(mod, monkeypatch, tmp_path):
+    path = str(tmp_path / "review.jsonl")
+    _patch_fixed_cosine_scores(monkeypatch, mod, {
+        frozenset(["Acme", "Acme2"]): 0.75,
+        frozenset(["Acme", "Zeta"]): 0.85,
+        frozenset(["Acme2", "Zeta"]): 0.40,
+    })
+    step = {"embedding_similarity_threshold": 0.8, "review_margin": 0.15, "review_output_path": path}
+    mod._do_resolve(_review_df(), step, _Logger())
+    mod._do_resolve(_review_df(), step, _Logger())
+
+    with open(path) as f:
+        records = [json.loads(line) for line in f if line.strip()]
+    assert len(records) == 4  # 2 in-band pairs x 2 runs -- appended, not overwritten
+
+
 # ─── write_graph (networkx) ────────────────────────────────────────────────
 
 def test_write_graph_networkx_upsert_creates_file_with_expected_shape(mod, tmp_path):

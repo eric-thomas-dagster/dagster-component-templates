@@ -18,6 +18,9 @@ attributes:
     - id: resolved
       op: resolve
       min_mentions: 2
+      embedding_similarity_threshold: 0.85
+      review_margin: 0.05   # logs candidate pairs in [0.80, 0.90] for human calibration review
+      review_output_path: /tmp/support_kg_review.jsonl
     - id: graph
       op: write_graph
       provider: networkx

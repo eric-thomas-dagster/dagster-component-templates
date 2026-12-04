@@ -1,0 +1,6 @@
+type: dagster_community_components.EmbeddingMergeCalibrationCheckComponent
+attributes:
+  asset_name: support_kg_merge_calibration
+  labeled_review_path: /tmp/support_kg_review_labeled.jsonl
+  deps: [support_kg]
+  group_name: knowledge_graph

@@ -157,7 +157,9 @@ Added to the `attributes:` of the knowledge_graph_builder YAML above:
   pre-lemmatization forms) is carried forward and written onto the final
   graph node's `aliases` attribute by `write_graph` -- so a merge can always
   be inspected after the fact, not just inferred from the fact that fewer
-  nodes exist than expected.
+  nodes exist than expected. `review_margin` + `review_output_path` log
+  uncertain-band candidate pairs for human calibration review -- see
+  "Calibrating the embedding-similarity threshold" below.
 - **`write_graph`**: `provider: networkx` (a local JSON file), `neo4j`, or
   `falkordb`. `sync_mode`: `upsert` (default), `replace_sources` (also
   removes triples whose source rows are in this run but that this run no
@@ -221,7 +223,7 @@ new or changed chunks are (re-)extracted.
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. |
 
 ### Other
 
@@ -304,6 +306,43 @@ merge is bounded by `max_entities_for_embedding_resolve` (default 500,
 since it compares every pair of unique names within a type bucket) and
 skipped with a warning above that, rather than silently running an
 unbounded O(n²) comparison.
+
+## Calibrating the embedding-similarity threshold
+
+A naive `embedding_similarity_threshold` cutoff has the same failure mode as
+any embedding-similarity-based auto-link/dedup feature: false negatives
+(truly-the-same entities whose names don't embed as similar -- "Int'l
+Business Machines" vs "IBM") and false positives (superficially-similar but
+genuinely different entities that do -- "Acme Corp" vs "Acme Capital").
+There's no way to know how well-calibrated a given threshold actually is
+without labeled human judgment, and reviewing every pair is wasteful -- only
+the pairs near the cutoff are actually ambiguous.
+
+Set `review_margin` (requires `embedding_similarity_threshold`) and
+`review_output_path` on a `resolve` step to sample exactly that uncertain
+band: every candidate pair whose cosine score falls within
+`[embedding_similarity_threshold - review_margin, embedding_similarity_threshold
++ review_margin]` is appended to `review_output_path` as one JSON line --
+**regardless of whether it ended up merged or not**, so the log captures
+near-misses on both sides of the cutoff, not just the pairs that happened to
+pass. Each record: `name_a`, `name_b`, `entity_type`, `cosine_score`,
+`merged` (bool), `llm_adjudication_result` (bool or null), `run_id`,
+`timestamp`. No `label` field is written -- that's for a human to fill in on
+a copy of the file, one of `"belongs"` / `"doesnt"` / `"cant_tell"`.
+
+```yaml
+- id: resolved
+  op: resolve
+  embedding_similarity_threshold: 0.85
+  review_margin: 0.05
+  review_output_path: /tmp/support_kg_review.jsonl
+```
+
+Once a human has labeled a copy of that file, point the sibling
+[`embedding_merge_calibration_check`](../embedding_merge_calibration_check)
+component at it to get precision/recall/F1 at the threshold actually used,
+plus a threshold-sweep recommendation for retuning
+`embedding_similarity_threshold`.
 
 ## Graph store notes
 

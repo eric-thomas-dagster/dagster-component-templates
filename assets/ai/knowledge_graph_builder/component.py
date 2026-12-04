@@ -1424,6 +1424,16 @@ def _cosine(a: List[float], b: List[float]) -> float:
     return dot / (na * nb)
 
 
+def _append_review_jsonl(path: str, record: Dict[str, Any]) -> None:
+    """Append one JSON record as a line to `path` (JSONL), creating parent dirs if needed.
+    Always append-mode -- never truncates a pre-existing log across multiple resolve runs."""
+    parent = os.path.dirname(os.path.abspath(path))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    with open(path, "a") as f:
+        f.write(json.dumps(record) + "\n")
+
+
 def _do_resolve(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
     """Always merges exact normalized aliases (case/punctuation-insensitive) within the same
     type bucket; optionally also merges near-duplicate names above `embedding_similarity_threshold`
@@ -1431,7 +1441,21 @@ def _do_resolve(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
     max_entities_for_embedding_resolve, default 500, to keep this bounded), optionally confirmed
     per candidate pair by an LLM (llm_adjudication=True, adjudication_model/
     adjudication_api_key_env_var). `min_mentions` drops any entity (and every triple
-    referencing it) with fewer than that many total mentions."""
+    referencing it) with fewer than that many total mentions.
+
+    Calibration review logging: a naive embedding_similarity_threshold cutoff produces both
+    false negatives (truly-the-same entities whose names don't embed as similar) and false
+    positives (superficially-similar-but-different entities that do) -- there is no built-in
+    way to tell how well-calibrated a given threshold is without human review. When
+    `review_margin` is set (requires `embedding_similarity_threshold`), every candidate pair
+    whose cosine score falls within `[embedding_threshold - review_margin, embedding_threshold
+    + review_margin]` is appended as one JSON record to `review_output_path` (JSONL, append
+    mode) -- regardless of which side of the threshold it landed on, so the uncertain band
+    gets sampled rather than only merged or only rejected pairs. Each record intentionally has
+    no `label` field: a human fills that in afterward (one of 'belongs'/'doesnt'/'cant_tell')
+    on a copy of the file, which the sibling `embedding_merge_calibration_check` component
+    then reads back to report precision/recall/F1 at the threshold actually used, plus a
+    threshold-sweep recommendation."""
     required = ("subject", "relation", "object")
     for col in required:
         if col not in df.columns:
@@ -1445,6 +1469,19 @@ def _do_resolve(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
     embedding_threshold = step.get("embedding_similarity_threshold")
     max_entities_for_embedding_resolve = int(step.get("max_entities_for_embedding_resolve", 500))
     llm_adjudication = bool(step.get("llm_adjudication", False))
+    review_margin = step.get("review_margin")
+    review_output_path = step.get("review_output_path")
+
+    if review_margin is not None and embedding_threshold is None:
+        raise ValueError(
+            "resolve op: `review_margin` requires `embedding_similarity_threshold` to also be set "
+            "-- the review band is centered on that threshold."
+        )
+    if review_margin is not None and not review_output_path:
+        raise ValueError(
+            "resolve op: `review_margin` requires `review_output_path` (a JSONL file path to "
+            "append uncertain-band candidate pairs to)."
+        )
 
     # mention occurrences: every (name, type, surface) appearance as a subject or object.
     # `surface` is the pre-lemmatization text (extract's own subject_surface/object_surface
@@ -1507,14 +1544,40 @@ def _do_resolve(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
                 vectors = _embed_texts(names, embed_provider, embed_model, embed_api_key_env_var)
                 for i in range(len(bucket_keys)):
                     for j in range(i + 1, len(bucket_keys)):
-                        if _cosine(vectors[i], vectors[j]) < float(embedding_threshold):
+                        score = float(_cosine(vectors[i], vectors[j]))
+                        in_review_band = review_margin is not None and (
+                            (float(embedding_threshold) - float(review_margin))
+                            <= score
+                            <= (float(embedding_threshold) + float(review_margin))
+                        )
+
+                        def _log_review_pair(merged: bool, llm_result: Optional[bool]) -> None:
+                            _append_review_jsonl(review_output_path, {
+                                "name_a": names[i],
+                                "name_b": names[j],
+                                "entity_type": bucket_keys[i][1] or None,
+                                "cosine_score": score,
+                                "merged": merged,
+                                "llm_adjudication_result": llm_result,
+                                "run_id": getattr(context, "run_id", None),
+                                "timestamp": datetime.now(timezone.utc).isoformat(),
+                            })
+
+                        if score < float(embedding_threshold):
+                            if in_review_band:
+                                _log_review_pair(merged=False, llm_result=None)
                             continue
+                        llm_result = None
+                        should_merge = True
                         if llm_adjudication:
                             if not adjudication_model:
                                 raise ValueError("resolve op: llm_adjudication=True requires `adjudication_model`.")
-                            if not _llm_adjudicate_merge(names[i], names[j], bucket_keys[i][1] or None, adjudication_model, adjudication_api_key_env_var):
-                                continue
-                        union(bucket_keys[i], bucket_keys[j])
+                            llm_result = _llm_adjudicate_merge(names[i], names[j], bucket_keys[i][1] or None, adjudication_model, adjudication_api_key_env_var)
+                            should_merge = llm_result
+                        if in_review_band:
+                            _log_review_pair(merged=bool(should_merge), llm_result=llm_result)
+                        if should_merge:
+                            union(bucket_keys[i], bucket_keys[j])
 
     # final canonical name/type/mention_count/aliases per merged group
     merged: Dict[str, Dict[str, Any]] = {}
@@ -2073,8 +2136,14 @@ class KnowledgeGraphBuilderComponent(Component, Model, Resolvable):
         description=(
             "Ordered list of {id, op, ...op-specific fields} dicts. Each step's `source:` names a prior "
             "step's id to read from; defaults to the immediately preceding step. The first step must be "
-            "op='chunk'. Valid ops: 'chunk', 'extract' (method: llm|spacy), 'resolve', 'write_graph' "
-            "(provider: networkx|neo4j|falkordb, sync_mode: upsert|replace_sources|replace_all, "
+            "op='chunk'. Valid ops: 'chunk', 'extract' (method: llm|spacy), 'resolve' (embedding_similarity_"
+            "threshold: Optional[float] cosine cutoff for near-duplicate name merging; review_margin: "
+            "Optional[float], requires embedding_similarity_threshold -- logs every candidate pair whose "
+            "cosine score falls within [threshold - review_margin, threshold + review_margin] to "
+            "review_output_path, regardless of merge outcome, for human belongs/doesn't/can't-tell "
+            "labeling and later calibration via the embedding_merge_calibration_check component; "
+            "review_output_path: str, required when review_margin is set -- JSONL file path, appended to), "
+            "'write_graph' (provider: networkx|neo4j|falkordb, sync_mode: upsert|replace_sources|replace_all, "
             "prune_missing_sources: bool -- unlike replace_sources, also deletes edges whose sources "
             "have vanished from this run entirely; refused when partitioned). "
             "execution_mode='sql' instead requires exactly [extract, write_graph(provider=sql_tables)] "

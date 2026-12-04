@@ -27006,6 +27006,51 @@
       ]
     },
     {
+      "id": "embedding_merge_calibration_check",
+      "name": "Embedding Merge Calibration Check",
+      "category": "ai",
+      "description": "Reads a human-labeled copy of knowledge_graph_builder's resolve-step review log (review_margin/review_output_path output) and reports precision/recall/F1 for the embedding_similarity_threshold merge decision, plus a threshold-sweep recommendation over the same rows' own cosine_score.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/ai/embedding_merge_calibration_check",
+      "tags": [],
+      "dependencies": {
+        "pip": []
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/embedding_merge_calibration_check/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/embedding_merge_calibration_check/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/embedding_merge_calibration_check/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/embedding_merge_calibration_check/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/embedding_merge_calibration_check/requirements.txt",
+      "icon": "Check",
+      "validation": {
+        "level": "code",
+        "evidence": "Committed tests only, nothing mocked (pure file-read + arithmetic, no network or paid calls): label bucketing (belongs/doesnt/cant_tell/unlabeled, including an unrecognized label value treated as unlabeled), malformed-JSONL-line tolerance, missing-file error, precision/recall/F1 at the actually-used threshold via the log's own `merged` field, a threshold sweep over hand-computed expected confusion-matrix counts at 4 candidate thresholds, the zero-labeled-data degenerate case (best_threshold_by_f1 reported as null rather than a meaningless first-candidate pick), and an end-to-end dg.materialize() run asserting the emitted asset metadata.",
+        "last_validated": "2026-12-04"
+      },
+      "agent_hints": {
+        "inputs": "A human-labeled JSONL file at labeled_review_path -- a copy of knowledge_graph_builder's resolve-step review_output_path with a `label` field added per row ('belongs'/'doesnt'/'cant_tell'). No upstream Dagster asset input.",
+        "outputs": "A calibration report dict as the asset's Output.value, plus metadata: precision/recall/f1 (at the threshold knowledge_graph_builder actually used), best_threshold_by_f1/best_threshold_f1 (from the candidate_thresholds sweep over each row's own cosine_score), n_belongs/n_doesnt/n_cant_tell/n_unlabeled/n_total.",
+        "side_effects": "None -- read-only.",
+        "anti_uses": "Not an asset_check -- the labeled file is produced asynchronously/manually, with no single upstream materialization it naturally gates; this is a human-triggered calibration report, not a pass/fail pipeline gate. Not a replacement for knowledge_graph_builder's own resolve step -- it only reads that step's review log back.",
+        "requires_resources": [],
+        "output_type": "dict"
+      },
+      "produces": [
+        "asset"
+      ],
+      "consumes": [],
+      "keywords": [
+        "entity resolution calibration",
+        "embedding similarity threshold",
+        "dedup calibration",
+        "precision recall f1",
+        "human in the loop labeling",
+        "knowledge graph",
+        "genai"
+      ]
+    },
+    {
       "id": "embeddings_generator",
       "name": "Embeddings Generator",
       "category": "ai",

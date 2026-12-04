@@ -522,6 +522,7 @@ _CLASS_PATHS: dict[str, str] = {
     "EmailApprovalGateComponent": "assets/ai/email_approval_gate/component.py",
     "EmailParserComponent": "assets/transforms/email_parser/component.py",
     "EmailSendAssetComponent": "assets/sinks/email_send_asset/component.py",
+    "EmbeddingMergeCalibrationCheckComponent": "assets/ai/embedding_merge_calibration_check/component.py",
     "EmbeddingsGeneratorComponent": "assets/ai/embeddings_generator/component.py",
     "EmrResourceComponent": "resources/emr_resource/component.py",
     "EnhancedDataQualityChecks": "asset_checks/enhanced_data_quality_checks/component.py",

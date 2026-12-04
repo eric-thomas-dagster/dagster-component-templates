@@ -1,0 +1,85 @@
+{
+  "component_type": "dagster_community_components.EmbeddingMergeCalibrationCheckComponent",
+  "name": "Embedding Merge Calibration Check",
+  "description": "Reads a human-labeled copy of knowledge_graph_builder's resolve-step review log (review_margin/review_output_path output) and reports precision/recall/F1 for the embedding_similarity_threshold merge decision, plus a threshold-sweep recommendation over the same rows' own cosine_score.",
+  "category": "ai",
+  "icon": "Check",
+  "x-dagster-io": {
+    "inputs": {
+      "type": "none",
+      "required": false,
+      "description": "No upstream asset input -- reads labeled_review_path directly from disk."
+    },
+    "outputs": {
+      "type": "object",
+      "description": "Calibration report: n_total/n_belongs/n_doesnt/n_cant_tell/n_unlabeled, precision/recall/f1 at the threshold actually used, and best_threshold_by_f1/best_threshold_f1 from the candidate sweep."
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "required": true,
+      "description": "Output Dagster asset name."
+    },
+    "labeled_review_path": {
+      "type": "string",
+      "label": "Labeled Review Path",
+      "required": true,
+      "description": "Path to the human-labeled JSONL review log: a copy of knowledge_graph_builder's resolve-step review_output_path, with a `label` field added to each row -- one of 'belongs', 'doesnt', or 'cant_tell'."
+    },
+    "candidate_thresholds": {
+      "type": "array",
+      "items": { "type": "number" },
+      "label": "Candidate Thresholds",
+      "required": false,
+      "default": null,
+      "description": "Candidate cosine-similarity thresholds to sweep for the best-F1 recommendation. Defaults to [0.50, 0.51, ..., 0.99] (50 steps of 0.01) when unset."
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "required": false,
+      "default": null,
+      "description": "Dagster asset group name."
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "required": false,
+      "default": null,
+      "description": "Asset description shown in the Dagster catalog."
+    },
+    "deps": {
+      "type": "array",
+      "items": { "type": "string" },
+      "label": "Deps",
+      "required": false,
+      "default": null,
+      "description": "Lineage-only upstream asset keys (no data passed at runtime) -- e.g. the knowledge_graph_builder asset this calibrates."
+    },
+    "owners": {
+      "type": "array",
+      "items": { "type": "string" },
+      "label": "Owners",
+      "required": false,
+      "default": null,
+      "description": "Asset owners -- list of team names or email addresses."
+    },
+    "asset_tags": {
+      "type": "object",
+      "label": "Asset Tags",
+      "required": false,
+      "default": null,
+      "description": "Additional key-value tags to apply to the asset."
+    },
+    "kinds": {
+      "type": "array",
+      "items": { "type": "string" },
+      "label": "Kinds",
+      "required": false,
+      "default": null,
+      "description": "Asset kinds for the Dagster catalog. Defaults to ['ai', 'eval'] if unset."
+    }
+  }
+}

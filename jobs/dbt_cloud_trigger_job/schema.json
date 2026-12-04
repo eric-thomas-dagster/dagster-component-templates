@@ -133,6 +133,42 @@
       "label": "Group Name",
       "description": "Asset group name. Only used when `asset_name` is set.",
       "required": false
+    },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "Log what would be triggered (job id, cause, any per-run overrides) and skip the actual dbt Cloud API call -- no resource is looked up, nothing goes over the network. Output metadata always includes dry_run so a materialization/run history shows which runs were real.",
+      "required": false,
+      "default": false,
+      "ui:widget": "checkbox"
+    },
+    "pool": {
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool (e.g. a dbt Cloud account-level concurrent-run cap). The pool's own slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "required": false,
+      "default": null
+    },
+    "retry_policy_max_retries": {
+      "type": "integer",
+      "label": "Retry Policy Max Retries",
+      "description": "Max retries on failure. Defines a RetryPolicy.",
+      "required": false
+    },
+    "retry_policy_delay_seconds": {
+      "type": "integer",
+      "label": "Retry Policy Delay Seconds",
+      "description": "Seconds between retries (default 1).",
+      "required": false
+    },
+    "retry_policy_backoff": {
+      "type": "string",
+      "label": "Retry Policy Backoff",
+      "description": "Backoff strategy: 'fixed' (default), 'linear', or 'exponential'.",
+      "required": false,
+      "default": "fixed",
+      "enum": ["fixed", "linear", "exponential"],
+      "ui:widget": "select"
     }
   },
   "tags": ["jobs", "dbt", "dbt-cloud", "trigger"],

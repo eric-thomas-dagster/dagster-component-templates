@@ -118,15 +118,17 @@ def _is_in_run_window(now_ts: float, spec: str, exclude_dates: Optional[List[str
 # END run_window
 
 
-def _resolve_email_fields(context: dg.AssetExecutionContext, component: "EmailSendAssetComponent") -> Tuple[List[str], Optional[List[str]], Optional[List[str]], str]:
-    """Resolve to/cc/bcc/subject at materialization time. Precedence (highest first): a run
-    config override (`ops.<asset_name>.config.{to,cc,bcc,subject}`, read via the same
-    `op_execution_context.op_config` ad-hoc dict access this repo's own
+def _resolve_email_fields(context: dg.AssetExecutionContext, component: "EmailSendAssetComponent") -> Tuple[List[str], Optional[List[str]], Optional[List[str]], str, str, Optional[str]]:
+    """Resolve to/cc/bcc/subject/body/html_body at materialization time. Precedence (highest
+    first): a run config override (`ops.<asset_name>.config.{to,cc,bcc,subject,body,html_body}`,
+    read via the same `op_execution_context.op_config` ad-hoc dict access this repo's own
     `runtime_partition_asset` already uses -- confirmed live: Dagster accepts an arbitrary
     run-config dict for an op/asset with no declared config_schema) > the static field on the
-    component > the matching `*_env_var`. This lets a RunMyJobs-style job that only knows its
-    real recipient/subject at trigger time (e.g. a `System_Mail_Send` call whose caller
-    supplies them) use this component instead of falling back to generated Python."""
+    component (`body`/`html_body` have no `*_env_var` counterpart -- an email body isn't the
+    kind of value people stash in an env var the way a recipient/subject might be). This lets a
+    RunMyJobs-style job that only knows its real recipient/subject/body at trigger time (e.g. a
+    `System_Mail_Send` call whose caller supplies them) use this component instead of falling
+    back to generated Python."""
     op_config = context.op_execution_context.op_config or {}
 
     def _list_field(config_key: str, static_value: Optional[List[str]], env_var: Optional[str]) -> Optional[List[str]]:
@@ -148,6 +150,8 @@ def _resolve_email_fields(context: dg.AssetExecutionContext, component: "EmailSe
     subject = op_config.get("subject") or component.subject or (
         os.environ.get(component.subject_env_var) if component.subject_env_var else None
     )
+    body = op_config.get("body") or component.body
+    html_body = op_config.get("html_body") or component.html_body
 
     if not to:
         raise dg.Failure(
@@ -163,7 +167,14 @@ def _resolve_email_fields(context: dg.AssetExecutionContext, component: "EmailSe
                 "`subject_env_var`, or pass `ops.<asset_name>.config.subject` in run config."
             ),
         )
-    return to, cc, bcc, subject
+    if not body:
+        raise dg.Failure(
+            description=(
+                "EmailSendAssetComponent: no body resolved. Set `body`, or pass "
+                "`ops.<asset_name>.config.body` in run config."
+            ),
+        )
+    return to, cc, bcc, subject, body, html_body
 
 
 class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
@@ -228,8 +239,22 @@ class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     cc_env_var: Optional[str] = Field(default=None, description="Env var holding a comma-separated Cc list -- used when `cc` is unset and no run-config override is given.")
     bcc_env_var: Optional[str] = Field(default=None, description="Env var holding a comma-separated Bcc list -- used when `bcc` is unset and no run-config override is given.")
     subject_env_var: Optional[str] = Field(default=None, description="Env var holding the subject -- used when `subject` is unset and no run-config override is given.")
-    body: str = Field(description="Plain-text email body.")
-    html_body: Optional[str] = Field(default=None, description="Optional HTML alternative body (multipart/alternative alongside `body`).")
+    body: Optional[str] = Field(
+        default=None,
+        description=(
+            "Plain-text email body. Optional when run config supplies it instead -- same "
+            "run-config/static-field resolution precedence as `to`/`subject`, via "
+            "`ops.<asset_name>.config.body`. Must resolve to a non-empty value, or the asset "
+            "fails clearly at run time."
+        ),
+    )
+    html_body: Optional[str] = Field(
+        default=None,
+        description=(
+            "Optional HTML alternative body (multipart/alternative alongside `body`). Same "
+            "run-config override as `body`, via `ops.<asset_name>.config.html_body`."
+        ),
+    )
     reply_to: Optional[str] = Field(default=None, description="Reply-To address.")
     from_addr: Optional[str] = Field(
         default=None,
@@ -370,6 +395,8 @@ class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 "cc": dg.Field(dg.Array(str), is_required=False),
                 "bcc": dg.Field(dg.Array(str), is_required=False),
                 "subject": dg.Field(str, is_required=False),
+                "body": dg.Field(str, is_required=False),
+                "html_body": dg.Field(str, is_required=False),
             },
         )
         def _email_send_asset(context: dg.AssetExecutionContext):
@@ -389,7 +416,7 @@ class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             return attachments
 
         def _execute(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
-            to, cc, bcc, subject = _resolve_email_fields(context, component)
+            to, cc, bcc, subject, body, html_body = _resolve_email_fields(context, component)
 
             if dry_run:
                 context.log.info(
@@ -409,11 +436,11 @@ class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             resource.send_email(
                 to=", ".join(to),
                 subject=subject,
-                body=component.body,
+                body=body,
                 from_addr=component.from_addr or "",
                 cc=cc or None,
                 bcc=bcc or None,
-                html_body=component.html_body,
+                html_body=html_body,
                 reply_to=component.reply_to,
                 attachments=attachments or None,
             )

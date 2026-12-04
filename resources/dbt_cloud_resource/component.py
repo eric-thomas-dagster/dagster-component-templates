@@ -26,8 +26,29 @@ class DbtCloudResourceComponent(dg.Component, dg.Model, dg.Resolvable):
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         from dagster_dbt import DbtCloudResource
+
+        # `DbtCloudResource` (dagster_dbt.cloud.resources) is `class DbtCloudResource(DbtCloudClient): pass`
+        # -- a plain Python class, NOT a pydantic/ConfigurableResource. Its __init__ takes
+        # `auth_token: str` with zero validation/coercion, and later does
+        # f"Authorization: Bearer {self._auth_token}" directly. Confirmed live: passing a raw
+        # `dg.EnvVar(...)` object through (as this component used to) stores the EnvVar itself
+        # as _auth_token, and the f-string's str() call on it raises
+        # "Attempted to directly retrieve environment variable ... EnvVar defers resolution ...
+        # should only be used as input to Dagster config or resources" at request time -- it
+        # never resolves to the secret value. `dagster_dbt.DbtCloudClientResource` (the newer
+        # ConfigurableResource-based client) doesn't have this problem because Dagster's own
+        # pythonic-config resolution machinery resolves EnvVar for pydantic resource fields
+        # before construction. Fix: resolve the EnvVar to its string value explicitly here,
+        # same convention used elsewhere in this repo (e.g.
+        # sensors/snowflake_task_completion_sensor/component.py).
+        auth_token = dg.EnvVar(self.auth_token_env_var).get_value()
+        if auth_token is None:
+            raise KeyError(
+                f"DbtCloudResourceComponent: environment variable {self.auth_token_env_var!r} "
+                "(set via auth_token_env_var) is not set."
+            )
         resource = DbtCloudResource(
-            auth_token=dg.EnvVar(self.auth_token_env_var),
+            auth_token=auth_token,
             account_id=self.account_id,
             disable_schedule_on_trigger=self.disable_schedule_on_trigger,
         )

@@ -188,6 +188,35 @@ class DbtCloudTriggerJobComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None, description="Asset group name. Only used when `asset_name` is set.",
     )
 
+    dry_run: bool = Field(
+        default=False,
+        description=(
+            "Log what would be triggered (job id, cause, any per-run overrides) and skip the "
+            "actual dbt Cloud API call -- no resource is looked up, nothing goes over the "
+            "network. Output metadata always includes dry_run so a materialization/run history "
+            "shows which runs were real."
+        ),
+    )
+    pool: Optional[str] = Field(
+        default=None,
+        description=(
+            "Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number "
+            "of slots shared across every asset/op using the same pool name, e.g. a dbt Cloud "
+            "account-level concurrent-run cap). The pool's own slot count is configured at the "
+            "deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here."
+        ),
+    )
+    retry_policy_max_retries: Optional[int] = Field(default=None, description="Max retries on failure. Defines a RetryPolicy.")
+    retry_policy_delay_seconds: Optional[int] = Field(default=None, description="Seconds between retries (default 1).")
+    retry_policy_backoff: Optional[str] = Field(
+        default="fixed",
+        description=(
+            "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own "
+            "BashOperator default), 'linear', or 'exponential'. null/None is treated the same "
+            "as 'fixed'."
+        ),
+    )
+
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
@@ -222,6 +251,16 @@ class DbtCloudTriggerJobComponent(dg.Component, dg.Model, dg.Resolvable):
         if _self.git_sha is not None:
             kwargs["git_sha"] = _self.git_sha
 
+        if _self.dry_run:
+            context.log.info(
+                f"[dry_run] would trigger dbt Cloud job {_self.dbt_cloud_job_id} "
+                f"(wait_for_completion={_self.wait_for_completion}): {kwargs}"
+            )
+            return {
+                "dry_run": dg.MetadataValue.bool(True),
+                "dbt_cloud/job_id": _self.dbt_cloud_job_id,
+            }
+
         if _self.wait_for_completion:
             context.log.info(
                 f"Triggering dbt Cloud job {_self.dbt_cloud_job_id} "
@@ -245,6 +284,7 @@ class DbtCloudTriggerJobComponent(dg.Component, dg.Model, dg.Resolvable):
             context.log.info(f"dbt Cloud run {run_id} finished: status={status!r}")
 
             metadata = {
+                "dry_run": dg.MetadataValue.bool(False),
                 "dbt_cloud/run_id": run_id,
                 "dbt_cloud/run_url": dg.MetadataValue.url(run_url) if run_url else "n/a",
                 "dbt_cloud/job_id": _self.dbt_cloud_job_id,
@@ -279,6 +319,7 @@ class DbtCloudTriggerJobComponent(dg.Component, dg.Model, dg.Resolvable):
             run = resource.run_job(job_id=_self.dbt_cloud_job_id, **kwargs)
             run_id = run.get("id") if isinstance(run, dict) else None
             return {
+                "dry_run": dg.MetadataValue.bool(False),
                 "dbt_cloud/run_id": run_id,
                 "dbt_cloud/job_id": _self.dbt_cloud_job_id,
                 "dbt_cloud/mode": "async",
@@ -287,17 +328,35 @@ class DbtCloudTriggerJobComponent(dg.Component, dg.Model, dg.Resolvable):
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         _self = self
         resource_key = self.dbt_cloud_resource_key
+        dry_run = self.dry_run
+
+        _retry_policy = None
+        if self.retry_policy_max_retries is not None:
+            from dagster import Backoff, RetryPolicy
+            _backoff_name = (self.retry_policy_backoff or "fixed").lower()
+            # 'fixed' -> no backoff= kwarg at all. Confirmed against dagster's own
+            # calculate_delay(): backoff=None returns the constant base_delay on every
+            # attempt (no LINEAR/EXPONENTIAL member maps to "fixed" -- passing "fixed" to
+            # Backoff[...] raised a real KeyError before this fix).
+            _backoff = None if _backoff_name == "fixed" else Backoff[_backoff_name.upper()]
+            _retry_policy = RetryPolicy(
+                max_retries=self.retry_policy_max_retries,
+                delay=self.retry_policy_delay_seconds or 1,
+                backoff=_backoff,
+            )
 
         if self.asset_name:
             @dg.asset(
                 key=dg.AssetKey.from_user_string(self.asset_name),
                 group_name=self.group_name,
                 deps=[dg.AssetKey.from_user_string(d) for d in (self.deps or [])],
-                required_resource_keys={resource_key},
+                required_resource_keys=None if dry_run else {resource_key},
+                retry_policy=_retry_policy,
+                pool=self.pool,
                 description=f"Triggers dbt Cloud job {self.dbt_cloud_job_id} and waits for completion.",
             )
             def _dbt_cloud_trigger_asset(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
-                resource = getattr(context.resources, resource_key)
+                resource = None if dry_run else getattr(context.resources, resource_key)
                 metadata = _self._run_trigger(context, resource)
                 return dg.MaterializeResult(metadata=metadata)
 
@@ -305,10 +364,12 @@ class DbtCloudTriggerJobComponent(dg.Component, dg.Model, dg.Resolvable):
 
         @dg.op(
             name=f"{self.job_name}_op",
-            required_resource_keys={resource_key},
+            required_resource_keys=None if dry_run else {resource_key},
+            retry_policy=_retry_policy,
+            pool=self.pool,
         )
         def _trigger_op(context: dg.OpExecutionContext) -> None:
-            resource = getattr(context.resources, resource_key)
+            resource = None if dry_run else getattr(context.resources, resource_key)
             metadata = _self._run_trigger(context, resource)
             context.add_output_metadata(metadata)
 

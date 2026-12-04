@@ -92,13 +92,13 @@
     "body": {
       "type": "string",
       "label": "Body",
-      "description": "Plain-text email body.",
-      "required": true
+      "description": "Plain-text email body. Optional when run config supplies it instead -- same run-config/static-field resolution precedence as to/subject, via ops.<asset_name>.config.body. Must resolve to a non-empty value, or the asset fails clearly at run time.",
+      "required": false
     },
     "html_body": {
       "type": "string",
       "label": "Html Body",
-      "description": "Optional HTML alternative body (multipart/alternative alongside `body`).",
+      "description": "Optional HTML alternative body (multipart/alternative alongside `body`). Same run-config override as body, via ops.<asset_name>.config.html_body.",
       "required": false
     },
     "reply_to": {

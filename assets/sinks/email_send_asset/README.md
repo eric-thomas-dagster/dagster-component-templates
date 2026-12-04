@@ -74,7 +74,6 @@ At least one source must resolve `to` and `subject`, or the asset fails clearly 
 |---|---|---|
 | `asset_key` | `str` | Dagster asset key (e.g. 'notifications/nightly_close_complete'). |
 | `resource_key` | `str` | Key of the registered smtp_resource / sendgrid_resource (matching `provider`). |
-| `body` | `str` | Plain-text email body. |
 
 ### Catalog metadata
 
@@ -108,7 +107,8 @@ At least one source must resolve `to` and `subject`, or the asset fails clearly 
 | `cc_env_var` | `str` | — | Env var holding a comma-separated Cc list -- used when `cc` is unset and no run-config override is given. |
 | `bcc_env_var` | `str` | — | Env var holding a comma-separated Bcc list -- used when `bcc` is unset and no run-config override is given. |
 | `subject_env_var` | `str` | — | Env var holding the subject -- used when `subject` is unset and no run-config override is given. |
-| `html_body` | `str` | — | Optional HTML alternative body (multipart/alternative alongside `body`). |
+| `body` | `str` | — | Plain-text email body. Optional when run config supplies it instead -- same run-config/static-field resolution precedence as `to`/`subject`, via `ops.<asset_name>.config.body`. Must resolve to a non-empty value, or the a… _(full docs in schema.json + component README)_ |
+| `html_body` | `str` | — | Optional HTML alternative body (multipart/alternative alongside `body`). Same run-config override as `body`, via `ops.<asset_name>.config.html_body`. |
 | `reply_to` | `str` | — | Reply-To address. |
 | `from_addr` | `str` | — | Sender address. For provider='smtp', defaults to the resource's own configured username when unset. For provider='sendgrid', required (SendGrid has no notion of a default sender tied to API-key auth). |
 | `attachment_paths` | `List[str]` | — | Local file paths to attach, read and attached at materialization time. MIME type is guessed from the file extension. |

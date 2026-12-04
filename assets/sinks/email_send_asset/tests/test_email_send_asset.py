@@ -221,3 +221,51 @@ def test_run_config_override_takes_precedence_over_everything(mod, monkeypatch):
     assert result.success
     assert resource.calls[0]["to"] == "caller@example.com"
     assert resource.calls[0]["subject"] == "from caller"
+
+
+# --- run-config body/html_body resolution (same precedence as to/cc/bcc/subject) ---------------
+
+def test_body_is_optional_when_unset_at_build_time(mod):
+    component = mod.EmailSendAssetComponent(
+        asset_key="notifications/x", provider="smtp", resource_key="smtp_resource",
+        to=["a@example.com"], subject="s",
+    )
+    assert component.body is None
+
+
+def test_no_body_resolved_anywhere_fails_clearly(mod):
+    resource = FakeEmailResource()
+    component = mod.EmailSendAssetComponent(
+        asset_key="notifications/x", provider="smtp", resource_key="smtp_resource",
+        to=["a@example.com"], subject="s",
+    )
+    asset_def = component.build_defs(context=None).assets[0]
+    with pytest.raises(Exception, match="no body resolved"):
+        dg.materialize([asset_def], resources={"smtp_resource": resource})
+    assert resource.calls == []
+
+
+def test_static_body_and_html_body_used_when_no_run_config(mod):
+    resource = FakeEmailResource()
+    component = _make_component(mod, html_body="<p>static html</p>")
+    result, asset_def = _materialize(component, resource)
+    assert result.success
+    assert resource.calls[0]["body"] == "The nightly close chain finished successfully."
+    assert resource.calls[0]["html_body"] == "<p>static html</p>"
+
+
+def test_run_config_overrides_body_and_html_body(mod):
+    resource = FakeEmailResource()
+    component = _make_component(mod, html_body="<p>static html</p>")
+    asset_def = component.build_defs(context=None).assets[0]
+    run_config = {
+        "ops": {
+            asset_def.op.name: {
+                "config": {"body": "caller body", "html_body": "<p>caller html</p>"}
+            }
+        }
+    }
+    result, asset_def2 = _materialize_with_run_config(component, resource, run_config)
+    assert result.success
+    assert resource.calls[0]["body"] == "caller body"
+    assert resource.calls[0]["html_body"] == "<p>caller html</p>"

@@ -102,3 +102,64 @@ def test_asset_shape_raises_on_dbt_cloud_failure(mod):
     resource = FakeDbtCloudResource(should_fail=True)
     result = dg.materialize(asset_defs, resources={"dbt_cloud_resource": resource}, raise_on_error=False)
     assert not result.success
+
+
+def test_dry_run_skips_api_call_and_resource_lookup(mod):
+    """dry_run=True must not call the dbt Cloud API, and must not even require the resource
+    to be registered -- same convention as email_send_asset's own dry_run."""
+    component = mod.DbtCloudTriggerJobComponent(
+        asset_name="mart/dry", dbt_cloud_job_id=67890, dry_run=True,
+    )
+    defs = component.build_defs(context=None)
+    asset_defs = list(defs.assets)
+    # No resources= passed at all -- would raise if the resource were actually required.
+    result = dg.materialize(asset_defs)
+    assert result.success
+    mats = result.asset_materializations_for_node(asset_defs[0].node_def.name)
+    assert mats[0].metadata["dry_run"].value is True
+
+
+def test_dry_run_job_shape(mod):
+    component = mod.DbtCloudTriggerJobComponent(
+        job_name="trigger_dbt_dry", dbt_cloud_job_id=67890, dry_run=True,
+    )
+    defs = component.build_defs(context=None)
+    full_defs = dg.Definitions(jobs=defs.jobs)
+    result = full_defs.get_job_def("trigger_dbt_dry").execute_in_process()
+    assert result.success
+
+
+def test_real_run_includes_dry_run_false_metadata(mod):
+    component = mod.DbtCloudTriggerJobComponent(asset_name="mart/real", dbt_cloud_job_id=67890)
+    defs = component.build_defs(context=None)
+    asset_defs = list(defs.assets)
+    resource = FakeDbtCloudResource()
+    result = dg.materialize(asset_defs, resources={"dbt_cloud_resource": resource})
+    mats = result.asset_materializations_for_node(asset_defs[0].node_def.name)
+    assert mats[0].metadata["dry_run"].value is False
+
+
+def test_pool_and_retry_policy_wired_on_asset(mod):
+    component = mod.DbtCloudTriggerJobComponent(
+        asset_name="mart/pooled", dbt_cloud_job_id=1,
+        pool="dbt_cloud_concurrency", retry_policy_max_retries=3, retry_policy_delay_seconds=5,
+    )
+    defs = component.build_defs(context=None)
+    asset_defs = list(defs.assets)
+    assert asset_defs[0].op.pool == "dbt_cloud_concurrency"
+    assert asset_defs[0].op.retry_policy is not None
+    assert asset_defs[0].op.retry_policy.max_retries == 3
+    assert asset_defs[0].op.retry_policy.delay == 5
+
+
+def test_pool_and_retry_policy_wired_on_job_op(mod):
+    component = mod.DbtCloudTriggerJobComponent(
+        job_name="trigger_dbt_pooled", dbt_cloud_job_id=1,
+        pool="dbt_cloud_concurrency", retry_policy_max_retries=2,
+    )
+    defs = component.build_defs(context=None)
+    the_job = list(defs.jobs)[0]
+    op_def = the_job.graph.node_defs[0]
+    assert op_def.pool == "dbt_cloud_concurrency"
+    assert op_def.retry_policy is not None
+    assert op_def.retry_policy.max_retries == 2

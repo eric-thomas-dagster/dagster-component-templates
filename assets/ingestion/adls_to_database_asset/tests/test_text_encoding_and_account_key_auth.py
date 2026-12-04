@@ -1,0 +1,137 @@
+"""Tests for ADLSToDatabaseAssetComponent's read_as_text/null_value/encoding CSV options and its
+account-name+key auth alternative to connection_string_env_var. Same FakeBlobServiceClient /
+real-temp-file-SQLite conventions as test_adls_to_database_asset.py and test_adf_parity_options.py.
+"""
+from unittest.mock import patch
+
+import dagster as dg
+import pandas as pd
+import pytest
+from sqlalchemy import create_engine
+
+from .conftest import load_component_module
+from .test_adls_to_database_asset import (
+    FakeBlobServiceClient,
+    _install_fake_azure_module,
+    _make_component,
+    _materialize,
+)
+
+
+@pytest.fixture()
+def mod():
+    return load_component_module()
+
+
+def test_read_as_text_keeps_numeric_looking_and_na_values_as_literal_text(mod, tmp_path, monkeypatch):
+    db_path = tmp_path / "test.db"
+    fake = FakeBlobServiceClient({"my-container/orders.csv": "id,code\n007,NA\n042,1\n"})
+    component = _make_component(
+        mod, db_path, monkeypatch, container_name="my-container", blob_name="orders.csv",
+        read_as_text=True,
+    )
+    _install_fake_azure_module(monkeypatch)
+    asset_def = component.build_defs(context=None).assets[0]
+    with patch("azure.storage.blob.BlobServiceClient.from_connection_string", return_value=fake):
+        result = dg.materialize([asset_def])
+    assert result.success
+    engine = create_engine(f"sqlite:///{db_path}")
+    df = pd.read_sql("select * from sales", engine)
+    assert df["id"].tolist() == ["007", "042"]
+    assert df["code"].tolist() == ["NA", "1"]
+
+
+def test_null_value_is_ignored_when_read_as_text(mod, tmp_path, monkeypatch):
+    db_path = tmp_path / "test.db"
+    fake = FakeBlobServiceClient({"my-container/orders.csv": "id,code\n007,MISSING\n"})
+    component = _make_component(
+        mod, db_path, monkeypatch, container_name="my-container", blob_name="orders.csv",
+        read_as_text=True, null_value="MISSING",
+    )
+    _install_fake_azure_module(monkeypatch)
+    asset_def = component.build_defs(context=None).assets[0]
+    with patch("azure.storage.blob.BlobServiceClient.from_connection_string", return_value=fake):
+        result = dg.materialize([asset_def])
+    assert result.success
+    engine = create_engine(f"sqlite:///{db_path}")
+    df = pd.read_sql("select * from sales", engine)
+    assert df["code"].iloc[0] == "MISSING"  # read_as_text wins -- nothing is treated as null
+
+
+def test_null_value_without_read_as_text_becomes_a_real_null(mod, tmp_path, monkeypatch):
+    db_path = tmp_path / "test.db"
+    fake = FakeBlobServiceClient({"my-container/orders.csv": "id,code\n1,MISSING\n2,5\n"})
+    component = _make_component(
+        mod, db_path, monkeypatch, container_name="my-container", blob_name="orders.csv",
+        null_value="MISSING",
+    )
+    _install_fake_azure_module(monkeypatch)
+    asset_def = component.build_defs(context=None).assets[0]
+    with patch("azure.storage.blob.BlobServiceClient.from_connection_string", return_value=fake):
+        result = dg.materialize([asset_def])
+    assert result.success
+    engine = create_engine(f"sqlite:///{db_path}")
+    df = pd.read_sql("select * from sales", engine)
+    assert pd.isna(df["code"].iloc[0])
+
+
+def test_encoding_decodes_a_non_utf8_file(mod, tmp_path, monkeypatch):
+    db_path = tmp_path / "test.db"
+    content_bytes = "id,note\n1,caf\xe9\n".encode("latin-1")  # "café" in latin-1, NOT valid utf-8
+
+    class _LatinBlobServiceClient(FakeBlobServiceClient):
+        def get_blob_client(self, container, blob):
+            self.calls.append((container, blob))
+            from unittest.mock import MagicMock
+            blob_obj = MagicMock()
+            blob_obj.download_blob.return_value.readall.return_value = content_bytes
+            return blob_obj
+
+    fake = _LatinBlobServiceClient({})
+    component = _make_component(
+        mod, db_path, monkeypatch, container_name="my-container", blob_name="orders.csv",
+        encoding="latin-1",
+    )
+    _install_fake_azure_module(monkeypatch)
+    asset_def = component.build_defs(context=None).assets[0]
+    with patch("azure.storage.blob.BlobServiceClient.from_connection_string", return_value=fake):
+        result = dg.materialize([asset_def])
+    assert result.success
+    engine = create_engine(f"sqlite:///{db_path}")
+    df = pd.read_sql("select * from sales", engine)
+    assert df["note"].iloc[0] == "caf\xe9"
+
+
+def test_account_name_and_key_auth_builds_client_with_account_url_and_key_credential(mod, tmp_path, monkeypatch):
+    db_path = tmp_path / "test.db"
+    monkeypatch.setenv("FAKE_ACCOUNT_NAME", "myaccount")
+    monkeypatch.setenv("FAKE_ACCOUNT_KEY", "fake-account-key")
+    component = mod.ADLSToDatabaseAssetComponent(
+        asset_name="adls_sales",
+        azure_account_name_env_var="FAKE_ACCOUNT_NAME",
+        azure_account_key_env_var="FAKE_ACCOUNT_KEY",
+        database_url=f"sqlite:///{db_path}",
+        table_name="sales",
+        if_exists="append",
+        container_name="my-container",
+        blob_name="orders.csv",
+    )
+    fake = FakeBlobServiceClient({"my-container/orders.csv": "id,total\n1,10.0\n"})
+    _install_fake_azure_module(monkeypatch)
+    asset_def = component.build_defs(context=None).assets[0]
+    with patch("azure.storage.blob.BlobServiceClient", return_value=fake) as ctor:
+        result = dg.materialize([asset_def])
+    assert result.success
+    ctor.assert_called_once_with(
+        account_url="https://myaccount.blob.core.windows.net",
+        credential="fake-account-key",
+    )
+
+
+def test_neither_connection_string_nor_account_name_key_raises_at_construction(mod, tmp_path):
+    with pytest.raises(Exception, match="connection_string_env_var"):
+        mod.ADLSToDatabaseAssetComponent(
+            asset_name="adls_sales",
+            database_url=f"sqlite:///{tmp_path / 'test.db'}",
+            table_name="sales",
+        )

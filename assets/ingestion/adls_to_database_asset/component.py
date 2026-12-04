@@ -238,7 +238,21 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     asset_name: str = Field(description="Dagster asset name")
-    connection_string_env_var: str = Field(description="Env var with ADLS connection string")
+    connection_string_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var with an ADLS connection string. Set this OR BOTH azure_account_name_env_var and "
+                    "azure_account_key_env_var. Takes precedence over the account name/key pair when both are set.",
+    )
+    azure_account_name_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var with the storage account name. Only used when connection_string_env_var is not set; "
+                    "must be paired with azure_account_key_env_var.",
+    )
+    azure_account_key_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var with the storage account key. Only used when connection_string_env_var is not set; "
+                    "must be paired with azure_account_name_env_var.",
+    )
     container_name: Optional[str] = Field(
         default=None,
         description=(
@@ -289,6 +303,23 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     csv_quotechar: Optional[str] = Field(default=None, description="CSV only: quote character (pandas default '\"' when unset).")
     csv_escapechar: Optional[str] = Field(default=None, description="CSV only: escape character for quote/delimiter characters inside a field.")
+    read_as_text: bool = Field(
+        default=False,
+        description="CSV/JSON: read every column as a plain string (pandas dtype=str, keep_default_na=False) so "
+                    "numeric-looking values (e.g. zip codes, account numbers) and the literal text 'NA' survive "
+                    "unchanged instead of being coerced to a number or to NaN. Overrides dtype_mapping when set. "
+                    "null_value is ignored when this is true (nothing is treated as null -- everything is text).",
+    )
+    null_value: Optional[str] = Field(
+        default=None,
+        description="CSV only: string pandas should treat as null (passed as na_values), in addition to pandas' "
+                    "own defaults. Only applies when read_as_text is false.",
+    )
+    encoding: Optional[str] = Field(
+        default=None,
+        description="CSV/JSON: text encoding to decode the file with (e.g. 'latin-1', 'utf-16'). Defaults to "
+                    "pandas' own default (utf-8) when unset.",
+    )
     dtype_mapping: Optional[str] = Field(
         default=None,
         description='Typed columns: JSON string of {column: pandas dtype}, e.g. \'{"id": "int64", "amount": "float64"}\'. '
@@ -480,6 +511,15 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError("ADLSToDatabaseAssetComponent: wildcard requires container_name and blob_name to be set statically on the component.")
         return self
 
+    @model_validator(mode="after")
+    def _validate_auth(self):
+        if not self.connection_string_env_var and not (self.azure_account_name_env_var and self.azure_account_key_env_var):
+            raise ValueError(
+                "ADLSToDatabaseAssetComponent: set connection_string_env_var, OR BOTH azure_account_name_env_var "
+                "and azure_account_key_env_var."
+            )
+        return self
+
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
@@ -560,10 +600,18 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             from azure.storage.blob import BlobServiceClient
             from sqlalchemy import create_engine
 
-            conn_str = _require_env(_self.connection_string_env_var)
             db_url = _resolve_db_url(context, _self.resource_key, _self.database_url, _self.database_url_env_var)
 
-            client = BlobServiceClient.from_connection_string(conn_str)
+            if _self.connection_string_env_var:
+                conn_str = _require_env(_self.connection_string_env_var)
+                client = BlobServiceClient.from_connection_string(conn_str)
+            else:
+                account_name = _require_env(_self.azure_account_name_env_var)
+                account_key = _require_env(_self.azure_account_key_env_var)
+                client = BlobServiceClient(
+                    account_url=f"https://{account_name}.blob.core.windows.net",
+                    credential=account_key,
+                )
             engine = create_engine(db_url)
 
             dtype_mapping = None
@@ -594,13 +642,25 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 if fmt == "parquet":
                     df = pd.read_parquet(BytesIO(content))
                 elif fmt == "json":
-                    df = pd.read_json(BytesIO(content), orient="records", dtype=dtype_mapping)
+                    json_kwargs = {"orient": "records", "dtype": str if _self.read_as_text else dtype_mapping}
+                    if _self.encoding is not None:
+                        json_kwargs["encoding"] = _self.encoding
+                    df = pd.read_json(BytesIO(content), **json_kwargs)
                 else:
-                    csv_kwargs = {"delimiter": _self.csv_delimiter, "header": _self.header_row, "dtype": dtype_mapping}
+                    csv_kwargs = {"delimiter": _self.csv_delimiter, "header": _self.header_row}
+                    if _self.read_as_text:
+                        csv_kwargs["dtype"] = str
+                        csv_kwargs["keep_default_na"] = False
+                    else:
+                        csv_kwargs["dtype"] = dtype_mapping
+                        if _self.null_value is not None:
+                            csv_kwargs["na_values"] = [_self.null_value]
                     if _self.csv_quotechar is not None:
                         csv_kwargs["quotechar"] = _self.csv_quotechar
                     if _self.csv_escapechar is not None:
                         csv_kwargs["escapechar"] = _self.csv_escapechar
+                    if _self.encoding is not None:
+                        csv_kwargs["encoding"] = _self.encoding
                     df = pd.read_csv(BytesIO(content), **csv_kwargs)
 
                 context.log.info(f"Loaded {len(df)} rows, {len(df.columns)} columns")

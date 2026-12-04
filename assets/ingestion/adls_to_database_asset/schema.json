@@ -21,8 +21,23 @@
     "connection_string_env_var": {
       "type": "string",
       "label": "Connection String Env Var",
-      "description": "Env var with ADLS connection string",
-      "required": true
+      "description": "Env var with an ADLS connection string. Set this OR BOTH azure_account_name_env_var and azure_account_key_env_var. Takes precedence over the account name/key pair when both are set.",
+      "required": false,
+      "default": null
+    },
+    "azure_account_name_env_var": {
+      "type": "string",
+      "label": "Azure Account Name Env Var",
+      "description": "Env var with the storage account name. Only used when connection_string_env_var is not set; must be paired with azure_account_key_env_var.",
+      "required": false,
+      "default": null
+    },
+    "azure_account_key_env_var": {
+      "type": "string",
+      "label": "Azure Account Key Env Var",
+      "description": "Env var with the storage account key. Only used when connection_string_env_var is not set; must be paired with azure_account_name_env_var.",
+      "required": false,
+      "default": null
     },
     "database_url_env_var": {
       "type": "string",
@@ -398,6 +413,28 @@
       "label": "Dtype Mapping",
       "description": "Typed columns: JSON string of {column: pandas dtype}, e.g. '{\"id\": \"int64\", \"amount\": \"float64\"}'. Applies to CSV and JSON reads (passed as pandas' own dtype= kwarg); has no effect on parquet, which already carries its own column types. Same field name/shape as file_ingestion's and s3_to_database_asset's dtype_mapping.",
       "required": false
+    },
+    "read_as_text": {
+      "type": "boolean",
+      "label": "Read As Text",
+      "description": "CSV/JSON: read every column as a plain string (pandas dtype=str, keep_default_na=False) so numeric-looking values (e.g. zip codes, account numbers) and the literal text 'NA' survive unchanged instead of being coerced to a number or to NaN. Overrides dtype_mapping when set. null_value is ignored when this is true (nothing is treated as null -- everything is text).",
+      "required": false,
+      "default": false,
+      "ui:widget": "checkbox"
+    },
+    "null_value": {
+      "type": "string",
+      "label": "Null Value",
+      "description": "CSV only: string pandas should treat as null (passed as na_values), in addition to pandas' own defaults. Only applies when read_as_text is false.",
+      "required": false,
+      "default": null
+    },
+    "encoding": {
+      "type": "string",
+      "label": "Encoding",
+      "description": "CSV/JSON: text encoding to decode the file with (e.g. 'latin-1', 'utf-16'). Defaults to pandas' own default (utf-8) when unset.",
+      "required": false,
+      "default": null
     },
     "pre_copy_script": {
       "type": "string",

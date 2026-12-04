@@ -2,7 +2,13 @@ type: dagster_community_components.ADLSToDatabaseAssetComponent
 attributes:
   asset_name: adls_orders_ingest
   connection_string_env_var: AZURE_STORAGE_CONNECTION_STRING
+  # Alternative to connection_string_env_var -- an account name + key pair:
+  # azure_account_name_env_var: AZURE_STORAGE_ACCOUNT_NAME
+  # azure_account_key_env_var: AZURE_STORAGE_ACCOUNT_KEY
   database_url_env_var: DATABASE_URL
   table_name: raw_orders
   file_format: parquet
   if_exists: append
+  # read_as_text: true   # CSV/JSON: keep every column as plain text (dtype=str, keep_default_na=False)
+  # null_value: "NULL"   # CSV only, ignored when read_as_text is true
+  # encoding: latin-1

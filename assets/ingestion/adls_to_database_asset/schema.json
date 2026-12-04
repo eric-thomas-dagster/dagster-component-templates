@@ -447,6 +447,18 @@
       "label": "Dry Run",
       "description": "If true, download and parse each matched file (so logs show real row/column counts) but skip BOTH pre_copy_script and the actual write to the destination table -- nothing reaches the database. Use to validate a new wildcard/column_mapping/dtype_mapping config before trusting it with real writes.",
       "required": false
+    },
+    "azure_sas_token_env_var": {
+      "type": "string",
+      "label": "Azure Sas Token Env Var",
+      "description": "Env var with a SAS (Shared Access Signature) token. Alternative to azure_account_key_env_var for when the storage account's full key shouldn't be handed out -- set this instead of (not in addition to) azure_account_key_env_var, paired with azure_account_name_env_var. Takes precedence over azure_account_key_env_var when both happen to be set. Used via azure.core.credentials.AzureSasCredential, the same mechanism this repo's adls_ingestion component already uses for SAS-token auth.",
+      "required": false
+    },
+    "compression": {
+      "type": "string",
+      "label": "Compression",
+      "description": "CSV/JSON only: compression codec for the downloaded blob -- 'gzip', 'bz2', 'zip', 'xz', 'zstd', 'infer' (detect from blob_name's extension: .gz/.bz2/.zip/.xz/.zst), or unset/None for an uncompressed file. Passed through to pandas' own compression= kwarg. Needed because the blob is downloaded into an in-memory buffer with no filename, so pandas' own compression='infer' (which only works against a real file path) can't detect it -- this field implements that same extension-based inference from blob_name itself. Ignored for parquet, which carries its own compression already.",
+      "required": false
     }
   },
   "tags": [

@@ -240,18 +240,28 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     asset_name: str = Field(description="Dagster asset name")
     connection_string_env_var: Optional[str] = Field(
         default=None,
-        description="Env var with an ADLS connection string. Set this OR BOTH azure_account_name_env_var and "
-                    "azure_account_key_env_var. Takes precedence over the account name/key pair when both are set.",
+        description="Env var with an ADLS connection string. Set this OR azure_account_name_env_var paired with "
+                    "EITHER azure_account_key_env_var OR azure_sas_token_env_var. Takes precedence over both of "
+                    "those pairs when set.",
     )
     azure_account_name_env_var: Optional[str] = Field(
         default=None,
         description="Env var with the storage account name. Only used when connection_string_env_var is not set; "
-                    "must be paired with azure_account_key_env_var.",
+                    "must be paired with EITHER azure_account_key_env_var OR azure_sas_token_env_var.",
     )
     azure_account_key_env_var: Optional[str] = Field(
         default=None,
-        description="Env var with the storage account key. Only used when connection_string_env_var is not set; "
-                    "must be paired with azure_account_name_env_var.",
+        description="Env var with the storage account key. Only used when connection_string_env_var and "
+                    "azure_sas_token_env_var are both not set; must be paired with azure_account_name_env_var.",
+    )
+    azure_sas_token_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var with a SAS (Shared Access Signature) token. Alternative to azure_account_key_env_var "
+                    "for when the storage account's full key shouldn't be handed out -- set this instead of (not in "
+                    "addition to) azure_account_key_env_var, paired with azure_account_name_env_var. Takes "
+                    "precedence over azure_account_key_env_var when both happen to be set. Used via "
+                    "azure.core.credentials.AzureSasCredential, the same mechanism this repo's adls_ingestion "
+                    "component already uses for SAS-token auth.",
     )
     container_name: Optional[str] = Field(
         default=None,
@@ -308,17 +318,29 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         description="CSV/JSON: read every column as a plain string (pandas dtype=str, keep_default_na=False) so "
                     "numeric-looking values (e.g. zip codes, account numbers) and the literal text 'NA' survive "
                     "unchanged instead of being coerced to a number or to NaN. Overrides dtype_mapping when set. "
-                    "null_value is ignored when this is true (nothing is treated as null -- everything is text).",
+                    "null_value is still honored when this is true -- cells matching null_value become null; "
+                    "every other cell (including pandas' own default NA tokens like 'NA') stays plain text.",
     )
     null_value: Optional[str] = Field(
         default=None,
         description="CSV only: string pandas should treat as null (passed as na_values), in addition to pandas' "
-                    "own defaults. Only applies when read_as_text is false.",
+                    "own defaults when read_as_text is false. Still honored when read_as_text is true -- cells "
+                    "matching null_value become null; every other cell stays plain text, unretyped.",
     )
     encoding: Optional[str] = Field(
         default=None,
         description="CSV/JSON: text encoding to decode the file with (e.g. 'latin-1', 'utf-16'). Defaults to "
                     "pandas' own default (utf-8) when unset.",
+    )
+    compression: Optional[str] = Field(
+        default=None,
+        description="CSV/JSON only: compression codec for the downloaded blob -- 'gzip', 'bz2', 'zip', 'xz', "
+                    "'zstd', 'infer' (detect from blob_name's extension: .gz/.bz2/.zip/.xz/.zst), or unset/None for "
+                    "an uncompressed file. Passed through to pandas' own compression= kwarg. Needed because the "
+                    "blob is downloaded into an in-memory buffer with no filename, so pandas' own "
+                    "compression='infer' (which only works against a real file path) can't detect it -- this field "
+                    "implements that same extension-based inference from blob_name itself. Ignored for parquet, "
+                    "which carries its own compression already.",
     )
     dtype_mapping: Optional[str] = Field(
         default=None,
@@ -513,10 +535,13 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
     @model_validator(mode="after")
     def _validate_auth(self):
-        if not self.connection_string_env_var and not (self.azure_account_name_env_var and self.azure_account_key_env_var):
+        has_conn_str = bool(self.connection_string_env_var)
+        has_key_pair = bool(self.azure_account_name_env_var and self.azure_account_key_env_var)
+        has_sas_pair = bool(self.azure_account_name_env_var and self.azure_sas_token_env_var)
+        if not (has_conn_str or has_key_pair or has_sas_pair):
             raise ValueError(
-                "ADLSToDatabaseAssetComponent: set connection_string_env_var, OR BOTH azure_account_name_env_var "
-                "and azure_account_key_env_var."
+                "ADLSToDatabaseAssetComponent: set connection_string_env_var, OR azure_account_name_env_var "
+                "paired with EITHER azure_account_key_env_var OR azure_sas_token_env_var."
             )
         return self
 
@@ -605,6 +630,14 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             if _self.connection_string_env_var:
                 conn_str = _require_env(_self.connection_string_env_var)
                 client = BlobServiceClient.from_connection_string(conn_str)
+            elif _self.azure_sas_token_env_var:
+                from azure.core.credentials import AzureSasCredential
+                account_name = _require_env(_self.azure_account_name_env_var)
+                sas_token = _require_env(_self.azure_sas_token_env_var)
+                client = BlobServiceClient(
+                    account_url=f"https://{account_name}.blob.core.windows.net",
+                    credential=AzureSasCredential(sas_token),
+                )
             else:
                 account_name = _require_env(_self.azure_account_name_env_var)
                 account_key = _require_env(_self.azure_account_key_env_var)
@@ -639,12 +672,24 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     name = blob_name.lower()
                     fmt = "parquet" if name.endswith(".parquet") else "json" if name.endswith(".json") else "csv"
 
+                # compression='infer' can't be resolved by pandas itself here -- the blob is downloaded into
+                # an in-memory buffer with no filename, and pandas' own 'infer' only detects compression from
+                # a real file path. Resolve it ourselves from blob_name's extension instead (per-blob, so
+                # wildcard mode can mix compressed and uncompressed files in the same match set).
+                _compression = _self.compression
+                if _compression == "infer":
+                    _lower_name = blob_name.lower()
+                    _ext_map = {".gz": "gzip", ".bz2": "bz2", ".zip": "zip", ".xz": "xz", ".zst": "zstd"}
+                    _compression = next((c for ext, c in _ext_map.items() if _lower_name.endswith(ext)), None)
+
                 if fmt == "parquet":
                     df = pd.read_parquet(BytesIO(content))
                 elif fmt == "json":
                     json_kwargs = {"orient": "records", "dtype": str if _self.read_as_text else dtype_mapping}
                     if _self.encoding is not None:
                         json_kwargs["encoding"] = _self.encoding
+                    if _compression is not None:
+                        json_kwargs["compression"] = _compression
                     df = pd.read_json(BytesIO(content), **json_kwargs)
                 else:
                     csv_kwargs = {"delimiter": _self.csv_delimiter, "header": _self.header_row}
@@ -653,14 +698,19 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                         csv_kwargs["keep_default_na"] = False
                     else:
                         csv_kwargs["dtype"] = dtype_mapping
-                        if _self.null_value is not None:
-                            csv_kwargs["na_values"] = [_self.null_value]
+                    # Honored in BOTH modes: with read_as_text, cells matching null_value still become null
+                    # (keep_default_na=False above only suppresses pandas' own default NA tokens like 'NA',
+                    # not an explicit na_values match) while every other cell stays plain text, unretyped.
+                    if _self.null_value is not None:
+                        csv_kwargs["na_values"] = [_self.null_value]
                     if _self.csv_quotechar is not None:
                         csv_kwargs["quotechar"] = _self.csv_quotechar
                     if _self.csv_escapechar is not None:
                         csv_kwargs["escapechar"] = _self.csv_escapechar
                     if _self.encoding is not None:
                         csv_kwargs["encoding"] = _self.encoding
+                    if _compression is not None:
+                        csv_kwargs["compression"] = _compression
                     df = pd.read_csv(BytesIO(content), **csv_kwargs)
 
                 context.log.info(f"Loaded {len(df)} rows, {len(df.columns)} columns")

@@ -5,10 +5,14 @@ attributes:
   # Alternative to connection_string_env_var -- an account name + key pair:
   # azure_account_name_env_var: AZURE_STORAGE_ACCOUNT_NAME
   # azure_account_key_env_var: AZURE_STORAGE_ACCOUNT_KEY
+  # Or an account name + SAS token pair (least-privilege/time-boxed access):
+  # azure_account_name_env_var: AZURE_STORAGE_ACCOUNT_NAME
+  # azure_sas_token_env_var: AZURE_STORAGE_SAS_TOKEN
   database_url_env_var: DATABASE_URL
   table_name: raw_orders
   file_format: parquet
   if_exists: append
   # read_as_text: true   # CSV/JSON: keep every column as plain text (dtype=str, keep_default_na=False)
-  # null_value: "NULL"   # CSV only, ignored when read_as_text is true
+  # null_value: "NULL"   # CSV only; still honored when read_as_text is true
   # encoding: latin-1
+  # compression: gzip    # CSV/JSON only, e.g. for a .csv.gz blob; or 'infer' from blob_name's extension

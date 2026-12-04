@@ -41,9 +41,16 @@ def test_read_as_text_keeps_numeric_looking_and_na_values_as_literal_text(mod, t
     assert df["code"].tolist() == ["NA", "1"]
 
 
-def test_null_value_is_ignored_when_read_as_text(mod, tmp_path, monkeypatch):
+def test_null_value_is_honored_with_read_as_text(mod, tmp_path, monkeypatch):
+    """Real bug (fixed): read_as_text used to ignore null_value entirely -- a
+    cell matching it was kept as the literal string instead of becoming null,
+    because the read_as_text branch set keep_default_na=False and never
+    looked at null_value/na_values at all. Confirmed fixed: na_values is now
+    applied in BOTH branches, so a null_value match becomes a real null while
+    every other cell -- including a numeric-looking one -- stays plain,
+    unretyped text (dtype=str still applies)."""
     db_path = tmp_path / "test.db"
-    fake = FakeBlobServiceClient({"my-container/orders.csv": "id,code\n007,MISSING\n"})
+    fake = FakeBlobServiceClient({"my-container/orders.csv": "id,code\n007,MISSING\n042,1\n"})
     component = _make_component(
         mod, db_path, monkeypatch, container_name="my-container", blob_name="orders.csv",
         read_as_text=True, null_value="MISSING",
@@ -55,7 +62,9 @@ def test_null_value_is_ignored_when_read_as_text(mod, tmp_path, monkeypatch):
     assert result.success
     engine = create_engine(f"sqlite:///{db_path}")
     df = pd.read_sql("select * from sales", engine)
-    assert df["code"].iloc[0] == "MISSING"  # read_as_text wins -- nothing is treated as null
+    assert df["id"].tolist() == ["007", "042"]  # numeric-looking id stays plain text (not retyped)
+    assert pd.isna(df["code"].iloc[0])  # null_value match becomes a real null, not the literal string
+    assert df["code"].iloc[1] == "1"  # non-matching value stays plain text (not retyped to a number)
 
 
 def test_null_value_without_read_as_text_becomes_a_real_null(mod, tmp_path, monkeypatch):

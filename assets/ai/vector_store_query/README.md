@@ -144,6 +144,8 @@ Returns a Pandas DataFrame with search results containing:
 | `rerank_api_key_env_var` | `str` | `"COHERE_API_KEY"` | Only used when rerank_model is set: env var holding the rerank provider's API key. |
 | `text_metadata_key` | `str` | `"text"` | Only used when search_mode is 'full_text'/'hybrid', or rerank_model is set: the metadata/payload key holding each candidate's text content, for providers that don't return document text natively (pinecone/qdrant/faiss/s3… _(full docs in schema.json + component README)_ |
 | `score_threshold` | `float` | — | Drops hits past this threshold, applied last (after search_mode and rerank_model). When rerank_model is set: drops hits whose relevance_score is BELOW this value (higher is better). Otherwise, auto-detected from whicheve… _(full docs in schema.json + component README)_ |
+| `review_margin` | `float` | — | Requires score_threshold to also be set. Samples every retrieval candidate within this margin of score_threshold (in the metric's own raw units -- relevance_score/score/distance, whichever the run actually produced) into… _(full docs in schema.json + component README)_ |
+| `review_output_path` | `str` | — | JSONL file path for review_margin's calibration log (append mode, parent dirs created automatically). Required when review_margin is set; ignored otherwise. |
 | `exclude_disabled` | `bool` | `false` | Drop hits whose 'enabled' metadata key is explicitly false -- the write side of this pairing is vector_store_writer's enabled_column (or its override_enabled run-config override). A hit with no 'enabled' key at all (vect… _(full docs in schema.json + component README)_ |
 | `track_retrieval_count` | `bool` | `false` | Opt-in write side-effect on an otherwise read-only component: after each query, increments a 'retrieval_count' metadata field on every returned hit's own vector in the store (starting from 0 if absent), persisted via eac… _(full docs in schema.json + component README)_ |
 | `vector_bucket_name` | `str` | — | S3 Vectors bucket name. Required when provider='s3vectors'. Ignored by every other provider. |
@@ -251,6 +253,23 @@ attributes:
     top_k: 10
     include_distances: true
 ```
+
+## Calibrating `score_threshold`
+
+`score_threshold` is an uncalibrated cutoff by default -- there's no built-in way to know whether it's actually keeping relevant results and dropping irrelevant ones without human judgment on real near-miss retrievals. `review_margin` + `review_output_path` sample exactly those near-miss candidates (both near-miss kept and near-miss dropped, not just whichever side of the cutoff won) into a JSONL log for a human to label `relevant`/`not_relevant`/`cant_tell`:
+
+```yaml
+type: dagster_community_components.VectorStoreQueryComponent
+attributes:
+  asset_name: support_search_results
+  provider: chromadb
+  collection_name: support_docs
+  score_threshold: 0.35
+  review_margin: 0.05
+  review_output_path: /tmp/support_search_review.jsonl
+```
+
+Point `RetrievalRelevanceCalibrationCheckComponent` (`assets/ai/retrieval_relevance_calibration_check`) at a labeled copy of that file to get precision/recall/F1 at the threshold actually used, plus a threshold-sweep recommendation. `score_threshold` is direction-dependent on what the provider/rerank setup actually returns -- `relevance_score`/`score` are higher-is-better, `distance` is lower-is-better -- and both the review log and the calibration component handle this per-record rather than assuming one direction. See that component's own README for the full workflow.
 
 ## Requirements
 - chromadb >= 0.4.0, pinecone-client >= 3.0.0

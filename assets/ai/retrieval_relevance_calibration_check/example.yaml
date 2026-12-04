@@ -1,0 +1,6 @@
+type: dagster_community_components.RetrievalRelevanceCalibrationCheckComponent
+attributes:
+  asset_name: support_search_retrieval_calibration
+  labeled_review_path: /tmp/support_search_review_labeled.jsonl
+  deps: [support_search_results]
+  group_name: retrieval_eval

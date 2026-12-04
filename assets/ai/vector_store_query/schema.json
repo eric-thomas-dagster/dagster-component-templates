@@ -436,6 +436,18 @@
       "label": "Qdrant Resource Key",
       "description": "Optional key of a registered QdrantResourceComponent (resources/qdrant_resource). Only used when provider='qdrant'. When set, the client comes from that resource's get_client() instead of building a fresh QdrantClient from connection_string/api_key. Leave unset to use connection_string/api_key (existing behavior, unchanged).",
       "required": false
+    },
+    "review_margin": {
+      "type": "number",
+      "label": "Review Margin",
+      "description": "Requires score_threshold to also be set. Samples every retrieval candidate within this margin of score_threshold (in the metric's own raw units -- relevance_score/score/distance, whichever the run actually produced) into review_output_path as a human-reviewable JSONL log, BOTH near-miss kept and near-miss dropped hits. No `label` is auto-filled -- add `relevant`/`not_relevant`/`cant_tell` by hand to a copy of the file, then point `retrieval_relevance_calibration_check`'s labeled_review_path at it to measure precision/recall/F1 at the threshold actually used and get a suggested replacement threshold. Leave unset for no calibration logging (default, zero overhead).",
+      "required": false
+    },
+    "review_output_path": {
+      "type": "string",
+      "label": "Review Output Path",
+      "description": "JSONL file path for review_margin's calibration log (append mode, parent dirs created automatically). Required when review_margin is set; ignored otherwise.",
+      "required": false
     }
   },
   "tags": [

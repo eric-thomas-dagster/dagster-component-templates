@@ -1,0 +1,92 @@
+{
+  "component_type": "dagster_community_components.RetrievalRelevanceCalibrationCheckComponent",
+  "name": "Retrieval Relevance Calibration Check",
+  "description": "Reads a human-labeled copy of vector_store_query's review log (review_margin/review_output_path output) and reports precision/recall/F1 for the score_threshold keep/drop decision, plus a threshold-sweep recommendation, direction-aware for relevance_score/score (higher is better) vs distance (lower is better).",
+  "category": "ai",
+  "icon": "Check",
+  "x-dagster-io": {
+    "inputs": {
+      "type": "none",
+      "required": false,
+      "description": "No upstream asset input -- reads labeled_review_path directly from disk."
+    },
+    "outputs": {
+      "type": "object",
+      "description": "Calibration report: n_total/n_relevant/n_not_relevant/n_cant_tell/n_unlabeled, global precision/recall/f1 at the score_threshold actually used, and best_threshold_by_f1/best_threshold_f1 from a direction-aware sweep (flat for a single metric_name, broken out per metric_name under by_metric otherwise)."
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "required": true,
+      "description": "Output Dagster asset name."
+    },
+    "labeled_review_path": {
+      "type": "string",
+      "label": "Labeled Review Path",
+      "required": true,
+      "description": "Path to the human-labeled JSONL review log: a copy of vector_store_query's review_output_path, with a `label` field added to each row -- one of 'relevant', 'not_relevant', or 'cant_tell'."
+    },
+    "candidate_thresholds": {
+      "type": "array",
+      "items": { "type": "number" },
+      "label": "Candidate Thresholds",
+      "required": false,
+      "default": null,
+      "description": "Candidate score_threshold values to sweep for the best-F1 recommendation, per metric_name group. Defaults to an evenly-spaced sweep (sweep_steps points) over that group's own observed metric_value range when unset -- distance, score, and relevance_score live on different unnormalized scales, so a single hardcoded range can't fit all three the way a fixed [0, 1] sweep could for a known-bounded metric."
+    },
+    "sweep_steps": {
+      "type": "integer",
+      "label": "Sweep Steps",
+      "required": false,
+      "default": 50,
+      "description": "Number of evenly-spaced threshold candidates to sweep per metric_name group when candidate_thresholds is unset."
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "required": false,
+      "default": null,
+      "description": "Dagster asset group name."
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "required": false,
+      "default": null,
+      "description": "Asset description shown in the Dagster catalog."
+    },
+    "deps": {
+      "type": "array",
+      "items": { "type": "string" },
+      "label": "Deps",
+      "required": false,
+      "default": null,
+      "description": "Lineage-only upstream asset keys (no data passed at runtime) -- e.g. the vector_store_query asset this calibrates."
+    },
+    "owners": {
+      "type": "array",
+      "items": { "type": "string" },
+      "label": "Owners",
+      "required": false,
+      "default": null,
+      "description": "Asset owners -- list of team names or email addresses."
+    },
+    "asset_tags": {
+      "type": "object",
+      "label": "Asset Tags",
+      "required": false,
+      "default": null,
+      "description": "Additional key-value tags to apply to the asset."
+    },
+    "kinds": {
+      "type": "array",
+      "items": { "type": "string" },
+      "label": "Kinds",
+      "required": false,
+      "default": null,
+      "description": "Asset kinds for the Dagster catalog. Defaults to ['ai', 'eval'] if unset."
+    }
+  }
+}

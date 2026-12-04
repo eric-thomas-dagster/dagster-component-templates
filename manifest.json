@@ -36833,6 +36833,51 @@
       "icon": "favicon:groq.com"
     },
     {
+      "id": "grounding_calibration_check",
+      "name": "Grounding Calibration Check",
+      "category": "ai",
+      "description": "Reads a human-labeled copy of rag_grounding_check's review log (review_margin/review_output_path output) and reports precision/recall/F1 for the per_row_grounded_threshold decision, plus a threshold-sweep recommendation over the same rows' own grounding_score.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/ai/grounding_calibration_check",
+      "tags": [],
+      "dependencies": {
+        "pip": []
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/grounding_calibration_check/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/grounding_calibration_check/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/grounding_calibration_check/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/grounding_calibration_check/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/grounding_calibration_check/requirements.txt",
+      "icon": "Check",
+      "validation": {
+        "level": "code",
+        "evidence": "Committed tests only, nothing mocked (pure file-read + arithmetic, no network or paid calls): label bucketing (grounded/not_grounded/cant_tell/unlabeled, including an unrecognized label value treated as unlabeled), malformed-JSONL-line tolerance, missing-file error, precision/recall/F1 at the actually-used threshold via the log's own `grounded` field, a threshold sweep over hand-computed expected confusion-matrix counts at 4 candidate thresholds, missing-grounding_score rows excluded from the sweep, the zero-labeled-data degenerate case (best_threshold_by_f1 reported as null), and an end-to-end dg.materialize() run asserting the emitted asset metadata.",
+        "last_validated": "2026-12-04"
+      },
+      "agent_hints": {
+        "inputs": "A human-labeled JSONL file at labeled_review_path -- a copy of rag_grounding_check's review_output_path with a `label` field added per row ('grounded'/'not_grounded'/'cant_tell'). No upstream Dagster asset input.",
+        "outputs": "A calibration report dict as the asset's Output.value, plus metadata: precision/recall/f1 (at the threshold rag_grounding_check actually used), best_threshold_by_f1/best_threshold_f1 (from the candidate_thresholds sweep over each row's own grounding_score), n_grounded/n_not_grounded/n_cant_tell/n_unlabeled/n_total.",
+        "side_effects": "None -- read-only.",
+        "anti_uses": "Not an asset_check -- the labeled file is produced asynchronously/manually, with no single upstream materialization it naturally gates; this is a human-triggered calibration report, not a pass/fail pipeline gate. Not a replacement for rag_grounding_check's own grounding scoring -- it only reads that component's review log back.",
+        "requires_resources": [],
+        "output_type": "dict"
+      },
+      "produces": [
+        "asset"
+      ],
+      "consumes": [],
+      "keywords": [
+        "rag grounding calibration",
+        "hallucination threshold",
+        "grounding score threshold",
+        "precision recall f1",
+        "human in the loop labeling",
+        "rag evaluation",
+        "genai"
+      ]
+    },
+    {
       "id": "growthbook_ingestion",
       "name": "growthbook_ingestion",
       "category": "ingestion",
@@ -62782,6 +62827,51 @@
       },
       "keywords": [
         "llm",
+        "genai"
+      ]
+    },
+    {
+      "id": "retrieval_relevance_calibration_check",
+      "name": "Retrieval Relevance Calibration Check",
+      "category": "ai",
+      "description": "Reads a human-labeled copy of vector_store_query's review log (review_margin/review_output_path output) and reports precision/recall/F1 for the score_threshold keep/drop decision, plus a threshold-sweep recommendation, direction-aware for relevance_score/score (higher is better) vs distance (lower is better).",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/ai/retrieval_relevance_calibration_check",
+      "tags": [],
+      "dependencies": {
+        "pip": []
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/retrieval_relevance_calibration_check/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/retrieval_relevance_calibration_check/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/retrieval_relevance_calibration_check/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/retrieval_relevance_calibration_check/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/retrieval_relevance_calibration_check/requirements.txt",
+      "icon": "Check",
+      "validation": {
+        "level": "code",
+        "evidence": "Committed tests only, nothing mocked (pure file-read + arithmetic, no network or paid calls): label bucketing (relevant/not_relevant/cant_tell/unlabeled), malformed-JSONL-line tolerance, missing-file error, precision/recall/F1 at the actually-used threshold via the log's own `kept` field, direction-aware threshold sweeps for both a distance-shaped (lower is better) and a relevance_score-shaped (higher is better) fixture, a multi-metric_name file reported per-metric, and an end-to-end dg.materialize() run asserting the emitted asset metadata.",
+        "last_validated": "2026-12-04"
+      },
+      "agent_hints": {
+        "inputs": "A human-labeled JSONL file at labeled_review_path -- a copy of vector_store_query's review_output_path with a `label` field added per row ('relevant'/'not_relevant'/'cant_tell'). No upstream Dagster asset input.",
+        "outputs": "A calibration report dict as the asset's Output.value, plus metadata: precision/recall/f1 (at the score_threshold vector_store_query actually used), best_threshold_by_f1/best_threshold_f1 (from a direction-aware sweep over each row's own stored metric_value), n_relevant/n_not_relevant/n_cant_tell/n_unlabeled/n_total, and per-metric_name breakdowns for a file spanning more than one metric shape.",
+        "side_effects": "None -- read-only.",
+        "anti_uses": "Not an asset_check -- the labeled file is produced asynchronously/manually, with no single upstream materialization it naturally gates; this is a human-triggered calibration report, not a pass/fail pipeline gate. Not a replacement for vector_store_query's own score_threshold filtering -- it only reads that component's review log back.",
+        "requires_resources": [],
+        "output_type": "dict"
+      },
+      "produces": [
+        "asset"
+      ],
+      "consumes": [],
+      "keywords": [
+        "retrieval calibration",
+        "score threshold",
+        "relevance labeling",
+        "precision recall f1",
+        "vector search",
+        "human in the loop labeling",
         "genai"
       ]
     },

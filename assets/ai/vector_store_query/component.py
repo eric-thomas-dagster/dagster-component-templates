@@ -4,7 +4,10 @@ Query vector databases for semantic search using embeddings.
 """
 
 import contextlib
+import json
 import os
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Union, Literal
 import pandas as pd
 
@@ -464,15 +467,58 @@ def _extract_result_enabled(result: Dict[str, Any], provider: str) -> Any:
     return (container or {}).get("enabled", True)
 
 
+def _append_review_record(path: str, record: Dict[str, Any]) -> None:
+    """Appends one JSON line to a human-review log (creating parent dirs on first write) --
+    used by score_threshold's review_margin/review_output_path calibration fields. No `label`
+    key is written here; that's left for a human to add (`relevant`/`not_relevant`/`cant_tell`)
+    before `retrieval_relevance_calibration_check` reads the file back."""
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a") as f:
+        f.write(json.dumps(record) + "\n")
+
+
+def _log_review_candidates(
+    results: List[Dict[str, Any]], *, metric_name: str, score_threshold: float, review_margin: float,
+    review_output_path: str, query_text: Optional[str], provider: str, text_metadata_key: str,
+    run_id: Optional[str], direction_higher_is_better: bool,
+) -> None:
+    """Samples every candidate within [score_threshold - review_margin, score_threshold +
+    review_margin] of the raw metric value -- both near-miss kept AND near-miss dropped hits --
+    regardless of which of the three possible metric shapes (relevance_score/score, both
+    higher-is-better, vs distance, lower-is-better) produced it. The margin is interpreted as a
+    plain tolerance in the metric's own units on either side of the cutoff: "near the threshold"
+    means the same thing whether higher or lower values pass, so the band itself doesn't need to
+    flip direction -- only which side of it counts as `kept` does."""
+    for r in results:
+        value = r.get(metric_name)
+        if value is None or abs(float(value) - score_threshold) > review_margin:
+            continue
+        kept = (value >= score_threshold) if direction_higher_is_better else (value <= score_threshold)
+        _append_review_record(review_output_path, {
+            "query_text": query_text,
+            "document_text_preview": (_extract_result_text(r, provider, text_metadata_key) or "")[:500],
+            "metric_name": metric_name,
+            "metric_value": float(value),
+            "kept": bool(kept),
+            "run_id": run_id,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        })
+
+
 def _rerank_and_filter_results(
     results: List[Dict[str, Any]], *, provider: str, query_text: Optional[str], search_mode: str,
     text_metadata_key: str, top_k: int, rerank_model: Optional[str], rerank_api_key_env_var: str,
     score_threshold: Optional[float], exclude_disabled: bool = False,
+    review_margin: Optional[float] = None, review_output_path: Optional[str] = None,
+    run_id: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """Applies exclude_disabled, then search_mode's own re-ranking, then rerank_model, then
     score_threshold, to one query's already-fetched (possibly oversampled) candidate pool --
     shared by every provider branch, since this is all post-processing over `results`, the
-    provider's own output shape."""
+    provider's own output shape. When review_margin/review_output_path are both set (only takes
+    effect once score_threshold is also set -- nothing to sample "near" otherwise), every
+    candidate within the uncertain band around score_threshold is appended to a JSONL review log
+    for later human labeling (see `_log_review_candidates`)."""
     if not results:
         return results
 
@@ -502,9 +548,34 @@ def _rerank_and_filter_results(
         results = [{**results[i], "relevance_score": scores[i]} for i in order][:top_k]
 
     if score_threshold is not None:
+        _reviewing = review_margin is not None and review_output_path
         if rerank_model:
+            if _reviewing:
+                _log_review_candidates(
+                    results, metric_name="relevance_score", score_threshold=score_threshold,
+                    review_margin=review_margin, review_output_path=review_output_path,
+                    query_text=query_text, provider=provider, text_metadata_key=text_metadata_key,
+                    run_id=run_id, direction_higher_is_better=True,
+                )
             results = [r for r in results if r["relevance_score"] >= score_threshold]
         else:
+            if _reviewing:
+                _distance_candidates = [r for r in results if "distance" in r]
+                _score_candidates = [r for r in results if "score" in r]
+                if _distance_candidates:
+                    _log_review_candidates(
+                        _distance_candidates, metric_name="distance", score_threshold=score_threshold,
+                        review_margin=review_margin, review_output_path=review_output_path,
+                        query_text=query_text, provider=provider, text_metadata_key=text_metadata_key,
+                        run_id=run_id, direction_higher_is_better=False,
+                    )
+                if _score_candidates:
+                    _log_review_candidates(
+                        _score_candidates, metric_name="score", score_threshold=score_threshold,
+                        review_margin=review_margin, review_output_path=review_output_path,
+                        query_text=query_text, provider=provider, text_metadata_key=text_metadata_key,
+                        run_id=run_id, direction_higher_is_better=True,
+                    )
             results = [
                 r for r in results
                 if ("distance" not in r or r["distance"] <= score_threshold)
@@ -719,6 +790,24 @@ class VectorStoreQueryComponent(Component, Model, Resolvable):
             "for a cosine-configured index (higher is better -- drops hits BELOW this value). "
             "Unset (default): no filtering."
         ),
+    )
+    review_margin: Optional[float] = Field(
+        default=None,
+        description=(
+            "Requires score_threshold to also be set. Samples every retrieval candidate within "
+            "this margin of score_threshold (in the metric's own raw units -- relevance_score/"
+            "score/distance, whichever the run actually produced) into review_output_path as a "
+            "human-reviewable JSONL log, BOTH near-miss kept and near-miss dropped hits. No "
+            "`label` is auto-filled -- add `relevant`/`not_relevant`/`cant_tell` by hand to a "
+            "copy of the file, then point `retrieval_relevance_calibration_check`'s "
+            "labeled_review_path at it to measure precision/recall/F1 at the threshold actually "
+            "used and get a suggested replacement threshold. Leave unset for no calibration "
+            "logging (default, zero overhead)."
+        ),
+    )
+    review_output_path: Optional[str] = Field(
+        default=None,
+        description="JSONL file path for review_margin's calibration log (append mode, parent dirs created automatically). Required when review_margin is set; ignored otherwise.",
     )
     exclude_disabled: bool = Field(
         default=False,
@@ -984,6 +1073,23 @@ class VectorStoreQueryComponent(Component, Model, Resolvable):
             )
         return self
 
+    @model_validator(mode="after")
+    def _validate_review_fields(self):
+        if (self.review_margin is not None) != bool(self.review_output_path):
+            raise ValueError(
+                "VectorStoreQueryComponent: review_margin and review_output_path must be set "
+                "together (or both left unset) -- one without the other has nothing to log, or "
+                "logs with nowhere to write it."
+            )
+        if self.review_margin is not None and self.score_threshold is None:
+            raise ValueError(
+                "VectorStoreQueryComponent: review_margin/review_output_path require "
+                "score_threshold to also be set -- there's no cutoff to sample 'near' without "
+                "one. (A per-run VectorStoreQueryRunConfig.score_threshold override still works "
+                "at runtime; this only validates the component's own static field.)"
+            )
+        return self
+
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
@@ -1011,6 +1117,8 @@ class VectorStoreQueryComponent(Component, Model, Resolvable):
         rerank_api_key_env_var = self.rerank_api_key_env_var
         text_metadata_key = self.text_metadata_key
         score_threshold = self.score_threshold
+        review_margin = self.review_margin
+        review_output_path = self.review_output_path
         exclude_disabled = self.exclude_disabled
         track_retrieval_count = self.track_retrieval_count
         embed_provider = self.embed_provider
@@ -1410,6 +1518,8 @@ group_name=group_name,
                     text_metadata_key=text_metadata_key, top_k=_top_k, rerank_model=rerank_model,
                     rerank_api_key_env_var=rerank_api_key_env_var, score_threshold=_score_threshold,
                     exclude_disabled=exclude_disabled,
+                    review_margin=review_margin, review_output_path=review_output_path,
+                    run_id=context.run.run_id,
                 )
 
                 if track_retrieval_count:

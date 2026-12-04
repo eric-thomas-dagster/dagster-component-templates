@@ -202,3 +202,92 @@ def test_component_registers_resource_under_key(mod, dbt_project):
     defs = comp.build_defs(None)
     assert "dbt_command_resource" in defs.resources
     assert isinstance(defs.resources["dbt_command_resource"], mod.DbtCommandResource)
+
+
+# --- wishlist fixes: relative project_dir, docs generate, run_results location, overrides ----
+
+def test_relative_project_dir_is_resolved_to_absolute(mod, dbt_project, monkeypatch):
+    """A bare relative project_dir used to fail: cwd defaulted to project_dir itself, so dbt
+    looked for the relative path INSIDE itself (confirmed live before this fix: 'Path
+    "dbt_shell_proj" does not exist')."""
+    import os
+    project_path = dbt_project["project_dir"]
+    parent = os.path.dirname(project_path)
+    rel_name = os.path.basename(project_path)
+    monkeypatch.chdir(parent)
+    resource = mod.DbtCommandResource(project_dir=rel_name, profiles_dir=dbt_project["profiles_dir"])
+    result = resource.run(command="run", select="good_model")
+    assert result["exit_code"] == 0
+    assert os.path.isabs(result["command"].split("--project-dir")[1].strip().split()[0])
+
+
+def test_docs_generate_is_a_two_word_subcommand_that_actually_works(mod, dbt_project):
+    """Confirmed live before this fix: `dbt docs --project-dir P generate` (flags between the
+    'docs' GROUP and its 'generate' leaf) fails with "No such option '--project-dir'" --
+    click resolves it against the group, which has no such option. `command.split()` now
+    places every flag after the full subcommand path."""
+    resource = mod.DbtCommandResource(project_dir=dbt_project["project_dir"], profiles_dir=dbt_project["profiles_dir"])
+    resource.run(command="run", select="good_model")  # docs generate needs at least one model built
+    result = resource.run(command="docs generate", parse_run_results=False)
+    assert result["exit_code"] == 0
+    assert "docs generate --project-dir" in result["command"]
+    import os
+    assert os.path.isfile(os.path.join(dbt_project["project_dir"], "target", "catalog.json"))
+
+
+def test_run_operation_with_macro_and_args_in_extra_args(mod, dbt_project):
+    """run-operation already worked before this fix (single-word subcommand); this just
+    confirms it's still real, with the macro name + --args in extra_args."""
+    import json as _json
+    resource = mod.DbtCommandResource(project_dir=dbt_project["project_dir"], profiles_dir=dbt_project["profiles_dir"])
+    result = resource.run(
+        command="run-operation",
+        extra_args=["generate_schema_name", "--args", _json.dumps({"custom_schema_name": "x", "node": None})],
+        parse_run_results=False,
+    )
+    assert result["exit_code"] == 0
+
+
+def test_source_shorthand_expands_to_source_freshness(mod, dbt_project):
+    resource = mod.DbtCommandResource(project_dir=dbt_project["project_dir"], profiles_dir=dbt_project["profiles_dir"])
+    result = resource.run(command="source", parse_run_results=False)
+    assert "source freshness --project-dir" in result["command"]
+
+
+def test_run_results_read_from_project_dir_not_an_unrelated_cwd(mod, dbt_project, tmp_path):
+    """Confirmed live before this fix: with cwd set to a directory that ISN'T the project dir,
+    run_results.json is still written under <project_dir>/target/, never under cwd -- reading
+    from resolved_cwd silently returned no counts."""
+    other_cwd = tmp_path / "unrelated_cwd"
+    other_cwd.mkdir()
+    resource = mod.DbtCommandResource(project_dir=dbt_project["project_dir"], profiles_dir=dbt_project["profiles_dir"])
+    result = resource.run(command="run", select="good_model", cwd=str(other_cwd))
+    assert result["exit_code"] == 0
+    assert result["dbt_node_count"] == 1
+    assert result["dbt_status_counts"] == {"success": 1}
+
+
+def test_run_accepts_project_dir_and_profiles_dir_overrides(mod, dbt_project, tmp_path, monkeypatch):
+    """One resource instance can now serve a DIFFERENT project/profile pair per call, instead
+    of needing one resource key per (project_dir, profiles_dir) combination."""
+    import shutil
+    other_project = tmp_path / "other_project"
+    shutil.copytree(dbt_project["project_dir"], other_project)
+
+    # The resource's OWN config points somewhere that doesn't exist -- proves the override,
+    # not the resource's own config, is what actually ran.
+    resource = mod.DbtCommandResource(project_dir="/nonexistent/project", profiles_dir=dbt_project["profiles_dir"])
+    result = resource.run(
+        command="run", select="good_model",
+        project_dir=str(other_project), profiles_dir=dbt_project["profiles_dir"],
+    )
+    assert result["exit_code"] == 0
+    assert str(other_project) in result["command"]
+
+
+def test_supported_commands_literal_includes_the_new_values(mod):
+    import typing
+    hints = typing.get_type_hints(mod.DbtCommandResource.run)
+    literal_args = hints["command"].__args__
+    for expected in ("deps", "compile", "ls", "parse", "run-operation", "docs generate"):
+        assert expected in literal_args

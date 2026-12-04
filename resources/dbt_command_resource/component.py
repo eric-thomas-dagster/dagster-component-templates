@@ -10,9 +10,18 @@ pattern.
 
 Runs `dbt <command> --project-dir <dir> [--profiles-dir ...] [--target ...]
 [--select ...] [--exclude ...] [--full-refresh] [--vars ...]` via
-`subprocess.run`. Exit code -> raises `dagster.Failure` on non-zero. Best-
-effort: if the command produced a `target/run_results.json` (every
-`dbt run|build|test|snapshot|seed` invocation does), its per-node `status`
+`subprocess.Popen` (output streams live). `<command>` can be a single word
+(`run`, `build`, `deps`, `compile`, `ls`, `parse`, `run-operation`) or a
+multi-word dbt subcommand path (`docs generate`) -- `--project-dir` etc.
+always land AFTER the full subcommand path, never between a command GROUP
+and its leaf subcommand (confirmed live: `dbt docs --project-dir P generate`
+fails, `dbt docs generate --project-dir P` works). `project_dir`/
+`profiles_dir` passed to `.run(...)` override the resource's own config for
+just that call, so one resource instance can serve several dbt projects.
+Exit code -> raises `dagster.Failure` on non-zero. Best-effort: if the
+command produced a `target/run_results.json` (every
+`dbt run|build|test|snapshot|seed` invocation does -- always read from the
+PROJECT directory, never an arbitrary subprocess cwd), its per-node `status`
 counts are returned -- `pass`/`error`/`skip`/`warn` node counts and total
 elapsed seconds -- without requiring a full manifest-based asset graph.
 """
@@ -203,7 +212,10 @@ class DbtCommandResource(dg.ConfigurableResource):
 
     def run(
         self,
-        command: Literal["run", "build", "test", "snapshot", "seed", "source"] = "run",
+        command: Literal[
+            "run", "build", "test", "snapshot", "seed", "source",
+            "deps", "compile", "ls", "parse", "run-operation", "docs generate",
+        ] = "run",
         select: Optional[str] = None,
         exclude: Optional[str] = None,
         full_refresh: bool = False,
@@ -216,12 +228,28 @@ class DbtCommandResource(dg.ConfigurableResource):
         dry_run: bool = False,
         parse_run_results: bool = True,
         target_path: Optional[str] = None,
+        project_dir: Optional[str] = None,
+        profiles_dir: Optional[str] = None,
         log: Any = None,
     ) -> Dict[str, Any]:
-        """Run `dbt <command>`. 'source' runs `dbt source freshness`. Returns
-        {exit_code, dry_run, command, stdout, stderr, dbt_node_count,
-        dbt_status_counts, dbt_elapsed_seconds}. Raises `dagster.Failure` on a
+        """Run `dbt <command>`. 'source' runs `dbt source freshness`. `command` may be a
+        multi-word dbt subcommand path (e.g. 'docs generate') -- confirmed live against a
+        real dbt-core 1.12.5 + dbt-duckdb install that `--project-dir`/`--profiles-dir`/etc.
+        must come AFTER the full subcommand path, never between a command GROUP ('docs',
+        'source') and its leaf subcommand ('generate', 'freshness): `dbt docs --project-dir P
+        generate` fails with "No such option '--project-dir'" (click resolves --project-dir
+        against the 'docs' GROUP's own options, which doesn't have one -- only 'docs generate'
+        the leaf does), while `dbt docs generate --project-dir P` works. `run-operation` (a
+        macro name + `--args` belong in `extra_args`) already worked before this fix since
+        it's a single-word subcommand; it's now just a documented value instead of an
+        undocumented one. Returns {exit_code, dry_run, command, stdout, stderr,
+        dbt_node_count, dbt_status_counts, dbt_elapsed_seconds}. Raises `dagster.Failure` on a
         non-zero exit code or timeout (never on dry_run, which skips the subprocess).
+
+        `project_dir`/`profiles_dir` passed here override the resource's own config for just
+        this call -- lets one resource instance serve several dbt projects, or the same
+        project with and without a `--profiles-dir`, instead of needing one resource key per
+        (project_dir, profiles_dir) pair.
 
         dbt's own output streams LIVE as it runs (subprocess.Popen, read line-by-line),
         not only after the whole command finishes -- matches dagster-dbt's native
@@ -232,11 +260,22 @@ class DbtCommandResource(dg.ConfigurableResource):
         directly (still captured by Dagster's own compute-log manager during a run).
         The full text is still captured and returned in `stdout`/`stderr` exactly as
         before -- streaming is additive, not a change to the return shape."""
-        resolved_cwd = cwd or self.project_dir
+        # A relative project_dir combined with cwd defaulting to project_dir makes dbt look
+        # for the relative path INSIDE ITSELF (confirmed live: cwd="dbt_shell_proj" +
+        # --project-dir dbt_shell_proj -> "Path 'dbt_shell_proj' does not exist") -- resolve
+        # to an absolute path against the process's own cwd before building anything.
+        effective_project_dir = os.path.abspath(project_dir or self.project_dir)
+        effective_profiles_dir = profiles_dir or self.profiles_dir
+        resolved_cwd = cwd or effective_project_dir
 
-        cmd = ["dbt", command, "--project-dir", self.project_dir]
-        if self.profiles_dir:
-            cmd += ["--profiles-dir", self.profiles_dir]
+        # command may be a multi-word subcommand path ("docs generate"); "source" alone is
+        # the documented shorthand for "source freshness" (dbt source is a group, not a
+        # runnable command by itself).
+        command_parts = ["source", "freshness"] if command == "source" else command.split()
+
+        cmd = ["dbt", *command_parts, "--project-dir", effective_project_dir]
+        if effective_profiles_dir:
+            cmd += ["--profiles-dir", effective_profiles_dir]
         if target:
             cmd += ["--target", target]
         if select:
@@ -312,7 +351,11 @@ class DbtCommandResource(dg.ConfigurableResource):
             "stderr": stderr_text,
         }
         if parse_run_results:
-            summary = _parse_run_results(resolved_cwd, target_path)
+            # dbt always writes target/run_results.json under the PROJECT directory, never
+            # under an arbitrary subprocess cwd (confirmed live: cwd="/tmp",
+            # --project-dir=/tmp/proj -> run_results.json lands in /tmp/proj/target/, not
+            # /tmp/target/) -- read from effective_project_dir, not resolved_cwd.
+            summary = _parse_run_results(effective_project_dir, target_path)
             if summary is not None:
                 result["dbt_node_count"] = summary["node_count"]
                 result["dbt_status_counts"] = summary["status_counts"]

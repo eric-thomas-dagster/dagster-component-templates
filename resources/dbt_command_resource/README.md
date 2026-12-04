@@ -65,3 +65,34 @@ full per-step pipeline component. For a per-dbt-model asset graph use
 `assets/dbt/enriched_dbt_project`; for a non-asset job/op use `jobs/dbt_run_job`; for triggering
 an existing dbt Cloud job use `jobs/dbt_cloud_trigger_job` or
 `assets/dbt/enriched_dbt_cloud_workspace`.
+
+## Supported commands
+
+`command` accepts `run`, `build`, `test`, `snapshot`, `seed`, `source` (shorthand for
+`source freshness`), `deps`, `compile`, `ls`, `parse`, `run-operation` (give the macro name and
+`--args <json>` via `extra_args`), and `docs generate` -- a multi-word dbt subcommand path.
+Confirmed live against a real dbt-core 1.12.5 install: `--project-dir`/`--profiles-dir`/etc.
+always land AFTER the full subcommand path. Placing them between a command GROUP (`docs`,
+`source`) and its leaf subcommand (`generate`, `freshness`) -- e.g. `dbt docs --project-dir P
+generate` -- fails with `No such option '--project-dir'`, since click resolves the flag against
+the group, which doesn't have one; only the leaf subcommand does. This resource gets the order
+right for any multi-word `command` you pass.
+
+```python
+dbt_command_resource.run(command="docs generate")
+dbt_command_resource.run(command="run-operation", extra_args=["my_macro", "--args", '{"k": "v"}'])
+```
+
+## Per-call `project_dir`/`profiles_dir` overrides
+
+`run(..., project_dir=..., profiles_dir=...)` overrides the resource's own config for just that
+call -- one resource instance can serve several dbt projects, or the same project with and
+without a `--profiles-dir`, instead of needing one resource key per (project_dir, profiles_dir)
+pair. A relative `project_dir` (resource-level or per-call) is resolved to an absolute path
+before use -- confirmed live that a relative path combined with the subprocess's default
+`cwd` (the project dir itself) made dbt look for the relative path *inside itself*.
+
+`run_results.json`-derived metadata (`dbt_node_count`, `dbt_status_counts`,
+`dbt_elapsed_seconds`) is always read from the PROJECT directory's own `target/` folder, never
+an arbitrary `cwd` you pass -- confirmed live that dbt always writes it there regardless of the
+subprocess's working directory.

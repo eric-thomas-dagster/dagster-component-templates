@@ -80,6 +80,20 @@
       "required": false,
       "default": null
     },
+    "scheduled_assets_by_state_machine_name": {
+      "type": "object",
+      "label": "Scheduled Assets By State Machine Name",
+      "description": "{machine_name: [asset_key, ...]} -- builds NO new asset for that machine (it only orchestrates other tools whose steps are already Dagster assets elsewhere); the observation sensor still attaches its executions to the given existing keys.",
+      "required": false,
+      "default": null
+    },
+    "business_date_input_field": {
+      "type": "string",
+      "label": "Business Date Input Field",
+      "description": "Field name inside an execution's `input` JSON payload holding the partition's business-date value -- read via one extra DescribeExecution call per externally-triggered execution the observation sensor finds, and attached as that AssetObservation's partition.",
+      "required": false,
+      "default": null
+    },
     "defs_state": {
       "type": "string",
       "label": "Defs State",

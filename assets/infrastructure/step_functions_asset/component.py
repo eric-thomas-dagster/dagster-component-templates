@@ -355,6 +355,8 @@ def _build_step_functions_defs(
     poll_interval_seconds: int,
     execution_timeout_seconds: int,
     assets_by_state_machine_name: Optional[dict] = None,
+    scheduled_assets_by_state_machine_name: Optional[dict] = None,
+    business_date_input_field: Optional[str] = None,
     input_template: Optional[str] = None,
     partitions_def=None,
     generate_sensor: bool = False,
@@ -378,6 +380,22 @@ def _build_step_functions_defs(
         sm_arn = sm["arn"]
         sm_name = sm["name"]
         sm_arn_by_name[sm_name] = sm_arn
+
+        scheduled_keys = (scheduled_assets_by_state_machine_name or {}).get(sm_name)
+        if scheduled_keys is not None:
+            # This state machine only ORCHESTRATES other tools (e.g. Glue jobs)
+            # whose steps are already Dagster assets elsewhere -- building a new
+            # asset for the machine itself would duplicate those already-tracked
+            # keys. Build no asset at all; the observation sensor below still
+            # attaches each execution to the externally-owned keys given here.
+            if sm_name in (assets_by_state_machine_name or {}):
+                raise ValueError(
+                    f"step_functions_asset: state machine {sm_name!r} is in both "
+                    "assets_by_state_machine_name and scheduled_assets_by_state_machine_name -- "
+                    "ambiguous whether it should build its own asset or only observe existing ones."
+                )
+            resolved_keys_by_sm_name[sm_name] = [dg.AssetKey.from_user_string(k) for k in scheduled_keys]
+            continue
 
         default_spec = dg.AssetSpec(
             key=asset_key,
@@ -422,12 +440,13 @@ def _build_step_functions_defs(
             aws_profile=aws_profile,
             role_arn=role_arn,
             observation_interval_seconds=observation_interval_seconds,
+            business_date_input_field=business_date_input_field,
         ))
 
-    if not assets:
+    if not assets and not sensors:
         return dg.Definitions()
 
-    return dg.Definitions(assets=assets, sensors=sensors or None)
+    return dg.Definitions(assets=assets or None, sensors=sensors or None)
 
 
 def _build_observation_sensor(
@@ -437,6 +456,7 @@ def _build_observation_sensor(
     aws_profile: Optional[str],
     role_arn: Optional[str],
     observation_interval_seconds: int,
+    business_date_input_field: Optional[str] = None,
 ):
     """Poll ListExecutions per state machine for completions Dagster didn't
     itself start (any execution name NOT carrying DAGSTER_EXECUTION_NAME_PREFIX),
@@ -475,9 +495,28 @@ def _build_observation_sensor(
                             continue
                         if latest_seen is None or stop_iso > latest_seen:
                             latest_seen = stop_iso
+
+                        partition_value = None
+                        if business_date_input_field:
+                            # One extra DescribeExecution call per externally-triggered
+                            # execution found, to read the `input` JSON payload --
+                            # ListExecutions doesn't return it. A missing field or
+                            # unparseable input drops only the partition, never the
+                            # whole observation.
+                            try:
+                                desc = sfn.describe_execution(executionArn=execn.get("executionArn"))
+                                exec_input = _json.loads(desc.get("input") or "{}")
+                                partition_value = exec_input.get(business_date_input_field)
+                            except Exception as exc:
+                                context.log.warning(
+                                    f"Could not read {business_date_input_field!r} from execution "
+                                    f"input for {name!r}: {exc}"
+                                )
+
                         for key in keys:
                             observations.append(dg.AssetObservation(
                                 asset_key=key,
+                                partition=partition_value,
                                 metadata={
                                     "step_functions/execution_arn": execn.get("executionArn"),
                                     "step_functions/execution_name": name,
@@ -534,6 +573,8 @@ if _HAS_STATE_BACKED:
         poll_interval_seconds: int = 10
         execution_timeout_seconds: int = 3600
         assets_by_state_machine_name: Optional[dict] = None
+        scheduled_assets_by_state_machine_name: Optional[dict] = None
+        business_date_input_field: Optional[str] = None
         input_template: Optional[str] = None
         generate_sensor: bool = False
         observation_interval_seconds: int = 300
@@ -649,6 +690,8 @@ if _HAS_STATE_BACKED:
                 poll_interval_seconds=self.poll_interval_seconds,
                 execution_timeout_seconds=self.execution_timeout_seconds,
                 assets_by_state_machine_name=self.assets_by_state_machine_name,
+                scheduled_assets_by_state_machine_name=self.scheduled_assets_by_state_machine_name,
+                business_date_input_field=self.business_date_input_field,
                 input_template=self.input_template,
                 partitions_def=self._partitions_def,
                 generate_sensor=self.generate_sensor,
@@ -676,6 +719,8 @@ else:
         poll_interval_seconds: int = 10
         execution_timeout_seconds: int = 3600
         assets_by_state_machine_name: Optional[dict] = None
+        scheduled_assets_by_state_machine_name: Optional[dict] = None
+        business_date_input_field: Optional[str] = None
         input_template: Optional[str] = None
         generate_sensor: bool = False
         observation_interval_seconds: int = 300
@@ -715,6 +760,8 @@ else:
                 poll_interval_seconds=self.poll_interval_seconds,
                 execution_timeout_seconds=self.execution_timeout_seconds,
                 assets_by_state_machine_name=self.assets_by_state_machine_name,
+                scheduled_assets_by_state_machine_name=self.scheduled_assets_by_state_machine_name,
+                business_date_input_field=self.business_date_input_field,
                 input_template=self.input_template,
                 partitions_def=self._partitions_def,
                 generate_sensor=self.generate_sensor,

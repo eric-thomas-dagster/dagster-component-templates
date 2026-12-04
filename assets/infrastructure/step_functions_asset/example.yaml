@@ -10,3 +10,17 @@ attributes:
   partition_start: "2024-01-01"
   generate_sensor: true
   observation_interval_seconds: 300
+
+  # When this field reads the business date back out of the field it was
+  # passed in on via input_template, an execution the sensor finds (one
+  # Dagster didn't trigger -- another scheduler, a manual console run) is
+  # attributed to the right partition instead of reported unpartitioned.
+  business_date_input_field: business_date
+
+  # A state machine whose real job is only to orchestrate OTHER tools whose
+  # steps are already Dagster assets elsewhere (e.g. Glue jobs from
+  # integrations/aws_glue) -- mapping it to a NEW asset key here would
+  # duplicate those already-tracked keys. Build no asset for it; the
+  # observation sensor still attaches its executions to the given keys.
+  # scheduled_assets_by_state_machine_name:
+  #   nightly-orchestrator: [glue/job_silver_claims, glue/job_gold_claims]

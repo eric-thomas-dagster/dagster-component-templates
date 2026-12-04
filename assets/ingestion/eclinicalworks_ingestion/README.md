@@ -8,7 +8,11 @@ eClinicalWorks has no official dlt-maintained verified-source package. dltHub's 
 
 > **Token endpoint:** resolved automatically via the standard SMART-on-FHIR discovery document (`{base_url}/.well-known/smart-configuration`) unless you set `token_endpoint` explicitly.
 
-> **Resources:** this component validates `resources` against a set of common FHIR R4 resource types it's been built and tested against (`Patient`, `Encounter`, `Observation`, `Condition`, `AllergyIntolerance`, `MedicationRequest`, `Immunization`, `Procedure`, `DiagnosticReport`, `DocumentReference`). Any real FHIR R4 resource type works in principle against the underlying REST connector; this list is what's validated, not an artificial ceiling.
+> **Resources:** this component validates `resources` against a set of common FHIR R4 resource types it's been built and tested against (`Patient`, `Encounter`, `Observation`, `Condition`, `AllergyIntolerance`, `MedicationRequest`, `Immunization`, `Procedure`, `DiagnosticReport`, `DocumentReference`). Any real FHIR R4 resource type works in principle against the underlying REST connector -- for one outside this built-in list (e.g. `Practitioner`, `Appointment`), add it to `extra_resource_types` rather than being rejected by this component's own validation.
+
+> **Write disposition:** defaults to `merge`, keyed on FHIR's own `id` field (present on every resource type) -- the plain REST API source's own default is `append`, which would duplicate every row on rerun or backfill. Set `write_disposition: append` only if you intentionally want each poll to add new rows rather than upsert existing ones by id.
+
+> **`asset_shape: multi_asset` asset keys:** each resource's asset key defaults to `{asset_name}_{ResourceType}`. Set `asset_key_by_resource: {ResourceType: custom/key}` to override specific resources' keys (e.g. to line up with an existing catalog key) without changing the rest.
 
 > **Pagination:** FHIR search responses are a `Bundle` with a `link[]` array; a `relation: "next"` entry gives the next page's URL. Implemented via dlt's `JSONLinkPaginator` with a filter-expression `next_url_path` (`link[?(@.relation=="next")].url`), confirmed directly against the installed dlt package rather than assumed.
 
@@ -44,7 +48,12 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `asset_name` | `str` | Name of the asset that will hold the data |
 | `base_url` | `str` | Full FHIR R4 base URL including your practice code, e.g. 'https://fhir4.eclinicalworks.com/fhir/r4/MYPRACTICE123'. eClinicalWorks' own documentation is inconsistent about the host (some pages show 'fhir4.', others 'fhir… _(full docs in schema.json + component README)_ |
 | `client_id` | `str` | OAuth 2.0 client ID from your eClinicalWorks backend-services app registration. |
-| `private_key` | `str` | RSA private key (PEM format) matching the public key/JWKS registered on the app. |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `private_key` | `str` | — | RSA private key (PEM format) matching the public key/JWKS registered on the app. |
 
 ### Execution
 
@@ -95,6 +104,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `write_disposition` | `Literal['append', 'merge', 'replace']` | `"merge"` | dlt write_disposition for every FHIR resource. Defaults to 'merge' (keyed on FHIR's own 'id' field, present on every resource type), since the plain REST API source's own default is 'append' -- which would duplicate ever… _(full docs in schema.json + component README)_ |
 | `bucket_url` | `str` | — | Bucket/path URL for filesystem-shaped storage. Required when destination='filesystem'. Also used as the staging area for destination='databricks'/'athena'. |
 
 ### Other
@@ -106,7 +116,9 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `token_endpoint` | `str` | — | OAuth 2.0 token endpoint URL. When unset, discovered automatically via `{base_url}/.well-known/smart-configuration` (the standard SMART-on-FHIR discovery document) -- set this explicitly only if your practice's server do… _(full docs in schema.json + component README)_ |
 | `scope` | `str` | `"system/*.read"` | OAuth scope requested for the backend-services token, e.g. 'system/*.read' or a narrower 'system/Patient.read system/Encounter.read'. |
 | `resources` | `str` | `"Patient,Encounter,Observation,Condition,AllergyIntolerance"` | Comma-separated FHIR R4 resource types to extract, e.g. 'Patient,Encounter'. Any real FHIR R4 resource type name works (case-sensitive, PascalCase) -- the default five are the ones eClinicalWorks' own docs call out expli… _(full docs in schema.json + component README)_ |
+| `extra_resource_types` | `List[str]` | — | Additional FHIR R4 resource type names (e.g. 'Practitioner', 'Appointment') to accept in `resources` beyond the built-in validated list above. This component's own validation only checks against that built-in list, not F… _(full docs in schema.json + component README)_ |
 | `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | 'single' (default, matches every other multi-resource ingestion component in this repo): one asset, keyed `asset_name`, covering every resource in `resources` as a single unit -- rows from every resource are unioned into… _(full docs in schema.json + component README)_ |
+| `asset_key_by_resource` | `Dict[str, str]` | — | asset_shape='multi_asset' only. {resource_type: full_asset_key_string} -- overrides the default '{asset_name}_{ResourceType}' asset key for specific resources (e.g. to line up with an existing catalog key). The underlyin… _(full docs in schema.json + component README)_ |
 | `on_schema_change` | `Literal['allow_all', 'allow_new_columns', 'block_all']` | `"allow_all"` | What to do when incoming data's shape differs from the destination table's established schema. 'allow_all' (default): accept any change. 'allow_new_columns': accept new columns, reject a column's data type changing. 'blo… _(full docs in schema.json + component README)_ |
 | `destination` | `str` | — | dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena'). Leave empty for in-memory DuckDB -> DataFrame mode. |
 | `dataset_name` | `str` | — | Target dataset/schema in the destination. Defaults to the asset name. |

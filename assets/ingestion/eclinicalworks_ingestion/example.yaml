@@ -5,5 +5,11 @@ attributes:
   client_id: "${ECW_CLIENT_ID}"
   private_key: "${ECW_PRIVATE_KEY}"
   resources: "Patient,Encounter,Observation"
+  # extra_resource_types: ["Practitioner", "Appointment"]   # beyond the built-in validated list
+  # write_disposition: merge   # default -- upserts by FHIR's own 'id'; set 'append' to never upsert
   destination: snowflake
   dataset_name: eclinicalworks
+
+  # asset_shape: multi_asset
+  # asset_key_by_resource:
+  #   Patient: "healthcare/patients"

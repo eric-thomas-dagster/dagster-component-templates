@@ -225,7 +225,27 @@ class EClinicalWorksIngestionComponent(Component, Model, Resolvable):
             "exhaustive or hardcoded list."
         ),
     )
+    extra_resource_types: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Additional FHIR R4 resource type names (e.g. 'Practitioner', 'Appointment') to "
+            "accept in `resources` beyond the built-in validated list above. This component's "
+            "own validation only checks against that built-in list, not FHIR R4's full resource "
+            "catalog -- any real FHIR R4 resource type name works against the server itself; "
+            "this field just tells this component's own validator to allow it too."
+        ),
+    )
     page_size: Optional[int] = Field(default=None, description="FHIR search '_count' parameter -- page size per request. Unset uses the server's own default.")
+    write_disposition: Literal["append", "merge", "replace"] = Field(
+        default="merge",
+        description=(
+            "dlt write_disposition for every FHIR resource. Defaults to 'merge' (keyed on "
+            "FHIR's own 'id' field, present on every resource type), since the plain REST API "
+            "source's own default is 'append' -- which would duplicate every row on rerun or "
+            "backfill. Set 'append' only if you intentionally want each poll to add new rows "
+            "rather than upsert existing ones by id."
+        ),
+    )
 
     asset_shape: Literal["single", "multi_asset"] = Field(
         default="single",
@@ -235,6 +255,16 @@ class EClinicalWorksIngestionComponent(Component, Model, Resolvable):
             "single unit -- rows from every resource are unioned into one returned DataFrame "
             "tagged by a `_resource_type` column. 'multi_asset': each resource in `resources` is "
             "instead its own independently-materializable asset, keyed `{asset_name}_{resource}`."
+        ),
+    )
+    asset_key_by_resource: Optional[Dict[str, str]] = Field(
+        default=None,
+        description=(
+            "asset_shape='multi_asset' only. {resource_type: full_asset_key_string} -- "
+            "overrides the default '{asset_name}_{ResourceType}' asset key for specific "
+            "resources (e.g. to line up with an existing catalog key). The underlying "
+            "per-resource output name used by Dagster/dlt's own op plumbing is unaffected -- "
+            "only the catalog-facing asset key changes."
         ),
     )
     on_schema_change: Literal["allow_all", "allow_new_columns", "block_all"] = Field(
@@ -307,18 +337,19 @@ class EClinicalWorksIngestionComponent(Component, Model, Resolvable):
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
-        return coerce_field_shapes(data, lists=('owners', 'kinds', 'deps'), csv=('partition_values',), tags=('asset_tags',))
+        return coerce_field_shapes(data, lists=('owners', 'kinds', 'deps', 'extra_resource_types'), csv=('partition_values',), tags=('asset_tags',))
 
     @model_validator(mode="after")
     def _validate_resources(self):
         requested = [r.strip() for r in self.resources.split(",") if r.strip()]
-        unknown = [r for r in requested if r not in _FHIR_RESOURCE_TYPES]
+        allowed = _FHIR_RESOURCE_TYPES | set(self.extra_resource_types or [])
+        unknown = [r for r in requested if r not in allowed]
         if unknown:
             raise ValueError(
                 f"eclinicalworks_ingestion: unrecognized FHIR resource type(s) {unknown!r} -- "
-                f"known types are {sorted(_FHIR_RESOURCE_TYPES)}. Any real FHIR R4 resource "
-                "type works here in principle; this component only validates against the set "
-                "it's been built and tested against."
+                f"known types are {sorted(allowed)}. Any real FHIR R4 resource type works "
+                "against the server itself; add it to extra_resource_types to let this "
+                "component's own validator accept it too."
             )
         return self
 
@@ -411,6 +442,8 @@ class EClinicalWorksIngestionComponent(Component, Model, Resolvable):
                         "data_selector": "entry[*].resource",
                         **({"params": dict(endpoint_params)} if endpoint_params else {}),
                     },
+                    "write_disposition": self.write_disposition,
+                    **({"primary_key": "id"} if self.write_disposition == "merge" else {}),
                 }
                 for r in resources_list
             ],
@@ -565,8 +598,20 @@ class EClinicalWorksIngestionComponent(Component, Model, Resolvable):
 
         from dagster import AssetOut, multi_asset
 
+        # output_names stay the stable '{asset_name}_{resource}' form -- internal
+        # Dagster-op plumbing (selected_output_names / Output(output_name=...)), not the
+        # user-facing asset key. asset_key_by_resource only overrides the ASSET KEY itself,
+        # via AssetOut(key=...) below (same split this repo's dlt_rest_api_source uses).
+        def _resource_asset_key(r):
+            override = (self.asset_key_by_resource or {}).get(r)
+            if override:
+                return AssetKey.from_user_string(override)
+            return AssetKey.from_user_string(output_names[r])
+
+        asset_keys = {r: _resource_asset_key(r) for r in resources_list}
         outs = {
             output_names[r]: AssetOut(
+                key=asset_keys[r],
                 description=f"eClinicalWorks FHIR resource reader: {r}",
                 is_required=False, group_name=group_name, owners=owners,
                 tags=_all_tags, freshness_policy=_freshness_policy,
@@ -597,7 +642,7 @@ class EClinicalWorksIngestionComponent(Component, Model, Resolvable):
                     context.log.warning(f"destination={destination!r} is not SQL-backed; cannot return a DataFrame. Set persist_only=true to silence this warning.")
                 for r in selected:
                     yield MaterializeResult(
-                        asset_key=AssetKey.from_user_string(output_names[r]),
+                        asset_key=asset_keys[r],
                         metadata={
                             "destination": MetadataValue.text(destination or "duckdb (in-memory)"),
                             "dataset_name": MetadataValue.text(dataset_name),

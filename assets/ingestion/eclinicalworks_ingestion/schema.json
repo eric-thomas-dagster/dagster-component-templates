@@ -72,10 +72,37 @@
       "required": false,
       "default": "Patient,Encounter,Observation,Condition,AllergyIntolerance"
     },
+    "extra_resource_types": {
+      "type": "array",
+      "label": "Extra Resource Types",
+      "description": "Additional FHIR R4 resource type names (e.g. 'Practitioner', 'Appointment') to accept in `resources` beyond the built-in validated list. This component's own validation only checks against its built-in list, not FHIR R4's full resource catalog -- any real FHIR R4 resource type name works against the server itself; this field just tells this component's own validator to allow it too.",
+      "required": false,
+      "default": null
+    },
     "page_size": {
       "type": "integer",
       "label": "Page Size",
       "description": "FHIR search '_count' parameter -- page size per request. Unset uses the server's own default.",
+      "required": false,
+      "default": null
+    },
+    "write_disposition": {
+      "type": "string",
+      "label": "Write Disposition",
+      "description": "dlt write_disposition for every FHIR resource. Defaults to 'merge' (keyed on FHIR's own 'id' field, present on every resource type), since the plain REST API source's own default is 'append' -- which would duplicate every row on rerun or backfill. Set 'append' only if you intentionally want each poll to add new rows rather than upsert existing ones by id.",
+      "required": false,
+      "default": "merge",
+      "enum": [
+        "append",
+        "merge",
+        "replace"
+      ],
+      "ui:widget": "select"
+    },
+    "asset_key_by_resource": {
+      "type": "object",
+      "label": "Asset Key By Resource",
+      "description": "asset_shape='multi_asset' only. {resource_type: full_asset_key_string} -- overrides the default '{asset_name}_{ResourceType}' asset key for specific resources (e.g. to line up with an existing catalog key). The underlying per-resource output name used by Dagster/dlt's own op plumbing is unaffected -- only the catalog-facing asset key changes.",
       "required": false,
       "default": null
     },

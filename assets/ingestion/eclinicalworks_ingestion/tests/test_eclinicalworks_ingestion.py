@@ -174,6 +174,64 @@ def test_retry_policy_backoff_fixed_builds_without_crash(monkeypatch):
     assert len(fake_pipeline.run_calls) == 1
 
 
+def test_extra_resource_types_allows_a_resource_outside_the_builtin_list():
+    private_pem, _ = generate_rsa_keypair()
+    component = mod.EClinicalWorksIngestionComponent(
+        **_base_kwargs(private_pem), resources="Patient,Practitioner", extra_resource_types=["Practitioner"],
+    )
+    assert component.resources == "Patient,Practitioner"
+
+
+def test_extra_resource_types_does_not_relax_validation_for_other_unknowns():
+    private_pem, _ = generate_rsa_keypair()
+    with pytest.raises(ValueError, match="unrecognized FHIR resource type"):
+        mod.EClinicalWorksIngestionComponent(
+            **_base_kwargs(private_pem), resources="Patient,NotARealResource", extra_resource_types=["Practitioner"],
+        )
+
+
+def test_write_disposition_defaults_to_merge_keyed_on_id():
+    private_pem, _ = generate_rsa_keypair()
+    component = mod.EClinicalWorksIngestionComponent(**_base_kwargs(private_pem), resources="Patient")
+    config = component._build_rest_api_config(["Patient"], "fake-token")
+    assert config["resources"][0]["write_disposition"] == "merge"
+    assert config["resources"][0]["primary_key"] == "id"
+
+
+def test_write_disposition_append_sets_no_primary_key():
+    private_pem, _ = generate_rsa_keypair()
+    component = mod.EClinicalWorksIngestionComponent(**_base_kwargs(private_pem), resources="Patient", write_disposition="append")
+    config = component._build_rest_api_config(["Patient"], "fake-token")
+    assert config["resources"][0]["write_disposition"] == "append"
+    assert "primary_key" not in config["resources"][0]
+
+
+def test_asset_key_by_resource_overrides_the_default_multi_asset_key():
+    private_pem, _ = generate_rsa_keypair()
+    component = mod.EClinicalWorksIngestionComponent(
+        **_base_kwargs(private_pem), resources="Patient,Encounter", asset_shape="multi_asset",
+        asset_key_by_resource={"Patient": "fhir/patients"},
+    )
+    defs = component.build_defs(context=None)
+    keys = {k.to_user_string() for spec in defs.assets for k in spec.keys}
+    assert "fhir/patients" in keys
+    assert "test_asset_Encounter" in keys
+    assert "test_asset_Patient" not in keys
+
+
+def test_asset_key_by_resource_materializes_under_the_overridden_key(monkeypatch):
+    private_pem, _ = generate_rsa_keypair()
+    install_fake_dlt_and_http(monkeypatch, mod)
+    component = mod.EClinicalWorksIngestionComponent(
+        **_base_kwargs(private_pem), resources="Patient", asset_shape="multi_asset",
+        asset_key_by_resource={"Patient": "fhir/patients"}, persist_only=True,
+    )
+    defs = component.build_defs(context=None)
+    result = dg.materialize(list(defs.assets), resources=defs.resources)
+    materialized_keys = {e.asset_key for e in result.get_asset_materialization_events()}
+    assert dg.AssetKey.from_user_string("fhir/patients") in materialized_keys
+
+
 def test_explicit_token_endpoint_skips_discovery(monkeypatch):
     discovery_called = {"value": False}
 

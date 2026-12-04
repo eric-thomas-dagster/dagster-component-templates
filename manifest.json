@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
   "repository": "https://github.com/eric-thomas-dagster/dagster-component-templates",
-  "last_updated": "2026-12-02",
+  "last_updated": "2026-12-04",
   "components": [
     {
       "id": "ab_controls",
@@ -24498,6 +24498,76 @@
         "extract load",
         "el",
         "read from"
+      ]
+    },
+    {
+      "id": "domo_workspace",
+      "name": "Domo Workspace",
+      "category": "integration",
+      "description": "Push warehouse-computed data into Domo datasets via the Stream API (create execution, upload CSV parts, commit), with per-dataset APPEND/REPLACE/UPSERT update methods, optional cron/daily/weekly/monthly/static/dynamic partitioning, and an optional sensor observing uploads made outside Dagster (Workbench, manual). Source SQL runs against either a SQLAlchemy URL or the Redshift Data API. State-backed: dataset/stream ids are resolved by name once and cached, so code-location reloads make zero Domo API calls.",
+      "path": "integrations/domo_workspace",
+      "tags": [
+        "domo",
+        "bi",
+        "dashboard",
+        "stream-api",
+        "workspace",
+        "reverse-etl"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/domo_workspace/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/domo_workspace/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/domo_workspace/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/domo_workspace/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/domo_workspace/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "requests",
+          "sqlalchemy",
+          "boto3"
+        ]
+      },
+      "component_type": "dagster_community_components.DomoWorkspaceComponent",
+      "icon": "BarChart3",
+      "validation": {
+        "level": "component_only",
+        "last_validated": "2026-12-04"
+      },
+      "agent_hints": {
+        "outputs": [
+          "one_asset_per_configured_domo_dataset",
+          "shared_observation_sensor_opt_in"
+        ],
+        "requires_pip": [
+          "sqlalchemy",
+          "boto3"
+        ],
+        "chains_with": [
+          "warehouse_schema_assets",
+          "aws_redshift",
+          "qlik_cloud_workspace",
+          "enriched_powerbi_workspace"
+        ]
+      },
+      "produces": [
+        "asset",
+        "sensor"
+      ],
+      "stateful": true,
+      "keywords": [
+        "domo",
+        "business intelligence",
+        "bi",
+        "dashboard",
+        "stream api",
+        "oauth2 client credentials",
+        "reverse etl",
+        "workspace",
+        "workspace-style component",
+        "3rd party",
+        "external system"
       ]
     },
     {
@@ -83101,5 +83171,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1541
+  "total": 1542
 }

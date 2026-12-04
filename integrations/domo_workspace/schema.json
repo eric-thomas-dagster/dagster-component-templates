@@ -1,0 +1,152 @@
+{
+  "component_type": "dagster_community_components.DomoWorkspaceComponent",
+  "description": "Push warehouse-computed data into Domo datasets via the Stream API (create execution, upload CSV parts, commit), with per-dataset APPEND/REPLACE/UPSERT update methods, optional cron/daily/weekly/monthly/static/dynamic partitioning, and an optional sensor observing uploads made outside Dagster (Workbench, manual). Source SQL runs against either a SQLAlchemy URL or the Redshift Data API. State-backed: dataset/stream ids are resolved by name once and cached, so code-location reloads make zero Domo API calls.",
+  "category": "integration",
+  "icon": "Database",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "AssetSpec",
+      "description": "One Dagster asset per entry in datasets_by_name. With action=push (default) each materialization runs source_sql and uploads the result to the Domo dataset via the Stream API. With action=noop the asset is declare-only (e.g. the dataset is populated entirely by Domo's own connectors or Workbench). Optional polling_sensor emits AssetObservation for successful Stream executions Dagster did not itself create."
+    }
+  },
+  "attributes": {
+    "domo_instance": {
+      "type": "string",
+      "label": "Domo Instance",
+      "description": "Domo instance subdomain (e.g. 'mycompany' for mycompany.domo.com). Used only for building clickable dashboard links -- all API calls go to api.domo.com.",
+      "required": true
+    },
+    "client_id_env_var": {
+      "type": "string",
+      "label": "Client ID Env Var",
+      "description": "Env var holding the Domo OAuth2 client ID (from developer.domo.com).",
+      "required": true
+    },
+    "client_secret_env_var": {
+      "type": "string",
+      "label": "Client Secret Env Var",
+      "description": "Env var holding the Domo OAuth2 client secret.",
+      "required": true
+    },
+    "demo_mode": {
+      "type": "boolean",
+      "label": "Demo Mode",
+      "description": "Skip real Domo API calls entirely. Dataset/stream lookup returns synthetic ids, push logs a simulated upload lifecycle, the polling sensor simulates an occasional externally-made execution.",
+      "required": false,
+      "default": false,
+      "ui:widget": "checkbox"
+    },
+    "source": {
+      "type": "object",
+      "label": "Source",
+      "description": "Where source_sql is read from: either sqlalchemy_url_env_var (any SQLAlchemy URL) or the redshift_* fields (Redshift Data API, no persistent connection). Required unless every dataset has action=noop.",
+      "required": false,
+      "default": null
+    },
+    "datasets_by_name": {
+      "type": "object",
+      "label": "Datasets By Name",
+      "description": "One entry per Domo dataset, keyed by a short name used for the Dagster asset key (and as the Domo dataset name if dataset_name is omitted). Per-entry keys: dataset_name, dataset_id, key/group_name/description/deps/metadata/tags/kinds/owners, columns ([{name, type}], type one of STRING/DECIMAL/LONG/DOUBLE/DATE/DATETIME -- required for push), source_sql ({partition_key} substituted -- required for push), update_method (APPEND/REPLACE/UPSERT, default REPLACE), upsert_key_columns (required when update_method=UPSERT), action (push/noop, default push), csv_chunk_rows (default 200000).",
+      "required": true
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Dagster asset group.",
+      "required": false,
+      "default": "domo"
+    },
+    "kinds": {
+      "type": "array",
+      "items": {"type": "string"},
+      "label": "Kinds",
+      "description": "Asset kinds badge. Default: ['domo', 'bi'].",
+      "required": false,
+      "default": null,
+      "ui:widget": "list"
+    },
+    "tags": {
+      "type": "object",
+      "label": "Tags",
+      "description": "Additional asset tags.",
+      "required": false,
+      "ui:widget": "key-value"
+    },
+    "owners": {
+      "type": "array",
+      "items": {"type": "string"},
+      "label": "Owners",
+      "description": "Asset owners (team names / email addresses).",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "asset_key_prefix": {
+      "type": "array",
+      "items": {"type": "string"},
+      "label": "Asset Key Prefix",
+      "description": "Prefix for every emitted asset key. Default: ['domo'].",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "polling_sensor": {
+      "type": "boolean",
+      "label": "Polling Sensor",
+      "description": "If true, adds ONE sensor polling GET /v1/streams/{id}/executions for each dataset and emitting AssetObservation for successful executions Dagster itself did not create.",
+      "required": false,
+      "default": false,
+      "ui:widget": "checkbox"
+    },
+    "observation_interval_seconds": {
+      "type": "integer",
+      "label": "Observation Interval (seconds)",
+      "description": "Seconds between sensor polls. Only used when polling_sensor=True.",
+      "required": false,
+      "default": 300
+    },
+    "partition_type": {
+      "type": "string",
+      "label": "Partition Type",
+      "description": "'daily'|'weekly'|'monthly'|'hourly'|'cron'|'static'|'dynamic', or None for unpartitioned. Applies the SAME partitions_def to every dataset.",
+      "required": false,
+      "default": null,
+      "enum": ["daily", "weekly", "monthly", "hourly", "cron", "static", "dynamic"],
+      "ui:widget": "select"
+    },
+    "partition_start": {
+      "type": "string",
+      "label": "Partition Start",
+      "description": "ISO start date for time-based partition types (e.g. '2024-01-01').",
+      "required": false,
+      "default": null
+    },
+    "partition_cron_schedule": {
+      "type": "string",
+      "label": "Partition Cron Schedule",
+      "description": "Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence.",
+      "required": false
+    },
+    "partition_cron_fmt": {
+      "type": "string",
+      "label": "Partition Cron Fmt",
+      "description": "strftime format for partition keys produced by partition_type='cron'.",
+      "default": "%Y-%m-%d",
+      "required": false
+    },
+    "partition_values": {
+      "type": "string",
+      "label": "Partition Values",
+      "description": "Comma-separated values for partition_type='static'.",
+      "required": false,
+      "default": null
+    },
+    "dynamic_partition_name": {
+      "type": "string",
+      "label": "Dynamic Partition Name",
+      "description": "Name for DynamicPartitionsDefinition (when partition_type='dynamic').",
+      "required": false,
+      "default": null
+    }
+  },
+  "tags": ["domo", "bi", "dashboard", "stream-api", "workspace", "reverse-etl"],
+  "name": "Domo Workspace"
+}

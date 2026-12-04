@@ -1,0 +1,65 @@
+# DomoWorkspaceComponent — push warehouse-computed data into Domo datasets via
+# the Stream API, with an optional sensor observing uploads Dagster didn't make
+# (Domo Workbench, manual). Backing API: POST /v1/streams/{id}/executions,
+# PUT .../part/{n}, PUT .../commit.
+
+type: dagster_community_components.DomoWorkspaceComponent
+attributes:
+  # Set true to smoke-test this whole component (dataset/stream lookup,
+  # push, the sensor) with synthetic ids and zero Domo account.
+  demo_mode: false
+
+  domo_instance: mycompany
+  client_id_env_var: DOMO_CLIENT_ID
+  client_secret_env_var: DOMO_CLIENT_SECRET
+
+  # Where source_sql is read from. Option A — any SQLAlchemy URL:
+  source:
+    sqlalchemy_url_env_var: WAREHOUSE_URL
+
+  # Option B — Redshift Data API, no persistent connection:
+  # source:
+  #   redshift_cluster_identifier: my-redshift-cluster
+  #   redshift_database: analytics
+  #   redshift_db_user: admin
+  #   redshift_region: us-east-1
+
+  # One entry per Domo dataset. The mapping key becomes the Dagster asset
+  # key (["domo", <key>]) and the Domo dataset name, unless overridden below.
+  datasets_by_name:
+    site_kpis:
+      dataset_name: "Site KPIs"
+      deps: [marts/site_kpis]
+      description: "Daily KPI rollup per site, for the Ops dashboard."
+      columns:
+        - { name: business_date, type: DATE }
+        - { name: site_id, type: STRING }
+        - { name: revenue, type: DECIMAL }
+        - { name: units_shipped, type: LONG }
+      source_sql: >
+        SELECT business_date, site_id, revenue, units_shipped
+        FROM marts.site_kpis
+        WHERE business_date = '{partition_key}'
+      update_method: REPLACE   # APPEND | REPLACE | UPSERT
+      # upsert_key_columns: [business_date, site_id]   # required when update_method=UPSERT
+
+    # A dataset Domo's own connectors (or a human in Workbench) populate --
+    # Dagster only tracks it for lineage/polling, never pushes to it.
+    raw_salesforce_opportunities:
+      dataset_name: "Salesforce Opportunities (Domo connector)"
+      action: noop
+
+  group_name: domo_bi
+  # kinds: [domo, bi]
+  # tags: {tier: production}
+  # owners: [data-platform@acme.com]
+  # asset_key_prefix: [domo]
+
+  # Opt-in polling sensor — emits AssetObservation for successful Stream
+  # executions Dagster did not itself create (Workbench, manual, another
+  # tool). Dagster's own pushes are never double-reported.
+  polling_sensor: true
+  observation_interval_seconds: 300
+
+  # partition_type: daily
+  # partition_start: "2024-01-01"

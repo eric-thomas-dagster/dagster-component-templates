@@ -91,10 +91,17 @@ def _resolve_override_deps(asset_overrides: Optional[Dict[str, "AssetOverride"]]
     return [dg.AssetKey(d.split("/")) if "/" in d else dg.AssetKey(d) for d in ov.depends_on]
 
 
-def _build_partitions_def(partition_type, partition_start, partition_values, dynamic_partition_name, cron_schedule, cron_fmt):
-    """Identical logic to sql_server_stored_procedure_workspace's own
-    `_build_sql_server_partitions_def` -- duplicated, not imported (components
-    in this registry are self-contained, see tests/test_self_contained.py)."""
+def _build_partitions_def(
+    partition_type, partition_start, partition_values, dynamic_partition_name,
+    cron_schedule, cron_fmt, end_offset=0, timezone=None,
+):
+    """Same shape as aws_glue/step_functions_asset's own `_build_partitions_def`
+    -- duplicated, not imported (components in this registry are self-
+    contained, see tests/test_self_contained.py). `end_offset`/`timezone` are
+    repo-wide coverage (see tests/test_partition_end_offset_coverage.py,
+    681 components): end_offset=0 (default) means a time-based partition set
+    only ever holds COMPLETED windows; set end_offset=1 to include the
+    current, still-in-progress window."""
     from dagster import (
         DailyPartitionsDefinition, WeeklyPartitionsDefinition, MonthlyPartitionsDefinition,
         HourlyPartitionsDefinition, StaticPartitionsDefinition, DynamicPartitionsDefinition,
@@ -106,17 +113,17 @@ def _build_partitions_def(partition_type, partition_start, partition_values, dyn
     if partition_type in ("daily", "weekly", "monthly", "hourly", "cron") and not partition_start:
         raise ValueError(f"partition_type={partition_type!r} requires partition_start (ISO date, e.g. '2024-01-01').")
     if partition_type == "daily":
-        return DailyPartitionsDefinition(start_date=partition_start)
+        return DailyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
     if partition_type == "weekly":
-        return WeeklyPartitionsDefinition(start_date=partition_start)
+        return WeeklyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
     if partition_type == "monthly":
-        return MonthlyPartitionsDefinition(start_date=partition_start)
+        return MonthlyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
     if partition_type == "hourly":
-        return HourlyPartitionsDefinition(start_date=partition_start)
+        return HourlyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
     if partition_type == "cron":
         if not cron_schedule:
             raise ValueError("partition_type='cron' requires partition_cron_schedule, e.g. '0 0 * * 1-5' for weekdays only.")
-        return TimeWindowPartitionsDefinition(start=partition_start, fmt=cron_fmt, cron_schedule=cron_schedule)
+        return TimeWindowPartitionsDefinition(start=partition_start, fmt=cron_fmt, cron_schedule=cron_schedule, end_offset=end_offset, timezone=timezone)
     if partition_type == "static":
         if isinstance(partition_values, (list, tuple)):
             values = [str(v).strip() for v in partition_values if str(v).strip()]
@@ -281,6 +288,8 @@ class AWSRedshiftComponent(StateBackedComponent, dg.Model, dg.Resolvable):
     partition_cron_fmt: Optional[str] = Field(default="%Y-%m-%d", description="strftime format for partition keys produced by partition_type='cron'.")
     partition_values: Optional[Union[str, List[str]]] = Field(default=None, description="Comma-separated values for partition_type='static'.")
     dynamic_partition_name: Optional[str] = Field(default=None, description="Name for DynamicPartitionsDefinition (when partition_type='dynamic').")
+    partition_end_offset: int = Field(default=0, description="Passed through to the underlying time-based partitions definition. 0 (default) excludes the current, still-in-progress window; 1 includes it.")
+    partition_timezone: Optional[str] = Field(default=None, description="IANA timezone for the underlying time-based partitions definition (defaults to UTC).")
 
     defs_state: ResolvedDefsStateConfig = Field(default_factory=DefsStateConfigArgs.local_filesystem)
 
@@ -667,6 +676,7 @@ class AWSRedshiftComponent(StateBackedComponent, dg.Model, dg.Resolvable):
         partitions_def = _build_partitions_def(
             self.partition_type, self.partition_start, self.partition_values,
             self.dynamic_partition_name, self.partition_cron_schedule, self.partition_cron_fmt or "%Y-%m-%d",
+            end_offset=self.partition_end_offset, timezone=self.partition_timezone,
         )
 
         assets: List[Any] = []

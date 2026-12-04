@@ -204,6 +204,20 @@
       "description": "Name for DynamicPartitionsDefinition (when partition_type='dynamic').",
       "required": false,
       "default": null
+    },
+    "partition_end_offset": {
+      "type": "integer",
+      "label": "Partition End Offset",
+      "description": "Passed through to the underlying time-based partitions definition. 0 (default) excludes the current, still-in-progress window; 1 includes it.",
+      "required": false,
+      "default": 0
+    },
+    "partition_timezone": {
+      "type": "string",
+      "label": "Partition Timezone",
+      "description": "IANA timezone for the underlying time-based partitions definition (defaults to UTC).",
+      "required": false,
+      "default": null
     }
   },
   "tags": [

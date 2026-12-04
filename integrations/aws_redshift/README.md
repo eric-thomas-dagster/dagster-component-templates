@@ -43,6 +43,8 @@ botocore>=1.29.0
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence. |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. |
 | `partition_values` | `Union[str, List[str]]` | — | Comma-separated values for partition_type='static'. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying time-based partitions definition. 0 (default) excludes the current, still-in-progress window; 1 includes it. |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying time-based partitions definition (defaults to UTC). |
 
 ### Source / target
 

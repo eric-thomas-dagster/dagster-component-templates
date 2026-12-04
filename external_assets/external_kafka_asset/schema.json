@@ -138,6 +138,29 @@
       "required": false,
       "default": null
     },
+    "kinds": {
+      "type": "array",
+      "items": {"type": "string"},
+      "label": "Kinds",
+      "description": "Asset kinds badge, replacing the default. Default: ['kafka', 'streaming'].",
+      "required": false,
+      "default": null,
+      "ui:widget": "list"
+    },
+    "s3_sink": {
+      "type": "object",
+      "label": "S3 Sink",
+      "description": "Optional Kafka Connect S3 sink connector flushing this topic's data to S3 (bucket, region_name, topics_dir). When set (with a daily/weekly/monthly/hourly/cron partitions_def), the sensor also checks whether an object under '{topics_dir}/{topic}/' has a LastModified after a given partition's window end, confirming that partition once it has -- Kafka offsets existing doesn't mean the data has landed in S3 for downstream consumers.",
+      "required": false,
+      "default": null
+    },
+    "s3_sink_max_partitions_per_tick": {
+      "type": "integer",
+      "label": "S3 Sink Max Partitions Per Tick",
+      "description": "Max not-yet-confirmed partitions (oldest first) to check against S3 per sensor tick, per topic. Bounds the catch-up cost on the first tick against a long-lived partitions_def.",
+      "required": false,
+      "default": 10
+    },
     "partition_cron_schedule": {
       "type": "string",
       "label": "Partition Cron Schedule",

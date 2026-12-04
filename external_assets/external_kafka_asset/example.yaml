@@ -4,3 +4,16 @@ attributes:
   bootstrap_servers: localhost:9092
   topic: orders
   group_name: kafka_sources
+  # kinds: [kafka, streaming]   # default; override to replace the badge
+
+  # A downstream consumer reads this topic's data from a Kafka Connect S3
+  # sink connector's output, not from Kafka directly -- "the offset exists"
+  # doesn't mean that data has landed in S3 yet. Requires a time-based
+  # partitions_def (daily/weekly/monthly/hourly/cron); confirms each
+  # partition once, cursored, never re-checked after confirmation.
+  # create_observation_sensor: true
+  # partition_type: daily
+  # partition_start: "2024-01-01"
+  # s3_sink:
+  #   bucket: my-kafka-sink-bucket
+  #   topics_dir: topics   # keys like topics/orders/...

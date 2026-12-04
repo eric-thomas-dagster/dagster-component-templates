@@ -17,6 +17,75 @@ def _safe_sensor_name_part(s: str) -> str:
     into a valid Dagster sensor-name fragment (must match ^[A-Za-z0-9_]+$)."""
     return re.sub(r"[^A-Za-z0-9_]", "_", s)
 
+
+def _s3_sink_check_landed_partitions(
+    entries, s3_sink, partitions_def, event_cls, confirmed_by_key, max_per_tick, context,
+):
+    """For each entry, check whether a Kafka Connect S3 sink has flushed
+    anything under '{topics_dir}/{topic}/' with a LastModified after a given
+    (not-yet-confirmed) partition's window end -- Kafka offsets existing
+    doesn't mean a downstream consumer reading the sink's S3 output can see
+    that day's data yet. Reuses the exact boto3 list_objects_v2/paginator
+    idiom `external_s3_asset`'s own sensor already uses. Returns
+    (new_events, updated confirmed_by_key dict)."""
+    if partitions_def is None or not hasattr(partitions_def, "time_window_for_partition_key"):
+        return [], confirmed_by_key  # only time-window partitions_defs have a window to compare against
+
+    try:
+        import boto3
+    except ImportError:
+        context.log.warning("s3_sink is configured but boto3 is not installed -- skipping S3 landing checks this tick.")
+        return [], confirmed_by_key
+
+    try:
+        s3 = boto3.client("s3", region_name=s3_sink.region_name)
+    except Exception as ex:
+        context.log.error(f"s3_sink: boto3 client construction failed: {ex}")
+        return [], confirmed_by_key
+
+    new_events = []
+    updated = dict(confirmed_by_key)
+
+    all_keys = partitions_def.get_partition_keys()  # already respects this component's own end_offset
+    for e in entries:
+        key_str = e["key"]
+        confirmed = set(updated.get(key_str, []))
+        unconfirmed = [k for k in all_keys if k not in confirmed][:max_per_tick]
+        if not unconfirmed:
+            continue
+
+        prefix = f"{s3_sink.topics_dir}/{e['topic']}/"
+        latest = None
+        try:
+            for page in s3.get_paginator("list_objects_v2").paginate(Bucket=s3_sink.bucket, Prefix=prefix):
+                for o in page.get("Contents", []):
+                    lm = o.get("LastModified")
+                    if lm and (latest is None or lm > latest):
+                        latest = lm
+        except Exception as ex:
+            context.log.error(f"s3_sink: list s3://{s3_sink.bucket}/{prefix} failed: {ex}")
+            continue
+        if latest is None:
+            continue  # nothing has ever landed for this topic yet
+
+        for partition_key in unconfirmed:
+            window_end = partitions_def.time_window_for_partition_key(partition_key).end
+            if latest <= window_end:
+                continue  # most recent flush is still before this partition's window closed
+            new_events.append(event_cls(
+                asset_key=dg.AssetKey.from_user_string(key_str),
+                partition=partition_key,
+                metadata={
+                    "s3_sink/bucket": s3_sink.bucket,
+                    "s3_sink/prefix": prefix,
+                    "s3_sink/last_modified": latest.isoformat(),
+                },
+            ))
+            confirmed.add(partition_key)
+        updated[key_str] = sorted(confirmed)
+
+    return new_events, updated
+
 def _build_partitions_def(
     partition_type,
     partition_start,
@@ -178,6 +247,18 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+class KafkaS3SinkConfig(dg.Model):
+    """A Kafka Connect S3 sink connector flushing this topic's data to S3 --
+    separate from this component's own Kafka offset observation, since
+    "the offset exists" doesn't mean "the day's data has landed in S3" for
+    downstream consumers reading from the sink's output, not from Kafka
+    directly."""
+
+    bucket: str = Field(description="S3 bucket the Kafka Connect S3 sink connector writes to.")
+    region_name: Optional[str] = Field(default=None, description="AWS region for the S3 client. Defaults to boto3's own region resolution.")
+    topics_dir: str = Field(default="topics", description="S3 key prefix under which the sink connector organizes per-topic output (e.g. 'topics' for keys like 'topics/<topic>/...').")
+
+
 class ExternalKafkaAsset(dg.Component, dg.Model, dg.Resolvable):
     bootstrap_servers: str = Field(description="Comma-separated Kafka broker addresses")
     asset_key: Optional[str] = Field(
@@ -298,11 +379,34 @@ class ExternalKafkaAsset(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description="Multi-axis partition spec; overrides flat fields when set.",
     )
+    kinds: Optional[List[str]] = Field(
+        default=None,
+        description="Asset kinds badge, replacing the default. Default: ['kafka', 'streaming'].",
+    )
+    s3_sink: Optional[KafkaS3SinkConfig] = Field(
+        default=None,
+        description=(
+            "Optional Kafka Connect S3 sink connector flushing this topic's data to S3. When set "
+            "(and create_observation_sensor=true with a daily/weekly/monthly/hourly/cron "
+            "partitions_def), the sensor also checks whether an object under "
+            "'{topics_dir}/{topic}/' has a LastModified after a given partition's window end, and "
+            "once confirmed emits a partitioned observation/materialization for that partition -- "
+            "once per partition, cursored, never re-emitted after it's confirmed."
+        ),
+    )
+    s3_sink_max_partitions_per_tick: int = Field(
+        default=10,
+        description=(
+            "Max not-yet-confirmed partitions (oldest first) to check against S3 per sensor tick, "
+            "per topic. Bounds the catch-up cost on the first tick against a long-lived "
+            "partitions_def; remaining partitions are picked up on later ticks."
+        ),
+    )
 
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
-        return coerce_field_shapes(data, lists=(), csv=('partition_values',), tags=())
+        return coerce_field_shapes(data, lists=('kinds',), csv=('partition_values',), tags=())
 
     def _resolve_topic_entries(self) -> List[Dict[str, Any]]:
         """Normalize the single-topic (asset_key/topic) and multi-topic (topics:) shapes
@@ -373,6 +477,7 @@ class ExternalKafkaAsset(dg.Component, dg.Model, dg.Resolvable):
     cron_fmt=self.partition_cron_fmt or "%Y-%m-%d", end_offset=self.partition_end_offset, timezone=self.partition_timezone,
 )
 
+        spec_kinds = set(self.kinds) if self.kinds else {"kafka", "streaming"}
         specs = []
         for e in entries:
             metadata = {
@@ -386,7 +491,7 @@ class ExternalKafkaAsset(dg.Component, dg.Model, dg.Resolvable):
                 key=dg.AssetKey.from_user_string(e["key"]),
                 group_name=e["group_name"],
                 description=e["description"] or f"Kafka topic {e['topic']}",
-                kinds={"kafka", "streaming"},
+                kinds=spec_kinds,
                 deps=[dg.AssetKey.from_user_string(d) for d in e["deps"]] if e["deps"] else None,
                 owners=e["owners"] or None,
                 metadata=metadata,
@@ -419,6 +524,23 @@ class ExternalKafkaAsset(dg.Component, dg.Model, dg.Resolvable):
             _event_cls = dg.AssetMaterialization if _self.emit_materialization else dg.AssetObservation
             events = []
 
+            cursor_state = json.loads(context.cursor) if context.cursor else {}
+            confirmed_by_key = cursor_state.get("s3_sink_confirmed", {})
+
+            def _finish(events):
+                if _self.s3_sink:
+                    s3_events, new_confirmed = _s3_sink_check_landed_partitions(
+                        _entries, _self.s3_sink, partitions_def, _event_cls, confirmed_by_key,
+                        _self.s3_sink_max_partitions_per_tick, context,
+                    )
+                    events = events + s3_events
+                    new_cursor = json.dumps({"s3_sink_confirmed": new_confirmed})
+                else:
+                    new_cursor = context.cursor or ""
+                if not events:
+                    return dg.SensorResult(cursor=new_cursor, skip_reason="no topics observed this tick")
+                return dg.SensorResult(asset_events=events, cursor=new_cursor)
+
             # ── Resource-backed path (preferred): one client.observe() call per topic ──
             if resource_key:
                 client = getattr(context.resources, resource_key, None)
@@ -436,9 +558,7 @@ class ExternalKafkaAsset(dg.Component, dg.Model, dg.Resolvable):
                         metadata=observed,
                         tags={DATA_VERSION_TAG: data_version} if data_version else None,
                     ))
-                if not events:
-                    return dg.SensorResult(skip_reason="no topics observed this tick")
-                return dg.SensorResult(asset_events=events)
+                return _finish(events)
 
             # ── Native kafka-python path: ONE connection, polled for every topic ──
             try:
@@ -479,8 +599,6 @@ class ExternalKafkaAsset(dg.Component, dg.Model, dg.Resolvable):
             finally:
                 consumer.close()
 
-            if not events:
-                return dg.SensorResult(skip_reason="no topics observed this tick")
-            return dg.SensorResult(asset_events=events)
+            return _finish(events)
 
         return dg.Definitions(assets=specs, sensors=[_kafka_obs])

@@ -201,6 +201,39 @@ def test_sensor_waits_for_approval_then_requests_exactly_one_resume_and_the_resu
     assert reqs == [] and "no parked" in why
 
 
+def test_plan_step_before_a_park_gate_round_chain_runs_once_then_is_not_redone_on_resume(mod, fake_litellm, tmp_path):
+    """A `plan` step (per_step_ops=True -- the round-chain design) sits BEFORE an approve/park gate. First run:
+    the round chain executes for real and parks. Resumed run: every round op short-circuits via `__resume__` (no
+    new planner/task LLM calls at all -- confirmed by call count), the gate resumes, and publish reads the
+    checkpointed plan result. Exercises the exact interaction the round redesign's own module comment calls out
+    as needing live verification, not just unit-level op checks."""
+    fake_litellm.reply(json.dumps({"steps": [{"id": "s1", "task": "find the fact"}]}))
+    fake_litellm.reply("fact: 42")
+    fake_litellm.reply("FINAL: the answer is 42")
+
+    plan_step = {"id": "plan", "op": "plan", "model": "m", "max_steps": 1}
+    gate = {"id": "gate", "op": "approve", "source": "plan", "approval_dir": str(tmp_path / "approvals"), "mode": "park", "key": "k1"}
+    publish = {"id": "publish", "op": "llm_call", "model": "m", "prompt_template": "Publish: {text}", "source": "gate"}
+    p = Pipe(mod, tmp_path, per_step_ops=True, steps=[plan_step, gate, publish], outputs={"assets": ["plan", "gate", "publish"]})
+
+    r1 = p.run()
+    assert mats(r1) == ["p_plan"]  # parked at the gate -- plan is final this run
+    names = [e.step_key for e in r1.all_events if e.event_type_value == "STEP_SUCCESS" and e.step_key]
+    assert any(n.endswith(".p_plan__round_1_plan") for n in names)
+    assert any(n.endswith(".p_plan__round_1_task[s1]") for n in names)
+    calls_before_resume = len(fake_litellm.calls)
+
+    p.approve()
+    (rr,), _ = p.tick()
+    fake_litellm.reply("PUBLISHED: 42")  # the only new LLM call the resumed run should make
+    r2 = p.resume(rr)
+    assert r2.success
+    assert len(fake_litellm.calls) == calls_before_resume + 1  # the round chain made ZERO new planner/task calls
+    assert sorted(mats(r2)) == ["p_gate", "p_publish"]
+    publish_prompt = json.dumps(fake_litellm.calls[-1]["messages"])
+    assert "the answer is 42" in publish_prompt  # publish's prompt read the checkpointed plan result, not a redo
+
+
 @BOTH
 def test_rejection_follows_on_reject(mod, fk, tmp_path, per_step_ops):
     p = Pipe(mod, tmp_path, per_step_ops)

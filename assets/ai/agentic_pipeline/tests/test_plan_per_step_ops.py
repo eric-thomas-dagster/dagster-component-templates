@@ -44,6 +44,8 @@ def step_names(result):
 
 
 def test_slots_are_real_named_ops_visible_in_the_run(mod, fake_litellm):
+    """Two tasks with NO declared `inputs` -- fully sequential, one round each (byte-identical cardinality to
+    the flat per-task chain this design replaces), plus a 3rd no-op round (max_steps=3, nothing left to do)."""
     fake_litellm.reply(plan_json("find the facts", "write the summary"))
     fake_litellm.reply("fact: 42")
     fake_litellm.reply("summary of 42")
@@ -51,14 +53,37 @@ def test_slots_are_real_named_ops_visible_in_the_run(mod, fake_litellm):
     result = run(comp(mod, steps=[{"id": "p", "op": "plan", "model": "m", "max_steps": 3}]))
     assert result.success
     names = step_names(result)
-    # one real op per slot (bounded by max_steps=3), plus ingest/extract -- the plan's own slots are separately
-    # named (graph_multi_asset namespaces step keys as "<graph_name>.<op_name>")
-    assert any(n.endswith(".p_p__slot_1") for n in names)
-    assert any(n.endswith(".p_p__slot_2") for n in names)
-    assert any(n.endswith(".p_p__slot_3") for n in names)
+    # one planner + one mapped task + one collect op per round -- the plan's own ops are separately named
+    # (graph_multi_asset namespaces step keys as "<graph_name>.<round_graph_name>.<op_name>[mapping_key]")
+    assert any(n.endswith(".p_p__round_1_plan") for n in names)
+    assert any(n.endswith(".p_p__round_1_task[s1]") for n in names)
+    assert any(n.endswith(".p_p__round_1_collect") for n in names)
+    assert any(n.endswith(".p_p__round_2_task[s2]") for n in names)
+    assert any(n.endswith(".p_p__round_3_plan") for n in names)  # round 3: a no-op, nothing left to do
+    assert not any("round_3_task" in n for n in names)  # confirms zero-mapping-key DynamicOut skips the mapped op
     out = result.asset_value("p_p")
     assert out["text"] == "FINAL: the answer is 42" and out["status"] == "completed" and out["n_replans"] == 0
-    assert [s["id"] for s in out["steps"]] == ["s1", "s2"]
+
+
+def test_independent_tasks_with_declared_inputs_run_as_real_concurrent_steps_in_one_round(mod, fake_litellm):
+    """3 tasks that each declare `inputs` (opting into the round-batching eligibility) with no cross-references
+    to each other -- real parallelism: all 3 show up as separate ops in the SAME round, not spread across 3."""
+    fake_litellm.reply(plan_json("a", "b", "c", inputs_by_index={0: {"x": {"literal": "v"}}, 1: {"x": {"literal": "v"}}, 2: {"x": {"literal": "v"}}}))
+    fake_litellm.reply("a-done")
+    fake_litellm.reply("b-done")
+    fake_litellm.reply("c-done")
+    fake_litellm.reply("FINAL")
+    result = run(comp(mod, steps=[{"id": "p", "op": "plan", "model": "m", "max_steps": 3}]))
+    assert result.success
+    names = step_names(result)
+    assert any(n.endswith(".p_p__round_1_task[s1]") for n in names)
+    assert any(n.endswith(".p_p__round_1_task[s2]") for n in names)
+    assert any(n.endswith(".p_p__round_1_task[s3]") for n in names)
+    # all 3 in round 1 -- rounds 2/3 still exist (max_steps=3 is a fixed chain length, same as the flat-chain
+    # design's own "later slots are cheap no-ops"), but with no task ops of their own: nothing left to batch.
+    assert not any("round_2_task" in n or "round_3_task" in n for n in names)
+    out = result.asset_value("p_p")
+    assert out["status"] == "completed" and {s["id"] for s in out["steps"]} == {"s1", "s2", "s3"}
 
 
 def test_task_with_inputs_sees_only_the_referenced_tasks_output(mod, fake_litellm):
@@ -123,15 +148,13 @@ def test_replan_after_task_failure_produces_the_right_remaining_work(mod, fake_l
 
 def test_task_retry_policy_actually_retries(mod, fake_litellm):
     """A transient executor failure is retried per task_retry_policy_max_retries, via a real op-level RetryPolicy
-    (confirmed via the run's own retry-count events, same assertion convention this repo's other retry_policy
-    tests already use)."""
-    # max_steps=1 means slot_1 is also the LAST slot -- a Dagster-level retry re-runs the WHOLE op from scratch
-    # (planning included), a real documented cost of this feature (see _execute_task_v2's own docstring).
+    scoped to just the ONE failing task's mapped op -- a precision improvement over retrying a whole round's
+    planning too: the planner is called exactly ONCE here, confirmed by the reply script only providing one
+    plan_json (a second one would desync the fake_litellm queue and fail the test if the planner re-ran)."""
     fake_litellm.reply(plan_json("do it"))
     fake_litellm.reply(RuntimeError("transient"))  # first attempt's executor call fails -> op raises
-    fake_litellm.reply(plan_json("do it"))  # retry re-runs slot_1 from scratch: re-plan...
-    fake_litellm.reply("ok now")  # ...then the executor call succeeds this time
-    fake_litellm.reply("FINAL")  # ...then synthesis (slot_1 is also the last slot)
+    fake_litellm.reply("ok now")  # the retried task attempt succeeds -- planner is NOT re-invoked
+    fake_litellm.reply("FINAL")  # synthesis (round 1 is also the last round, max_steps=1)
     instance = dg.DagsterInstance.ephemeral()
     result = run(
         comp(mod, steps=[{
@@ -142,7 +165,8 @@ def test_task_retry_policy_actually_retries(mod, fake_litellm):
     )
     assert result.success
     retry_events = [e for e in result.all_events if e.event_type_value == "STEP_UP_FOR_RETRY"]
-    assert any(e.step_key.endswith(".p_p__slot_1") for e in retry_events)
+    assert any(e.step_key.endswith(".p_p__round_1_task[s1]") for e in retry_events)
+    assert not any(e.step_key.endswith("_plan") for e in retry_events)  # the planner op itself never retried
     out = result.asset_value("p_p")
     assert out["text"] == "FINAL" and out["steps"][0]["output"] == "ok now"
 

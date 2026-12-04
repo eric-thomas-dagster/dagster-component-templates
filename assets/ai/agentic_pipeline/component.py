@@ -7209,57 +7209,82 @@ def _do_plan(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
     }
 
 
-# ── plan, per_step_ops=True: each planned TASK is a real Dagster op ─────────
+# ── plan, per_step_ops=True: each planned TASK is a real Dagster op, independent ──
+# ── tasks run as genuine concurrent steps, round by round ────────────────────────
 #
 # `_do_plan` above runs the planner call, every task's execution, verification and
 # replanning all inside ONE opaque Python function -- a single Dagster step, with no
-# per-task retries/logs/lineage. In per_step_ops=True mode that is avoidable: a plan
-# step is expanded (see `_build_per_step_ops_defs`'s `step_ops` construction) into a
-# FIXED chain of up to `max_steps` real ops ("slots"), each taking/returning the whole
-# pipeline `state` dict exactly like every other step op already does. A slot either
-# does real work (plans on slot 1, executes+verifies one task, replans the remaining
-# queue on failure) or is a cheap no-op pass-through once the plan finished early --
-# either way it is a real, named Dagster step, with its own optional RetryPolicy
-# (`task_retry_policy_*` on PlanStep). The LAST slot always synthesizes and writes
-# `state[step_id]` in the exact same shape `_do_plan`'s return dict already uses, so
-# every downstream consumer (sinks, other steps' `source`/`inputs`, the extract op)
-# sees an identical output contract regardless of which mode built it.
+# per-task retries/logs/lineage. In per_step_ops=True mode that is avoidable.
 #
-# Why a fixed sequential chain and not Dagster's own DynamicOutput/.map()/.collect():
-# DynamicOutput genuinely solves "N of M possible tasks, each a real step, a final
-# step that always runs over however many completed" -- confirmed live in this same
-# session. But .map()'d tasks run independently, blind to each other's results, which
-# would break what makes `plan` useful: task 2's prompt needs task 1's REAL output
-# (sequential context), and a failed verification needs to replan the REMAINING work
-# adaptively. A flat fan-out can't do either without a real quality loss. The fixed
-# chain keeps today's sequential/adaptive behavior byte-identical -- each hop is just
-# a real op now instead of a Python loop iteration.
+# A plan step is expanded (see `_build_per_step_ops_defs`'s `step_ops` construction)
+# into a FIXED chain of up to `max_steps` ROUND graphs (`@dg.graph`-composed
+# callables, each taking/returning the whole pipeline `state` dict exactly like a
+# plain step op does -- confirmed live that a graph-composed callable slots into the
+# existing `for step_op in step_ops: state = step_op(state)` loop with zero changes
+# to that loop). Each round is itself three real ops:
+#   1. a planner op: builds the initial plan on round 1 (or replans after a prior
+#      round's failure), then picks a BATCH of tasks ready to run this round -- the
+#      longest prefix of the remaining queue whose `inputs.<port>.from` references
+#      are all already in `done` (never each other -- see below) -- and yields one
+#      `DynamicOutput` per task in that batch (empty batch = zero DynamicOutputs,
+#      confirmed live: `.collect()` on zero mapped outputs is a clean `[]`, no dummy
+#      pass-through task needed).
+#   2. a mapped per-task op, ONE REAL STEP PER TASK in the batch -- own retries (now
+#      scoped to just that task, not the whole round -- a precision improvement over
+#      an earlier version of this design, which retried a whole slot's planning too),
+#      own logs, own lineage node (named by its task id, the DynamicOutput mapping
+#      key). Dagster's own executor is free to run these concurrently: there is no
+#      data dependency between them.
+#   3. a collector op: merges the batch's results into `done`, decides whether to
+#      replan (same `max_replans` cap as before, now incremented once per round with
+#      any failure rather than once per failed task, since several can fail in one
+#      round), and -- only on the LAST round (index == max_steps, same as the
+#      original design: a plan that finishes early just leaves later rounds as cheap
+#      no-ops, finalization is always deferred to the end) -- synthesizes and writes
+#      `state[step_id]` in the exact same shape `_do_plan`'s return dict uses, so every
+#      downstream consumer (sinks, other steps' `source`/`inputs`, the extract op)
+#      sees an identical output contract regardless of which mode built it.
 #
-# Why this is per_step_ops=True only: a single `@asset` function body (bundled mode)
-# cannot do real graph-level op composition at all -- not a missing feature, a
-# structural fact about how Dagster ops compose. So there is no meaningful toggle to
-# expose: per_step_ops=True gets this automatically, bundled mode keeps `_do_plan`
-# completely unchanged because it has no other option.
+# Why this needed a second look: an EARLIER version of this file tried a flat,
+# single-task-per-slot sequential chain and documented true parallelism as an
+# unclosed, structural gap -- reasoning that `.map()`'d tasks run blind to each
+# other, which would break `plan`'s real value (task N's prompt needing task N-1's
+# REAL output; a failed verification replanning the REMAINING work adaptively). That
+# conclusion was right for a FLAT fan-out, but wrong that no design could thread the
+# needle: nesting a DynamicOutput/.map()/.collect() sub-graph INSIDE one link of the
+# outer sequential chain gets both at once -- real concurrent steps for tasks that
+# are actually independent, confirmed live, while full sequential/adaptive context
+# is preserved ACROSS rounds (a round only starts once the PRIOR round's collector
+# has actually run, so every earlier round's real results are in `done` before the
+# next round's batch is even chosen).
 #
 # `needs` (AIP-113's "this task's context comes from these specific other tasks"):
-# this component already has a general named-port system -- `inputs: {port: {from:
-# step_id}}, resolved by `_resolve_inputs`/`_substitute_ports`. A planned task's own
-# `inputs: {port: {from: task_id}}` is the exact same idea, one level down (task ids
-# within a plan, not pipeline step ids) -- so `_build_task_context_v2` below builds a
-# task's prompt from ONLY the ports it actually named, the same "## port\n{value}"
-# labeling `_do_synthesize`'s own default prompt_template already uses, instead of
-# dumping every completed task's output into every prompt regardless of relevance.
-# `_validate_plan_inputs` enforces that a task's `inputs.<port>.from` can only name an
-# EARLIER task (in the same plan, or already completed from a prior replan round) --
-# the "validate against a declared contract" step AIP-113 itself requires, applied to
-# topological soundness rather than a closed operator catalog (this step has always
-# been free-text/open-ended, not typed catalog entries -- that stays true here).
+# unchanged from the flat-chain version -- this component already has a general
+# named-port system (`inputs: {port: {from: step_id}}`, resolved by
+# `_resolve_inputs`/`_substitute_ports`), and a planned task's own `inputs: {port:
+# {from: task_id}}` is the same idea one level down. `_build_task_context_v2` builds
+# a task's prompt from ONLY the ports it actually named. `_validate_plan_inputs`
+# (reused byte-for-byte from the flat-chain version, not rewritten) already enforces
+# that `inputs.<port>.from` can only name an EARLIER task in the same plan or an
+# already-done one -- which turns out to be exactly the invariant the round-batcher
+# needs too: it scans the queue in that same order and stops extending the current
+# batch the moment it reaches a task whose deps aren't satisfied by `done` alone (an
+# intra-batch dependency is a dependency on a task NOT YET in `done`, since tasks
+# never add themselves to `done` until their own round's collector runs) -- so a
+# planner that expresses "s2 needs s1" within one response is automatically split
+# across two rounds, no rejection or re-prompt needed, no new validator required.
+# This is a real improvement over an initial design sketch for this change, which
+# would have rejected/re-prompted on any same-batch reference -- unnecessary and a
+# needless behavior change for plans that were already valid under the flat chain.
 #
-# Honest, confirmed limit this does NOT close: two tasks with no data dependency on
-# each other still run in strict chain order, one slot after another -- no wall-clock
-# parallelism recovery. A later version could batch needs-independent ready tasks
-# within one slot via this file's own existing thread/process-pool `.map()` pattern
-# (see the `pool.map(` call sites elsewhere in this file); out of scope here.
+# Honest, narrower limit this does NOT close: `.collect()` is a ROUND-level barrier
+# -- a task in round 2 still waits for EVERY task in round 1 to finish, even ones it
+# doesn't actually depend on, because the round boundary is where Dagster's own
+# dynamic-fan-in happens. Fully fine-grained "start the instant your own specific
+# dependencies are done, regardless of what else in an earlier round is still
+# running" scheduling remains out of reach without sacrificing either lineage
+# accuracy or race-condition safety -- a real, narrower, and more honestly stated
+# ceiling than "no parallelism recovery at all."
 
 _PLAN_JSON_HINT_V2 = (
     'Return ONLY JSON of the form {"steps": [{"id": "s1", "task": "what to do", '
@@ -7396,34 +7421,90 @@ def _plan_task_retry_policy(step: dict):
     return dg.RetryPolicy(max_retries=max_retries, delay=step.get("task_retry_policy_delay_seconds") or 1, backoff=backoff)
 
 
-def _make_plan_slot_ops(step: dict, *, prefix: str, fo_op_guard, required_resource_keys: set):
-    """Builds the fixed chain of up to `max_steps` real ops for a `plan` step (per_step_ops=True only) -- see the
-    module comment above `_PLAN_JSON_HINT_V2` for the full design rationale. Returns a list of op callables, each
-    taking/returning the whole pipeline `state` dict exactly like `_make_step_op`'s ops do, so the caller's
-    `for step_op in step_ops: state = step_op(state)` loop needs no change at all."""
+def _sanitize_mapping_key(raw: str, *, seen: set) -> str:
+    """Dagster DynamicOutput mapping keys must match ^[A-Za-z0-9_]+$ -- a planner-generated task id (free-text
+    JSON from an LLM) isn't guaranteed to already fit that (e.g. 'fetch data', 'step-1'). Replaces every run of
+    disallowed characters with a single '_', then disambiguates against `seen` (mutated in place) if sanitizing
+    two different ids collapses them to the same key."""
+    key = re.sub(r"[^A-Za-z0-9_]+", "_", raw) or "task"
+    if key[0].isdigit():
+        key = f"_{key}"
+    base, n = key, 2
+    while key in seen:
+        key = f"{base}_{n}"
+        n += 1
+    seen.add(key)
+    return key
+
+
+def _plan_round_batch(queue: List[Dict[str, Any]], done: List[Dict[str, Any]], budget: int) -> List[Dict[str, Any]]:
+    """The longest PREFIX of `queue` this round can run concurrently: every task in it has its `inputs.<port>.from`
+    references already satisfied by `done` alone (never by another task in the SAME batch -- `_validate_plan_inputs`
+    already guarantees every reference is to an earlier-in-queue-or-already-done id, so the first task whose deps
+    aren't yet in `done` is where this round's batch stops; later tasks wait for a later round, once this round's
+    results land in `done`). Capped by `budget` (`max_steps - len(done)`, so a plan can never execute more than
+    `max_steps` tasks total across every round combined).
+
+    A task with NO declared `inputs` at all is never batched alongside a sibling that hasn't completed yet --
+    it always runs alone, in a round by itself, after everything currently in `done`. This preserves
+    `_build_task_context_v2`'s documented contract byte-for-byte: no `inputs` means the task gets the FULL
+    done-list dump (today's `_do_plan`-style blanket context), which only makes sense if everything else the
+    planner listed before it has actually finished by the time it runs -- parallelism here is strictly opt-in,
+    earned by a task declaring the specific `inputs` it actually needs. A plan that never uses `inputs` at all
+    is therefore fully sequential, one task per round, byte-identical in behavior to the flat per-task chain
+    this design replaces."""
+    known = {d["id"] for d in done}
+    batch: List[Dict[str, Any]] = []
+    for t in queue:
+        raw_inputs = t.get("inputs") or {}
+        if not raw_inputs:
+            if not batch:
+                batch.append(t)
+            break
+        deps = {spec["from"] for spec in raw_inputs.values() if "from" in spec}
+        if not deps <= known:
+            break
+        batch.append(t)
+        if len(batch) >= budget:
+            break
+    if not batch and queue:
+        # Defensive only -- `_validate_plan_inputs` already guarantees the FIRST queued task's deps (if any) are
+        # satisfiable by `done` alone, since nothing earlier in a fresh queue can be a same-batch reference. Should
+        # never trigger; a single-task batch here just falls back to the flat-chain version's own granularity.
+        batch = queue[:1]
+    return batch[:budget] if budget else []
+
+
+def _make_plan_round_ops(step: dict, *, prefix: str, fo_op_guard, required_resource_keys: set):
+    """Builds the fixed chain of up to `max_steps` ROUND graphs for a `plan` step (per_step_ops=True only) -- see
+    the module comment above `_PLAN_JSON_HINT_V2` for the full design rationale. Returns a list of graph-composed
+    callables, each taking/returning the whole pipeline `state` dict exactly like `_make_step_op`'s plain ops do,
+    so the caller's `for step_op in step_ops: state = step_op(state)` loop needs no change at all -- confirmed
+    live that a `@dg.graph` callable composes into a plain sequential chain exactly like an `@dg.op` does."""
     step_id = step["id"]
     max_steps = max(int(step.get("max_steps", 8)), 1)
     max_replans = int(step.get("max_replans", 2))
     retry_policy = _plan_task_retry_policy(step)
 
-    def _make_slot(slot_index: int):
-        op_name = f"{prefix}_{step_id}__slot_{slot_index}"
-        slot_label = f"{step_id}__slot_{slot_index}"
+    def _make_round(round_index: int):
+        round_label = f"{step_id}__round_{round_index}"
 
-        @dg.op(name=op_name, required_resource_keys=required_resource_keys, retry_policy=retry_policy)
-        @fo_op_guard(slot_label)
-        def _slot_op(context: dg.OpExecutionContext, state: Dict[str, Any]) -> Dict[str, Any]:
+        @dg.op(name=f"{prefix}_{round_label}_plan", out={"round_meta": dg.Out(), "tasks": dg.DynamicOut()},
+               required_resource_keys=required_resource_keys)
+        @fo_op_guard(f"{round_label}_plan")
+        def _round_planner_op(context: dg.OpExecutionContext, state: Dict[str, Any]):
             new_state = dict(state)
             if new_state.get("__parked__"):
-                context.log.info(f"[{slot_label}] not run: the pipeline is parked at approve step {new_state['__parked__']['step']!r}")
-                return new_state
+                context.log.info(f"[{round_label}] not run: the pipeline is parked at approve step {new_state['__parked__']['step']!r}")
+                yield dg.Output({"skip": True, "state": new_state}, output_name="round_meta")
+                return
             if new_state.get("__resume__") and step_id in new_state:
-                context.log.info(f"[{slot_label}] already done by the parked run; skipped")
-                return new_state
+                context.log.info(f"[{round_label}] already done by the parked run; skipped")
+                yield dg.Output({"skip": True, "state": new_state}, output_name="round_meta")
+                return
 
             plan_progress = dict(new_state.get("__plan__") or {})
             p = plan_progress.get(step_id)
-
             if p is None:
                 materialized_at = _now_iso()
                 source_id = step.get("source", _ROOT_SOURCE_ID)
@@ -7433,7 +7514,6 @@ def _make_plan_slot_ops(step: dict, *, prefix: str, fo_op_guard, required_resour
                 planner_cfg = _base_llm_cfg(step, step.get("planner"))
                 executor_cfg = _base_llm_cfg(step, step.get("executor"))
                 llm_results: List[Dict[str, Any]] = []
-                extra_cost: List[Dict[str, Any]] = []
                 tasks = _plan_tasks_v2(goal=goal, planner_cfg=planner_cfg, max_steps=max_steps, done=[], failure=None,
                                        context=context, step_id=step_id, llm_results=llm_results)
                 err = _validate_plan_inputs(tasks, [])
@@ -7454,47 +7534,96 @@ def _make_plan_slot_ops(step: dict, *, prefix: str, fo_op_guard, required_resour
                     "goal": goal, "planner_cfg": planner_cfg, "executor_cfg": executor_cfg,
                     "initial_tasks": [{"id": t["id"], "task": t["task"]} for t in tasks],
                     "queue": tasks, "done": [], "n_replans": 0, "status": "completed",
-                    "llm_results": llm_results, "extra_cost": extra_cost, "materialized_at": materialized_at,
+                    "llm_results": llm_results, "materialized_at": materialized_at,
                 }
             else:
                 p = dict(p)
 
-            llm_results = p["llm_results"]
-            extra_cost = p["extra_cost"]
-
-            if p["queue"] and len(p["done"]) < max_steps:
-                task = p["queue"].pop(0)
-                out, err_ = _execute_task_v2(task, p["done"], p["goal"], p["executor_cfg"], step, new_state, context, llm_results,
-                                             extra_cost, retry_on_failure=retry_policy is not None)
-                ok, reason = err_ is None, err_
-                verifier = step.get("verifier")
-                if ok and verifier:
-                    v = _run_verifier(verifier, out, f"{p['goal']}\n\nSTEP: {task['task']}", step)
-                    llm_results.extend(v["llm_results"])
-                    ok, reason = v["passed"], v["reason"]
-                p["done"].append({"id": task["id"], "task": task["task"], "output": out, "ok": ok, "reason": reason})
-                if not ok:
-                    if p["n_replans"] >= max_replans:
-                        p["status"] = "failed"
-                    else:
-                        p["n_replans"] += 1
-                        new_tasks = _plan_tasks_v2(goal=p["goal"], planner_cfg=p["planner_cfg"], max_steps=max_steps,
-                                                   done=p["done"], failure=p["done"][-1], context=context, step_id=step_id,
-                                                   llm_results=llm_results)
-                        err3 = _validate_plan_inputs(new_tasks, p["done"])
-                        if err3:
-                            context.log.warning(f"[plan:{step_id}] replanned tasks failed input validation ({err3}); dropping their `inputs`")
-                            for t in new_tasks:
-                                t["inputs"] = {}
-                        p["queue"] = new_tasks
-                        context.log.info(f"[{slot_label}] step {task['id']} failed ({reason}); replanned -> {len(p['queue'])} step(s)")
-            elif len(p["done"]) >= max_steps and p["status"] == "completed":
+            budget = max_steps - len(p["done"])
+            batch = _plan_round_batch(p["queue"], p["done"], budget) if p["queue"] and budget > 0 else []
+            # "max_steps" means there was still real work queued but the budget ran out -- NOT "the queue happens
+            # to be empty at the same moment len(done) reached max_steps", which is just a plan that completed
+            # exactly on budget and should stay "completed".
+            if not batch and budget <= 0 and p["queue"] and p["status"] == "completed":
                 p["status"] = "max_steps"
-                context.log.info(f"[{slot_label}] no-op: max_steps reached")
-            else:
-                context.log.info(f"[{slot_label}] no-op: plan already finished (status={p['status']})")
 
-            if slot_index == max_steps:
+            seen_keys: set = set()
+            for t in batch:
+                yield dg.DynamicOutput(
+                    {"task": t, "goal": p["goal"], "executor_cfg": p["executor_cfg"],
+                     "done_snapshot": list(p["done"]), "ctx": new_state.get("__ctx__", {})},
+                    mapping_key=_sanitize_mapping_key(t["id"], seen=seen_keys), output_name="tasks",
+                )
+            yield dg.Output({"skip": False, "p": p, "batch_ids": [t["id"] for t in batch], "state": new_state}, output_name="round_meta")
+
+        @dg.op(name=f"{prefix}_{round_label}_task", required_resource_keys=required_resource_keys, retry_policy=retry_policy)
+        @fo_op_guard(f"{round_label}_task")
+        def _round_task_op(context: dg.OpExecutionContext, task_bundle: Dict[str, Any]) -> Dict[str, Any]:
+            task = task_bundle["task"]
+            llm_results: List[Dict[str, Any]] = []
+            extra_cost: List[Dict[str, Any]] = []
+            state_for_executor = {"__ctx__": task_bundle["ctx"]}
+            out, err_ = _execute_task_v2(task, task_bundle["done_snapshot"], task_bundle["goal"], task_bundle["executor_cfg"],
+                                         step, state_for_executor, context, llm_results, extra_cost,
+                                         retry_on_failure=retry_policy is not None)
+            ok, reason = err_ is None, err_
+            verifier = step.get("verifier")
+            if ok and verifier:
+                v = _run_verifier(verifier, out, f"{task_bundle['goal']}\n\nSTEP: {task['task']}", step)
+                llm_results.extend(v["llm_results"])
+                ok, reason = v["passed"], v["reason"]
+            return {"id": task["id"], "task": task["task"], "output": out, "ok": ok, "reason": reason,
+                    "llm_results": llm_results, "extra_cost": extra_cost}
+
+        @dg.op(name=f"{prefix}_{round_label}_collect", required_resource_keys=required_resource_keys)
+        @fo_op_guard(f"{round_label}_collect")
+        def _round_collect_op(context: dg.OpExecutionContext, round_meta: Dict[str, Any], results: List[Dict[str, Any]]) -> Dict[str, Any]:
+            if round_meta["skip"]:
+                return round_meta["state"]
+
+            new_state = dict(round_meta["state"])
+            p = round_meta["p"]
+            executed_ids = set(round_meta["batch_ids"])
+            p["queue"] = [t for t in p["queue"] if t["id"] not in executed_ids]
+
+            llm_results = list(p["llm_results"])
+            any_failed = False
+            first_failure = None
+            for r in results:
+                llm_results.extend(r.pop("llm_results"))
+                extra_cost_for_r = r.pop("extra_cost")
+                p.setdefault("extra_cost", []).extend(extra_cost_for_r)
+                p["done"].append(r)
+                if not r["ok"]:
+                    any_failed = True
+                    first_failure = first_failure or r
+                    context.log.info(f"[{round_label}] task {r['id']!r} failed ({r['reason']})")
+
+            if any_failed:
+                if p["n_replans"] >= max_replans:
+                    p["status"] = "failed"
+                    p["queue"] = []
+                else:
+                    p["n_replans"] += 1
+                    new_tasks = _plan_tasks_v2(goal=p["goal"], planner_cfg=p["planner_cfg"], max_steps=max_steps,
+                                               done=p["done"], failure=first_failure, context=context, step_id=step_id,
+                                               llm_results=llm_results)
+                    err3 = _validate_plan_inputs(new_tasks, p["done"])
+                    if err3:
+                        context.log.warning(f"[plan:{step_id}] replanned tasks failed input validation ({err3}); dropping their `inputs`")
+                        for t in new_tasks:
+                            t["inputs"] = {}
+                    p["queue"] = new_tasks
+                    context.log.info(f"[{round_label}] {sum(1 for r in results if not r['ok'])} task(s) failed; replanned -> {len(p['queue'])} step(s)")
+            p["llm_results"] = llm_results
+            plan_progress = dict(new_state.get("__plan__") or {})
+
+            if round_index == max_steps:
+                # Mirrors the planner op's own "max_steps" check (same meaning: real work still queued, budget
+                # exhausted) for the one case that check can't catch -- THIS round's own execution being what
+                # exhausts the budget, with no further round left to notice it.
+                if p["queue"] and p["status"] == "completed":
+                    p["status"] = "max_steps"
                 good = [d for d in p["done"] if d["ok"]]
                 if step.get("synthesize", True) and good:
                     r = _llm(p["planner_cfg"], "Compose the final answer to the GOAL from the step results. Be complete and do not "
@@ -7508,7 +7637,7 @@ def _make_plan_slot_ops(step: dict, *, prefix: str, fo_op_guard, required_resour
                 if p["status"] == "failed" and step.get("on_fail", "continue") == "fail":
                     raise RuntimeError(f"[plan:{step_id}] failed after {p['n_replans']} replan(s); last: {p['done'][-1]['reason']}")
                 agg = _agg(llm_results)
-                for o in extra_cost:
+                for o in p.get("extra_cost", []):
                     agg["cost_usd"] = round((agg["cost_usd"] or 0) + (o.get("cost_usd") or 0), 6) or None
                     agg["latency_ms"] += o.get("latency_ms") or 0
                     agg["tokens_total"] = (agg["tokens_total"] or 0) + (o.get("tokens_total") or 0) or None
@@ -7526,9 +7655,15 @@ def _make_plan_slot_ops(step: dict, *, prefix: str, fo_op_guard, required_resour
             new_state["__plan__"] = plan_progress
             return new_state
 
-        return _slot_op
+        @dg.graph(name=f"{prefix}_{round_label}")
+        def _round_graph(state):
+            round_meta, fanned = _round_planner_op(state)
+            mapped = fanned.map(_round_task_op)
+            return _round_collect_op(round_meta, mapped.collect())
 
-    return [_make_slot(i) for i in range(1, max_steps + 1)]
+        return _round_graph
+
+    return [_make_round(i) for i in range(1, max_steps + 1)]
 
 
 # ── decide ───────────────────────────────────────────────────────────────────
@@ -11242,11 +11377,12 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
         step_ops: List[Any] = []
         for step in steps:
             if step.get("op") == "plan":
-                # Expanded into a fixed chain of real per-task ops -- see the module
-                # comment above `_PLAN_JSON_HINT_V2` for why. The surrounding
+                # Expanded into a fixed chain of round graphs, each fanning out that
+                # round's mutually-independent tasks as real concurrent ops -- see the
+                # module comment above `_PLAN_JSON_HINT_V2` for why. The surrounding
                 # `for step_op in step_ops: state = step_op(state)` composition below
-                # needs no change: it's still just a flat list of callables.
-                step_ops.extend(_make_plan_slot_ops(step, prefix=prefix, fo_op_guard=_fo_op_guard, required_resource_keys=required_keys))
+                # needs no change: a @dg.graph callable composes exactly like a plain op.
+                step_ops.extend(_make_plan_round_ops(step, prefix=prefix, fo_op_guard=_fo_op_guard, required_resource_keys=required_keys))
             else:
                 step_ops.append(_make_step_op(step))
 

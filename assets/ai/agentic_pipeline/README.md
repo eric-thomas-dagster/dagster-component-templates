@@ -1324,39 +1324,56 @@ Plan → execute → verify → replan → synthesize. The open-ended multi-step
 
 Result: `status` (completed/max_steps/failed), `n_replans`, `n_steps_executed`, `plan` (initial task list), `steps` (executed task records, output clipped to 800 chars).
 
-#### Real per-task execution (`per_step_ops=True`)
+#### Real, concurrent per-task execution (`per_step_ops=True`)
 
 By default (and always in bundled/`per_step_ops=False` mode), every planned task's execution, verification and
 replanning happen inside ONE opaque Python function — one Dagster step total, no per-task retries, logs, or
-lineage. `per_step_ops=True` changes this automatically for a `plan` step specifically (no separate toggle —
-there's no meaningful choice to expose once real op composition is available): the step is expanded into a
-*fixed* chain of up to `max_steps` real ops, named `{prefix}_{step_id}__slot_1` … `__slot_N` in the Dagster UI's
-run graph. Each slot either does real work (plans on slot 1, executes + verifies one task, replans the remaining
-queue on failure) or is a cheap no-op pass-through once the plan finished early — either way a real, individually
-retriable, individually logged step. The last slot always synthesizes and writes the step's result in the exact
-same shape shown above, so nothing downstream needs to know which mode built it.
+lineage, and no concurrency. `per_step_ops=True` changes this automatically for a `plan` step specifically (no
+separate toggle — there's no meaningful choice to expose once real op composition is available): the step is
+expanded into a *fixed* chain of up to `max_steps` **rounds**, named `{prefix}_{step_id}__round_1` …
+`__round_N` in the Dagster UI's run graph. Each round is itself three real ops — a planner op, a mapped
+per-task op (one real step *per task*, named `__round_N_task[<task_id>]`), and a collector op — composed via
+Dagster's own `DynamicOutput`/`.map()`/`.collect()`. A round either does real work (plans on round 1, fans out
+that round's batch of ready tasks as genuinely concurrent steps, replans the remaining queue if any of them
+failed) or is a cheap no-op pass-through once the plan finished early. The last round always synthesizes and
+writes the step's result in the exact same shape shown above, so nothing downstream needs to know which mode
+built it.
 
-This is modeled directly on Apache Airflow's AIP-113 ("Planner Task"): a fixed, declared shape (the slot chain's
-length), with the *content* of each slot decided at run time by the planner. `inputs: {port: {from: task_id}}` on
-a planned task (the planner's own JSON can include this, reusing this component's existing named-port
-convention — the same `{from: step_id}` shape documented under "Typed named inputs" below, one level down: task
-ids within a plan, not pipeline step ids) lets a task's prompt be built from *only* the specific earlier tasks it
-actually needs, instead of every completed task's output — validated so a task can only reference an earlier
-task (in the same plan, or already completed from a prior replan round); an invalid reference triggers one
-automatic re-prompt, then has its `inputs` stripped (not discarded) if still invalid.
+This is modeled directly on Apache Airflow's AIP-113 ("Planner Task"): a fixed, declared shape (the round
+chain's length), with the *content* of each round decided at run time by the planner. `inputs: {port: {from:
+task_id}}` on a planned task (the planner's own JSON can include this, reusing this component's existing
+named-port convention — the same `{from: step_id}` shape documented under "Typed named inputs" below, one level
+down: task ids within a plan, not pipeline step ids) does double duty:
 
-**`task_retry_policy_max_retries` changes a task failure's own meaning, on purpose.** Without it, an executor
-exception is caught and treated as a *soft* task failure — the planner replans a different approach around it,
-same as always. With it set, an executor exception is instead *re-raised* from the slot op, so Dagster's own
-RetryPolicy retries the **whole slot** from scratch (replanning logic included, if it's slot 1) up to
-`max_retries` times, failing the run for real if still failing after that. Use it for genuinely transient,
-retry-worthy failures (a rate limit, a network blip) — not for failures where a different approach is the right
-response, which is what the default (no retry policy) already handles via replanning.
+- **Narrows a task's prompt** to only the specific earlier tasks it actually needs, instead of every completed
+  task's output — validated so a task can only reference an already-completed task (from a prior round, never
+  one in its own round); an invalid reference triggers one automatic re-prompt, then has its `inputs` stripped
+  (not discarded) if still invalid.
+- **Opts a task into round-batching.** A task with `inputs` declared (even just a `{literal: ...}`, no `from` at
+  all) is eligible to run in the SAME round as other such tasks, as real parallel steps, as long as none of them
+  references another task in that same batch. A task with **no** `inputs` at all always runs alone, in a round
+  by itself, after everything currently done — preserving the original "full context dump" behavior byte for
+  byte. A plan that never uses `inputs` is therefore fully sequential, one task per round, identical in behavior
+  to an earlier version of this design that had no round-batching at all.
 
-**Honest, confirmed limit this does not close:** two planned tasks with no data dependency on each other still
-execute in strict chain order, one slot after another — there is no wall-clock parallelism recovery for
-`inputs`-independent tasks. A later version could batch ready, mutually-independent tasks within one slot (this
-component already uses a thread/process pool elsewhere for exactly this kind of fan-out); not built here.
+**`task_retry_policy_max_retries` retries only the one failing task, not the round's planning.** An executor
+exception is normally caught and treated as a *soft* task failure — the planner replans a different approach
+around it, same as always. With a retry policy set, that exception is instead *re-raised* from the task's own
+mapped op, so Dagster's own RetryPolicy retries **just that task's execution** (not the round's planner, which
+only runs once) up to `max_retries` times, failing the run for real if still failing after that — a precision
+improvement over an earlier version of this design, where a task-level retry re-ran the whole round's planning
+logic too. Use it for genuinely transient, retry-worthy failures (a rate limit, a network blip) — not for
+failures where a different approach is the right response, which is what the default (no retry policy) already
+handles via replanning.
+
+**Honest, narrower limit this does not close:** `.collect()` is a round-level barrier — a task in round 2 still
+waits for *every* task in round 1 to finish, even ones it doesn't actually depend on, because that's where
+Dagster's own dynamic fan-in happens. Fully fine-grained "start the instant your own specific dependencies are
+done, regardless of what else in an earlier round is still running" scheduling remains out of reach without
+sacrificing either lineage accuracy or race-condition safety. This replaces an earlier, broader claim in this
+README that no parallelism recovery was possible at all — nesting `DynamicOutput`/`.map()`/`.collect()` inside
+one link of the round chain closes that gap for genuinely independent tasks; only this narrower, round-level
+boundary remains.
 
 ### `op: decide`
 

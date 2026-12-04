@@ -49,6 +49,25 @@ A Redshift destination connected via a plain `postgresql://` URL is treated as P
 [`dataframe_to_redshift`](../../sinks/dataframe_to_redshift)'s own `if_exists: upsert`
 (a real `MERGE INTO`) for a Redshift destination instead.
 
+## Column mapping and pre_copy_script (ADF Copy activity parity)
+
+`column_mapping: {old: new}` renames matching columns. `column_mapping_mode` controls what
+happens to the rest of the source's columns:
+
+```yaml
+column_mapping: {CustName: customer_name, CustEmail: customer_email}
+column_mapping_mode: mapped_only   # write ONLY customer_name/customer_email, drop every other source column
+```
+
+Default (`rename_and_keep_all`) renames those two columns and still writes every other
+source column unchanged -- `mapped_only` is an explicit allow-list for an ADF Copy
+activity mapping that doesn't pass every source column through.
+
+`pre_copy_script` runs once per distinct destination table this run writes to, immediately
+before that table's first write (e.g. `TRUNCATE TABLE raw_contacts`) -- the same
+Azure Data Factory Copy activity Sink "Pre-copy script" semantics `adls_to_database_asset`
+already supports. Skipped entirely when `dry_run: true`.
+
 ## Required packages
 
 ```
@@ -111,7 +130,7 @@ sqlalchemy>=2.0.0
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -122,7 +141,7 @@ sqlalchemy>=2.0.0
 | `source_table` | `str` | — | Source table name (use source_table OR source_query) |
 | `source_schema` | `str` | — | Source schema name |
 | `source_query` | `str` | — | Custom SQL query (overrides source_table) |
-| `if_exists` | `str` | `"append"` | fail, replace, append, or upsert (requires upsert_key_columns) |
+| `if_exists` | `Literal['fail', 'replace', 'append', 'upsert']` | `"append"` | fail, replace, append, or upsert (requires upsert_key_columns) |
 
 ### Other
 
@@ -137,6 +156,8 @@ sqlalchemy>=2.0.0
 | `watermark_env_var` | `str` | — | Env var storing the last watermark value |
 | `chunksize` | `int` | `10000` | Rows to read/write per chunk |
 | `column_mapping` | `dict` | — | Rename columns: {old: new} |
+| `column_mapping_mode` | `Literal['rename_and_keep_all', 'mapped_only']` | `"rename_and_keep_all"` | rename_and_keep_all (default) -- column_mapping renames matching columns, every other source column still passes through unchanged. mapped_only -- write ONLY the columns named in column_mapping (renamed), dropping every… _(full docs in schema.json + component README)_ |
+| `pre_copy_script` | `str` | — | SQL executed against the destination database immediately before the FIRST write to each distinct destination table this asset run touches (e.g. 'TRUNCATE TABLE raw_contacts') -- matches Azure Data Factory Copy activity'… _(full docs in schema.json + component README)_ |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `include_preview_metadata` | `bool` | `false` | Include a markdown preview of the written rows in the materialization metadata. |
 | `preview_rows` | `int` | `25` | Max rows to include in the preview when include_preview_metadata is True. |

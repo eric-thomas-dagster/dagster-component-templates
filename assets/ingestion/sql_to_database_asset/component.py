@@ -134,6 +134,19 @@ def build_dialect_upsert_sql(dialect, schema, table, staging_table, columns, key
     )
 
 
+def _apply_column_mapping(df, column_mapping, mode):
+    """rename_and_keep_all (default): rename matching columns, pass every other column
+    through unchanged. mapped_only: rename, then drop every column NOT named in
+    column_mapping -- an explicit allow-list some ADF Copy activity mappings rely on."""
+    if not column_mapping:
+        return df
+    df = df.rename(columns=column_mapping)
+    if mode == "mapped_only":
+        keep = [c for c in column_mapping.values() if c in df.columns]
+        df = df[keep]
+    return df
+
+
 def write_or_upsert(df, dest_table, dst_engine, schema, if_exists, upsert_key_columns, chunksize, run_id, delete_column=None):
     """Write `df` to `dest_table`, or -- when if_exists='upsert' -- write it to a staging
     table and upsert from there by `upsert_key_columns`. Shared by every write call site in
@@ -436,6 +449,24 @@ class SQLToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     watermark_env_var: Optional[str] = Field(default=None, description="Env var storing the last watermark value")
     chunksize: int = Field(default=10000, description="Rows to read/write per chunk")
     column_mapping: Optional[dict] = Field(default=None, description="Rename columns: {old: new}")
+    column_mapping_mode: Literal["rename_and_keep_all", "mapped_only"] = Field(
+        default="rename_and_keep_all",
+        description=(
+            "rename_and_keep_all (default) -- column_mapping renames matching columns, every other "
+            "source column still passes through unchanged. mapped_only -- write ONLY the columns "
+            "named in column_mapping (renamed), dropping every other source column -- an explicit "
+            "allow-list shape some ADF Copy activity mappings rely on. No effect when column_mapping "
+            "is unset."
+        ),
+    )
+    pre_copy_script: Optional[str] = Field(
+        default=None,
+        description="SQL executed against the destination database immediately before the FIRST write to each "
+                    "distinct destination table this asset run touches (e.g. 'TRUNCATE TABLE raw_contacts') -- "
+                    "matches Azure Data Factory Copy activity's Sink 'Pre-copy script', which likewise assumes "
+                    "an already-provisioned sink table. Runs once per distinct table, not once per partition key "
+                    "processed. Skipped entirely when dry_run is true.",
+    )
     group_name: Optional[str] = Field(default="ingestion", description="Asset group name")
     description: Optional[str] = Field(default=None)
     partition_type: str = Field(default="none", description="none, daily, weekly, monthly, hourly, static, multi, or dynamic")
@@ -731,6 +762,11 @@ class SQLToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 src_table = f"{_self.source_schema + '.' if _self.source_schema else ''}{_self.source_table}"
                 base_query = f"SELECT * FROM {src_table}"
 
+            # pre_copy_script runs ONCE per distinct destination table this asset run writes
+            # to, not once per partition key -- matches adls_to_database_asset's own one-time-
+            # per-table semantics and Azure Data Factory Copy activity's "once per sink".
+            _pre_copy_done = set()
+
             def _process_one(pk: Optional[str]):
                 """Read + write one partition key's batch (or the whole table
                 when pk is None). Time-based partitions get a real bounded
@@ -777,8 +813,7 @@ class SQLToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
                 context.log.info(f"Read {len(df)} rows, {len(df.columns)} columns from source")
 
-                if _self.column_mapping:
-                    df = df.rename(columns=_self.column_mapping)
+                df = _apply_column_mapping(df, _self.column_mapping, _self.column_mapping_mode)
 
                 if pk is not None:
                     df["_partition_key"] = pk
@@ -786,6 +821,13 @@ class SQLToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 dest_table = _self.destination_table
                 if pk is not None and "{partition_key}" in dest_table:
                     dest_table = dest_table.replace("{partition_key}", pk)
+
+                pre_copy_key = (_self.destination_schema, dest_table)
+                if _self.pre_copy_script and pre_copy_key not in _pre_copy_done:
+                    with dst_engine.begin() as conn:
+                        conn.execute(text(_self.pre_copy_script))
+                    _pre_copy_done.add(pre_copy_key)
+                    context.log.info(f"Ran pre_copy_script against {dest_table}")
 
                 write_or_upsert(
                     df, dest_table, dst_engine, _self.destination_schema, _self.if_exists,
@@ -853,9 +895,14 @@ class SQLToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                             params={"range_start": _range_start, "range_end": _range_end},
                         )
                     context.log.info(f"Read {len(df)} rows, {len(df.columns)} columns from source")
-                    if _self.column_mapping:
-                        df = df.rename(columns=_self.column_mapping)
+                    df = _apply_column_mapping(df, _self.column_mapping, _self.column_mapping_mode)
                     dest_table = _self.destination_table
+                    pre_copy_key = (_self.destination_schema, dest_table)
+                    if _self.pre_copy_script and pre_copy_key not in _pre_copy_done:
+                        with dst_engine.begin() as conn:
+                            conn.execute(text(_self.pre_copy_script))
+                        _pre_copy_done.add(pre_copy_key)
+                        context.log.info(f"Ran pre_copy_script against {dest_table}")
                     write_or_upsert(
                         df, dest_table, dst_engine, _self.destination_schema, _self.if_exists,
                         _self.upsert_key_columns, _self.chunksize, context.run.run_id,

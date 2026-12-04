@@ -111,6 +111,22 @@
       "default": null,
       "ui:widget": "key-value"
     },
+    "column_mapping_mode": {
+      "type": "string",
+      "label": "Column Mapping Mode",
+      "description": "rename_and_keep_all (default) -- column_mapping renames matching columns, every other source column still passes through unchanged. mapped_only -- write ONLY the columns named in column_mapping (renamed), dropping every other source column. No effect when column_mapping is unset.",
+      "required": false,
+      "default": "rename_and_keep_all",
+      "enum": ["rename_and_keep_all", "mapped_only"],
+      "ui:widget": "select"
+    },
+    "pre_copy_script": {
+      "type": "string",
+      "label": "Pre Copy Script",
+      "description": "SQL executed against the destination database immediately before the FIRST write to each distinct destination table this asset run touches -- matches Azure Data Factory Copy activity's Sink 'Pre-copy script'. Runs once per distinct table, not once per partition key processed. Skipped entirely when dry_run is true.",
+      "required": false,
+      "default": null
+    },
     "group_name": {
       "type": "string",
       "label": "Group Name",

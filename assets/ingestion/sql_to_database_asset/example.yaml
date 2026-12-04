@@ -8,3 +8,6 @@ attributes:
   destination_table: raw_contacts
   watermark_column: updated_at
   watermark_env_var: CONTACTS_WATERMARK
+  # column_mapping: {CustName: customer_name}
+  # column_mapping_mode: mapped_only   # write ONLY the mapped columns, drop the rest
+  # pre_copy_script: "TRUNCATE TABLE raw_contacts"

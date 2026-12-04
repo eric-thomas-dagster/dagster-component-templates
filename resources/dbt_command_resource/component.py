@@ -30,6 +30,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from typing import Any, Dict, List, Literal, Optional
 
 import dagster as dg
@@ -180,13 +181,47 @@ def profile_mapping_for_connection(conn_type: str, env_prefix: str) -> Dict[str,
     return target
 
 
-def _parse_run_results(project_dir: str, target_path: Optional[str]) -> Optional[Dict[str, Any]]:
-    """Best-effort parse of dbt's own `target/run_results.json` artifact (written by every
-    `dbt run|build|test|snapshot|seed` invocation). Returns a summary dict of per-status node
-    counts + total elapsed seconds, or None if the file doesn't exist or isn't parseable --
-    never raises, since this is metadata enrichment, not a correctness requirement."""
+# Commands whose `target/run_results.json` reflects REAL per-node execution status (an actual
+# pass/fail/skip/error outcome of materializing or testing a node), confirmed live against a
+# real dbt-core 1.12.5 + dbt-duckdb 1.11.0 install, not assumed:
+#   - run/build/test/seed/snapshot: each writes run_results.json with `args.which` equal to the
+#     command itself, and per-node `status` genuinely reflects whether that node's execution
+#     passed/failed this invocation.
+# Commands confirmed to NEVER make run_results.json worth reporting as node-execution metadata:
+#   - deps/ls/parse: confirmed live they never touch target/run_results.json at all (a fresh
+#     project that never ran `run`/`build`/etc has no such file after any of these).
+#   - source freshness ('source' shorthand): confirmed live it writes a SEPARATE artifact,
+#     target/sources.json -- it never creates or touches run_results.json, even when sources
+#     are actually configured and checked (not just a "nothing to do" no-op).
+#   - compile/docs generate/run-operation: confirmed live these DO write/overwrite
+#     run_results.json (so an mtime-staleness check alone would wrongly call it "fresh"), but
+#     with MISLEADING semantics -- `compile` and `docs generate` both record `status: "success"`
+#     for every node that merely PARSED/COMPILED, including one (`failing_model` in this
+#     component's own test fixture) that fails at actual execution time; `run-operation`'s
+#     "node" is the macro itself, not a dbt model/test. Reporting any of these as
+#     dbt_node_count/dbt_status_counts would misrepresent compile-success as execution-success.
+_RUN_RESULTS_PRODUCING_COMMANDS = frozenset({"run", "build", "test", "snapshot", "seed"})
+
+
+def _parse_run_results(
+    project_dir: str, target_path: Optional[str], min_mtime: Optional[float] = None
+) -> Optional[Dict[str, Any]]:
+    """Best-effort parse of dbt's own `target/run_results.json` artifact. Returns a summary dict
+    of per-status node counts + total elapsed seconds, or None if the file doesn't exist, isn't
+    parseable, or (when `min_mtime` is given) is STALE -- never raises, since this is metadata
+    enrichment, not a correctness requirement.
+
+    `min_mtime`, when given, is a timestamp captured right before the subprocess that's supposed
+    to produce a fresh run_results.json was launched. If the file's own mtime is older than that
+    (with a 1-second tolerance for coarse filesystem clock resolution), it's treated as stale --
+    e.g. the command crashed before dbt got around to writing a new run_results.json at all,
+    leaving an older file from a prior, unrelated invocation sitting in target/. This is a
+    secondary safety net; the primary guard against reporting misleading metadata is the caller
+    only calling this at all for commands in `_RUN_RESULTS_PRODUCING_COMMANDS`."""
     candidate = os.path.join(project_dir, target_path or "target", "run_results.json")
     try:
+        if min_mtime is not None and os.path.getmtime(candidate) < (min_mtime - 1.0):
+            return None
         with open(candidate) as f:
             data = json.load(f)
     except (OSError, ValueError):
@@ -242,8 +277,18 @@ class DbtCommandResource(dg.ConfigurableResource):
         the leaf does), while `dbt docs generate --project-dir P` works. `run-operation` (a
         macro name + `--args` belong in `extra_args`) already worked before this fix since
         it's a single-word subcommand; it's now just a documented value instead of an
-        undocumented one. Returns {exit_code, dry_run, command, stdout, stderr,
-        dbt_node_count, dbt_status_counts, dbt_elapsed_seconds}. Raises `dagster.Failure` on a
+        undocumented one. Returns {exit_code, dry_run, command, stdout, stderr}, plus
+        dbt_node_count/dbt_status_counts/dbt_elapsed_seconds -- but ONLY for `command` in
+        {'run', 'build', 'test', 'snapshot', 'seed'}, the commands confirmed live to write a
+        `run_results.json` whose per-node status reflects a real execution outcome. For
+        'deps'/'ls'/'parse' (confirmed live: never touch run_results.json) and 'source'
+        (confirmed live: writes a separate sources.json, never run_results.json), those three
+        keys are omitted entirely. For 'compile'/'docs generate'/'run-operation' (confirmed
+        live: these DO write/overwrite run_results.json, so a naive "does the file exist"
+        or mtime-freshness check would wrongly call it usable) those three keys are also
+        omitted, because that file's `status: "success"` there means "parsed/compiled", not
+        "executed successfully" -- reporting it as dbt_status_counts would misrepresent a
+        model that will actually fail at runtime as a passing one. Raises `dagster.Failure` on a
         non-zero exit code or timeout (never on dry_run, which skips the subprocess).
 
         `project_dir`/`profiles_dir` passed here override the resource's own config for just
@@ -292,6 +337,13 @@ class DbtCommandResource(dg.ConfigurableResource):
             return {"dry_run": True, "command": " ".join(cmd), "exit_code": None, "stdout": "", "stderr": ""}
 
         merged_env = {**os.environ, **(env_vars or {})}
+
+        # Captured right before the subprocess launches, so _parse_run_results can tell a
+        # genuinely fresh run_results.json (written by THIS invocation) apart from a stale one
+        # left over from an earlier, unrelated run/build/test/snapshot/seed call -- see
+        # _RUN_RESULTS_PRODUCING_COMMANDS's docstring above for which commands this even
+        # applies to.
+        started_at = time.time()
 
         def _emit(line: str, is_err: bool) -> None:
             if log is not None:
@@ -350,12 +402,15 @@ class DbtCommandResource(dg.ConfigurableResource):
             "stdout": "".join(stdout_lines),
             "stderr": stderr_text,
         }
-        if parse_run_results:
+        if parse_run_results and command in _RUN_RESULTS_PRODUCING_COMMANDS:
             # dbt always writes target/run_results.json under the PROJECT directory, never
             # under an arbitrary subprocess cwd (confirmed live: cwd="/tmp",
             # --project-dir=/tmp/proj -> run_results.json lands in /tmp/proj/target/, not
-            # /tmp/target/) -- read from effective_project_dir, not resolved_cwd.
-            summary = _parse_run_results(effective_project_dir, target_path)
+            # /tmp/target/) -- read from effective_project_dir, not resolved_cwd. The
+            # `command in _RUN_RESULTS_PRODUCING_COMMANDS` gate is the primary defense against
+            # reporting stale/misleading metadata (see that set's docstring); `min_mtime` is a
+            # secondary safety net against THIS invocation crashing before writing anything.
+            summary = _parse_run_results(effective_project_dir, target_path, min_mtime=started_at)
             if summary is not None:
                 result["dbt_node_count"] = summary["node_count"]
                 result["dbt_status_counts"] = summary["status_counts"]

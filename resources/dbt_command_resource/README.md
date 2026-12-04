@@ -83,6 +83,30 @@ dbt_command_resource.run(command="docs generate")
 dbt_command_resource.run(command="run-operation", extra_args=["my_macro", "--args", '{"k": "v"}'])
 ```
 
+### Which commands report `dbt_node_count`/`dbt_status_counts`/`dbt_elapsed_seconds`
+
+Confirmed live against a real dbt-core 1.12.5 + dbt-duckdb 1.11.0 install, not assumed --
+`target/run_results.json` is only treated as execution metadata for the commands dbt itself
+writes real per-node pass/fail/skip status to:
+
+| `command` | Reports `dbt_node_count`/`dbt_status_counts`/`dbt_elapsed_seconds`? | Why |
+|---|---|---|
+| `run`, `build`, `test`, `snapshot`, `seed` | Yes | Each writes `run_results.json` with a genuine per-node execution outcome for this invocation. |
+| `deps`, `ls`, `parse` | No (keys omitted) | Confirmed live: none of these ever write or touch `target/run_results.json` -- a fresh project that never ran `run`/`build`/etc has no such file after any of them. |
+| `source` (`source freshness`) | No (keys omitted) | Confirmed live: writes a separate artifact, `target/sources.json` -- it never creates or touches `run_results.json`, even when sources are actually configured and checked. |
+| `compile`, `docs generate`, `run-operation` | No (keys omitted) | Confirmed live: these DO write/overwrite `run_results.json`, so a naive "file exists" or mtime-freshness check would wrongly call it usable -- but its `status: "success"` there means the node merely PARSED/COMPILED, not that it executed successfully. In this component's own test fixture, a model that fails at real execution time (`failing_model`) still shows `status: "success"` in the `run_results.json` written by `compile`/`docs generate`. `run-operation`'s one "node" is the macro call itself, not a dbt model/test. Reporting any of these as `dbt_status_counts` would misrepresent compile-success as execution-success. |
+
+Before this fix, calling any of `deps`/`ls`/`parse`/`docs generate` right after a `run`/`build`
+left that prior invocation's real (but now stale, and for `compile`/`docs generate`, also
+semantically different) `run_results.json` sitting in `target/`, and this resource silently
+reported its numbers as if they described the current call. The fix is two-layered: only
+commands in the table's first row are ever parsed at all (the primary guard, since
+`compile`/`docs generate`/`run-operation` can leave a *fresh-mtime but misleading* file behind),
+and for those, the file's own mtime is compared against a timestamp captured right before the
+subprocess launched -- a file older than that (a 1-second tolerance covers coarse filesystem
+clocks) is treated as stale/missing, guarding against this invocation itself crashing before
+writing anything.
+
 ## Per-call `project_dir`/`profiles_dir` overrides
 
 `run(..., project_dir=..., profiles_dir=...)` overrides the resource's own config for just that

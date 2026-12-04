@@ -267,6 +267,125 @@ def test_run_results_read_from_project_dir_not_an_unrelated_cwd(mod, dbt_project
     assert result["dbt_status_counts"] == {"success": 1}
 
 
+# --- stale run_results.json fix: deps/ls/parse/source never produce one; compile/docs
+# generate/run-operation DO write one but with misleading non-execution semantics -------------
+
+def test_deps_never_reports_run_results_metadata(mod, dbt_project):
+    """Confirmed live against real dbt-core 1.12.5: `dbt deps` never touches
+    target/run_results.json, even after a prior `dbt run` left a real one sitting there."""
+    resource = mod.DbtCommandResource(project_dir=dbt_project["project_dir"], profiles_dir=dbt_project["profiles_dir"])
+    first = resource.run(command="run", select="good_model")
+    assert first["dbt_node_count"] == 1  # a real run_results.json now exists in target/
+
+    result = resource.run(command="deps")
+    assert result["exit_code"] == 0
+    assert "dbt_node_count" not in result
+    assert "dbt_status_counts" not in result
+    assert "dbt_elapsed_seconds" not in result
+
+
+def test_ls_never_reports_run_results_metadata(mod, dbt_project):
+    resource = mod.DbtCommandResource(project_dir=dbt_project["project_dir"], profiles_dir=dbt_project["profiles_dir"])
+    resource.run(command="run", select="good_model")
+    result = resource.run(command="ls")
+    assert result["exit_code"] == 0
+    assert "dbt_node_count" not in result
+
+
+def test_parse_command_never_reports_run_results_metadata(mod, dbt_project):
+    resource = mod.DbtCommandResource(project_dir=dbt_project["project_dir"], profiles_dir=dbt_project["profiles_dir"])
+    resource.run(command="run", select="good_model")
+    result = resource.run(command="parse")
+    assert result["exit_code"] == 0
+    assert "dbt_node_count" not in result
+
+
+def test_source_freshness_never_reports_run_results_metadata(mod, dbt_project):
+    """Confirmed live: `dbt source freshness` writes a SEPARATE artifact (sources.json), never
+    run_results.json -- this used to silently report the stale run_results.json from an
+    earlier `dbt run` as if it described the freshness check."""
+    resource = mod.DbtCommandResource(project_dir=dbt_project["project_dir"], profiles_dir=dbt_project["profiles_dir"])
+    stale = resource.run(command="run", select="good_model")
+    assert stale["dbt_status_counts"] == {"success": 1}
+
+    result = resource.run(command="source")
+    assert "dbt_node_count" not in result
+    assert "dbt_status_counts" not in result
+
+
+def test_compile_does_not_report_stale_or_misleading_run_results(mod, dbt_project):
+    """Confirmed live: `dbt compile` DOES write/overwrite run_results.json (so an mtime-only
+    staleness check would wrongly call it fresh), but every node's status there is "success"
+    merely because it parsed/compiled -- including a model that fails at actual execution
+    time. Must not be reported as dbt_status_counts."""
+    resource = mod.DbtCommandResource(project_dir=dbt_project["project_dir"], profiles_dir=dbt_project["profiles_dir"])
+    resource.run(command="run", select="good_model")
+
+    result = resource.run(command="compile")
+    assert result["exit_code"] == 0
+    assert "dbt_node_count" not in result
+    assert "dbt_status_counts" not in result
+
+
+def test_docs_generate_does_not_report_stale_or_misleading_run_results(mod, dbt_project):
+    """Same misleading-freshness case as compile: docs generate's run_results.json reports
+    "success" for the fixture's own failing_model too, since it only compiled it."""
+    resource = mod.DbtCommandResource(project_dir=dbt_project["project_dir"], profiles_dir=dbt_project["profiles_dir"])
+    resource.run(command="run", select="good_model")
+
+    result = resource.run(command="docs generate")
+    assert result["exit_code"] == 0
+    assert "dbt_node_count" not in result
+    assert "dbt_status_counts" not in result
+
+
+def test_run_operation_does_not_report_run_results(mod, dbt_project):
+    """Confirmed live: run-operation overwrites run_results.json too, but its "node" is the
+    macro itself, not a dbt model/test -- never worth reporting as dbt_status_counts."""
+    import json as _json
+    resource = mod.DbtCommandResource(project_dir=dbt_project["project_dir"], profiles_dir=dbt_project["profiles_dir"])
+    resource.run(command="run", select="good_model")
+
+    result = resource.run(
+        command="run-operation",
+        extra_args=["generate_schema_name", "--args", _json.dumps({"custom_schema_name": "x", "node": None})],
+    )
+    assert result["exit_code"] == 0
+    assert "dbt_node_count" not in result
+
+
+def test_run_after_compile_still_reports_fresh_real_run_results(mod, dbt_project):
+    """The fix must not regress the still-working case: a genuinely fresh run_results.json from
+    a real `run`/`build`/`test`/`snapshot`/`seed` invocation -- even one that happens to follow
+    a `compile` call that left its own (excluded) run_results.json behind -- is still parsed
+    and reported correctly."""
+    resource = mod.DbtCommandResource(project_dir=dbt_project["project_dir"], profiles_dir=dbt_project["profiles_dir"])
+    resource.run(command="compile")  # leaves a compile-flavored run_results.json behind
+    result = resource.run(command="run", select="good_model")
+    assert result["dbt_node_count"] == 1
+    assert result["dbt_status_counts"] == {"success": 1}
+
+
+def test_parse_run_results_treats_stale_file_older_than_min_mtime_as_none(mod, dbt_project):
+    """Unit-level check of the min_mtime staleness guard itself: a run_results.json that exists
+    but predates min_mtime (e.g. the command crashed before writing a fresh one) is treated as
+    stale, same as if the file didn't exist."""
+    import os
+    import time as _time
+
+    resource = mod.DbtCommandResource(project_dir=dbt_project["project_dir"], profiles_dir=dbt_project["profiles_dir"])
+    resource.run(command="run", select="good_model")
+
+    future = _time.time() + 3600
+    summary = mod._parse_run_results(dbt_project["project_dir"], None, min_mtime=future)
+    assert summary is None
+
+    # sanity: without min_mtime (or with one in the past), the same real file still parses.
+    summary_ok = mod._parse_run_results(dbt_project["project_dir"], None, min_mtime=_time.time() - 3600)
+    assert summary_ok is not None
+    assert summary_ok["node_count"] == 1
+
+
 def test_run_accepts_project_dir_and_profiles_dir_overrides(mod, dbt_project, tmp_path, monkeypatch):
     """One resource instance can now serve a DIFFERENT project/profile pair per call, instead
     of needing one resource key per (project_dir, profiles_dir) combination."""
@@ -283,6 +402,16 @@ def test_run_accepts_project_dir_and_profiles_dir_overrides(mod, dbt_project, tm
     )
     assert result["exit_code"] == 0
     assert str(other_project) in result["command"]
+
+
+def test_run_results_producing_commands_set_matches_live_dbt_behavior(mod):
+    """Pins the exact set confirmed live against real dbt-core 1.12.5 + dbt-duckdb 1.11.0:
+    run/build/test/snapshot/seed write a run_results.json with real per-node execution status;
+    everything else either never touches the file (deps/ls/parse/source) or writes one with
+    misleading compile-only semantics (compile/docs generate/run-operation)."""
+    assert mod._RUN_RESULTS_PRODUCING_COMMANDS == {"run", "build", "test", "snapshot", "seed"}
+    for excluded in ("deps", "ls", "parse", "source", "compile", "docs generate", "run-operation"):
+        assert excluded not in mod._RUN_RESULTS_PRODUCING_COMMANDS
 
 
 def test_supported_commands_literal_includes_the_new_values(mod):

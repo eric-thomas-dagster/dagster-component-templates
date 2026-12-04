@@ -775,6 +775,41 @@ def _compile_pipeline(steps: List[Dict[str, Any]], dialect: str
     return all_ctes, step_refs
 
 
+def _compile_dry_run_sql(sink: Dict[str, Any], step_refs: Dict[str, str],
+                          all_ctes: List[Tuple[str, str]], dialect: str) -> str:
+    """The SQL for ONE sink, without opening a real database connection. mode='merge'
+    needs a live connection to probe the SELECT's real output columns (no portable
+    'UPDATE SET *' wildcard exists -- confirmed Databricks-only, Snowflake explicitly
+    rejects it), so only its compiled SELECT is returned, with a note that the full
+    MERGE/UPSERT statement isn't rendered in dry-run mode."""
+    mode = (sink.get("mode") or "replace").lower()
+    if mode == "merge":
+        select_sql = _compile_select(sink, step_refs, all_ctes, dialect)
+        return f"-- mode=merge: real column probe needed for the full statement; SELECT only:\n{select_sql}"
+    sql = _emit_sink_sql(sink, step_refs, all_ctes, dialect)
+    if sql is None:  # replace on a dialect without CREATE OR REPLACE -> DROP + CREATE
+        sink_for_create = dict(sink, mode="create_if_not_exists")
+        sql = f"DROP TABLE IF EXISTS {_quote(sink['table'], dialect)};\n{_emit_sink_sql(sink_for_create, step_refs, all_ctes, dialect)}"
+    return sql
+
+
+def _dry_run_sink_sql(sinks: List[Dict[str, Any]], step_refs: Dict[str, str],
+                       all_ctes: List[Tuple[str, str]], dialect: str, context) -> Dict[str, Any]:
+    """Aggregate dry-run metadata for the single-sink (@asset) path -- logs each sink's
+    compiled SQL. See _compile_dry_run_sql for the per-sink rendering."""
+    rendered = []
+    for sink in sinks:
+        sql = _compile_dry_run_sql(sink, step_refs, all_ctes, dialect)
+        context.log.info(f"[DRY RUN] sink {sink['table']!r} (mode={(sink.get('mode') or 'replace').lower()}):\n{sql}")
+        rendered.append(f"-- → {sink['table']}\n{sql}")
+    return {
+        "warehouse/dialect": MetadataValue.text(dialect),
+        "warehouse/sink_count": MetadataValue.int(len(sinks)),
+        "sql": MetadataValue.md(f"```sql\n{chr(10).join(rendered)}\n```"),
+        "status": MetadataValue.text("dry_run — not executed"),
+    }
+
+
 def _sanitize_sink_asset_name(table: str) -> str:
     """Turn a fully-qualified table like `mart.gold_orders` into a valid
     Dagster asset name — `mart_gold_orders`. Consumers can override with
@@ -1199,6 +1234,17 @@ class WarehousePipelineComponent(Component, Model, Resolvable):
     )
     include_preview_metadata: bool = Field(default=False)
     preview_rows: int = Field(default=25, ge=1, le=200)
+    dry_run: bool = Field(
+        default=False,
+        description=(
+            "Log the compiled SQL each sink would run and skip the real database "
+            "connection entirely -- same convention as sql_to_database_asset, "
+            "adls_to_database_asset, fabric_workspace, and azure_synapse's own dry_run "
+            "flag. A sink in mode='merge' needs a real connection to probe its SELECT's "
+            "output columns (no portable 'UPDATE SET *' wildcard exists), so its compiled "
+            "SELECT is logged but the full MERGE/UPSERT statement is not rendered."
+        ),
+    )
     return_dataframe: bool = Field(
         default=False,
         description=(
@@ -1279,6 +1325,7 @@ class WarehousePipelineComponent(Component, Model, Resolvable):
         include_preview = self.include_preview_metadata
         preview_rows = self.preview_rows
         return_dataframe = self.return_dataframe
+        dry_run = self.dry_run
         kinds = list(self.kinds or []) or [dialect, "sql"]
         all_tags = dict(self.asset_tags or {})
         for k in kinds:
@@ -1334,6 +1381,7 @@ class WarehousePipelineComponent(Component, Model, Resolvable):
                 backfill_policy=backfill_policy,
                 all_tags=all_tags, kinds=kinds, resolve_url=resolve_url,
                 include_preview=include_preview, preview_rows=preview_rows,
+                dry_run=dry_run,
             )
 
         # Single-sink path — @asset, backward-compatible.
@@ -1377,7 +1425,6 @@ class WarehousePipelineComponent(Component, Model, Resolvable):
             )
             if partition_key:
                 context.log.info(f"warehouse_pipeline: partition_key={partition_key!r}")
-            engine = sqlalchemy.create_engine(resolve_url())
             _compile_t0 = _time.time()
             all_ctes, step_refs = _compile_pipeline(local_steps, dialect)  # type: ignore[arg-type]
             compile_seconds = round(_time.time() - _compile_t0, 4)
@@ -1385,6 +1432,9 @@ class WarehousePipelineComponent(Component, Model, Resolvable):
                 f"warehouse_pipeline: compiled {len(steps)} step(s), "
                 f"{len(all_ctes)} CTE(s), into {len(sinks)} sink(s) in {compile_seconds}s"
             )
+            if dry_run:
+                return dg.MaterializeResult(metadata=_dry_run_sink_sql(local_sinks, step_refs, all_ctes, dialect, context))
+            engine = sqlalchemy.create_engine(resolve_url())
 
             sink_metadata: Dict[str, Any] = {}
             primary_row_count = 0
@@ -1516,6 +1566,7 @@ class WarehousePipelineComponent(Component, Model, Resolvable):
         resolve_url,
         include_preview: bool,
         preview_rows: int,
+        dry_run: bool = False,
     ) -> Definitions:
         """Multi-sink path — one Dagster asset per sink. `can_subset=True`
         so users can retry or backfill a single sink without rerunning
@@ -1573,6 +1624,7 @@ class WarehousePipelineComponent(Component, Model, Resolvable):
         _dialect = dialect
         _include_preview = include_preview
         _preview_rows = preview_rows
+        _dry_run = dry_run
 
         @multi_asset(**ma_kwargs)
         def _warehouse_pipeline_multi_asset(context: AssetExecutionContext):
@@ -1612,7 +1664,6 @@ class WarehousePipelineComponent(Component, Model, Resolvable):
                 f"{[s['asset_name'] for s in selected_sinks]}"
             )
 
-            engine = sqlalchemy.create_engine(resolve_url())
             _compile_t0 = _time.time()
             # Compile the FULL CTE chain — selected sinks may reference any
             # earlier step's output. Compilation is cheap; execution is what
@@ -1620,6 +1671,23 @@ class WarehousePipelineComponent(Component, Model, Resolvable):
             all_ctes, step_refs = _compile_pipeline(local_steps, _dialect)  # type: ignore[arg-type]
             compile_seconds = round(_time.time() - _compile_t0, 4)
 
+            if _dry_run:
+                for sink in selected_sinks:
+                    sql = _compile_dry_run_sql(sink, step_refs, all_ctes, _dialect)
+                    context.log.info(f"[DRY RUN] sink {sink['table']!r} (mode={(sink.get('mode') or 'replace').lower()}):\n{sql}")
+                    yield MaterializeResult(
+                        asset_key=_AssetKey([sink["asset_name"]]),
+                        metadata={
+                            "warehouse/dialect": MetadataValue.text(_dialect),
+                            "warehouse/table": MetadataValue.text(sink["table"]),
+                            "warehouse/mode": MetadataValue.text(sink.get("mode") or "replace"),
+                            "sql": MetadataValue.md(f"```sql\n{sql}\n```"),
+                            "status": MetadataValue.text("dry_run — not executed"),
+                        },
+                    )
+                return
+
+            engine = sqlalchemy.create_engine(resolve_url())
             with engine.begin() as conn:
                 # Auto-create any schema referenced in a sink `table:` (dbt-parity).
                 _schemas_needed = {

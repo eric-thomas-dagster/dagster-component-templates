@@ -26,6 +26,7 @@ attributes:
   mode: replace
   group_name: warehouse_native
   deps: [raw_orders_in_warehouse]
+  # dry_run: true   # log the compiled SQL and skip the real connection entirely
 
 # ── Shape (b): multi-step pipeline — multiple sources, inter-step refs,
 #               raw-SQL escape hatch, multi-sink. (Pick ONE shape per asset —

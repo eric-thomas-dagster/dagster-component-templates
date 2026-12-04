@@ -60,7 +60,7 @@ Think of it as a YAML-defined view-building or stored-procedure-shape — analog
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on materialization failure. Defines a RetryPolicy. Useful for transient warehouse failures, query timeouts, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -82,6 +82,7 @@ Think of it as a YAML-defined view-building or stored-procedure-shape — analog
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'). |
 | `include_preview_metadata` | `bool` | `false` | — |
 | `preview_rows` | `int` | `25` | — |
+| `dry_run` | `bool` | `false` | Log the compiled SQL each sink would run and skip the real database connection entirely -- same convention as sql_to_database_asset, adls_to_database_asset, fabric_workspace, and azure_synapse's own dry_run flag. A sink… _(full docs in schema.json + component README)_ |
 | `return_dataframe` | `bool` | `false` | When true, after running the CTAS the asset SELECTs from the primary sink table and returns the result as a pandas DataFrame so downstream pandas-consuming assets can read it via Dagster's IO manager. the boundary where… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
@@ -325,6 +326,16 @@ sinks:
     mode: merge
     merge_keys: [customer_id]
 ```
+
+## `dry_run`
+
+Set `dry_run: true` to log the compiled SQL each sink would run and skip the real database connection entirely — no `database_url`/`database_url_env_var` is even resolved, so a generated/offline project can dry-run without real credentials. Same convention as `sql_to_database_asset`, `adls_to_database_asset`, `fabric_workspace`, and `azure_synapse`'s own `dry_run` flag.
+
+```yaml
+dry_run: true
+```
+
+One real limitation: `mode: merge` needs a live connection to probe its SELECT's real output columns (no portable `UPDATE SET *` wildcard exists across every dialect this component targets), so a merge sink's dry-run logs the compiled SELECT with a note instead of the full MERGE/UPSERT statement.
 
 ## Limitations
 

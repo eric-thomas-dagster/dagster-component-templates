@@ -200,6 +200,13 @@
       "description": "When true, after running the CTAS the asset SELECTs from the primary sink table and returns the result as a pandas DataFrame so downstream pandas-consuming assets can read it via Dagster's IO manager. the boundary where data leaves the warehouse and lands in memory. Leave false (default) for pure SQL chains that end at a final warehouse table; flip on when this is the bridge step between warehouse-side SQL and downstream pandas work.",
       "required": false
     },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "Log the compiled SQL each sink would run and skip the real database connection entirely -- same convention as sql_to_database_asset/adls_to_database_asset/fabric_workspace/azure_synapse's own dry_run flag. mode='merge' needs a real connection to probe output columns, so only its compiled SELECT is logged.",
+      "required": false,
+      "default": false
+    },
     "partition_cron_schedule": {
       "type": "string",
       "label": "Partition Cron Schedule",

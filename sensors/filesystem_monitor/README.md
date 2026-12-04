@@ -12,6 +12,29 @@ Perfect for:
 - Event-driven workflows based on file system events
 - Automated data processing pipelines
 
+## Recording arrival vs. triggering a run (`emit`)
+
+By default (`emit: run_request`) this sensor *causes execution* — it launches `job_name` for every detected file. Set **`emit: materialization`** instead when another scheduler or process already writes these files (a nightly export, another team's pipeline) and this sensor should only *record* that the file arrived — it never triggers a run:
+
+```yaml
+emit: materialization
+asset_key: exports/daily_export
+```
+
+Each matching file emits an `AssetMaterialization` for `asset_key` (metadata: `file_path`, `file_name`, `mtime`, `size_bytes`), with the same mtime-cursor/arrival-stability/dedup logic as `run_request` mode — just a different kind of event at the end.
+
+## Partitioning by multiple path segments (`partition_dimensions`)
+
+`partition_key_template` (above) produces one flat string. For a `MultiPartitionsDefinition` where the dimensions live in different parts of the file's path — e.g. `dc_01/2024-01-01/readings.csv`, partitioned by `site x date` — set **`partition_dimensions`** to the named regex groups in `file_pattern` to combine into a `MultiPartitionKey` instead:
+
+```yaml
+recursive: true
+file_pattern: "(?P<site>dc_\\d+)/(?P<date>\\d{4}-\\d{2}-\\d{2})/.*\\.csv"
+partition_dimensions: [site, date]
+```
+
+When set, `file_pattern` is matched against the file's path **relative to `directory_path`** (so it can span subdirectory segments), not just the basename — the only way those named groups could exist in the match at all — and `partition_key_template` is ignored. Works with either `emit` mode: with `emit: run_request` the `RunRequest` carries the `MultiPartitionKey`; with `emit: materialization` the `AssetMaterialization` does.
+
 ## Arrival stability — don't trigger on a file that's still being written
 
 A file can match the pattern and have a fresh mtime while it's still mid-write or mid-transfer.
@@ -42,7 +65,12 @@ process.
 |---|---|---|
 | `sensor_name` | `str` | Unique name for this sensor |
 | `directory_path` | `str` | Path to the directory to monitor for new files |
-| `job_name` | `str` | Name of the job to trigger when files are detected |
+
+### Catalog metadata
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `asset_key` | `str` | — | Required when emit='materialization'. Dagster asset key to materialize once a matching file is detected. |
 
 ### Partitions
 
@@ -50,11 +78,13 @@ process.
 |---|---|---|---|
 | `partition_mode` | `str` | `"run_config"` | How the sensor surfaces detected files: 'run_config' (default — embed file metadata in run_config), 'static_partition' (yield RunRequest(partition_key=<from partition_key_template>) — use when the target asset has a stat… _(full docs in schema.json + component README)_ |
 | `partition_key_template` | `str` | `"{file_stem}"` | Template for the partition key per detected file. Fields: {file_path}, {file_name}, {file_stem} (filename without extension). Default `{file_stem}` — e.g. `/tmp/approvals/t3.json` → `t3`. |
+| `partition_dimensions` | `list` | — | Named regex groups in file_pattern to combine into a MultiPartitionKey, for a multi-dimension partitions_def -- e.g. partition_dimensions: [site, date] with file_pattern: '(?P<site>dc_\d+)/(?P<date>\d{4}-\d{2}-\d{2})/.*\… _(full docs in schema.json + component README)_ |
 
 ### Sensor configuration
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `job_name` | `str` | — | Required when emit='run_request'. Name of the job to trigger when files are detected. |
 | `minimum_interval_seconds` | `int` | `30` | Minimum time (in seconds) between sensor evaluations |
 | `default_status` | `str` | `"running"` | Default status of the sensor (running or stopped) |
 
@@ -63,6 +93,7 @@ process.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `file_pattern` | `str` | `".*"` | Regex pattern to match files (e.g., '.*\.csv$' for CSV files) |
+| `emit` | `str` | `"run_request"` | 'run_request' (default) launches job_name via RunRequest for each detected file -- this sensor causes execution. 'materialization' instead emits an AssetMaterialization for asset_key -- for files another scheduler or pro… _(full docs in schema.json + component README)_ |
 | `recursive` | `bool` | `false` | Whether to recursively search subdirectories |
 | `dynamic_partitions_name` | `str` | — | Required when partition_mode='dynamic_partition'. Must match the downstream asset's `dynamic_partition_name:` field. |
 | `dynamic_partition_keep_days` | `int` | — | When set (partition_mode='dynamic_partition'), partitions this sensor registered are deleted once older than this many days -- dynamic partitions otherwise accumulate forever. Tracked via a small local JSON state file (d… _(full docs in schema.json + component README)_ |

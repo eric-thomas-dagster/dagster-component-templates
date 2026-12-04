@@ -7,3 +7,16 @@ attributes:
   minimum_interval_seconds: 60
   recursive: false
   default_status: running
+
+  # --- Example: another scheduler/process already writes these files -- record
+  # arrival as an AssetMaterialization, never trigger a run (uncomment and
+  # remove job_name above) ---
+  # emit: materialization
+  # asset_key: exports/daily_export
+
+  # --- Example: a MultiPartitionKey from named path segments (e.g. site/date),
+  # instead of a flat partition_key_template string. Works with either emit
+  # mode -- pairs with partition_mode: static_partition for emit=run_request. ---
+  # recursive: true
+  # file_pattern: "(?P<site>dc_\\d+)/(?P<date>\\d{4}-\\d{2}-\\d{2})/.*\\.csv"
+  # partition_dimensions: [site, date]

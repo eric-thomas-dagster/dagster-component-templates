@@ -13,9 +13,13 @@ import re
 
 from dagster import (
     AddDynamicPartitionsRequest,
+    AssetKey,
+    AssetMaterialization,
+    AssetSelection,
     Component,
     ComponentLoadContext,
     Definitions,
+    MultiPartitionKey,
     RunRequest,
     SensorEvaluationContext,
     SensorResult,
@@ -122,8 +126,24 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
         description="Regex pattern to match files (e.g., '.*\\.csv$' for CSV files)"
     )
 
-    job_name: str = Field(
-        description="Name of the job to trigger when files are detected"
+    job_name: Optional[str] = Field(
+        default=None,
+        description="Required when emit='run_request'. Name of the job to trigger when files are detected."
+    )
+
+    emit: str = Field(
+        default="run_request",
+        description=(
+            "'run_request' (default) launches job_name via RunRequest for each detected file -- "
+            "this sensor causes execution. 'materialization' instead emits an AssetMaterialization "
+            "for asset_key -- for files another scheduler or process already wrote (e.g. a nightly "
+            "export landed by a different system); this sensor only RECORDS that the file arrived, "
+            "it never triggers a run. Requires asset_key when set."
+        ),
+    )
+    asset_key: Optional[str] = Field(
+        default=None,
+        description="Required when emit='materialization'. Dagster asset key to materialize once a matching file is detected.",
     )
 
     minimum_interval_seconds: int = Field(
@@ -158,6 +178,19 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
             "Template for the partition key per detected file. Fields: "
             "{file_path}, {file_name}, {file_stem} (filename without extension). "
             "Default `{file_stem}` — e.g. `/tmp/approvals/t3.json` → `t3`."
+        ),
+    )
+    partition_dimensions: Optional[list] = Field(
+        default=None,
+        description=(
+            "Named regex groups in file_pattern to combine into a MultiPartitionKey, for a "
+            "multi-dimension partitions_def -- e.g. partition_dimensions: [site, date] with "
+            "file_pattern: '(?P<site>dc_\\d+)/(?P<date>\\d{4}-\\d{2}-\\d{2})/.*\\.csv'. When set, "
+            "file_pattern is matched against the file's path RELATIVE TO directory_path (so it can "
+            "span subdirectory segments like site/date), not just the basename, and "
+            "partition_key_template is ignored -- the MultiPartitionKey is built directly from the "
+            "named groups' matched values. Used with partition_mode in ('static_partition', "
+            "'dynamic_partition') or emit='materialization'."
         ),
     )
     dynamic_partitions_name: Optional[str] = Field(
@@ -246,6 +279,9 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
         default_status_str = self.default_status
         partition_mode = self.partition_mode
         partition_key_template = self.partition_key_template
+        partition_dimensions = self.partition_dimensions
+        emit = self.emit
+        asset_key_str = self.asset_key
         dynamic_partitions_name = self.dynamic_partitions_name
         dynamic_partition_keep_days = self.dynamic_partition_keep_days
         dynamic_partition_state_path = self.dynamic_partition_state_path or f"./{sensor_name}_dynamic_partition_state.json"
@@ -268,6 +304,15 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
                 "dynamic_partition_name)."
             )
 
+        if emit == "run_request" and not job_name:
+            raise ValueError("filesystem_monitor: job_name is required when emit='run_request' (the default).")
+        if emit == "materialization" and not asset_key_str:
+            raise ValueError("filesystem_monitor: asset_key is required when emit='materialization'.")
+        if emit not in ("run_request", "materialization"):
+            raise ValueError(f"filesystem_monitor: emit must be 'run_request' or 'materialization', got {emit!r}.")
+
+        asset_key = AssetKey.from_user_string(asset_key_str) if asset_key_str else None
+
         # Convert default_status string to enum
         default_status = (
             DefaultSensorStatus.RUNNING
@@ -275,12 +320,17 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
             else DefaultSensorStatus.STOPPED
         )
 
-        @sensor(
+        _sensor_kwargs = dict(
             name=sensor_name,
             minimum_interval_seconds=minimum_interval_seconds,
             default_status=default_status,
-            job_name=job_name,
         )
+        if emit == "run_request":
+            _sensor_kwargs["job_name"] = job_name
+        else:
+            _sensor_kwargs["asset_selection"] = AssetSelection.assets(asset_key)
+
+        @sensor(**_sensor_kwargs)
         def filesystem_sensor(context: SensorEvaluationContext, **_resources):
             """Sensor that monitors a directory for new files."""
 
@@ -321,6 +371,7 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
 
             # Find new files
             run_requests = []
+            asset_events = []
             latest_mtime = last_processed_time
 
             # Get all files
@@ -343,11 +394,16 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
             # BEFORE deciding which are stable -- one state-file read/write per tick, not one
             # per file -- so it's applied as a second pass below, not inline here.
             now_ts = datetime.now(timezone.utc).timestamp()
-            candidates: list = []  # (file_path, mtime, size, file_name, file_stem)
+            candidates: list = []  # (file_path, mtime, size, file_name, file_stem, match)
             for file_path in files:
                 try:
-                    # Check if file matches pattern
-                    if not pattern.search(os.path.basename(file_path)):
+                    # partition_dimensions' named groups (e.g. site/date) can span
+                    # subdirectory segments, so the pattern must match the path relative to
+                    # directory_path, not just the basename -- the only way those groups
+                    # could exist in the match at all.
+                    match_target = os.path.relpath(file_path, directory_path) if partition_dimensions else os.path.basename(file_path)
+                    match = pattern.search(match_target)
+                    if not match:
                         continue
 
                     # Get file stats
@@ -367,7 +423,7 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
 
                     file_name = os.path.basename(file_path)
                     file_stem = os.path.splitext(file_name)[0]
-                    candidates.append((file_path, mtime, size, file_name, file_stem))
+                    candidates.append((file_path, mtime, size, file_name, file_stem, match))
                 except Exception as e:
                     context.log.error(f"Error processing file {file_path}: {e}")
                     continue
@@ -383,16 +439,37 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
                 _write_json_state(file_stability_state_path, updated_stability_state)
                 candidates = [c for c in candidates if c[0] in stable_paths]
 
-            for file_path, mtime, size, file_name, file_stem in candidates:
+            for file_path, mtime, size, file_name, file_stem, match in candidates:
                 try:
-                    if partition_mode in ("static_partition", "dynamic_partition"):
-                        # Materialize a specific partition of the downstream asset(s).
+                    partition_key = None
+                    if partition_dimensions:
+                        partition_key = MultiPartitionKey({dim: match.group(dim) for dim in partition_dimensions})
+                    elif partition_mode in ("static_partition", "dynamic_partition") or emit == "materialization":
                         partition_key = partition_key_template.format(
                             file_path=file_path,
                             file_name=file_name,
                             file_stem=file_stem,
                         )
+                    if partition_key is not None:
                         new_partition_keys.append(partition_key)
+
+                    if emit == "materialization":
+                        # Record arrival only -- never triggers a run. For files another
+                        # scheduler/process already wrote.
+                        asset_events.append(
+                            AssetMaterialization(
+                                asset_key=asset_key,
+                                partition=partition_key,
+                                metadata={
+                                    "file_path": file_path,
+                                    "file_name": file_name,
+                                    "mtime": mtime,
+                                    "size_bytes": size,
+                                },
+                            )
+                        )
+                    elif partition_mode in ("static_partition", "dynamic_partition") or partition_dimensions:
+                        # Materialize a specific partition of the downstream asset(s).
                         run_requests.append(
                             RunRequest(
                                 run_key=f"{partition_key}-{mtime}",
@@ -446,6 +523,14 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
                     )
                     context.log.info(f"Pruned {len(stale_keys)} dynamic partition(s) older than {dynamic_partition_keep_days}d")
                 _write_prune_state(dynamic_partition_state_path, pruned_state)
+
+            if asset_events:
+                context.log.info(f"Found {len(asset_events)} new file(s) matching pattern")
+                return SensorResult(
+                    asset_events=asset_events,
+                    cursor=str(latest_mtime),
+                    dynamic_partitions_requests=dynamic_partitions_requests,
+                )
 
             if run_requests:
                 context.log.info(f"Found {len(run_requests)} new file(s) matching pattern")

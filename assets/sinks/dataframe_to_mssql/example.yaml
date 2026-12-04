@@ -1,0 +1,10 @@
+type: dagster_community_components.DataframeToMssqlComponent
+attributes:
+  asset_name: orders_in_sql_server
+  upstream_asset_key: transformed_orders
+  resource_key: mssql_resource  # a registered MssqlResourceComponent instance
+  table: orders
+  schema: dbo
+  if_exists: append
+  chunksize: 10000
+  group_name: ingestion

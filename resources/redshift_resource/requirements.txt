@@ -1,1 +1,2 @@
 dagster-aws
+psycopg2-binary

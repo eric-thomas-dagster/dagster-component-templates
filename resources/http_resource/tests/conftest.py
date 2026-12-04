@@ -41,6 +41,10 @@ class FakeResponse:
             raise ValueError("no JSON body")
         return self._json_data
 
+    def raise_for_status(self):
+        if not (200 <= self.status_code < 300):
+            raise Exception(f"fake HTTP error: {self.status_code}")
+
 
 def run_request(mod, component, call_kwargs=None, capture_headers=None):
     """Builds the resource from `component`, runs one HTTPResource.request() call inside a

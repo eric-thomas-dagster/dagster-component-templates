@@ -1,9 +1,13 @@
 # Http Resource
 
-Register an HTTP resource (base URL + auth: raw header, basic, bearer, or OAuth2
-client-credentials) with retry-with-backoff and a one-shot `request()` helper, for use by
+Register an HTTP resource (base URL + auth: raw header, basic, bearer, OAuth2
+client-credentials, or OAuth2 refresh-token) with retry-with-backoff, a one-shot `request()`
+helper, and a `paginate()` helper for `hasNext`/`nextUrl`-style APIs, for use by
 other components -- the reusable operator logic behind the Airflow `SimpleHttpOperator`
 equivalent, injectable into any op/asset rather than tied to one pre-built asset shape.
+
+`base_url` is optional -- it's validated lazily, only when an actual relative-path request
+needs it. A caller whose every request already passes an absolute URL never needs it set.
 
 ## Installation
 
@@ -13,17 +17,12 @@ equivalent, injectable into any op/asset rather than tied to one pre-built asset
 
 ## Fields
 
-### Required
-
-| Field | Type | Description |
-|---|---|---|
-| `base_url` | `str` | Base URL for all requests, e.g. 'https://api.example.com/v1' |
-
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `resource_key` | `str` | `"http_resource"` | Key used to register this resource. Other components reference it via resource_key. |
+| `base_url` | `str` | — | Base URL for all requests, e.g. 'https://api.example.com/v1'. Optional: a caller whose every request already passes an absolute URL doesn't need this set at all -- in that case, leave it (and connection_uri_env_var) unse… _(full docs in schema.json + component README)_ |
 
 ### Execution
 
@@ -42,14 +41,16 @@ equivalent, injectable into any op/asset rather than tied to one pre-built asset
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `auth_header_env_var` | `str` | — | Env var containing a fully-formed Authorization header value, e.g. 'Bearer token123'. Mutually exclusive with auth_type. |
-| `auth_type` | `Literal['none', 'basic', 'bearer', 'oauth2_client_credentia…` | `"none"` | Auth scheme, as an alternative to auth_header_env_var: none/basic/bearer/oauth2_client_credentials. |
+| `connection_uri_env_var` | `str` | — | Env var holding an Airflow-style connection URI ('https://login:password@host:port/path?...') as an alternative to setting base_url/auth_* individually. base_url, if also set, wins; otherwise base_url is derived from the… _(full docs in schema.json + component README)_ |
+| `auth_header_env_var` | `str` | — | Env var containing a fully-formed Authorization header value, e.g. 'Bearer token123'. Mutually exclusive with auth_type. Genuinely optional: if this env var is not actually set in a given deployment, the resource proceed… _(full docs in schema.json + component README)_ |
+| `auth_type` | `Literal['none', 'basic', 'bearer', 'oauth2_client_credentia…` | `"none"` | Auth scheme, as an alternative to auth_header_env_var: none/basic/bearer/oauth2_client_credentials/oauth2_refresh_token. Authorization-code OAuth2 is NOT supported -- it needs a live, interactive user redirect a headless… _(full docs in schema.json + component README)_ |
 | `auth_username_env_var` | `str` | — | Required for auth_type='basic'. |
 | `auth_password_env_var` | `str` | — | Required for auth_type='basic'. |
 | `auth_token_env_var` | `str` | — | Required for auth_type='bearer'. |
-| `oauth2_token_url` | `str` | — | Token endpoint. Required for auth_type='oauth2_client_credentials'. |
-| `oauth2_client_id_env_var` | `str` | — | Env var holding the OAuth2 client ID. Required for auth_type='oauth2_client_credentials'. |
-| `oauth2_client_secret_env_var` | `str` | — | Env var holding the OAuth2 client secret. Required for auth_type='oauth2_client_credentials'. |
+| `oauth2_token_url` | `str` | — | Token endpoint. Required for auth_type='oauth2_client_credentials'/'oauth2_refresh_token'. |
+| `oauth2_client_id_env_var` | `str` | — | Env var holding the OAuth2 client ID. Required for auth_type='oauth2_client_credentials'/'oauth2_refresh_token'. |
+| `oauth2_client_secret_env_var` | `str` | — | Env var holding the OAuth2 client secret. Required for auth_type='oauth2_client_credentials'/'oauth2_refresh_token'. |
+| `oauth2_refresh_token_env_var` | `str` | — | Env var holding a long-lived OAuth2 refresh token. Required for auth_type='oauth2_refresh_token' -- exchanged for a fresh access token (standard RFC 6749 grant_type=refresh_token request), cached and refreshed before exp… _(full docs in schema.json + component README)_ |
 | `oauth2_scope` | `str` | — | Optional OAuth2 scope to request. |
 | `oauth2_audience` | `str` | — | Optional OAuth2 audience parameter. |
 | `retries` | `int` | `0` | Retry count per request on a retryable status code / connection error (with exponential backoff). Only applies to request(), not get()/post(). |
@@ -62,9 +63,8 @@ equivalent, injectable into any op/asset rather than tied to one pre-built asset
 type: dagster_community_components.HTTPResourceComponent
 attributes:
   resource_key: http_resource  # key other components use
-  # Required
-  base_url: <base_url>
   # Optional
+  base_url: https://api.example.com/v1  # only needed for requests made with a relative path
   # timeout_seconds: 30
 ```
 
@@ -99,11 +99,15 @@ apply only to `request()`, not the lower-level `get()`/`post()` helpers.
 Two shapes, set one or the other (not both):
 
 - `auth_header_env_var` -- a fully-formed `Authorization` header value already in an env var.
-- `auth_type: none|basic|bearer|oauth2_client_credentials` -- `basic` needs
+- `auth_type: none|basic|bearer|oauth2_client_credentials|oauth2_refresh_token` -- `basic` needs
   `auth_username_env_var`/`auth_password_env_var`; `bearer` needs `auth_token_env_var`;
   `oauth2_client_credentials` needs `oauth2_token_url`, `oauth2_client_id_env_var`,
   `oauth2_client_secret_env_var` (fetches and caches an access token, refreshing before it
-  expires), plus optional `oauth2_scope`/`oauth2_audience`.
+  expires), plus optional `oauth2_scope`/`oauth2_audience`; `oauth2_refresh_token` needs the
+  same three plus `oauth2_refresh_token_env_var` -- a standard RFC 6749
+  `grant_type=refresh_token` request, cached and refreshed before expiry the same way.
+  (Authorization-code flow is out of scope -- it needs a live interactive redirect, which a
+  headless resource can't do.)
 
 All secret fields accept an **environment variable name** (not the secret value itself).
 Set the corresponding environment variable before running Dagster:
@@ -111,3 +115,24 @@ Set the corresponding environment variable before running Dagster:
 ```bash
 export AUTH_HEADER_ENV_VAR_VALUE="your-secret-here"
 ```
+
+## Pagination
+
+`paginate()` walks a `hasNext`/`nextUrl`-style paginated API and returns the accumulated
+items across every page:
+
+```python
+def my_asset(http_resource: HTTPResource):
+    items = http_resource.paginate(
+        "GET", "/orders",
+        items_field="data.orders",       # dotted JSON path to this page's items
+        next_url_field="data.nextUrl",   # dotted JSON path to the next page's URL (absolute or relative)
+        has_next_field="data.hasNext",   # dotted JSON path to a boolean stop condition
+        max_pages=100,                   # safety cap
+    )
+```
+
+Both `has_next_field` and `next_url_field` are checked independently -- a page can carry a
+stale/dangling `nextUrl` while still signaling `hasNext: false`, and pagination stops there
+rather than following the dangling link. `max_pages` bounds runaway pagination regardless of
+what either field says.

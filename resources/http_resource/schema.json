@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.HTTPResourceComponent",
-  "description": "Register an HTTP resource (base URL + auth: raw header, basic, bearer, or OAuth2 client-credentials) with retry-with-backoff and a one-shot request() helper, for use by other components",
+  "description": "Register an HTTP resource (base URL + auth: raw header, basic, bearer, OAuth2 client-credentials, or OAuth2 refresh-token) with retry-with-backoff, a one-shot request() helper, and a paginate() helper for hasNext/nextUrl-style APIs, for use by other components",
   "category": "resource",
   "icon": "si:curl",
   "x-dagster-io": {},
@@ -18,8 +18,9 @@
     "base_url": {
       "type": "string",
       "label": "Base URL",
-      "description": "Base URL for all requests, e.g. 'https://api.example.com/v1'",
-      "required": true
+      "description": "Base URL for all requests, e.g. 'https://api.example.com/v1'. Optional -- validated lazily, only when an actual relative-path request needs it (a caller whose every request already passes an absolute URL never needs this set).",
+      "required": false,
+      "default": null
     },
     "auth_header_env_var": {
       "type": "string",
@@ -39,14 +40,15 @@
     "auth_type": {
       "type": "string",
       "label": "Auth Type",
-      "description": "Auth scheme, as an alternative to auth_header_env_var: none/basic/bearer/oauth2_client_credentials.",
+      "description": "Auth scheme, as an alternative to auth_header_env_var: none/basic/bearer/oauth2_client_credentials/oauth2_refresh_token.",
       "required": false,
       "default": "none",
       "enum": [
         "none",
         "basic",
         "bearer",
-        "oauth2_client_credentials"
+        "oauth2_client_credentials",
+        "oauth2_refresh_token"
       ],
       "ui:widget": "select"
     },
@@ -102,6 +104,13 @@
       "label": "Oauth2 Audience",
       "description": "Optional OAuth2 audience parameter.",
       "required": false
+    },
+    "oauth2_refresh_token_env_var": {
+      "type": "string",
+      "label": "Oauth2 Refresh Token Env Var",
+      "description": "Env var holding a long-lived OAuth2 refresh token. Required for auth_type='oauth2_refresh_token' -- exchanged for a fresh access token (standard RFC 6749 grant_type=refresh_token request), cached and refreshed before expiry the same way oauth2_client_credentials is.",
+      "required": false,
+      "ui:widget": "env_var"
     },
     "retries": {
       "type": "integer",

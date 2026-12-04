@@ -123,6 +123,150 @@ def test_oauth2_requires_all_three_fields(mod):
         component.build_defs(context=None)
 
 
+def test_oauth2_refresh_token_fetches_and_caches_token(mod, monkeypatch):
+    token_calls = []
+
+    def fake_refresh_fetch(token_url, client_id, client_secret, refresh_token):
+        token_calls.append((token_url, client_id, client_secret, refresh_token))
+        return {"access_token": "refreshed-tok", "expires_in": 3600}
+
+    monkeypatch.setattr(mod, "_fetch_oauth2_refresh_token", fake_refresh_fetch)
+    monkeypatch.setattr(mod, "_OAUTH2_TOKEN_CACHE", {})
+
+    seen_headers = []
+
+    def fake_request(self, method, url, **kwargs):
+        seen_headers.append(dict(self.headers))
+        return FakeResponse(status_code=200)
+
+    monkeypatch.setattr("requests.Session.request", fake_request)
+    monkeypatch.setenv("RT_CID", "client-id")
+    monkeypatch.setenv("RT_SECRET", "client-secret")
+    monkeypatch.setenv("RT_REFRESH", "refresh-token-value")
+    component = mod.HTTPResourceComponent(
+        base_url="https://api.example.com", auth_type="oauth2_refresh_token",
+        oauth2_token_url="https://auth.example.com/oauth/token",
+        oauth2_client_id_env_var="RT_CID", oauth2_client_secret_env_var="RT_SECRET",
+        oauth2_refresh_token_env_var="RT_REFRESH",
+    )
+    _, success = run_request(mod, component)
+    assert success
+    assert seen_headers[0]["Authorization"] == "Bearer refreshed-tok"
+    assert token_calls == [("https://auth.example.com/oauth/token", "client-id", "client-secret", "refresh-token-value")]
+
+    # Cached on a second call within the same process.
+    _, success2 = run_request(mod, component)
+    assert success2
+    assert len(token_calls) == 1
+
+
+def test_oauth2_refresh_token_requires_all_four_fields(mod):
+    component = mod.HTTPResourceComponent(
+        base_url="https://api.example.com", auth_type="oauth2_refresh_token",
+        oauth2_token_url="https://auth.example.com/oauth/token",
+    )
+    with pytest.raises(ValueError, match="oauth2_refresh_token"):
+        component.build_defs(context=None)
+
+
+def test_fetch_oauth2_refresh_token_posts_the_real_rfc6749_grant_shape(mod, monkeypatch):
+    """Verifies the real request shape _fetch_oauth2_refresh_token itself builds (not the
+    fake-fetch seam the other tests mock out)."""
+    posted = {}
+
+    class _FakeResp:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"access_token": "tok", "expires_in": 3600}
+
+    def fake_post(url, data=None, timeout=None):
+        posted["url"] = url
+        posted["data"] = data
+        return _FakeResp()
+
+    import requests
+    monkeypatch.setattr(requests, "post", fake_post)
+
+    token = mod._fetch_oauth2_refresh_token(
+        token_url="https://auth.example.com/token", client_id="cid", client_secret="secret",
+        refresh_token="rt-value",
+    )
+    assert token == {"access_token": "tok", "expires_in": 3600}
+    assert posted["url"] == "https://auth.example.com/token"
+    assert posted["data"] == {
+        "grant_type": "refresh_token", "refresh_token": "rt-value",
+        "client_id": "cid", "client_secret": "secret",
+    }
+
+
+# --- paginate() ---------------------------------------------------------------------------
+
+def test_paginate_follows_next_url_field_across_pages(mod, monkeypatch):
+    pages = [
+        {"items": [1, 2], "paging": {"nextUrl": "https://api.example.com/items?page=2"}},
+        {"items": [3, 4], "paging": {"nextUrl": None}},
+    ]
+    calls = []
+
+    def fake_request(self, method, url, **kwargs):
+        calls.append(url)
+        return FakeResponse(status_code=200, json_data=pages[len(calls) - 1])
+
+    monkeypatch.setattr("requests.Session.request", fake_request)
+    component = mod.HTTPResourceComponent(base_url="https://api.example.com")
+    defs = component.build_defs(context=None)
+    resource = defs.resources["http_resource"]
+
+    results = resource.paginate(
+        "GET", "/items", items_field="items", next_url_field="paging.nextUrl", max_pages=10,
+    )
+    assert results == [1, 2, 3, 4]
+    assert calls == ["https://api.example.com/items", "https://api.example.com/items?page=2"]
+
+
+def test_paginate_stops_on_has_next_field_false_even_with_a_next_url_present(mod, monkeypatch):
+    """has_next_field is an additional stop condition checked alongside next_url_field -- a
+    page can carry a nextUrl and still signal hasNext=false (e.g. a stale/cached link), and
+    pagination must stop there rather than following the dangling URL."""
+    pages = [
+        {"items": [1], "hasNext": True, "nextUrl": "https://api.example.com/items?page=2"},
+        {"items": [2], "hasNext": False, "nextUrl": "https://api.example.com/items?page=3"},
+    ]
+    calls = []
+
+    def fake_request(self, method, url, **kwargs):
+        calls.append(url)
+        return FakeResponse(status_code=200, json_data=pages[len(calls) - 1])
+
+    monkeypatch.setattr("requests.Session.request", fake_request)
+    component = mod.HTTPResourceComponent(base_url="https://api.example.com")
+    defs = component.build_defs(context=None)
+    resource = defs.resources["http_resource"]
+
+    results = resource.paginate(
+        "GET", "/items", items_field="items", has_next_field="hasNext", next_url_field="nextUrl", max_pages=10,
+    )
+    assert results == [1, 2]
+    assert len(calls) == 2
+
+
+def test_paginate_respects_max_pages_safety_cap(mod, monkeypatch):
+    def fake_request(self, method, url, **kwargs):
+        return FakeResponse(status_code=200, json_data={"items": [1], "paging": {"nextUrl": "https://api.example.com/items?page=next"}})
+
+    monkeypatch.setattr("requests.Session.request", fake_request)
+    component = mod.HTTPResourceComponent(base_url="https://api.example.com")
+    defs = component.build_defs(context=None)
+    resource = defs.resources["http_resource"]
+
+    results = resource.paginate(
+        "GET", "/items", items_field="items", next_url_field="paging.nextUrl", max_pages=3,
+    )
+    assert results == [1, 1, 1]
+
+
 def test_retries_on_retryable_status_then_succeeds(mod, monkeypatch):
     attempts = []
 
@@ -390,7 +534,36 @@ def test_connection_uri_env_var_does_not_override_explicit_auth_type(mod, monkey
     assert resource.auth_token.get_value() == "tok123"
 
 
-def test_missing_base_url_and_connection_uri_raises(mod):
+def test_missing_base_url_and_connection_uri_no_longer_raises_at_build_defs_time(mod):
+    """base_url is now genuinely optional -- a caller whose every request already passes an
+    absolute URL has no use for it. build_defs() must not raise just because it's unset."""
+    defs = mod.HTTPResourceComponent().build_defs(context=None)
+    resource = defs.resources["http_resource"]
+    assert resource.base_url is None
+
+
+def test_relative_path_without_base_url_raises_clearly_at_request_time(mod):
     import pytest
-    with pytest.raises(ValueError, match="base_url"):
-        mod.HTTPResourceComponent().build_defs(context=None)
+    defs = mod.HTTPResourceComponent().build_defs(context=None)
+    resource = defs.resources["http_resource"]
+    with pytest.raises(ValueError, match="no base_url configured"):
+        resource.get("some/relative/path")
+
+
+def test_absolute_path_without_base_url_works(mod, monkeypatch):
+    import requests
+
+    calls = []
+
+    class _FakeResp:
+        status_code = 200
+
+    def fake_get(self, url, **kw):
+        calls.append(url)
+        return _FakeResp()
+
+    monkeypatch.setattr(requests.Session, "get", fake_get)
+    defs = mod.HTTPResourceComponent().build_defs(context=None)
+    resource = defs.resources["http_resource"]
+    resource.get("https://example.com/absolute/path")
+    assert calls == ["https://example.com/absolute/path"]

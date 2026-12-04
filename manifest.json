@@ -19816,6 +19816,54 @@
       ]
     },
     {
+      "id": "dataframe_from_excel",
+      "name": "DataFrame from Excel",
+      "category": "source",
+      "description": "Read an Excel workbook (.xlsx/.xlsm/.xls) from the local filesystem and output it as a pandas DataFrame asset, with environment variable substitution in the file path.",
+      "path": "assets/sources/dataframe_from_excel",
+      "tags": [
+        "source",
+        "dataframe",
+        "from",
+        "excel"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sources/dataframe_from_excel/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sources/dataframe_from_excel/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sources/dataframe_from_excel/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sources/dataframe_from_excel/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sources/dataframe_from_excel/requirements.txt",
+      "icon": "Database",
+      "validation": {
+        "level": "live",
+        "evidence": "Materialized against real .xlsx workbooks written via openpyxl in tests/ (multi-sheet selection, header_row, env-var path substitution, partitioned run)",
+        "last_validated": "2026-12-04"
+      },
+      "agent_hints": {
+        "inputs": "None (root source) \u2014 reads an Excel workbook from a local path.",
+        "outputs": "DataFrame with columns from the selected sheet.",
+        "side_effects": "None on data (read-only).",
+        "anti_uses": "For CSV use dataframe_from_csv; for multiple files/glob patterns or non-Excel formats, use file_ingestion instead.",
+        "output_type": "pd.DataFrame"
+      },
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pandas",
+          "openpyxl"
+        ]
+      },
+      "produces": [
+        "asset",
+        "asset_check"
+      ],
+      "keywords": [
+        "read",
+        "load"
+      ]
+    },
+    {
       "id": "dataframe_from_kusto",
       "name": "dataframe_from_kusto",
       "category": "source",
@@ -21152,6 +21200,54 @@
       "keywords": [
         "write to",
         "output"
+      ]
+    },
+    {
+      "id": "dataframe_to_mssql",
+      "name": "DataFrame to Mssql",
+      "category": "sink",
+      "description": "Write a DataFrame to a SQL Server / Azure SQL table via a registered MssqlResourceComponent.",
+      "path": "assets/sinks/dataframe_to_mssql",
+      "tags": [
+        "sink",
+        "dataframe",
+        "mssql",
+        "sql server"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/dataframe_to_mssql/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/dataframe_to_mssql/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/dataframe_to_mssql/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/dataframe_to_mssql/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/dataframe_to_mssql/requirements.txt",
+      "icon": "si:microsoftsqlserver",
+      "validation": {
+        "level": "live",
+        "evidence": "Materialized against a real SQLAlchemy engine (SQLite, standing in for a real SQL Server connection) in tests/: real to_sql writes, append/replace/fail semantics, and partitioned-run filtering",
+        "last_validated": "2026-12-04"
+      },
+      "agent_hints": {
+        "inputs": "DataFrame from upstream_asset_key.",
+        "outputs": "MaterializeResult (no DataFrame output -- this is a terminal sink).",
+        "side_effects": "Writes/creates rows in a SQL Server / Azure SQL table via a registered MssqlResourceComponent.",
+        "anti_uses": "For Postgres/MySQL/Snowflake/Redshift/BigQuery use the matching dataframe_to_* sink instead; for a generic SQLAlchemy-URL target (no resource_key) use dataframe_to_table.",
+        "output_type": "dagster.MaterializeResult"
+      },
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pandas",
+          "sqlalchemy"
+        ]
+      },
+      "produces": [
+        "asset"
+      ],
+      "keywords": [
+        "write",
+        "sink",
+        "load"
       ]
     },
     {

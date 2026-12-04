@@ -112,6 +112,55 @@ def _get_oauth2_access_token(
     return data["access_token"]
 
 
+def _fetch_oauth2_refresh_token(
+    token_url: str,
+    client_id: str,
+    client_secret: str,
+    refresh_token: str,
+) -> Dict[str, Any]:
+    """Standard RFC 6749 refresh-token grant: POST <token_endpoint> with
+    grant_type=refresh_token, form-encoded -- isolated the same way the client-credentials
+    fetch is, so it can be monkeypatched wholesale in tests. SnapLogic's own httpoauth2account
+    is not always client-credentials; this covers the refresh-token case (authorization-code
+    itself needs a live, interactive user redirect a headless Dagster resource can't perform,
+    so that flow is intentionally not built here)."""
+    import requests
+
+    body = {
+        "grant_type": "refresh_token",
+        "refresh_token": refresh_token,
+        "client_id": client_id,
+        "client_secret": client_secret,
+    }
+    resp = requests.post(token_url, data=body, timeout=30)
+    resp.raise_for_status()
+    return resp.json()
+
+
+def _get_oauth2_refresh_token_access_token(
+    token_url: str,
+    client_id_env_var: str,
+    client_secret_env_var: str,
+    refresh_token_env_var: str,
+) -> str:
+    cache_key = f"refresh:{token_url}:{client_id_env_var}"
+    cached = _OAUTH2_TOKEN_CACHE.get(cache_key) or {}
+    if cached.get("expires", 0) > _time.time() + 60:
+        return cached["access_token"]
+
+    client_id = _require_env(client_id_env_var)
+    client_secret = _require_env(client_secret_env_var)
+    refresh_token = _require_env(refresh_token_env_var)
+    data = _fetch_oauth2_refresh_token(
+        token_url=token_url, client_id=client_id, client_secret=client_secret, refresh_token=refresh_token,
+    )
+    _OAUTH2_TOKEN_CACHE[cache_key] = {
+        "access_token": data["access_token"],
+        "expires": _time.time() + data.get("expires_in", 3600) - 60,
+    }
+    return data["access_token"]
+
+
 def _extract_json_path(data: Any, path: Optional[str]) -> Any:
     """Dotted-path extraction into a parsed JSON value, e.g. 'data.id' for {'data': {'id': 123}}."""
     if not path or data is None:
@@ -160,15 +209,16 @@ class HTTPResource(dg.ConfigurableResource):
     keeps credential resolution consistent with the token-refresh path.
     """
 
-    base_url: str
+    base_url: Optional[str] = None
     auth_header_value: str = ""
-    auth_type: Literal["none", "basic", "bearer", "oauth2_client_credentials"] = "none"
+    auth_type: Literal["none", "basic", "bearer", "oauth2_client_credentials", "oauth2_refresh_token"] = "none"
     auth_username: str = ""
     auth_password: str = ""
     auth_token: str = ""
     oauth2_token_url: str = ""
     oauth2_client_id_env_var: str = ""
     oauth2_client_secret_env_var: str = ""
+    oauth2_refresh_token_env_var: str = ""
     oauth2_scope: str = ""
     oauth2_audience: str = ""
     timeout_seconds: int = 30
@@ -194,13 +244,36 @@ class HTTPResource(dg.ConfigurableResource):
                 audience=self.oauth2_audience or None,
             )
             session.headers["Authorization"] = f"Bearer {token}"
+        elif self.auth_type == "oauth2_refresh_token":
+            token = _get_oauth2_refresh_token_access_token(
+                token_url=self.oauth2_token_url,
+                client_id_env_var=self.oauth2_client_id_env_var,
+                client_secret_env_var=self.oauth2_client_secret_env_var,
+                refresh_token_env_var=self.oauth2_refresh_token_env_var,
+            )
+            session.headers["Authorization"] = f"Bearer {token}"
         return session
 
+    def _resolve_url(self, path: str) -> str:
+        """base_url is optional (a caller whose every request already passes an absolute
+        URL has no use for it) -- this is the one place that actually needs it, so the clear
+        error happens here, at the point of an actual relative-path request, not eagerly at
+        component-build time when nothing has been requested yet."""
+        if path.startswith(("http://", "https://")):
+            return path
+        if not self.base_url:
+            raise ValueError(
+                f"HTTPResource: no base_url configured and path {path!r} is not an absolute "
+                "URL (must start with http:// or https://). Set base_url/connection_uri_env_var, "
+                "or always pass an absolute URL."
+            )
+        return f"{self.base_url.rstrip('/')}/{path.lstrip('/')}"
+
     def get(self, path: str, **kwargs):
-        return self.get_session().get(f"{self.base_url.rstrip('/')}/{path.lstrip('/')}", timeout=self.timeout_seconds, **kwargs)
+        return self.get_session().get(self._resolve_url(path), timeout=self.timeout_seconds, **kwargs)
 
     def post(self, path: str, **kwargs):
-        return self.get_session().post(f"{self.base_url.rstrip('/')}/{path.lstrip('/')}", timeout=self.timeout_seconds, **kwargs)
+        return self.get_session().post(self._resolve_url(path), timeout=self.timeout_seconds, **kwargs)
 
     def request(
         self,
@@ -230,7 +303,7 @@ class HTTPResource(dg.ConfigurableResource):
         if headers:
             session.headers.update(headers)
 
-        url = f"{self.base_url.rstrip('/')}/{path.lstrip('/')}" if not path.startswith(("http://", "https://")) else path
+        url = self._resolve_url(path)
         request_kwargs: Dict[str, Any] = {"headers": dict(session.headers), "timeout": timeout_seconds if timeout_seconds is not None else self.timeout_seconds}
         if params is not None:
             request_kwargs["params"] = params
@@ -312,7 +385,7 @@ class HTTPResource(dg.ConfigurableResource):
         session = self.get_session()
         if headers:
             session.headers.update(headers)
-        url = f"{self.base_url.rstrip('/')}/{path.lstrip('/')}" if not path.startswith(("http://", "https://")) else path
+        url = self._resolve_url(path)
         request_kwargs: Dict[str, Any] = {"headers": dict(session.headers), "timeout": timeout_seconds if timeout_seconds is not None else self.timeout_seconds}
         if params is not None:
             request_kwargs["params"] = params
@@ -326,6 +399,69 @@ class HTTPResource(dg.ConfigurableResource):
             return bool(response_check(response))
         return _status_is_success(response.status_code, success_status_codes)
 
+    def paginate(
+        self,
+        method: str,
+        path: str,
+        *,
+        next_url_field: Optional[str] = None,
+        has_next_field: Optional[str] = None,
+        items_field: Optional[str] = None,
+        headers: Optional[Dict[str, str]] = None,
+        params: Optional[Dict[str, Any]] = None,
+        max_pages: int = 100,
+        timeout_seconds: Optional[int] = None,
+    ) -> List[Any]:
+        """Declarative next-URL/has-next pagination -- the reusable shape behind SnapLogic's
+        HTTP Client/REST Get `hasNext`/`nextUrl` response-driven pagination. After each page's
+        response, `next_url_field` (a dotted JSON path, e.g. 'paging.nextUrl') names the next
+        page's absolute URL and/or `next_url_field`'s a `has_next_field` boolean says whether to
+        continue at all -- set either or both; pagination stops when `next_url_field` yields
+        nothing, or `has_next_field` is falsy, or `max_pages` is reached (a hard safety cap
+        against a misconfigured/looping pagination contract). `items_field` (a dotted JSON path
+        into each page's body) extracts that page's list of records into the accumulated
+        result; leave unset to accumulate each page's whole parsed JSON body instead.
+
+        Returns the accumulated list of items (or page bodies) across every page fetched."""
+        import requests
+
+        session = self.get_session()
+        if headers:
+            session.headers.update(headers)
+
+        url = self._resolve_url(path)
+        results: List[Any] = []
+        page_params = params
+        for _ in range(max_pages):
+            request_kwargs: Dict[str, Any] = {
+                "headers": dict(session.headers),
+                "timeout": timeout_seconds if timeout_seconds is not None else self.timeout_seconds,
+            }
+            if page_params is not None:
+                request_kwargs["params"] = page_params
+            response = session.request(method, url, **request_kwargs)
+            response.raise_for_status()
+            body = response.json()
+
+            page_items = _extract_json_path(body, items_field) if items_field else body
+            if isinstance(page_items, list):
+                results.extend(page_items)
+            elif page_items is not None:
+                results.append(page_items)
+
+            if has_next_field:
+                has_next = _extract_json_path(body, has_next_field)
+                if not has_next:
+                    break
+
+            next_url = _extract_json_path(body, next_url_field) if next_url_field else None
+            if not next_url:
+                break
+            url = next_url if str(next_url).startswith(("http://", "https://")) else self._resolve_url(str(next_url))
+            page_params = None  # the next URL already carries its own query string
+
+        return results
+
 
 class HTTPResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """Register an HTTP resource (base URL + auth) for use by other components.
@@ -337,16 +473,17 @@ class HTTPResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     resource_key: str = Field(default="http_resource", description="Key used to register this resource. Other components reference it via resource_key.")
-    base_url: Optional[str] = Field(default=None, description="Base URL for all requests, e.g. 'https://api.example.com/v1'. Set this OR connection_uri_env_var.")
+    base_url: Optional[str] = Field(default=None, description="Base URL for all requests, e.g. 'https://api.example.com/v1'. Optional: a caller whose every request already passes an absolute URL doesn't need this set at all -- in that case, leave it (and connection_uri_env_var) unset; only an actual relative-path request without one configured raises, at request time, not here.")
     connection_uri_env_var: Optional[str] = Field(default=None, description="Env var holding an Airflow-style connection URI ('https://login:password@host:port/path?...') as an alternative to setting base_url/auth_* individually. base_url, if also set, wins; otherwise base_url is derived from the URI's scheme+host+port+path, and a login/password in the URI is used for basic auth unless auth_type/auth_header_env_var is explicitly set to something else.")
     auth_header_env_var: Optional[str] = Field(default=None, description="Env var containing a fully-formed Authorization header value, e.g. 'Bearer token123'. Mutually exclusive with auth_type. Genuinely optional: if this env var is not actually set in a given deployment, the resource proceeds with no auth header rather than failing the run -- use it if present, skip it otherwise.")
-    auth_type: Literal["none", "basic", "bearer", "oauth2_client_credentials"] = Field(default="none", description="Auth scheme, as an alternative to auth_header_env_var: none/basic/bearer/oauth2_client_credentials.")
+    auth_type: Literal["none", "basic", "bearer", "oauth2_client_credentials", "oauth2_refresh_token"] = Field(default="none", description="Auth scheme, as an alternative to auth_header_env_var: none/basic/bearer/oauth2_client_credentials/oauth2_refresh_token. Authorization-code OAuth2 is NOT supported -- it needs a live, interactive user redirect a headless Dagster resource can't perform.")
     auth_username_env_var: Optional[str] = Field(default=None, description="Required for auth_type='basic'.")
     auth_password_env_var: Optional[str] = Field(default=None, description="Required for auth_type='basic'.")
     auth_token_env_var: Optional[str] = Field(default=None, description="Required for auth_type='bearer'.")
-    oauth2_token_url: Optional[str] = Field(default=None, description="Token endpoint. Required for auth_type='oauth2_client_credentials'.")
-    oauth2_client_id_env_var: Optional[str] = Field(default=None, description="Env var holding the OAuth2 client ID. Required for auth_type='oauth2_client_credentials'.")
-    oauth2_client_secret_env_var: Optional[str] = Field(default=None, description="Env var holding the OAuth2 client secret. Required for auth_type='oauth2_client_credentials'.")
+    oauth2_token_url: Optional[str] = Field(default=None, description="Token endpoint. Required for auth_type='oauth2_client_credentials'/'oauth2_refresh_token'.")
+    oauth2_client_id_env_var: Optional[str] = Field(default=None, description="Env var holding the OAuth2 client ID. Required for auth_type='oauth2_client_credentials'/'oauth2_refresh_token'.")
+    oauth2_client_secret_env_var: Optional[str] = Field(default=None, description="Env var holding the OAuth2 client secret. Required for auth_type='oauth2_client_credentials'/'oauth2_refresh_token'.")
+    oauth2_refresh_token_env_var: Optional[str] = Field(default=None, description="Env var holding a long-lived OAuth2 refresh token. Required for auth_type='oauth2_refresh_token' -- exchanged for a fresh access token (standard RFC 6749 grant_type=refresh_token request), cached and refreshed before expiry the same way oauth2_client_credentials is.")
     oauth2_scope: Optional[str] = Field(default=None, description="Optional OAuth2 scope to request.")
     oauth2_audience: Optional[str] = Field(default=None, description="Optional OAuth2 audience parameter.")
     timeout_seconds: int = Field(default=30, description="Request timeout in seconds")
@@ -373,6 +510,14 @@ class HTTPResourceComponent(dg.Component, dg.Model, dg.Resolvable):
                 "auth_type='oauth2_client_credentials' requires oauth2_token_url, "
                 "oauth2_client_id_env_var, and oauth2_client_secret_env_var."
             )
+        if self.auth_type == "oauth2_refresh_token" and not (
+            self.oauth2_token_url and self.oauth2_client_id_env_var
+            and self.oauth2_client_secret_env_var and self.oauth2_refresh_token_env_var
+        ):
+            raise ValueError(
+                "auth_type='oauth2_refresh_token' requires oauth2_token_url, oauth2_client_id_env_var, "
+                "oauth2_client_secret_env_var, and oauth2_refresh_token_env_var."
+            )
 
         base_url = self.base_url
         auth_type = self.auth_type
@@ -388,8 +533,10 @@ class HTTPResourceComponent(dg.Component, dg.Model, dg.Resolvable):
                     path_part = f"/{parsed['schema']}" if parsed["schema"] else ""
                     base_url = f"{scheme}://{parsed['host']}{port_part}{path_part}"
                 uri_username, uri_password = parsed["login"], parsed["password"]
-        if not base_url:
-            raise ValueError("Set either 'base_url' or 'connection_uri_env_var' (with a URI that includes a host).")
+        # base_url is genuinely optional now -- a caller whose every request already passes an
+        # absolute URL has no use for it. No eager raise here: HTTPResource._resolve_url raises
+        # a clear error, but only at the point an actual relative-path request needs base_url
+        # and doesn't have one, not at component-build time when nothing has been requested yet.
         if (
             auth_type == "none"
             and not self.auth_header_env_var
@@ -414,6 +561,7 @@ class HTTPResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             oauth2_token_url=self.oauth2_token_url or "",
             oauth2_client_id_env_var=self.oauth2_client_id_env_var or "",
             oauth2_client_secret_env_var=self.oauth2_client_secret_env_var or "",
+            oauth2_refresh_token_env_var=self.oauth2_refresh_token_env_var or "",
             oauth2_scope=self.oauth2_scope or "",
             oauth2_audience=self.oauth2_audience or "",
             timeout_seconds=self.timeout_seconds,

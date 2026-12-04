@@ -1,0 +1,10 @@
+type: dagster_community_components.DataframeFromExcelComponent
+attributes:
+  asset_name: regional_sales
+  file_path: "${DATA_DIR}/reports/regional_sales.xlsx"
+  sheet_name: "Q4 Sales"
+  header_row: 1
+  dtype:
+    region_id: str
+    revenue: float
+  group_name: ingestion

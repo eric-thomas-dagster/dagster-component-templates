@@ -8,6 +8,21 @@ Set `dry_run: true` to log what would be read/written (source query, destination
 partition window) and skip the real database connections entirely -- same convention as the
 SSIS/Synapse/SAP job-trigger components' own `dry_run` flag.
 
+## Not covered: pattern-matched multi-table incremental scans
+
+`source_table`/`source_query` + `watermark_column` is **single-table, single-asset, one
+instance per table** -- confirmed by reading this component's own fields directly. There is
+no table-PATTERN field (e.g. a `%`-style glob matched against the source database's own
+catalog) and no per-table-discovered watermark column. A tool whose origin/source type scans
+every table matching a pattern and tracks each one's own incremental cursor independently (for
+example a JDBC Multitable Consumer-style origin) is **not** something this component does --
+you'd need one `sql_to_database_asset` instance per table (or write a small `StateBackedComponent`
+that discovers matching tables and emits one asset per table, following the same
+discovery/`write_state_to_path` shape `ssis_workspace`/`warehouse_schema_assets` already use in
+this repo). This is a real, intentional scope boundary, not an oversight -- pattern-discovery +
+N-independent-watermarks is a meaningfully bigger feature than this component's current
+one-table-per-instance design, so it's documented here rather than half-built in.
+
 ## Upsert (`if_exists: upsert`)
 
 Writes to a staging table, then upserts into the destination by `upsert_key_columns` --

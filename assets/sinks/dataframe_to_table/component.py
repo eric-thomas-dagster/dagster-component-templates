@@ -298,6 +298,22 @@ class DataframeToTableComponent(Component, Model, Resolvable):
     chunksize: Optional[int] = Field(
         default=None, description="Rows per batch when writing to the database"
     )
+    match_table_columns: bool = Field(
+        default=False,
+        description=(
+            "Auto-detect the destination table's REAL columns via SQLAlchemy reflection "
+            "(sqlalchemy.inspect(engine).get_columns) and write only the DataFrame "
+            "columns that already exist there, dropping the rest -- matching how a "
+            "StreamSets JDBC Producer (and most Copy-activity-style destinations) "
+            "silently drops an unmatched field instead of failing the write. Off by "
+            "default: today's behavior (every DataFrame column is written; an extra "
+            "column with no matching destination column fails) is unchanged unless this "
+            "is set. Only takes effect when the table already exists -- a brand-new "
+            "table (if_exists='replace', or the first run of 'append'/'replace_partition') "
+            "has no columns yet to match against, so every DataFrame column is written, "
+            "same as always."
+        ),
+    )
     resource_key: Optional[str] = Field(
         default=None,
         description=(
@@ -491,6 +507,7 @@ class DataframeToTableComponent(Component, Model, Resolvable):
         if_exists = self.if_exists
         schema = self.schema_name
         chunksize = self.chunksize
+        match_table_columns = self.match_table_columns
         drop_timezone = self.drop_timezone
         group_name = self.group_name
 
@@ -694,6 +711,24 @@ group_name=group_name,
                     for _c in _tz_cols:
                         upstream[_c] = upstream[_c].dt.tz_convert("UTC").dt.tz_localize(None)
                     context.log.info(f"Stripped tz from columns for SQL compat: {_tz_cols}")
+
+            if match_table_columns:
+                _inspector = sqlalchemy.inspect(engine)
+                if _inspector.has_table(table_name, schema=schema):
+                    _real_cols = {c["name"] for c in _inspector.get_columns(table_name, schema=schema)}
+                    _matched = [c for c in upstream.columns if c in _real_cols]
+                    _dropped = [c for c in upstream.columns if c not in _real_cols]
+                    if _dropped:
+                        context.log.info(
+                            f"match_table_columns: dropping DataFrame column(s) not present in "
+                            f"{table_name}: {_dropped}"
+                        )
+                    upstream = upstream[_matched]
+                else:
+                    context.log.info(
+                        f"match_table_columns: {table_name} doesn't exist yet -- writing every "
+                        "DataFrame column (nothing to match against)."
+                    )
 
             row_count = len(upstream)
 

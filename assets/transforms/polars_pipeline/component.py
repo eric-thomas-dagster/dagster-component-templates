@@ -756,11 +756,13 @@ def _apply_op(pl, lf, op: Dict[str, Any], step_outputs: Dict[str, Any]):
         # reference columns that SQL just created).
         exprs = op.get("expressions") or {}
         py_exprs = op.get("python_expressions") or {}
-        if not exprs and not py_exprs:
+        bulk_exprs = op.get("bulk_python_expressions") or []
+        if not exprs and not py_exprs and not bulk_exprs:
             raise ValueError(
-                "with_columns needs either `expressions:` (SQL — parsed by "
-                "polars.sql_expr) or `python_expressions:` (Python — eval'd "
-                "with pl bound). See the polars SQL reference at "
+                "with_columns needs `expressions:` (SQL — parsed by polars.sql_expr), "
+                "`python_expressions:` (Python — eval'd with pl bound), or "
+                "`bulk_python_expressions:` (a dtype/regex-selected transform applied "
+                "across several columns at once). See the polars SQL reference at "
                 "https://docs.pola.rs/api/python/stable/reference/sql.html"
             )
         try:
@@ -790,6 +792,35 @@ def _apply_op(pl, lf, op: Dict[str, Any], step_outputs: Dict[str, Any]):
                     )
                 built_exprs.append(e_obj.alias(name))
             lf = lf.with_columns(built_exprs)
+        if bulk_exprs:
+            # StreamSets' Field Mapper applies ONE expression to every field matching a
+            # selector (e.g. every string column, uppercased) -- `python_expressions`
+            # can't express this: it requires a {name: expr} dict, and aliasing a
+            # selector-expanded expression to one fixed name collides (confirmed live:
+            # polars raises "the name '<name>' passed to with_columns is duplicate" the
+            # moment a selector like pl.all()/pl.col(pl.String)/cs.matches(...) expands to
+            # more than one column under a single .alias()). The fix: apply the
+            # expression WITHOUT any alias at all -- confirmed live, a selector-based
+            # transform with no .alias() keeps each column's own original name, so there's
+            # nothing to collide. `pl.selectors` is available in the same `_ns` as `pl`
+            # itself under the name `cs` (its own standard alias in polars' own docs).
+            from datetime import datetime as _dt, timezone as _tz, date as _date, timedelta as _td
+            import polars.selectors as _cs
+            _ns = {"pl": pl, "cs": _cs, "datetime": _dt, "timezone": _tz, "date": _date, "timedelta": _td}
+            built_bulk = []
+            for code in bulk_exprs:
+                try:
+                    e_obj = eval(code, {"__builtins__": {}}, _ns)  # noqa: S307
+                except Exception as e:  # noqa: BLE001
+                    raise ValueError(
+                        f"bulk_python_expressions entry {code!r} eval failed: {e}. "
+                        f"Namespace has: pl, cs (polars.selectors), datetime, timezone, "
+                        f"date, timedelta. Example: 'pl.col(pl.String).str.to_uppercase()' "
+                        f"or 'cs.matches(\"^raw_\").cast(pl.Float64)'. Do NOT call "
+                        f".alias(...) -- that's exactly what breaks a multi-column selector."
+                    )
+                built_bulk.append(e_obj)
+            lf = lf.with_columns(built_bulk)
         return lf
     if kind == "select":
         # Plain names pass straight to lf.select(). A name containing '/' or '.'
@@ -816,6 +847,36 @@ def _apply_op(pl, lf, op: Dict[str, Any], step_outputs: Dict[str, Any]):
         # Nested-struct-path rename isn't supported for the same reason as
         # drop -- top-level column names only. Use `select` (which can extract
         # + alias a nested path to a new top-level name) instead.
+        name_expression = op.get("name_expression")
+        if name_expression:
+            # StreamSets' Field Mapper can rename EVERY field by an expression of its
+            # OWN name (e.g. lowercase every column name) -- an explicit {old: new}
+            # `mapping` can't express "apply this rule to every column" without naming
+            # each one. `name` is bound to each existing column name (a plain Python str,
+            # evaluated once per column via collect_schema().names() -- the non-
+            # deprecated way to read a LazyFrame's column names without resolving data,
+            # confirmed live) -- e.g. 'name.lower()' or 're.sub("^raw_", "", name)'.
+            import re as _re
+            _ns = {"name": None, "re": _re}
+            mapping = {}
+            for col in lf.collect_schema().names():
+                _ns["name"] = col
+                try:
+                    new_name = eval(name_expression, {"__builtins__": {}}, _ns)  # noqa: S307
+                except Exception as e:  # noqa: BLE001
+                    raise ValueError(
+                        f"rename.name_expression {name_expression!r} eval failed on "
+                        f"column {col!r}: {e}. Namespace has: name (the current column "
+                        f"name, a str), re. Example: 'name.lower()'."
+                    )
+                if not isinstance(new_name, str):
+                    raise ValueError(
+                        f"rename.name_expression {name_expression!r} must return a str, "
+                        f"got {type(new_name).__name__} for column {col!r}."
+                    )
+                if new_name != col:
+                    mapping[col] = new_name
+            return lf.rename(mapping)
         return lf.rename(op["mapping"])
     if kind == "explode":
         return lf.explode(op["columns"] if isinstance(op.get("columns"), list) else op["column"])
@@ -856,9 +917,16 @@ def _apply_op(pl, lf, op: Dict[str, Any], step_outputs: Dict[str, Any]):
             lane_lf = ctx.execute(f"SELECT * FROM self WHERE {predicate}", eager=False)
             lanes[name] = lane_lf
         if default_name:
-            # Catch-all: rows matching none of the predicates. Built as a SQL
-            # NOT (p1) AND NOT (p2) AND ... over the same dialect.
-            negated = " AND ".join(f"NOT ({r['predicate']})" for r in routes)
+            # Catch-all: rows matching none of the predicates. A row whose predicate is
+            # NULL (not true, not false -- a comparison against a null field, say) is
+            # neither "matched" nor excluded by a plain `NOT (p)`, because NOT NULL is
+            # itself NULL in three-valued SQL logic -- confirmed live: such a row then
+            # vanishes from every lane, including this default one. COALESCE(..., FALSE)
+            # treats "unknown" the same as "didn't match", landing the row here instead --
+            # confirmed live against a real null-predicate row that this fix now routes to
+            # the default lane (StreamSets' own Stream Selector sends an unknown-predicate
+            # row to the default lane too, which this matches).
+            negated = " AND ".join(f"NOT COALESCE(({r['predicate']}), FALSE)" for r in routes)
             lanes[default_name] = ctx.execute(f"SELECT * FROM self WHERE {negated}", eager=False) if negated else lf
         return {"__route__": lanes}
     if kind == "group_by":

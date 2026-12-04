@@ -46,8 +46,6 @@ Writes a Pandas DataFrame to a relational database table. This is a terminal sin
 
 ### Partitions
 
-**What a partitioned run actually writes.** `partition_date_column`/`partition_static_column` only control which rows of the upstream DataFrame THIS run keeps (filtering to the current partition key) -- they don't by themselves change how those rows land in the table. That's `if_exists`'s job, and for a partitioned pipeline running one partition (e.g. one day) per run, neither of the two pandas-native options is usually what you want: `replace` drops and recreates the WHOLE table every run (every other partition's rows are gone), and `append` just adds rows (rerunning the same partition duplicates it). Set **`if_exists: replace_partition`** for the daily-pipeline shape: it deletes just the rows matching this run's partition key (using `partition_date_column`/`partition_static_column` to find them), then inserts, in one transaction -- run day A, run day B, rerun day A, and the table ends with exactly one copy each of A and B.
-
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `partition_type` | `str` | — | Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', or None for unpartitioned |
@@ -68,7 +66,7 @@ Writes a Pandas DataFrame to a relational database table. This is a terminal sin
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -83,6 +81,7 @@ Writes a Pandas DataFrame to a relational database table. This is a terminal sin
 | `database_url` | `str` | — | SQLAlchemy database URL (e.g. 'postgres://user:pass@host/db'). Set this OR database_url_env_var. |
 | `drop_timezone` | `bool` | `true` | Drop tz from tz-aware datetime columns before INSERT. Default True because SQLite has no native tz, MySQL silently truncates, and even Postgres-bound users often want a normalized UTC. Set False to keep tz info (works on… _(full docs in schema.json + component README)_ |
 | `chunksize` | `int` | — | Rows per batch when writing to the database |
+| `match_table_columns` | `bool` | `false` | Auto-detect the destination table's REAL columns via SQLAlchemy reflection (sqlalchemy.inspect(engine).get_columns) and write only the DataFrame columns that already exist there, dropping the rest -- matching how a Strea… _(full docs in schema.json + component README)_ |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 

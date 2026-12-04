@@ -231,3 +231,56 @@ def test_range_filter_actually_runs_on_a_partition_agnostic_upstream(mod, db):
         "dagster/asset_partition_range_end": "2024-01-04"})
     assert r.success
     assert _ids(url) == [31, 32, 41, 42]
+
+
+# ------------------------------------------------------------------ match_table_columns
+
+def test_match_table_columns_drops_a_dataframe_column_the_real_table_lacks(mod, db):
+    """A StreamSets JDBC Producer matches fields to columns by name and drops an unmatched
+    field instead of failing -- confirm the same here: a pre-existing 2-column table, a
+    3-column upstream DataFrame, the extra column dropped rather than the write failing."""
+    _, url = db
+    eng = sqlalchemy.create_engine(url)
+    with eng.begin() as conn:
+        conn.execute(sqlalchemy.text("CREATE TABLE out (id INTEGER, v TEXT)"))
+    eng.dispose()
+
+    @dg.asset(name="orders_flat")
+    def orders_flat() -> pd.DataFrame:
+        return pd.DataFrame({"id": [1, 2], "v": ["a", "b"], "extra_col": ["x", "y"]})
+
+    sink = _comp(mod, database_url=url, if_exists="append", match_table_columns=True).build_defs(None).assets[0]
+    result = dg.materialize([orders_flat, sink], raise_on_error=True)
+    assert result.success
+    written = _read(url)
+    assert list(written.columns) == ["id", "v"]
+    assert sorted(written["id"].tolist()) == [1, 2]
+
+
+def test_match_table_columns_false_default_writes_every_column_and_can_fail(mod, db):
+    """Default behavior (match_table_columns unset) is completely unchanged: every DataFrame
+    column is written, and an extra column with no matching destination column is a real
+    failure, not a silent drop -- this is what the new field exists to let someone opt out of."""
+    _, url = db
+    eng = sqlalchemy.create_engine(url)
+    with eng.begin() as conn:
+        conn.execute(sqlalchemy.text("CREATE TABLE out (id INTEGER, v TEXT)"))
+    eng.dispose()
+
+    @dg.asset(name="orders_flat")
+    def orders_flat() -> pd.DataFrame:
+        return pd.DataFrame({"id": [1], "v": ["a"], "extra_col": ["x"]})
+
+    sink = _comp(mod, database_url=url, if_exists="append").build_defs(None).assets[0]
+    result = dg.materialize([orders_flat, sink], raise_on_error=False)
+    assert result.success is False
+
+
+def test_match_table_columns_on_a_brand_new_table_writes_every_column(mod, db):
+    """Nothing to match against yet (if_exists='replace' always (re)creates the table from the
+    DataFrame itself) -- match_table_columns is a no-op here, same as today."""
+    _, url = db
+    sink = _comp(mod, database_url=url, if_exists="replace", match_table_columns=True).build_defs(None).assets[0]
+    result = dg.materialize([_flat_upstream(), sink], raise_on_error=True)
+    assert result.success
+    assert list(_read(url).columns) == ["id", "v"]

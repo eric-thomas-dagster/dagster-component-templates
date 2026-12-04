@@ -54,6 +54,13 @@
       "required": false,
       "default": null
     },
+    "match_table_columns": {
+      "type": "boolean",
+      "label": "Match Table Columns",
+      "description": "Auto-detect the destination table's real columns via SQLAlchemy reflection and write only the DataFrame columns that already exist there, dropping the rest -- matching how a StreamSets JDBC Producer silently drops an unmatched field. Off by default. Only takes effect when the table already exists.",
+      "required": false,
+      "default": false
+    },
     "drop_timezone": {
       "type": "boolean",
       "label": "Drop Timezone",

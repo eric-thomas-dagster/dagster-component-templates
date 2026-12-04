@@ -8,3 +8,4 @@ attributes:
   schema: reporting
   chunksize: 1000
   group_name: output
+  # match_table_columns: true   # drop any DataFrame column the real table doesn't have

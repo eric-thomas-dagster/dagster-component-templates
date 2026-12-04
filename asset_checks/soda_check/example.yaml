@@ -11,3 +11,9 @@ attributes:
   #   orders: warehouse/orders
   #   customers: warehouse/customers
   # severity_override: WARN
+  # variables:
+  #   MIN_ROWS: "1"
+  # working_directory: ./soda
+  # blocking: true
+  # blocking_by_asset_key:
+  #   warehouse/orders: true

@@ -1,2 +1,11 @@
-soda-core>=3.0.0
+soda-core>=3.0.0,<4.0.0
 PyYAML>=5.1
+
+# soda-core 4 replaces `scan` with `soda contract ...` -- a different CLI/API shape this
+# component (built on Scan) does not support. Confirmed against the installed soda-core
+# 3.5.6: Scan has no get_checks_pass()/has_errors() (only get_checks_fail/_warn and
+# has_check_fails/has_error_logs exist) -- this component reads get_scan_results() instead,
+# the version-stable source across 3.x.
+
+# test-only, not needed at runtime for other data sources:
+#   pip install soda-core-duckdb

@@ -9,6 +9,7 @@ It's a single file you copy into your project — easy to fork, easy to
 customize (edit the parser, swap the runtime, change naming, etc.).
 For the maintained, packaged path, use `dagster-soda` instead.
 """
+import os
 from pathlib import Path
 from typing import Dict, List, Optional, Union
 import re
@@ -71,6 +72,40 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
             "from each SodaCL check's attributes, defaulting to ERROR."
         ),
     )
+    variables: Optional[Dict[str, str]] = Field(
+        default=None,
+        description=(
+            "Scan variables, e.g. {MIN_ROWS: '1'} for a SodaCL check referencing "
+            "${MIN_ROWS}. Equivalent to `soda scan ... -v MIN_ROWS=1`."
+        ),
+    )
+    working_directory: Optional[str] = Field(
+        default=None,
+        description=(
+            "Directory the scan runs in. Resolves relative paths INSIDE the Soda "
+            "configuration (e.g. a DuckDB `path: wh.duckdb`) and checks files the same "
+            "way a shell `cd /soda && soda scan ...` would — without it, those paths "
+            "resolve against the Dagster process's own working directory, which is "
+            "usually not where the Soda project lives."
+        ),
+    )
+    blocking: bool = Field(
+        default=False,
+        description=(
+            "AssetCheckSpec(blocking=True) on every emitted check — a failed check "
+            "fails the step, matching `soda scan`'s own non-zero exit code on a "
+            "failed/errored check (exit 2/3)."
+        ),
+    )
+    blocking_by_asset_key: Optional[Dict[str, bool]] = Field(
+        default=None,
+        description=(
+            "Override `blocking` per asset key (slash-separated, matching "
+            "asset_key_map's values or the default asset_key) — e.g. "
+            "{'warehouse/orders': true} blocks only that asset's checks, leaving "
+            "every other routed asset at the plain `blocking` default."
+        ),
+    )
 
     @classmethod
     def get_description(cls) -> str:
@@ -91,11 +126,12 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
             multi_asset_check,
         )
 
-        paths = (
+        raw_paths = (
             [self.checks_yaml_paths]
             if isinstance(self.checks_yaml_paths, str)
             else list(self.checks_yaml_paths)
         )
+        paths = _expand_sodacl_paths(raw_paths)
         default_asset_key = AssetKey(self.asset_key.split("/"))
         akmap = {
             ds: AssetKey(k.split("/"))
@@ -105,11 +141,23 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
 
         # Pre-parse every SodaCL file to enumerate checks. If we can't, fall
         # back to one aggregate asset_check.
-        parsed = _parse_sodacl_files(paths, default_asset_key, akmap)
+        parsed = _parse_sodacl_files(
+            paths, default_asset_key, akmap,
+            blocking=self.blocking, blocking_by_asset_key=self.blocking_by_asset_key,
+        )
 
         if parsed:
             specs = [p["spec"] for p in parsed]
-            check_str_to_name = {p["check_str"]: p["spec"].name for p in parsed}
+            # Soda resolves ${VAR} placeholders into a check's own `name` field before
+            # execution (confirmed via a real scan: get_scan_results()["checks"][i]["name"]
+            # is the substituted text, while ["definition"] keeps the original template) --
+            # so matching a pre-parsed spec back to its scan result by check string needs
+            # the same substitution, or any check using a variable always reports "no result
+            # returned by Soda scan" below.
+            check_str_to_name = {
+                _substitute_scan_variables(p["check_str"], self.variables): p["spec"].name
+                for p in parsed
+            }
             name_to_meta_severity = {p["spec"].name: p["meta_severity"] for p in parsed}
 
             @multi_asset_check(
@@ -129,13 +177,19 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
                         )
                     return
 
+                old_cwd = os.getcwd()
                 try:
+                    if _self.working_directory:
+                        os.chdir(_self.working_directory)
                     scan = Scan()
                     scan.set_data_source_name(_self.data_source_name)
+                    if _self.variables:
+                        scan.add_variables(_self.variables)
                     scan.add_configuration_yaml_file(_self.soda_configuration_path)
                     for p in paths:
                         scan.add_sodacl_yaml_file(p)
                     scan.execute()
+                    scan_results = scan.get_scan_results()
                 except Exception as e:
                     for spec in specs:
                         yield AssetCheckResult(
@@ -145,6 +199,8 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
                             metadata={"error": f"Soda scan failed: {e}"},
                         )
                     return
+                finally:
+                    os.chdir(old_cwd)
 
                 # Best-effort: detect Soda Cloud configuration so we can deep-link
                 # per-check results into the Cloud UI.
@@ -152,27 +208,24 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
                     scan, _self.soda_configuration_path
                 )
 
-                # Map Soda Check objects → spec names by check string. Soda's
-                # Check.name is the SodaCL line as written.
+                # soda-core 3.5.6 has no get_checks_pass() (only get_checks_fail/_warn
+                # exist) -- confirmed by inspecting the installed Scan class directly.
+                # get_scan_results()["checks"] is the real, version-stable source: a
+                # list of dicts with name/outcome/table/dataSource/definition/identity,
+                # confirmed by running a real scan. "name" is the SodaCL line as written,
+                # same string _name_for_soda_check already keys specs by.
                 results_by_name = {}
-                try:
-                    all_checks = (
-                        list(scan.get_checks_pass() or [])
-                        + list(scan.get_checks_fail() or [])
-                        + list(scan.get_checks_warn() or [])
-                    )
-                except Exception:
-                    all_checks = []
+                all_checks = scan_results.get("checks") or []
 
                 for ch in all_checks:
-                    name = check_str_to_name.get(getattr(ch, "name", "").strip())
+                    name = check_str_to_name.get((ch.get("name") or "").strip())
                     if name is None:
                         continue
-                    outcome = (getattr(ch, "outcome", "") or "").lower()
+                    outcome = (ch.get("outcome") or "").lower()
                     results_by_name[name] = {
                         "passed": outcome == "pass",
                         "outcome": outcome,
-                        "check_str": getattr(ch, "name", ""),
+                        "check_str": ch.get("name") or "",
                         "check_obj": ch,
                     }
 
@@ -220,6 +273,7 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
         @asset_check(
             asset=default_asset_key,
             description=f"Run Soda scan (aggregate): {paths}",
+            blocking=_resolve_blocking(default_asset_key, self.blocking, self.blocking_by_asset_key),
         )
         def soda_check_aggregate(context):
             severity = _resolve_severity(
@@ -233,21 +287,33 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
                     severity=severity,
                     metadata={"error": "soda-core not installed"},
                 )
+            old_cwd = os.getcwd()
             try:
+                if _self.working_directory:
+                    os.chdir(_self.working_directory)
                 scan = Scan()
                 scan.set_data_source_name(_self.data_source_name)
+                if _self.variables:
+                    scan.add_variables(_self.variables)
                 scan.add_configuration_yaml_file(_self.soda_configuration_path)
                 for p in paths:
                     scan.add_sodacl_yaml_file(p)
                 scan.execute()
-                has_errors = scan.has_check_fails() or scan.has_errors()
-                checks_passed = len(scan.get_checks_pass() or [])
-                checks_failed = len(scan.get_checks_fail() or [])
-                checks_warned = len(scan.get_checks_warn() or [])
+                # soda-core 3.5.6 has no has_errors()/get_checks_pass() -- confirmed
+                # against the installed Scan class directly. get_scan_results() is the
+                # version-stable source for both the error flag and per-outcome counts.
+                scan_results = scan.get_scan_results()
+                checks = scan_results.get("checks") or []
+                has_errors = bool(scan_results.get("hasErrors")) or scan.has_check_fails()
+                checks_passed = sum(1 for c in checks if (c.get("outcome") or "").lower() == "pass")
+                checks_failed = sum(1 for c in checks if (c.get("outcome") or "").lower() == "fail")
+                checks_warned = sum(1 for c in checks if (c.get("outcome") or "").lower() == "warn")
             except Exception as e:
                 return AssetCheckResult(
                     passed=False, severity=severity, metadata={"error": str(e)}
                 )
+            finally:
+                os.chdir(old_cwd)
 
             return AssetCheckResult(
                 passed=not has_errors,
@@ -270,6 +336,35 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
 _DATASET_HEADER = re.compile(r"^checks\s+for\s+(\S+)\s*$", re.IGNORECASE)
 
 
+def _substitute_scan_variables(text: str, variables: Optional[Dict[str, str]]) -> str:
+    """Plain ${KEY} -> value substitution, matching Soda's own resolution of scan variables
+    (confirmed live: Scan.add_variables + a SodaCL check referencing ${VAR} reports the
+    SUBSTITUTED text as that check's `name` in get_scan_results(), not the template)."""
+    if not variables:
+        return text
+    for k, v in variables.items():
+        text = text.replace("${" + k + "}", str(v))
+    return text
+
+
+def _expand_sodacl_paths(paths: List[str]) -> List[str]:
+    """`soda scan -c configuration.yml checks_dir` expands a directory argument to every
+    *.yml/*.yaml file in it -- confirmed, this is what the real `soda` CLI does, and what a
+    converted BashOperator command relies on. Scan.add_sodacl_yaml_file takes a single
+    file_path (confirmed via the installed soda-core 3.5.6 signature), so passing a bare
+    directory string straight through would silently read no checks at all. Non-directory
+    paths pass through unchanged."""
+    out: List[str] = []
+    for p in paths:
+        path = Path(p).expanduser()
+        if path.is_dir():
+            out.extend(sorted(str(f) for f in path.glob("*.yml")))
+            out.extend(sorted(str(f) for f in path.glob("*.yaml")))
+        else:
+            out.append(p)
+    return out
+
+
 def _name_for_soda_check(check_str: str) -> str:
     """Build a stable, readable name for one SodaCL check line."""
     # Strip threshold/operator suffix so "missing_count(customer_id) = 0"
@@ -279,10 +374,18 @@ def _name_for_soda_check(check_str: str) -> str:
     return s or "soda_check"
 
 
+def _resolve_blocking(asset_key, default_blocking: bool, blocking_by_asset_key: Optional[Dict[str, bool]]) -> bool:
+    key_str = "/".join(asset_key.path)
+    return (blocking_by_asset_key or {}).get(key_str, default_blocking)
+
+
 def _parse_sodacl_files(
     paths: List[str],
     default_asset_key,
     asset_key_map: Dict[str, "AssetKey"],  # noqa: F821
+    *,
+    blocking: bool = False,
+    blocking_by_asset_key: Optional[Dict[str, bool]] = None,
 ) -> List[Dict]:
     """Walk every SodaCL file and emit one parsed entry per check.
 
@@ -338,6 +441,7 @@ def _parse_sodacl_files(
                         name=name,
                         asset=asset_key,
                         description=f"Soda: {check_str}",
+                        blocking=_resolve_blocking(asset_key, blocking, blocking_by_asset_key),
                     ),
                     "check_str": check_str.strip(),
                     "meta_severity": meta_severity,
@@ -470,18 +574,20 @@ def _resolve_soda_cloud(scan, configuration_path: str) -> tuple:
 def _per_check_cloud_url(check_obj, host, scan_url: str) -> str:
     """Build a per-check Cloud URL when possible, else fall back to the scan URL.
 
-    soda-core sometimes attaches a `cloud_dict` or `id` field to its Check
-    objects after a Cloud-enabled scan. We try both before falling back.
+    check_obj is one entry of get_scan_results()["checks"] -- a plain dict (confirmed via
+    a real scan against soda-core 3.5.6), not a Check object. soda-core may attach a
+    `cloud_dict` or `id`/`checkId` key to it after a Cloud-enabled scan; we try both
+    before falling back. Best-effort and unverified against a real Soda Cloud account --
+    the fallback (the scan-level URL) is always safe.
     """
-    if check_obj is None or not host:
+    if not isinstance(check_obj, dict) or not host:
         return scan_url
-    for attr in ("cloud_dict", "_cloud_dict"):
-        d = getattr(check_obj, attr, None)
-        if isinstance(d, dict):
-            cid = d.get("id") or d.get("checkId")
-            if cid:
-                return f"https://{host}/check/{cid}"
-    cid = getattr(check_obj, "id", None) or getattr(check_obj, "_id", None)
+    d = check_obj.get("cloud_dict")
+    if isinstance(d, dict):
+        cid = d.get("id") or d.get("checkId")
+        if cid:
+            return f"https://{host}/check/{cid}"
+    cid = check_obj.get("id") or check_obj.get("checkId")
     if cid:
         return f"https://{host}/check/{cid}"
     return scan_url

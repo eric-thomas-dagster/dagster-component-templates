@@ -49,6 +49,33 @@
       "description": "Optional — force every check to WARN or ERROR. Unset (default) means severity is read from each SodaCL check's attributes.",
       "required": false,
       "enum": ["WARN", "ERROR"]
+    },
+    "variables": {
+      "type": "object",
+      "label": "Variables",
+      "description": "Scan variables, e.g. {MIN_ROWS: '1'} for a SodaCL check referencing ${MIN_ROWS}. Equivalent to `soda scan ... -v MIN_ROWS=1`.",
+      "required": false,
+      "additionalProperties": {"type": "string"}
+    },
+    "working_directory": {
+      "type": "string",
+      "label": "Working Directory",
+      "description": "Directory the scan runs in. Resolves relative paths INSIDE the Soda configuration (e.g. a DuckDB `path: wh.duckdb`) and checks files the same way a shell `cd /soda && soda scan ...` would.",
+      "required": false
+    },
+    "blocking": {
+      "type": "boolean",
+      "label": "Blocking",
+      "description": "AssetCheckSpec(blocking=True) on every emitted check — a failed check fails the step, matching soda scan's own non-zero exit code on a failed/errored check.",
+      "required": false,
+      "default": false
+    },
+    "blocking_by_asset_key": {
+      "type": "object",
+      "label": "Blocking By Asset Key",
+      "description": "Override `blocking` per asset key (slash-separated) — e.g. {'warehouse/orders': true} blocks only that asset's checks.",
+      "required": false,
+      "additionalProperties": {"type": "boolean"}
     }
   },
   "tags": [

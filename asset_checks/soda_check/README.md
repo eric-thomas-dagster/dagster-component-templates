@@ -31,6 +31,10 @@ If the SodaCL YAML can't be pre-parsed, the component falls back to a single agg
 | `soda_configuration_path` | `str` | `"./soda/configuration.yaml"` | Path to the Soda configuration YAML file |
 | `asset_key_map` | `Dict[str, str]` | — | Optional map from SodaCL dataset name → slash-separated Dagster asset key. Lets a single scan attach checks to multiple assets. Datasets not in the map fall back to the component-level `asset_key`. |
 | `severity_override` | `str` | — | Optional — 'WARN' or 'ERROR'. When unset (default), severity is read from each SodaCL check's attributes, defaulting to ERROR. |
+| `variables` | `Dict[str, str]` | — | Scan variables, e.g. {MIN_ROWS: '1'} for a SodaCL check referencing ${MIN_ROWS}. Equivalent to `soda scan ... -v MIN_ROWS=1`. |
+| `working_directory` | `str` | — | Directory the scan runs in. Resolves relative paths INSIDE the Soda configuration (e.g. a DuckDB `path: wh.duckdb`) and checks files the same way a shell `cd /soda && soda scan ...` would — without it, those paths resolv… _(full docs in schema.json + component README)_ |
+| `blocking` | `bool` | `false` | AssetCheckSpec(blocking=True) on every emitted check — a failed check fails the step, matching `soda scan`'s own non-zero exit code on a failed/errored check (exit 2/3). |
+| `blocking_by_asset_key` | `Dict[str, bool]` | — | Override `blocking` per asset key (slash-separated, matching asset_key_map's values or the default asset_key) — e.g. {'warehouse/orders': true} blocks only that asset's checks, leaving every other routed asset at the pla… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 
@@ -84,6 +88,27 @@ Priority order: `severity_override` > `attributes.severity` > runtime outcome (`
 
 When a single SodaCL file checks multiple datasets, use `asset_key_map` to route each `checks for <dataset>:` block to a different Dagster asset. Datasets not in the map fall back to the component-level `asset_key`.
 
+## Scan variables, working directory, and blocking
+
+Confirmed against the installed soda-core 3.5.6 directly (not assumed):
+
+- **`variables`** — e.g. `{MIN_ROWS: "1"}` for a SodaCL check referencing `${MIN_ROWS}` (the equivalent of `soda scan ... -v MIN_ROWS=1`). Soda substitutes the variable into a check's own reported name before matching it back to this component's pre-parsed spec — this component substitutes the same way, so a check using a variable doesn't fall through to "no result returned by Soda scan".
+- **`working_directory`** — resolves a relative path *inside* the Soda configuration itself (e.g. a DuckDB `path: wh.duckdb`) the same way a shell `cd /soda && soda scan ...` would. Without it, that path resolves against the Dagster process's own working directory, not wherever the Soda project actually lives.
+- **`blocking`** / **`blocking_by_asset_key`** — `blocking: true` sets `AssetCheckSpec(blocking=True)` on every emitted check, so a failed check fails the step (matching `soda scan`'s own non-zero exit code on a failed/errored check). `blocking_by_asset_key: {"warehouse/orders": true}` overrides the default per routed asset key.
+
+```yaml
+type: dagster_community_components.SodaCheckComponent
+attributes:
+  asset_key: warehouse/orders
+  data_source_name: my_postgres
+  checks_yaml_paths: ./soda/checks   # a directory -- expanded to every *.yml/*.yaml in it
+  soda_configuration_path: ./soda/configuration.yaml
+  working_directory: ./soda
+  variables:
+    MIN_ROWS: "1"
+  blocking: true
+```
+
 ## Customizing
 
 Since this is a file-copy component, everything is yours to edit after `dagster-component add soda_check`:
@@ -96,6 +121,10 @@ Since this is a file-copy component, everything is yours to edit after `dagster-
 ## Requirements
 
 ```
-soda-core>=3.0.0
+soda-core>=3.0.0,<4.0.0
 PyYAML>=5.1
 ```
+
+soda-core 4 replaces `scan` with `soda contract ...` — a different CLI/API shape this component (built on `Scan`) doesn't support, hence the upper pin. Confirmed against the installed soda-core 3.5.6 directly: `Scan` has no `get_checks_pass()`/`has_errors()` (only `get_checks_fail`/`_warn` and `has_check_fails`/`has_error_logs` exist) — this component reads `get_scan_results()` instead, the version-stable source across the 3.x line.
+
+For local testing against a real scan (not needed at runtime for other data sources): `pip install soda-core-duckdb`.

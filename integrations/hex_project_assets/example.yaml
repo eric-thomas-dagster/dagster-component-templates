@@ -1,6 +1,8 @@
 type: dagster_community_components.HexProjectAssetsComponent
 attributes:
-  api_key_env_var: <fill in>
-  project_id: <fill in>
-  asset_name: <fill in>
-  group_name: <fill in>
+  api_key_env_var: HEX_API_KEY
+  project_id: "a1b2c3d4-0000-0000-0000-000000000000"
+  asset_name: revenue_dashboard
+  group_name: hex
+  # hex_instance_url: https://app.hex.tech   # default; override for a self-hosted/EU instance
+  # deps: [marts/revenue]

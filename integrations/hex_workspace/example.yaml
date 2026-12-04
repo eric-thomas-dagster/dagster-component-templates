@@ -1,0 +1,45 @@
+# HexWorkspaceComponent — trigger-and-poll Hex project runs as Dagster assets,
+# with an opt-in sensor observing runs Dagster didn't start (Hex's own
+# schedule, a manual run in the Hex UI). Backing API: POST /v1/project/{id}/run,
+# GET /v1/project/{id}/run/{runId}, GET /v1/projects/{id}/runs.
+
+type: dagster_community_components.HexWorkspaceComponent
+attributes:
+  # Set true to smoke-test this whole component (project lookup, run-and-poll,
+  # the sensor) with synthetic ids and zero real Hex workspace.
+  demo_mode: false
+
+  api_key_env_var: HEX_API_KEY
+  # hex_instance_url: https://app.hex.tech   # default; override for a self-hosted/EU instance
+
+  # One entry per Hex project, keyed by its EXACT title in Hex.
+  projects_by_name:
+    "Revenue Dashboard":
+      key: bi/revenue_dashboard
+      deps: [marts/revenue]
+      description: "Daily revenue rollup, refreshed after the warehouse load."
+      inputs:
+        business_date: "{partition_key}"
+      # use_cached_sql: true
+
+    # A project Hex's own schedule (or a human in the Hex UI) refreshes --
+    # Dagster only tracks it for lineage/polling, never triggers it.
+    "Leadership KPIs":
+      observe_only: true
+
+  group_name: hex_bi
+  # kinds: [hex, bi]
+  # tags: {tier: production}
+  # owners: [data-platform@acme.com]
+  # asset_key_prefix: [hex]
+
+  # Opt-in polling sensor — emits an event for runs Dagster did not itself
+  # trigger (Hex's own schedule, a manual run). observe_only projects get an
+  # AssetMaterialization; other projects get an AssetObservation, deduped
+  # against this asset's own run-id metadata so a Dagster-triggered run is
+  # never double-reported.
+  polling_sensor: true
+  observation_interval_seconds: 300
+
+  # partition_type: daily
+  # partition_start: "2024-01-01"

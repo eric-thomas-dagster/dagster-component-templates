@@ -733,6 +733,7 @@ _CLASS_PATHS: dict[str, str] = {
     "HelpScoutIngestionComponent": "assets/ingestion/help_scout_ingestion/component.py",
     "HelpScoutResourceComponent": "resources/help_scout_resource/component.py",
     "HexProjectAssetsComponent": "integrations/hex_project_assets/component.py",
+    "HexWorkspaceComponent": "integrations/hex_workspace/component.py",
     "Hl7V2ParserComponent": "assets/transforms/hl7_v2_parser/component.py",
     "HoneycombIngestionComponent": "assets/ingestion/honeycomb_ingestion/component.py",
     "HooksAssetComponent": "assets/infrastructure/hooks_asset/component.py",

@@ -1,0 +1,154 @@
+{
+  "component_type": "dagster_community_components.HexWorkspaceComponent",
+  "description": "Trigger-and-poll Hex project runs as Dagster assets (POST /v1/project/{id}/run, GET /v1/project/{id}/run/{runId}, via the real dagster-hex HexResource client), with per-project input parameters, optional daily/weekly/monthly/hourly/cron/static/dynamic partitioning, an observe_only mode for projects that stay on Hex's own schedule, and an optional sensor observing runs made outside Dagster (Hex's scheduler, a manual run). State-backed: each project's id is resolved by title once and cached, so code-location reloads make zero Hex API calls.",
+  "category": "integration",
+  "icon": "LayoutDashboard",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "AssetSpec",
+      "description": "One Dagster asset per entry in projects_by_name. Materializing a non-observe_only project triggers a Hex run and polls it to completion. observe_only projects are declare-only. Optional polling_sensor emits an event for runs Dagster did not itself trigger."
+    }
+  },
+  "attributes": {
+    "hex_instance_url": {
+      "type": "string",
+      "label": "Hex Instance URL",
+      "description": "Hex instance base URL (self-hosted/EU instances differ from the default).",
+      "required": false,
+      "default": "https://app.hex.tech"
+    },
+    "api_key_env_var": {
+      "type": "string",
+      "label": "API Key Env Var",
+      "description": "Env var holding the Hex API token (from Hex's workspace settings).",
+      "required": true
+    },
+    "demo_mode": {
+      "type": "boolean",
+      "label": "Demo Mode",
+      "description": "Skip real Hex API calls entirely. Project lookup returns synthetic ids, run-and-poll logs a simulated run lifecycle, the polling sensor simulates an occasional externally-triggered run.",
+      "required": false,
+      "default": false,
+      "ui:widget": "checkbox"
+    },
+    "projects_by_name": {
+      "type": "object",
+      "label": "Projects By Name",
+      "description": "One entry per Hex project, keyed by the project's exact title in Hex. Per-entry keys: project_id, key/group_name/description/deps/metadata/tags/kinds/owners, inputs ({partition_key}/{run_id} substituted -- Hex input-parameter values), use_cached_sql (default true), observe_only (bool, default false).",
+      "required": true
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Dagster asset group.",
+      "required": false,
+      "default": "hex"
+    },
+    "kinds": {
+      "type": "array",
+      "items": {"type": "string"},
+      "label": "Kinds",
+      "description": "Asset kinds badge. Default: ['hex', 'bi'].",
+      "required": false,
+      "default": null,
+      "ui:widget": "list"
+    },
+    "tags": {
+      "type": "object",
+      "label": "Tags",
+      "description": "Additional asset tags.",
+      "required": false,
+      "ui:widget": "key-value"
+    },
+    "owners": {
+      "type": "array",
+      "items": {"type": "string"},
+      "label": "Owners",
+      "description": "Asset owners (team names / email addresses).",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "asset_key_prefix": {
+      "type": "array",
+      "items": {"type": "string"},
+      "label": "Asset Key Prefix",
+      "description": "Prefix for every emitted asset key. Default: ['hex'].",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "polling_sensor": {
+      "type": "boolean",
+      "label": "Polling Sensor",
+      "description": "If true, adds ONE sensor polling GET /v1/projects/{id}/runs for each project and emitting an event for runs Dagster did not itself trigger.",
+      "required": false,
+      "default": false,
+      "ui:widget": "checkbox"
+    },
+    "observation_interval_seconds": {
+      "type": "integer",
+      "label": "Observation Interval (seconds)",
+      "description": "Seconds between sensor polls. Only used when polling_sensor=True.",
+      "required": false,
+      "default": 300
+    },
+    "partition_type": {
+      "type": "string",
+      "label": "Partition Type",
+      "description": "'daily'|'weekly'|'monthly'|'hourly'|'cron'|'static'|'dynamic', or None for unpartitioned. Applies the SAME partitions_def to every project.",
+      "required": false,
+      "default": null,
+      "enum": ["daily", "weekly", "monthly", "hourly", "cron", "static", "dynamic"],
+      "ui:widget": "select"
+    },
+    "partition_start": {
+      "type": "string",
+      "label": "Partition Start",
+      "description": "ISO start date for time-based partition types (e.g. '2024-01-01').",
+      "required": false,
+      "default": null
+    },
+    "partition_cron_schedule": {
+      "type": "string",
+      "label": "Partition Cron Schedule",
+      "description": "Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence.",
+      "required": false
+    },
+    "partition_cron_fmt": {
+      "type": "string",
+      "label": "Partition Cron Fmt",
+      "description": "strftime format for partition keys produced by partition_type='cron'.",
+      "default": "%Y-%m-%d",
+      "required": false
+    },
+    "partition_values": {
+      "type": "string",
+      "label": "Partition Values",
+      "description": "Comma-separated values for partition_type='static'.",
+      "required": false,
+      "default": null
+    },
+    "dynamic_partition_name": {
+      "type": "string",
+      "label": "Dynamic Partition Name",
+      "description": "Name for DynamicPartitionsDefinition (when partition_type='dynamic').",
+      "required": false,
+      "default": null
+    },
+    "partition_end_offset": {
+      "type": "integer",
+      "label": "Partition End Offset",
+      "description": "Passed through to the underlying time-based partitions definition. 0 (default) excludes the current, still-in-progress window; 1 includes it.",
+      "required": false,
+      "default": 0
+    },
+    "partition_timezone": {
+      "type": "string",
+      "label": "Partition Timezone",
+      "description": "IANA timezone for the underlying time-based partitions definition (defaults to UTC).",
+      "required": false,
+      "default": null
+    }
+  },
+  "tags": ["hex", "bi", "notebook", "dashboard", "workspace", "reverse-etl"],
+  "name": "Hex Workspace"
+}

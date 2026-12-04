@@ -33,6 +33,22 @@
       "type": "string",
       "label": "Group Name",
       "required": true
+    },
+    "hex_instance_url": {
+      "description": "Hex instance base URL (self-hosted/EU instances differ from the default).",
+      "type": "string",
+      "label": "Hex Instance URL",
+      "required": false,
+      "default": "https://app.hex.tech"
+    },
+    "deps": {
+      "type": "array",
+      "items": {"type": "string"},
+      "label": "Deps",
+      "description": "Upstream Dagster asset keys.",
+      "required": false,
+      "default": null,
+      "ui:widget": "list"
     }
   },
   "tags": [

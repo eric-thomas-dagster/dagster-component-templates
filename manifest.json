@@ -37203,6 +37203,73 @@
       "icon": "Link"
     },
     {
+      "id": "hex_workspace",
+      "name": "Hex Workspace",
+      "category": "integration",
+      "description": "Trigger-and-poll Hex project runs as Dagster assets (POST /v1/project/{id}/run, GET /v1/project/{id}/run/{runId}, via the real dagster-hex HexResource client), with per-project input parameters, optional daily/weekly/monthly/hourly/cron/static/dynamic partitioning, an observe_only mode for projects that stay on Hex's own schedule, and an optional sensor observing runs made outside Dagster (Hex's scheduler, a manual run). State-backed: each project's id is resolved by title once and cached, so code-location reloads make zero Hex API calls.",
+      "path": "integrations/hex_workspace",
+      "tags": [
+        "hex",
+        "bi",
+        "notebook",
+        "dashboard",
+        "workspace",
+        "reverse-etl"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/hex_workspace/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/hex_workspace/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/hex_workspace/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/hex_workspace/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/hex_workspace/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "dagster-hex"
+        ]
+      },
+      "component_type": "dagster_community_components.HexWorkspaceComponent",
+      "icon": "LayoutDashboard",
+      "validation": {
+        "level": "component_only",
+        "last_validated": "2026-12-04"
+      },
+      "agent_hints": {
+        "outputs": [
+          "one_asset_per_configured_hex_project",
+          "shared_observation_sensor_opt_in"
+        ],
+        "requires_pip": [
+          "dagster-hex"
+        ],
+        "chains_with": [
+          "hex_project_assets",
+          "qlik_cloud_workspace",
+          "enriched_powerbi_workspace",
+          "domo_workspace"
+        ]
+      },
+      "produces": [
+        "asset",
+        "sensor"
+      ],
+      "stateful": true,
+      "keywords": [
+        "hex",
+        "business intelligence",
+        "bi",
+        "notebook",
+        "dashboard",
+        "data app",
+        "run and poll",
+        "workspace",
+        "workspace-style component",
+        "3rd party",
+        "external system"
+      ]
+    },
+    {
       "id": "hl7_v2_parser",
       "name": "Hl7 V2 Parser",
       "category": "transformation",
@@ -83171,5 +83238,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1542
+  "total": 1543
 }

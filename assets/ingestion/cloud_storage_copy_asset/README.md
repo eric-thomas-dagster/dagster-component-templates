@@ -13,7 +13,30 @@ Set `wildcard` (e.g. `*.csv`) to copy every file under `source_path` (now treate
 
 ## Source and sink are both plain fsspec URIs
 
-`source_path` / `sink_path` accept anything fsspec resolves: `s3://`, `gs://`, `abfss://...`, or a local/plain path. `{partition_key}` in either is replaced with the running partition at materialization time (same convention as [`adls_to_database_asset`](../adls_to_database_asset)'s `blob_name`/`table_name` templating).
+`source_path` / `sink_path` accept anything fsspec resolves: `s3://`, `gs://`, `abfss://...`, or a local/plain path. `{partition_key}` in either is replaced with the running partition at materialization time (same convention as [`adls_to_database_asset`](../adls_to_database_asset)'s `blob_name`/`table_name` templating). For a `MultiPartitionsDefinition`, each dimension is ALSO substituted by name -- e.g. `{site}`/`{date}` for a `<site>/<date>/` layout -- since the combined key (`2024-01-02|dc_01`) never matches a bare `{site}` value on its own:
+
+```yaml
+source_path: s3://vision-images-bucket/{site}/{date}
+sink_path: abfss://landing@acct.dfs.core.windows.net/vision/{site}/{date}
+partition_dimensions:
+  - { name: date, type: daily, start: "2024-01-01" }
+  - { name: site, type: static, values: "dc_01,dc_02,dc_03" }
+```
+
+## Post-copy integrity (`verify_manifest`)
+
+For a file transfer, the obvious check is "everything in the sender's manifest arrived with the same hash" -- `verify_manifest` adds it as a blocking/non-blocking `AssetCheckResult`:
+
+```yaml
+verify_manifest:
+  path: s3://vision-images-bucket/{site}/{date}/manifest.json   # templated the same as source_path/sink_path
+  hash_field: md5           # required -- the manifest entry's hash column
+  file_field: file           # default; the manifest entry's path column
+  hash_algorithm: md5        # default; any hashlib algorithm
+  blocking: true              # default
+```
+
+The manifest is a JSON list of `{<file_field>: ..., <hash_field>: ...}` objects. In wildcard mode, `file_field` is relative to `sink_path`'s own directory; in single-file mode there's only one real sink file, so a manifest entry naming anything else is reported `missing` (not silently checked against the wrong file). The check fails if any manifest entry's file never landed, or its computed hash doesn't match. Requires `sink_path` (not `sink_table`).
 
 ## Azure credentials
 
@@ -66,7 +89,7 @@ Exactly one of `sink_path` / `sink_table` must be set.
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -88,6 +111,7 @@ Exactly one of `sink_path` / `sink_table` must be set.
 | `azure_account_name_env_var` | `str` | — | Only used when source_path or sink_path is an abfs://.../abfss://... URI. |
 | `azure_account_key_env_var` | `str` | — | Only used when source_path or sink_path is an abfs://.../abfss://... URI (ignored if azure_connection_string_env_var is also set). |
 | `azure_connection_string_env_var` | `str` | — | Only used when source_path or sink_path is an abfs://.../abfss://... URI. Takes precedence over azure_account_key_env_var. |
+| `verify_manifest` | `Dict[str, Any]` | — | Optional post-copy integrity check, run as a blocking/non-blocking AssetCheckResult: a manifest file (fsspec URI; '{partition_key}' and MultiPartitionKey dimension placeholders templated the same as source_path/sink_path… _(full docs in schema.json + component README)_ |
 | `dry_run` | `bool` | `false` | Log what would be copied and skip touching source/sink entirely. |
 | `dynamic_partition_name` | `str` | — | — |
 | `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent copies sharing the same pool name. |

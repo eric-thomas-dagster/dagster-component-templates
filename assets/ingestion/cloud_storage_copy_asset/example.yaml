@@ -10,6 +10,28 @@ attributes:
   partition_start: "2024-01-01"
 
 ---
+# N parallel site databases' image folders, selected by a multi-axis partition --
+# {site}/{date} address each dimension separately (a single {partition_key}
+# placeholder can't: the combined key is '2024-01-02|dc_01', not 'dc_01').
+# verify_manifest checks every copied file against the sender's own manifest.
+type: dagster_community_components.CloudStorageCopyAssetComponent
+attributes:
+  asset_key: copy/site_images
+  source_path: s3://vision-images-bucket/{site}/{date}
+  wildcard: "*.jpg"
+  recursive: false
+  sink_path: abfss://landing@acct.dfs.core.windows.net/vision/{site}/{date}
+  partition_dimensions:
+    - { name: date, type: daily, start: "2024-01-01" }
+    - { name: site, type: static, values: "dc_01,dc_02,dc_03" }
+  verify_manifest:
+    path: s3://vision-images-bucket/{site}/{date}/manifest.json
+    hash_field: md5
+    blocking: true
+  # Manifest shape: [{"file": "img001.jpg", "md5": "..."}, ...] -- file is relative
+  # to source_path/sink_path's own directory (wildcard mode).
+
+---
 # file -> Azure SQL, via sink_table (requires copy_mode: dataframe)
 type: dagster_community_components.CloudStorageCopyAssetComponent
 attributes:

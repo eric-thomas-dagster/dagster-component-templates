@@ -107,6 +107,13 @@
       "description": "Only used when source_path or sink_path is an abfs://.../abfss://... URI. Takes precedence over azure_account_key_env_var.",
       "required": false
     },
+    "verify_manifest": {
+      "type": "object",
+      "label": "Verify Manifest",
+      "description": "Optional post-copy integrity check, run as a blocking/non-blocking AssetCheckResult: a manifest file (fsspec URI; '{partition_key}' and MultiPartitionKey dimension placeholders templated the same as source_path/sink_path) listing the files the sender expects to have landed and their hashes. Keys: path (required), hash_field (required), file_field (default 'file'), hash_algorithm (default 'md5'), blocking (bool, default true).",
+      "required": false,
+      "default": null
+    },
     "dry_run": {
       "type": "boolean",
       "default": false,

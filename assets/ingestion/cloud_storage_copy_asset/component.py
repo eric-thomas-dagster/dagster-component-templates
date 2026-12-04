@@ -284,6 +284,107 @@ def _copy_matching_files(
     return copied
 
 
+def _render_path_template(template: str, partition_key) -> str:
+    """Substitute `{partition_key}` (the whole combined key, as before) AND,
+    for a MultiPartitionsDefinition run, each individual dimension by name
+    (e.g. `{site}`, `{date}`) from `partition_key.keys_by_dimension` -- a
+    single combined-key placeholder can't address a `<site>/<date>/` layout,
+    since 'dc_01' never appears verbatim in a combined key like
+    '2024-01-02|dc_01'."""
+    if partition_key is None:
+        return template
+    rendered = template.replace("{partition_key}", str(partition_key))
+    keys_by_dimension = getattr(partition_key, "keys_by_dimension", None)
+    if keys_by_dimension:
+        for dim, value in keys_by_dimension.items():
+            rendered = rendered.replace("{" + dim + "}", value)
+    return rendered
+
+
+def _compute_file_hash(uri: str, algorithm: str, azure_opts: Optional[Dict[str, str]]) -> str:
+    import hashlib
+    import fsspec
+
+    h = hashlib.new(algorithm)
+    with fsspec.open(uri, "rb", **(azure_opts or {})) as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _make_verify_manifest_check(component, asset_key: "dg.AssetKey"):
+    """Optional post-copy integrity check: the manifest lists the files the
+    SENDER expects to have landed and their hashes -- the obvious check for
+    a file transfer ("everything in the sender's manifest arrived with the
+    same hash"). Re-globs sink_path (wildcard mode) or targets it directly
+    (single-file mode) rather than sharing state with the asset's own run,
+    since an asset check executes as its own step."""
+    cfg = component.verify_manifest
+    manifest_path_template = cfg["path"]
+    hash_field = cfg["hash_field"]
+    file_field = cfg.get("file_field", "file")
+    algorithm = cfg.get("hash_algorithm", "md5")
+    blocking = bool(cfg.get("blocking", True))
+
+    @dg.asset_check(asset=asset_key, name="verify_manifest", blocking=blocking)
+    def _check(context: dg.AssetCheckExecutionContext):
+        import json
+        import fsspec
+
+        partition_key = context.partition_key if context.has_partition_key else None
+
+        def _azure_opts(uri):
+            return _azure_storage_options(
+                uri, account_name_env_var=component.azure_account_name_env_var,
+                account_key_env_var=component.azure_account_key_env_var,
+                connection_string_env_var=component.azure_connection_string_env_var,
+            )
+
+        manifest_path = _render_path_template(manifest_path_template, partition_key)
+        with fsspec.open(manifest_path, "r", **(_azure_opts(manifest_path) or {})) as f:
+            manifest = json.load(f)
+
+        sink_path = _render_path_template(component.sink_path, partition_key) if component.sink_path else None
+        sink_dir = sink_path.rstrip("/") if component.wildcard else None
+
+        import os as _os
+
+        missing: List[str] = []
+        mismatches: List[str] = []
+        for entry in manifest:
+            rel_file = entry[file_field]
+            expected_hash = entry[hash_field]
+            if sink_dir:
+                file_uri = f"{sink_dir}/{rel_file}"
+            else:
+                # Single-file mode: exactly one file was ever produced (sink_path itself).
+                # A manifest entry naming anything else was never produced -- missing,
+                # not silently checked against sink_path regardless of its own name.
+                if _os.path.basename(rel_file) != _os.path.basename(sink_path):
+                    missing.append(rel_file)
+                    continue
+                file_uri = sink_path
+            try:
+                actual_hash = _compute_file_hash(file_uri, algorithm, _azure_opts(file_uri))
+            except FileNotFoundError:
+                missing.append(rel_file)
+                continue
+            if actual_hash != expected_hash:
+                mismatches.append(rel_file)
+
+        passed = not missing and not mismatches
+        return dg.AssetCheckResult(
+            passed=passed,
+            metadata={
+                "manifest_entries": len(manifest),
+                "missing_files": missing,
+                "hash_mismatches": mismatches,
+            },
+        )
+
+    return _check
+
+
 # ── Partition helper (standard across this repo's components) ─────────────────────────────────────────────────
 
 def _build_partitions_def(
@@ -442,6 +543,23 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     azure_account_key_env_var: Optional[str] = Field(default=None, description="Only used when source_path or sink_path is an abfs://.../abfss://... URI (ignored if azure_connection_string_env_var is also set).")
     azure_connection_string_env_var: Optional[str] = Field(default=None, description="Only used when source_path or sink_path is an abfs://.../abfss://... URI. Takes precedence over azure_account_key_env_var.")
 
+    verify_manifest: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Optional post-copy integrity check, run as a blocking/non-blocking AssetCheckResult: "
+            "a manifest file (fsspec URI; '{partition_key}' and MultiPartitionKey dimension "
+            "placeholders templated the same as source_path/sink_path) listing the files the "
+            "sender expects to have landed and their hashes. Keys: path (required -- the "
+            "manifest's own URI), hash_field (required -- the JSON key in each manifest entry "
+            "holding that file's expected hash), file_field (default 'file' -- the JSON key "
+            "holding the file's path, relative to sink_path's directory in wildcard mode, or "
+            "matched directly against sink_path in single-file mode), hash_algorithm (default "
+            "'md5', any hashlib algorithm), blocking (bool, default true). The manifest itself is "
+            "a JSON list of {<file_field>: ..., <hash_field>: ...} objects. Fails if any manifest "
+            "entry's file is missing from the copy, or its computed hash doesn't match."
+        ),
+    )
+
     dry_run: bool = Field(default=False, description="Log what would be copied and skip touching source/sink entirely.")
 
     group_name: Optional[str] = Field(default="ingestion", description="Dagster asset group name.")
@@ -488,6 +606,11 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError("CloudStorageCopyAssetComponent: copy_mode='dataframe' with sink_path requires sink_format.")
         if self.wildcard and (self.copy_mode != "binary" or not self.sink_path):
             raise ValueError("CloudStorageCopyAssetComponent: wildcard requires copy_mode='binary' and sink_path (not sink_table).")
+        if self.verify_manifest:
+            if not self.verify_manifest.get("path") or not self.verify_manifest.get("hash_field"):
+                raise ValueError("CloudStorageCopyAssetComponent: verify_manifest requires 'path' and 'hash_field'.")
+            if not self.sink_path:
+                raise ValueError("CloudStorageCopyAssetComponent: verify_manifest requires sink_path (not sink_table).")
         return self
 
     @classmethod
@@ -540,10 +663,10 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         )
         def _cloud_storage_copy_asset(context: dg.AssetExecutionContext):
             raw_key = context.partition_key if context.has_partition_key else None
-            source_path = component.source_path.replace("{partition_key}", raw_key) if raw_key is not None else component.source_path
+            source_path = _render_path_template(component.source_path, raw_key)
             sink_path = None
             if component.sink_path:
-                sink_path = component.sink_path.replace("{partition_key}", raw_key) if raw_key is not None else component.sink_path
+                sink_path = _render_path_template(component.sink_path, raw_key)
 
             if component.dry_run:
                 target = sink_path or (component.sink_table or {}).get("table")
@@ -626,4 +749,8 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 metadata["sink_path"] = dg.MetadataValue.text(sink_path)
             return dg.MaterializeResult(metadata=metadata)
 
-        return dg.Definitions(assets=[_cloud_storage_copy_asset])
+        check_defs = []
+        if component.verify_manifest:
+            check_defs.append(_make_verify_manifest_check(component, dg.AssetKey(component.asset_key.split("/"))))
+
+        return dg.Definitions(assets=[_cloud_storage_copy_asset], asset_checks=check_defs or None)

@@ -189,7 +189,19 @@ def test_helper_copies_identical_and_everything_is_wired():
         props = props.get("attributes") or props.get("properties")
         assert {"partition_date_column", "partition_static_column", "backfill_policy", "backfill_policy_max_partitions_per_run"} <= set(props), f
         assert "does not currently use the partition key" not in props["partition_type"]["description"], f
-    assert len(blocks) == 1 and len(_ported()) == 122
+    # dlt_load_collection alone carries an additive `partition_static_dimension` parameter on
+    # the shared helper (matches ONE dimension of a MultiPartitionsDefinition key instead of the
+    # whole combined key -- needed for its own `connection_string_by_partition`, routing a
+    # partition dimension to one of several site databases; no other connector here has an
+    # analogous "N parallel sources selected by a partition dimension" concept). Backward
+    # compatible (default None -> identical behavior) and every OTHER copy must still be
+    # byte-identical to each other.
+    assert len(_ported()) == 122
+    assert len(blocks) == 2
+    sizes = sorted(len(v) for v in blocks.values())
+    assert sizes == [1, 121], blocks
+    exception_block_files = next(v for v in blocks.values() if len(v) == 1)
+    assert exception_block_files == ["dlt_load_collection"]
 
 
 @pytest.mark.parametrize("folder", _ported(), ids=lambda p: p.name)

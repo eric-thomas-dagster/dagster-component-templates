@@ -51,6 +51,26 @@ attributes:
   #     primary_key: order_id
   #     columns: [order_id, customer_id, amount, created_at]
 
+  # --- Example: N parallel site databases, same schema, selected by a partition dimension
+  # (e.g. one SQL database per site -- an "ODC"-style use case) instead of one component
+  # instance per site. Needs a multi-axis partitions_def with a 'site' dimension, and
+  # partition_static_dimension so the row filter matches just that dimension instead of
+  # the whole combined key ('2024-01-01|dc_01' can never match a bare 'dc_01' column). ---
+  # source_type: sql_database
+  # partition_dimensions:
+  #   - { name: date, type: daily, start: "2024-01-01" }
+  #   - { name: site, type: static, values: "dc_01,dc_02,dc_03" }
+  # partition_static_column: site
+  # partition_static_dimension: site
+  # connection_string_by_partition:
+  #   dimension: site
+  #   values:
+  #     dc_01: SITE_DC01_CONNECTION_STRING   # each value names an env var, never a raw literal
+  #     dc_02: SITE_DC02_CONNECTION_STRING
+  #     dc_03: SITE_DC03_CONNECTION_STRING
+  # sql_resources:
+  #   - name: readings
+
   # --- Example: source_type=filesystem instead (uncomment and remove the rest_api fields above) ---
   # source_type: filesystem
   # filesystem_bucket_url: "s3://my-bucket/landing"

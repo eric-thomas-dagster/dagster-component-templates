@@ -206,6 +206,18 @@
         "values": ["sql_database"]
       }
     },
+    "connection_string_by_partition": {
+      "x-dagster-group": "sql_database",
+      "type": "object",
+      "label": "Connection String By Partition",
+      "description": "Route a partition DIMENSION to one of several connection strings -- N parallel site databases selected by a partition key. Shape: {dimension: '<partition dimension name>', values: {'<dimension value>': '<ENV_VAR_NAME>', ...}}. Requires partition_static_dimension to be set to the same dimension.",
+      "required": false,
+      "default": null,
+      "x-dagster-visible-when": {
+        "field": "source_type",
+        "values": ["sql_database"]
+      }
+    },
     "schema_name": {
       "x-dagster-group": "sql_database",
       "type": "string",
@@ -741,6 +753,13 @@
       "label": "Partition Static Column",
       "required": false,
       "x-dagster-widget": "column"
+    },
+    "partition_static_dimension": {
+      "description": "When partitioning on multiple dimensions (partition_dimensions), names the ONE dimension partition_static_column should be matched against instead of the whole combined multi-partition key. Required when connection_string_by_partition is set.",
+      "type": "string",
+      "label": "Partition Static Dimension",
+      "required": false,
+      "default": null
     },
     "partition_window_params": {
       "type": "object",

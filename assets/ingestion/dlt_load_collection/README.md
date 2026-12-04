@@ -332,6 +332,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec. Overrides flat fields when set. |
 | `partition_date_column` | `Union[str, int]` | — | Column used to filter the returned DataFrame to the current date partition (time partitions). |
 | `partition_static_column` | `Union[str, int]` | — | Column used to filter the returned DataFrame to the current static/dynamic partition key. |
+| `partition_static_dimension` | `str` | — | When partitioning on multiple dimensions (partition_dimensions / a MultiPartitionsDefinition), names the ONE dimension partition_static_column should be matched against -- e.g. 'site' -- instead of the whole combined mul… _(full docs in schema.json + component README)_ |
 | `partition_window_params` | `Dict[str, str]` | — | source_type='rest_api' only: push the partition's time window into the API requests so each partition fetches only its own slice: {start_param: ..., end_param: ..., format: iso \| date \| epoch \| epoch_ms}. Ignored (wit… _(full docs in schema.json + component README)_ |
 | `partition_window_resources` | `List[str]` | — | Resources that take partition_window_params (default: all of them, rest_api only). |
 
@@ -341,7 +342,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -358,6 +359,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `rest_api_resources` | `List[Dict[str, Any]]` | — | `"Required when source_type='rest_api' (ignored otherwise). One dict per resource, each requiring 'name' and 'endpoint: {path: ...}' (same shape as dlt_rest_api_source's `resources`). 'columns' here is a dlt column-schem… _(full docs in schema.json + component README)_ |
 | `filesystem_resources` | `List[Dict[str, Any]]` | — | `"Required when source_type='filesystem' (ignored otherwise). One dict per file-glob, each requiring 'name' and 'file_glob' (e.g. 'orders/*.csv'); optional per-resource 'file_format' overrides the top-level file_format… _(full docs in schema.json + component README)_ |
 | `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | 'single' (default, matches every other multi-table ingestion component in this repo): one asset that unions every resource's rows into one DataFrame, tagged with a `_resource_type` column. 'multi_asset': one independentl… _(full docs in schema.json + component README)_ |
+| `connection_string_by_partition` | `Dict[str, Any]` | — | Route a partition DIMENSION to one of several connection strings, for source_type='sql_database' against N parallel databases selected by a partition key -- e.g. the same schema at each of several sites, one site per Mul… _(full docs in schema.json + component README)_ |
 | `schema_name` | `str` | — | Source database schema name (sql_database only). Per-resource 'schema' overrides this. |
 | `sql_backend` | `Literal['sqlalchemy', 'pyarrow', 'pandas', 'connectorx']` | `"sqlalchemy"` | dlt sql_table extraction backend (sql_database only). |
 | `client` | `Dict[str, Any]` | — | dlt rest_api_source 'client' config (base_url required; optional auth, headers, paginator -- see dlt_rest_api_source's README for the full shape reference). Required when source_type='rest_api'. |
@@ -446,3 +448,30 @@ See `example.yaml` for the rest_api shape as a runnable file (sql_database/files
 ## Partitioning
 
 When `partition_type` is set, set `partition_date_column` (time partitions) or `partition_static_column` (static/dynamic/multi partitions) and each run returns only the rows in its partition; a backfill run covers its whole range. For `source_type='rest_api'` only, `partition_window_params` pushes the partition's time window into the API requests (same mechanism as `dlt_rest_api_source`) so each partition fetches only its own slice -- ignored (with a warning) for `sql_database`/`filesystem`. `backfill_policy` (`single_run` / `multi_run`) is opt-in; `single_run` needs a partition-range-aware IO manager.
+
+### Multi-dimension partitions: matching one dimension, not the whole key
+
+With `partition_dimensions` (a `MultiPartitionsDefinition`), a run's partition key is a *combined* string like `"2024-01-01|dc_01"` -- comparing that against a single-column value like `"dc_01"` in `partition_static_column` never matches. Set **`partition_static_dimension`** (e.g. `site`) to match just that one dimension's value out of the multi-partition key instead of the whole thing.
+
+### N parallel site databases, selected by a partition dimension
+
+The common case this unlocks: the same schema exists at several sites (same table names, one database per site), and you want one component instance -- not one per site -- covering all of them, partitioned by `date x site`. **`connection_string_by_partition`** routes the `site` partition dimension's value to one of several connection strings:
+
+```yaml
+source_type: sql_database
+partition_dimensions:
+  - { name: date, type: daily, start: "2024-01-01" }
+  - { name: site, type: static, values: "dc_01,dc_02,dc_03" }
+partition_static_column: site
+partition_static_dimension: site
+connection_string_by_partition:
+  dimension: site
+  values:
+    dc_01: SITE_DC01_CONNECTION_STRING   # each value names an env var, never a raw literal
+    dc_02: SITE_DC02_CONNECTION_STRING
+    dc_03: SITE_DC03_CONNECTION_STRING
+sql_resources:
+  - name: readings
+```
+
+Each value names an env var (resolved the same way as `connection_string_env_var`) holding that site's own connection string -- never a raw connection string literal. `connection_string_by_partition.dimension` must match `partition_static_dimension` (a clear `ValueError` at build time otherwise, since the rows filtered must match the connection routed to). A partition value with no entry in `values` falls back to `connection_string`/`connection_string_env_var` if either is set (with a warning), else the run fails with a clear "could not resolve a connection string" error -- same as the unmapped case always has.

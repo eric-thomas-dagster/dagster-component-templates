@@ -563,12 +563,17 @@ def _validate_resources(source_type: str, resources: List[Dict[str, Any]]) -> No
 from typing import Literal  # noqa: E402,F401
 
 
-def _filter_df_to_partition(df, context, partition_date_column, partition_static_column):
+def _filter_df_to_partition(df, context, partition_date_column, partition_static_column, partition_static_dimension=None):
     """Keep the rows that belong to the run's partition(s). A no-op for an unpartitioned run.
 
     Time partitions use `context.partition_time_window` (which spans the whole range of a backfill run) against
     `partition_date_column`; static/dynamic/multi partitions match `partition_static_column` against
-    `context.partition_keys`. Without the relevant column the frame is returned unchanged."""
+    `context.partition_keys`. Without the relevant column the frame is returned unchanged.
+
+    `partition_static_dimension` (dlt_load_collection only -- see its own `connection_string_by_partition`):
+    when set, matches ONE dimension of a MultiPartitionKey (via its `keys_by_dimension`) instead of the
+    whole combined key -- a single-column value like 'dc_01' can never match a combined key string like
+    '2024-01-01|dc_01'."""
     import pandas as pd
 
     if not (context.has_partition_key or context.has_partition_key_range):
@@ -581,7 +586,13 @@ def _filter_df_to_partition(df, context, partition_date_column, partition_static
         dates = pd.to_datetime(df[partition_date_column], errors="coerce", utc=True)
         return df[(dates >= pd.Timestamp(window.start)) & (dates < pd.Timestamp(window.end))]
     if partition_static_column and partition_static_column in df.columns:
-        keys = {str(k) for k in context.partition_keys}
+        if partition_static_dimension:
+            keys = {
+                str(getattr(k, "keys_by_dimension", {}).get(partition_static_dimension, k))
+                for k in context.partition_keys
+            }
+        else:
+            keys = {str(k) for k in context.partition_keys}
         return df[df[partition_static_column].astype(str).isin(keys)]
     return df
 # END partition row-filter helper
@@ -893,6 +904,22 @@ class DltYamlSourceComponent(Component, Model, Resolvable):
         default=None,
         description="Alternative to connection_string: name of an env var holding the SQLAlchemy connection string. Resolved at run-time.",
     )
+    connection_string_by_partition: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Route a partition DIMENSION to one of several connection strings, for "
+            "source_type='sql_database' against N parallel databases selected by a partition "
+            "key -- e.g. the same schema at each of several sites, one site per "
+            "MultiPartitionsDefinition dimension, instead of needing one component instance per "
+            "site. Shape: {dimension: '<partition dimension name>', values: {'<dimension value>': "
+            "'<ENV_VAR_NAME>', ...}}. Each value names an env var holding THAT site's own "
+            "connection string, resolved the same way as connection_string_env_var -- never a raw "
+            "connection string literal. Requires partition_static_dimension to be set to the same "
+            "dimension name (so the rows filtered match the connection routed to). A partition "
+            "whose dimension value has no entry in `values` falls back to connection_string / "
+            "connection_string_env_var if either is set, else raises."
+        ),
+    )
     schema_name: Optional[str] = Field(
         default=None,
         description="Source database schema name (sql_database only). Per-resource 'schema' overrides this.",
@@ -1145,6 +1172,16 @@ class DltYamlSourceComponent(Component, Model, Resolvable):
     partition_dimensions: Optional[List[Dict[str, Any]]] = Field(default=None, description="Multi-axis partition spec. Overrides flat fields when set.")
     partition_date_column: Optional[Union[str, int]] = Field(default=None, description="Column used to filter the returned DataFrame to the current date partition (time partitions).")
     partition_static_column: Optional[Union[str, int]] = Field(default=None, description="Column used to filter the returned DataFrame to the current static/dynamic partition key.")
+    partition_static_dimension: Optional[str] = Field(
+        default=None,
+        description=(
+            "When partitioning on multiple dimensions (partition_dimensions / a MultiPartitionsDefinition), "
+            "names the ONE dimension partition_static_column should be matched against -- e.g. 'site' -- "
+            "instead of the whole combined multi-partition key (which a single-column value like 'dc_01' "
+            "can never match against a combined key like '2024-01-01|dc_01'). Ignored for a single-axis "
+            "partitions_def. Required when connection_string_by_partition is set."
+        ),
+    )
 
     partition_window_params: Optional[Dict[str, str]] = Field(
         default=None,
@@ -1256,7 +1293,21 @@ class DltYamlSourceComponent(Component, Model, Resolvable):
             )
         return {name: overrides.get(name, name) for name in resource_names}
 
-    def _resolve_source_credentials(self) -> Optional[str]:
+    def _resolve_source_credentials(self, run_context=None) -> Optional[str]:
+        if self.connection_string_by_partition and run_context is not None and getattr(run_context, "has_partition_key", False):
+            dimension = self.connection_string_by_partition["dimension"]
+            values = self.connection_string_by_partition.get("values") or {}
+            partition_key = run_context.partition_key
+            dim_value = getattr(partition_key, "keys_by_dimension", {}).get(dimension, partition_key)
+            env_var_name = values.get(str(dim_value))
+            if env_var_name:
+                return _resolve_env_var(env_var_name, f"connection_string_by_partition.values[{str(dim_value)!r}]")
+            context_log = getattr(run_context, "log", None)
+            if context_log is not None:
+                context_log.warning(
+                    f"connection_string_by_partition has no entry for partition dimension value "
+                    f"{str(dim_value)!r} -- falling back to connection_string/connection_string_env_var."
+                )
         if self.connection_string:
             return self.connection_string
         if self.connection_string_env_var:
@@ -1327,7 +1378,7 @@ class DltYamlSourceComponent(Component, Model, Resolvable):
 
         if source_type == "sql_database":
             from dlt.sources.sql_database import sql_table
-            creds = self._resolve_source_credentials()
+            creds = self._resolve_source_credentials(run_context)
             if not creds:
                 raise ValueError(
                     "DltYamlSourceComponent: could not resolve a connection string for "
@@ -1555,11 +1606,30 @@ class DltYamlSourceComponent(Component, Model, Resolvable):
                 "'hash_salt_env_var' is -- a salt is required (see hash_salt's description "
                 "for why a hardcoded/shared salt isn't safe)."
             )
-        if source_type == "sql_database" and not (self.connection_string or self.connection_string_env_var):
+        if source_type == "sql_database" and not (
+            self.connection_string or self.connection_string_env_var or self.connection_string_by_partition
+        ):
             raise ValueError(
-                "DltYamlSourceComponent: 'connection_string' or 'connection_string_env_var' "
-                "is required when source_type='sql_database'."
+                "DltYamlSourceComponent: 'connection_string', 'connection_string_env_var', or "
+                "'connection_string_by_partition' is required when source_type='sql_database'."
             )
+        if self.connection_string_by_partition:
+            cs_dimension = self.connection_string_by_partition.get("dimension")
+            if not cs_dimension:
+                raise ValueError("DltYamlSourceComponent: connection_string_by_partition requires a 'dimension' key.")
+            if not self.connection_string_by_partition.get("values"):
+                raise ValueError("DltYamlSourceComponent: connection_string_by_partition requires a 'values' mapping.")
+            if not self.partition_static_dimension:
+                raise ValueError(
+                    "DltYamlSourceComponent: connection_string_by_partition requires partition_static_dimension "
+                    f"to be set to the same dimension ({cs_dimension!r}), so the rows filtered match the "
+                    "connection routed to."
+                )
+            if self.partition_static_dimension != cs_dimension:
+                raise ValueError(
+                    f"DltYamlSourceComponent: partition_static_dimension={self.partition_static_dimension!r} must "
+                    f"match connection_string_by_partition.dimension={cs_dimension!r}."
+                )
         if source_type == "rest_api" and not self.client:
             raise ValueError("DltYamlSourceComponent: 'client' is required when source_type='rest_api'.")
         if source_type == "filesystem" and not self.filesystem_bucket_url:
@@ -1627,6 +1697,7 @@ class DltYamlSourceComponent(Component, Model, Resolvable):
             _backfill_policy_obj = _BackfillPolicy.multi_run(max_partitions_per_run=self.backfill_policy_max_partitions_per_run or 1)
         partition_date_column = self.partition_date_column
         partition_static_column = self.partition_static_column
+        partition_static_dimension = self.partition_static_dimension
         partition_window_params = self.partition_window_params if source_type == "rest_api" else None
         partition_window_resources = self.partition_window_resources
 
@@ -1717,7 +1788,7 @@ class DltYamlSourceComponent(Component, Model, Resolvable):
                     return Output(value=pd.DataFrame(), metadata=base_metadata)
 
                 combined_df = pd.concat(all_data, ignore_index=True)
-                combined_df = _filter_df_to_partition(combined_df, context, partition_date_column, partition_static_column)
+                combined_df = _filter_df_to_partition(combined_df, context, partition_date_column, partition_static_column, partition_static_dimension)
                 metadata = {
                     **base_metadata,
                     **_table_schema_metadata(combined_df),
@@ -1819,7 +1890,7 @@ class DltYamlSourceComponent(Component, Model, Resolvable):
             with pipeline.sql_client() as client:
                 for name in selected_resource_names:
                     df = _query_back(client, name, context)
-                    df = _filter_df_to_partition(df, context, partition_date_column, partition_static_column)
+                    df = _filter_df_to_partition(df, context, partition_date_column, partition_static_column, partition_static_dimension)
                     metadata = {
                         "destination": MetadataValue.text(destination or "duckdb (in-memory)"),
                         "dataset_name": MetadataValue.text(dataset_name),

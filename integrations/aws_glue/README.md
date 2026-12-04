@@ -52,6 +52,7 @@ On first load (before the cache is populated), the component returns an empty
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | — |
 | `partition_end_offset` | `int` | `0` | — |
 | `partition_timezone` | `str` | — | — |
+| `partition_argument_name` | `str` | — | StartJobRun Arguments key (e.g. '--business_date') to read the partition value from when the observation sensor reports a run it didn't trigger -- attaches it as the AssetMaterialization's partition instead of leaving th… _(full docs in schema.json + component README)_ |
 
 ### Retry policy
 
@@ -59,7 +60,7 @@ On first load (before the cache is populated), the component returns an empty
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'fixed' (same delay every retry -- previously crashed with KeyError, fixed), 'linear', or 'exponential' (default). |
 
 ### Source / target
 
@@ -172,6 +173,7 @@ attributes:
 - `arguments` renders `StartJobRun`'s real `Arguments` parameter (a `{--key: value}` map), with `{partition_key}` substitution when the run is partitioned. A per-job override is available via `assets_by_job_name.<job_name>.arguments`, merged on top of the global template.
 - `use_pipes: true` + `pipes_bucket` runs the job through the real, already-upstream `dagster_aws.pipes.PipesGlueClient` (context injection + message reading over the given S3 bucket) instead of the raw `start_job_run`/`get_job_run` polling loop, surfacing Pipes-protocol logs/metadata.
 - Every job can share a single `partitions_def` via the standard `partition_type`/`partition_start`/... fields (same shape as `ecs_pipes_asset`/`ssis_workspace`).
+- **`retry_policy_max_retries`/`_delay_seconds`/`_backoff` now apply to job assets too** (previously wired to crawler assets only) -- Glue job throttling (`ConcurrentRunsExceededException`, capacity limits) is the transient failure a retry policy is for.
 
 ### Data Catalog Tables (Observable)
 - Asset key format: `glue_table_{database}_{table}`.
@@ -198,6 +200,8 @@ attributes:
 - Yields `AssetMaterialization` events for externally-triggered successful runs.
 - Enabled when `generate_sensor: true` (the default).
 - Jobs are resolved under the SAME final (post-`assets_by_job_name`-override) asset key the executable job assets use -- previously the sensor independently rebuilt the pre-override `glue_job_<name>` key, so renaming a job's asset (the override's whole purpose) made the sensor report materializations for an asset key nothing in the graph has.
+- **Job runs are cursored per asset key by `StartedOn`** (Glue `JobRun.Id` is an opaque token, not a sortable/incrementing id), so a run is reported exactly once, oldest-first, not re-reported on every tick forever. Set **`partition_argument_name`** (e.g. `"--business_date"`, matching an `arguments:` key) to attach the run's own `Arguments` value as the `AssetMaterialization`'s partition when the sensor reports a run Dagster didn't trigger itself.
+- **The sensor's name now includes the (sanitized) `region_name`** -- `"{key_prefix or group_name}_{region}_observation_sensor"` -- so two component instances that happen to share `group_name` (e.g. the same account's jobs in two regions) no longer collide on one sensor definition. This renames the sensor for every existing single-region deployment too: on upgrade, Dagster treats it as a brand-new sensor, so its cursor and tick history reset once. Correctness going forward (no cross-instance collision, plus the new per-run cursor above) was judged worth that one-time reset.
 
 ## Filtering
 

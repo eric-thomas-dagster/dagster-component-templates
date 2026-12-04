@@ -266,7 +266,7 @@ def _apply_job_overrides(
 
 # ── Core defs builder (no network calls) ──────────────────────────────────────
 
-def _make_glue_job_asset(spec, job_name, creds, poll_interval_seconds, arguments_template, use_pipes, pipes_bucket):
+def _make_glue_job_asset(spec, job_name, creds, poll_interval_seconds, arguments_template, use_pipes, pipes_bucket, retry_policy=None):
     """Factory function, not a default-argument trick: Dagster's asset machinery
     treats any non-`context` parameter on an `@dg.asset` function as a real
     input to resolve against upstream deps, even with a default value (same gap
@@ -281,6 +281,7 @@ def _make_glue_job_asset(spec, job_name, creds, poll_interval_seconds, arguments
         kinds=spec.kinds or {"aws", "glue"}, deps=list(spec.deps or []),
         owners=list(spec.owners or []), partitions_def=spec.partitions_def,
         automation_condition=spec.automation_condition, freshness_policy=spec.freshness_policy,
+        retry_policy=retry_policy,
     )
     def _glue_job_asset(context: _dg.AssetExecutionContext) -> _dg.MaterializeResult:
         client = _make_glue_client(**creds)
@@ -332,13 +333,13 @@ def _make_glue_job_asset(spec, job_name, creds, poll_interval_seconds, arguments
     return _glue_job_asset
 
 
-def _make_glue_job_multi_asset(specs, job_name, safe_name, creds, poll_interval_seconds, arguments_template, use_pipes, pipes_bucket):
+def _make_glue_job_multi_asset(specs, job_name, safe_name, creds, poll_interval_seconds, arguments_template, use_pipes, pipes_bucket, retry_policy=None):
     """Same per-job (not all-jobs-shared) executable as `_make_glue_job_asset`,
     for the case where one Glue job expands to MULTIPLE Dagster assets via
     `assets_by_job_name`."""
     import dagster as _dg
 
-    @_dg.multi_asset(specs=specs, name=f"glue_job_{safe_name}_multi")
+    @_dg.multi_asset(specs=specs, name=f"glue_job_{safe_name}_multi", retry_policy=retry_policy)
     def _glue_job_multi_asset(context: _dg.AssetExecutionContext):
         client = _make_glue_client(**creds)
         rendered_args = _render_arguments(arguments_template, context)
@@ -595,6 +596,7 @@ def _build_glue_defs(
     arguments: Optional[Dict[str, str]] = None,
     use_pipes: bool = False,
     pipes_bucket: Optional[str] = None,
+    partition_argument_name: Optional[str] = None,
 ) -> dg.Definitions:
     """Build Definitions from cached state dict with zero network calls."""
 
@@ -608,6 +610,27 @@ def _build_glue_defs(
         aws_secret_access_key=aws_secret_access_key,
         aws_session_token=aws_session_token,
     )
+
+    # Build retry policy once (auto-generated; opt-in via retry_policy_max_retries).
+    # Shared by Glue JOB assets (below) and crawler assets -- previously this was
+    # only ever built inside the crawlers loop and never reached the jobs loop at
+    # all, so Glue job throttling (ConcurrentRunsExceededException, capacity) --
+    # the transient failure a retry policy is actually for -- was never retried.
+    _retry_policy = None
+    if retry_policy_max_retries is not None:
+        from dagster import Backoff, RetryPolicy
+        _backoff_name = (retry_policy_backoff or "fixed").lower()
+        # 'fixed' -> no backoff= kwarg at all. dagster's own calculate_delay():
+        # backoff=None returns the constant base_delay on every attempt (no
+        # LINEAR/EXPONENTIAL member maps to "fixed" -- passing "fixed" to
+        # Backoff[...] raised a real KeyError before this fix, same bug as
+        # shell_command_asset's -- see that component's fix for the same pattern).
+        _backoff = None if _backoff_name == "fixed" else Backoff[_backoff_name.upper()]
+        _retry_policy = RetryPolicy(
+            max_retries=retry_policy_max_retries,
+            delay=retry_policy_delay_seconds or 1,
+            backoff=_backoff,
+        )
 
     # ── Data Catalog Tables (observable) ──────────────────────────────────────
     catalog_table_keys: set = set()
@@ -675,13 +698,13 @@ def _build_glue_defs(
             assets_list.append(_make_glue_job_asset(
                 spec=expanded[0], job_name=job_name, creds=creds,
                 poll_interval_seconds=poll_interval_seconds, arguments_template=job_arguments,
-                use_pipes=use_pipes, pipes_bucket=pipes_bucket,
+                use_pipes=use_pipes, pipes_bucket=pipes_bucket, retry_policy=_retry_policy,
             ))
         else:
             assets_list.append(_make_glue_job_multi_asset(
                 specs=expanded, job_name=job_name, safe_name=safe_name, creds=creds,
                 poll_interval_seconds=poll_interval_seconds, arguments_template=job_arguments,
-                use_pipes=use_pipes, pipes_bucket=pipes_bucket,
+                use_pipes=use_pipes, pipes_bucket=pipes_bucket, retry_policy=_retry_policy,
             ))
 
     # ── Glue Crawlers (materializable) ─────────────────────────────────────────
@@ -694,23 +717,6 @@ def _build_glue_defs(
             asset_key = f"{_sanitize(key_prefix)}_{asset_key}"
 
         crawler_metadata[asset_key] = {"crawler_name": crawler_name}
-
-        # Build retry policy (auto-generated; opt-in via retry_policy_max_retries).
-        _retry_policy = None
-        if retry_policy_max_retries is not None:
-            from dagster import Backoff, RetryPolicy
-            _backoff_name = (retry_policy_backoff or "fixed").lower()
-            # 'fixed' -> no backoff= kwarg at all. dagster's own calculate_delay():
-            # backoff=None returns the constant base_delay on every attempt (no
-            # LINEAR/EXPONENTIAL member maps to "fixed" -- passing "fixed" to
-            # Backoff[...] raised a real KeyError before this fix, same bug as
-            # shell_command_asset's -- see that component's fix for the same pattern).
-            _backoff = None if _backoff_name == "fixed" else Backoff[_backoff_name.upper()]
-            _retry_policy = RetryPolicy(
-                max_retries=retry_policy_max_retries,
-                delay=retry_policy_delay_seconds or 1,
-                backoff=_backoff,
-            )
 
         assets_list.append(_make_crawler_asset(crawler, crawler_name, asset_key, group_name, creds, _retry_policy))
 
@@ -747,7 +753,13 @@ def _build_glue_defs(
 
     # ── Observation Sensor ─────────────────────────────────────────────────────
     if generate_sensor and (job_metadata or crawler_metadata or workflow_metadata):
-        sensor_name = f"{group_name}_observation_sensor"
+        # Folds region_name (always set) into the sensor name so two component
+        # instances that happen to share group_name (e.g. the same account's
+        # jobs in two regions) don't collide on one sensor definition -- this
+        # DOES rename the sensor for every existing single-region deployment
+        # too, resetting that sensor's cursor/tick history once on upgrade
+        # (documented in this change's commit message, not silent).
+        sensor_name = f"{_sanitize(key_prefix or group_name)}_{_sanitize(region_name)}_observation_sensor"
 
         @dg.sensor(
             name=sensor_name,
@@ -759,6 +771,7 @@ def _build_glue_defs(
             _crawler_meta=crawler_metadata,
             _workflow_meta=workflow_metadata,
             _creds=creds,
+            _partition_argument_name=partition_argument_name,
         ):
             """NOTE: Sensor evaluations must return SensorResult /
             RunRequest / SkipReason. Direct `yield AssetMaterialization`
@@ -768,26 +781,59 @@ def _build_glue_defs(
             client = _make_glue_client(**_creds)
             asset_events: list[dg.AssetMaterialization] = []
 
+            # Glue JobRun `Id` is an opaque token (not a sortable/incrementing
+            # id the way e.g. a numeric instance_id is), so dedup + ordering
+            # here is by `StartedOn` timestamp, cursored per asset key (not per
+            # job name -- assets_by_job_name can expand one job into several
+            # asset keys, each independently tracked, same as the existing
+            # per-asset_key loop below already assumes). Previously this had
+            # no cursor at all: it re-fetched the last 5 runs and re-reported
+            # every SUCCEEDED one on every tick forever, with no partition
+            # attribution even though job assets support partitions_def.
+            last_seen: Dict[str, str] = json.loads(context.cursor) if context.cursor else {}
+            new_seen: Dict[str, str] = dict(last_seen)
+
             for asset_key, meta in _job_meta.items():
                 job_name = meta["job_name"]
+                key_str = asset_key.to_user_string()
+                last_started_on = last_seen.get(key_str)
                 try:
-                    runs = client.get_job_runs(JobName=job_name, MaxResults=5).get("JobRuns", [])
-                    for run in runs:
-                        if run.get("JobRunState") == "SUCCEEDED":
-                            asset_events.append(dg.AssetMaterialization(
-                                asset_key=asset_key,
-                                metadata={
-                                    "run_id": run.get("Id"),
-                                    "job_run_state": run.get("JobRunState"),
-                                    "started_on": str(run.get("StartedOn")) if run.get("StartedOn") else None,
-                                    "completed_on": str(run.get("CompletedOn")) if run.get("CompletedOn") else None,
-                                    "execution_time": run.get("ExecutionTime"),
-                                    "source": "glue_observation_sensor",
-                                    "entity_type": "glue_job",
-                                },
-                            ))
+                    runs = client.get_job_runs(JobName=job_name, MaxResults=25).get("JobRuns", [])
                 except Exception as exc:
                     context.log.error(f"Error checking runs for Glue job '{job_name}': {exc}")
+                    continue
+
+                new_runs = []
+                for run in runs:
+                    if run.get("JobRunState") != "SUCCEEDED":
+                        continue
+                    started_on = run.get("StartedOn")
+                    started_on_str = str(started_on) if started_on else None
+                    if not started_on_str:
+                        continue
+                    if last_started_on is not None and started_on_str <= last_started_on:
+                        continue
+                    new_runs.append((started_on_str, run))
+
+                new_runs.sort(key=lambda pair: pair[0])  # oldest first
+                for started_on_str, run in new_runs:
+                    partition_value = None
+                    if _partition_argument_name:
+                        partition_value = (run.get("Arguments") or {}).get(_partition_argument_name)
+                    asset_events.append(dg.AssetMaterialization(
+                        asset_key=asset_key,
+                        partition=partition_value,
+                        metadata={
+                            "run_id": run.get("Id"),
+                            "job_run_state": run.get("JobRunState"),
+                            "started_on": started_on_str,
+                            "completed_on": str(run.get("CompletedOn")) if run.get("CompletedOn") else None,
+                            "execution_time": run.get("ExecutionTime"),
+                            "source": "glue_observation_sensor",
+                            "entity_type": "glue_job",
+                        },
+                    ))
+                    new_seen[key_str] = started_on_str
 
             for asset_key, meta in _crawler_meta.items():
                 crawler_name = meta["crawler_name"]
@@ -832,7 +878,7 @@ def _build_glue_defs(
                 except Exception as exc:
                     context.log.error(f"Error checking runs for Glue workflow '{workflow_name}': {exc}")
 
-            return dg.SensorResult(asset_events=asset_events)
+            return dg.SensorResult(asset_events=asset_events, cursor=json.dumps(new_seen))
 
         sensors_list.append(glue_observation_sensor)
 
@@ -927,6 +973,7 @@ if _HAS_STATE_BACKED:
 
         # ── Job run arguments + Pipes ───────────────────────────────────────────
         arguments: Optional[Dict[str, str]] = None
+        partition_argument_name: Optional[str] = None
         use_pipes: bool = False
         pipes_bucket: Optional[str] = None
 
@@ -1218,6 +1265,7 @@ if _HAS_STATE_BACKED:
                 arguments=self.arguments,
                 use_pipes=self.use_pipes,
                 pipes_bucket=self.pipes_bucket,
+                partition_argument_name=self.partition_argument_name,
             )
 
 else:
@@ -1304,6 +1352,14 @@ else:
         arguments: Optional[Dict[str, str]] = Field(
             default=None,
             description="StartJobRun Arguments template ({--key: value}); values support {partition_key} substitution.",
+        )
+        partition_argument_name: Optional[str] = Field(
+            default=None,
+            description=(
+                "StartJobRun Arguments key (e.g. '--business_date') to read the partition value from "
+                "when the observation sensor reports a run it didn't trigger -- attaches it as the "
+                "AssetMaterialization's partition instead of leaving the observation unpartitioned."
+            ),
         )
         use_pipes: bool = Field(
             default=False,
@@ -1488,4 +1544,5 @@ else:
                 arguments=self.arguments,
                 use_pipes=self.use_pipes,
                 pipes_bucket=self.pipes_bucket,
+                partition_argument_name=self.partition_argument_name,
             )

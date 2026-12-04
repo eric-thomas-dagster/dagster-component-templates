@@ -143,7 +143,7 @@ def test_sensor_resolves_overridden_asset_key_not_pre_override_key(fake_glue):
         assets_by_job_name={"etl-job": {"key": "renamed/custom_asset"}},
     )
     fake_glue._runs_by_job["etl-job"] = [
-        {"Id": "ext-run-1", "JobRunState": "SUCCEEDED", "StartedOn": None, "CompletedOn": None, "ExecutionTime": 1},
+        {"Id": "ext-run-1", "JobRunState": "SUCCEEDED", "StartedOn": "2024-01-01 00:00:00", "CompletedOn": None, "ExecutionTime": 1},
     ]
     sensor_def = next(iter(defs.sensors))
     ctx = dg.build_sensor_context()
@@ -159,7 +159,7 @@ def test_sensor_handles_one_job_mapping_to_multiple_assets(fake_glue):
         assets_by_job_name={"etl-job": [{"key": "a/first"}, {"key": "b/second"}]},
     )
     fake_glue._runs_by_job["etl-job"] = [
-        {"Id": "ext-run-1", "JobRunState": "SUCCEEDED", "StartedOn": None, "CompletedOn": None, "ExecutionTime": 1},
+        {"Id": "ext-run-1", "JobRunState": "SUCCEEDED", "StartedOn": "2024-01-01 00:00:00", "CompletedOn": None, "ExecutionTime": 1},
     ]
     sensor_def = next(iter(defs.sensors))
     result = sensor_def(dg.build_sensor_context())

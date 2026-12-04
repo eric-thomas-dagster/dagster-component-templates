@@ -68,6 +68,10 @@ attributes:
   partition_start: "2024-01-01"
   arguments:
     --business_date: "{partition_key}"
+  # Same Arguments key, read back by the observation sensor so a run it
+  # didn't trigger (another scheduler, a manual run in the AWS console) is
+  # attributed to the right partition instead of reported unpartitioned.
+  partition_argument_name: --business_date
 
 ---
 # Pipes-enabled configuration — jobs run through dagster_aws.pipes.PipesGlueClient

@@ -200,6 +200,13 @@
       "default": null,
       "description": "StartJobRun Arguments template ({--key: value}); values support {partition_key} substitution."
     },
+    "partition_argument_name": {
+      "type": "string",
+      "label": "Partition Argument Name",
+      "required": false,
+      "default": null,
+      "description": "StartJobRun Arguments key (e.g. '--business_date') to read the partition value from when the observation sensor reports a run it didn't trigger -- attaches it as the AssetMaterialization's partition instead of leaving the observation unpartitioned."
+    },
     "use_pipes": {
       "type": "boolean",
       "label": "Use Pipes",

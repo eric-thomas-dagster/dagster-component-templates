@@ -904,6 +904,7 @@ _CLASS_PATHS: dict[str, str] = {
     "LitellmImageGenerationComponent": "assets/ai/litellm_image_generation/component.py",
     "LitellmStructuredOutputComponent": "assets/ai/litellm_structured_output/component.py",
     "LitellmTextToSpeechComponent": "assets/ai/litellm_text_to_speech/component.py",
+    "LlamaParseDocumentExtractorComponent": "assets/ai/llamaparse_document_extractor/component.py",
     "LlmJudgeComponent": "assets/ai/llm_judge/component.py",
     "LlmMultiPathRouterComponent": "assets/ai/llm_multi_path_router/component.py",
     "LocalCsvIOManagerComponent": "io_managers/local_csv_io_manager/component.py",

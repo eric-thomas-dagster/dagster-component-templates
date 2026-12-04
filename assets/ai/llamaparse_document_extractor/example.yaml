@@ -1,0 +1,22 @@
+type: dagster_community_components.LlamaParseDocumentExtractorComponent
+attributes:
+  asset_name: parsed_documents
+  upstream_asset_key: incoming_documents   # e.g. a file_lister asset -- mutually exclusive with `path` below
+  api_key_env_var: LLAMA_CLOUD_API_KEY
+  tier: fast
+  output_mode: markdown
+
+  # — no separate file_lister asset needed: list documents directly —
+  # path: s3://my-bucket/scanned-invoices/**/*.pdf   # or gs://, abfss://, or a local path
+  # (leave upstream_asset_key unset when using path)
+
+  # — a dense table or complex layout: steer parsing with a custom prompt —
+  # (requires tier != 'fast' -- 'fast' rejects agentic_options)
+  # tier: agentic
+  # custom_prompt: "This is a dense financial table -- preserve row/column structure exactly."
+
+  # — page-level rows instead of one row per document (useful for page-level citations) —
+  # emit_per_page: true
+
+  # — a single bad page is logged as a warning and left empty by default; opt into failing hard —
+  # fail_on_page_error: true

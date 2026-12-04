@@ -1,0 +1,296 @@
+{
+  "component_type": "dagster_community_components.LlamaParseDocumentExtractorComponent",
+  "name": "LlamaParse Document Extractor",
+  "description": "Parse documents via LlamaParse (LlamaIndex's hosted document-parsing API) into a DataFrame batch -- a drop-in alternative to document_text_extractor/structured_document_extractor specifically for scanned/complex documents those pdfplumber-based extractors return nothing useful on.",
+  "category": "ai",
+  "icon": "FileSearch",
+  "x-dagster-io": {
+    "inputs": {
+      "type": "dataframe",
+      "required": false,
+      "description": "Input DataFrame with a 'path'/'local_path' column (e.g. file_lister's output) -- omit when using `path` (this component lists files itself instead)"
+    },
+    "outputs": {
+      "type": "dataframe",
+      "description": "DataFrame with file_path/text/confidence/tier_used/job_id/parse_error columns (one row per document, or per page with emit_per_page=true)"
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Output Dagster asset name.",
+      "required": true
+    },
+    "upstream_asset_key": {
+      "type": "string",
+      "label": "Upstream Asset Key",
+      "description": "Upstream asset key providing a DataFrame with a 'path'/'local_path' column (e.g. file_lister's own output). Mutually exclusive with `path` -- set exactly one.",
+      "required": false,
+      "default": null
+    },
+    "path": {
+      "type": "string",
+      "label": "Path / Glob",
+      "description": "Glob pattern or fsspec URI to list documents from directly (s3://, gs://, abfss:// / abfs:// / az://, or a local path). Mutually exclusive with `upstream_asset_key` -- set exactly one. No separate file_lister asset needed.",
+      "required": false,
+      "default": null
+    },
+    "download": {
+      "type": "boolean",
+      "label": "Download",
+      "description": "When using `path`: download each matched file to a local cache directory first. Ignored when using `upstream_asset_key`.",
+      "required": false,
+      "default": true
+    },
+    "download_dir": {
+      "type": "string",
+      "label": "Download Directory",
+      "description": "When using `path` with download=true: local cache directory. Auto-generated under the system temp dir if unset.",
+      "required": false,
+      "default": null
+    },
+    "max_files": {
+      "type": "integer",
+      "label": "Max Files",
+      "description": "When using `path`: safety cap on how many matched files to process in one materialize.",
+      "required": false,
+      "default": null
+    },
+    "api_key_env_var": {
+      "type": "string",
+      "label": "API Key Env Var",
+      "description": "Env var holding the LlamaParse (llama-cloud) API key.",
+      "required": false,
+      "default": "LLAMA_CLOUD_API_KEY"
+    },
+    "tier": {
+      "type": "string",
+      "label": "Tier",
+      "description": "LlamaParse parsing tier, cheapest to most capable: 'fast' (default -- cheapest, still far better than Tesseract-style OCR for most scanned documents, but rejects custom_prompt), 'cost_effective', 'agentic', 'agentic_plus' (most capable -- vision-model-assisted parsing for dense tables/complex layouts, highest cost).",
+      "required": false,
+      "default": "fast",
+      "enum": ["fast", "cost_effective", "agentic", "agentic_plus"],
+      "ui:widget": "select"
+    },
+    "version": {
+      "type": "string",
+      "label": "Version",
+      "description": "LlamaParse API version pin. 'latest' (default) tracks LlamaIndex's current release.",
+      "required": false,
+      "default": "latest"
+    },
+    "custom_prompt": {
+      "type": "string",
+      "label": "Custom Prompt",
+      "description": "Passed as agentic_options={'custom_prompt': ...} -- steers parsing (e.g. 'this is a dense financial table, preserve row/column structure exactly'). A steering hint, not a guaranteed shape. Requires tier != 'fast' ('fast' rejects agentic_options) -- validated at component load.",
+      "required": false,
+      "default": null
+    },
+    "output_mode": {
+      "type": "string",
+      "label": "Output Mode",
+      "description": "'markdown' (default): structure-preserving markdown per page. 'text': plain text per page.",
+      "required": false,
+      "default": "markdown",
+      "enum": ["markdown", "text"],
+      "ui:widget": "select"
+    },
+    "emit_per_page": {
+      "type": "boolean",
+      "label": "Emit Per Page",
+      "description": "False (default): one output row per document, with every page's markdown/text concatenated and a mean confidence across pages -- the same contract document_text_extractor uses, a drop-in alternative. True: one row PER PAGE, each with its own page_number and confidence -- useful for page-level citations downstream.",
+      "required": false,
+      "default": false
+    },
+    "fail_on_page_error": {
+      "type": "boolean",
+      "label": "Fail On Page Error",
+      "description": "A single failed page (LlamaParse couldn't parse that one page of an otherwise-successful document) is logged as a warning and that page's text is empty, by default. Set true to raise instead. A whole-document failure (the job itself came back FAILED) is always a soft, per-row failure regardless of this setting.",
+      "required": false,
+      "default": false
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description shown in the Dagster catalog.",
+      "required": false,
+      "default": null
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Dagster asset group name.",
+      "required": false,
+      "default": null
+    },
+    "owners": {
+      "type": "array",
+      "label": "Owners",
+      "description": "Asset owners -- team names or email addresses.",
+      "required": false,
+      "default": null
+    },
+    "asset_tags": {
+      "type": "string",
+      "label": "Asset Tags",
+      "description": "Additional key-value tags to apply to the asset.",
+      "required": false,
+      "default": null
+    },
+    "kinds": {
+      "type": "array",
+      "label": "Kinds",
+      "description": "Asset kinds for the Dagster catalog. Auto-inferred if not set.",
+      "required": false,
+      "default": null
+    },
+    "deps": {
+      "type": "array",
+      "label": "Deps",
+      "description": "Lineage-only upstream asset keys (no data passed at runtime).",
+      "required": false,
+      "default": null
+    },
+    "column_lineage": {
+      "type": "object",
+      "label": "Column Lineage",
+      "description": "Column-level lineage mapping: output column name -> list of upstream column names it was derived from.",
+      "required": false,
+      "default": null
+    },
+    "freshness_max_lag_minutes": {
+      "type": "integer",
+      "label": "Freshness Max Lag Minutes",
+      "description": "Maximum acceptable lag in minutes before the asset is considered stale. Defines a FreshnessPolicy.",
+      "required": false,
+      "default": null
+    },
+    "freshness_cron": {
+      "type": "string",
+      "label": "Freshness Cron",
+      "description": "Cron schedule string for the freshness policy.",
+      "required": false,
+      "default": null
+    },
+    "include_preview_metadata": {
+      "type": "boolean",
+      "label": "Include Preview Metadata",
+      "description": "Include a preview of the output data in metadata (first N rows as a markdown table).",
+      "required": false,
+      "default": false
+    },
+    "preview_rows": {
+      "type": "integer",
+      "label": "Preview Rows",
+      "description": "Rows to include in the preview metadata when include_preview_metadata is True.",
+      "required": false,
+      "default": 25
+    },
+    "partition_type": {
+      "type": "string",
+      "label": "Partition Type",
+      "description": "Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', 'cron', 'dynamic', or None for unpartitioned.",
+      "required": false,
+      "default": null
+    },
+    "partition_cron_schedule": {
+      "type": "string",
+      "label": "Partition Cron Schedule",
+      "description": "Required when partition_type='cron'.",
+      "required": false,
+      "default": null
+    },
+    "partition_cron_fmt": {
+      "type": "string",
+      "label": "Partition Cron Fmt",
+      "description": "strftime format for partition keys produced by partition_type='cron'.",
+      "required": false,
+      "default": "%Y-%m-%d"
+    },
+    "partition_end_offset": {
+      "type": "integer",
+      "label": "Partition End Offset",
+      "description": "Passed through to the underlying partitions definition. 0 (default): only COMPLETED windows. 1: include the current, in-progress window.",
+      "required": false,
+      "default": 0
+    },
+    "partition_timezone": {
+      "type": "string",
+      "label": "Partition Timezone",
+      "description": "IANA timezone for the underlying partitions definition (defaults to UTC).",
+      "required": false,
+      "default": null
+    },
+    "partition_start": {
+      "type": "string",
+      "label": "Partition Start",
+      "description": "Partition start date in ISO format. Required for time-based partition types.",
+      "required": false,
+      "default": null
+    },
+    "partition_date_column": {
+      "type": "string",
+      "label": "Partition Date Column",
+      "description": "Column used to filter upstream DataFrame to the current date partition key.",
+      "required": false,
+      "default": null
+    },
+    "dynamic_partition_name": {
+      "type": "string",
+      "label": "Dynamic Partition Name",
+      "description": "Name for DynamicPartitionsDefinition (when partition_type='dynamic').",
+      "required": false,
+      "default": null
+    },
+    "partition_dimensions": {
+      "type": "array",
+      "label": "Partition Dimensions",
+      "description": "Multi-axis partition spec. Overrides flat fields when set.",
+      "required": false,
+      "default": null
+    },
+    "partition_values": {
+      "type": "string",
+      "label": "Partition Values",
+      "description": "Comma-separated values for static or multi partitioning.",
+      "required": false,
+      "default": null
+    },
+    "partition_static_dim": {
+      "type": "string",
+      "label": "Partition Static Dim",
+      "description": "Dimension name for the static axis in multi-partitioning.",
+      "required": false,
+      "default": null
+    },
+    "partition_static_column": {
+      "type": "string",
+      "label": "Partition Static Column",
+      "description": "Column used to filter upstream DataFrame to the current static partition dimension.",
+      "required": false,
+      "default": null
+    },
+    "retry_policy_max_retries": {
+      "type": "integer",
+      "label": "Retry Policy Max Retries",
+      "description": "Max retries on asset failure. Defines a RetryPolicy.",
+      "required": false,
+      "default": null
+    },
+    "retry_policy_delay_seconds": {
+      "type": "integer",
+      "label": "Retry Policy Delay Seconds",
+      "description": "Seconds between retries (default 1).",
+      "required": false,
+      "default": null
+    },
+    "retry_policy_backoff": {
+      "type": "string",
+      "label": "Retry Policy Backoff",
+      "description": "Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'.",
+      "required": false,
+      "default": "fixed"
+    }
+  }
+}

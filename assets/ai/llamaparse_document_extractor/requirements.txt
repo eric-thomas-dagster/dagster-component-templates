@@ -1,0 +1,4 @@
+dagster
+llama-cloud>=2.8
+pandas>=2.0.0
+fsspec

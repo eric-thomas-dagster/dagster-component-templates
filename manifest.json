@@ -45259,6 +45259,65 @@
       "icon": "favicon:litellm.ai"
     },
     {
+      "id": "llamaparse_document_extractor",
+      "name": "llamaparse_document_extractor",
+      "category": "ai",
+      "description": "Parse documents via LlamaParse (LlamaIndex's hosted document-parsing API) into a DataFrame batch -- a drop-in alternative to document_text_extractor/structured_document_extractor specifically for scanned/complex documents those pdfplumber-based extractors return nothing useful on.",
+      "path": "assets/ai/llamaparse_document_extractor",
+      "tags": [],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/llamaparse_document_extractor/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/llamaparse_document_extractor/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/llamaparse_document_extractor/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/llamaparse_document_extractor/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/llamaparse_document_extractor/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "llama-cloud",
+          "pandas",
+          "fsspec"
+        ]
+      },
+      "component_type": "dagster_community_components.LlamaParseDocumentExtractorComponent",
+      "icon": "si:llama",
+      "validation": {
+        "level": "component_only",
+        "last_validated": "2026-12-04"
+      },
+      "agent_hints": {
+        "outputs": [
+          "document_or_page_level_dataframe_with_parsed_text_and_confidence"
+        ],
+        "requires_pip": [
+          "llama-cloud"
+        ],
+        "chains_with": [
+          "file_lister",
+          "context_engineering_pipeline"
+        ],
+        "live_verified": "confirmed via direct inspection of the installed llama-cloud==2.8+ package source that LlamaCloud.__init__ accepts an explicit api_key kwarg (an earlier docs-only read incorrectly said it didn't), that client.parsing.parse(...) is synchronous and polls internally (no manual polling loop needed), and the real ParsingGetResponse shape (job.status/job.error_message/job.tier, markdown.pages[i].{markdown,page_number,success}, text.pages[i].{text,page_number}, metadata.pages[i].confidence)."
+      },
+      "produces": [
+        "asset"
+      ],
+      "stateful": false,
+      "keywords": [
+        "llamaparse",
+        "llama-cloud",
+        "llamaindex",
+        "document parsing",
+        "ocr",
+        "pdf",
+        "scanned documents",
+        "markdown extraction",
+        "rag ingestion",
+        "3rd party",
+        "external system"
+      ]
+    },
+    {
       "id": "llm_chain_executor",
       "name": "LLM Chain",
       "category": "ai",

@@ -29,6 +29,7 @@ UNBUILDABLE = {
     "sinks/dataframe_to_azure_table": "its example omits the required partition_key_column",
     "dbt/enriched_dbt_cloud_workspace": "its example uses {{ env.X }} templates that only Dagster's own resolver evaluates",
     "ingestion/database_replication": "partitioned replication also requires primary_key (not just partition_column), and its example's primary_key is commented out since the example defaults to unpartitioned full_refresh mode",
+    "transforms/sql_transform": "its example's primary doc uses if_exists='replace' (valid unpartitioned), which the component now refuses to build with a partitions_def forced on -- that forced combination is exactly the data-loss footgun the validation exists to catch",
 }
 NO_PARTITIONS = {"infrastructure/rivery_run_asset": "a Rivery river takes no partition-dependent input; it warns that it is not partitioned"}
 

@@ -27064,6 +27064,66 @@
       ]
     },
     {
+      "id": "enriched_databricks_workspace",
+      "name": "enriched_databricks_workspace",
+      "category": "integration",
+      "description": "A true Python subclass of the native dagster_databricks.DatabricksWorkspaceComponent (0.29.31, verified against its installed source) adding per-task execution (the native component builds one step per JOB, not per task), partition-aware job_parameters (never passed to run_now by the native component), and SQL-warehouse checks (no check surface at all natively).",
+      "path": "integrations/enriched_databricks_workspace",
+      "tags": [],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/enriched_databricks_workspace/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/enriched_databricks_workspace/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/enriched_databricks_workspace/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/enriched_databricks_workspace/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/enriched_databricks_workspace/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "dagster-databricks",
+          "databricks-sdk"
+        ]
+      },
+      "component_type": "dagster_community_components.EnrichedDatabricksWorkspaceComponent",
+      "icon": "si:databricks",
+      "validation": {
+        "level": "component_only",
+        "last_validated": "2026-12-04"
+      },
+      "agent_hints": {
+        "outputs": [
+          "per_job_or_per_task_native_databricks_assets",
+          "sql_warehouse_violation_checks_opt_in"
+        ],
+        "requires_pip": [
+          "dagster-databricks",
+          "databricks-sdk"
+        ],
+        "chains_with": [
+          "databricks_asset_bundle"
+        ],
+        "live_verified": "confirmed via direct read of the installed dagster_databricks==0.29.31 package source that DatabricksWorkspaceComponent.build_defs_from_state builds one @multi_asset PER JOB (not per task) and never passes job_parameters to run_now; confirmed job_parameters is a real, documented run_now kwarg via inspect.signature on the installed databricks-sdk JobsAPI.run_now, and that Run.tasks carries each task's own result_state independently of the job's own."
+      },
+      "produces": [
+        "asset",
+        "asset_check"
+      ],
+      "stateful": true,
+      "keywords": [
+        "databricks",
+        "jobs",
+        "workflows",
+        "sql warehouse",
+        "per-task execution",
+        "job parameters",
+        "partition-aware",
+        "data quality checks",
+        "workspace-style component",
+        "3rd party",
+        "external system"
+      ]
+    },
+    {
       "id": "enriched_dbt_cloud_workspace",
       "name": "Enriched dbt Cloud Workspace",
       "category": "integration",

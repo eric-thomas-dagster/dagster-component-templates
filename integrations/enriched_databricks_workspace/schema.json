@@ -1,0 +1,49 @@
+{
+  "component_type": "dagster_community_components.EnrichedDatabricksWorkspaceComponent",
+  "description": "A true Python subclass of the native dagster_databricks.DatabricksWorkspaceComponent (0.29.31, verified against its installed source) adding per-task execution (the native component builds one step per JOB, not per task), partition-aware job_parameters (the native component never passes them to run_now), and SQL-warehouse checks (the native component has no check surface at all).",
+  "category": "integration",
+  "icon": "Cube",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "AssetSpec",
+      "description": "Every asset the native dagster_databricks.DatabricksWorkspaceComponent itself would produce, one @multi_asset per job (execution=per_job, default) or per task (execution=per_task). Optional checks_by_asset adds SQL-warehouse AssetCheckResult checks."
+    }
+  },
+  "attributes": {
+    "execution": {
+      "type": "string",
+      "label": "Execution",
+      "description": "'per_job' (default, matches the native component): one step per Databricks job, every selected task in one run_now call. 'per_task': one step PER TASK -- a blocking check on one task's asset can stop just that task's downstream, and each task retries independently via Dagster's own per-asset retry policy.",
+      "required": false,
+      "default": "per_job",
+      "ui:widget": "select",
+      "ui:options": {
+        "enumOptions": [
+          { "value": "per_job", "label": "per_job" },
+          { "value": "per_task", "label": "per_task" }
+        ]
+      }
+    },
+    "partition_parameters": {
+      "type": "object",
+      "label": "Partition Parameters",
+      "description": "{databricks_job_parameter_name: partition_dimension_name} -- passed to run_now(job_parameters=...), which the native component never sets. For a single-axis partitions_def the dimension name is ignored (the plain partition_key string is used); for a MultiPartitionsDefinition each dimension name must be a real dimension.",
+      "required": false,
+      "default": null
+    },
+    "checks_by_asset": {
+      "type": "object",
+      "label": "Checks By Asset",
+      "description": "{asset_key_str: {sql, sql_warehouse_id, blocking}} -- a SQL query (its first row's first column read as a violation count) run against a Databricks SQL warehouse via WorkspaceClient.statement_execution, polled to completion. Not representable as a form field beyond basic key/value entry -- edit YAML directly for the nested shape.",
+      "required": false,
+      "default": null
+    },
+    "sql_warehouse_id_env_var": {
+      "type": "string",
+      "label": "Sql Warehouse Id Env Var",
+      "description": "Env var holding a default SQL warehouse id, used by any checks_by_asset entry that doesn't set its own sql_warehouse_id.",
+      "required": false,
+      "default": null
+    }
+  }
+}

@@ -523,6 +523,7 @@ _CLASS_PATHS: dict[str, str] = {
     "EmbeddingsGeneratorComponent": "assets/ai/embeddings_generator/component.py",
     "EmrResourceComponent": "resources/emr_resource/component.py",
     "EnhancedDataQualityChecks": "asset_checks/enhanced_data_quality_checks/component.py",
+    "EnrichedDatabricksWorkspaceComponent": "integrations/enriched_databricks_workspace/component.py",
     "EnrichedDbtCloudWorkspaceComponent": "assets/dbt/enriched_dbt_cloud_workspace/component.py",
     "EnrichedDbtProjectComponent": "assets/dbt/enriched_dbt_project/component.py",
     "EnrichedPowerBIWorkspaceComponent": "integrations/enriched_powerbi_workspace/component.py",

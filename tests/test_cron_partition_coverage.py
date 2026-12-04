@@ -111,7 +111,7 @@ def test_weekday_cron_schedule_skips_weekends_through_a_real_component():
     Mon-Fri-only axis, through one representative component (sql_transform)."""
     mod = _load(ROOT / "assets/transforms/sql_transform/component.py")
     comp = mod.SqlTransformComponent(
-        asset_name="out", connection_url_env_var="X", sql="SELECT 1",
+        asset_name="out", connection_url_env_var="X", sql="SELECT 1", if_exists="append",
         partition_type="cron", partition_start="2024-01-01", partition_cron_schedule="0 0 * * 1-5",
     )
     pdef = comp.build_defs(None).assets[0].partitions_def

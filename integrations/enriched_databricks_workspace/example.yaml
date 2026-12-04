@@ -1,0 +1,36 @@
+# EnrichedDatabricksWorkspaceComponent -- a true Python subclass of
+# dagster_databricks.DatabricksWorkspaceComponent (the native, @preview-marked
+# component) adding per-task execution, partition-aware job parameters, and
+# SQL-warehouse checks. See the component docstring for the verified native
+# gaps this fixes.
+
+type: dagster_community_components.EnrichedDatabricksWorkspaceComponent
+attributes:
+  workspace:
+    host: "{{ env.DATABRICKS_HOST }}"
+    token: "{{ env.DATABRICKS_TOKEN }}"
+
+  # per_job (default, same as the native component): one step per Databricks job.
+  # per_task: one step PER TASK -- a blocking check on one task's asset can stop
+  # just that task's downstream, and each task retries independently.
+  execution: per_task
+
+  # {databricks_job_parameter_name: partition_dimension_name} -- reaches the real
+  # Databricks job run via run_now(job_parameters=...), which the native component
+  # never sets. For a single-axis partitions_def the dimension name is ignored.
+  partition_parameters:
+    business_date: date
+
+  # Optional: override the default per-task asset specs (same shape/merge rules
+  # as the native assets_by_job_task_key).
+  # assets_by_job_task_key:
+  #   etl_job:
+  #     load_silver:
+  #       - key: silver/claims
+
+  # Optional: SQL-warehouse checks (first row/column is a violation count).
+  checks_by_asset:
+    silver/claims:
+      sql: "SELECT COUNT(*) FROM silver.claims WHERE claim_id IS NULL"
+      blocking: true
+  sql_warehouse_id_env_var: DATABRICKS_SQL_WAREHOUSE_ID

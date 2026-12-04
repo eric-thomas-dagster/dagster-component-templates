@@ -140,7 +140,7 @@ live-tested against a running `dg` project in this environment.)
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `parameters` | `Dict[str, Any]` | — | Bind parameters applied to every statement. Placeholder style is whatever the underlying driver's DBAPI paramstyle is (e.g. pyformat %(name)s for psycopg2/mysql-connector, qmark ? or named :name for pyodbc/oracledb) -- p… _(full docs in schema.json + component README)_ |
+| `parameters` | `Union[Dict[str, Any], List[Any]]` | — | Bind parameters applied to every statement -- a dict for named placeholders, or a list/tuple for positional ones. Placeholder style is whatever the underlying driver's DBAPI paramstyle is (e.g. pyformat %(name)s for psyc… _(full docs in schema.json + component README)_ |
 | `timeout_seconds` | `float` | — | Kill the wait and fail the run if the SQL hasn't finished after this many seconds. Enforced via a background-thread wrapper -- the underlying query may continue running past the deadline (Python threads can't be forcibly… _(full docs in schema.json + component README)_ |
 
 ### Catalog metadata
@@ -160,7 +160,7 @@ live-tested against a running `dg` project in this environment.)
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient connection failures, warehouse resume delays, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Other
 
@@ -168,12 +168,17 @@ live-tested against a running `dg` project in this environment.)
 |---|---|---|---|
 | `connection_env` | `str` | — | Env var holding a SQLAlchemy connection URL (e.g. 'postgresql://user:pass@host/db'), read at RUN time and connected via sqlalchemy.create_engine(url).raw_connection() -- a plain DBAPI connection, same shape resource_key'… _(full docs in schema.json + component README)_ |
 | `dry_run` | `bool` | `false` | Log the fully-resolved SQL (pre_sql + the main statement(s)) and skip actually running it -- no resource is looked up, no SQLAlchemy engine is created, no connection is opened at all. Output metadata always includes dry_… _(full docs in schema.json + component README)_ |
-| `sql` | `str` | — | SQL text, run in a single cursor.execute() call. Whether multiple ;-separated statements run in one call is driver-dependent (works for psycopg2/duckdb; most other drivers run only the first). Set exactly one of sql / sq… _(full docs in schema.json + component README)_ |
+| `sql` | `str` | — | SQL text, run in a single cursor.execute() call unless split_statements is set. Whether multiple ;-separated statements run in one call is otherwise driver-dependent (works for psycopg2/duckdb; most other drivers run onl… _(full docs in schema.json + component README)_ |
 | `sql_file` | `str` | — | Path (relative to the Dagster process working directory) to a .sql file, read and treated the same as `sql`. Set exactly one of sql / sql_file / sql_statements. |
 | `sql_statements` | `List[str]` | — | Explicit list of statements, each run as its own cursor.execute() call -- the one way to run multiple statements that works regardless of driver. Set exactly one of sql / sql_file / sql_statements. |
+| `split_statements` | `bool` | `false` | Only applies to `sql`/`sql_file` (a single string, possibly containing several semicolon-separated statements). When True, splits it into individual statements with `sqlparse.split()` (string-literal/comment aware, unlik… _(full docs in schema.json + component README)_ |
 | `pre_sql` | `List[str]` | — | Dialect-specific statements run before the main SQL, e.g. ['SET search_path TO analytics'] (Postgres) or ['USE mydb'] (MySQL) -- write whatever your dialect needs; this component doesn't guess it for you. |
+| `commit_per_statement` | `bool` | `false` | Commit after EACH statement (pre_sql and main) instead of once at the end. Use this if a later statement's failure shouldn't roll back earlier statements that already committed (the default, single final commit, treats t… _(full docs in schema.json + component README)_ |
+| `fetch_last_statement_rows` | `bool` | `false` | If the LAST statement run returns rows (cursor.description is not None after it -- e.g. a closing SELECT after some setup/DDL statements), fetch them with cursor.fetchall() and include them in this asset's metadata as `l… _(full docs in schema.json + component README)_ |
+| `expose_rows_as_output` | `bool` | `false` | Requires `fetch_last_statement_rows: true`. When set, the captured rows (same list-of-dicts shape as `last_statement_rows` metadata, capped at 1000 rows) are ALSO yielded as this asset's real Output value -- not just met… _(full docs in schema.json + component README)_ |
 | `pool` | `str` | — | Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name, e.g. warehouse concurrency limits). The pool's own slot count is configured… _(full docs in schema.json + component README)_ |
 | `run_window` | `str` | — | 'HH:MM-HH:MM tz [day,day,...]' (e.g. '09:00-17:00 America/New_York mon,tue,wed,thu,fri'). Outside this window, the asset SKIPS cleanly instead of running or failing -- no SQL runs, and real downstream dependents skip too… _(full docs in schema.json + component README)_ |
+| `run_window_exclude_dates` | `List[str]` | — | ISO dates ('YYYY-MM-DD') excluded from run_window even if the time-of-day/day-of-week otherwise matches (e.g. holidays, month-end blackout days). Dates are matched against run_window's own timezone. Ignored if run_window is unset. |
 
 [//]: # (FIELDS:END)
 

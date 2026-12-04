@@ -31,6 +31,13 @@
       "description": "'HH:MM-HH:MM tz [day,day,...]' (e.g. '09:00-17:00 America/New_York mon,tue,wed,thu,fri'). Outside this window, the asset SKIPS cleanly instead of running or failing -- no steps execute, and real downstream dependents skip too (not fail). Checked once per materialization, before any step runs, not per-step. A malformed spec fails open (never blocks). Unset (default): always runs.",
       "required": false
     },
+    "run_window_exclude_dates": {
+      "type": "array",
+      "label": "Run Window Exclude Dates",
+      "description": "ISO dates ('YYYY-MM-DD') excluded from run_window even if the time-of-day/day-of-week otherwise matches (e.g. holidays, month-end blackout days). Dates are matched against run_window's own timezone. Ignored if run_window is unset.",
+      "required": false,
+      "items": {"type": "string"}
+    },
     "dry_run": {
       "type": "boolean",
       "label": "Dry Run",

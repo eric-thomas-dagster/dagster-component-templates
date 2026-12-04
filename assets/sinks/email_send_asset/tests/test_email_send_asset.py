@@ -123,3 +123,101 @@ def test_run_window_covering_all_day_always_runs(mod):
     result, asset_def = _materialize(component, resource=None)
     assert result.success
     assert len(result.asset_materializations_for_node(asset_def.op.name)) == 1
+
+
+def test_run_window_exclude_dates_skips_even_inside_the_window(mod):
+    from datetime import datetime, timezone
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    component = _make_component(mod, dry_run=True, run_window="00:00-23:59 UTC", run_window_exclude_dates=[today])
+    result, asset_def = _materialize(component, resource=None)
+    assert result.success  # skip, not fail
+    assert result.asset_materializations_for_node(asset_def.op.name) == []
+
+
+def test_run_window_exclude_dates_other_date_still_runs(mod):
+    component = _make_component(mod, dry_run=True, run_window="00:00-23:59 UTC", run_window_exclude_dates=["2000-01-01"])
+    result, asset_def = _materialize(component, resource=None)
+    assert result.success
+    assert len(result.asset_materializations_for_node(asset_def.op.name)) == 1
+
+
+# --- run-config / env-var recipient and subject resolution ------------------------------------
+
+def _materialize_with_run_config(component, resource, run_config):
+    asset_def = component.build_defs(context=None).assets[0]
+    result = dg.materialize([asset_def], resources={component.resource_key: resource}, run_config=run_config)
+    return result, asset_def
+
+
+def test_to_and_subject_are_optional_when_unset_at_build_time(mod):
+    component = mod.EmailSendAssetComponent(
+        asset_key="notifications/x", provider="smtp", resource_key="smtp_resource",
+        body="body",
+    )
+    assert component.to is None
+    assert component.subject is None
+
+
+def test_no_recipients_resolved_anywhere_fails_clearly(mod):
+    resource = FakeEmailResource()
+    component = mod.EmailSendAssetComponent(
+        asset_key="notifications/x", provider="smtp", resource_key="smtp_resource",
+        subject="s", body="b",
+    )
+    asset_def = component.build_defs(context=None).assets[0]
+    with pytest.raises(Exception, match="no recipients resolved"):
+        dg.materialize([asset_def], resources={"smtp_resource": resource})
+    assert resource.calls == []
+
+
+def test_no_subject_resolved_anywhere_fails_clearly(mod):
+    resource = FakeEmailResource()
+    component = mod.EmailSendAssetComponent(
+        asset_key="notifications/x", provider="smtp", resource_key="smtp_resource",
+        to=["a@example.com"], body="b",
+    )
+    asset_def = component.build_defs(context=None).assets[0]
+    with pytest.raises(Exception, match="no subject resolved"):
+        dg.materialize([asset_def], resources={"smtp_resource": resource})
+    assert resource.calls == []
+
+
+def test_env_var_fallback_resolves_to_and_subject(mod, monkeypatch):
+    monkeypatch.setenv("TEST_TO", "a@example.com, b@example.com")
+    monkeypatch.setenv("TEST_SUBJECT", "From env")
+    resource = FakeEmailResource()
+    component = mod.EmailSendAssetComponent(
+        asset_key="notifications/x", provider="smtp", resource_key="smtp_resource",
+        body="b", to_env_var="TEST_TO", subject_env_var="TEST_SUBJECT",
+    )
+    result, asset_def = _materialize(component, resource)
+    assert result.success
+    assert resource.calls[0]["to"] == "a@example.com, b@example.com"
+    assert resource.calls[0]["subject"] == "From env"
+
+
+def test_static_field_takes_precedence_over_env_var(mod, monkeypatch):
+    monkeypatch.setenv("TEST_TO", "env@example.com")
+    resource = FakeEmailResource()
+    component = mod.EmailSendAssetComponent(
+        asset_key="notifications/x", provider="smtp", resource_key="smtp_resource",
+        subject="s", body="b", to=["static@example.com"], to_env_var="TEST_TO",
+    )
+    result, asset_def = _materialize(component, resource)
+    assert result.success
+    assert resource.calls[0]["to"] == "static@example.com"
+
+
+def test_run_config_override_takes_precedence_over_everything(mod, monkeypatch):
+    monkeypatch.setenv("TEST_TO", "env@example.com")
+    resource = FakeEmailResource()
+    component = mod.EmailSendAssetComponent(
+        asset_key="notifications/x", provider="smtp", resource_key="smtp_resource",
+        subject="static subject", body="b", to=["static@example.com"], to_env_var="TEST_TO",
+    )
+    asset_def = component.build_defs(context=None).assets[0]
+    run_config = {"ops": {asset_def.op.name: {"config": {"to": ["caller@example.com"], "subject": "from caller"}}}}
+    result, asset_def2 = _materialize_with_run_config(component, resource, run_config)
+    assert result.success
+    assert resource.calls[0]["to"] == "caller@example.com"
+    assert resource.calls[0]["subject"] == "from caller"

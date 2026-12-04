@@ -369,6 +369,30 @@ def test_run_window_covering_all_day_always_runs(mod, tmp_path):
     assert marker.exists()
 
 
+def test_run_window_exclude_dates_skips_even_inside_the_window(mod, tmp_path):
+    from datetime import datetime, timezone
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    marker = tmp_path / "never.txt"
+    component = mod.TaskChainAssetComponent(
+        asset_key="infra/t", run_window="00:00-23:59 UTC", run_window_exclude_dates=[today],
+        steps=[{"id": "a", "type": "command", "command": f"touch {marker}"}],
+    )
+    result, _ = _materialize(component)
+    assert result.success  # skip, not fail
+    assert not marker.exists()
+
+
+def test_run_window_exclude_dates_other_date_still_runs(mod, tmp_path):
+    marker = tmp_path / "ran.txt"
+    component = mod.TaskChainAssetComponent(
+        asset_key="infra/t", run_window="00:00-23:59 UTC", run_window_exclude_dates=["2000-01-01"],
+        steps=[{"id": "a", "type": "command", "command": f"touch {marker}"}],
+    )
+    result, _ = _materialize(component)
+    assert result.success
+    assert marker.exists()
+
+
 def test_run_window_unset_always_runs(mod, tmp_path):
     marker = tmp_path / "ran.txt"
     component = mod.TaskChainAssetComponent(asset_key="infra/t", steps=[{"id": "a", "type": "command", "command": f"touch {marker}"}])

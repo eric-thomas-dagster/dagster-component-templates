@@ -112,7 +112,7 @@ instance, see `task_chain_asset`'s README ("Sharing one `run_window` across seve
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Other
 
@@ -124,6 +124,7 @@ instance, see `task_chain_asset`'s README ("Sharing one `run_window` across seve
 | `azure_connection_string_env_var` | `str` | — | Only used when sink_path is an abfs://.../abfss://... URI. Takes precedence over azure_account_key_env_var. |
 | `dry_run` | `bool` | `false` | Log the query and resolved sink_path and skip actually running it -- no resource is looked up, no connection opened, nothing written. |
 | `run_window` | `str` | — | 'HH:MM-HH:MM tz [day,day,...]' (e.g. '09:00-17:00 America/New_York mon,tue,wed,thu,fri'). Outside this window, the asset SKIPS cleanly instead of running or failing -- no query runs, no file is written, and real downstre… _(full docs in schema.json + component README)_ |
+| `run_window_exclude_dates` | `List[str]` | — | ISO dates ('YYYY-MM-DD') excluded from run_window even if the time-of-day/day-of-week otherwise matches (e.g. holidays, month-end blackout days). Dates are matched against run_window's own timezone. Ignored if run_window is unset. |
 | `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent exports sharing the same pool name. The pool's own slot count is configured at the deployment level, not here. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition when partition_type='dynamic'. |
 

@@ -98,7 +98,7 @@ Same conventions as `sql_asset`/`task_chain_asset`: `run_window` skips cleanly o
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Sensor configuration
 
@@ -133,6 +133,7 @@ Same conventions as `sql_asset`/`task_chain_asset`: `run_window` skips cleanly o
 | `trigger_params` | `Dict[str, Any]` | — | Extra kwargs merged into the trigger call (e.g. job-step print parameters not covered by variant_name). |
 | `dry_run` | `bool` | `false` | Log what would be triggered and skip opening a connection entirely -- no resource is looked up, no RFC call is made. Output metadata always includes dry_run so a materialization history shows which runs were real. |
 | `run_window` | `str` | — | 'HH:MM-HH:MM tz [day,day,...]' (e.g. '22:00-05:00 Europe/Berlin mon,tue,wed,thu,fri'). Outside this window, the asset SKIPS cleanly instead of triggering or failing -- no SAP job/chain is started, and real downstream dep… _(full docs in schema.json + component README)_ |
+| `run_window_exclude_dates` | `List[str]` | — | ISO dates ('YYYY-MM-DD') excluded from run_window even if the time-of-day/day-of-week otherwise matches (e.g. holidays, month-end blackout days). Dates are matched against run_window's own timezone. Ignored if run_window is unset. |
 | `pool` | `str` | — | Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name, e.g. a cap on concurrent SAP background-job triggers). The pool's own slot… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)

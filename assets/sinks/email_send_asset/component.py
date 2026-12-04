@@ -89,9 +89,11 @@ def _parse_run_window(spec: str) -> Tuple[int, int, str, Optional[List[int]]]:
     return start_min, end_min, tz_name, weekdays
 
 
-def _is_in_run_window(now_ts: float, spec: str) -> bool:
-    """True if now_ts falls in the daily window (and optional day-of-week list). Fails open
-    (returns True -- never blocks) on a malformed spec or any unexpected error."""
+def _is_in_run_window(now_ts: float, spec: str, exclude_dates: Optional[List[str]] = None) -> bool:
+    """True if now_ts falls in the daily window (and optional day-of-week list), and its
+    resolved-tz calendar date is not in exclude_dates (ISO 'YYYY-MM-DD' strings -- e.g.
+    holidays, month-end blackout days). Fails open (returns True -- never blocks) on a
+    malformed spec or any unexpected error."""
     try:
         start_min, end_min, tz_name, weekdays = _parse_run_window(spec)
     except Exception:
@@ -103,6 +105,8 @@ def _is_in_run_window(now_ts: float, spec: str) -> bool:
         except Exception:
             tz = timezone.utc
         local = datetime.fromtimestamp(now_ts, tz=tz)
+        if exclude_dates and local.strftime("%Y-%m-%d") in exclude_dates:
+            return False
         cur_min = local.hour * 60 + local.minute
         if weekdays is not None and local.weekday() not in weekdays:
             return False
@@ -112,6 +116,54 @@ def _is_in_run_window(now_ts: float, spec: str) -> bool:
     except Exception:
         return True
 # END run_window
+
+
+def _resolve_email_fields(context: dg.AssetExecutionContext, component: "EmailSendAssetComponent") -> Tuple[List[str], Optional[List[str]], Optional[List[str]], str]:
+    """Resolve to/cc/bcc/subject at materialization time. Precedence (highest first): a run
+    config override (`ops.<asset_name>.config.{to,cc,bcc,subject}`, read via the same
+    `op_execution_context.op_config` ad-hoc dict access this repo's own
+    `runtime_partition_asset` already uses -- confirmed live: Dagster accepts an arbitrary
+    run-config dict for an op/asset with no declared config_schema) > the static field on the
+    component > the matching `*_env_var`. This lets a RunMyJobs-style job that only knows its
+    real recipient/subject at trigger time (e.g. a `System_Mail_Send` call whose caller
+    supplies them) use this component instead of falling back to generated Python."""
+    op_config = context.op_execution_context.op_config or {}
+
+    def _list_field(config_key: str, static_value: Optional[List[str]], env_var: Optional[str]) -> Optional[List[str]]:
+        if config_key in op_config:
+            v = op_config[config_key]
+            return [v] if isinstance(v, str) else list(v)
+        if static_value:
+            return static_value
+        if env_var:
+            raw = os.environ.get(env_var)
+            if raw:
+                return [a.strip() for a in raw.split(",") if a.strip()]
+        return None
+
+    to = _list_field("to", component.to, component.to_env_var)
+    cc = _list_field("cc", component.cc, component.cc_env_var)
+    bcc = _list_field("bcc", component.bcc, component.bcc_env_var)
+
+    subject = op_config.get("subject") or component.subject or (
+        os.environ.get(component.subject_env_var) if component.subject_env_var else None
+    )
+
+    if not to:
+        raise dg.Failure(
+            description=(
+                "EmailSendAssetComponent: no recipients resolved. Set `to`, `to_env_var`, "
+                "or pass `ops.<asset_name>.config.to` in run config."
+            ),
+        )
+    if not subject:
+        raise dg.Failure(
+            description=(
+                "EmailSendAssetComponent: no subject resolved. Set `subject`, "
+                "`subject_env_var`, or pass `ops.<asset_name>.config.subject` in run config."
+            ),
+        )
+    return to, cc, bcc, subject
 
 
 class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
@@ -153,10 +205,29 @@ class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     resource_key: str = Field(description="Key of the registered smtp_resource / sendgrid_resource (matching `provider`).")
 
-    to: List[str] = Field(description="Recipient email addresses.")
-    cc: Optional[List[str]] = Field(default=None, description="Cc recipient email addresses.")
-    bcc: Optional[List[str]] = Field(default=None, description="Bcc recipient email addresses -- receive the message, never added as a header.")
-    subject: str = Field(description="Email subject.")
+    to: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Recipient email addresses. Optional when run config or `to_env_var` supplies "
+            "them instead -- see those fields. Resolution precedence at materialization time: "
+            "run config (`ops.<asset>.config.to`) > this field > `to_env_var`. At least one "
+            "must resolve to a non-empty value, or the asset fails clearly at run time."
+        ),
+    )
+    cc: Optional[List[str]] = Field(default=None, description="Cc recipient email addresses. Same run-config/env-var precedence as `to`, via `cc_env_var`.")
+    bcc: Optional[List[str]] = Field(default=None, description="Bcc recipient email addresses -- receive the message, never added as a header. Same run-config/env-var precedence as `to`, via `bcc_env_var`.")
+    subject: Optional[str] = Field(
+        default=None,
+        description=(
+            "Email subject. Optional when run config or `subject_env_var` supplies it instead "
+            "-- same resolution precedence as `to`. At least one must resolve, or the asset "
+            "fails clearly at run time."
+        ),
+    )
+    to_env_var: Optional[str] = Field(default=None, description="Env var holding a comma-separated recipient list -- used when `to` is unset and no run-config override is given.")
+    cc_env_var: Optional[str] = Field(default=None, description="Env var holding a comma-separated Cc list -- used when `cc` is unset and no run-config override is given.")
+    bcc_env_var: Optional[str] = Field(default=None, description="Env var holding a comma-separated Bcc list -- used when `bcc` is unset and no run-config override is given.")
+    subject_env_var: Optional[str] = Field(default=None, description="Env var holding the subject -- used when `subject` is unset and no run-config override is given.")
     body: str = Field(description="Plain-text email body.")
     html_body: Optional[str] = Field(default=None, description="Optional HTML alternative body (multipart/alternative alongside `body`).")
     reply_to: Optional[str] = Field(default=None, description="Reply-To address.")
@@ -184,6 +255,14 @@ class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "mon,tue,wed,thu,fri'). Outside this window, the asset SKIPS cleanly instead of "
             "sending or failing -- no email goes out. Checked once per materialization, before "
             "any send. A malformed spec fails open (never blocks). Unset (default): always runs."
+        ),
+    )
+    run_window_exclude_dates: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "ISO dates ('YYYY-MM-DD') excluded from run_window even if the time-of-day/"
+            "day-of-week otherwise matches (e.g. holidays, month-end blackout days). Dates "
+            "are matched against run_window's own timezone. Ignored if run_window is unset."
         ),
     )
     pool: Optional[str] = Field(
@@ -260,7 +339,10 @@ class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         outs = {
             "result": dg.AssetOut(
                 key=dg.AssetKey(component.asset_key.split("/")),
-                description=component.description or f"Send an email ({component.subject!r}) via {component.provider}",
+                description=component.description or (
+                    f"Send an email ({component.subject!r}) via {component.provider}" if component.subject
+                    else f"Send an email (subject resolved at run time) via {component.provider}"
+                ),
                 is_required=False,
                 kinds=kinds,
                 owners=component.owners or None,
@@ -276,9 +358,22 @@ class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             required_resource_keys={rk} if not dry_run else None,
             retry_policy=_retry_policy,
             pool=component.pool,
+            # Explicit (not Permissive -- a multi_asset's config_schema only accepts a dict of
+            # Field specs, confirmed live) run-config override surface for to/cc/bcc/subject --
+            # a multi_asset with no config_schema at all infers a STRICT EMPTY schema (confirmed
+            # live: an ad-hoc run_config key is rejected with "Expected: {}"), unlike a plain
+            # @asset, which doesn't. This is what lets a RunMyJobs-style job (e.g.
+            # System_Mail_Send) supply the real recipient/subject at trigger time instead of
+            # only at component-config time.
+            config_schema={
+                "to": dg.Field(dg.Array(str), is_required=False),
+                "cc": dg.Field(dg.Array(str), is_required=False),
+                "bcc": dg.Field(dg.Array(str), is_required=False),
+                "subject": dg.Field(str, is_required=False),
+            },
         )
         def _email_send_asset(context: dg.AssetExecutionContext):
-            if run_window and not _is_in_run_window(time.time(), run_window):
+            if run_window and not _is_in_run_window(time.time(), run_window, exclude_dates=self.run_window_exclude_dates):
                 context.log.info(f"run_window={run_window!r}: outside the configured window -- skipping (not failing).")
                 return
             yield _execute(context)
@@ -294,40 +389,42 @@ class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             return attachments
 
         def _execute(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
+            to, cc, bcc, subject = _resolve_email_fields(context, component)
+
             if dry_run:
                 context.log.info(
-                    f"[dry_run] would send via {component.provider}: to={component.to} "
-                    f"cc={component.cc or []} bcc={component.bcc or []} subject={component.subject!r} "
+                    f"[dry_run] would send via {component.provider}: to={to} "
+                    f"cc={cc or []} bcc={bcc or []} subject={subject!r} "
                     f"attachments={component.attachment_paths or []}"
                 )
                 return dg.MaterializeResult(metadata={
                     "dry_run": dg.MetadataValue.bool(True),
                     "provider": dg.MetadataValue.text(component.provider),
-                    "to": dg.MetadataValue.json(component.to),
-                    "subject": dg.MetadataValue.text(component.subject),
+                    "to": dg.MetadataValue.json(to),
+                    "subject": dg.MetadataValue.text(subject),
                 })
 
             resource = getattr(context.resources, rk)
             attachments = _read_attachments()
             resource.send_email(
-                to=", ".join(component.to),
-                subject=component.subject,
+                to=", ".join(to),
+                subject=subject,
                 body=component.body,
                 from_addr=component.from_addr or "",
-                cc=component.cc or None,
-                bcc=component.bcc or None,
+                cc=cc or None,
+                bcc=bcc or None,
                 html_body=component.html_body,
                 reply_to=component.reply_to,
                 attachments=attachments or None,
             )
-            context.log.info(f"Email sent via {component.provider}: to={component.to} subject={component.subject!r}")
+            context.log.info(f"Email sent via {component.provider}: to={to} subject={subject!r}")
             return dg.MaterializeResult(metadata={
                 "dry_run": dg.MetadataValue.bool(False),
                 "provider": dg.MetadataValue.text(component.provider),
-                "to": dg.MetadataValue.json(component.to),
-                "cc": dg.MetadataValue.json(component.cc or []),
-                "bcc_count": dg.MetadataValue.int(len(component.bcc or [])),
-                "subject": dg.MetadataValue.text(component.subject),
+                "to": dg.MetadataValue.json(to),
+                "cc": dg.MetadataValue.json(cc or []),
+                "bcc_count": dg.MetadataValue.int(len(bcc or [])),
+                "subject": dg.MetadataValue.text(subject),
                 "attachment_count": dg.MetadataValue.int(len(attachments)),
             })
 

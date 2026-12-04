@@ -372,3 +372,19 @@ def test_run_window_covering_all_day_always_runs(mod):
     result, asset_def = _materialize(component, resource=None)
     assert result.success
     assert len(result.asset_materializations_for_node(asset_def.op.name)) == 1
+
+
+def test_run_window_exclude_dates_skips_even_inside_the_window(mod):
+    from datetime import datetime, timezone
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    component = _make_component(mod, dry_run=True, run_window="00:00-23:59 UTC", run_window_exclude_dates=[today])
+    result, asset_def = _materialize(component, resource=None)
+    assert result.success  # skip, not fail
+    assert result.asset_materializations_for_node(asset_def.op.name) == []
+
+
+def test_run_window_exclude_dates_other_date_still_runs(mod):
+    component = _make_component(mod, dry_run=True, run_window="00:00-23:59 UTC", run_window_exclude_dates=["2000-01-01"])
+    result, asset_def = _materialize(component, resource=None)
+    assert result.success
+    assert len(result.asset_materializations_for_node(asset_def.op.name)) == 1

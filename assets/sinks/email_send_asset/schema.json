@@ -38,8 +38,8 @@
         "type": "string"
       },
       "label": "To",
-      "description": "Recipient email addresses.",
-      "required": true
+      "description": "Recipient email addresses. Optional when run config or to_env_var supplies them instead. Resolution precedence at materialization time: run config > this field > to_env_var. At least one must resolve.",
+      "required": false
     },
     "cc": {
       "type": "array",
@@ -47,7 +47,7 @@
         "type": "string"
       },
       "label": "Cc",
-      "description": "Cc recipient email addresses.",
+      "description": "Cc recipient email addresses. Same run-config/env-var precedence as to, via cc_env_var.",
       "required": false
     },
     "bcc": {
@@ -56,14 +56,38 @@
         "type": "string"
       },
       "label": "Bcc",
-      "description": "Bcc recipient email addresses -- receive the message, never added as a header.",
+      "description": "Bcc recipient email addresses -- receive the message, never added as a header. Same run-config/env-var precedence as to, via bcc_env_var.",
       "required": false
     },
     "subject": {
       "type": "string",
       "label": "Subject",
-      "description": "Email subject.",
-      "required": true
+      "description": "Email subject. Optional when run config or subject_env_var supplies it instead. At least one must resolve.",
+      "required": false
+    },
+    "to_env_var": {
+      "type": "string",
+      "label": "To Env Var",
+      "description": "Env var holding a comma-separated recipient list -- used when `to` is unset and no run-config override is given.",
+      "required": false
+    },
+    "cc_env_var": {
+      "type": "string",
+      "label": "Cc Env Var",
+      "description": "Env var holding a comma-separated Cc list -- used when `cc` is unset and no run-config override is given.",
+      "required": false
+    },
+    "bcc_env_var": {
+      "type": "string",
+      "label": "Bcc Env Var",
+      "description": "Env var holding a comma-separated Bcc list -- used when `bcc` is unset and no run-config override is given.",
+      "required": false
+    },
+    "subject_env_var": {
+      "type": "string",
+      "label": "Subject Env Var",
+      "description": "Env var holding the subject -- used when `subject` is unset and no run-config override is given.",
+      "required": false
     },
     "body": {
       "type": "string",
@@ -109,6 +133,13 @@
       "label": "Run Window",
       "description": "'HH:MM-HH:MM tz [day,day,...]' (e.g. '09:00-17:00 America/New_York mon,tue,wed,thu,fri'). Outside this window, the asset SKIPS cleanly instead of sending or failing -- no email goes out. Checked once per materialization, before any send. A malformed spec fails open (never blocks). Unset (default): always runs.",
       "required": false
+    },
+    "run_window_exclude_dates": {
+      "type": "array",
+      "label": "Run Window Exclude Dates",
+      "description": "ISO dates ('YYYY-MM-DD') excluded from run_window even if the time-of-day/day-of-week otherwise matches (e.g. holidays, month-end blackout days). Dates are matched against run_window's own timezone. Ignored if run_window is unset.",
+      "required": false,
+      "items": {"type": "string"}
     },
     "pool": {
       "type": "string",

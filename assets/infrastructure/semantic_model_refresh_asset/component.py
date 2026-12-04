@@ -112,9 +112,11 @@ def _parse_run_window(spec: str) -> Tuple[int, int, str, Optional[List[int]]]:
     return start_min, end_min, tz_name, weekdays
 
 
-def _is_in_run_window(now_ts: float, spec: str) -> bool:
-    """True if now_ts falls in the daily window (and optional day-of-week list). Fails open
-    (returns True -- never blocks) on a malformed spec or any unexpected error."""
+def _is_in_run_window(now_ts: float, spec: str, exclude_dates: Optional[List[str]] = None) -> bool:
+    """True if now_ts falls in the daily window (and optional day-of-week list), and its
+    resolved-tz calendar date is not in exclude_dates (ISO 'YYYY-MM-DD' strings -- e.g.
+    holidays, month-end blackout days). Fails open (returns True -- never blocks) on a
+    malformed spec or any unexpected error."""
     try:
         start_min, end_min, tz_name, weekdays = _parse_run_window(spec)
     except Exception:
@@ -126,6 +128,8 @@ def _is_in_run_window(now_ts: float, spec: str) -> bool:
         except Exception:
             tz = timezone.utc
         local = datetime.fromtimestamp(now_ts, tz=tz)
+        if exclude_dates and local.strftime("%Y-%m-%d") in exclude_dates:
+            return False
         cur_min = local.hour * 60 + local.minute
         if weekdays is not None and local.weekday() not in weekdays:
             return False
@@ -218,6 +222,14 @@ class SemanticModelRefreshAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "Outside this window, the asset SKIPS cleanly instead of triggering -- no refresh is "
             "started, and real downstream dependents skip too. A malformed spec fails open "
             "(never blocks). Unset (default): always runs."
+        ),
+    )
+    run_window_exclude_dates: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "ISO dates ('YYYY-MM-DD') excluded from run_window even if the time-of-day/"
+            "day-of-week otherwise matches (e.g. holidays, month-end blackout days). Dates "
+            "are matched against run_window's own timezone. Ignored if run_window is unset."
         ),
     )
     pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent refreshes sharing the same pool name.")
@@ -342,7 +354,7 @@ class SemanticModelRefreshAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             pool=component.pool,
         )
         def _semantic_model_refresh_asset(context: dg.AssetExecutionContext):
-            if component.run_window and not _is_in_run_window(time.time(), component.run_window):
+            if component.run_window and not _is_in_run_window(time.time(), component.run_window, exclude_dates=component.run_window_exclude_dates):
                 context.log.info(f"run_window={component.run_window!r}: outside the configured window -- skipping (not failing).")
                 return None
 

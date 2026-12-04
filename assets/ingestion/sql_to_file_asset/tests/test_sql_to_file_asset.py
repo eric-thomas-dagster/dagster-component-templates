@@ -161,6 +161,17 @@ def test_run_window_malformed_spec_fails_open(mod):
     assert mod._is_in_run_window(0, "not a valid spec") is True
 
 
+def test_run_window_exclude_dates_skips_even_inside_the_window(mod):
+    # 2024-06-15 12:00:00 UTC
+    ts = 1718452800.0
+    assert mod._is_in_run_window(ts, "00:00-23:59 UTC", exclude_dates=["2024-06-15"]) is False
+
+
+def test_run_window_exclude_dates_other_date_still_in_window(mod):
+    ts = 1718452800.0  # 2024-06-15 12:00:00 UTC
+    assert mod._is_in_run_window(ts, "00:00-23:59 UTC", exclude_dates=["2000-01-01"]) is True
+
+
 def test_partition_key_templated_into_sink_path(mod, tmp_path, monkeypatch):
     import sqlite3
     db_path = tmp_path / "src.db"

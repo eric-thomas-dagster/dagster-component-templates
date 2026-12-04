@@ -241,6 +241,24 @@ def test_run_window_covering_all_day_always_runs(mod):
     assert conn.executed[0]["sql"] == "SELECT 1"
 
 
+def test_run_window_exclude_dates_skips_even_inside_the_window(mod):
+    from datetime import datetime, timezone
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    conn = FakeConn()
+    asset_def = _comp(mod, sql="SELECT 1", run_window="00:00-23:59 UTC", run_window_exclude_dates=[today]).build_defs(None).assets[0]
+    result = dg.materialize([asset_def], resources={"db": RawConnectionResource(conn)})
+    assert result.success  # skip, not fail
+    assert conn.executed == []
+
+
+def test_run_window_exclude_dates_other_date_still_runs(mod):
+    conn = FakeConn()
+    asset_def = _comp(mod, sql="SELECT 1", run_window="00:00-23:59 UTC", run_window_exclude_dates=["2000-01-01"]).build_defs(None).assets[0]
+    result = dg.materialize([asset_def], resources={"db": RawConnectionResource(conn)})
+    assert result.success
+    assert conn.executed[0]["sql"] == "SELECT 1"
+
+
 def test_run_window_unset_always_runs(mod):
     conn = FakeConn()
     asset_def = _comp(mod, sql="SELECT 1").build_defs(None).assets[0]

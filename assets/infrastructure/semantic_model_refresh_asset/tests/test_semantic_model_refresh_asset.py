@@ -217,3 +217,13 @@ def test_run_window_outside_skips_without_calling_fabric(fake_azure_identity, mo
     monkeypatch.setattr(mod.time, "time", lambda: 1735707600.0)  # 2025-01-01 01:00:00 UTC
     result = dg.materialize([_asset_def(component)], raise_on_error=True)
     assert result.success
+
+
+def test_run_window_exclude_dates_skips_even_inside_the_window(fake_azure_identity, monkeypatch):
+    import requests
+    monkeypatch.setattr(requests, "post", lambda *a, **k: (_ for _ in ()).throw(AssertionError("should not trigger on an excluded date")))
+
+    component = _component(run_window="00:00-23:59 UTC", run_window_exclude_dates=["2025-01-01"])
+    monkeypatch.setattr(mod.time, "time", lambda: 1735707600.0)  # 2025-01-01 01:00:00 UTC
+    result = dg.materialize([_asset_def(component)], raise_on_error=True)
+    assert result.success

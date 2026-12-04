@@ -2,6 +2,7 @@ type: dagster_community_components.TaskChainAssetComponent
 attributes:
   asset_key: infra/nightly_batch
   run_window: "22:00-23:59 America/New_York"
+  # run_window_exclude_dates: ["2024-12-25", "2024-12-31"]   # holidays/blackout dates
   steps:
     - id: extract
       type: command

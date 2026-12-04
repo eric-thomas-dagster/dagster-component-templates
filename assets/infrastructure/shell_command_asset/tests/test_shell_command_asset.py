@@ -311,6 +311,30 @@ def test_run_window_unset_always_runs(tmp_path, mod):
     assert marker.exists()
 
 
+def test_run_window_exclude_dates_skips_even_inside_the_window(tmp_path, mod):
+    from datetime import datetime, timezone
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    marker = tmp_path / "never.txt"
+    component = mod.ShellCommandAssetComponent(
+        asset_name="t", command=f"touch {marker}",
+        run_window="00:00-23:59 UTC", run_window_exclude_dates=[today],
+    )
+    result = materialize(component)
+    assert result.success  # skip, not fail
+    assert not marker.exists()
+
+
+def test_run_window_exclude_dates_other_date_still_runs(tmp_path, mod):
+    marker = tmp_path / "ran.txt"
+    component = mod.ShellCommandAssetComponent(
+        asset_name="t", command=f"touch {marker}",
+        run_window="00:00-23:59 UTC", run_window_exclude_dates=["2000-01-01"],
+    )
+    result = materialize(component)
+    assert result.success
+    assert marker.exists()
+
+
 def test_run_window_malformed_spec_fails_open_and_still_runs(tmp_path, mod):
     marker = tmp_path / "ran.txt"
     component = mod.ShellCommandAssetComponent(

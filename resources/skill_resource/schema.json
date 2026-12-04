@@ -101,6 +101,13 @@
       "description": "mode='collection' only: subfolder names to skip, applied after include.",
       "required": false
     },
+    "strict": {
+      "type": "boolean",
+      "label": "Strict",
+      "description": "mode='collection' only. False (default, self-healing): one skill folder with a config problem (no description, a publish_as_custom_skill upload failure, or a sanitized-key collision) is logged as a warning and skipped -- the rest of the collection still registers. True restores fail-loud behavior: the first such problem raises immediately, naming the exact folder. A collection with zero registrable skills always raises either way.",
+      "required": false,
+      "default": false
+    },
     "publish_as_custom_skill": {
       "type": "boolean",
       "label": "Publish As Custom Skill",

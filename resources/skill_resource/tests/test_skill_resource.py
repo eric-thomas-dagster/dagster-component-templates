@@ -401,3 +401,163 @@ def test_publish_as_custom_skill_requires_api_key(mod, tmp_path, monkeypatch):
     component = mod.SkillResourceComponent(resource_key="pdf_skill", local_path=local_path, publish_as_custom_skill=True)
     with pytest.raises(RuntimeError, match="ANTHROPIC_API_KEY"):
         component.build_defs(None)
+
+
+# --- lazy clone: explicit name+description skip the eager fetch entirely --------------
+
+def test_explicit_name_and_description_with_git_url_never_clones_at_build_defs(mod, monkeypatch):
+    """The crash-prevention fix: an unreachable/broken git source no longer takes down
+    build_defs() at all when name+description are both given explicitly -- nothing here
+    needs the actual skill content."""
+    import subprocess as real_subprocess
+
+    def fail_run(cmd, **kwargs):
+        raise AssertionError("git clone should not be invoked when name+description are both explicit")
+
+    monkeypatch.setattr(real_subprocess, "run", fail_run)
+
+    component = mod.SkillResourceComponent(
+        resource_key="pdf_skill", git_url="https://example.com/unreachable-unique.git",
+        name="pdf-report", description="Generate a formatted PDF report from a DataFrame.",
+    )
+    resource = component.build_defs(None).resources["pdf_skill"]
+    assert resource.name == "pdf-report"
+    assert resource.description == "Generate a formatted PDF report from a DataFrame."
+
+
+def test_explicit_name_and_description_resource_still_fetches_lazily_on_first_real_use(mod, monkeypatch):
+    import subprocess as real_subprocess
+    from pathlib import Path
+
+    calls = []
+
+    class _FakeResult:
+        returncode = 0
+        stderr = ""
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        dest = Path(cmd[-1])
+        dest.mkdir(parents=True)
+        (dest / "SKILL.md").write_text(SAMPLE_SKILL_MD)
+        return _FakeResult()
+
+    monkeypatch.setattr(real_subprocess, "run", fake_run)
+
+    component = mod.SkillResourceComponent(
+        resource_key="pdf_skill", git_url="https://example.com/lazy-fetch-unique.git",
+        name="pdf-report", description="Generate a formatted PDF report from a DataFrame.",
+    )
+    resource = component.build_defs(None).resources["pdf_skill"]
+    assert calls == []  # still nothing at build_defs time
+    loaded = resource.load()
+    assert calls != []  # the real clone only happens once load() is actually called
+    assert "Instructions" in loaded["content"]
+
+
+def test_publish_as_custom_skill_disables_the_lazy_path_even_with_explicit_name_and_description(mod, tmp_path, monkeypatch):
+    """publish_as_custom_skill needs the real file contents to upload, so it must still
+    fetch eagerly even when name/description are both given."""
+    content = "---\nname: pdf-report\ndescription: Generate a formatted PDF report from a DataFrame.\n---\n\nbody\n"
+    local_path = _write_local_skill(tmp_path, content=content)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "key")
+
+    calls = []
+
+    class _FakeResp:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"id": "skill_abc"}
+
+    import requests
+    monkeypatch.setattr(requests, "post", lambda url, **kw: (calls.append(url), _FakeResp())[1])
+
+    component = mod.SkillResourceComponent(
+        resource_key="pdf_skill", local_path=local_path,
+        name="pdf-report", description="Generate a formatted PDF report from a DataFrame.",
+        publish_as_custom_skill=True,
+    )
+    resource = component.build_defs(None).resources["pdf_skill"]
+    assert resource.anthropic_skill_id == "skill_abc"
+    assert calls == ["https://api.anthropic.com/v1/skills"]
+
+
+# --- cache self-healing: a cache dir without the completion marker is re-fetched -------
+
+def test_git_cache_missing_completion_marker_is_wiped_and_refetched(mod, monkeypatch):
+    import subprocess as real_subprocess
+    from pathlib import Path
+
+    calls = []
+
+    class _FakeResult:
+        returncode = 0
+        stderr = ""
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        dest = Path(cmd[-1])
+        dest.mkdir(parents=True)
+        (dest / "SKILL.md").write_text(SAMPLE_SKILL_MD)
+        return _FakeResult()
+
+    monkeypatch.setattr(real_subprocess, "run", fake_run)
+
+    url, ref = "https://example.com/stale-cache-unique.git", "main"
+    stale_cache_dir = mod._git_checkout_cache_dir(url, ref)
+    stale_cache_dir.mkdir(parents=True)
+    (stale_cache_dir / "SKILL.md").write_text("stale content, no completion marker")
+
+    component = mod.SkillResourceComponent(resource_key="pdf_skill", git_url=url, git_ref=ref)
+    resource = component.build_defs(None).resources["pdf_skill"]
+    assert resource.name == "pdf-report"  # re-fetched, not the stale content
+    assert len(calls) == 1
+
+
+def test_git_cache_with_completion_marker_is_reused_without_recloning(mod, monkeypatch):
+    import subprocess as real_subprocess
+    from pathlib import Path
+
+    calls = []
+
+    def fail_run(cmd, **kwargs):
+        calls.append(cmd)
+        raise AssertionError("should not re-clone a cache dir with a completion marker")
+
+    monkeypatch.setattr(real_subprocess, "run", fail_run)
+
+    url, ref = "https://example.com/good-cache-unique.git", "main"
+    cache_dir = mod._git_checkout_cache_dir(url, ref)
+    cache_dir.mkdir(parents=True)
+    (cache_dir / "SKILL.md").write_text(SAMPLE_SKILL_MD)
+    mod._mark_cache_complete(cache_dir)
+
+    component = mod.SkillResourceComponent(resource_key="pdf_skill", git_url=url, git_ref=ref)
+    resource = component.build_defs(None).resources["pdf_skill"]
+    assert resource.name == "pdf-report"
+    assert calls == []
+
+
+def test_completion_marker_file_is_never_listed_as_a_bundled_file(mod, monkeypatch):
+    import subprocess as real_subprocess
+    from pathlib import Path
+
+    class _FakeResult:
+        returncode = 0
+        stderr = ""
+
+    def fake_run(cmd, **kwargs):
+        dest = Path(cmd[-1])
+        dest.mkdir(parents=True)
+        (dest / "SKILL.md").write_text(SAMPLE_SKILL_MD)
+        (dest / "reference.md").write_text("extra material")
+        return _FakeResult()
+
+    monkeypatch.setattr(real_subprocess, "run", fake_run)
+
+    component = mod.SkillResourceComponent(resource_key="pdf_skill", git_url="https://example.com/marker-hidden-unique.git")
+    resource = component.build_defs(None).resources["pdf_skill"]
+    loaded = resource.load()
+    assert loaded["files"] == ["reference.md"]

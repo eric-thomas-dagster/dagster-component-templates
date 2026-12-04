@@ -91,29 +91,53 @@ skill.
 run of characters outside `[A-Za-z0-9_]` becomes a single `_` (a folder named
 `web-artifacts-builder` is keyed `web_artifacts_builder`), and a leading digit gets a `_`
 prefix (`3d-models` -> `_3d_models`) -- Dagster resource keys must already be shaped like
-valid identifiers, which a skill's own folder name isn't guaranteed to be. Two folders
-that sanitize to the same key raise a clear error naming both (rename one, or drop it via
-`include`/`exclude`); a folder name with nothing sanitizable in it at all (no
-`[A-Za-z0-9_]` characters) logs a warning and is skipped rather than taking down the
-whole collection.
+valid identifiers, which a skill's own folder name isn't guaranteed to be. A folder name
+with nothing sanitizable in it at all (no `[A-Za-z0-9_]` characters) logs a warning and is
+skipped rather than taking down the whole collection.
 
 `include`/`exclude` filter by the *raw* folder name (`exclude` applied after `include`); a
 subfolder with no `SKILL.md` at all is silently skipped as "not a skill folder" either
 way. `name`/`description`/`url` aren't per-folder, so they're rejected with
-`mode="collection"` (each folder's own front matter is the only source for those).  A
-folder that DOES have a `SKILL.md` but no `description` is still a real configuration
-problem and fails loudly, naming that folder.
+`mode="collection"` (each folder's own front matter is the only source for those).
 
-## Caching: fetch at component load, not per run
+### `strict`: one bad skill folder shouldn't crash the whole code location
+
+By default (`strict: false`), a skill folder with a real config problem -- no
+`description` in its front matter, a `publish_as_custom_skill` upload failure, or a
+sanitized-key collision with another folder (the first one found wins; the second is
+skipped) -- is logged as a **warning naming that folder** and skipped, not raised. The
+rest of the collection still registers normally: one bad skill bundle (e.g. one
+third-party skill update that dropped its `description`) doesn't take down every other
+skill's resources, or the whole code location's `Definitions` build, along with it. Set
+`strict: true` to restore fail-loud behavior -- the first such problem raises immediately,
+naming the exact folder. Either way, a collection that ends up with **zero** registrable
+skills (wrong path, wrong `include`/`exclude`) still always raises -- that's a
+misconfiguration, not one bad apple.
+
+## Caching: fetch at component load, not per run (except when it isn't needed at all)
 
 A git checkout is cloned once per `(git_url, git_ref)` pair (shared across every skill in
 a collection -- not re-cloned per skill), and a `url` download is fetched once per `url`
 -- both cached under the system temp dir and reused by every later component load or run
 that asks for the same source. Neither is re-fetched on every code-location reload, and
 never re-fetched per run. `load()` (called by an agent once it actually chooses the
-skill) just reads from the already-fetched directory on disk.
+skill) just reads from the already-fetched directory on disk. A completion marker is
+written only after a clone/download fully lands -- a cache directory that exists but
+lacks it (an interrupted fetch, or a cache from before this marker existed) is treated as
+invalid and **self-heals**: wiped and re-fetched once, rather than either being trusted
+forever or left permanently broken.
 
-## Name/description resolution -- fails loudly, not silently
+**`mode="single"` with both `name` and `description` given explicitly skips the fetch
+entirely at component-load time** -- nothing in that case needs the actual skill content
+(no front matter to read), so an unreachable git remote, a bad token, or a 404 on `url` no
+longer crashes `build_defs()` at all. The resulting resource still fetches lazily, the
+same way `load()`/`describe()`/`read_file()` already do, the first time something actually
+uses it -- at that point a real fetch failure is an ordinary tool-call/run failure, not a
+whole-code-location `Definitions`-build crash. `publish_as_custom_skill` always needs the
+real file contents to upload, so it disables this fast path even when `name`/`description`
+are both given.
+
+## Name/description resolution -- fails loudly, not silently (when it still needs to fetch)
 
 `name`/`description` are read from the skill's own `SKILL.md` front matter at component
 load time if left unset -- so the resource's resolved config (visible in Dagster's own
@@ -124,7 +148,9 @@ MCP server), a missing `SKILL.md` or a missing `description` (neither in the fro
 matter nor given explicitly) is treated as a **configuration error**: `build_defs` raises
 immediately, naming the exact path that was checked (the local path, or the git
 url/ref/path for a git source), rather than silently falling back to a blank resource
-a UI would otherwise show as present but empty.
+a UI would otherwise show as present but empty -- unless both `name` and `description`
+are given explicitly, per the lazy-fetch section above, in which case nothing is checked
+at component-load time at all.
 
 ## describe() / load() / read_file()
 
@@ -193,6 +219,7 @@ The registered `SkillResource` exposes:
 | `url_headers_env` | `str` | — | Env var holding a JSON object of HTTP headers to send with the download request (e.g. '{"Authorization": "Bearer ..."}'), for authenticated downloads. |
 | `include` | `List[str]` | — | mode='collection' only: allow-list of subfolder names to register. Leave unset to register every subfolder that contains a SKILL.md. |
 | `exclude` | `List[str]` | — | mode='collection' only: subfolder names to skip, applied after include. |
+| `strict` | `bool` | `false` | mode='collection' only. False (default, self-healing): one skill folder with a config problem (no `description` in its SKILL.md front matter, a publish_as_custom_skill upload failure, or a sanitized-key collision with an… _(full docs in schema.json + component README)_ |
 | `publish_as_custom_skill` | `bool` | `false` | Also upload this skill (or, in mode='collection', every skill in it) to Anthropic's Skills API as a custom skill, at component load time -- idempotent by content hash, so unchanged content is never re-uploaded. The resol… _(full docs in schema.json + component README)_ |
 | `custom_skill_api_key_env_var` | `str` | `"ANTHROPIC_API_KEY"` | publish_as_custom_skill only. Env var holding the Anthropic API key used to upload. |
 | `skill_kind` | `Literal['markdown', 'code_execution']` | — | mode='single' only. Explicit override for whether this skill is markdown-only ('markdown' -- usable via the plain load_skill/read_skill_file tool loop) or needs code execution ('code_execution' -- an anthropic_agent host… _(full docs in schema.json + component README)_ |

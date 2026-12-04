@@ -43,10 +43,21 @@ def test_collection_sanitizes_leading_digit_with_underscore_prefix(mod, tmp_path
     assert set(defs.resources) == {"_3d_models"}
 
 
-def test_collection_rejects_two_folders_colliding_on_the_same_sanitized_key(mod, tmp_path):
+def test_collection_skips_the_second_of_two_folders_colliding_on_the_same_key_by_default(mod, tmp_path, caplog):
     _write_skill_folder(tmp_path, "web-artifacts-builder", "a", "Build web artifacts.")
     _write_skill_folder(tmp_path, "web_artifacts_builder", "b", "Also builds web artifacts.")
     component = mod.SkillResourceComponent(mode="collection", local_path=str(tmp_path))
+    with caplog.at_level("WARNING", logger="skill_resource"):
+        defs = component.build_defs(None)
+    assert set(defs.resources) == {"web_artifacts_builder"}
+    assert defs.resources["web_artifacts_builder"].name == "a"  # the first one found wins
+    assert any("both sanitize to the same resource_key" in r.message for r in caplog.records)
+
+
+def test_collection_strict_true_rejects_two_folders_colliding_on_the_same_sanitized_key(mod, tmp_path):
+    _write_skill_folder(tmp_path, "web-artifacts-builder", "a", "Build web artifacts.")
+    _write_skill_folder(tmp_path, "web_artifacts_builder", "b", "Also builds web artifacts.")
+    component = mod.SkillResourceComponent(mode="collection", local_path=str(tmp_path), strict=True)
     with pytest.raises(ValueError, match="both sanitize to the same resource_key"):
         component.build_defs(None)
 
@@ -85,13 +96,33 @@ def test_collection_exclude_removes_named_folders(mod, tmp_path):
     assert set(defs.resources) == {"pdf"}
 
 
-def test_collection_skill_with_no_description_fails_naming_the_folder(mod, tmp_path):
+def test_collection_skill_with_no_description_is_skipped_with_a_warning_by_default(mod, tmp_path, caplog):
+    _write_skill_folder(tmp_path, "pdf", "pdf-report", "Generate a PDF report.")
     d = tmp_path / "broken"
     d.mkdir()
     (d / "SKILL.md").write_text("---\nname: broken\n---\nbody only")
     component = mod.SkillResourceComponent(mode="collection", local_path=str(tmp_path))
+    with caplog.at_level("WARNING", logger="skill_resource"):
+        defs = component.build_defs(None)
+    assert set(defs.resources) == {"pdf"}  # "broken" skipped, "pdf" still registered
+    assert any("broken" in r.message for r in caplog.records)
+
+
+def test_collection_strict_true_skill_with_no_description_fails_naming_the_folder(mod, tmp_path):
+    d = tmp_path / "broken"
+    d.mkdir()
+    (d / "SKILL.md").write_text("---\nname: broken\n---\nbody only")
+    component = mod.SkillResourceComponent(mode="collection", local_path=str(tmp_path), strict=True)
     with pytest.raises(ValueError, match="broken"):
         component.build_defs(None)
+
+
+def test_strict_is_rejected_outside_collection_mode(mod, tmp_path):
+    local_path = tmp_path / "pdf-report"
+    local_path.mkdir()
+    (local_path / "SKILL.md").write_text(SAMPLE_SKILL_MD)
+    with pytest.raises(ValueError, match="only usable with mode='collection'"):
+        mod.SkillResourceComponent(local_path=str(local_path), strict=True)
 
 
 def test_collection_with_no_skills_found_raises(mod, tmp_path):

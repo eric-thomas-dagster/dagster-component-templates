@@ -58,6 +58,20 @@ def _split_frontmatter(raw: str) -> Tuple[dict, str]:
 
 
 _CACHE_ROOT = Path(tempfile.gettempdir()) / "dagster_community_components_skill_cache"
+# Written last, only after a clone/download has fully landed at cache_dir -- a cache dir
+# that EXISTS but lacks this marker (an older cache predating this marker, or external
+# interference) is self-healed by wiping and re-fetching, rather than either being trusted
+# as valid forever (the old "any(cache_dir.iterdir())" check) or treated as permanently
+# broken.
+_CACHE_COMPLETE_MARKER = ".dagster_skill_cache_complete"
+
+
+def _cache_is_complete(cache_dir: Path) -> bool:
+    return (cache_dir / _CACHE_COMPLETE_MARKER).is_file()
+
+
+def _mark_cache_complete(cache_dir: Path) -> None:
+    (cache_dir / _CACHE_COMPLETE_MARKER).write_text("")
 
 
 def _git_checkout_cache_dir(git_url: str, git_ref: str) -> Path:
@@ -73,8 +87,10 @@ def _ensure_git_checkout(git_url: str, git_ref: str, git_token_env_var: Optional
     an arbitrary commit SHA isn't guaranteed to work (depends on whether the remote's server
     allows fetching by SHA; most don't)."""
     cache_dir = _git_checkout_cache_dir(git_url, git_ref)
-    if cache_dir.is_dir() and any(cache_dir.iterdir()):
-        return cache_dir
+    if cache_dir.is_dir():
+        if _cache_is_complete(cache_dir):
+            return cache_dir
+        shutil.rmtree(cache_dir, ignore_errors=True)
 
     cache_dir.parent.mkdir(parents=True, exist_ok=True)
     extra_args: List[str] = []
@@ -92,6 +108,7 @@ def _ensure_git_checkout(git_url: str, git_ref: str, git_token_env_var: Optional
         shutil.rmtree(partial_dir, ignore_errors=True)
         raise RuntimeError(f"git clone of {git_url!r} at ref {git_ref!r} failed: {result.stderr.strip()[:500]}")
     os.replace(partial_dir, cache_dir)
+    _mark_cache_complete(cache_dir)
     return cache_dir
 
 
@@ -124,8 +141,10 @@ def _ensure_url_download(url: str, url_headers_env: Optional[str]) -> Path:
     body's magic bytes, not just the URL's extension (some download endpoints don't put
     .zip in the URL at all)."""
     cache_dir = _url_cache_dir(url)
-    if cache_dir.is_dir() and any(cache_dir.iterdir()):
-        return cache_dir
+    if cache_dir.is_dir():
+        if _cache_is_complete(cache_dir):
+            return cache_dir
+        shutil.rmtree(cache_dir, ignore_errors=True)
 
     cache_dir.parent.mkdir(parents=True, exist_ok=True)
     headers = _parse_url_headers(url_headers_env)
@@ -165,6 +184,7 @@ def _ensure_url_download(url: str, url_headers_env: Optional[str]) -> Path:
         (partial_path / "SKILL.md").write_bytes(content)
 
     os.replace(partial_dir, cache_dir)
+    _mark_cache_complete(cache_dir)
     return cache_dir
 
 
@@ -237,7 +257,7 @@ class SkillResource(dg.ConfigurableResource):
         content = skill_md.read_text()
         files = sorted(
             str(p.relative_to(skill_dir)) for p in skill_dir.rglob("*")
-            if p.is_file() and p.name != "SKILL.md"
+            if p.is_file() and p.name not in ("SKILL.md", _CACHE_COMPLETE_MARKER)
         )
         return {"content": content, "files": files}
 
@@ -270,7 +290,7 @@ def _classify_skill_dir(skill_dir: Path) -> Dict[str, Any]:
     skill (a false positive) isn't expected in practice."""
     code_files = []
     for p in sorted(skill_dir.rglob("*")):
-        if not p.is_file() or p.name == "SKILL.md":
+        if not p.is_file() or p.name in ("SKILL.md", _CACHE_COMPLETE_MARKER):
             continue
         rel = p.relative_to(skill_dir).as_posix()
         if p.suffix.lower() in _CODE_EXTENSIONS or rel.startswith("scripts/") or "/scripts/" in rel:
@@ -316,7 +336,7 @@ def _validate_anthropic_skill_name(name: str) -> None:
 def _skill_content_hash(skill_dir: Path) -> str:
     h = hashlib.sha256()
     for p in sorted(skill_dir.rglob("*")):
-        if p.is_file():
+        if p.is_file() and p.name != _CACHE_COMPLETE_MARKER:
             h.update(str(p.relative_to(skill_dir)).encode())
             h.update(p.read_bytes())
     return h.hexdigest()
@@ -360,7 +380,7 @@ def _publish_custom_anthropic_skill(skill_dir: Path, name: str, api_key_env_var:
     if entry and entry.get("content_hash") == content_hash and entry.get("skill_id"):
         return entry["skill_id"]
 
-    files = [p for p in sorted(skill_dir.rglob("*")) if p.is_file()]
+    files = [p for p in sorted(skill_dir.rglob("*")) if p.is_file() and p.name != _CACHE_COMPLETE_MARKER]
     if not files:
         raise ValueError(f"custom skill {name!r}: no files found under {skill_dir} to upload.")
     headers = {"x-api-key": api_key, "anthropic-version": "2023-06-01"}
@@ -510,6 +530,20 @@ class SkillResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     include: Optional[List[str]] = Field(default=None, description="mode='collection' only: allow-list of subfolder names to register. Leave unset to register every subfolder that contains a SKILL.md.")
     exclude: Optional[List[str]] = Field(default=None, description="mode='collection' only: subfolder names to skip, applied after include.")
+    strict: bool = Field(
+        default=False,
+        description=(
+            "mode='collection' only. False (default, self-healing): one skill folder with a "
+            "config problem (no `description` in its SKILL.md front matter, a "
+            "publish_as_custom_skill upload failure, or a sanitized-key collision with "
+            "another folder) is logged as a warning and SKIPPED -- the rest of the collection "
+            "still registers, instead of one bad skill bundle crashing the whole code "
+            "location's Definitions build. True restores today's fail-loud behavior: the "
+            "first such problem raises immediately, naming the exact folder. Either way, a "
+            "collection that ends up with zero registrable skills still always raises -- "
+            "that's a misconfigured path/filter, not one bad apple."
+        ),
+    )
     publish_as_custom_skill: bool = Field(
         default=False,
         description=(
@@ -550,8 +584,8 @@ class SkillResourceComponent(dg.Component, dg.Model, dg.Resolvable):
                 raise ValueError("SkillResourceComponent: `name`/`description` aren't usable with mode='collection' (they're per-skill, read from each subfolder's own SKILL.md instead).")
             if self.skill_kind:
                 raise ValueError("SkillResourceComponent: `skill_kind` isn't usable with mode='collection' (it's per-skill; each subfolder is still auto-detected).")
-        elif self.include or self.exclude:
-            raise ValueError("SkillResourceComponent: `include`/`exclude` are only usable with mode='collection'.")
+        elif self.include or self.exclude or self.strict:
+            raise ValueError("SkillResourceComponent: `include`/`exclude`/`strict` are only usable with mode='collection'.")
         return self
 
     @classmethod
@@ -577,6 +611,38 @@ class SkillResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         return Path(self.local_path), str(self.local_path)
 
     def _build_single_defs(self) -> dg.Definitions:
+        # Lazy clone: when both name and description are already given explicitly, nothing
+        # here needs the actual skill content (no front matter to read, no upload to run) --
+        # skip the eager git clone / URL download at component-load time entirely, and let
+        # the resulting SkillResource fetch lazily the same way it already does for load()/
+        # describe()'s own later calls. This is the fix for "a bad/unreachable skill source
+        # takes down the whole code location's Definitions build": a git auth failure,
+        # network timeout, or 404 no longer crashes build_defs() at all in this case -- it
+        # only surfaces (as a normal run/tool-call failure, not a defs-load crash) if and
+        # when something actually tries to load() or describe() this specific skill.
+        if self.name and self.description and not self.publish_as_custom_skill:
+            if "deprecated" in self.description.lower():
+                import logging
+                logging.getLogger("skill_resource").warning(
+                    f"SkillResourceComponent {self.resource_key!r}: {self.name!r}'s own "
+                    f"description says it is deprecated -- '{self.description}'. This skill "
+                    "will still be registered; check whether the source it points at has moved."
+                )
+            resource = SkillResource(
+                key=self.resource_key,
+                name=self.name,
+                description=self.description,
+                git_url=self.git_url,
+                git_path=self.git_path,
+                git_ref=self.git_ref,
+                git_token_env_var=self.git_token_env_var,
+                local_path=self.local_path,
+                url=self.url,
+                url_headers_env=self.url_headers_env,
+                skill_kind=self.skill_kind,
+            )
+            return dg.Definitions(resources={self.resource_key: resource})
+
         skill_dir, checked_path_desc = self._resolve_source_root()
 
         skill_md = skill_dir / "SKILL.md"
@@ -657,51 +723,62 @@ class SkillResourceComponent(dg.Component, dg.Model, dg.Resolvable):
                 )
                 continue
             key = _sanitize_skill_key(folder_name)
-            if key in key_sources:
-                raise ValueError(
-                    f"SkillResourceComponent collection ({checked_path_desc}): skill folders "
-                    f"{key_sources[key]!r} and {folder_name!r} both sanitize to the same "
-                    f"resource_key {key!r} -- rename one of them, or use include/exclude to "
-                    "drop one."
-                )
-            key_sources[key] = folder_name
+            try:
+                if key in key_sources:
+                    raise ValueError(
+                        f"SkillResourceComponent collection ({checked_path_desc}): skill folders "
+                        f"{key_sources[key]!r} and {folder_name!r} both sanitize to the same "
+                        f"resource_key {key!r} -- rename one of them, or use include/exclude to "
+                        "drop one."
+                    )
 
-            frontmatter, _ = _split_frontmatter(raw)
-            resolved_name = frontmatter.get("name") or folder_name
-            resolved_description = frontmatter.get("description")
-            if not resolved_description:
-                raise ValueError(
-                    f"SkillResourceComponent collection ({checked_path_desc}): skill folder "
-                    f"{folder_name!r} (SKILL.md at {entry / 'SKILL.md'}) has no `description` "
-                    "in its front matter."
-                )
-            if "deprecated" in resolved_description.lower():
+                frontmatter, _ = _split_frontmatter(raw)
+                resolved_name = frontmatter.get("name") or folder_name
+                resolved_description = frontmatter.get("description")
+                if not resolved_description:
+                    raise ValueError(
+                        f"SkillResourceComponent collection ({checked_path_desc}): skill folder "
+                        f"{folder_name!r} (SKILL.md at {entry / 'SKILL.md'}) has no `description` "
+                        "in its front matter."
+                    )
+                if "deprecated" in resolved_description.lower():
+                    import logging
+                    logging.getLogger("skill_resource").warning(
+                        f"SkillResourceComponent collection ({checked_path_desc}): {resolved_name!r} "
+                        f"({folder_name!r})'s own description says it is deprecated -- "
+                        f"'{resolved_description}'. This skill will still be registered; check "
+                        "whether the source it points at has moved."
+                    )
+
+                member_anthropic_skill_id = None
+                if self.publish_as_custom_skill:
+                    member_anthropic_skill_id = _publish_custom_anthropic_skill(entry, resolved_name, self.custom_skill_api_key_env_var)
+
+                if self.git_url:
+                    member_git_path = f"{self.git_path}/{folder_name}" if self.git_path else folder_name
+                    resource: Any = SkillResource(
+                        key=key, name=resolved_name, description=resolved_description,
+                        git_url=self.git_url, git_path=member_git_path, git_ref=self.git_ref,
+                        git_token_env_var=self.git_token_env_var,
+                        anthropic_skill_id=member_anthropic_skill_id,
+                    )
+                else:
+                    resource = SkillResource(
+                        key=key, name=resolved_name, description=resolved_description,
+                        local_path=str(entry),
+                        anthropic_skill_id=member_anthropic_skill_id,
+                    )
+            except Exception as e:
+                if self.strict:
+                    raise
                 import logging
                 logging.getLogger("skill_resource").warning(
-                    f"SkillResourceComponent collection ({checked_path_desc}): {resolved_name!r} "
-                    f"({folder_name!r})'s own description says it is deprecated -- "
-                    f"'{resolved_description}'. This skill will still be registered; check "
-                    "whether the source it points at has moved."
+                    f"SkillResourceComponent collection ({checked_path_desc}): skill folder "
+                    f"{folder_name!r} failed to register and was skipped (set strict=true to "
+                    f"fail the whole build instead): {e}"
                 )
-
-            member_anthropic_skill_id = None
-            if self.publish_as_custom_skill:
-                member_anthropic_skill_id = _publish_custom_anthropic_skill(entry, resolved_name, self.custom_skill_api_key_env_var)
-
-            if self.git_url:
-                member_git_path = f"{self.git_path}/{folder_name}" if self.git_path else folder_name
-                resource: Any = SkillResource(
-                    key=key, name=resolved_name, description=resolved_description,
-                    git_url=self.git_url, git_path=member_git_path, git_ref=self.git_ref,
-                    git_token_env_var=self.git_token_env_var,
-                    anthropic_skill_id=member_anthropic_skill_id,
-                )
-            else:
-                resource = SkillResource(
-                    key=key, name=resolved_name, description=resolved_description,
-                    local_path=str(entry),
-                    anthropic_skill_id=member_anthropic_skill_id,
-                )
+                continue
+            key_sources[key] = folder_name
             resources[key] = resource
 
         if not resources:

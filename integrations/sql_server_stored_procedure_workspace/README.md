@@ -38,6 +38,29 @@ connection:
   trust_server_certificate: true                 # only for lab servers
 ```
 
+## Per-partition connection routing — N sites, one schema
+
+For shops running the SAME stored procedures against several parallel SQL Server instances (one per site), `connection.connection_string_by_partition` routes each partition value to its own connection string instead of needing one component instance per site:
+
+```yaml
+partition_type: static
+partition_values: "site_a, site_b, site_c"
+
+connection:
+  connection_string_by_partition:
+    values:
+      site_a: SITE_A_SQL_SERVER_URL
+      site_b: SITE_B_SQL_SERVER_URL
+      # site_c intentionally omitted — falls back to connection_string_env_var / the flat fields below
+  connection_string_env_var: DEFAULT_SQL_SERVER_URL
+```
+
+Each value in `values` names an env var holding that site's own full SQLAlchemy URL (same shape `connection_string_env_var` already takes) — never a raw connection string literal. A partition value missing from `values` falls back to `connection_string_env_var` / the flat `server`/`user`/`password` fields if either is set, else raises.
+
+This component only supports single-axis partitioning (`partition_type`, no `MultiPartitionsDefinition`/`partition_dimensions`), so a partition key is already the bare site value — there's no combined multi-partition key to disambiguate. That's why, unlike `dlt_load_collection`'s own `connection_string_by_partition` (which pairs with a required `partition_static_dimension` to pull one dimension out of a `MultiPartitionKey`), this component accepts an optional `dimension` key in the same dict shape (for field-shape parity across the catalog) but ignores it — there's nothing to disambiguate here. Validated at config time: `connection_string_by_partition` requires a `values` mapping.
+
+Discovery (`sys.procedures`/`sys.schemas`) and the `polling_sensor` are unpartitioned and always use the static `connection_string_env_var` / flat fields — only `action: execute` resolves a connection per-partition, since that's the only path with a real partition key to route on.
+
 ## assets_by_procedure — per-procedure overrides, dependencies, and parameters
 
 ```yaml

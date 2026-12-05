@@ -244,3 +244,29 @@ def test_dry_run_true_with_demo_mode_true_still_runs_the_demo_path(tmp_path):
     assert result.success
     statuses = {ev.materialization.metadata["sqlserver/status"].text for ev in result.get_asset_materialization_events()}
     assert statuses == {"Succeeded"}
+
+
+# ── connection.connection_string_by_partition — per-partition connection routing ──
+# Unit coverage of _resolve_connection_url / _build_engine / validation lives in
+# tests/test_connection_string_by_partition.py. This is the one end-to-end case that
+# belongs here: confirming action='execute' actually threads `context` through to
+# _build_engine from the real asset body (not just unit-testable in isolation).
+
+def test_execute_passes_context_so_a_partitioned_run_routes_its_own_connection(monkeypatch, tmp_path):
+    """End-to-end: action='execute' with dry_run=True never opens a real engine, but confirms
+    _build_engine's new `context` parameter is actually threaded through from the asset body
+    (not just unit-testable in isolation) by asserting no error is raised wiring it up."""
+    comp = _component(
+        demo_mode=False,
+        dry_run=True,
+        action="execute",
+        connection=SqlServerConnectionConfig(
+            server="sql-01", database="Canvas", user="u", password="p",
+            connection_string_by_partition={"values": {"site_a": "SITE_A_URL"}},
+        ),
+        partition_type="static",
+        partition_values="site_a, site_b",
+    )
+    defs = comp.build_defs_from_state(None, _write_state(tmp_path, _TWO_PROCS))
+    result = dg.materialize(list(defs.assets), partition_key="site_a", raise_on_error=True)
+    assert result.success

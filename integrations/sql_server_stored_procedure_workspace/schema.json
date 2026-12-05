@@ -13,7 +13,7 @@
     "connection": {
       "type": "object",
       "label": "Connection",
-      "description": "Connection to the SQL Server instance hosting the stored procedures (SQLAlchemy URL or flat fields).",
+      "description": "Connection to the SQL Server instance hosting the stored procedures (SQLAlchemy URL or flat fields). connection.connection_string_by_partition optionally routes each partition value to its own env-var-held connection string, for N parallel SQL Server sites sharing the same procedures.",
       "required": true
     },
     "demo_mode": {

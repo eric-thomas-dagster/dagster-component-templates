@@ -50,6 +50,7 @@ Run a SQL query against Apache Doris and emit the result as a Pandas DataFrame a
 | `partition_start` | `str` | — | Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types. |
 | `partition_values` | `Union[str, List[str]]` | — | Comma-separated values for static or multi partitioning, e.g. 'customer_a,customer_b'. |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides the flat partition fields. |
+| `partition_static_dimension` | `str` | — | When partitioning on multiple dimensions (partition_dimensions / a MultiPartitionsDefinition), names the ONE dimension connection_string_by_partition should route on -- e.g. 'site' -- since a single-column value like 'dc… _(full docs in schema.json + component README)_ |
 
 ### Other
 
@@ -57,6 +58,7 @@ Run a SQL query against Apache Doris and emit the result as a Pandas DataFrame a
 |---|---|---|---|
 | `query_port` | `int` | `9030` | Doris MySQL-protocol query port. |
 | `ssl` | `bool` | `false` | Connect via TLS. |
+| `connection_string_by_partition` | `Dict[str, Any]` | — | Route a partition DIMENSION to one of several connection-string env vars -- for querying N parallel Doris clusters/databases selected by a partition key, e.g. the same schema at each of several sites, one site per MultiP… _(full docs in schema.json + component README)_ |
 | `chunksize` | `int` | — | Optional pandas read_sql chunksize for streaming-large-result-set reads. Leave unset for full-materialize-in-memory (typical). |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
@@ -87,3 +89,22 @@ attributes:
 ## Partitioning
 
 Set `partition_type` (with `partition_start` for time partitions) to partition this asset. On a partitioned run the tokens `{partition_key}`, `{partition_date}`, `{partition_start}` and `{partition_end}` (and `{partition_<dimension>}` for multi-partitions) are substituted into `query`, so each partition reads its own slice. Unpartitioned runs use the value as written.
+
+### N parallel Doris clusters, selected by a partition dimension
+
+The common case this unlocks: the same Doris schema exists at several sites/clusters (same tables, one Doris instance per site), and you want one component instance -- not one per site -- querying all of them, partitioned by `date x site`. **`connection_string_by_partition`** routes the `site` partition dimension's value to one of several connection-string env vars:
+
+```yaml
+partition_dimensions:
+  - { name: date, type: daily, start: "2024-01-01" }
+  - { name: site, type: static, values: "dc_01,dc_02,dc_03" }
+partition_static_dimension: site
+connection_string_by_partition:
+  dimension: site
+  values:
+    dc_01: SITE_DC01_DORIS_CONNECTION_STRING   # each value names an env var, never a raw literal
+    dc_02: SITE_DC02_DORIS_CONNECTION_STRING
+    dc_03: SITE_DC03_DORIS_CONNECTION_STRING
+```
+
+`partition_static_dimension` (e.g. `site`) names the ONE dimension to route on -- a run's partition key for a `MultiPartitionsDefinition` is a *combined* string like `"2024-01-01|dc_01"`, so this picks just the `site` value out of it. Each `connection_string_by_partition.values` entry names an env var (resolved the same way as `connection_string_env_var`) holding that site's own full SQLAlchemy URL -- never a raw connection string literal. `connection_string_by_partition.dimension` must match `partition_static_dimension` (a clear `ValueError` at build time otherwise). A partition value with no entry in `values` falls back to `connection_string_env_var` / the inline `host_env_var`+`username_env_var`+`password_env_var` fields if set (with a warning logged), else the run fails with the same "Doris connection missing" error as the unconfigured case.

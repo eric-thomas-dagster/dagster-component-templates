@@ -222,6 +222,33 @@ class SsisWorkspaceConfig(dg.Model):
             "`mssql+pyodbc://svc:pw@sql-01/SSISDB?driver=ODBC+Driver+18+for+SQL+Server`."
         ),
     )
+    connection_string_by_partition: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Route a partition value to one of several SQLAlchemy connection strings -- for "
+            "triggering the SAME SSIS package catalog deployed to N parallel SQL Server "
+            "instances (e.g. one SSISDB per site/region), one partition value per site, "
+            "instead of needing one SsisWorkspaceComponent instance per site. Shape: "
+            "{values: {'<partition_value>': '<ENV_VAR_NAME>', ...}}. Unlike "
+            "DltYamlSourceComponent's field of the same name, there is no 'dimension' key "
+            "here -- SsisWorkspaceComponent's partition_type only ever builds a single-axis "
+            "partitions_def (no partition_dimensions / MultiPartitionsDefinition support), "
+            "so the run's whole partition_key is already the bare value to look up "
+            "directly, never a combined multi-dimension key. Each value names an env var "
+            "holding THAT site's own full SQLAlchemy URL, resolved the same way as "
+            "connection_string_env_var -- never a raw connection string literal. Applies "
+            "ONLY to action='execute' (the actual EXEC create_execution/start_execution "
+            "trigger) -- package DISCOVERY (enumerating SSISDB.catalog.packages, cached via "
+            "StateBackedComponent) and the polling_sensor / freshness_lag_threshold_seconds "
+            "/ max_execution_minutes checks always use connection_string_env_var / the flat "
+            "fields below (they assume the same package catalog shape is deployed "
+            "identically to every site, and aren't scoped to one partition). A partition "
+            "whose value has no entry in 'values' falls back to connection_string_env_var / "
+            "the flat {server, user, password} fields if set, else raises the same error "
+            "_build_engine already raises when neither is configured. Requires "
+            "partition_type to be set -- there is no partition to route by otherwise."
+        ),
+    )
     server: Optional[str] = Field(
         default=None, description="SQL Server host / instance (e.g. `sql-01.corp` or `sql-01\\INST1`)."
     )
@@ -778,12 +805,52 @@ class SsisWorkspaceComponent(StateBackedComponent, Model, Resolvable):
         return DefsStateConfig.from_args(self.defs_state, default_key=default_key)
 
     # ── Runtime helpers ────────────────────────────────────────────
-    def _build_engine(self):
+    def _resolve_connection_url_by_partition(self, run_context=None) -> Optional[str]:
+        """Mirrors DltYamlSourceComponent._resolve_source_credentials's per-partition
+        connection routing (assets/ingestion/dlt_load_collection/component.py) --
+        adapted for workspace.connection_string_by_partition, which has no 'dimension'
+        key since this component's partition_type is always single-axis (see that
+        field's own description). Returns a full SQLAlchemy URL string, or None if
+        per-partition routing doesn't apply (unset, unpartitioned run, or no matching
+        entry -- the last case logs a warning via run_context.log and falls back to
+        the caller's own static resolution)."""
+        import os
+        cfg = self.workspace
+        if not (cfg.connection_string_by_partition and run_context is not None and getattr(run_context, "has_partition_key", False)):
+            return None
+        values = cfg.connection_string_by_partition.get("values") or {}
+        partition_key = run_context.partition_key
+        env_var_name = values.get(str(partition_key))
+        if env_var_name:
+            url = os.environ.get(env_var_name)
+            if not url:
+                raise ValueError(
+                    f"SsisWorkspaceComponent: connection_string_by_partition.values"
+                    f"[{str(partition_key)!r}]={env_var_name!r} references an environment "
+                    "variable that is not set."
+                )
+            return url
+        context_log = getattr(run_context, "log", None)
+        if context_log is not None:
+            context_log.warning(
+                f"connection_string_by_partition has no entry for partition value "
+                f"{str(partition_key)!r} -- falling back to connection_string_env_var / "
+                "the flat {server, user, password} fields."
+            )
+        return None
+
+    def _build_engine(self, run_context=None):
         """Return a SQLAlchemy engine against SSISDB. Every real caller already
         guards on demo_mode before reaching here (discovery/execute/sensor/checks
         all branch to a simulated path first) -- this is a defensive backstop,
         not the primary demo_mode seam, so a future caller that forgets the
-        guard fails loudly instead of trying a real SQL Server connection."""
+        guard fails loudly instead of trying a real SQL Server connection.
+
+        `run_context` (an AssetExecutionContext, when the caller has one -- only
+        `_ssis_execute` does) enables workspace.connection_string_by_partition
+        routing; discovery/sensor/check callers omit it and always get the static
+        connection_string_env_var / flat-field resolution, per that field's own
+        description."""
         if self.demo_mode:
             raise RuntimeError(
                 "_build_engine() called while demo_mode=true -- this is a bug in the "
@@ -793,6 +860,10 @@ class SsisWorkspaceComponent(StateBackedComponent, Model, Resolvable):
         from sqlalchemy import create_engine
         import os
         cfg = self.workspace
+
+        partition_url = self._resolve_connection_url_by_partition(run_context)
+        if partition_url:
+            return create_engine(partition_url)
 
         if cfg.connection_string_env_var:
             url = os.environ.get(cfg.connection_string_env_var, "")
@@ -1211,6 +1282,28 @@ class SsisWorkspaceComponent(StateBackedComponent, Model, Resolvable):
         state worth caching when the caller already told us exactly which
         packages exist, so write_state_to_path/build_defs_from_state (and the
         state file they'd otherwise read/write) are skipped entirely."""
+        if self.workspace.connection_string_by_partition is not None:
+            _cs_by_partition = self.workspace.connection_string_by_partition
+            _unknown_keys = set(_cs_by_partition) - {"values"}
+            if _unknown_keys:
+                raise ValueError(
+                    f"SsisWorkspaceComponent: workspace.connection_string_by_partition has "
+                    f"unrecognized key(s) {sorted(_unknown_keys)} -- only 'values' is "
+                    "supported (no 'dimension' key, since partition_type only ever builds "
+                    "a single-axis partitions_def)."
+                )
+            if not _cs_by_partition.get("values"):
+                raise ValueError(
+                    "SsisWorkspaceComponent: workspace.connection_string_by_partition "
+                    "requires a 'values' mapping."
+                )
+            if not self.partition_type:
+                raise ValueError(
+                    "SsisWorkspaceComponent: workspace.connection_string_by_partition "
+                    "requires partition_type to be set -- there is no partition to route "
+                    "by otherwise."
+                )
+
         if self.packages is not None:
             declared = self._apply_selector([
                 {
@@ -1290,7 +1383,7 @@ class SsisWorkspaceComponent(StateBackedComponent, Model, Resolvable):
             # asset in the UI still triggered every SSIS package.
             @dg.multi_asset(specs=specs, can_subset=True)
             def _ssis_execute(context: dg.AssetExecutionContext):
-                exec_engine = None if (_self.demo_mode or _self.dry_run) else _self._build_engine()
+                exec_engine = None if (_self.demo_mode or _self.dry_run) else _self._build_engine(context)
                 selected = context.selected_asset_keys
                 selected_specs = [s for s in specs if s.key in selected]
                 for spec in _topological_order(selected_specs, selected):

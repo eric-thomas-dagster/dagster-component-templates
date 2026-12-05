@@ -22,6 +22,16 @@ attributes:
     driver:   "ODBC Driver 18 for SQL Server"
     trust_server_certificate: true            # only for lab servers with self-signed TLS
 
+    # Option C — N parallel sites sharing the same procedures: route each
+    # partition_type='static' value to its own env-var-held connection
+    # string instead of one component instance per site. A site value with
+    # no entry here falls back to connection_string_env_var / the flat
+    # fields above.
+    # connection_string_by_partition:
+    #   values:
+    #     site_a: SITE_A_SQL_SERVER_URL
+    #     site_b: SITE_B_SQL_SERVER_URL
+
   # Filter which stored procedures become Dagster assets.
   # Omit `procedure_selector:` to import every procedure in every schema.
   procedure_selector:

@@ -13,7 +13,7 @@
     "workspace": {
       "type": "object",
       "label": "Workspace",
-      "description": "Connection to SQL Server hosting SSISDB (SQLAlchemy URL or flat fields).",
+      "description": "Connection to SQL Server hosting SSISDB (SQLAlchemy URL or flat fields). Optional connection_string_by_partition routes action=execute to a different connection per partition value, for the same package catalog deployed to several sites.",
       "required": true
     },
     "demo_mode": {

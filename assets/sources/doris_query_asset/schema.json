@@ -70,6 +70,13 @@
       "description": "Env var with a full SQLAlchemy URL (mysql+pymysql://user:pw@host:9030/db). Overrides the field-by-field host/port/database/username/password configuration.",
       "default": null
     },
+    "connection_string_by_partition": {
+      "type": "object",
+      "label": "Connection String By Partition",
+      "required": false,
+      "description": "Route a partition DIMENSION to one of several connection-string env vars -- for querying N parallel Doris clusters/databases selected by a partition key. Shape: {dimension: '<partition dimension name>', values: {'<dimension value>': '<ENV_VAR_NAME>', ...}}. Requires partition_static_dimension to be set to the same dimension name. A partition whose dimension value has no entry in 'values' falls back to connection_string_env_var / the inline host_env_var fields if set, else raises.",
+      "default": null
+    },
     "chunksize": {
       "type": "integer",
       "label": "Chunksize",
@@ -129,6 +136,13 @@
       },
       "label": "Partition Dimensions",
       "description": "Multi-axis partition spec.",
+      "required": false,
+      "default": null
+    },
+    "partition_static_dimension": {
+      "type": "string",
+      "label": "Partition Static Dimension",
+      "description": "When partitioning on multiple dimensions, names the ONE dimension connection_string_by_partition should route on. Required when connection_string_by_partition is set.",
       "required": false,
       "default": null
     },

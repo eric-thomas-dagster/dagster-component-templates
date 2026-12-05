@@ -10,3 +10,19 @@ attributes:
   database: analytics
   username_env_var: DORIS_USER
   password_env_var: DORIS_PASSWORD
+
+  # --- Example: N parallel Doris clusters, same schema, selected by a partition
+  # dimension (e.g. one Doris instance per site) instead of one component instance
+  # per site. Needs a multi-axis partitions_def with a 'site' dimension, and
+  # partition_static_dimension so routing matches just that dimension instead of
+  # the whole combined key ('2024-01-01|dc_01' can never match a bare 'dc_01'). ---
+  # partition_dimensions:
+  #   - { name: date, type: daily, start: "2024-01-01" }
+  #   - { name: site, type: static, values: "dc_01,dc_02,dc_03" }
+  # partition_static_dimension: site
+  # connection_string_by_partition:
+  #   dimension: site
+  #   values:
+  #     dc_01: SITE_DC01_DORIS_CONNECTION_STRING   # env var, never a raw literal
+  #     dc_02: SITE_DC02_DORIS_CONNECTION_STRING
+  #     dc_03: SITE_DC03_DORIS_CONNECTION_STRING

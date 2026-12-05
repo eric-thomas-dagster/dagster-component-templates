@@ -20,6 +20,15 @@ attributes:
     driver:   "ODBC Driver 18 for SQL Server"
     trust_server_certificate: true            # only for lab servers with self-signed TLS
 
+    # Multi-site SSISDB: route action=execute to a different connection per
+    # partition value (same package catalog deployed to every site). Discovery
+    # + the sensor + freshness/duration checks still use connection_string_env_var
+    # / the flat fields above. Requires partition_type to be set.
+    # connection_string_by_partition:
+    #   values:
+    #     dc_01: SSISDB_DC01_MSSQL_URL
+    #     dc_02: SSISDB_DC02_MSSQL_URL
+
   # Filter which SSISDB packages become Dagster assets.
   # Omit `package_selector:` to import every package.
   package_selector:

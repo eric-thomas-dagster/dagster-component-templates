@@ -118,6 +118,21 @@ class DorisQueryAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "host/port/database/username/password configuration."
         ),
     )
+    connection_string_by_partition: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Route a partition DIMENSION to one of several connection-string env vars -- for "
+            "querying N parallel Doris clusters/databases selected by a partition key, e.g. the "
+            "same schema at each of several sites, one site per MultiPartitionsDefinition "
+            "dimension, instead of needing one component instance per site. Shape: {dimension: "
+            "'<partition dimension name>', values: {'<dimension value>': '<ENV_VAR_NAME>', ...}}. "
+            "Each value names an env var holding a full SQLAlchemy URL for THAT site (same shape "
+            "as connection_string_env_var), resolved the same way -- never a raw connection "
+            "string literal. Requires partition_static_dimension to be set to the same dimension "
+            "name. A partition whose dimension value has no entry in 'values' falls back to "
+            "connection_string_env_var / the inline host_env_var fields if set, else raises."
+        ),
+    )
 
     resource_key: Optional[str] = Field(
         default=None,
@@ -188,6 +203,16 @@ class DorisQueryAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description="Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides the flat partition fields.",
     )
+    partition_static_dimension: Optional[str] = Field(
+        default=None,
+        description=(
+            "When partitioning on multiple dimensions (partition_dimensions / a "
+            "MultiPartitionsDefinition), names the ONE dimension connection_string_by_partition "
+            "should route on -- e.g. 'site' -- since a single-column value like 'dc_01' can never "
+            "match a combined multi-partition key like '2024-01-01|dc_01'. Ignored for a "
+            "single-axis partitions_def. Required when connection_string_by_partition is set."
+        ),
+    )
     description: Optional[str] = Field(default=None, description="Asset description.")
     owners: Optional[List[str]] = Field(default=None, description="Asset owners.")
     tags: Optional[Union[Dict[str, Any], List[str]]] = Field(default=None, description="Catalog tags.")
@@ -225,7 +250,47 @@ class DorisQueryAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         from dagster.components.resolved.form_config import ComponentFormConfig
         return ComponentFormConfig(label='Doris Query Asset', editable=True)
 
+    def _resolve_connection_string(self, run_context=None) -> Optional[str]:
+        """connection_string_by_partition (if set and the run is partitioned) wins over the
+        static connection_string_env_var / inline host_env_var fields -- same fallback
+        order as dlt_load_collection's _resolve_source_credentials."""
+        if self.connection_string_by_partition and run_context is not None and getattr(run_context, "has_partition_key", False):
+            dimension = self.connection_string_by_partition["dimension"]
+            values = self.connection_string_by_partition.get("values") or {}
+            partition_key = run_context.partition_key
+            dim_value = getattr(partition_key, "keys_by_dimension", {}).get(dimension, partition_key)
+            env_var_name = values.get(str(dim_value))
+            if env_var_name:
+                return _require_env(env_var_name)
+            context_log = getattr(run_context, "log", None)
+            if context_log is not None:
+                context_log.warning(
+                    f"connection_string_by_partition has no entry for partition dimension value "
+                    f"{str(dim_value)!r} -- falling back to connection_string_env_var/inline fields."
+                )
+        if self.connection_string_env_var and os.environ.get(self.connection_string_env_var):
+            return _require_env(self.connection_string_env_var)
+        return None
+
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if self.connection_string_by_partition:
+            cs_dimension = self.connection_string_by_partition.get("dimension")
+            if not cs_dimension:
+                raise ValueError("DorisQueryAssetComponent: connection_string_by_partition requires a 'dimension' key.")
+            if not self.connection_string_by_partition.get("values"):
+                raise ValueError("DorisQueryAssetComponent: connection_string_by_partition requires a 'values' mapping.")
+            if not self.partition_static_dimension:
+                raise ValueError(
+                    "DorisQueryAssetComponent: connection_string_by_partition requires partition_static_dimension "
+                    f"to be set to the same dimension ({cs_dimension!r}), so the query runs against the "
+                    "connection routed for that dimension's partition key."
+                )
+            if self.partition_static_dimension != cs_dimension:
+                raise ValueError(
+                    f"DorisQueryAssetComponent: partition_static_dimension={self.partition_static_dimension!r} must "
+                    f"match connection_string_by_partition.dimension={cs_dimension!r}."
+                )
+
         partitions_def = _build_partitions_def(
             self.partition_type, self.partition_start, self.partition_values, self.dynamic_partition_name, self.partition_dimensions
         ,
@@ -266,9 +331,8 @@ class DorisQueryAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 except ImportError:
                     raise ImportError("doris_query_asset requires `sqlalchemy>=2.0`: pip install sqlalchemy pymysql")
 
-                if _self.connection_string_env_var and os.environ.get(_self.connection_string_env_var):
-                    conn_str = _require_env(_self.connection_string_env_var)
-                else:
+                conn_str = _self._resolve_connection_string(context)
+                if conn_str is None:
                     host = os.environ.get(_self.host_env_var or "", "")
                     user = os.environ.get(_self.username_env_var or "", "")
                     pw = os.environ.get(_self.password_env_var or "", "")

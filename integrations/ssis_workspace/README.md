@@ -77,6 +77,28 @@ workspace:
   trust_server_certificate: true                 # only for lab servers
 ```
 
+## Per-partition connection routing (multi-site SSISDB)
+
+If the SAME SSIS package catalog is deployed to several on-prem SQL Server instances — one per site/region — `workspace.connection_string_by_partition` routes `action: execute` to the right instance for the partition being materialized, instead of needing one `SsisWorkspaceComponent` instance per site:
+
+```yaml
+workspace:
+  connection_string_env_var: SSISDB_MSSQL_URL   # fallback / used for discovery + sensor + checks
+  connection_string_by_partition:
+    values:
+      dc_01: SSISDB_DC01_MSSQL_URL
+      dc_02: SSISDB_DC02_MSSQL_URL
+partition_type: static
+partition_values: "dc_01, dc_02"
+action: execute
+```
+
+Each entry under `values` names an env var holding that site's own full SQLAlchemy URL — never a raw connection string literal. Materializing the `dc_01` partition resolves `SSISDB_DC01_MSSQL_URL` and triggers `create_execution`/`start_execution` against that server; a partition value with no entry in `values` falls back to `connection_string_env_var` / the flat fields, with a logged warning.
+
+This is adapted from `DltYamlSourceComponent`'s `connection_string_by_partition` field (`assets/ingestion/dlt_load_collection`), with one difference: there is no `dimension` key here. `dlt_load_collection` supports multi-axis `MultiPartitionsDefinition` partitioning, so it needs `partition_static_dimension` to say which ONE dimension of a combined key to route by. `SsisWorkspaceComponent`'s `partition_type` only ever builds a single-axis partitions_def, so the run's whole `partition_key` is already the bare value to look up — no dimension indirection needed.
+
+Routing applies **only** to `action: execute`. Package discovery (`SSISDB.catalog.packages` enumeration, cached via `StateBackedComponent`) and the `polling_sensor` / `freshness_lag_threshold_seconds` / `max_execution_minutes` checks always use `connection_string_env_var` / the flat fields — they assume the same package catalog shape exists identically at every site, and run once across the whole catalog rather than against one partition's site.
+
 ## Runtime parameters + environments
 
 Real SSIS packages take parameters — config file paths, target schemas, batch dates, extract cutoffs. `package_overrides:` applies them per-package (or per-project) via `SSISDB.catalog.set_execution_parameter_value` at execute time. If an SSISDB **environment** is bound to the project, reference it by name and SSIS substitutes the environment's variable bundle over matching parameters.

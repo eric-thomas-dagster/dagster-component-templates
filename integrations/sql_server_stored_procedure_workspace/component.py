@@ -130,6 +130,25 @@ class SqlServerConnectionConfig(dg.Model):
             "Example value: `mssql+pyodbc://svc:pw@sql-01/Canvas?driver=ODBC+Driver+18+for+SQL+Server`."
         ),
     )
+    connection_string_by_partition: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Route a partition value to one of several connection strings -- for N parallel SQL "
+            "Server instances/databases holding the SAME stored procedures, one per partition value "
+            "(e.g. one site per partition_type='static'/'dynamic' value), instead of needing one "
+            "component instance per site. Shape: {dimension: '<optional label, for field-shape "
+            "parity with dlt_load_collection's own connection_string_by_partition>', values: "
+            "{'<partition value>': '<ENV_VAR_NAME>', ...}}. This component only supports single-axis "
+            "partitioning (no MultiPartitionsDefinition/partition_dimensions), so every partition key "
+            "IS already the site value directly -- 'dimension' is accepted but ignored, there is no "
+            "combined multi-partition key to extract one dimension out of (unlike dlt_load_collection, "
+            "which needs 'dimension' + 'partition_static_dimension' to disambiguate a MultiPartitionKey). "
+            "Each value in `values` names an env var holding THAT site's own full SQLAlchemy URL "
+            "(same shape as connection_string_env_var above), resolved the same way -- never a raw "
+            "connection string literal. A partition value with no entry in `values` falls back to "
+            "connection_string_env_var / the flat server+user+password fields if set, else raises."
+        ),
+    )
     server: Optional[str] = Field(default=None, description="SQL Server host / instance (e.g. `sql-01.corp` or `sql-01\\INST1`).")
     database: Optional[str] = Field(default=None, description="Database hosting the stored procedures.")
     user: Optional[str] = Field(default=None, description="SQL login username (basic auth).")
@@ -280,7 +299,51 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
     def defs_state_config(self) -> "DefsStateConfig":
         return DefsStateConfig.from_args(self.defs_state, default_key=f"SqlServerStoredProcedureWorkspaceComponent[{self.connection.server or 'conn'}]")
 
-    def _build_engine(self):
+    @staticmethod
+    def _resolve_env_var(name: str, field_name: str) -> str:
+        """`os.environ.get()` silently returns None for an unset var, which would otherwise flow
+        into a connection string as the literal string "None" instead of failing -- confusing at
+        best, a silent wrong-database bug at worst. Raise immediately with the var name and the
+        field that referenced it instead. Same shape as dlt_load_collection's own `_resolve_env_var`."""
+        import os
+
+        val = os.environ.get(name)
+        if not val:
+            raise ValueError(
+                f"SqlServerStoredProcedureWorkspaceComponent: {field_name}={name!r} references an "
+                f"environment variable that is not set (or is empty). Set it before materializing, "
+                f"or configure the non-'_env_var' sibling field directly instead."
+            )
+        return val
+
+    def _resolve_connection_url(self, context=None) -> Optional[str]:
+        """Checks `connection.connection_string_by_partition` FIRST (only when the current run has
+        a partition key), falling back to `connection.connection_string_env_var`. Returns None if
+        neither resolves anything (caller then falls back further, to the flat server/user/password
+        fields)."""
+        cfg = self.connection
+        if cfg.connection_string_by_partition and context is not None and getattr(context, "has_partition_key", False):
+            values = cfg.connection_string_by_partition.get("values") or {}
+            partition_key = context.partition_key
+            # 'dimension' is accepted for field-shape parity with dlt_load_collection but unused
+            # here -- this component has no MultiPartitionsDefinition/partition_dimensions support,
+            # so partition_key is already the bare site value, never a combined multi-axis key.
+            env_var_name = values.get(str(partition_key))
+            if env_var_name:
+                return self._resolve_env_var(
+                    env_var_name, f"connection.connection_string_by_partition.values[{str(partition_key)!r}]"
+                )
+            log = getattr(context, "log", None)
+            if log is not None:
+                log.warning(
+                    f"connection.connection_string_by_partition has no entry for partition value "
+                    f"{str(partition_key)!r} -- falling back to connection_string_env_var / flat fields."
+                )
+        if cfg.connection_string_env_var:
+            return self._resolve_env_var(cfg.connection_string_env_var, "connection.connection_string_env_var")
+        return None
+
+    def _build_engine(self, context=None):
         """Return a SQLAlchemy engine. Every real caller already guards on
         demo_mode before reaching here -- defensive backstop, not the primary
         demo_mode seam, same shape as ssis_workspace's own."""
@@ -290,13 +353,10 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
                 "(a real SQL path was reached that should have branched to a simulated one first)."
             )
         from sqlalchemy import create_engine
-        import os
 
         cfg = self.connection
-        if cfg.connection_string_env_var:
-            url = os.environ.get(cfg.connection_string_env_var, "")
-            if not url:
-                raise ValueError(f"env var {cfg.connection_string_env_var!r} is empty or unset")
+        url = self._resolve_connection_url(context)
+        if url:
             return create_engine(url)
         if not (cfg.server and cfg.user and cfg.password):
             raise ValueError("connection: supply either connection_string_env_var OR the {server, user, password} flat fields.")
@@ -462,7 +522,23 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
             return dg.Definitions()
         return self._build_defs_from_procedures(procedures)
 
+    def _validate_connection_string_by_partition(self) -> None:
+        cbp = self.connection.connection_string_by_partition
+        if cbp is None:
+            return
+        if not isinstance(cbp, dict):
+            raise ValueError(
+                f"SqlServerStoredProcedureWorkspaceComponent: connection.connection_string_by_partition "
+                f"must be a mapping (dict), got {type(cbp).__name__}."
+            )
+        if not cbp.get("values"):
+            raise ValueError(
+                "SqlServerStoredProcedureWorkspaceComponent: connection.connection_string_by_partition "
+                "requires a 'values' mapping."
+            )
+
     def _build_defs_from_procedures(self, procedures: List[Dict[str, Any]]) -> dg.Definitions:
+        self._validate_connection_string_by_partition()
         partitions_def = _build_sql_server_partitions_def(
             self.partition_type, self.partition_start, self.partition_values,
             self.dynamic_partition_name, self.partition_cron_schedule, self.partition_cron_fmt or "%Y-%m-%d",
@@ -484,7 +560,7 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
 
             @dg.multi_asset(specs=specs, can_subset=True, name="sql_server_procedures")
             def _execute(context: dg.AssetExecutionContext):
-                exec_engine = None if (_self.demo_mode or _self.dry_run) else _self._build_engine()
+                exec_engine = None if (_self.demo_mode or _self.dry_run) else _self._build_engine(context)
                 selected = context.selected_asset_keys
                 selected_specs = [s for s in specs if s.key in selected]
                 key_to_qualified = {s.key: qn for qn, s in specs_by_qualified_name.items()}

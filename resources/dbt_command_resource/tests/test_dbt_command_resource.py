@@ -386,6 +386,44 @@ def test_parse_run_results_treats_stale_file_older_than_min_mtime_as_none(mod, d
     assert summary_ok["node_count"] == 1
 
 
+def test_relative_profiles_dir_resource_field_is_resolved_to_absolute(mod, dbt_project, monkeypatch):
+    """A bare relative profiles_dir (set as the resource's own config field) used to fail: dbt's
+    own `--profiles-dir` is a plain click Path option with no special case for "relative to
+    --project-dir" -- it resolves a relative value against whatever OS cwd the dbt subprocess
+    actually has, which defaults to effective_project_dir, not this component's caller's cwd.
+    Confirmed live before this fix: cwd=<some other dir> + profiles_dir="./profiles" (intended
+    relative to the caller's own cwd) -> "Path './profiles' does not exist" because the
+    subprocess cwd was the (absolute) project dir, not the caller's cwd."""
+    import os
+    profiles_path = dbt_project["profiles_dir"]
+    parent = os.path.dirname(profiles_path)
+    rel_name = os.path.basename(profiles_path)
+    monkeypatch.chdir(parent)
+    resource = mod.DbtCommandResource(project_dir=dbt_project["project_dir"], profiles_dir=rel_name)
+    result = resource.run(command="run", select="good_model")
+    assert result["exit_code"] == 0
+    assert "--profiles-dir" in result["command"]
+    profiles_dir_arg = result["command"].split("--profiles-dir")[1].strip().split()[0]
+    assert os.path.isabs(profiles_dir_arg)
+
+
+def test_relative_profiles_dir_per_call_override_is_resolved_to_absolute(mod, dbt_project, monkeypatch):
+    """Same fix, exercised via the per-call `profiles_dir=` override on `.run(...)` instead of
+    the resource's own config field."""
+    import os
+    profiles_path = dbt_project["profiles_dir"]
+    parent = os.path.dirname(profiles_path)
+    rel_name = os.path.basename(profiles_path)
+    monkeypatch.chdir(parent)
+    # The resource's OWN profiles_dir config points somewhere nonexistent -- proves the
+    # per-call override, not the resource's own config, is what actually resolved and ran.
+    resource = mod.DbtCommandResource(project_dir=dbt_project["project_dir"], profiles_dir="/nonexistent/profiles")
+    result = resource.run(command="run", select="good_model", profiles_dir=rel_name)
+    assert result["exit_code"] == 0
+    profiles_dir_arg = result["command"].split("--profiles-dir")[1].strip().split()[0]
+    assert os.path.isabs(profiles_dir_arg)
+
+
 def test_run_accepts_project_dir_and_profiles_dir_overrides(mod, dbt_project, tmp_path, monkeypatch):
     """One resource instance can now serve a DIFFERENT project/profile pair per call, instead
     of needing one resource key per (project_dir, profiles_dir) combination."""

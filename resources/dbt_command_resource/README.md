@@ -112,9 +112,15 @@ writing anything.
 `run(..., project_dir=..., profiles_dir=...)` overrides the resource's own config for just that
 call -- one resource instance can serve several dbt projects, or the same project with and
 without a `--profiles-dir`, instead of needing one resource key per (project_dir, profiles_dir)
-pair. A relative `project_dir` (resource-level or per-call) is resolved to an absolute path
-before use -- confirmed live that a relative path combined with the subprocess's default
-`cwd` (the project dir itself) made dbt look for the relative path *inside itself*.
+pair. A relative `project_dir` *or* `profiles_dir` (resource-level or per-call, either one) is
+resolved to an absolute path before use, against this process's own cwd -- confirmed live for
+`project_dir` that a relative path combined with the subprocess's default `cwd` (the project
+dir itself) made dbt look for the relative path *inside itself*, and confirmed live for
+`profiles_dir` that dbt's own `--profiles-dir` has no special case for "relative to
+`--project-dir`" either: it's a plain click Path option resolved against whatever OS cwd the
+dbt subprocess actually has (which defaults to the project dir, not this component's caller's
+cwd), so a relative `profiles_dir` left unresolved would silently be reinterpreted as "inside
+the project directory" instead of wherever the caller meant.
 
 `run_results.json`-derived metadata (`dbt_node_count`, `dbt_status_counts`,
 `dbt_elapsed_seconds`) is always read from the PROJECT directory's own `target/` folder, never

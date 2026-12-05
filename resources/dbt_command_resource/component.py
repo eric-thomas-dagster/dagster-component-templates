@@ -294,7 +294,15 @@ class DbtCommandResource(dg.ConfigurableResource):
         `project_dir`/`profiles_dir` passed here override the resource's own config for just
         this call -- lets one resource instance serve several dbt projects, or the same
         project with and without a `--profiles-dir`, instead of needing one resource key per
-        (project_dir, profiles_dir) pair.
+        (project_dir, profiles_dir) pair. Both (whether set via the resource's own config or
+        as a per-call override here) are resolved to absolute paths against this process's own
+        cwd before the dbt CLI ever sees them -- confirmed live that dbt's own `--profiles-dir`
+        has no special case for "relative to --project-dir": a relative value is a plain click
+        Path option resolved against whatever OS cwd the dbt subprocess actually has, which
+        defaults to `effective_project_dir`, not to this component's caller's cwd. Left
+        unresolved, a relative `profiles_dir` would silently be reinterpreted as "inside the
+        project directory" instead of the caller's intended location (the same class of bug
+        `project_dir` itself had before its own fix).
 
         dbt's own output streams LIVE as it runs (subprocess.Popen, read line-by-line),
         not only after the whole command finishes -- matches dagster-dbt's native
@@ -310,7 +318,19 @@ class DbtCommandResource(dg.ConfigurableResource):
         # --project-dir dbt_shell_proj -> "Path 'dbt_shell_proj' does not exist") -- resolve
         # to an absolute path against the process's own cwd before building anything.
         effective_project_dir = os.path.abspath(project_dir or self.project_dir)
-        effective_profiles_dir = profiles_dir or self.profiles_dir
+        # Same bug, same fix, for profiles_dir: dbt's own `--profiles-dir` is a plain click
+        # Path option with no special-case for "relative to --project-dir" -- a relative value
+        # resolves against whatever OS cwd the dbt CLI process actually has at invocation time
+        # (confirmed live: `dbt ... --profiles-dir profiles` from cwd X only resolves when
+        # "profiles" exists under X, never under --project-dir unless X happens to equal it).
+        # Since resolved_cwd (the subprocess's cwd, below) defaults to effective_project_dir --
+        # not to this component's own caller's cwd -- a relative profiles_dir left unresolved
+        # would be silently reinterpreted against the wrong directory. Resolving it to absolute
+        # here, against this process's own cwd (the same base project_dir's fix above already
+        # uses), sidesteps that entirely: by the time dbt sees it, it's already absolute, so
+        # whatever resolved_cwd turns out to be no longer matters.
+        _profiles_dir_in = profiles_dir or self.profiles_dir
+        effective_profiles_dir = os.path.abspath(_profiles_dir_in) if _profiles_dir_in else None
         resolved_cwd = cwd or effective_project_dir
 
         # command may be a multi-word subcommand path ("docs generate"); "source" alone is

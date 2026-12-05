@@ -7,7 +7,10 @@
   exists for an LLM judge) -- request/response handling and score mapping
   verified for real.
 - `source: {kind: warehouse_query}` tested for real against DuckDB.
+- review_margin/review_output_path (uncertain-band calibration logging) is
+  deterministic file I/O, tested for real with no mocking.
 """
+import json
 import tempfile
 
 import dagster as dg
@@ -177,3 +180,85 @@ def test_max_fabrication_rate_fails_check(mod):
     assert len(checks) == 1 and not checks[0].passed
     meta = {k: getattr(v, "value", v) for k, v in (checks[0].metadata or {}).items()}
     assert "fabrication_rate" in meta["reason"].lower() or "fabrication" in meta["reason"].lower()
+
+
+# ─── review_margin/review_output_path (uncertain-band calibration logging) ──
+
+def test_review_margin_requires_review_output_path(mod):
+    with pytest.raises(ValueError, match="must be set together"):
+        mod.RagGroundingCheckComponent(
+            asset_name="x", upstream_asset_key="up", review_margin=0.1,
+        ).build_defs(context=None)
+
+
+def test_review_output_path_requires_review_margin(mod):
+    with pytest.raises(ValueError, match="must be set together"):
+        mod.RagGroundingCheckComponent(
+            asset_name="x", upstream_asset_key="up", review_output_path="/tmp/review.jsonl",
+        ).build_defs(context=None)
+
+
+class _FakeContext:
+    run_id = "run1"
+
+    class log:
+        @staticmethod
+        def info(msg):
+            pass
+
+        @staticmethod
+        def warning(msg):
+            pass
+
+
+def test_log_uncertain_band_rows_logs_only_in_band(mod, tmp_path):
+    path = str(tmp_path / "review.jsonl")
+    df = pd.DataFrame({
+        "query": ["q1", "q2", "q3"],
+        "answer": ["a1", "a2", "a3"],
+        "sources": [[{"text": "s1"}], [{"text": "s2"}], [{"text": "s3"}]],
+        "grounding_score": [0.25, 0.80, 0.05],  # threshold 0.3, margin 0.1 -> band [0.2, 0.4]
+        "grounded": [False, True, False],
+    })
+    mod._log_uncertain_band_rows(df, "answer", "sources", "query", 0.3, 0.1, path, "overlap", _FakeContext())
+    with open(path) as f:
+        lines = [json.loads(line) for line in f]
+    assert len(lines) == 1  # only the 0.25 row falls in [0.2, 0.4]
+    assert lines[0]["query"] == "q1"
+    assert lines[0]["grounding_score"] == pytest.approx(0.25)
+    assert lines[0]["grounded"] is False
+    assert lines[0]["mode"] == "overlap"
+    assert lines[0]["run_id"] == "run1"
+    assert "label" not in lines[0]
+
+
+def test_log_uncertain_band_rows_appends_across_calls(mod, tmp_path):
+    path = str(tmp_path / "review.jsonl")
+    df = pd.DataFrame({
+        "query": ["q1"], "answer": ["a1"], "sources": [[{"text": "s1"}]],
+        "grounding_score": [0.3], "grounded": [True],
+    })
+    mod._log_uncertain_band_rows(df, "answer", "sources", "query", 0.3, 0.1, path, "overlap", _FakeContext())
+    mod._log_uncertain_band_rows(df, "answer", "sources", "query", 0.3, 0.1, path, "overlap", _FakeContext())
+    with open(path) as f:
+        lines = f.readlines()
+    assert len(lines) == 2
+
+
+def test_review_logging_wired_into_real_asset_execution(mod, tmp_path):
+    path = str(tmp_path / "review.jsonl")
+    df = pd.DataFrame({
+        "answer": ["Refunds within 30 days.", "Totally unrelated answer."],
+        "sources": [[{"text": "Refunds within 30 days of purchase are accepted."}], [{"text": "Something else entirely."}]],
+    })
+    component = mod.RagGroundingCheckComponent(
+        asset_name="grounding_review", upstream_asset_key="rag_answers", mode="overlap",
+        per_row_grounded_threshold=0.0, review_margin=1.0, review_output_path=path,
+    )
+    defs = component.build_defs(context=None)
+    result = execute_with_checks(defs, make_upstream_asset("rag_answers", df))
+    assert result.success
+    with open(path) as f:
+        lines = [json.loads(line) for line in f]
+    # margin=1.0 around threshold=0.0 covers the whole [0.0, 1.0] range -- both rows logged.
+    assert len(lines) == 2

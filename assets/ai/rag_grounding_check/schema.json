@@ -214,6 +214,18 @@
       "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
       "required": false,
       "default": null
+    },
+    "review_margin": {
+      "type": "number",
+      "label": "Review Margin",
+      "description": "When set (requires review_output_path): every row whose grounding_score falls within [per_row_grounded_threshold - review_margin, per_row_grounded_threshold + review_margin] is appended to review_output_path as a JSONL record for human calibration review -- both near-miss grounded and near-miss not-grounded rows.",
+      "required": false
+    },
+    "review_output_path": {
+      "type": "string",
+      "label": "Review Output Path",
+      "description": "JSONL file path for review_margin's uncertain-band row log (append mode, parent dirs created as needed). Required when review_margin is set. A human adds a `label` field (grounded/not_grounded/cant_tell) to a copy of this file and feeds it to the sibling `grounding_calibration_check` component.",
+      "required": false
     }
   }
 }

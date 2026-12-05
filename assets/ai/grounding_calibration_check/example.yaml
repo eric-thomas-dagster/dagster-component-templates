@@ -1,0 +1,6 @@
+type: dagster_community_components.GroundingCalibrationCheckComponent
+attributes:
+  asset_name: support_rag_grounding_calibration
+  labeled_review_path: /tmp/support_rag_grounding_review_labeled.jsonl
+  deps: [support_rag_grounding_check]
+  group_name: rag

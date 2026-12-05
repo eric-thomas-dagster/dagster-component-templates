@@ -29,8 +29,21 @@ The attached asset check fails when the mean grounding score drops below
 `regression_pct_threshold` percentage points against the immediately-prior
 materialization, OR the fabrication rate exceeds `max_fabrication_rate` --
 mirroring `rag_eval`'s cross-materialization regression-detection design.
+
+Calibrating `per_row_grounded_threshold`: set `review_margin` + `review_output_path`
+to sample every row whose `grounding_score` falls within
+`[per_row_grounded_threshold - review_margin, per_row_grounded_threshold + review_margin]`
+into an append-only JSONL log -- both near-miss `grounded=True` and near-miss
+`grounded=False` rows, so a human can label the uncertain band (not just whichever
+side the cutoff happened to pick) with `"grounded"`/`"not_grounded"`/`"cant_tell"`.
+Feed the labeled copy to the sibling `grounding_calibration_check` component to get
+precision/recall/F1 at the threshold actually used, plus a sweep recommending a
+better one.
 """
+import json
+import os
 import re
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Union
 
 import pandas as pd
@@ -216,6 +229,41 @@ def _fabricated_numbers(answer_text: str, source_text: str) -> List[str]:
         return []
     source_nums = set(_NUMBER_RE.findall(source_text))
     return sorted(n for n in answer_nums if n not in source_nums)
+
+
+def _log_uncertain_band_rows(
+    df: pd.DataFrame, answer_column: str, sources_column: str, query_column: str,
+    threshold: float, margin: float, output_path: str, mode: str, context,
+) -> None:
+    """Appends one JSON line per row whose grounding_score falls within
+    [threshold - margin, threshold + margin] -- regardless of which side of the
+    cutoff it landed on -- for later human labeling. No `label` key is written;
+    that's left for a human to add (grounded/not_grounded/cant_tell)."""
+    lo, hi = threshold - margin, threshold + margin
+    in_band = df[df["grounding_score"].apply(lambda s: s is not None and lo <= s <= hi)]
+    if in_band.empty:
+        return
+    run_id = getattr(context, "run_id", None)
+    now = datetime.now(timezone.utc).isoformat()
+    parent = os.path.dirname(output_path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    with open(output_path, "a") as f:
+        for _, row in in_band.iterrows():
+            source_texts = _extract_source_texts(row[sources_column])
+            preview = "\n".join(source_texts)[:500]
+            record = {
+                "query": row[query_column] if query_column in row.index else None,
+                "answer": row[answer_column],
+                "sources_preview": preview,
+                "grounding_score": float(row["grounding_score"]),
+                "grounded": bool(row["grounded"]),
+                "mode": mode,
+                "run_id": run_id,
+                "timestamp": now,
+            }
+            f.write(json.dumps(record) + "\n")
+    context.log.info(f"rag_grounding_check: logged {len(in_band)} uncertain-band row(s) to {output_path}")
 
 
 def _do_overlap_grounding(df: pd.DataFrame, answer_column: str, sources_column: str, ngram_size: int, context) -> pd.DataFrame:
@@ -436,6 +484,24 @@ class RagGroundingCheckComponent(Component, Model, Resolvable):
         default=0.3,
         description="Per-row grounding_score at or above this is marked `grounded=True` in the output column.",
     )
+    review_margin: Optional[float] = Field(
+        default=None,
+        description=(
+            "When set (requires review_output_path): every row whose grounding_score falls "
+            "within [per_row_grounded_threshold - review_margin, per_row_grounded_threshold + "
+            "review_margin] is appended to review_output_path as a JSONL record for human "
+            "calibration review -- both near-miss grounded and near-miss not-grounded rows."
+        ),
+    )
+    review_output_path: Optional[str] = Field(
+        default=None,
+        description=(
+            "JSONL file path for review_margin's uncertain-band row log (append mode, parent "
+            "dirs created as needed). Required when review_margin is set. A human adds a "
+            "`label` field (grounded/not_grounded/cant_tell) to a copy of this file and feeds "
+            "it to the sibling `grounding_calibration_check` component."
+        ),
+    )
 
     llm_model: str = Field(default="gpt-4o-mini", description="litellm model name for mode='llm_judge'.")
     llm_api_key_env_var: str = Field(default="OPENAI_API_KEY", description="Environment variable holding the API key for mode='llm_judge'.")
@@ -543,6 +609,10 @@ class RagGroundingCheckComponent(Component, Model, Resolvable):
             raise ValueError(f"RagGroundingCheckComponent: mode must be 'overlap' or 'llm_judge', got {self.mode!r}.")
         if bool(self.upstream_asset_key) == bool(self.source):
             raise ValueError("RagGroundingCheckComponent: set exactly one of `upstream_asset_key` or `source`.")
+        if bool(self.review_margin is not None) != bool(self.review_output_path):
+            raise ValueError(
+                "RagGroundingCheckComponent: `review_margin` and `review_output_path` must be set together."
+            )
 
         asset_name = self.asset_name
         query_column = self.query_column
@@ -558,6 +628,8 @@ class RagGroundingCheckComponent(Component, Model, Resolvable):
         min_grounding_score_threshold = self.min_grounding_score_threshold
         regression_pct_threshold = self.regression_pct_threshold
         max_fabrication_rate = self.max_fabrication_rate
+        review_margin = self.review_margin
+        review_output_path = self.review_output_path
         include_preview = self.include_preview_metadata
         preview_rows = self.preview_rows
         source_cfg = self.source
@@ -661,6 +733,11 @@ class RagGroundingCheckComponent(Component, Model, Resolvable):
                 df = _do_llm_judge_grounding(upstream, answer_column, sources_column, llm_model, llm_api_key_env_var, llm_max_retries, llm_prompt_prefix, context)
 
             df["grounded"] = df["grounding_score"].apply(lambda s: bool(s is not None and s >= per_row_grounded_threshold))
+            if review_margin is not None:
+                _log_uncertain_band_rows(
+                    df, answer_column, sources_column, query_column,
+                    per_row_grounded_threshold, review_margin, review_output_path, mode, context,
+                )
             scored = df["grounding_score"].dropna()
             mean_score = float(scored.mean()) if len(scored) else 0.0
             fabrication_rate = float((df["fabricated_numbers"].apply(len) > 0).mean()) if len(df) else 0.0

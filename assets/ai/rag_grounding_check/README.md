@@ -75,6 +75,8 @@ Asset-level metadata: `mean_grounding_score`, `fabrication_rate`, `n_scored` (ro
 | `partition_type` | `str` | — | Partition type: 'daily'/'weekly'/'monthly'/'hourly'/'static'/'dynamic'/None. |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | Partition start date (ISO), required for time-based types. |
 | `partition_values` | `Union[str, List[str]]` | — | Comma-separated values for static partitioning. |
 | `partition_date_column` | `Union[str, int]` | — | Column used to filter upstream rows to the current date partition (time partitions). |
@@ -87,7 +89,7 @@ Asset-level metadata: `mean_grounding_score`, `fabrication_rate`, `n_scored` (ro
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. |
 
 ### Source / target
 
@@ -106,6 +108,8 @@ Asset-level metadata: `mean_grounding_score`, `fabrication_rate`, `n_scored` (ro
 | `sources_column` | `Union[str, int]` | `"sources"` | Column containing the retrieved source chunks the answer should be grounded in -- a list of {text: ...} dicts (rag_pipeline's native shape), a list of strings, or a single pre-joined string. |
 | `ngram_size` | `int` | `3` | N-gram size for mode='overlap' scoring (default: trigrams). |
 | `per_row_grounded_threshold` | `float` | `0.3` | Per-row grounding_score at or above this is marked `grounded=True` in the output column. |
+| `review_margin` | `float` | — | When set (requires review_output_path): every row whose grounding_score falls within [per_row_grounded_threshold - review_margin, per_row_grounded_threshold + review_margin] is appended to review_output_path as a JSONL r… _(full docs in schema.json + component README)_ |
+| `review_output_path` | `str` | — | JSONL file path for review_margin's uncertain-band row log (append mode, parent dirs created as needed). Required when review_margin is set. A human adds a `label` field (grounded/not_grounded/cant_tell) to a copy of thi… _(full docs in schema.json + component README)_ |
 | `llm_model` | `str` | `"gpt-4o-mini"` | litellm model name for mode='llm_judge'. |
 | `llm_api_key_env_var` | `str` | `"OPENAI_API_KEY"` | Environment variable holding the API key for mode='llm_judge'. |
 | `llm_max_retries` | `int` | `2` | Retries on transient LLM failures for mode='llm_judge'. |

@@ -169,6 +169,12 @@
       "default": "fixed",
       "enum": ["fixed", "linear", "exponential"],
       "ui:widget": "select"
+    },
+    "step_timeout_seconds": {
+      "type": "integer",
+      "label": "Step Timeout Seconds",
+      "description": "Dagster's own run-monitoring step timeout -- an EXTERNAL wall-clock bound enforced by Dagster's execution machinery (the `dagster/max_runtime` run tag, checked by the run-monitoring daemon's `check_run_timeout`), NOT by this component's own code. Different from `poll_timeout_seconds`: that one bounds how long THIS OP's code polls dbt Cloud's API for job completion -- a timeout the op's own poll loop enforces. This one is a safety net for when the op hangs somewhere else entirely (e.g. a stuck HTTP socket before the poll loop even starts, or anything else in the op blocking indefinitely) that `poll_timeout_seconds` cannot catch, because the op never gets control back to check it. On the op-job shape (`job_name`), this is wired onto the job's tags, which become the run's tags, so the run-monitoring daemon enforces it directly. On the asset shape (`asset_name`), Dagster does not automatically promote an op's own tags onto the run's tags, so this is set as an op tag for visibility only; for real enforcement also apply the same `dagster/max_runtime` tag on whatever schedule/sensor/run_config launches the materialization (see README). Requires the run-monitoring daemon to be enabled in the deployment (on by default in Dagster+; OSS needs `run_monitoring: enabled: true` in dagster.yaml).",
+      "required": false
     }
   },
   "tags": ["jobs", "dbt", "dbt-cloud", "trigger"],

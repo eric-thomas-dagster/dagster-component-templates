@@ -259,6 +259,14 @@ def test_run_window_exclude_dates_other_date_still_runs(mod):
     assert conn.executed[0]["sql"] == "SELECT 1"
 
 
+def test_run_window_exclude_dates_rejects_unrecognized_value(mod):
+    # A named-calendar-rule string (not a real date, not supported) used to be silently
+    # accepted and then silently excluded nothing at runtime. It must now raise at
+    # config-resolution time instead.
+    with pytest.raises(Exception, match="last_business_day"):
+        _comp(mod, sql="SELECT 1", run_window_exclude_dates=["last_business_day"])
+
+
 def test_run_window_unset_always_runs(mod):
     conn = FakeConn()
     asset_def = _comp(mod, sql="SELECT 1").build_defs(None).assets[0]

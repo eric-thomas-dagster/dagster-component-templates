@@ -172,6 +172,17 @@ def test_run_window_exclude_dates_other_date_still_in_window(mod):
     assert mod._is_in_run_window(ts, "00:00-23:59 UTC", exclude_dates=["2000-01-01"]) is True
 
 
+def test_run_window_exclude_dates_rejects_unrecognized_value(mod):
+    # A named-calendar-rule string (not a real date, not supported) used to be silently
+    # accepted and then silently excluded nothing at runtime. It must now raise at
+    # config-resolution time instead.
+    with pytest.raises(Exception, match="last_business_day"):
+        mod.SqlToFileAssetComponent(
+            asset_key="x", query="SELECT 1", sink_path="/tmp/x.csv", sink_format="csv",
+            dry_run=True, run_window_exclude_dates=["last_business_day"],
+        )
+
+
 def test_partition_key_templated_into_sink_path(mod, tmp_path, monkeypatch):
     import sqlite3
     db_path = tmp_path / "src.db"

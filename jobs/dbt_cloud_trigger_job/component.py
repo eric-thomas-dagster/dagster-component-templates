@@ -120,6 +120,28 @@ class DbtCloudTriggerJobComponent(dg.Component, dg.Model, dg.Resolvable):
         "None = no timeout (dbt Cloud runs can be long). Ignored when "
         "`wait_for_completion: false`.",
     )
+    step_timeout_seconds: Optional[int] = Field(
+        default=None,
+        description=(
+            "Dagster's own run-monitoring step timeout -- an EXTERNAL wall-clock bound "
+            "enforced by Dagster's execution machinery (the `dagster/max_runtime` run tag, "
+            "checked by the run-monitoring daemon's `check_run_timeout`), NOT by this "
+            "component's own code. Different from `poll_timeout_seconds`: that one bounds "
+            "how long THIS OP's code polls dbt Cloud's API for job completion -- a timeout "
+            "the op's own poll loop enforces. This one is a safety net for when the op hangs "
+            "somewhere else entirely (e.g. a stuck HTTP socket before the poll loop even "
+            "starts, or anything else in the op blocking indefinitely) that "
+            "`poll_timeout_seconds` cannot catch, because the op never gets control back to "
+            "check it. On the op-job shape (`job_name`), this is wired onto the job's tags, "
+            "which become the run's tags, so the run-monitoring daemon enforces it directly. "
+            "On the asset shape (`asset_name`), Dagster does not automatically promote an "
+            "op's own tags onto the run's tags, so this is set as an op tag for visibility "
+            "only; for real enforcement also apply the same `dagster/max_runtime` tag on "
+            "whatever schedule/sensor/run_config launches the materialization (see README). "
+            "Requires the run-monitoring daemon to be enabled in the deployment (on by "
+            "default in Dagster+; OSS needs `run_monitoring: enabled: true` in dagster.yaml)."
+        ),
+    )
     cause: str = Field(
         default="Triggered by Dagster",
         description="dbt Cloud's `cause` field on the run — a short string "
@@ -345,6 +367,17 @@ class DbtCloudTriggerJobComponent(dg.Component, dg.Model, dg.Resolvable):
                 backoff=_backoff,
             )
 
+        # Dagster's `dagster/max_runtime` run tag -- checked by the run-monitoring daemon's
+        # `check_run_timeout` (dagster._daemon.monitoring.run_monitoring) against the RUN's
+        # own tags, not the op's. On the asset shape this can only be set as an op tag (no
+        # job is built here), which Dagster does NOT promote to a run tag by itself -- see
+        # the `step_timeout_seconds` field docstring for what the caller still has to do.
+        _step_timeout_tag: Dict[str, str] = (
+            {"dagster/max_runtime": str(self.step_timeout_seconds)}
+            if self.step_timeout_seconds is not None
+            else {}
+        )
+
         if self.asset_name:
             @dg.asset(
                 key=dg.AssetKey.from_user_string(self.asset_name),
@@ -353,6 +386,7 @@ class DbtCloudTriggerJobComponent(dg.Component, dg.Model, dg.Resolvable):
                 required_resource_keys=None if dry_run else {resource_key},
                 retry_policy=_retry_policy,
                 pool=self.pool,
+                op_tags=_step_timeout_tag or None,
                 description=f"Triggers dbt Cloud job {self.dbt_cloud_job_id} and waits for completion.",
             )
             def _dbt_cloud_trigger_asset(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
@@ -373,7 +407,9 @@ class DbtCloudTriggerJobComponent(dg.Component, dg.Model, dg.Resolvable):
             metadata = _self._run_trigger(context, resource)
             context.add_output_metadata(metadata)
 
-        @dg.job(name=self.job_name, tags=self.tags or None)
+        _job_tags: Dict[str, Any] = {**(self.tags or {}), **_step_timeout_tag}
+
+        @dg.job(name=self.job_name, tags=_job_tags or None)
         def _the_job() -> None:
             _trigger_op()
 

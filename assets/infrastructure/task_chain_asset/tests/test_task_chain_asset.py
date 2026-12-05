@@ -393,6 +393,17 @@ def test_run_window_exclude_dates_other_date_still_runs(mod, tmp_path):
     assert marker.exists()
 
 
+def test_run_window_exclude_dates_rejects_unrecognized_value(mod):
+    # A named-calendar-rule string (not a real date, not supported) used to be silently
+    # accepted and then silently excluded nothing at runtime. It must now raise at
+    # config-resolution time instead.
+    with pytest.raises(Exception, match="last_business_day"):
+        mod.TaskChainAssetComponent(
+            asset_key="infra/t", run_window_exclude_dates=["last_business_day"],
+            steps=[{"id": "a", "type": "command", "command": "echo hi"}],
+        )
+
+
 def test_run_window_unset_always_runs(mod, tmp_path):
     marker = tmp_path / "ran.txt"
     component = mod.TaskChainAssetComponent(asset_key="infra/t", steps=[{"id": "a", "type": "command", "command": f"touch {marker}"}])

@@ -138,6 +138,27 @@ def _is_in_run_window(now_ts: float, spec: str, exclude_dates: Optional[List[str
         return cur_min >= start_min or cur_min < end_min  # overnight window, e.g. 22:00-06:00
     except Exception:
         return True
+
+
+def _assert_valid_run_window_exclude_dates(exclude_dates):
+    """Rejects a run_window_exclude_dates entry that isn't a real, parseable 'YYYY-MM-DD'
+    date -- confirmed real-world gap: an unrecognized value (e.g. a named-calendar-rule
+    string like 'last_business_day', which this field does NOT support) was silently
+    ACCEPTED at config time and then matched nothing in _is_in_run_window's plain string
+    equality check, so it silently excluded nothing at runtime -- no error, no warning.
+    Named/relative calendar rules are explicitly out of scope here; this only rejects
+    genuinely invalid/unrecognized values instead of silently ignoring them."""
+    for d in exclude_dates or []:
+        if not isinstance(d, str):
+            raise ValueError(f"run_window_exclude_dates entries must be ISO 'YYYY-MM-DD' date strings, got {d!r}")
+        try:
+            datetime.strptime(d, "%Y-%m-%d")
+        except ValueError:
+            raise ValueError(
+                f"run_window_exclude_dates: {d!r} is not a valid 'YYYY-MM-DD' date. "
+                "Named/relative calendar rules (e.g. 'last_business_day', 'month_end') are "
+                "not supported -- only literal ISO dates."
+            )
 # END run_window
 
 
@@ -256,6 +277,11 @@ class SemanticModelRefreshAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     @classmethod
     def _coerce_field_shapes(cls, data):
         return coerce_field_shapes(data, lists=("deps", "owners", "kinds"), tags=("asset_tags",))
+
+    @model_validator(mode="after")
+    def _validate_run_window_exclude_dates(self):
+        _assert_valid_run_window_exclude_dates(self.run_window_exclude_dates)
+        return self
 
     @model_validator(mode="after")
     def _validate_notify_option_vs_enhanced(self):

@@ -388,3 +388,11 @@ def test_run_window_exclude_dates_other_date_still_runs(mod):
     result, asset_def = _materialize(component, resource=None)
     assert result.success
     assert len(result.asset_materializations_for_node(asset_def.op.name)) == 1
+
+
+def test_run_window_exclude_dates_rejects_unrecognized_value(mod):
+    # A named-calendar-rule string (not a real date, not supported) used to be silently
+    # accepted and then silently excluded nothing at runtime. It must now raise at
+    # config-resolution time instead.
+    with pytest.raises(Exception, match="last_business_day"):
+        _make_component(mod, dry_run=True, run_window_exclude_dates=["last_business_day"])

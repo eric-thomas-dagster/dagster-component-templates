@@ -101,6 +101,7 @@ The chain: Snowpipe load → sensor tick → sensor emits `RunRequest(job_name="
 |---|---|---|---|
 | `dbt_cloud_resource_key` | `str` | `"dbt_cloud_resource"` | Resource key of a registered `dagster_dbt.DbtCloudResource` (commonly via the `dbt_cloud_resource` community component). |
 | `poll_timeout_seconds` | `float` | — | Overall timeout (seconds) for a synchronous run. None = no timeout (dbt Cloud runs can be long). Ignored when `wait_for_completion: false`. |
+| `step_timeout_seconds` | `int` | — | Dagster's own run-monitoring step timeout -- an EXTERNAL wall-clock bound enforced by Dagster's execution machinery (the `dagster/max_runtime` run tag, checked by the run-monitoring daemon's `check_run_timeout`), NOT by… _(full docs in schema.json + component README)_ |
 | `cause` | `str` | `"Triggered by Dagster"` | dbt Cloud's `cause` field on the run — a short string shown in the dbt Cloud UI explaining WHY the run started. |
 | `steps_override` | `List[str]` | — | dbt Cloud per-run `steps_override` — replaces the job's configured steps for this run only. E.g. `['dbt build --select tag:hourly']`. |
 | `schema_override` | `str` | — | dbt Cloud per-run `schema_override` — target schema for this run only. Useful for branch-deployment isolation. |
@@ -150,6 +151,28 @@ attributes:
 ```
 
 The op returns as soon as dbt Cloud accepts the trigger. Downstream Dagster work should then be gated on `dbt_cloud_job_sensor` (which observes dbt Cloud → triggers when the run completes), NOT on this op's success — this op's success only tells you "the trigger was accepted."
+
+## `step_timeout_seconds` vs `poll_timeout_seconds` — two different timeouts
+
+These bound completely different things, and it's easy to assume one covers the other:
+
+- **`poll_timeout_seconds`** is logic *inside this component's own code*. It bounds how long the op's `run_job_and_poll` loop keeps asking dbt Cloud's API "is the run done yet?" before giving up. If the op is stuck on something else — a hung HTTP connection before the poll loop ever starts, or any other part of the op blocking indefinitely — `poll_timeout_seconds` never gets a chance to fire, because the op's own code never gets control back to check it.
+- **`step_timeout_seconds`** is an *external* wall-clock bound, enforced by Dagster itself, independent of anything this component's code does. It sets the `dagster/max_runtime` run tag, which Dagster's run-monitoring daemon (`check_run_timeout`, in `dagster._daemon.monitoring.run_monitoring`) checks on every run still in progress — if a run has been going longer than this, the daemon terminates and force-fails it, regardless of what the op is doing or whether it's capable of noticing the timeout itself. This is the safety net for exactly the "stuck socket" case `poll_timeout_seconds` can't catch.
+
+Requires the run-monitoring daemon to be enabled in the deployment: on by default in Dagster+; in OSS, set `run_monitoring: { enabled: true }` in `dagster.yaml`. Without it, `step_timeout_seconds` sets the tag but nothing ever reads it.
+
+**Op-job shape (`job_name`):** wired automatically. `step_timeout_seconds` is merged onto the job's own `tags`, which become the run's tags the moment the job executes — no extra wiring needed.
+
+**Asset shape (`asset_name`):** Dagster does **not** automatically promote an op's tags onto the run's tags (confirmed empirically — an op's `tags=` never show up in `DagsterRun.tags`, only a job's `tags=` do). So on the asset shape, `step_timeout_seconds` is set as an op tag (visible in the Dagster UI, useful for discovery), but for the run-monitoring daemon to actually enforce it you also need to put `{"dagster/max_runtime": "<step_timeout_seconds>"}` on whatever actually launches the run — e.g.:
+
+```python
+dg.ScheduleDefinition(
+    name="...", cron_schedule="...", job=my_asset_job,
+    tags={"dagster/max_runtime": "120"},
+)
+```
+
+or the equivalent `tags=` on a sensor's `RunRequest(...)` / on `run_config` at manual launch.
 
 ## See also
 

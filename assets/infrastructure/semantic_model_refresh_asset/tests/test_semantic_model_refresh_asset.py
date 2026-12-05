@@ -227,3 +227,11 @@ def test_run_window_exclude_dates_skips_even_inside_the_window(fake_azure_identi
     monkeypatch.setattr(mod.time, "time", lambda: 1735707600.0)  # 2025-01-01 01:00:00 UTC
     result = dg.materialize([_asset_def(component)], raise_on_error=True)
     assert result.success
+
+
+def test_run_window_exclude_dates_rejects_unrecognized_value():
+    # A named-calendar-rule string (not a real date, not supported) used to be silently
+    # accepted and then silently excluded nothing at runtime. It must now raise at
+    # config-resolution time instead.
+    with pytest.raises(Exception, match="last_business_day"):
+        _component(run_window_exclude_dates=["last_business_day"])

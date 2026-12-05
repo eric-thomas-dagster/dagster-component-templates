@@ -163,3 +163,88 @@ def test_pool_and_retry_policy_wired_on_job_op(mod):
     assert op_def.pool == "dbt_cloud_concurrency"
     assert op_def.retry_policy is not None
     assert op_def.retry_policy.max_retries == 2
+
+
+# --- step_timeout_seconds -- Dagster's own `dagster/max_runtime` run-monitoring tag,
+# an EXTERNAL wall-clock bound distinct from poll_timeout_seconds (which only bounds this
+# op's own dbt-Cloud-API polling loop). -----------------------------------------------------
+
+def test_step_timeout_seconds_unset_by_default(mod):
+    component = mod.DbtCloudTriggerJobComponent(job_name="trigger_dbt_notimeout", dbt_cloud_job_id=1)
+    the_job = list(component.build_defs(context=None).jobs)[0]
+    assert "dagster/max_runtime" not in the_job.tags
+
+
+def test_step_timeout_seconds_wired_onto_job_tags(mod):
+    component = mod.DbtCloudTriggerJobComponent(
+        job_name="trigger_dbt_timeout", dbt_cloud_job_id=1, step_timeout_seconds=90,
+    )
+    the_job = list(component.build_defs(context=None).jobs)[0]
+    assert the_job.tags["dagster/max_runtime"] == "90"
+
+
+def test_step_timeout_seconds_merges_with_explicit_job_tags(mod):
+    component = mod.DbtCloudTriggerJobComponent(
+        job_name="trigger_dbt_timeout_tags", dbt_cloud_job_id=1, step_timeout_seconds=30,
+        tags={"team": "data-eng"},
+    )
+    the_job = list(component.build_defs(context=None).jobs)[0]
+    assert the_job.tags["dagster/max_runtime"] == "30"
+    assert the_job.tags["team"] == "data-eng"
+
+
+def test_step_timeout_seconds_wired_as_op_tag_on_asset(mod):
+    component = mod.DbtCloudTriggerJobComponent(
+        asset_name="mart/timeout", dbt_cloud_job_id=1, step_timeout_seconds=45,
+    )
+    asset_defs = list(component.build_defs(context=None).assets)
+    assert asset_defs[0].op.tags.get("dagster/max_runtime") == "45"
+
+
+def test_step_timeout_seconds_tag_actually_populates_the_run(mod):
+    """Proves the job-shape tag isn't just set on the JobDefinition in memory -- a real
+    execution's own DagsterRun carries it too (what the run-monitoring daemon actually
+    reads), using a fast FakeDbtCloudResource (no real sleeping needed to prove this part)."""
+    component = mod.DbtCloudTriggerJobComponent(
+        job_name="trigger_dbt_timeout_run", dbt_cloud_job_id=1, step_timeout_seconds=12,
+    )
+    the_job = list(component.build_defs(context=None).jobs)[0]
+    with dg.instance_for_test() as instance:
+        resource = FakeDbtCloudResource()
+        result = the_job.execute_in_process(instance=instance, resources={"dbt_cloud_resource": resource})
+        assert result.success
+        run = instance.get_run_by_id(result.run_id)
+        assert run.tags["dagster/max_runtime"] == "12"
+
+
+def test_step_timeout_seconds_is_actually_enforced_by_dagster_run_monitoring(mod):
+    """Uses Dagster's REAL run-monitoring enforcement code (check_run_timeout, the same
+    function the run-monitoring daemon calls on every tick) rather than reimplementing the
+    check -- proves this is Dagster's own execution machinery, not something this
+    component fakes. A run that has been going for far longer than step_timeout_seconds
+    (standing in for the 'op hung on a stuck socket' scenario a deliberately slow mock
+    would reproduce -- the start_time is artificially aged instead of actually sleeping,
+    so the test stays fast and non-flaky) must be force-failed; a fresh run with the same
+    tag must not be touched."""
+    import logging
+    import time
+
+    from dagster._core.storage.dagster_run import DagsterRunStatus
+    from dagster._daemon.monitoring.run_monitoring import check_run_timeout
+
+    component = mod.DbtCloudTriggerJobComponent(
+        job_name="trigger_dbt_hung", dbt_cloud_job_id=1, step_timeout_seconds=5,
+    )
+    the_job = list(component.build_defs(context=None).jobs)[0]
+    logger = logging.getLogger("test_step_timeout")
+
+    with dg.instance_for_test() as instance:
+        hung_run = instance.create_run_for_job(job_def=the_job, tags=the_job.tags, status=DagsterRunStatus.STARTED)
+        hung_record = instance.get_run_record_by_id(hung_run.run_id)._replace(start_time=time.time() - 1000)
+        check_run_timeout(instance, hung_record, logger, default_timeout_seconds=999999)
+        assert instance.get_run_by_id(hung_run.run_id).status == DagsterRunStatus.FAILURE
+
+        fresh_run = instance.create_run_for_job(job_def=the_job, tags=the_job.tags, status=DagsterRunStatus.STARTED)
+        fresh_record = instance.get_run_record_by_id(fresh_run.run_id)
+        check_run_timeout(instance, fresh_record, logger, default_timeout_seconds=999999)
+        assert instance.get_run_by_id(fresh_run.run_id).status == DagsterRunStatus.STARTED

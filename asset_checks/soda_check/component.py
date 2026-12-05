@@ -110,13 +110,20 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
             "from each SodaCL check's attributes, defaulting to ERROR."
         ),
     )
-    variables: Optional[Dict[str, str]] = Field(
+    variables: Optional[Dict[str, Any]] = Field(
         default=None,
         description=(
             "Scan variables, e.g. {MIN_ROWS: '1'} for a SodaCL check referencing "
             "${MIN_ROWS}. Equivalent to `soda scan ... -v MIN_ROWS=1`. An unquoted "
             "numeric/boolean YAML scalar (e.g. {MIN_ROWS: 1}) is coerced to its string "
-            "form, since Soda's own `add_variables()` requires string values."
+            "form, since Soda's own `add_variables()` requires string values. Typed "
+            "`Dict[str, Any]` (not `Dict[str, str]`) so Dagster's own Resolver-derived "
+            "schema doesn't reject a bare numeric/boolean YAML scalar before this "
+            "component's `model_validator` ever runs -- confirmed live: the Resolver "
+            "builds its own pydantic model straight from the field's type annotation and "
+            "validates raw YAML against THAT model first, independently of this class's "
+            "own `model_validator(mode='before')`, which only matters once that first "
+            "pass lets the value through."
         ),
     )
     working_directory: Optional[str] = Field(
@@ -233,6 +240,7 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
                     for spec in specs:
                         yield AssetCheckResult(
                             check_name=spec.name,
+                            asset_key=spec.asset_key,
                             passed=False,
                             severity=AssetCheckSeverity.ERROR,
                             metadata={"error": "soda-core not installed"},
@@ -256,6 +264,7 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
                     for spec in specs:
                         yield AssetCheckResult(
                             check_name=spec.name,
+                            asset_key=spec.asset_key,
                             passed=False,
                             severity=AssetCheckSeverity.ERROR,
                             metadata={"error": f"Soda scan failed: {e}"},
@@ -298,6 +307,7 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
                         # scan errored on this individual check.
                         yield AssetCheckResult(
                             check_name=spec.name,
+                            asset_key=spec.asset_key,
                             passed=False,
                             severity=AssetCheckSeverity.ERROR,
                             metadata={"error": "no result returned by Soda scan"},
@@ -320,6 +330,7 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
                         md["soda_cloud_url"] = MetadataValue.url(per_check_url)
                     yield AssetCheckResult(
                         check_name=spec.name,
+                        asset_key=spec.asset_key,
                         passed=res["passed"],
                         severity=_resolve_severity(
                             override=_self.severity_override,

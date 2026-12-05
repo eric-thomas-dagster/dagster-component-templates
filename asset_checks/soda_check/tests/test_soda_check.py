@@ -26,6 +26,8 @@ Round-2 wishlist items (also confirmed against a real soda-core 3.5.6 + DuckDB s
      fallback (confirmed live: the pre-parse couldn't find the file against the process's
      own cwd).
 """
+from pathlib import Path
+
 import dagster as dg
 import duckdb
 import pytest
@@ -308,3 +310,132 @@ def test_aggregate_fallback_reads_real_counts_and_error_flag(tmp_path):
     assert md["checks_passed"].value == 1
     assert md["checks_failed"].value == 0
     assert evals[0].passed is True
+
+
+def test_defs_yaml_bare_numeric_variable_loads_through_the_resolver(tmp_path):
+    """Round-3 regression: a real `defs.yaml` with an UNQUOTED numeric scalar
+    (`variables: {MIN_ROWS: 1}`) used to fail at load time with "Input should be a valid
+    string", even though `SodaCheckComponent(variables={"MIN_ROWS": 1})` (direct Python
+    construction) already worked.
+
+    Root cause (confirmed live): Dagster's Components/Resolver framework derives its OWN
+    pydantic model straight from each field's Python type annotation and validates the raw
+    YAML against THAT model first -- independently of, and before, this class's own
+    `model_validator(mode="before")`. With `variables: Optional[Dict[str, str]]`, the
+    Resolver's derived model requires every value to already be a string, so a bare int
+    is rejected before `_coerce_field_shapes` ever runs. Changing the annotation to
+    `Optional[Dict[str, Any]]` (matching the `asset_tags` precedent in
+    assets/transforms/filter/component.py) lets the Resolver's own check through; this
+    component's own `model_validator` then does the stringification as before.
+
+    This test loads through `create_defs_folder_sandbox`/`load_component_and_build_defs` --
+    the same real Components/Resolver YAML-loading path `tests/test_field_shapes.py`'s
+    `test_defs_yaml_with_loose_shapes_loads` and `tests/test_lazy_stub_load.py` use --
+    rather than constructing the component directly in Python, since that's exactly the
+    path direct construction doesn't exercise.
+    """
+    import sys
+    import yaml
+    from dagster.components.testing import create_defs_folder_sandbox
+
+    _make_db(tmp_path)
+    config = _write_config(tmp_path)
+    checks = _write_checks(tmp_path, "checks for orders:\n  - row_count > ${MIN_ROWS}\n")
+
+    shim_name = "_soda_check_defs_yaml_shim"
+    shim_path = tmp_path / f"{shim_name}.py"
+    shim_path.write_text(
+        "import importlib.util\n"
+        f"spec = importlib.util.spec_from_file_location('{shim_name}_real', "
+        f"{str((Path(__file__).resolve().parent.parent / 'component.py'))!r})\n"
+        "mod = importlib.util.module_from_spec(spec)\n"
+        "spec.loader.exec_module(mod)\n"
+        "SodaCheckComponent = mod.SodaCheckComponent\n"
+    )
+    sys.path.insert(0, str(tmp_path))
+    try:
+        attrs = {
+            "asset_key": "warehouse/orders",
+            "data_source_name": "wh",
+            "checks_yaml_paths": [str(checks)],
+            "soda_configuration_path": str(config),
+            "variables": {"MIN_ROWS": 1},  # bare, unquoted int -- the regression case
+        }
+        with create_defs_folder_sandbox() as sb:
+            d = sb.defs_folder_path / "f"
+            d.mkdir()
+            (d / "defs.yaml").write_text(
+                yaml.safe_dump({"type": f"{shim_name}.SodaCheckComponent", "attributes": attrs})
+            )
+            with sb.load_component_and_build_defs(defs_path=d) as (comp, _defs):
+                # The real regression: confirm the component RESOLVED through Dagster's
+                # own Components/Resolver YAML-loading path (not direct Python
+                # construction) with the bare int already stringified.
+                assert comp.variables == {"MIN_ROWS": "1"}
+                # Then prove it's not just inert state -- the resolved component still
+                # runs a real scan and resolves the ${MIN_ROWS} placeholder correctly.
+                result = _materialize(comp)
+    finally:
+        sys.path.remove(str(tmp_path))
+        sys.modules.pop(f"{shim_name}_real", None)
+
+    evals = {e.check_name: e for e in result.get_asset_check_evaluations()}
+    assert len(evals) == 1
+    ev = next(iter(evals.values()))
+    assert "no result returned" not in str(ev.metadata.get("error", ""))
+    assert ev.passed is True
+
+
+def test_asset_key_map_over_two_datasets_specifies_asset_key_per_check(tmp_path):
+    """Round-3 regression: an `asset_key_map` spanning two different assets used to crash
+    at runtime with `AssetCheckResult didn't specify an asset key, but there are multiple
+    assets to choose from` -- `multi_asset_check`'s AssetCheckResult yields need an
+    explicit `asset_key=` whenever more than one asset is a candidate; this component's
+    own spec already tracks the right one via `AssetCheckSpec.asset_key`.
+
+    Uses distinct check strings per dataset (row_count vs missing_count) -- a SEPARATE,
+    pre-existing bug independent of this fix means two datasets sharing an identical
+    literal check string (e.g. both "row_count > 0") collide in `check_str_to_name`, which
+    is keyed by check string rather than by (dataset, check string); that's out of scope
+    for this asset_key test.
+    """
+    db_path = tmp_path / "wh.duckdb"
+    con = duckdb.connect(str(db_path))
+    con.execute("CREATE TABLE orders (id INTEGER, amount DOUBLE)")
+    con.execute("INSERT INTO orders VALUES (1, 10.0), (2, 5.0)")
+    con.execute("CREATE TABLE customers (id INTEGER, name VARCHAR)")
+    con.execute("INSERT INTO customers VALUES (1, 'a'), (2, 'b')")
+    con.close()
+
+    config = _write_config(tmp_path)
+    checks = _write_checks(
+        tmp_path,
+        "checks for orders:\n  - row_count > 0\n"
+        "checks for customers:\n  - missing_count(name) = 0\n",
+    )
+
+    comp = SodaCheckComponent(
+        asset_key="warehouse/orders", data_source_name="wh",
+        checks_yaml_paths=[str(checks)], soda_configuration_path=str(config),
+        asset_key_map={"customers": "warehouse/customers"},
+    )
+
+    @dg.asset(key=dg.AssetKey(["warehouse", "orders"]))
+    def orders():
+        return 1
+
+    @dg.asset(key=dg.AssetKey(["warehouse", "customers"]))
+    def customers():
+        return 1
+
+    defs = comp.build_defs(None)
+    # Must not raise DagsterInvariantViolationError("didn't specify an asset key, but
+    # there are multiple assets to choose from").
+    result = dg.materialize([orders, customers, *(defs.asset_checks or [])], raise_on_error=True)
+    assert result.success is True
+
+    evals = {(e.check_name, e.asset_key): e for e in result.get_asset_check_evaluations()}
+    orders_eval = evals[("orders__row_count", dg.AssetKey(["warehouse", "orders"]))]
+    customers_eval = evals[("customers__missing_count_name", dg.AssetKey(["warehouse", "customers"]))]
+    assert orders_eval.passed is True
+    assert customers_eval.passed is True

@@ -723,6 +723,7 @@ _CLASS_PATHS: dict[str, str] = {
     "GreenhouseHarvestIngestionComponent": "assets/ingestion/greenhouse_harvest_ingestion/component.py",
     "GreenhouseResourceComponent": "resources/greenhouse_resource/component.py",
     "GroqLLMComponent": "assets/ai/groq_llm/component.py",
+    "GroundingCalibrationCheckComponent": "assets/ai/grounding_calibration_check/component.py",
     "GrowthBookIngestionComponent": "assets/ingestion/growthbook_ingestion/component.py",
     "GustoIngestionComponent": "assets/ingestion/gusto_ingestion/component.py",
     "HDFSResourceComponent": "resources/hdfs_resource/component.py",

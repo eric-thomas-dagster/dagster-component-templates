@@ -459,6 +459,18 @@
       "label": "Compression",
       "description": "CSV/JSON only: compression codec for the downloaded blob -- 'gzip', 'bz2', 'zip', 'xz', 'zstd', 'infer' (detect from blob_name's extension: .gz/.bz2/.zip/.xz/.zst), or unset/None for an uncompressed file. Passed through to pandas' own compression= kwarg. Needed because the blob is downloaded into an in-memory buffer with no filename, so pandas' own compression='infer' (which only works against a real file path) can't detect it -- this field implements that same extension-based inference from blob_name itself. Ignored for parquet, which carries its own compression already.",
       "required": false
+    },
+    "azure_account_url_env_var": {
+      "type": "string",
+      "label": "Azure Account Url Env Var",
+      "description": "Env var with a full, already-authenticated Azure Blob service account URL -- 'https://<account>.blob.core.windows.net' with a SAS token appended as its query string (e.g. '...core.windows.net/?sv=2023-01-03&sp=rwdlacx&se=...&sig=...', exactly what the Azure Portal's 'Generate SAS' blade hands you, or an account-level SAS URL from az storage account generate-sas). When set, used directly as azure.storage.blob.BlobServiceClient's own account_url with credential=None -- the SDK parses the SAS token straight out of the URL's query string itself, bypassing connection_string_env_var/azure_account_name_env_var/azure_account_key_env_var/azure_sas_token_env_var entirely, and takes precedence over all of them when set. NOT an fsspec/adlfs URI: investigated both -- adlfs's real 'az://'/'abfs://' URIs (confirmed against the installed adlfs package) never carry credentials in the URI itself (account_key/sas_token/connection_string are separate 'storage_options', not part of the URL), and this component doesn't use fsspec/adlfs at all -- it talks to Azure directly via azure-storage-blob's BlobServiceClient, whose own account_url *does* genuinely accept an embedded SAS token this way (confirmed live against the installed azure-storage-blob SDK).",
+      "required": false
+    },
+    "row_delimiter": {
+      "type": "string",
+      "label": "Row Delimiter",
+      "description": "CSV only: the ROW/line terminator (as opposed to csv_delimiter, which separates COLUMNS within a row) -- for files using a non-standard line ending, e.g. a lone '\\r' (old Mac-style) instead of '\\n' or '\\r\\n'. Passed through to pandas' own read_csv(lineterminator=...). Must be exactly one character -- confirmed live against the installed pandas that lineterminator is length-1 only (pandas raises 'ValueError: Only length-1 line terminators supported' for anything longer, e.g. '\\r\\n'); this component raises that same restriction as a clear error at component-construction time instead of waiting for a run to fail on it. Leave unset for pandas' own default universal-newline handling ('\\n'/'\\r\\n'/'\\r' all treated as line breaks).",
+      "required": false
     }
   },
   "tags": [

@@ -19,7 +19,11 @@ Set `wildcard` (e.g. `*.csv`) to treat `blob_name` as a directory prefix and loa
 
 ## Authentication
 
-Three options -- a connection string, an account name + key pair, or an account name + SAS token pair:
+Four options -- a full pre-authenticated account URL, a connection string, an account name + key pair, or an account name + SAS token pair:
+
+```yaml
+azure_account_url_env_var: AZURE_STORAGE_ACCOUNT_URL
+```
 
 ```yaml
 connection_string_env_var: AZURE_STORAGE_CONNECTION_STRING
@@ -35,14 +39,17 @@ azure_account_name_env_var: AZURE_STORAGE_ACCOUNT_NAME
 azure_sas_token_env_var: AZURE_STORAGE_SAS_TOKEN
 ```
 
-**Which to use:** `connection_string_env_var` is simplest when you already have one (e.g. from the Azure Portal's "Access keys" blade) and don't need to scope access down. `azure_account_key_env_var` grants full account access and never expires on its own -- prefer it only when the key is already how the rest of your infrastructure authenticates to this account. `azure_sas_token_env_var` is the better fit for least-privilege/time-boxed access (e.g. a token scoped to one container, with read-only permissions and an expiry) -- generate one in the Azure Portal or via `az storage container generate-sas` and hand this component only that token, never the account's full key.
+**Which to use:** `azure_account_url_env_var` is for a single, fully pre-authenticated URL -- the whole `https://<account>.blob.core.windows.net/?sv=...&sig=...` string (SAS token included in the query string), exactly what the Azure Portal's "Generate SAS" blade or `az storage account generate-sas` hands back, with nothing else to configure. `connection_string_env_var` is simplest when you already have one (e.g. from the Azure Portal's "Access keys" blade) and don't need to scope access down. `azure_account_key_env_var` grants full account access and never expires on its own -- prefer it only when the key is already how the rest of your infrastructure authenticates to this account. `azure_sas_token_env_var` is the better fit for least-privilege/time-boxed access (e.g. a token scoped to one container, with read-only permissions and an expiry) -- generate one in the Azure Portal or via `az storage container generate-sas` and hand this component only that token, never the account's full key.
 
-Precedence when more than one resolves: `connection_string_env_var` > `azure_sas_token_env_var` > `azure_account_key_env_var`. Exactly one shape must resolve -- `connection_string_env_var` alone, or `azure_account_name_env_var` paired with either of the other two.
+Precedence when more than one resolves: `azure_account_url_env_var` > `connection_string_env_var` > `azure_sas_token_env_var` > `azure_account_key_env_var`. Exactly one shape must resolve -- `azure_account_url_env_var` alone, `connection_string_env_var` alone, or `azure_account_name_env_var` paired with either of the key/SAS-token fields.
+
+**Not an fsspec/adlfs URI.** `azure_account_url_env_var` is built on `azure-storage-blob`'s own `BlobServiceClient(account_url=..., credential=None)`, which genuinely parses a SAS token straight out of the URL's query string (confirmed live against the installed SDK) -- it is NOT the `az://`/`abfs://` fsspec protocol that `adlfs` registers. Checked the installed `adlfs` package directly: its real fsspec URIs never carry credentials in the URL itself (`account_key`/`sas_token`/`connection_string` are always separate `storage_options`, not part of the URI), and this component doesn't use fsspec/adlfs at all -- so there is no `az://account:key@container/path`-shaped field here, because no such thing exists in either library.
 
 ## Reading text-heavy, oddly-encoded, or compressed files
 
 - `read_as_text: true` -- read every column (CSV or JSON) as a plain string (pandas `dtype=str, keep_default_na=False`), so values like zip codes or account numbers that look numeric, and the literal text `NA`, survive unchanged instead of being coerced to a number or to null. Overrides `dtype_mapping`. `null_value` is still honored when this is set -- a cell matching it becomes null; every other cell stays plain text, unretyped.
-- `null_value` -- CSV only. A string pandas should treat as null (`na_values`), on top of pandas' own defaults when `read_as_text` is false. Applies in both modes.
+- `null_value` -- CSV only. A string pandas should treat as null (`na_values`), on top of pandas' own defaults when `read_as_text` is false. Applies in both modes. **Investigated interaction, not a bug:** without `read_as_text`, setting `null_value` can itself flip a column's inferred dtype, not just substitute nulls. Confirmed live: a column like `001`/`002`/`MISSING` is kept as plain text by pandas' own default inference, because the non-numeric `MISSING` token blocks it from reading as fully numeric -- but setting `null_value: MISSING` turns that token into `NaN`, removing the blocker, so pandas converts the rest of the column to float and `001` becomes `1.0`. This is pandas' own `na_values`/dtype-inference behavior (confirmed against the pandas version this component depends on), not something safe to silently suppress for every column at once -- forcing `dtype=str` here (what `read_as_text` already does) would also re-type every *other*, legitimately-numeric column to text for every existing user who sets `null_value` today. **Fix:** use `dtype_mapping` to pin just the column(s) that need leading-zero-style text preserved (e.g. `dtype_mapping: '{"id": "str"}'`) alongside `null_value` -- confirmed live that pandas accepts a per-column dtype dict together with `na_values`, protecting only those columns while every other column still gets normal type inference. Set `read_as_text` instead when *every* column needs this protection.
+- `row_delimiter` -- CSV only. The ROW/line terminator (as opposed to `csv_delimiter`, which separates columns within a row), for files using a non-standard line ending (e.g. a lone `\r`). Passed through to pandas' own `read_csv(lineterminator=...)`. Must be exactly one character -- confirmed live that pandas' `lineterminator` only supports length-1 terminators (anything longer raises `ValueError: Only length-1 line terminators supported`); this component raises that same restriction as a clear error at component-construction time. Leave unset for pandas' own default universal-newline handling.
 - `encoding` -- CSV/JSON text encoding (e.g. `latin-1`, `utf-16`). Defaults to pandas' own default (utf-8) when unset.
 - `compression` -- CSV/JSON only. `'gzip'`, `'bz2'`, `'zip'`, `'xz'`, `'zstd'`, or `'infer'` to detect the codec from `blob_name`'s extension (`.gz`/`.bz2`/`.zip`/`.xz`/`.zst`). Needed because the blob is downloaded into an in-memory buffer with no filename, so pandas' own `compression='infer'` (which only works against a real file path) can't detect it on its own -- this field does that detection from `blob_name` instead. Leave unset for an uncompressed file; ignored for parquet, which carries its own compression already.
 
@@ -61,7 +68,7 @@ Precedence when more than one resolves: `connection_string_env_var` > `azure_sas
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `connection_string_env_var` | `str` | — | Env var with an ADLS connection string. Set this OR azure_account_name_env_var paired with EITHER azure_account_key_env_var OR azure_sas_token_env_var. Takes precedence over both of those pairs when set. |
+| `connection_string_env_var` | `str` | — | Env var with an ADLS connection string. Set this OR azure_account_name_env_var paired with EITHER azure_account_key_env_var OR azure_sas_token_env_var. Ignored when azure_account_url_env_var is set; takes precedence over… _(full docs in schema.json + component README)_ |
 | `database_url_env_var` | `str` | — | Env var with SQLAlchemy database URL. Set this OR database_url OR resource_key. |
 | `resource_key` | `str` | — | Key of a registered SQL resource (e.g. postgres_resource) to use for the destination connection instead of database_url/database_url_env_var. The resource must expose a connection_string property (e.g. PostgresResource… _(full docs in schema.json + component README)_ |
 
@@ -121,6 +128,7 @@ Precedence when more than one resolves: `connection_string_env_var` > `azure_sas
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `azure_account_url_env_var` | `str` | — | Env var with a full, already-authenticated Azure Blob service account URL -- 'https://<account>.blob.core.windows.net' with a SAS token appended as its query string (e.g. '...core.windows.net/?sv=2023-01-03&sp=rwdlacx&se… _(full docs in schema.json + component README)_ |
 | `azure_account_name_env_var` | `str` | — | Env var with the storage account name. Only used when connection_string_env_var is not set; must be paired with EITHER azure_account_key_env_var OR azure_sas_token_env_var. |
 | `azure_account_key_env_var` | `str` | — | Env var with the storage account key. Only used when connection_string_env_var and azure_sas_token_env_var are both not set; must be paired with azure_account_name_env_var. |
 | `azure_sas_token_env_var` | `str` | — | Env var with a SAS (Shared Access Signature) token. Alternative to azure_account_key_env_var for when the storage account's full key shouldn't be handed out -- set this instead of (not in addition to) azure_account_key_e… _(full docs in schema.json + component README)_ |
@@ -135,6 +143,7 @@ Precedence when more than one resolves: `connection_string_env_var` > `azure_sas
 | `header_row` | `int` | `0` | CSV only: row number to use as column names (0-indexed, None for no header -- columns come out named 0, 1, 2, ...). Same field name/semantics as file_ingestion's header_row. |
 | `csv_quotechar` | `str` | — | CSV only: quote character (pandas default '"' when unset). |
 | `csv_escapechar` | `str` | — | CSV only: escape character for quote/delimiter characters inside a field. |
+| `row_delimiter` | `str` | — | CSV only: the ROW/line terminator (as opposed to csv_delimiter, which separates COLUMNS within a row) -- for files using a non-standard line ending, e.g. a lone '\r' (old Mac-style) instead of '\n' or '\r\n'. Passed thro… _(full docs in schema.json + component README)_ |
 | `null_value` | `str` | — | CSV only: string pandas should treat as null (passed as na_values), in addition to pandas' own defaults when read_as_text is false. Still honored when read_as_text is true -- cells matching null_value become null; every… _(full docs in schema.json + component README)_ |
 | `encoding` | `str` | — | CSV/JSON: text encoding to decode the file with (e.g. 'latin-1', 'utf-16'). Defaults to pandas' own default (utf-8) when unset. |
 | `compression` | `str` | — | CSV/JSON only: compression codec for the downloaded blob -- 'gzip', 'bz2', 'zip', 'xz', 'zstd', 'infer' (detect from blob_name's extension: .gz/.bz2/.zip/.xz/.zst), or unset/None for an uncompressed file. Passed through… _(full docs in schema.json + component README)_ |

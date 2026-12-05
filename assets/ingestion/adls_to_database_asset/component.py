@@ -238,11 +238,28 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     asset_name: str = Field(description="Dagster asset name")
+    azure_account_url_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var with a full, already-authenticated Azure Blob service account URL -- "
+                    "'https://<account>.blob.core.windows.net' with a SAS token appended as its query string "
+                    "(e.g. '...core.windows.net/?sv=2023-01-03&sp=rwdlacx&se=...&sig=...', exactly what the Azure "
+                    "Portal's 'Generate SAS' blade hands you, or an account-level SAS URL from az storage account "
+                    "generate-sas). When set, used directly as azure.storage.blob.BlobServiceClient's own "
+                    "account_url with credential=None -- the SDK parses the SAS token straight out of the URL's "
+                    "query string itself, bypassing connection_string_env_var/azure_account_name_env_var/"
+                    "azure_account_key_env_var/azure_sas_token_env_var entirely, and takes precedence over all of "
+                    "them when set. NOT an fsspec/adlfs URI: investigated both -- adlfs's real 'az://'/'abfs://' "
+                    "URIs (confirmed against the installed adlfs package) never carry credentials in the URI "
+                    "itself (account_key/sas_token/connection_string are separate 'storage_options', not part of "
+                    "the URL), and this component doesn't use fsspec/adlfs at all -- it talks to Azure directly "
+                    "via azure-storage-blob's BlobServiceClient, whose own account_url *does* genuinely accept an "
+                    "embedded SAS token this way (confirmed live against the installed azure-storage-blob SDK).",
+    )
     connection_string_env_var: Optional[str] = Field(
         default=None,
         description="Env var with an ADLS connection string. Set this OR azure_account_name_env_var paired with "
-                    "EITHER azure_account_key_env_var OR azure_sas_token_env_var. Takes precedence over both of "
-                    "those pairs when set.",
+                    "EITHER azure_account_key_env_var OR azure_sas_token_env_var. Ignored when "
+                    "azure_account_url_env_var is set; takes precedence over both of those pairs otherwise.",
     )
     azure_account_name_env_var: Optional[str] = Field(
         default=None,
@@ -313,6 +330,18 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     csv_quotechar: Optional[str] = Field(default=None, description="CSV only: quote character (pandas default '\"' when unset).")
     csv_escapechar: Optional[str] = Field(default=None, description="CSV only: escape character for quote/delimiter characters inside a field.")
+    row_delimiter: Optional[str] = Field(
+        default=None,
+        description="CSV only: the ROW/line terminator (as opposed to csv_delimiter, which separates COLUMNS "
+                    "within a row) -- for files using a non-standard line ending, e.g. a lone '\\r' (old Mac-style) "
+                    "instead of '\\n' or '\\r\\n'. Passed through to pandas' own read_csv(lineterminator=...). Must "
+                    "be exactly one character -- confirmed live against the installed pandas that "
+                    "lineterminator is length-1 only (pandas raises 'ValueError: Only length-1 line terminators "
+                    "supported' for anything longer, e.g. '\\r\\n'); this component raises that same restriction "
+                    "as a clear error at component-construction time instead of waiting for a run to fail on it. "
+                    "Leave unset for pandas' own default universal-newline handling ('\\n'/'\\r\\n'/'\\r' all "
+                    "treated as line breaks).",
+    )
     read_as_text: bool = Field(
         default=False,
         description="CSV/JSON: read every column as a plain string (pandas dtype=str, keep_default_na=False) so "
@@ -325,7 +354,23 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description="CSV only: string pandas should treat as null (passed as na_values), in addition to pandas' "
                     "own defaults when read_as_text is false. Still honored when read_as_text is true -- cells "
-                    "matching null_value become null; every other cell stays plain text, unretyped.",
+                    "matching null_value become null; every other cell stays plain text, unretyped. "
+                    "INVESTIGATED INTERACTION (not a bug, documented -- see dtype_mapping): without read_as_text, "
+                    "setting null_value can itself change a column's inferred dtype, not just substitute nulls. "
+                    "Confirmed live: a column like '001'/'002'/'MISSING' is kept as plain string (object dtype, "
+                    "leading zeros intact) by pandas' own default inference, because the non-numeric 'MISSING' "
+                    "token blocks it from being read as fully numeric -- but setting null_value='MISSING' turns "
+                    "that same token into NaN, which REMOVES the thing blocking numeric inference, so pandas then "
+                    "converts the rest of the column to float and '001' becomes 1.0. This is pandas' own "
+                    "na_values/dtype-inference behavior (confirmed against the pandas version this component "
+                    "depends on), not something this component adds or can safely suppress for every column at "
+                    "once: forcing dtype=str here (read_as_text's own behavior) would also silently re-type every "
+                    "OTHER, legitimately-numeric column to text for every existing user who sets null_value today, "
+                    "which is a bigger behavior change than the bug itself. Use dtype_mapping to pin just the "
+                    "columns that need leading-zero-style text preserved (e.g. '{\"id\": \"str\"}') alongside "
+                    "null_value -- confirmed live that pandas accepts a per-column dtype dict together with "
+                    "na_values, protecting only those columns while every other column still gets normal type "
+                    "inference. Set read_as_text instead when EVERY column needs this protection.",
     )
     encoding: Optional[str] = Field(
         default=None,
@@ -347,7 +392,13 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         description='Typed columns: JSON string of {column: pandas dtype}, e.g. \'{"id": "int64", "amount": "float64"}\'. '
                     "Applies to CSV and JSON reads (passed as pandas' own dtype= kwarg); has no effect on parquet, "
                     "which already carries its own column types. Same field name/shape as file_ingestion's and "
-                    "s3_to_database_asset's dtype_mapping.",
+                    "s3_to_database_asset's dtype_mapping. Ignored when read_as_text is true (which forces dtype=str "
+                    "for every column instead). This is also the fix for null_value's own type-inference "
+                    "interaction (see null_value's description): pin a specific text-shaped column with "
+                    "'{\"id\": \"str\"}' to keep its leading zeros even while null_value substitutes nulls "
+                    "elsewhere in the same row -- confirmed live that pandas combines a per-column dtype dict with "
+                    "na_values correctly (the named column stays string, nulls still substitute, every other "
+                    "column still gets normal numeric inference).",
     )
     pre_copy_script: Optional[str] = Field(
         default=None,
@@ -535,13 +586,25 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
     @model_validator(mode="after")
     def _validate_auth(self):
+        has_account_url = bool(self.azure_account_url_env_var)
         has_conn_str = bool(self.connection_string_env_var)
         has_key_pair = bool(self.azure_account_name_env_var and self.azure_account_key_env_var)
         has_sas_pair = bool(self.azure_account_name_env_var and self.azure_sas_token_env_var)
-        if not (has_conn_str or has_key_pair or has_sas_pair):
+        if not (has_account_url or has_conn_str or has_key_pair or has_sas_pair):
             raise ValueError(
-                "ADLSToDatabaseAssetComponent: set connection_string_env_var, OR azure_account_name_env_var "
-                "paired with EITHER azure_account_key_env_var OR azure_sas_token_env_var."
+                "ADLSToDatabaseAssetComponent: set azure_account_url_env_var, OR connection_string_env_var, OR "
+                "azure_account_name_env_var paired with EITHER azure_account_key_env_var OR azure_sas_token_env_var."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _validate_row_delimiter(self):
+        if self.row_delimiter is not None and len(self.row_delimiter) != 1:
+            raise ValueError(
+                f"ADLSToDatabaseAssetComponent: row_delimiter must be a single character (pandas' read_csv "
+                f"lineterminator= only supports length-1 terminators), got {self.row_delimiter!r} "
+                f"(length {len(self.row_delimiter)}). Confirmed live against the installed pandas: "
+                "read_csv(lineterminator='\\r\\n') raises 'ValueError: Only length-1 line terminators supported'."
             )
         return self
 
@@ -627,7 +690,15 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
             db_url = _resolve_db_url(context, _self.resource_key, _self.database_url, _self.database_url_env_var)
 
-            if _self.connection_string_env_var:
+            if _self.azure_account_url_env_var:
+                # A full, already-authenticated account URL (e.g. a SAS URL with the token in its own
+                # query string) -- credential=None here is deliberate: BlobServiceClient parses the SAS
+                # token straight out of account_url's query string itself (confirmed live against the
+                # installed azure-storage-blob SDK's own _parse_url()/parse_query() handling), so nothing
+                # else needs constructing. Bypasses every other auth field entirely.
+                account_url = _require_env(_self.azure_account_url_env_var)
+                client = BlobServiceClient(account_url=account_url, credential=None)
+            elif _self.connection_string_env_var:
                 conn_str = _require_env(_self.connection_string_env_var)
                 client = BlobServiceClient.from_connection_string(conn_str)
             elif _self.azure_sas_token_env_var:
@@ -707,6 +778,8 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                         csv_kwargs["quotechar"] = _self.csv_quotechar
                     if _self.csv_escapechar is not None:
                         csv_kwargs["escapechar"] = _self.csv_escapechar
+                    if _self.row_delimiter is not None:
+                        csv_kwargs["lineterminator"] = _self.row_delimiter
                     if _self.encoding is not None:
                         csv_kwargs["encoding"] = _self.encoding
                     if _compression is not None:

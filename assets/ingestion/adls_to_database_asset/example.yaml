@@ -2,7 +2,11 @@ type: dagster_community_components.ADLSToDatabaseAssetComponent
 attributes:
   asset_name: adls_orders_ingest
   connection_string_env_var: AZURE_STORAGE_CONNECTION_STRING
-  # Alternative to connection_string_env_var -- an account name + key pair:
+  # Alternative to connection_string_env_var -- a single, fully pre-authenticated account URL
+  # (e.g. a SAS URL from the Azure Portal's "Generate SAS" blade, SAS token included in its
+  # own query string), bypassing every other auth field:
+  # azure_account_url_env_var: AZURE_STORAGE_ACCOUNT_URL
+  # Or an account name + key pair:
   # azure_account_name_env_var: AZURE_STORAGE_ACCOUNT_NAME
   # azure_account_key_env_var: AZURE_STORAGE_ACCOUNT_KEY
   # Or an account name + SAS token pair (least-privilege/time-boxed access):
@@ -13,6 +17,9 @@ attributes:
   file_format: parquet
   if_exists: append
   # read_as_text: true   # CSV/JSON: keep every column as plain text (dtype=str, keep_default_na=False)
-  # null_value: "NULL"   # CSV only; still honored when read_as_text is true
+  # null_value: "NULL"   # CSV only; still honored when read_as_text is true -- without read_as_text,
+  #                      # combine with dtype_mapping (e.g. '{"id": "str"}') to protect a specific
+  #                      # leading-zero-style column from also being retyped (see README)
+  # row_delimiter: "\r"  # CSV only, single character -- for a non-standard row/line terminator
   # encoding: latin-1
   # compression: gzip    # CSV/JSON only, e.g. for a .csv.gz blob; or 'infer' from blob_name's extension

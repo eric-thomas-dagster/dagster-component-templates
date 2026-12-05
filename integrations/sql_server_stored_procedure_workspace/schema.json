@@ -156,6 +156,12 @@
       "description": "Name for DynamicPartitionsDefinition (when partition_type='dynamic').",
       "required": false,
       "default": null
+    },
+    "capture_result_set": {
+      "type": "boolean",
+      "label": "Capture Result Set",
+      "description": "If true, a procedure call that returns rows (a SELECT inside the proc, not just DML) has its FIRST result set captured via SQLAlchemy's CursorResult.mappings() (pyodbc cursor.fetchall() under the hood) and attached to the materialization as the 'sqlserver/result_set' metadata (JSON list of row dicts), in addition to rows_affected. A procedure wrapping multiple SELECTs only has its first result set captured (no cursor.nextset() walk). Default false: rows_affected alone, unchanged.",
+      "required": false
     }
   },
   "tags": ["sqlserver", "tsql", "sql-server", "etl", "workspace", "stored-procedure"],

@@ -252,6 +252,174 @@ def test_dry_run_true_with_demo_mode_true_still_runs_the_demo_path(tmp_path):
 # belongs here: confirming action='execute' actually threads `context` through to
 # _build_engine from the real asset body (not just unit-testable in isolation).
 
+# ── Two-instance node-name collision (real bug: hardcoded multi_asset name) ─
+
+def test_two_instances_do_not_collide_on_multi_asset_node_name(tmp_path):
+    """Two instances of this component in one code location used to hardcode the SAME
+    @multi_asset name="sql_server_procedures" literal in BOTH the noop and execute
+    branches, so building both in one Definitions always raised
+    DagsterInvalidDefinitionError: conflicting node definitions. The node name must be
+    derived from something instance-specific (here: asset_key_prefix, the same value
+    already used to build each instance's own asset keys)."""
+    dir_a, dir_b = tmp_path / "a", tmp_path / "b"
+    dir_a.mkdir()
+    dir_b.mkdir()
+    comp_a = _component(asset_key_prefix=["sqlserver", "site_a"])
+    comp_b = _component(asset_key_prefix=["sqlserver", "site_b"])
+    defs_a = comp_a.build_defs_from_state(None, _write_state(dir_a, _TWO_PROCS, server_host="site_a"))
+    defs_b = comp_b.build_defs_from_state(None, _write_state(dir_b, _TWO_PROCS, server_host="site_b"))
+
+    node_a = next(iter(defs_a.assets)).node_def.name
+    node_b = next(iter(defs_b.assets)).node_def.name
+    assert node_a != node_b
+
+    # Building the combined repository is where the real DagsterInvalidDefinitionError
+    # used to fire (unique node-name validation across the whole code location).
+    merged = dg.Definitions.merge(defs_a, defs_b)
+    merged.get_repository_def()
+
+
+def test_two_instances_noop_action_also_does_not_collide(tmp_path):
+    """The noop branch hardcoded the SAME literal independently of the execute branch --
+    confirm the fix covers both code shapes, not just one."""
+    dir_a, dir_b = tmp_path / "a", tmp_path / "b"
+    dir_a.mkdir()
+    dir_b.mkdir()
+    comp_a = _component(action="noop", asset_key_prefix=["sqlserver", "site_a"])
+    comp_b = _component(action="noop", asset_key_prefix=["sqlserver", "site_b"])
+    defs_a = comp_a.build_defs_from_state(None, _write_state(dir_a, _TWO_PROCS, server_host="site_a"))
+    defs_b = comp_b.build_defs_from_state(None, _write_state(dir_b, _TWO_PROCS, server_host="site_b"))
+
+    node_a = next(iter(defs_a.assets)).node_def.name
+    node_b = next(iter(defs_b.assets)).node_def.name
+    assert node_a != node_b
+
+    merged = dg.Definitions.merge(defs_a, defs_b)
+    merged.get_repository_def()
+
+
+# ── Typed parameters: no more blanket str(v) before binding ────────────────
+
+class _FakeResult:
+    def __init__(self, rowcount=-1, returns_rows=False, rows=None):
+        self.rowcount = rowcount
+        self.returns_rows = returns_rows
+        self._rows = rows or []
+
+    def mappings(self):
+        return self
+
+    def all(self):
+        return self._rows
+
+
+class _FakeConn:
+    def __init__(self, result, captured_params):
+        self._result = result
+        self._captured_params = captured_params
+
+    def execute(self, stmt, params):
+        self._captured_params.append(dict(params))
+        return self._result
+
+    def commit(self):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+class _FakeEngine:
+    def __init__(self, result, captured_params):
+        self._result = result
+        self._captured_params = captured_params
+
+    def connect(self):
+        return _FakeConn(self._result, self._captured_params)
+
+
+def test_execute_does_not_stringify_typed_params(tmp_path, monkeypatch):
+    """assets_by_procedure.params values used to be blanket-str()'d before being bound,
+    so an int/bool param was always sent to the driver as its string form. Confirm a
+    non-string value reaches the (fake, driver-shaped) execute() call with its real
+    Python type -- only a string containing {partition_key}/{run_id} is substituted."""
+    captured: list = []
+    fake_engine = _FakeEngine(_FakeResult(rowcount=3), captured)
+    comp = _component(
+        demo_mode=False,
+        action="execute",
+        assets_by_procedure={
+            "dbo.LoadSilverClaims": {"params": {"BatchSize": 42, "IsFinal": True, "Note": "hello"}},
+        },
+    )
+    monkeypatch.setattr(comp, "_build_engine", lambda context=None: fake_engine)
+    defs = comp.build_defs_from_state(None, _write_state(tmp_path, _TWO_PROCS))
+    result = dg.materialize(list(defs.assets), raise_on_error=True)
+    assert result.success
+
+    silver_call = next(p for p in captured if "BatchSize" in p)
+    assert silver_call["BatchSize"] == 42
+    assert isinstance(silver_call["BatchSize"], int)
+    assert silver_call["IsFinal"] is True
+    assert silver_call["Note"] == "hello"
+
+
+def test_execute_still_substitutes_placeholder_strings(tmp_path, monkeypatch):
+    captured: list = []
+    fake_engine = _FakeEngine(_FakeResult(rowcount=1), captured)
+    comp = _component(
+        demo_mode=False,
+        action="execute",
+        assets_by_procedure={
+            "dbo.LoadSilverClaims": {"params": {"RunId": "{run_id}"}},
+        },
+    )
+    monkeypatch.setattr(comp, "_build_engine", lambda context=None: fake_engine)
+    defs = comp.build_defs_from_state(None, _write_state(tmp_path, _TWO_PROCS))
+    result = dg.materialize(list(defs.assets), raise_on_error=True)
+    assert result.success
+    silver_call = next(p for p in captured if "RunId" in p)
+    assert silver_call["RunId"] != "{run_id}"
+    assert isinstance(silver_call["RunId"], str)
+
+
+# ── Result-set capture ──────────────────────────────────────────────────────
+
+def test_capture_result_set_attaches_rows_when_enabled(tmp_path, monkeypatch):
+    rows = [{"id": 1, "name": "a"}, {"id": 2, "name": "b"}]
+    fake_engine = _FakeEngine(_FakeResult(rowcount=2, returns_rows=True, rows=rows), [])
+    comp = _component(demo_mode=False, action="execute", capture_result_set=True)
+    monkeypatch.setattr(comp, "_build_engine", lambda context=None: fake_engine)
+    defs = comp.build_defs_from_state(None, _write_state(tmp_path, _TWO_PROCS))
+    result = dg.materialize(list(defs.assets), raise_on_error=True)
+    assert result.success
+
+    for ev in result.get_asset_materialization_events():
+        md = ev.materialization.metadata
+        assert md["sqlserver/rows_affected"].value == 2
+        assert md["sqlserver/result_set"].value == rows
+
+
+def test_capture_result_set_default_false_omits_result_set_metadata(tmp_path, monkeypatch):
+    """Existing rows_affected-only behavior is unchanged when capture_result_set is not
+    enabled, even for a procedure call whose result actually returns rows."""
+    rows = [{"id": 1, "name": "a"}]
+    fake_engine = _FakeEngine(_FakeResult(rowcount=1, returns_rows=True, rows=rows), [])
+    comp = _component(demo_mode=False, action="execute")  # capture_result_set defaults False
+    monkeypatch.setattr(comp, "_build_engine", lambda context=None: fake_engine)
+    defs = comp.build_defs_from_state(None, _write_state(tmp_path, _TWO_PROCS))
+    result = dg.materialize(list(defs.assets), raise_on_error=True)
+    assert result.success
+
+    for ev in result.get_asset_materialization_events():
+        md = ev.materialization.metadata
+        assert "sqlserver/result_set" not in md
+        assert md["sqlserver/rows_affected"].value == 1
+
+
 def test_execute_passes_context_so_a_partitioned_run_routes_its_own_connection(monkeypatch, tmp_path):
     """End-to-end: action='execute' with dry_run=True never opens a real engine, but confirms
     _build_engine's new `context` parameter is actually threaded through from the asset body

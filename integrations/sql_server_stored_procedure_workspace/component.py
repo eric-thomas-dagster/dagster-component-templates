@@ -241,6 +241,17 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
             "Only affects action='execute'; action='noop' never executes anything either way."
         ),
     )
+    capture_result_set: bool = Field(
+        default=False,
+        description=(
+            "If true, a procedure call that returns rows (a SELECT inside the proc, not just "
+            "DML) has its FIRST result set captured via SQLAlchemy's CursorResult.mappings() "
+            "(pyodbc cursor.fetchall() under the hood) and attached to the materialization as "
+            "the 'sqlserver/result_set' metadata (JSON list of row dicts), in addition to "
+            "rows_affected. A procedure wrapping multiple SELECTs only has its first result set "
+            "captured (no cursor.nextset() walk). Default false: rows_affected alone, unchanged."
+        ),
+    )
     assets_by_procedure: Optional[Dict[str, Dict[str, Any]]] = Field(
         default=None,
         description=(
@@ -473,7 +484,10 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
 
         rng = random.Random(qualified_name)
         context.log.info(f"[SQL SERVER DEMO] EXEC {qualified_name} -> Succeeded")
-        return {"status": "Succeeded", "rows_affected": rng.randint(10, 5000)}
+        result_set = None
+        if self.capture_result_set:
+            result_set = [{"id": i, "value": rng.randint(1, 100)} for i in range(1, 4)]
+        return {"status": "Succeeded", "rows_affected": rng.randint(10, 5000), "result_set": result_set}
 
     def _execute_procedure(self, engine, proc: Dict[str, Any], params: Dict[str, Any], context) -> Dict[str, Any]:
         qualified_name = f"[{proc['schema_name']}].[{proc['procedure_name']}]"
@@ -483,13 +497,27 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
             return self._execute_procedure_demo(f"{proc['schema_name']}.{proc['procedure_name']}", context)
         if self.dry_run:
             context.log.info(f"[DRY RUN] {exec_sql}" + (f"  -- params={params}" if params else ""))
-            return {"status": "dry_run — not executed", "rows_affected": None}
+            return {"status": "dry_run — not executed", "rows_affected": None, "result_set": None}
         from sqlalchemy import text
 
         with engine.connect() as conn:
-            conn.execute(text(exec_sql), params)
+            # `params` carries each value through with its real Python type (int/float/bool/
+            # date/str/...) -- SQLAlchemy's `text()` binds named parameters via the DBAPI
+            # (pyodbc for mssql+pyodbc), which does native parameter binding for these types
+            # itself; nothing here needs to pre-stringify them (see the caller in
+            # _build_defs_from_procedures, which used to blanket-`str()` every value).
+            result = conn.execute(text(exec_sql), params)
+            # DBAPI rowcount is -1 when the driver can't determine it (e.g. no DML ran) --
+            # normalize that to None rather than reporting a nonsensical negative count.
+            rows_affected = result.rowcount if result.rowcount is not None and result.rowcount >= 0 else None
+            result_set = None
+            if self.capture_result_set and result.returns_rows:
+                # First result set only -- a proc with multiple SELECTs would need a
+                # cursor.nextset() walk on the raw DBAPI cursor, which SQLAlchemy's
+                # CursorResult does not expose; documented as a known limitation above.
+                result_set = [dict(row) for row in result.mappings().all()]
             conn.commit()
-        return {"status": "Succeeded", "rows_affected": None}
+        return {"status": "Succeeded", "rows_affected": rows_affected, "result_set": result_set}
 
     @classmethod
     def get_form_config(cls):
@@ -537,6 +565,18 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
                 "requires a 'values' mapping."
             )
 
+    def _multi_asset_node_name(self) -> str:
+        """Derive the `@multi_asset`'s node name from this instance's own asset key
+        prefix -- the same value already used to build every emitted asset key (see
+        _get_asset_spec), so two instances of this component in one code location
+        either already produce disjoint asset keys (and now disjoint node names too)
+        or collide on both for the same reason. A bare hardcoded literal here collided
+        across ANY two instances regardless of their asset keys (real bug, confirmed
+        via DagsterInvalidDefinitionError on two-instance runs)."""
+        prefix = self.asset_key_prefix or ["sqlserver", self.connection.server or "demo"]
+        raw = "sql_server_procedures_" + "_".join(str(p) for p in prefix)
+        return re.sub(r"[^a-zA-Z0-9_]", "_", raw.lower())
+
     def _build_defs_from_procedures(self, procedures: List[Dict[str, Any]]) -> dg.Definitions:
         self._validate_connection_string_by_partition()
         partitions_def = _build_sql_server_partitions_def(
@@ -546,10 +586,11 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
         specs = [self._get_asset_spec(p, partitions_def) for p in procedures]
         procs_by_qualified_name = {f"{p['schema_name']}.{p['procedure_name']}": p for p in procedures}
         specs_by_qualified_name = {f"{p['schema_name']}.{p['procedure_name']}": s for p, s in zip(procedures, specs)}
+        node_name = self._multi_asset_node_name()
 
         action = self.action
         if action == "noop":
-            @dg.multi_asset(specs=specs, name="sql_server_procedures")
+            @dg.multi_asset(specs=specs, name=node_name)
             def _noop(context: dg.AssetExecutionContext):
                 for spec in specs:
                     yield dg.MaterializeResult(asset_key=spec.key)
@@ -558,7 +599,7 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
         elif action == "execute":
             _self = self
 
-            @dg.multi_asset(specs=specs, can_subset=True, name="sql_server_procedures")
+            @dg.multi_asset(specs=specs, can_subset=True, name=node_name)
             def _execute(context: dg.AssetExecutionContext):
                 exec_engine = None if (_self.demo_mode or _self.dry_run) else _self._build_engine(context)
                 selected = context.selected_asset_keys
@@ -569,16 +610,25 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
                     proc = procs_by_qualified_name[qualified_name]
                     override = (_self.assets_by_procedure or {}).get(qualified_name) or {}
                     raw_params = dict(override.get("params") or {})
-                    resolved_params = {
-                        k: (str(v).replace("{partition_key}", str(context.partition_key) if context.has_partition_key else "")
-                               .replace("{run_id}", context.run.run_id))
-                        for k, v in raw_params.items()
-                    }
+                    resolved_params = {}
+                    for k, v in raw_params.items():
+                        # Only a string containing one of the two template placeholders gets
+                        # substituted; every other value (including a plain string with no
+                        # placeholder) passes through with its real YAML/JSON type so the
+                        # driver can bind it natively instead of always receiving str(v).
+                        if isinstance(v, str) and ("{partition_key}" in v or "{run_id}" in v):
+                            v = v.replace(
+                                "{partition_key}", str(context.partition_key) if context.has_partition_key else ""
+                            ).replace("{run_id}", context.run.run_id)
+                        resolved_params[k] = v
                     result = _self._execute_procedure(exec_engine, proc, resolved_params, context)
-                    yield dg.MaterializeResult(
-                        asset_key=spec.key,
-                        metadata={"sqlserver/status": result["status"], "sqlserver/rows_affected": result.get("rows_affected")},
-                    )
+                    metadata: Dict[str, Any] = {
+                        "sqlserver/status": result["status"],
+                        "sqlserver/rows_affected": result.get("rows_affected"),
+                    }
+                    if _self.capture_result_set and result.get("result_set") is not None:
+                        metadata["sqlserver/result_set"] = dg.MetadataValue.json(result["result_set"])
+                    yield dg.MaterializeResult(asset_key=spec.key, metadata=metadata)
 
             assets = [_execute]
         else:

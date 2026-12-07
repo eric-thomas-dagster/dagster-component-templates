@@ -583,6 +583,134 @@ def test_glue_job_end_to_end(instance, monkeypatch):
     assert mat.asset_materialization.metadata["glue_execution_time_seconds"].value == 12
 
 
+# --- AWS Batch -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("status", "mapped"), [
+    ("SUBMITTED", "RUNNING"), ("PENDING", "RUNNING"), ("RUNNABLE", "RUNNING"),
+    ("STARTING", "RUNNING"), ("RUNNING", "RUNNING"), ("SUCCEEDED", "SUCCEEDED"), ("FAILED", "FAILED"),
+])
+def test_aws_batch_status_mapping(status, mapped, monkeypatch):
+    pytest.importorskip("boto3")
+    client = MagicMock()
+    client.describe_jobs.return_value = {"jobs": [{"jobId": "j1", "status": status, "statusReason": "boom"}]}
+    backend = mod._AwsBatchBackend(SimpleNamespace())
+    monkeypatch.setattr(backend, "_client", lambda: client)
+    result = backend.poll({"job_id": "j1"})
+    assert result.status == mapped
+    if mapped == "FAILED":
+        assert result.message == "boom"
+
+
+def test_aws_batch_submit_requires_queue_and_definition():
+    pytest.importorskip("boto3")
+    backend = mod._AwsBatchBackend(SimpleNamespace(aws_batch_job_queue=None, aws_batch_job_definition=None))
+    with pytest.raises(ValueError):
+        backend.submit(SimpleNamespace(), {})
+
+
+def test_aws_batch_submit_renders_parameters_and_overrides(monkeypatch):
+    pytest.importorskip("boto3")
+    client = MagicMock()
+    client.submit_job.return_value = {"jobId": "jr_1"}
+    c = mod.DeferredExternalJobComponent(
+        asset_name="x", backend="aws_batch", aws_batch_job_queue="q", aws_batch_job_definition="d",
+        aws_batch_parameters={"run_date": "{partition_date}"},
+        aws_batch_command_override=["run.sh", "{partition_date}"],
+        aws_batch_environment_overrides={"RUN_DATE": "{partition_date}"},
+    )
+    backend = mod._AwsBatchBackend(c)
+    monkeypatch.setattr(backend, "_client", lambda: client)
+    handle = backend.submit(SimpleNamespace(run=SimpleNamespace(run_id="run-id-1234")), {"partition_date": "2026-12-01"})
+    kwargs = client.submit_job.call_args.kwargs
+    assert kwargs["jobQueue"] == "q" and kwargs["jobDefinition"] == "d"
+    assert kwargs["parameters"] == {"run_date": "2026-12-01"}
+    assert kwargs["containerOverrides"]["command"] == ["run.sh", "2026-12-01"]
+    assert kwargs["containerOverrides"]["environment"] == [{"name": "RUN_DATE", "value": "2026-12-01"}]
+    assert handle == {"job_id": "jr_1"}
+
+
+def test_aws_batch_collect_records_container_metadata(monkeypatch):
+    pytest.importorskip("boto3")
+    client = MagicMock()
+    client.describe_jobs.return_value = {"jobs": [{
+        "jobId": "j1", "status": "SUCCEEDED",
+        "container": {"exitCode": 0}, "startedAt": 1000, "stoppedAt": 2000,
+    }]}
+    backend = mod._AwsBatchBackend(SimpleNamespace())
+    monkeypatch.setattr(backend, "_client", lambda: client)
+    [result] = backend.collect(SimpleNamespace(), {"job_id": "j1"}, mod.JobState(mod.SUCCEEDED, metadata={"aws_batch_job_id": "j1"}))
+    assert result.metadata["aws_batch_exit_code"] == 0
+    assert result.metadata["aws_batch_started_at"] == 1000
+    assert result.metadata["aws_batch_stopped_at"] == 2000
+
+
+def test_aws_batch_cancel_terminates_the_job(monkeypatch):
+    pytest.importorskip("boto3")
+    client = MagicMock()
+    backend = mod._AwsBatchBackend(SimpleNamespace())
+    monkeypatch.setattr(backend, "_client", lambda: client)
+    backend.cancel({"job_id": "j1"})
+    assert client.terminate_job.call_args.kwargs["jobId"] == "j1"
+
+
+def test_aws_batch_poll_many_batches_describe_jobs_in_one_call(monkeypatch):
+    pytest.importorskip("boto3")
+    client = MagicMock()
+    client.describe_jobs.return_value = {
+        "jobs": [{"jobId": f"j{i}", "status": "SUCCEEDED"} for i in range(5)]
+    }
+    backend = mod._AwsBatchBackend(SimpleNamespace())
+    monkeypatch.setattr(backend, "_client", lambda: client)
+    handles = [{"job_id": f"j{i}"} for i in range(5)]
+    states = backend.poll_many(handles)
+    assert len(states) == 5 and all(s.status == "SUCCEEDED" for s in states)
+    # One real batched DescribeJobs call for all 5 job ids, not 5 individual polls.
+    assert client.describe_jobs.call_count == 1
+    assert client.describe_jobs.call_args.kwargs["jobs"] == [f"j{i}" for i in range(5)]
+
+
+def test_aws_batch_poll_many_chunks_over_100_job_ids(monkeypatch):
+    pytest.importorskip("boto3")
+    client = MagicMock()
+
+    def _describe_jobs(jobs):
+        return {"jobs": [{"jobId": j, "status": "SUCCEEDED"} for j in jobs]}
+
+    client.describe_jobs.side_effect = _describe_jobs
+    backend = mod._AwsBatchBackend(SimpleNamespace())
+    monkeypatch.setattr(backend, "_client", lambda: client)
+    handles = [{"job_id": f"j{i}"} for i in range(150)]
+    states = backend.poll_many(handles)
+    assert len(states) == 150 and all(s.status == "SUCCEEDED" for s in states)
+    assert client.describe_jobs.call_count == 2
+    assert len(client.describe_jobs.call_args_list[0].kwargs["jobs"]) == 100
+    assert len(client.describe_jobs.call_args_list[1].kwargs["jobs"]) == 50
+
+
+def test_aws_batch_end_to_end(instance, monkeypatch):
+    pytest.importorskip("boto3")
+    client = MagicMock()
+    client.submit_job.return_value = {"jobId": "jr_1"}
+    calls = {"n": 0}
+
+    def _describe_jobs(jobs):
+        calls["n"] += 1
+        status = "RUNNING" if calls["n"] == 1 else "SUCCEEDED"
+        return {"jobs": [{"jobId": "jr_1", "status": status, "container": {"exitCode": 0 if status == "SUCCEEDED" else None}}]}
+
+    client.describe_jobs.side_effect = _describe_jobs
+    monkeypatch.setattr(mod._AwsBatchBackend, "_client", lambda self: client)
+
+    h = Harness(mod, instance, asset_name="batch_etl", backend="aws_batch", aws_batch_job_queue="q",
+                aws_batch_job_definition="d", aws_batch_parameters={"--d": "{partition_date}"},
+                partition_type="daily", partition_start="2026-12-01")
+    collect = _cycle(h, partition_key="2026-12-01")
+    assert collect.success
+    [mat] = h.materializations("2026-12-01")
+    assert mat.asset_materialization.metadata["aws_batch_exit_code"].value == 0
+
+
 def test_unknown_backend_is_rejected_by_the_schema():
     from pydantic import ValidationError
 

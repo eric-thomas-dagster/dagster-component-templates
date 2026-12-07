@@ -143,6 +143,17 @@ Details that matter:
 | `glue_aws_access_key_id_env_var` | `str` | — | Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain. |
 | `glue_aws_secret_access_key_env_var` | `str` | — | Env var holding an AWS secret access key. |
 | `glue_aws_session_token_env_var` | `str` | — | Env var holding an AWS session token, for temporary credentials. |
+| `aws_batch_job_queue` | `str` | — | AWS Batch job queue to submit to. Required for backend 'aws_batch'. |
+| `aws_batch_job_definition` | `str` | — | AWS Batch job definition (name or ARN, optionally with a :revision). Required for backend 'aws_batch'. |
+| `aws_batch_job_name_prefix` | `str` | — | Prefix for the generated job name (defaults to 'dagster'). Each submission gets a fresh, randomly-suffixed name -- AWS Batch job names aren't idempotency keys. |
+| `aws_batch_parameters` | `Dict[str, str]` | — | AWS Batch job Parameters (substituted into the job definition's command placeholders). {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled in. |
+| `aws_batch_command_override` | `List[str]` | — | Override the container command. Partition tokens are filled in. |
+| `aws_batch_environment_overrides` | `Dict[str, str]` | — | Override/add container environment variables. Partition tokens are filled in. |
+| `aws_batch_aws_region` | `str` | — | AWS region. Set this or aws_batch_aws_region_env_var. |
+| `aws_batch_aws_region_env_var` | `str` | — | Env var holding the AWS region. |
+| `aws_batch_aws_access_key_id_env_var` | `str` | — | Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain. |
+| `aws_batch_aws_secret_access_key_env_var` | `str` | — | Env var holding an AWS secret access key. |
+| `aws_batch_aws_session_token_env_var` | `str` | — | Env var holding an AWS session token, for temporary credentials. |
 | `sensor_interval_seconds` | `int` | `30` | How often the collector sensor polls running jobs. |
 | `max_polls_per_tick` | `int` | `200` | Most jobs polled per sensor tick; a longer backlog is worked through across ticks. |
 | `skip_if_in_flight` | `bool` | `true` | Skip a new submission while a job for the same partition is still running (protects against automation re-requests and repeated clicks). |
@@ -230,6 +241,18 @@ Builds and creates a real Kubernetes `Job` (via `BatchV1Api.create_namespaced_jo
 
 `StartJobRun` is called once; the collector sensor polls `GetJobRun` (Glue has no batch-describe operation for job runs either). Glue's `JobRunState` is more granular than the other backends': `STARTING`/`RUNNING`/`WAITING`/`STOPPING` are all still running, `SUCCEEDED` is success, `STOPPED` is a cancellation, `TIMEOUT` maps to this component's own timed-out state, and `FAILED`/`ERROR`/`EXPIRED` are all failures. On success, `ExecutionTime`, `MaxCapacity`, `WorkerType` and `NumberOfWorkers` are attached as metadata. Same AWS credential convention as Step Functions, under `glue_aws_*` fields.
 
+### AWS Batch
+
+```yaml
+  backend: aws_batch
+  aws_batch_job_queue: daily-trades-queue
+  aws_batch_job_definition: daily-trades-job
+  aws_batch_parameters: {run_date: "{partition_date}"}
+  aws_batch_aws_region: us-east-1
+```
+
+`SubmitJob` is called once; unlike Step Functions and Glue, AWS Batch's `DescribeJobs` genuinely batches, so the collector sensor polls up to 100 job IDs per call (chunked automatically for a larger backlog) instead of one request per job. `status` maps `SUBMITTED`/`PENDING`/`RUNNABLE`/`STARTING`/`RUNNING` to running, `SUCCEEDED` to success, and `FAILED` to failure -- AWS Batch has no separate cancelled status; a job terminated before it started still lands on `FAILED` with `statusReason` explaining why. On success, the container's `exitCode`, `startedAt` and `stoppedAt` are attached as metadata. Optionally override the container's `command` (`aws_batch_command_override`) and environment variables (`aws_batch_environment_overrides`); both get partition tokens filled in. Same AWS credential convention as Step Functions and Glue, under `aws_batch_aws_*` fields.
+
 ## Dagster Pipes on Databricks
 
 Set `databricks_pipes_volume` (a Unity Catalog volume path). The job then receives `DAGSTER_PIPES_CONTEXT` and `DAGSTER_PIPES_MESSAGES` as job parameters. The context is passed inline, and messages are written to a file on the volume:
@@ -247,7 +270,7 @@ The collect run downloads that file and replays it through Dagster's own `PipesM
 
 ## Partition tokens
 
-`{partition_key}`, `{partition_date}`, `{partition_start}` and `{partition_end}` are filled into `databricks_job_parameters`, `dbt_cloud_steps_override`, `kubernetes_job_env_vars`/`kubernetes_job_args`, `step_functions_input` and `glue_job_arguments`. For Snowflake, bind them as `%(partition_date)s` and so on. Partitioned Databricks runs also get a `partition_key` job parameter.
+`{partition_key}`, `{partition_date}`, `{partition_start}` and `{partition_end}` are filled into `databricks_job_parameters`, `dbt_cloud_steps_override`, `kubernetes_job_env_vars`/`kubernetes_job_args`, `step_functions_input`, `glue_job_arguments` and `aws_batch_parameters`/`aws_batch_command_override`/`aws_batch_environment_overrides`. For Snowflake, bind them as `%(partition_date)s` and so on. Partitioned Databricks runs also get a `partition_key` job parameter.
 
 ## Limitations
 
@@ -256,8 +279,8 @@ The collect run downloads that file and replays it through Dagster's own `PipesM
 - **One partition per run.** Single-run backfill policies (partition ranges) aren't supported.
 - **The collector sensor must be running** for submitted jobs to be collected. It starts `RUNNING` by default (`sensor_default_status`).
 - **Pending jobs live in the sensor cursor**, at about 200 bytes each. Hundreds in flight per asset is fine; tens of thousands is not.
-- **Retries:** Databricks submissions use an idempotency token per run and partition, so a retried submit run returns the same Databricks run. dbt Cloud, Snowflake, Kubernetes Job, Step Functions and Glue have no such token, so a retried submit run starts the job again.
-- **No batch polling for Step Functions or Glue.** Neither service's API has a batch-describe operation for executions/job runs, so the collector sensor polls them one at a time per tick (same as Databricks' and dbt Cloud's own `get_run`/runs endpoints, which are also single-item).
+- **Retries:** Databricks submissions use an idempotency token per run and partition, so a retried submit run returns the same Databricks run. dbt Cloud, Snowflake, Kubernetes Job, Step Functions, Glue and AWS Batch have no such token, so a retried submit run starts the job again.
+- **No batch polling for Step Functions or Glue.** Neither service's API has a batch-describe operation for executions/job runs, so the collector sensor polls them one at a time per tick (same as Databricks' and dbt Cloud's own `get_run`/runs endpoints, which are also single-item). **AWS Batch is the exception:** `DescribeJobs` genuinely batches, so it's polled up to 100 job IDs per call.
 
 ## Dependencies
 
@@ -265,5 +288,5 @@ The collect run downloads that file and replays it through Dagster's own `PipesM
 - `databricks-sdk`, only for `backend: databricks`
 - `snowflake-connector-python`, only for `backend: snowflake`
 - `kubernetes`, only for `backend: kubernetes_job`
-- `boto3`, only for `backend: step_functions` or `backend: glue_job`
+- `boto3`, only for `backend: step_functions`, `backend: glue_job`, or `backend: aws_batch`
 - `dagster-pipes` ships with `dagster`

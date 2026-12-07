@@ -28,7 +28,8 @@ parameters. The collect run downloads the file and replays it through Dagster's
 ``PipesMessageHandler``, so metadata, check results and logs land on the collect run
 as if they had streamed live.
 
-Also supports Kubernetes Jobs, AWS Step Functions and AWS Glue jobs the same deferred way.
+Also supports Kubernetes Jobs, AWS Step Functions, AWS Glue jobs and AWS Batch jobs the same
+deferred way.
 
 Verified against the installed SDKs (not guessed): ``JobsAPI.run_now(job_id=...,
 job_parameters=..., idempotency_token=...) -> Wait[Run]`` whose ``.response`` is a
@@ -44,7 +45,11 @@ with ``type`` in ``Complete`` / ``Failed`` and ``status`` ``"True"``/``"False"``
 service model); boto3 ``glue`` ``GetJobRun`` -> ``JobRun.JobRunState`` in ``STARTING``,
 ``RUNNING``, ``STOPPING``, ``STOPPED``, ``SUCCEEDED``, ``FAILED``, ``TIMEOUT``, ``ERROR``,
 ``WAITING``, ``EXPIRED`` (also confirmed against botocore; more granular than the other
-backends -- see ``_GlueJobBackend`` for the exact mapping).
+backends -- see ``_GlueJobBackend`` for the exact mapping); boto3 ``batch``
+``SubmitJob``/``DescribeJobs`` -> ``JobDetail.status`` in ``SUBMITTED``, ``PENDING``,
+``RUNNABLE``, ``STARTING``, ``RUNNING``, ``SUCCEEDED``, ``FAILED`` (confirmed against the
+installed botocore service model; ``DescribeJobs`` genuinely batches, unlike the other AWS
+backends -- see ``_AwsBatchBackend.poll_many``).
 """
 import hashlib
 import json
@@ -590,9 +595,97 @@ class _GlueJobBackend(_Backend):
         self._client().batch_stop_job_run(JobName=handle["job_name"], JobRunIds=[handle["run_id"]])
 
 
+class _AwsBatchBackend(_Backend):
+    kind = "aws_batch"
+    # Confirmed against the installed botocore batch service model's JobDetail.status enum:
+    # SUBMITTED, PENDING, RUNNABLE, STARTING, RUNNING are all in-progress; SUCCEEDED/FAILED are
+    # the only two terminal states AWS Batch has (no separate "cancelled" status -- a terminated
+    # job that hadn't started yet still lands on FAILED with a statusReason explaining why).
+    _RUNNING_STATES = {"SUBMITTED", "PENDING", "RUNNABLE", "STARTING", "RUNNING"}
+    _TERMINAL = {"SUCCEEDED": SUCCEEDED, "FAILED": FAILED}
+    # AWS Batch's documented DescribeJobs limit (not encoded in the botocore service model itself).
+    _MAX_DESCRIBE_JOBS = 100
+
+    def __init__(self, c: "DeferredExternalJobComponent"):
+        self.c = c
+
+    def _client(self):
+        c = self.c
+        return _aws_client(
+            "batch", c.aws_batch_aws_region, c.aws_batch_aws_region_env_var,
+            c.aws_batch_aws_access_key_id_env_var, c.aws_batch_aws_secret_access_key_env_var,
+            c.aws_batch_aws_session_token_env_var,
+        )
+
+    def submit(self, context, tokens):
+        c = self.c
+        if not c.aws_batch_job_queue:
+            raise ValueError("aws_batch_job_queue is required for backend 'aws_batch'.")
+        if not c.aws_batch_job_definition:
+            raise ValueError("aws_batch_job_definition is required for backend 'aws_batch'.")
+        prefix = c.aws_batch_job_name_prefix or "dagster"
+        raw = f"{prefix}-{context.run.run_id[:8]}-{tokens.get('partition_key', '')}-{uuid.uuid4().hex[:8]}"
+        name = re.sub(r"[^A-Za-z0-9_-]+", "-", raw).strip("-")[:128]
+
+        kwargs: Dict[str, Any] = {"jobName": name, "jobQueue": c.aws_batch_job_queue, "jobDefinition": c.aws_batch_job_definition}
+        params = {str(k): str(v) for k, v in _substitute_partition(dict(c.aws_batch_parameters or {}), tokens).items()}
+        if params:
+            kwargs["parameters"] = params
+
+        container_overrides: Dict[str, Any] = {}
+        if c.aws_batch_command_override:
+            container_overrides["command"] = list(_substitute_partition(list(c.aws_batch_command_override), tokens))
+        if c.aws_batch_environment_overrides:
+            env = _substitute_partition(dict(c.aws_batch_environment_overrides), tokens)
+            container_overrides["environment"] = [{"name": str(k), "value": str(v)} for k, v in env.items()]
+        if container_overrides:
+            kwargs["containerOverrides"] = container_overrides
+
+        response = self._client().submit_job(**kwargs)
+        return {"job_id": response["jobId"]}
+
+    def poll_many(self, handles):
+        if not handles:
+            return []
+        client = self._client()
+        job_ids = [h["job_id"] for h in handles]
+        jobs_by_id: Dict[str, Any] = {}
+        for i in range(0, len(job_ids), self._MAX_DESCRIBE_JOBS):
+            chunk = job_ids[i : i + self._MAX_DESCRIBE_JOBS]
+            for job in client.describe_jobs(jobs=chunk)["jobs"]:
+                jobs_by_id[job["jobId"]] = job
+        return [self._state(jobs_by_id.get(h["job_id"]), h["job_id"]) for h in handles]
+
+    def _state(self, job, job_id):
+        metadata: Dict[str, Any] = {"aws_batch_job_id": job_id}
+        if job is None:
+            # Not yet visible to DescribeJobs (eventual consistency right after SubmitJob).
+            return JobState(RUNNING, "not yet visible", metadata)
+        status = job.get("status", "")
+        if status in self._RUNNING_STATES:
+            return JobState(RUNNING, status, metadata)
+        return JobState(self._TERMINAL.get(status, FAILED), job.get("statusReason") or status, metadata)
+
+    def collect(self, context, handle, state):
+        job = self._client().describe_jobs(jobs=[handle["job_id"]])["jobs"][0]
+        metadata = dict(state.metadata)
+        container = job.get("container") or {}
+        if container.get("exitCode") is not None:
+            metadata["aws_batch_exit_code"] = container["exitCode"]
+        if job.get("startedAt") is not None:
+            metadata["aws_batch_started_at"] = job["startedAt"]
+        if job.get("stoppedAt") is not None:
+            metadata["aws_batch_stopped_at"] = job["stoppedAt"]
+        return [dg.MaterializeResult(metadata=metadata)]
+
+    def cancel(self, handle):
+        self._client().terminate_job(jobId=handle["job_id"], reason="Cancelled by deferred_external_job (timeout_seconds exceeded).")
+
+
 _BACKENDS = {
     "databricks": _DatabricksBackend, "dbt_cloud": _DbtCloudBackend, "snowflake": _SnowflakeBackend,
     "kubernetes_job": _KubernetesJobBackend, "step_functions": _StepFunctionsBackend, "glue_job": _GlueJobBackend,
+    "aws_batch": _AwsBatchBackend,
 }
 
 
@@ -892,7 +985,8 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 
 class DeferredExternalJobComponent(dg.Component, dg.Model, dg.Resolvable):
     """Run a long external job (Databricks, dbt Cloud, Snowflake, a Kubernetes Job, an AWS Step
-    Functions execution, or an AWS Glue job) as an asset without holding a Dagster run open.
+    Functions execution, an AWS Glue job, or an AWS Batch job) as an asset without holding a
+    Dagster run open.
 
     The asset's run starts the job and ends in seconds; a collector sensor polls the job from the
     code server; a short collect run materializes the asset (or fails) when the job finishes. No
@@ -914,7 +1008,7 @@ class DeferredExternalJobComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     asset_name: str = Field(description="Asset key this component produces, e.g. 'analytics/daily_trades' (slash-separated for a multi-part key).")
-    backend: Literal["databricks", "dbt_cloud", "snowflake", "kubernetes_job", "step_functions", "glue_job"] = Field(description="The external system that runs the job.")
+    backend: Literal["databricks", "dbt_cloud", "snowflake", "kubernetes_job", "step_functions", "glue_job", "aws_batch"] = Field(description="The external system that runs the job.")
 
     databricks_host: Optional[str] = Field(default=None, description="Databricks workspace URL, e.g. 'https://dbc-abc123.cloud.databricks.com'. Set this or databricks_host_env_var.")
     databricks_host_env_var: Optional[str] = Field(default=None, description="Env var holding the Databricks workspace URL.")
@@ -978,6 +1072,18 @@ class DeferredExternalJobComponent(dg.Component, dg.Model, dg.Resolvable):
     glue_aws_secret_access_key_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS secret access key.")
     glue_aws_session_token_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS session token, for temporary credentials.")
 
+    aws_batch_job_queue: Optional[str] = Field(default=None, description="AWS Batch job queue to submit to. Required for backend 'aws_batch'.")
+    aws_batch_job_definition: Optional[str] = Field(default=None, description="AWS Batch job definition (name or ARN, optionally with a :revision). Required for backend 'aws_batch'.")
+    aws_batch_job_name_prefix: Optional[str] = Field(default=None, description="Prefix for the generated job name (defaults to 'dagster'). Each submission gets a fresh, randomly-suffixed name -- AWS Batch job names aren't idempotency keys.")
+    aws_batch_parameters: Optional[Dict[str, str]] = Field(default=None, description="AWS Batch job Parameters (substituted into the job definition's command placeholders). {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled in.")
+    aws_batch_command_override: Optional[List[str]] = Field(default=None, description="Override the container command. Partition tokens are filled in.")
+    aws_batch_environment_overrides: Optional[Dict[str, str]] = Field(default=None, description="Override/add container environment variables. Partition tokens are filled in.")
+    aws_batch_aws_region: Optional[str] = Field(default=None, description="AWS region. Set this or aws_batch_aws_region_env_var.")
+    aws_batch_aws_region_env_var: Optional[str] = Field(default=None, description="Env var holding the AWS region.")
+    aws_batch_aws_access_key_id_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain.")
+    aws_batch_aws_secret_access_key_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS secret access key.")
+    aws_batch_aws_session_token_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS session token, for temporary credentials.")
+
     timeout_seconds: float = Field(default=86400, description="A job not finished after this many seconds is cancelled and its collect run fails.")
     sensor_interval_seconds: int = Field(default=30, description="How often the collector sensor polls running jobs.")
     max_polls_per_tick: int = Field(default=200, description="Most jobs polled per sensor tick; a longer backlog is worked through across ticks.")
@@ -1012,9 +1118,9 @@ class DeferredExternalJobComponent(dg.Component, dg.Model, dg.Resolvable):
     @classmethod
     def _coerce_field_shapes(cls, data):
         return coerce_field_shapes(
-            data, lists=("deps", "owners", "kinds", "kubernetes_job_command", "kubernetes_job_args"),
+            data, lists=("deps", "owners", "kinds", "kubernetes_job_command", "kubernetes_job_args", "aws_batch_command_override"),
             csv=("partition_values",), tags=("asset_tags", "kubernetes_job_labels"),
-            strs=("databricks_job_parameters", "kubernetes_job_env_vars", "glue_job_arguments"),
+            strs=("databricks_job_parameters", "kubernetes_job_env_vars", "glue_job_arguments", "aws_batch_parameters", "aws_batch_environment_overrides"),
         )
 
     @classmethod

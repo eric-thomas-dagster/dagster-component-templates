@@ -634,6 +634,75 @@
       "label": "Glue Aws Session Token Env Var",
       "description": "Env var holding an AWS session token, for temporary credentials.",
       "required": false
+    },
+    "aws_batch_job_queue": {
+      "type": "string",
+      "label": "Aws Batch Job Queue",
+      "description": "AWS Batch job queue to submit to. Required for backend 'aws_batch'.",
+      "required": false
+    },
+    "aws_batch_job_definition": {
+      "type": "string",
+      "label": "Aws Batch Job Definition",
+      "description": "AWS Batch job definition (name or ARN, optionally with a :revision). Required for backend 'aws_batch'.",
+      "required": false
+    },
+    "aws_batch_job_name_prefix": {
+      "type": "string",
+      "label": "Aws Batch Job Name Prefix",
+      "description": "Prefix for the generated job name (defaults to 'dagster'). Each submission gets a fresh, randomly-suffixed name -- AWS Batch job names aren't idempotency keys.",
+      "required": false
+    },
+    "aws_batch_parameters": {
+      "type": "object",
+      "label": "Aws Batch Parameters",
+      "description": "AWS Batch job Parameters (substituted into the job definition's command placeholders). {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled in.",
+      "required": false
+    },
+    "aws_batch_command_override": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Aws Batch Command Override",
+      "description": "Override the container command. Partition tokens are filled in.",
+      "required": false
+    },
+    "aws_batch_environment_overrides": {
+      "type": "object",
+      "label": "Aws Batch Environment Overrides",
+      "description": "Override/add container environment variables. Partition tokens are filled in.",
+      "required": false
+    },
+    "aws_batch_aws_region": {
+      "type": "string",
+      "label": "Aws Batch Aws Region",
+      "description": "AWS region. Set this or aws_batch_aws_region_env_var.",
+      "required": false
+    },
+    "aws_batch_aws_region_env_var": {
+      "type": "string",
+      "label": "Aws Batch Aws Region Env Var",
+      "description": "Env var holding the AWS region.",
+      "required": false
+    },
+    "aws_batch_aws_access_key_id_env_var": {
+      "type": "string",
+      "label": "Aws Batch Aws Access Key Id Env Var",
+      "description": "Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain.",
+      "required": false
+    },
+    "aws_batch_aws_secret_access_key_env_var": {
+      "type": "string",
+      "label": "Aws Batch Aws Secret Access Key Env Var",
+      "description": "Env var holding an AWS secret access key.",
+      "required": false
+    },
+    "aws_batch_aws_session_token_env_var": {
+      "type": "string",
+      "label": "Aws Batch Aws Session Token Env Var",
+      "description": "Env var holding an AWS session token, for temporary credentials.",
+      "required": false
     }
   }
 }

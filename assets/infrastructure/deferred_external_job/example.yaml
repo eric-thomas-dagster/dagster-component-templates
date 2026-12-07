@@ -54,3 +54,10 @@ attributes:
   # glue_job_name: daily-trades-etl
   # glue_job_arguments: {--run_date: "{partition_date}"}
   # glue_aws_region: us-east-1
+
+  # AWS Batch instead:
+  # backend: aws_batch
+  # aws_batch_job_queue: daily-trades-queue
+  # aws_batch_job_definition: daily-trades-job
+  # aws_batch_parameters: {run_date: "{partition_date}"}
+  # aws_batch_aws_region: us-east-1

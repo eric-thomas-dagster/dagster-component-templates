@@ -1,0 +1,13 @@
+type: dagster_community_components.ContextSqlToolServerComponent
+attributes:
+  resource_key: context_sql_tool_server
+  context_repo: your-org/your-context-repo
+  # context_ref: main
+  # context_path: context
+  # context_github_token_env_var: GITHUB_TOKEN
+  # context_ttl_seconds: 15
+  # warehouse_max_rows: 200
+  duckdb_path: /data/warehouse.duckdb
+  # sql_resource_key: snowflake_resource   # use this OR duckdb_path, not both
+  # allow: [context_status, list_metrics, list_tables, describe_table, run_metric, run_query]  # default: all
+  # mcp_server_resource_key: context_sql_tool_server_mcp   # share this toolset via server_resource_key -- requires duckdb_path

@@ -1,0 +1,896 @@
+"""ContextSqlToolServerComponent -- governed, read-only SQL access to a warehouse for an AI agent, gated by a
+"context repo" of YAML table/metric definitions fetched from GitHub (or a local directory in dev mode).
+
+Ported from a customer's ~800-line hand-rolled prototype (Hooli, `dagster-io/hooli-data-eng-pipelines`,
+branch `context-analyst-checkpoints`) into a real, reusable component -- same dual-mode shape as
+`github_pr_tools`/`agentic_pipeline_authoring_tools`/`dagster_instance_tools`/`dagster_workflow_tools`:
+  1. An importable toolset (`ContextSqlTools`, plus the component that registers it as a Dagster resource)
+     under `resource_key`.
+  2. A self-contained stdio MCP server: `python -m <dotted.path.to.this.module>` (duckdb_path mode only --
+     see "MCP server mode" below for why sql_resource_key can't run standalone).
+`mcp_server_resource_key`, if set, ALSO registers a stdio MCP-server-shaped resource so any mcp_servers-aware
+component can reference this server via `server_resource_key`.
+
+Context source: a GitHub repo (`context_repo`/`context_ref`/`context_path`), or a local directory in dev mode
+(`context_local_dir`, bypasses GitHub entirely). Files under `<context_path>/tables/*.yaml` define tables
+(hidden/masked columns, a required_filter every query against that table gets rewritten to apply, grain,
+columns, known issues); files under `<context_path>/metrics/*.yaml` define metrics (a `sql` query, or a
+table+expression pair). Re-fetched only when the branch head SHA changes, checked at most once per
+`context_ttl_seconds`.
+
+Warehouse: a DuckDB file (`duckdb_path`, opened read-only with external access disabled) OR an existing
+SQL resource (`sql_resource_key`, any resource in this repo exposing `.get_connection()`/`.get_engine()` --
+set exactly one of the two.
+
+Guardrail core (`sqlglot`, dialect "duckdb" -- even when the backend is `sql_resource_key`; see README's
+"SQL dialect" note for that limitation): exactly one statement, SELECT/CTE/UNION only (no
+Insert/Update/Delete/Create/Drop/Alter/Command), every real table qualified `{schema or 'main'}.{name}`
+must be a key in the context's own table definitions (no separate static allowlist), `select *` is banned
+only when an involved table has hidden/masked columns (`count(*)` is exempt), a hidden column can't even
+be selected (hard rejection), a masked column is allowed but redacted (`"***"`) at row-materialization time,
+and `required_filter` rewrites the AST to wrap the table in `(select * from t where <filter>) as <alias>`.
+
+Tools: `context_status()`, `list_metrics()`, `list_tables()`, `describe_table(table)`,
+`run_metric(metric, group_by=None, filters=None, limit=50)`, `run_query(sql)`.
+"""
+import os
+import re
+import sys
+import time
+from contextlib import nullcontext
+from typing import Any, Callable, Dict, List, Literal, Optional
+
+import dagster as dg
+from pydantic import Field, model_validator
+
+
+# BEGIN field-shape normalization (inlined per component; keep copies identical -- see tests/test_field_shapes.py)
+def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
+    """Accept the shapes people (and LLMs) naturally write for common boilerplate fields."""
+    if not isinstance(data, dict):
+        return data
+    out = dict(data)
+    for k in lists:  # List[str]: "a" / "a, b" -> ["a", "b"]; strip + drop empties
+        v = out.get(k)
+        if isinstance(v, str):
+            v = v.split(",")
+        if isinstance(v, (list, tuple)):
+            out[k] = [x.strip() if isinstance(x, str) else x for x in v if not (isinstance(x, str) and not x.strip())]
+    for k in csv:  # comma-separated str given as a list -> "a,b"
+        v = out.get(k)
+        if isinstance(v, (list, tuple, set)):
+            out[k] = ",".join(str(x).strip() for x in v)
+    for k in tags:  # Dict[str, str]: scalars -> str, ["k=v"] / ["k:v"] -> {k: v}
+        v = out.get(k)
+        if isinstance(v, (list, tuple)) and v and all(isinstance(x, str) and ("=" in x or ":" in x) for x in v):
+            v = dict((p.strip() for p in (x.split("=", 1) if "=" in x else x.split(":", 1))) for x in v)
+        if isinstance(v, dict):
+            out[k] = {str(a).strip(): (str(b).lower() if isinstance(b, bool) else str(b)) for a, b in v.items() if b is not None}
+    for k in strs:  # str (or Dict[str, str]) fields: a numeric-looking YAML scalar resolves to int/float/bool
+        v = out.get(k)
+        if isinstance(v, bool):
+            out[k] = "true" if v else "false"
+        elif isinstance(v, (int, float)):
+            out[k] = str(v)
+        elif isinstance(v, dict):
+            out[k] = {str(a): (("true" if b is True else "false") if isinstance(b, bool) else (str(b) if isinstance(b, (int, float)) else b)) for a, b in v.items()}
+    return out
+# END field-shape normalization
+
+
+class ContextSqlToolError(Exception):
+    """A guardrail/user-facing failure (unknown table/metric, rejected SQL, bad filter) -- distinct from an
+    unexpected crash, so `call()` can shape it into a clean {"error": ...} without a traceback."""
+
+
+# ── Context-repo fetching + parsing ──────────────────────────────────────────────────────────────────────
+def _ctx_gh_call(method: str, repo: str, path: str, *, token: Optional[str], params: Optional[Dict[str, Any]] = None) -> Any:
+    import requests
+    headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    resp = requests.request(method, f"https://api.github.com/repos/{repo}{path}", headers=headers, params=params, timeout=30)
+    if resp.status_code >= 400:
+        raise ContextSqlToolError(f"GitHub {method} {path} failed ({resp.status_code}): {resp.text[:300]}")
+    return resp.json() if resp.content else {}
+
+
+def _ctx_branch_head_sha(repo: str, ref: str, *, token: Optional[str]) -> str:
+    return _ctx_gh_call("GET", repo, f"/commits/{ref}", token=token)["sha"]
+
+
+def _ctx_fetch_tree(repo: str, sha: str, *, token: Optional[str]) -> List[Dict[str, Any]]:
+    return _ctx_gh_call("GET", repo, f"/git/trees/{sha}", token=token, params={"recursive": "1"})["tree"]
+
+
+def _ctx_fetch_file(repo: str, path: str, sha: str, *, token: Optional[str]) -> str:
+    import base64
+    item = _ctx_gh_call("GET", repo, f"/contents/{path}", token=token, params={"ref": sha})
+    return base64.b64decode(item["content"]).decode("utf-8")
+
+
+def _ctx_table_key(table_name: str) -> str:
+    """Normalize a table def's own `table:` name the same way a query's real tables are qualified --
+    `{schema or 'main'}.{name}`.lower() -- so `table: orders` in a context file matches an unqualified
+    `FROM orders` AND an explicit `FROM main.orders`."""
+    name = str(table_name).strip().lower()
+    return name if "." in name else f"main.{name}"
+
+
+def _ctx_classify_doc(path_rel: str, text: str, tables: Dict[str, Dict[str, Any]], metrics: Dict[str, Dict[str, Any]], problems: List[Dict[str, Any]]) -> None:
+    """Parse one context-repo YAML file and file it into `tables`/`metrics`, or into `problems` if it's
+    malformed or missing its required key -- never raises (a bad file in the context repo must not take
+    down every other definition alongside it)."""
+    import yaml
+
+    try:
+        data = yaml.safe_load(text)
+    except Exception as e:  # noqa: BLE001 -- a bad YAML file is data, not a crash
+        problems.append({"path": path_rel, "error": f"invalid YAML: {e}"})
+        return
+    if not isinstance(data, dict):
+        problems.append({"path": path_rel, "error": "expected a YAML mapping at the top level"})
+        return
+    data = dict(data)
+    data["_source"] = path_rel
+    parts = path_rel.split("/")
+    parent_dir = parts[-2] if len(parts) >= 2 else ""
+
+    if parent_dir == "tables":
+        if not data.get("table"):
+            problems.append({"path": path_rel, "error": "tables/*.yaml file missing required 'table' key"})
+            return
+        key = _ctx_table_key(data["table"])
+        tables[key] = {
+            "table": data["table"],
+            "hidden_columns": list(data.get("hidden_columns") or []),
+            "masked_columns": list(data.get("masked_columns") or []),
+            "required_filter": data.get("required_filter"),
+            "description": data.get("description"),
+            "grain": data.get("grain"),
+            "columns": dict(data.get("columns") or {}),
+            "known_issues": list(data.get("known_issues") or []),
+            "_source": path_rel,
+        }
+    elif parent_dir == "metrics":
+        if not data.get("name"):
+            problems.append({"path": path_rel, "error": "metrics/*.yaml file missing required 'name' key"})
+            return
+        kind = data.get("kind") or "query"
+        if kind == "query" and not data.get("sql"):
+            problems.append({"path": path_rel, "error": f"metric {data['name']!r}: kind=='query' requires 'sql'"})
+            return
+        if kind != "query" and not (data.get("table") and data.get("expression")):
+            problems.append({"path": path_rel, "error": f"metric {data['name']!r}: kind={kind!r} requires both 'table' and 'expression'"})
+            return
+        metrics[data["name"]] = {
+            "name": data["name"], "kind": kind, "sql": data.get("sql"), "table": data.get("table"),
+            "dimensions": list(data.get("dimensions") or []), "expression": data.get("expression"),
+            "filter": data.get("filter"), "description": data.get("description"), "owner": data.get("owner"),
+            "_source": path_rel,
+        }
+    # else: not a context definition file (e.g. a README.md alongside tables/ and metrics/) -- ignored, not a problem.
+# END context-repo fetching + parsing
+
+
+# ── SQL guardrail core (sqlglot, dialect "duckdb") ───────────────────────────────────────────────────────
+_SQL_FILTER_OPS = frozenset({"=", "!=", "<", "<=", ">", ">=", "in"})
+_SQL_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def _sql_build_filter_where(filters: Optional[List[Dict[str, Any]]]) -> (Optional[str], List[Any]):
+    """filter dicts {"column","op","value"} -> a parameterized WHERE fragment ('?' placeholders) + the
+    bound params, in filter order. `column`/`op` are validated against a strict allowlist and interpolated
+    directly as SQL text (never as a bind value) -- only `value` ever travels as a '?' param. The composed
+    SQL this feeds into still goes through `_sql_validate_and_rewrite` same as any other query, so a filter
+    naming a hidden column is still rejected and one naming a masked column is still redacted -- this
+    function only needs to stop a filter dict from injecting arbitrary SQL via `column`/`op` themselves."""
+    if not filters:
+        return None, []
+    clauses: List[str] = []
+    params: List[Any] = []
+    for f in filters:
+        col, op, val = f.get("column"), f.get("op"), f.get("value")
+        if not col or not _SQL_IDENT_RE.match(str(col)):
+            raise ContextSqlToolError(f"invalid filter column name: {col!r}")
+        if op not in _SQL_FILTER_OPS:
+            raise ContextSqlToolError(f"invalid filter op {op!r}; must be one of {sorted(_SQL_FILTER_OPS)}")
+        if op == "in":
+            if not isinstance(val, (list, tuple)) or not val:
+                raise ContextSqlToolError("filter op 'in' requires a non-empty list value")
+            clauses.append(f"{col} IN ({', '.join(['?'] * len(val))})")
+            params.extend(val)
+        else:
+            clauses.append(f"{col} {op} ?")
+            params.append(val)
+    return " AND ".join(clauses), params
+
+
+def _sql_validate_and_rewrite(sql: str, tables: Dict[str, Dict[str, Any]], *, dialect: str = "duckdb") -> Dict[str, Any]:
+    """The guardrail core. Returns {"sql": rewritten_sql, "applied": [...], "masked_columns": {...}, "error": None}
+    on success, or {"sql": None, "applied": [], "masked_columns": set(), "error": "<reason>"} on rejection --
+    functionally the hand-rolled reference's (rewritten_sql, applied_rules, rejection_reason) 3-tuple, as a
+    dict so the two "nothing to apply" and "no masking happened" cases aren't ambiguous with a positional None.
+    """
+    import sqlglot
+    from sqlglot import exp
+
+    empty = {"sql": None, "applied": [], "masked_columns": set()}
+
+    try:
+        statements = [s for s in sqlglot.parse(sql, dialect=dialect) if s is not None]
+    except Exception as e:  # noqa: BLE001 -- a bad/malicious SQL string is data, not a crash
+        return {**empty, "error": f"could not parse SQL: {e}"}
+    if len(statements) != 1:
+        return {**empty, "error": "Send exactly one statement."}
+    stmt = statements[0]
+
+    banned = (exp.Insert, exp.Update, exp.Delete, exp.Create, exp.Drop, exp.Alter, exp.Command)
+    if isinstance(stmt, banned):
+        return {**empty, "error": f"statement type {type(stmt).__name__} is not allowed; only SELECT/CTE/UNION statements may be run."}
+    if not (isinstance(stmt, (exp.Select, exp.Union, exp.With)) or stmt.find(exp.Select) is not None):
+        return {**empty, "error": "only SELECT/CTE/UNION statements are allowed."}
+
+    cte_names = {c.alias.lower() for c in stmt.find_all(exp.CTE) if c.alias}
+    real_tables: List[Any] = []  # (table_node, qualified_key)
+    for t in stmt.find_all(exp.Table):
+        if t.name and t.name.lower() in cte_names:
+            continue  # a FROM reference to a CTE's own alias, not a real table
+        key = f"{(t.db or 'main').lower()}.{t.name.lower()}"
+        real_tables.append((t, key))
+
+    unknown = sorted({key for _, key in real_tables if key not in tables})
+    if unknown:
+        return {**empty, "error": f"table(s) not defined in context: {', '.join(unknown)}"}
+
+    involved_defs = [tables[key] for _, key in real_tables]
+    hidden_set = {c.lower() for d in involved_defs for c in (d.get("hidden_columns") or [])}
+    masked_set = {c.lower() for d in involved_defs for c in (d.get("masked_columns") or [])}
+
+    # select *: scoped to the real table(s) DIRECTLY in that particular SELECT's own FROM/JOIN -- not every
+    # table anywhere in the whole statement. Without this, "SELECT * FROM _metric" (run_metric's own CTE
+    # wrapper, selecting from a CTE that merely references a sensitive table several scopes down) would be
+    # rejected for a table it never even mentions by name. A star still CANNOT bypass hidden/masked columns
+    # by adding a layer of nesting -- `select * from (select * from orders) sub` is still rejected, because
+    # the INNER scope's own star is still directly over `orders`.
+    try:
+        from sqlglot.optimizer.scope import build_scope
+        scopes = list(build_scope(stmt).traverse())
+    except Exception:  # noqa: BLE001 -- fall back to the conservative (whole-statement) check below
+        scopes = None
+    if scopes is not None:
+        for scope in scopes:
+            direct_stars = [e for e in scope.expression.selects if isinstance(e, exp.Star)]
+            if not direct_stars:
+                continue
+            local_keys = {
+                f"{(src.db or 'main').lower()}.{src.name.lower()}"
+                for src in scope.sources.values() if isinstance(src, exp.Table)
+            }
+            if any((tables.get(k) or {}).get("hidden_columns") or (tables.get(k) or {}).get("masked_columns") for k in local_keys):
+                return {**empty, "error": "select * is not allowed on a table with hidden or masked columns; list columns explicitly."}
+    else:
+        has_real_star = any(not isinstance(star.parent, exp.Count) for star in stmt.find_all(exp.Star))
+        if has_real_star and (hidden_set or masked_set):
+            return {**empty, "error": "select * is not allowed on a table with hidden or masked columns; list columns explicitly."}
+
+    for col in stmt.find_all(exp.Column):
+        if col.name and col.name.lower() in hidden_set:
+            return {**empty, "error": f"column {col.name!r} is hidden and cannot be selected."}
+
+    applied: List[str] = []
+    referenced_masked = sorted({col.name.lower() for col in stmt.find_all(exp.Column) if col.name and col.name.lower() in masked_set})
+    if referenced_masked:
+        applied.append(f"masked columns redacted: {', '.join(referenced_masked)}")
+
+    for t, key in real_tables:
+        required_filter = tables[key].get("required_filter")
+        if not required_filter:
+            continue
+        alias_name = t.alias or t.name
+        inner = sqlglot.parse_one(f"SELECT * FROM {t.name} WHERE ({required_filter})", dialect=dialect)
+        subq = exp.Subquery(this=inner, alias=exp.TableAlias(this=exp.to_identifier(alias_name)))
+        t.replace(subq)
+        applied.append(f"required_filter applied to {tables[key]['table']}: {required_filter}")
+
+    return {"sql": stmt.sql(dialect=dialect), "applied": applied, "masked_columns": masked_set, "error": None}
+# END SQL guardrail core
+
+
+# ── Warehouse execution (DuckDB file, or any .get_connection()/.get_engine() resource) ──────────────────
+def _sql_connection_cm(resource: Any):
+    """Same acquisition idiom as `sql_asset`'s own `_resolve_connection`: some resources' `.get_connection()`
+    is already a context manager, others return a raw DBAPI connection directly -- normalize both to
+    `with ... as conn`. Falls back to `.get_engine().raw_connection()` for a resource (e.g. `sql_url_resource`)
+    that exposes only `get_engine()`."""
+    if hasattr(resource, "get_connection"):
+        raw_or_cm = resource.get_connection()
+        return raw_or_cm if hasattr(raw_or_cm, "__enter__") else nullcontext(raw_or_cm)
+    if hasattr(resource, "get_engine"):
+        return nullcontext(resource.get_engine().raw_connection())
+    raise ContextSqlToolError(f"sql_resource_key resource {resource!r} must expose .get_connection() or .get_engine().")
+
+
+def _run_sql(sql: str, params: Optional[List[Any]], *, duckdb_path: Optional[str], sql_resource_getter: Optional[Callable[[], Any]], max_rows: int) -> (List[str], List[List[Any]], bool):
+    """Executes `sql` against whichever backend is configured and returns (columns, rows, truncated).
+    `fetchmany(max_rows + 1)`: if that returns more than `max_rows` rows, the result was truncated -- the
+    extra (max_rows + 1)-th row is dropped, never returned, only used to detect the truncation."""
+    if duckdb_path:
+        import duckdb
+        conn_cm = nullcontext(duckdb.connect(duckdb_path, read_only=True, config={"enable_external_access": False}))
+    else:
+        if sql_resource_getter is None:
+            raise ContextSqlToolError("no warehouse backend configured (set duckdb_path or sql_resource_key).")
+        conn_cm = _sql_connection_cm(sql_resource_getter())
+
+    with conn_cm as conn:
+        # conn.cursor() works uniformly here: DuckDB's connection supports it (confirmed live) same as any
+        # other DBAPI connection sql_resource_key might hand back -- one call shape for both backends,
+        # rather than branching on which backend is configured.
+        cursor = conn.cursor()
+        cursor.execute(sql, params) if params else cursor.execute(sql)
+        columns = [d[0] for d in (cursor.description or [])]
+        rows = [list(r) for r in cursor.fetchmany(max_rows + 1)]
+        truncated = len(rows) > max_rows
+        rows = rows[:max_rows]
+        try:
+            conn.close()
+        except Exception:  # noqa: BLE001 -- best-effort close, never fails the call over it
+            pass
+        return columns, rows, truncated
+
+
+def _redact_rows(columns: List[str], rows: List[List[Any]], masked_columns: set) -> List[List[Any]]:
+    if not masked_columns:
+        return rows
+    masked_idx = {i for i, c in enumerate(columns) if c.lower() in masked_columns}
+    if not masked_idx:
+        return rows
+    return [[("***" if i in masked_idx else v) for i, v in enumerate(row)] for row in rows]
+# END warehouse execution
+
+
+ALL_TOOLS = ("context_status", "list_metrics", "list_tables", "describe_table", "run_metric", "run_query")
+
+
+class ContextSqlTools:
+    """Governed, read-only SQL access to a warehouse, gated by a context repo of table/metric YAML
+    definitions. `call(tool, args)` is the one safe entry point (allow-list, audit, size cap, error
+    shaping); the `t_*` methods are the raw implementations."""
+
+    def __init__(
+        self, *,
+        context_repo: Optional[str] = None, context_ref: str = "main", context_path: str = "context",
+        context_github_token: Optional[str] = None, context_local_dir: Optional[str] = None,
+        context_ttl_seconds: float = 15.0,
+        warehouse_max_rows: int = 200,
+        duckdb_path: Optional[str] = None, sql_resource_getter: Optional[Callable[[], Any]] = None,
+        allow: Optional[List[str]] = None, max_result_chars: int = 20000,
+        audit: Optional[Callable[[str], None]] = None,
+    ):
+        import logging
+        self.context_repo = context_repo
+        self.context_ref = context_ref
+        self.context_path = context_path.strip("/")
+        self.context_github_token = context_github_token
+        self.context_local_dir = context_local_dir
+        self.context_ttl_seconds = max(0.0, float(context_ttl_seconds))
+        self.warehouse_max_rows = max(1, int(warehouse_max_rows))
+        self.duckdb_path = duckdb_path
+        self.sql_resource_getter = sql_resource_getter
+
+        if allow is None:
+            allow = list(ALL_TOOLS)
+        unknown = sorted(set(allow) - set(ALL_TOOLS))
+        if unknown:
+            raise ValueError(f"unknown tool(s) in allow: {unknown}; valid: {list(ALL_TOOLS)}")
+        self.allow = frozenset(allow)
+        self.max_result_chars = max(2000, int(max_result_chars))
+        self._audit = audit or (lambda line: logging.getLogger("context_sql_tool_server.audit").info(line))
+
+        self._tables: Dict[str, Dict[str, Any]] = {}
+        self._metrics: Dict[str, Dict[str, Any]] = {}
+        self._problems: List[Dict[str, Any]] = []
+        self._commit: Optional[str] = None
+        self._loaded = False
+        self._last_check = 0.0
+
+    def tool_names(self) -> List[str]:
+        return [t for t in ALL_TOOLS if t in self.allow]
+
+    def call(self, tool: str, args: Optional[Dict[str, Any]] = None, *, run_id: Optional[str] = None) -> Dict[str, Any]:
+        import json
+        args = dict(args or {})
+        try:
+            self._audit(f"context_sql_tool_server call tool={tool} args={json.dumps(args, default=str)[:300]}")
+        except Exception:  # an audit sink must never break a call
+            pass
+        if tool not in ALL_TOOLS:
+            return {"error": f"unknown tool {tool!r}; available: {self.tool_names()}"}
+        if tool not in self.allow:
+            return {"error": f"tool {tool!r} is not enabled (allowed: {self.tool_names()})"}
+        try:
+            result = getattr(self, f"t_{tool}")(**args)
+        except ContextSqlToolError as e:
+            result = {"error": str(e)}
+        except TypeError as e:
+            return {"error": f"bad arguments for {tool}: {e}"}
+        except Exception as e:  # noqa: BLE001 -- surface as data, the agent loop must not crash
+            return {"error": f"{tool} failed: {type(e).__name__}: {str(e).splitlines()[0][:300] if str(e) else ''}"}
+        return self._fit(result)
+
+    def _fit(self, result):
+        import json
+        cap = self.max_result_chars
+        text = json.dumps(result, default=str)
+        if len(text) <= cap:
+            return result
+        return {"truncated": True, "preview": text[: max(0, cap - 40)]}
+
+    # -- context-repo refresh -------------------------------------------------------------------------------
+    def _ensure_fresh(self, force: bool = False) -> None:
+        now = time.time()
+        if not force and self._loaded and (now - self._last_check) < self.context_ttl_seconds:
+            return
+        if self.context_local_dir:
+            self._load_local()
+            self._commit = "local"
+            self._last_check = now
+            self._loaded = True
+            return
+        if not self.context_repo:
+            raise ContextSqlToolError("no context source configured (set context_repo or context_local_dir).")
+        sha = _ctx_branch_head_sha(self.context_repo, self.context_ref, token=self.context_github_token)
+        self._last_check = now
+        if force or sha != self._commit or not self._loaded:
+            self._load_github(sha)
+            self._commit = sha
+        self._loaded = True
+
+    def _load_github(self, sha: str) -> None:
+        tables: Dict[str, Dict[str, Any]] = {}
+        metrics: Dict[str, Dict[str, Any]] = {}
+        problems: List[Dict[str, Any]] = []
+        prefix = f"{self.context_path}/" if self.context_path else ""
+        entries = _ctx_fetch_tree(self.context_repo, sha, token=self.context_github_token)
+        for entry in entries:
+            path = entry.get("path", "")
+            if entry.get("type") != "blob" or not path.startswith(prefix) or not path.endswith((".yaml", ".yml")):
+                continue
+            rel = path[len(prefix):] if prefix else path
+            try:
+                text = _ctx_fetch_file(self.context_repo, path, sha, token=self.context_github_token)
+            except ContextSqlToolError as e:
+                problems.append({"path": rel, "error": str(e)})
+                continue
+            _ctx_classify_doc(rel, text, tables, metrics, problems)
+        self._tables, self._metrics, self._problems = tables, metrics, problems
+
+    def _load_local(self) -> None:
+        tables: Dict[str, Dict[str, Any]] = {}
+        metrics: Dict[str, Dict[str, Any]] = {}
+        problems: List[Dict[str, Any]] = []
+        root = self.context_local_dir
+        for dirpath, _dirnames, filenames in os.walk(root):
+            for fn in filenames:
+                if not fn.endswith((".yaml", ".yml")):
+                    continue
+                full = os.path.join(dirpath, fn)
+                rel = os.path.relpath(full, root).replace(os.sep, "/")
+                try:
+                    with open(full, "r", encoding="utf-8") as f:
+                        text = f.read()
+                except OSError as e:
+                    problems.append({"path": rel, "error": str(e)})
+                    continue
+                _ctx_classify_doc(rel, text, tables, metrics, problems)
+        self._tables, self._metrics, self._problems = tables, metrics, problems
+
+    def _short_sha(self) -> Optional[str]:
+        # 7-char short SHA (matches the hand-rolled reference) -- short enough to show in a tool result or a
+        # log line without it dominating, and git's own `--short` default is also 7 chars for a repo this size.
+        return (self._commit or None) if self._commit == "local" else ((self._commit or "")[:7] or None)
+
+    # -- query execution -------------------------------------------------------------------------------------
+    def _execute_guarded(self, sql: str, params: Optional[List[Any]] = None) -> Dict[str, Any]:
+        guard = _sql_validate_and_rewrite(sql, self._tables)
+        if guard["error"]:
+            raise ContextSqlToolError(guard["error"])
+        columns, rows, truncated = _run_sql(
+            guard["sql"], params, duckdb_path=self.duckdb_path, sql_resource_getter=self.sql_resource_getter,
+            max_rows=self.warehouse_max_rows,
+        )
+        rows = _redact_rows(columns, rows, guard["masked_columns"])
+        return {
+            "columns": columns, "rows": rows, "truncated": truncated, "sql": guard["sql"],
+            "context_applied": guard["applied"], "context_sha": self._short_sha(),
+        }
+
+    # -- tools -------------------------------------------------------------------------------------------------
+    def t_context_status(self) -> Dict[str, Any]:
+        self._ensure_fresh()
+        return {
+            "repo": self.context_repo, "ref": self.context_ref, "commit": self._short_sha(),
+            "tables": sorted(d["table"] for d in self._tables.values()),
+            "metrics": sorted(self._metrics.keys()),
+            "problems": list(self._problems),
+        }
+
+    def t_list_metrics(self) -> List[Dict[str, Any]]:
+        self._ensure_fresh()
+        return [
+            {"name": m["name"], "description": m["description"], "kind": m["kind"], "dimensions": m["dimensions"], "owner": m["owner"]}
+            for m in sorted(self._metrics.values(), key=lambda x: x["name"])
+        ]
+
+    def t_list_tables(self) -> List[Dict[str, Any]]:
+        self._ensure_fresh()
+        return [
+            {"table": d["table"], "description": d["description"], "grain": d["grain"]}
+            for d in sorted(self._tables.values(), key=lambda x: x["table"])
+        ]
+
+    def t_describe_table(self, table: str) -> Dict[str, Any]:
+        self._ensure_fresh()
+        key = _ctx_table_key(table)
+        d = self._tables.get(key)
+        if not d:
+            raise ContextSqlToolError(f"table {table!r} is not defined in context")
+        hidden = {c.lower() for c in d["hidden_columns"]}
+        masked = {c.lower() for c in d["masked_columns"]}
+        columns: List[Dict[str, Any]] = []
+        for col_name, col_meta in (d["columns"] or {}).items():
+            if col_name.lower() in hidden:
+                continue  # hidden columns never appear, even here
+            col_type, col_desc = None, None
+            if isinstance(col_meta, dict):
+                col_type, col_desc = col_meta.get("type"), col_meta.get("description")
+            elif isinstance(col_meta, str):
+                col_desc = col_meta
+            columns.append({"column": col_name, "type": col_type, "description": col_desc, "masked": col_name.lower() in masked})
+
+        visible_cols = [c for c in (d["columns"] or {}) if c.lower() not in hidden]
+        sample: Any
+        try:
+            select_list = ", ".join(visible_cols) if visible_cols else "*"
+            sample_sql = f"SELECT {select_list} FROM {d['table']} LIMIT 5"
+            sample_result = self._execute_guarded(sample_sql)
+            sample = {"columns": sample_result["columns"], "rows": sample_result["rows"]}
+        except ContextSqlToolError as e:
+            sample = {"error": str(e)}
+
+        return {
+            "table": d["table"], "description": d["description"], "grain": d["grain"],
+            "columns": columns, "known_issues": d["known_issues"],
+            "sample": sample, "defined_in": d["_source"], "context_commit": self._short_sha(),
+        }
+
+    def t_run_metric(self, metric: str, group_by: Optional[List[str]] = None, filters: Optional[List[Dict[str, Any]]] = None, limit: int = 50) -> Dict[str, Any]:
+        self._ensure_fresh()
+        m = self._metrics.get(metric)
+        if not m:
+            raise ContextSqlToolError(f"metric {metric!r} is not defined in context")
+        group_by = list(group_by or [])
+        for g in group_by:
+            if not _SQL_IDENT_RE.match(str(g)):
+                raise ContextSqlToolError(f"invalid group_by column name: {g!r}")
+        where_sql, params = _sql_build_filter_where(filters)
+
+        if m["kind"] == "query":
+            base = m["sql"].rstrip().rstrip(";")
+            sql = f"WITH _metric AS ({base}) SELECT * FROM _metric"
+            if where_sql:
+                sql += f" WHERE {where_sql}"
+            if group_by:
+                sql += " GROUP BY " + ", ".join(group_by)
+            sql += f" LIMIT {int(limit)}"
+        else:
+            select_list = [*group_by, f"{m['expression']} AS value"]
+            sql = f"SELECT {', '.join(select_list)} FROM {m['table']}"
+            wheres = []
+            if m.get("filter"):
+                wheres.append(f"({m['filter']})")
+            if where_sql:
+                wheres.append(where_sql)
+            if wheres:
+                sql += " WHERE " + " AND ".join(wheres)
+            if group_by:
+                sql += " GROUP BY " + ", ".join(group_by)
+            sql += f" LIMIT {int(limit)}"
+
+        result = self._execute_guarded(sql, params or None)
+        result["definition_from"] = m["_source"]
+        return result
+
+    def t_run_query(self, sql: str) -> Dict[str, Any]:
+        self._ensure_fresh()
+        return self._execute_guarded(sql)
+
+
+def _this_module_name() -> str:
+    """The real importable dotted path for `python -m <this>` -- `__name__` alone is `"__main__"` both for
+    `python component.py` and for `python -m dotted.path`; `__spec__.name` is the real dotted path only the
+    `-m` form sets. Same mechanism as every other dual-mode tool component's own copy."""
+    if __spec__ is not None:
+        return __spec__.name
+    raise RuntimeError(
+        "context_sql_tool_server's mcp_server_resource_key path must be run as `python -m <dotted.path.to.this.module>`, "
+        "not `python component.py` directly. See README.md."
+    )
+
+
+class _McpServerShapeResource(dg.ConfigurableResource):
+    """Minimal MCPServerResource-shaped resource (name/type/command/url/env/headers/headers_env) -- inlined
+    here rather than imported (confirmed not importable across components). Same copy every other dual-mode
+    tool component in this repo carries."""
+
+    name: str
+    type: Literal["http", "sse", "stdio"] = "stdio"
+    command: Optional[List[str]] = None
+    url: Optional[str] = None
+    env: Optional[Dict[str, str]] = None
+    headers: Optional[Dict[str, str]] = None
+    headers_env: Optional[Dict[str, str]] = None
+    live_env_passthrough: Optional[List[str]] = None
+
+    def model_dump(self, *args, **kwargs):
+        dumped = super().model_dump(*args, **kwargs)
+        passthrough = dumped.pop("live_env_passthrough", None)
+        if dumped.get("type") == "stdio" and passthrough:
+            env = dict(dumped.get("env") or {})
+            for var_name in passthrough:
+                value = os.environ.get(var_name)
+                if value:
+                    env[var_name] = value
+            dumped["env"] = env
+        return dumped
+
+
+class ContextSqlToolServerComponent(dg.Component, dg.Model, dg.Resolvable):
+    """Governed, read-only SQL access to a warehouse for an AI agent, gated by a context repo of table/metric
+    YAML definitions. Registers a resource (default key `context_sql_tool_server`); set
+    `mcp_server_resource_key` to also register a stdio MCP-server resource (duckdb_path backend only)."""
+
+    resource_key: str = Field(default="context_sql_tool_server", description="Resource key the toolset is registered under.")
+
+    # -- context source ------------------------------------------------------------------------------------
+    context_repo: Optional[str] = Field(default=None, description="GitHub repository the context definitions live in, 'owner/repo'. Set exactly one of context_repo / context_local_dir.")
+    context_ref: str = Field(default="main", description="Branch (or tag/SHA) context_repo's definitions are read from.")
+    context_path: str = Field(default="context", description="Path, within context_repo, to the directory containing tables/*.yaml and metrics/*.yaml.")
+    context_github_token_env_var: Optional[str] = Field(default=None, description="Env var holding a GitHub token for reading context_repo. Unset: unauthenticated (fine for a public repo, rate-limited).")
+    context_local_dir: Optional[str] = Field(
+        default=None,
+        description=(
+            "Dev-mode escape hatch: a local directory (already at the context root -- containing tables/ and "
+            "metrics/ subdirectories directly, not context_repo's own context_path prefix) read instead of "
+            "GitHub, bypassing it entirely. Set exactly one of context_repo / context_local_dir."
+        ),
+    )
+    context_ttl_seconds: float = Field(default=15.0, description="Seconds between re-checking the context repo's branch head SHA. The full tree + file contents are only re-fetched if that SHA actually changed since the last check.")
+
+    # -- warehouse backend -----------------------------------------------------------------------------------
+    warehouse_max_rows: int = Field(default=200, description="Row cap per query. Detected via fetchmany(max_rows + 1); the result's `truncated` flag is set when more rows existed.")
+    duckdb_path: Optional[str] = Field(
+        default=None,
+        description=(
+            "Path to a DuckDB database file, opened read-only (duckdb.connect(path, read_only=True, "
+            "config={'enable_external_access': False})) -- no writes, no external file/HTTP access from SQL "
+            "even if a query could otherwise reach it. Set exactly one of duckdb_path / sql_resource_key."
+        ),
+    )
+    sql_resource_key: Optional[str] = Field(
+        default=None,
+        description=(
+            "Key of an existing registered resource exposing .get_connection() (a DBAPI connection, directly "
+            "or via its own @contextmanager -- same contract as sql_asset's resource_key) or .get_engine() (a "
+            "SQLAlchemy engine, e.g. sql_url_resource). Set exactly one of duckdb_path / sql_resource_key. "
+            "NOTE: this asset's required_resource_keys names it, Dagster's own hard requirement for reading a "
+            "resource dynamically by name -- a project that hasn't registered this resource yet can't load "
+            "(dg check defs / dg dev fail) until it is. Also NOTE: mcp_server_resource_key (a standalone stdio "
+            "subprocess with no Dagster resource system of its own) is incompatible with sql_resource_key -- "
+            "use duckdb_path if you need the standalone MCP server form."
+        ),
+    )
+
+    # -- guardrails / dispatch ----------------------------------------------------------------------------------
+    allow: Optional[List[str]] = Field(default=None, description=f"Hard allow-list of tools (default: all). Valid: {', '.join(ALL_TOOLS)}.")
+    max_result_chars: int = Field(default=20000, description="Upper bound on the serialized size of any tool result.")
+    mcp_server_resource_key: Optional[str] = Field(
+        default=None,
+        description=(
+            "If set, ALSO registers a stdio MCP-server-shaped resource under this key (python -m this module). "
+            "Requires duckdb_path (not sql_resource_key) -- a standalone subprocess has no Dagster resource "
+            "system to resolve sql_resource_key against. Any mcp_servers-aware component can then reference it "
+            "via server_resource_key."
+        ),
+    )
+    mcp_extra_env_vars: Optional[List[str]] = Field(default=None, description="mcp_server_resource_key only. Extra env var NAMES to copy into the spawned MCP server's env (context_github_token_env_var, if set, is always passed through).")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_field_shapes(cls, data):
+        return coerce_field_shapes(data, lists=("allow", "mcp_extra_env_vars"), csv=(), tags=())
+
+    @model_validator(mode="after")
+    def _validate_context_source(self):
+        if bool(self.context_repo) == bool(self.context_local_dir):
+            raise ValueError("ContextSqlToolServerComponent: set exactly one of `context_repo` or `context_local_dir` -- not both, not neither.")
+        return self
+
+    @model_validator(mode="after")
+    def _validate_warehouse_backend(self):
+        if bool(self.duckdb_path) == bool(self.sql_resource_key):
+            raise ValueError("ContextSqlToolServerComponent: set exactly one of `duckdb_path` or `sql_resource_key` -- not both, not neither.")
+        return self
+
+    @model_validator(mode="after")
+    def _validate_mcp_server_backend(self):
+        if self.mcp_server_resource_key and self.sql_resource_key:
+            raise ValueError(
+                "ContextSqlToolServerComponent: mcp_server_resource_key requires duckdb_path -- a standalone "
+                "stdio MCP server subprocess has no Dagster resource system to resolve sql_resource_key against."
+            )
+        return self
+
+    @classmethod
+    def get_form_config(cls):
+        from dagster.components.resolved.form_config import ComponentFormConfig
+        return ComponentFormConfig(label="Context Sql Tool Server", editable=True)
+
+    def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        context_repo = self.context_repo
+        context_ref = self.context_ref
+        context_path = self.context_path
+        context_github_token_env_var = self.context_github_token_env_var
+        context_local_dir = self.context_local_dir
+        context_ttl_seconds = self.context_ttl_seconds
+        warehouse_max_rows = self.warehouse_max_rows
+        duckdb_path = self.duckdb_path
+        sql_resource_key = self.sql_resource_key
+        allow = list(self.allow) if self.allow else None
+        if allow is not None:
+            bad = sorted(set(allow) - set(ALL_TOOLS))
+            if bad:
+                raise ValueError(f"unknown tool(s) in allow: {bad}; valid: {list(ALL_TOOLS)}")
+        max_chars = int(self.max_result_chars)
+
+        def _init(init_context: dg.InitResourceContext) -> ContextSqlTools:
+            sql_resource_getter = (lambda: getattr(init_context.resources, sql_resource_key)) if sql_resource_key else None
+            return ContextSqlTools(
+                context_repo=context_repo, context_ref=context_ref, context_path=context_path,
+                context_github_token=(os.environ.get(context_github_token_env_var) if context_github_token_env_var else None),
+                context_local_dir=context_local_dir, context_ttl_seconds=context_ttl_seconds,
+                warehouse_max_rows=warehouse_max_rows, duckdb_path=duckdb_path, sql_resource_getter=sql_resource_getter,
+                allow=allow, max_result_chars=max_chars,
+            )
+
+        res = dg.ResourceDefinition(
+            resource_fn=_init,
+            required_resource_keys={sql_resource_key} if sql_resource_key else None,
+            description="Governed, read-only SQL access to a warehouse, gated by a context repo of table/metric definitions.",
+        )
+        resources: Dict[str, Any] = {self.resource_key: res}
+
+        if self.mcp_server_resource_key:
+            mcp_env: Dict[str, str] = {
+                "CONTEXT_SQL_TOOL_SERVER_CONTEXT_REF": context_ref,
+                "CONTEXT_SQL_TOOL_SERVER_CONTEXT_PATH": context_path,
+                "CONTEXT_SQL_TOOL_SERVER_CONTEXT_TTL_SECONDS": str(context_ttl_seconds),
+                "CONTEXT_SQL_TOOL_SERVER_WAREHOUSE_MAX_ROWS": str(warehouse_max_rows),
+                "CONTEXT_SQL_TOOL_SERVER_DUCKDB_PATH": duckdb_path or "",
+                "CONTEXT_SQL_TOOL_SERVER_MAX_CHARS": str(max_chars),
+            }
+            if context_repo:
+                mcp_env["CONTEXT_SQL_TOOL_SERVER_CONTEXT_REPO"] = context_repo
+            if context_local_dir:
+                mcp_env["CONTEXT_SQL_TOOL_SERVER_CONTEXT_LOCAL_DIR"] = context_local_dir
+            if context_github_token_env_var:
+                mcp_env["CONTEXT_SQL_TOOL_SERVER_CONTEXT_GITHUB_TOKEN_ENV_VAR"] = context_github_token_env_var
+            if allow:
+                mcp_env["CONTEXT_SQL_TOOL_SERVER_ALLOW"] = ",".join(allow)
+            passthrough = ([context_github_token_env_var] if context_github_token_env_var else []) + list(self.mcp_extra_env_vars or [])
+            resources[self.mcp_server_resource_key] = _McpServerShapeResource(
+                name=self.mcp_server_resource_key, type="stdio", command=[sys.executable, "-m", _this_module_name()],
+                env=mcp_env, live_env_passthrough=passthrough,
+            )
+
+        return dg.Definitions(resources=resources)
+
+
+# ── stdio MCP server entrypoint:  python -m <this module>  (or  python component.py) ────────────────────
+def build_mcp_server(tools: ContextSqlTools):
+    """MCP server (official `mcp` package) exposing exactly the allowed tools. Works on mcp 1.x and 2.x."""
+    try:  # mcp 2.x renamed FastMCP -> MCPServer (mcp.server.fastmcp now raises ModuleNotFoundError)
+        from mcp.server.mcpserver import MCPServer as _Server
+    except ImportError:  # mcp 1.x
+        from mcp.server.fastmcp import FastMCP as _Server
+
+    try:  # the SDK's own ToolError, not this module's ContextSqlToolError
+        from mcp.server.mcpserver.exceptions import ToolError as _SdkToolError  # mcp 2.x
+    except ImportError:
+        from mcp.server.fastmcp.exceptions import ToolError as _SdkToolError  # mcp 1.x
+
+    mcp = _Server("context-sql-tool-server")
+    allowed = set(tools.tool_names())
+
+    def _tool(fn):
+        if fn.__name__ in allowed:
+            mcp.tool()(fn)
+        return fn
+
+    def _mcp_call(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
+        """tools.call() never raises -- a bad-arguments or failure comes back as a plain {"error": ...} dict,
+        which the MCP transport would otherwise hand back as a NORMAL (isError=False) result. Re-raising the
+        SDK's own ToolError makes the failure visible as a real isError=True CallToolResult -- same reasoning
+        as github_pr_tools' own _mcp_call."""
+        result = tools.call(name, args)
+        if isinstance(result, dict) and "error" in result:
+            raise _SdkToolError(result["error"])
+        return result
+
+    @_tool
+    def context_status() -> dict:
+        """The context repo's current commit, the tables/metrics it defines, and any files that failed to parse."""
+        return _mcp_call("context_status", {})
+
+    @_tool
+    def list_metrics() -> list:
+        """Every metric the context defines: name, description, kind, dimensions, owner."""
+        return _mcp_call("list_metrics", {})
+
+    @_tool
+    def list_tables() -> list:
+        """Every table the context defines: name, description, grain."""
+        return _mcp_call("list_tables", {})
+
+    @_tool
+    def describe_table(table: str) -> dict:
+        """A table's columns (hidden ones never appear; masked ones are flagged), known issues, and a 5-row sample."""
+        return _mcp_call("describe_table", {"table": table})
+
+    @_tool
+    def run_metric(metric: str, group_by: list = None, filters: list = None, limit: int = 50) -> dict:
+        """Run a defined metric. filters is a list of {"column","op" (= != < <= > >= in),"value"}."""
+        return _mcp_call("run_metric", {"metric": metric, "group_by": group_by, "filters": filters, "limit": limit})
+
+    @_tool
+    def run_query(sql: str) -> dict:
+        """Run one read-only SQL statement (SELECT/CTE/UNION only) against the context's own table allowlist."""
+        return _mcp_call("run_query", {"sql": sql})
+
+    return mcp
+
+
+def main(argv: Optional[List[str]] = None) -> None:
+    """Env (duckdb_path backend only -- see mcp_server_resource_key's own docstring for why sql_resource_key
+    can't run standalone): CONTEXT_SQL_TOOL_SERVER_CONTEXT_REPO or _CONTEXT_LOCAL_DIR (exactly one),
+    _CONTEXT_REF (default main), _CONTEXT_PATH (default context), _CONTEXT_GITHUB_TOKEN_ENV_VAR,
+    _CONTEXT_TTL_SECONDS (default 15), _WAREHOUSE_MAX_ROWS (default 200), _DUCKDB_PATH (required),
+    _ALLOW (csv), _MAX_CHARS (default 20000)."""
+    import logging
+    logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(message)s")  # stdout is the MCP channel
+    duckdb_path = os.environ.get("CONTEXT_SQL_TOOL_SERVER_DUCKDB_PATH") or None
+    if not duckdb_path:
+        raise RuntimeError("CONTEXT_SQL_TOOL_SERVER_DUCKDB_PATH must be set for the standalone MCP server.")
+    context_repo = os.environ.get("CONTEXT_SQL_TOOL_SERVER_CONTEXT_REPO") or None
+    context_local_dir = os.environ.get("CONTEXT_SQL_TOOL_SERVER_CONTEXT_LOCAL_DIR") or None
+    if bool(context_repo) == bool(context_local_dir):
+        raise RuntimeError("Set exactly one of CONTEXT_SQL_TOOL_SERVER_CONTEXT_REPO or _CONTEXT_LOCAL_DIR.")
+    token_env_var = os.environ.get("CONTEXT_SQL_TOOL_SERVER_CONTEXT_GITHUB_TOKEN_ENV_VAR")
+    allow_env = os.environ.get("CONTEXT_SQL_TOOL_SERVER_ALLOW")
+    allow = [t.strip() for t in allow_env.split(",") if t.strip()] if allow_env else None
+    tools = ContextSqlTools(
+        context_repo=context_repo, context_ref=os.environ.get("CONTEXT_SQL_TOOL_SERVER_CONTEXT_REF", "main"),
+        context_path=os.environ.get("CONTEXT_SQL_TOOL_SERVER_CONTEXT_PATH", "context"),
+        context_github_token=(os.environ.get(token_env_var) if token_env_var else None),
+        context_local_dir=context_local_dir,
+        context_ttl_seconds=float(os.environ.get("CONTEXT_SQL_TOOL_SERVER_CONTEXT_TTL_SECONDS", "15")),
+        warehouse_max_rows=int(os.environ.get("CONTEXT_SQL_TOOL_SERVER_WAREHOUSE_MAX_ROWS", "200")),
+        duckdb_path=duckdb_path, sql_resource_getter=None,
+        allow=allow, max_result_chars=int(os.environ.get("CONTEXT_SQL_TOOL_SERVER_MAX_CHARS", "20000")),
+    )
+    build_mcp_server(tools).run(transport="stdio")
+
+
+if __name__ == "__main__":
+    main()

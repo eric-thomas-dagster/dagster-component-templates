@@ -1,0 +1,106 @@
+{
+  "component_type": "dagster_community_components.ContextSqlToolServerComponent",
+  "description": "Governed, read-only SQL access to a warehouse for an AI agent, gated by a context repo of table/metric YAML definitions fetched from GitHub (or a local dev-mode directory). sqlglot-based guardrails: single-statement SELECT/CTE/UNION only, a table allowlist from the context's own definitions, hidden-column rejection, masked-column redaction, and required_filter AST rewriting. Registers a resource and (DuckDB-backend only) a stdio MCP server.",
+  "category": "ai",
+  "icon": "si:duckdb",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "resource",
+      "description": "ContextSqlTools toolset, callable in-process or served over stdio MCP"
+    }
+  },
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "default": "context_sql_tool_server",
+      "label": "Resource Key",
+      "description": "Resource key the toolset is registered under.",
+      "required": false
+    },
+    "context_repo": {
+      "type": "string",
+      "label": "Context Repo",
+      "description": "GitHub repository the context definitions live in, 'owner/repo'. Set exactly one of context_repo / context_local_dir.",
+      "required": false
+    },
+    "context_ref": {
+      "type": "string",
+      "default": "main",
+      "label": "Context Ref",
+      "description": "Branch (or tag/SHA) context_repo's definitions are read from.",
+      "required": false
+    },
+    "context_path": {
+      "type": "string",
+      "default": "context",
+      "label": "Context Path",
+      "description": "Path, within context_repo, to the directory containing tables/*.yaml and metrics/*.yaml.",
+      "required": false
+    },
+    "context_github_token_env_var": {
+      "type": "string",
+      "label": "Context Github Token Env Var",
+      "description": "Env var holding a GitHub token for reading context_repo. Unset: unauthenticated (fine for a public repo, rate-limited).",
+      "required": false
+    },
+    "context_local_dir": {
+      "type": "string",
+      "label": "Context Local Dir",
+      "description": "Dev-mode escape hatch: a local directory (already at the context root) read instead of GitHub, bypassing it entirely. Set exactly one of context_repo / context_local_dir.",
+      "required": false
+    },
+    "context_ttl_seconds": {
+      "type": "number",
+      "default": 15.0,
+      "label": "Context Ttl Seconds",
+      "description": "Seconds between re-checking the context repo's branch head SHA. The full tree + file contents are only re-fetched if that SHA actually changed.",
+      "required": false
+    },
+    "warehouse_max_rows": {
+      "type": "integer",
+      "default": 200,
+      "label": "Warehouse Max Rows",
+      "description": "Row cap per query. Detected via fetchmany(max_rows + 1); the result's truncated flag is set when more rows existed.",
+      "required": false
+    },
+    "duckdb_path": {
+      "type": "string",
+      "label": "Duckdb Path",
+      "description": "Path to a DuckDB database file, opened read-only with external access disabled. Set exactly one of duckdb_path / sql_resource_key.",
+      "required": false
+    },
+    "sql_resource_key": {
+      "type": "string",
+      "label": "Sql Resource Key",
+      "description": "Key of an existing registered resource exposing .get_connection() or .get_engine(). Set exactly one of duckdb_path / sql_resource_key. Incompatible with mcp_server_resource_key.",
+      "required": false
+    },
+    "allow": {
+      "type": "array",
+      "items": { "type": "string" },
+      "label": "Allow",
+      "description": "Hard allow-list of tools (default: all). Valid: context_status, list_metrics, list_tables, describe_table, run_metric, run_query.",
+      "required": false
+    },
+    "max_result_chars": {
+      "type": "integer",
+      "default": 20000,
+      "label": "Max Result Chars",
+      "description": "Upper bound on the serialized size of any tool result.",
+      "required": false
+    },
+    "mcp_server_resource_key": {
+      "type": "string",
+      "label": "Mcp Server Resource Key",
+      "description": "If set, ALSO registers a stdio MCP-server-shaped resource under this key. Requires duckdb_path (not sql_resource_key).",
+      "required": false
+    },
+    "mcp_extra_env_vars": {
+      "type": "array",
+      "items": { "type": "string" },
+      "label": "Mcp Extra Env Vars",
+      "description": "mcp_server_resource_key only. Extra env var NAMES to copy into the spawned MCP server's env.",
+      "required": false
+    }
+  }
+}

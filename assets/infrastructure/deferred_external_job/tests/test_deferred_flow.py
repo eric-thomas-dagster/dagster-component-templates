@@ -21,7 +21,7 @@ def fake(monkeypatch):
 
 
 def _harness(instance, **attrs):
-    return Harness(mod, instance, **{"asset_name": "orders", "backend": "dbt_cloud", **attrs})
+    return Harness(mod, instance, **{"asset_name": "orders", "backend": "dbt_cloud", "dbt_cloud": {}, **attrs})
 
 
 def test_submit_run_ends_without_materializing_then_collect_materializes(instance, fake):
@@ -144,7 +144,7 @@ def test_submit_does_not_trigger_downstream_automation(instance, fake):
 
 def test_unset_credential_env_vars_do_not_break_load():
     component = mod.DeferredExternalJobComponent(
-        asset_name="x", backend="databricks", databricks_host="https://dbc", databricks_token_env_var="NOT_SET_ANYWHERE",
-        databricks_job_id=1,
+        asset_name="x", backend="databricks",
+        databricks={"host": "https://dbc", "token_env_var": "NOT_SET_ANYWHERE", "job_id": 1},
     )
     assert component.build_defs(None).get_repository_def().assets_defs_by_key

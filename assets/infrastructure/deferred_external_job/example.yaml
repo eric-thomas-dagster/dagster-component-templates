@@ -2,14 +2,15 @@ type: dagster_community_components.DeferredExternalJobComponent
 attributes:
   asset_name: analytics/daily_trades
   backend: databricks
-  databricks_host: https://dbc-abc123.cloud.databricks.com
-  databricks_token_env_var: DATABRICKS_TOKEN
-  databricks_job_id: 123
-  databricks_job_parameters:
-    run_date: "{partition_date}"
-  # Optional: Dagster Pipes. The job reads DAGSTER_PIPES_CONTEXT / DAGSTER_PIPES_MESSAGES from
-  # its job parameters and reports metadata and checks; the collect run replays them.
-  # databricks_pipes_volume: /Volumes/main/ops/dagster_pipes
+  databricks:
+    host: https://dbc-abc123.cloud.databricks.com
+    token_env_var: DATABRICKS_TOKEN
+    job_id: 123
+    job_parameters:
+      run_date: "{partition_date}"
+    # Optional: Dagster Pipes. The job reads DAGSTER_PIPES_CONTEXT / DAGSTER_PIPES_MESSAGES from
+    # its job parameters and reports metadata and checks; the collect run replays them.
+    # pipes_volume: /Volumes/main/ops/dagster_pipes
 
   partition_type: daily
   partition_start: "2026-01-01"
@@ -22,55 +23,63 @@ attributes:
 
   # dbt Cloud instead:
   # backend: dbt_cloud
-  # dbt_cloud_account_id: 1234
-  # dbt_cloud_job_id: 5678
-  # dbt_cloud_auth_token_env_var: DBT_CLOUD_TOKEN
-  # dbt_cloud_steps_override: ["dbt build --vars '{day: {partition_date}}'"]
+  # dbt_cloud:
+  #   account_id: 1234
+  #   job_id: 5678
+  #   auth_token_env_var: DBT_CLOUD_TOKEN
+  #   steps_override: ["dbt build --vars '{day: {partition_date}}'"]
 
   # Snowflake instead:
   # backend: snowflake
-  # snowflake_account_env_var: SNOWFLAKE_ACCOUNT
-  # snowflake_user_env_var: SNOWFLAKE_USER
-  # snowflake_password_env_var: SNOWFLAKE_PASSWORD
-  # snowflake_warehouse: TRANSFORM_WH
-  # snowflake_sql: "insert into marts.trades select * from raw.trades where trade_date = %(partition_date)s"
+  # snowflake:
+  #   account_env_var: SNOWFLAKE_ACCOUNT
+  #   user_env_var: SNOWFLAKE_USER
+  #   password_env_var: SNOWFLAKE_PASSWORD
+  #   warehouse: TRANSFORM_WH
+  #   sql: "insert into marts.trades select * from raw.trades where trade_date = %(partition_date)s"
 
   # Kubernetes Job instead:
   # backend: kubernetes_job
-  # kubernetes_job_image: my-registry/my-batch-job:v1
-  # kubernetes_job_namespace: batch
-  # kubernetes_job_env_vars: {RUN_DATE: "{partition_date}"}
-  # kubernetes_job_cpu_limit: "2000m"
-  # kubernetes_job_memory_limit: 4Gi
+  # kubernetes_job:
+  #   image: my-registry/my-batch-job:v1
+  #   namespace: batch
+  #   env_vars: {RUN_DATE: "{partition_date}"}
+  #   cpu_limit: "2000m"
+  #   memory_limit: 4Gi
 
   # AWS Step Functions instead:
   # backend: step_functions
-  # step_functions_state_machine_arn: arn:aws:states:us-east-1:123456789012:stateMachine:daily-trades
-  # step_functions_input: {run_date: "{partition_date}"}
-  # step_functions_aws_region: us-east-1
+  # step_functions:
+  #   state_machine_arn: arn:aws:states:us-east-1:123456789012:stateMachine:daily-trades
+  #   input: {run_date: "{partition_date}"}
+  #   aws_region: us-east-1
 
   # AWS Glue instead:
   # backend: glue_job
-  # glue_job_name: daily-trades-etl
-  # glue_job_arguments: {--run_date: "{partition_date}"}
-  # glue_aws_region: us-east-1
+  # glue_job:
+  #   job_name: daily-trades-etl
+  #   arguments: {--run_date: "{partition_date}"}
+  #   aws_region: us-east-1
 
   # AWS Batch instead:
   # backend: aws_batch
-  # aws_batch_job_queue: daily-trades-queue
-  # aws_batch_job_definition: daily-trades-job
-  # aws_batch_parameters: {run_date: "{partition_date}"}
-  # aws_batch_aws_region: us-east-1
+  # aws_batch:
+  #   job_queue: daily-trades-queue
+  #   job_definition: daily-trades-job
+  #   parameters: {run_date: "{partition_date}"}
+  #   aws_region: us-east-1
 
   # BigQuery instead:
   # backend: bigquery
-  # bigquery_project: my-gcp-project
-  # bigquery_location: US
-  # bigquery_sql: "insert into marts.trades select * from raw.trades where trade_date = @partition_date"
+  # bigquery:
+  #   project: my-gcp-project
+  #   location: US
+  #   sql: "insert into marts.trades select * from raw.trades where trade_date = @partition_date"
 
   # Redshift Data API instead:
   # backend: redshift_data
-  # redshift_data_workgroup_name: default
-  # redshift_data_database: analytics
-  # redshift_data_sql: "insert into marts.trades select * from raw.trades where trade_date = :partition_date"
-  # redshift_data_aws_region: us-east-1
+  # redshift_data:
+  #   workgroup_name: default
+  #   database: analytics
+  #   sql: "insert into marts.trades select * from raw.trades where trade_date = :partition_date"
+  #   aws_region: us-east-1

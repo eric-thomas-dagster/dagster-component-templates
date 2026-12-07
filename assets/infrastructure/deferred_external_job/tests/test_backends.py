@@ -75,9 +75,12 @@ def dbt_cloud_url():
 def test_dbt_cloud_end_to_end(instance, dbt_cloud_url, monkeypatch):
     monkeypatch.setenv("DBT_CLOUD_TOKEN", "secret")
     h = Harness(
-        mod, instance, asset_name="dbt/daily", backend="dbt_cloud", dbt_cloud_base_url=dbt_cloud_url,
-        dbt_cloud_account_id=1, dbt_cloud_job_id=9, dbt_cloud_auth_token_env_var="DBT_CLOUD_TOKEN",
-        dbt_cloud_steps_override=["dbt build --vars '{day: {partition_date}}'"],
+        mod, instance, asset_name="dbt/daily", backend="dbt_cloud",
+        dbt_cloud={
+            "base_url": dbt_cloud_url, "account_id": 1, "job_id": 9,
+            "auth_token_env_var": "DBT_CLOUD_TOKEN",
+            "steps_override": ["dbt build --vars '{day: {partition_date}}'"],
+        },
         partition_type="daily", partition_start="2026-12-01",
     )
     collect = _cycle(h, partition_key="2026-12-01")
@@ -123,7 +126,7 @@ def test_pipes_messages_written_after_the_submit_run_land_on_the_collect_run(ins
             return mod._merge_metadata(mod._replay_pipes_messages(context, lines), state.metadata)
 
     monkeypatch.setitem(mod._BACKENDS, "databricks", FilePipes)
-    h = Harness(mod, instance, asset_name="events", backend="databricks",
+    h = Harness(mod, instance, asset_name="events", backend="databricks", databricks={},
                 partition_type="static", partition_values="nyse,nasdaq")
 
     def external_job():
@@ -175,10 +178,13 @@ def test_databricks_with_pipes_end_to_end(instance, tmp_path, monkeypatch):
     client.files.download.side_effect = lambda path: SimpleNamespace(contents=io.BytesIO(Path(path).read_bytes()))
     monkeypatch.setattr(mod._DatabricksBackend, "_client", lambda self: client)
 
-    h = Harness(mod, instance, asset_name="trades", backend="databricks", databricks_host="https://dbc",
-                databricks_token_env_var="DATABRICKS_TOKEN", databricks_job_id=1,
-                databricks_job_parameters={"run_date": "{partition_date}", "env": "prod"},
-                databricks_pipes_volume=str(tmp_path), partition_type="daily", partition_start="2026-12-01")
+    h = Harness(mod, instance, asset_name="trades", backend="databricks",
+                databricks={
+                    "host": "https://dbc", "token_env_var": "DATABRICKS_TOKEN", "job_id": 1,
+                    "job_parameters": {"run_date": "{partition_date}", "env": "prod"},
+                    "pipes_volume": str(tmp_path),
+                },
+                partition_type="daily", partition_start="2026-12-01")
 
     def databricks_runs_the_job():
         params = client.jobs.run_now.call_args.kwargs["job_parameters"]
@@ -239,8 +245,11 @@ def test_snowflake_end_to_end(instance, monkeypatch):
     QueryStatus = pytest.importorskip("snowflake.connector.constants").QueryStatus
     conn = _FakeConn([QueryStatus.RUNNING, QueryStatus.SUCCESS])
     monkeypatch.setattr(mod._SnowflakeBackend, "_connect", lambda self: conn)
-    h = Harness(mod, instance, asset_name="snow", backend="snowflake", snowflake_account="a", snowflake_user="u",
-                snowflake_sql="insert into t select * from s where d = %(partition_date)s",
+    h = Harness(mod, instance, asset_name="snow", backend="snowflake",
+                snowflake={
+                    "account": "a", "user": "u",
+                    "sql": "insert into t select * from s where d = %(partition_date)s",
+                },
                 partition_type="daily", partition_start="2026-12-01")
     assert _cycle(h, partition_key="2026-12-01").success
     assert conn.executed[0][1]["partition_date"] == "2026-12-01"
@@ -329,7 +338,7 @@ def test_kubernetes_job_state_mapping(conditions, succeeded, failed, active, sta
 
 def test_kubernetes_job_submit_requires_image():
     pytest.importorskip("kubernetes")
-    backend = mod._KubernetesJobBackend(SimpleNamespace(kubernetes_job_image=None))
+    backend = mod._KubernetesJobBackend(SimpleNamespace(kubernetes_job=SimpleNamespace(image=None)))
     with pytest.raises(ValueError):
         backend.submit(SimpleNamespace(), {})
 
@@ -338,9 +347,11 @@ def test_kubernetes_job_submit_builds_the_job_spec(monkeypatch):
     pytest.importorskip("kubernetes")
     batch = MagicMock()
     c = mod.DeferredExternalJobComponent(
-        asset_name="x", backend="kubernetes_job", kubernetes_job_image="repo/img:1",
-        kubernetes_job_namespace="batch", kubernetes_job_env_vars={"RUN_DATE": "{partition_date}"},
-        kubernetes_job_cpu_limit="1000m",
+        asset_name="x", backend="kubernetes_job",
+        kubernetes_job={
+            "image": "repo/img:1", "namespace": "batch",
+            "env_vars": {"RUN_DATE": "{partition_date}"}, "cpu_limit": "1000m",
+        },
     )
     backend = mod._KubernetesJobBackend(c)
     monkeypatch.setattr(backend, "_apis", lambda: (batch, MagicMock()))
@@ -363,7 +374,7 @@ def test_kubernetes_job_collect_fetches_pod_log_tail(monkeypatch):
     batch, core = MagicMock(), MagicMock()
     core.list_namespaced_pod.return_value = SimpleNamespace(items=[SimpleNamespace(metadata=SimpleNamespace(name="pod-1"))])
     core.read_namespaced_pod_log.return_value = "line one\nline two\n"
-    backend = mod._KubernetesJobBackend(SimpleNamespace(kubernetes_job_fetch_pod_logs=True, kubernetes_job_log_tail_lines=200))
+    backend = mod._KubernetesJobBackend(SimpleNamespace(kubernetes_job=SimpleNamespace(fetch_pod_logs=True, log_tail_lines=200)))
     monkeypatch.setattr(backend, "_apis", lambda: (batch, core))
     [result] = backend.collect(
         SimpleNamespace(log=MagicMock()), {"job_name": "j", "namespace": "ns"},
@@ -400,7 +411,7 @@ def test_kubernetes_job_end_to_end(instance, monkeypatch):
     monkeypatch.setattr(mod._KubernetesJobBackend, "_apis", lambda self: (batch, core))
 
     h = Harness(mod, instance, asset_name="k8s_batch", backend="kubernetes_job",
-                kubernetes_job_image="repo/img:1", kubernetes_job_namespace="batch")
+                kubernetes_job={"image": "repo/img:1", "namespace": "batch"})
     collect = _cycle(h)
     assert collect.success
     assert batch.create_namespaced_job.call_args.kwargs["namespace"] == "batch"
@@ -426,7 +437,7 @@ def test_step_functions_status_mapping(status, mapped, monkeypatch):
 
 def test_step_functions_submit_requires_state_machine_arn():
     pytest.importorskip("boto3")
-    backend = mod._StepFunctionsBackend(SimpleNamespace(step_functions_state_machine_arn=None))
+    backend = mod._StepFunctionsBackend(SimpleNamespace(step_functions=SimpleNamespace(state_machine_arn=None)))
     with pytest.raises(ValueError):
         backend.submit(SimpleNamespace(), {})
 
@@ -437,8 +448,10 @@ def test_step_functions_submit_renders_input_and_substitutes_partitions(monkeypa
     client.start_execution.return_value = {"executionArn": "arn:aws:states:us-east-1:1:execution:sm:run1"}
     c = mod.DeferredExternalJobComponent(
         asset_name="x", backend="step_functions",
-        step_functions_state_machine_arn="arn:aws:states:us-east-1:1:stateMachine:sm",
-        step_functions_input={"date": "{partition_date}", "n": 3},
+        step_functions={
+            "state_machine_arn": "arn:aws:states:us-east-1:1:stateMachine:sm",
+            "input": {"date": "{partition_date}", "n": 3},
+        },
     )
     backend = mod._StepFunctionsBackend(c)
     monkeypatch.setattr(backend, "_client", lambda: client)
@@ -483,8 +496,10 @@ def test_step_functions_end_to_end(instance, monkeypatch):
     monkeypatch.setattr(mod._StepFunctionsBackend, "_client", lambda self: client)
 
     h = Harness(mod, instance, asset_name="sfn_pipeline", backend="step_functions",
-                step_functions_state_machine_arn="arn:aws:states:us-east-1:1:stateMachine:sm",
-                step_functions_input={"d": "{partition_date}"},
+                step_functions={
+                    "state_machine_arn": "arn:aws:states:us-east-1:1:stateMachine:sm",
+                    "input": {"d": "{partition_date}"},
+                },
                 partition_type="daily", partition_start="2026-12-01")
     collect = _cycle(h, partition_key="2026-12-01")
     assert collect.success
@@ -514,7 +529,7 @@ def test_glue_state_mapping(state, mapped, monkeypatch):
 
 def test_glue_submit_requires_job_name():
     pytest.importorskip("boto3")
-    backend = mod._GlueJobBackend(SimpleNamespace(glue_job_name=None))
+    backend = mod._GlueJobBackend(SimpleNamespace(glue_job=SimpleNamespace(job_name=None)))
     with pytest.raises(ValueError):
         backend.submit(SimpleNamespace(), {})
 
@@ -524,8 +539,8 @@ def test_glue_submit_renders_arguments_and_substitutes_partitions(monkeypatch):
     client = MagicMock()
     client.start_job_run.return_value = {"JobRunId": "jr_123"}
     c = mod.DeferredExternalJobComponent(
-        asset_name="x", backend="glue_job", glue_job_name="my-job",
-        glue_job_arguments={"--run_date": "{partition_date}"},
+        asset_name="x", backend="glue_job",
+        glue_job={"job_name": "my-job", "arguments": {"--run_date": "{partition_date}"}},
     )
     backend = mod._GlueJobBackend(c)
     monkeypatch.setattr(backend, "_client", lambda: client)
@@ -574,8 +589,8 @@ def test_glue_job_end_to_end(instance, monkeypatch):
     client.get_job_run.side_effect = _get_job_run
     monkeypatch.setattr(mod._GlueJobBackend, "_client", lambda self: client)
 
-    h = Harness(mod, instance, asset_name="glue_etl", backend="glue_job", glue_job_name="my-etl",
-                glue_job_arguments={"--d": "{partition_date}"},
+    h = Harness(mod, instance, asset_name="glue_etl", backend="glue_job",
+                glue_job={"job_name": "my-etl", "arguments": {"--d": "{partition_date}"}},
                 partition_type="daily", partition_start="2026-12-01")
     collect = _cycle(h, partition_key="2026-12-01")
     assert collect.success
@@ -604,7 +619,7 @@ def test_aws_batch_status_mapping(status, mapped, monkeypatch):
 
 def test_aws_batch_submit_requires_queue_and_definition():
     pytest.importorskip("boto3")
-    backend = mod._AwsBatchBackend(SimpleNamespace(aws_batch_job_queue=None, aws_batch_job_definition=None))
+    backend = mod._AwsBatchBackend(SimpleNamespace(aws_batch=SimpleNamespace(job_queue=None, job_definition=None)))
     with pytest.raises(ValueError):
         backend.submit(SimpleNamespace(), {})
 
@@ -614,10 +629,13 @@ def test_aws_batch_submit_renders_parameters_and_overrides(monkeypatch):
     client = MagicMock()
     client.submit_job.return_value = {"jobId": "jr_1"}
     c = mod.DeferredExternalJobComponent(
-        asset_name="x", backend="aws_batch", aws_batch_job_queue="q", aws_batch_job_definition="d",
-        aws_batch_parameters={"run_date": "{partition_date}"},
-        aws_batch_command_override=["run.sh", "{partition_date}"],
-        aws_batch_environment_overrides={"RUN_DATE": "{partition_date}"},
+        asset_name="x", backend="aws_batch",
+        aws_batch={
+            "job_queue": "q", "job_definition": "d",
+            "parameters": {"run_date": "{partition_date}"},
+            "command_override": ["run.sh", "{partition_date}"],
+            "environment_overrides": {"RUN_DATE": "{partition_date}"},
+        },
     )
     backend = mod._AwsBatchBackend(c)
     monkeypatch.setattr(backend, "_client", lambda: client)
@@ -702,8 +720,8 @@ def test_aws_batch_end_to_end(instance, monkeypatch):
     client.describe_jobs.side_effect = _describe_jobs
     monkeypatch.setattr(mod._AwsBatchBackend, "_client", lambda self: client)
 
-    h = Harness(mod, instance, asset_name="batch_etl", backend="aws_batch", aws_batch_job_queue="q",
-                aws_batch_job_definition="d", aws_batch_parameters={"--d": "{partition_date}"},
+    h = Harness(mod, instance, asset_name="batch_etl", backend="aws_batch",
+                aws_batch={"job_queue": "q", "job_definition": "d", "parameters": {"--d": "{partition_date}"}},
                 partition_type="daily", partition_start="2026-12-01")
     collect = _cycle(h, partition_key="2026-12-01")
     assert collect.success
@@ -733,7 +751,7 @@ def test_bigquery_status_mapping(state, error_result, status, monkeypatch):
 
 def test_bigquery_submit_requires_sql():
     pytest.importorskip("google.cloud.bigquery")
-    backend = mod._BigQueryBackend(SimpleNamespace(bigquery_sql=None))
+    backend = mod._BigQueryBackend(SimpleNamespace(bigquery=SimpleNamespace(sql=None)))
     with pytest.raises(ValueError):
         backend.submit(SimpleNamespace(), {})
 
@@ -744,7 +762,7 @@ def test_bigquery_submit_binds_named_query_parameters(monkeypatch):
     client.project = "proj"
     submitted_job = SimpleNamespace(job_id="job1", project="proj", location="US")
     client.query.return_value = submitted_job
-    c = mod.DeferredExternalJobComponent(asset_name="x", backend="bigquery", bigquery_sql="select @partition_date")
+    c = mod.DeferredExternalJobComponent(asset_name="x", backend="bigquery", bigquery={"sql": "select @partition_date"})
     backend = mod._BigQueryBackend(c)
     monkeypatch.setattr(backend, "_client", lambda: client)
     handle = backend.submit(SimpleNamespace(), {"partition_date": "2026-12-01", "partition_key": "2026-12-01"})
@@ -801,7 +819,7 @@ def test_bigquery_end_to_end(instance, monkeypatch):
     monkeypatch.setattr(mod._BigQueryBackend, "_client", lambda self: client)
 
     h = Harness(mod, instance, asset_name="bq_rollup", backend="bigquery",
-                bigquery_sql="select * from t where d = @partition_date",
+                bigquery={"sql": "select * from t where d = @partition_date"},
                 partition_type="daily", partition_start="2026-12-01")
     collect = _cycle(h, partition_key="2026-12-01")
     assert collect.success
@@ -830,7 +848,7 @@ def test_redshift_data_status_mapping(status, mapped, monkeypatch):
 
 def test_redshift_data_submit_requires_sql_and_database():
     pytest.importorskip("boto3")
-    backend = mod._RedshiftDataBackend(SimpleNamespace(redshift_data_sql=None, redshift_data_database=None))
+    backend = mod._RedshiftDataBackend(SimpleNamespace(redshift_data=SimpleNamespace(sql=None, database=None)))
     with pytest.raises(ValueError):
         backend.submit(SimpleNamespace(), {})
 
@@ -838,8 +856,11 @@ def test_redshift_data_submit_requires_sql_and_database():
 def test_redshift_data_submit_requires_exactly_one_of_cluster_or_workgroup():
     pytest.importorskip("boto3")
     c = mod.DeferredExternalJobComponent(
-        asset_name="x", backend="redshift_data", redshift_data_sql="select 1", redshift_data_database="db",
-        redshift_data_cluster_identifier="c1", redshift_data_workgroup_name="wg1", redshift_data_db_user="u",
+        asset_name="x", backend="redshift_data",
+        redshift_data={
+            "sql": "select 1", "database": "db",
+            "cluster_identifier": "c1", "workgroup_name": "wg1", "db_user": "u",
+        },
     )
     backend = mod._RedshiftDataBackend(c)
     with pytest.raises(ValueError):
@@ -849,8 +870,8 @@ def test_redshift_data_submit_requires_exactly_one_of_cluster_or_workgroup():
 def test_redshift_data_cluster_requires_db_user_or_secret_arn():
     pytest.importorskip("boto3")
     c = mod.DeferredExternalJobComponent(
-        asset_name="x", backend="redshift_data", redshift_data_sql="select 1", redshift_data_database="db",
-        redshift_data_cluster_identifier="c1",
+        asset_name="x", backend="redshift_data",
+        redshift_data={"sql": "select 1", "database": "db", "cluster_identifier": "c1"},
     )
     backend = mod._RedshiftDataBackend(c)
     with pytest.raises(ValueError):
@@ -862,8 +883,11 @@ def test_redshift_data_submit_binds_only_present_partition_tokens(monkeypatch):
     client = MagicMock()
     client.execute_statement.return_value = {"Id": "stmt1"}
     c = mod.DeferredExternalJobComponent(
-        asset_name="x", backend="redshift_data", redshift_data_sql="select * from t where d = :partition_date",
-        redshift_data_database="db", redshift_data_workgroup_name="wg1",
+        asset_name="x", backend="redshift_data",
+        redshift_data={
+            "sql": "select * from t where d = :partition_date",
+            "database": "db", "workgroup_name": "wg1",
+        },
     )
     backend = mod._RedshiftDataBackend(c)
     monkeypatch.setattr(backend, "_client", lambda: client)
@@ -881,8 +905,11 @@ def test_redshift_data_submit_with_cluster_and_secret_arn(monkeypatch):
     client = MagicMock()
     client.execute_statement.return_value = {"Id": "stmt1"}
     c = mod.DeferredExternalJobComponent(
-        asset_name="x", backend="redshift_data", redshift_data_sql="select 1", redshift_data_database="db",
-        redshift_data_cluster_identifier="c1", redshift_data_secret_arn="arn:aws:secretsmanager:1",
+        asset_name="x", backend="redshift_data",
+        redshift_data={
+            "sql": "select 1", "database": "db",
+            "cluster_identifier": "c1", "secret_arn": "arn:aws:secretsmanager:1",
+        },
     )
     backend = mod._RedshiftDataBackend(c)
     monkeypatch.setattr(backend, "_client", lambda: client)
@@ -928,8 +955,10 @@ def test_redshift_data_end_to_end(instance, monkeypatch):
     monkeypatch.setattr(mod._RedshiftDataBackend, "_client", lambda self: client)
 
     h = Harness(mod, instance, asset_name="redshift_rollup", backend="redshift_data",
-                redshift_data_sql="insert into t select * from s where d = :partition_date",
-                redshift_data_database="analytics", redshift_data_workgroup_name="wg1",
+                redshift_data={
+                    "sql": "insert into t select * from s where d = :partition_date",
+                    "database": "analytics", "workgroup_name": "wg1",
+                },
                 partition_type="daily", partition_start="2026-12-01")
     collect = _cycle(h, partition_key="2026-12-01")
     assert collect.success
@@ -952,3 +981,66 @@ def test_component_loads_through_yaml_type_string(tmp_path):
     component = mod.DeferredExternalJobComponent(**doc["attributes"])
     repo = component.build_defs(None).get_repository_def()
     assert dg.AssetKey(["analytics", "daily_trades"]) in repo.assets_defs_by_key
+
+
+# ── Nested config blocks: real Resolver YAML-loading path ───────────────────
+#
+# A nested dg.Model's own @model_validator(mode="before") runs on the raw dict Dagster's
+# Resolver hands it from YAML (confirmed live, same question this repo already confirmed
+# matters for soda_check and sql_server_stored_procedure_workspace's own Resolver quirks).
+# This exercises that for real -- not just by constructing DeferredExternalJobComponent
+# directly in Python (which every other test above does, and which would pass even if the
+# nested model_validator never fired through the real component-loading path).
+
+
+def test_nested_databricks_job_parameters_coerced_through_real_yaml_resolver(tmp_path):
+    """databricks.job_parameters is Dict[str, str]; YAML naturally gives an int/bool for an
+    unquoted numeric-looking or boolean-looking scalar value. DatabricksConfig's own
+    @model_validator(mode="before") must coerce those BEFORE Pydantic's own Dict[str, str]
+    validation rejects them -- confirmed through the real Dagster Components/Resolver
+    YAML-loading path (dagster.components.testing.create_defs_folder_sandbox + build_all_defs),
+    not just a direct Python construction of the component."""
+    import sys
+
+    from dagster.components.testing import create_defs_folder_sandbox
+
+    shim_name = "_deferred_external_job_nested_coercion_shim"
+    comp_path = Path(mod.__file__).resolve()
+    shim_path = tmp_path / f"{shim_name}.py"
+    shim_path.write_text(
+        "import importlib.util\n"
+        f"spec = importlib.util.spec_from_file_location('{shim_name}_real', {str(comp_path)!r})\n"
+        "mod = importlib.util.module_from_spec(spec)\n"
+        "spec.loader.exec_module(mod)\n"
+        "DeferredExternalJobComponent = mod.DeferredExternalJobComponent\n"
+    )
+    sys.path.insert(0, str(tmp_path))
+
+    try:
+        with create_defs_folder_sandbox() as sb:
+            d = sb.defs_folder_path / "nested_coercion"
+            d.mkdir()
+            (d / "defs.yaml").write_text(
+                "type: " + f"{shim_name}.DeferredExternalJobComponent\n"
+                "attributes:\n"
+                "  asset_name: probe/x\n"
+                "  backend: databricks\n"
+                "  databricks:\n"
+                "    host: https://dbc\n"
+                "    token_env_var: TOK\n"
+                "    job_id: 123\n"
+                "    job_parameters:\n"
+                "      retries: 3\n"
+                "      overwrite: true\n"
+            )
+            # Without DatabricksConfig's own model_validator(mode="before") coercing `retries: 3`
+            # and `overwrite: true` to strings first, Pydantic's Dict[str, str] field validation
+            # on job_parameters would reject these raw int/bool values and build_all_defs would
+            # raise a ValidationError here -- so a clean build is the real, through-the-Resolver
+            # confirmation that the nested coercion fired.
+            with sb.build_all_defs() as defs:
+                repo = defs.get_repository_def()
+                assert dg.AssetKey(["probe", "x"]) in repo.assets_defs_by_key
+    finally:
+        sys.path.remove(str(tmp_path))
+        sys.modules.pop(f"{shim_name}_real", None)

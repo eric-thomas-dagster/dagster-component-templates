@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DeferredExternalJobComponent",
   "name": "Deferred External Job",
-  "description": "Run a Databricks job, dbt Cloud job or Snowflake statement as an asset without a Dagster run waiting on it — the run starts the job and ends in seconds, a sensor polls it from the code server, and a short collect run materializes it. No custom agent image or run launcher.",
+  "description": "Run a Databricks job, dbt Cloud job, Snowflake statement, Kubernetes Job, AWS Step Functions execution, AWS Glue job, AWS Batch job, BigQuery query or Redshift Data API statement as an asset without a Dagster run waiting on it — the run starts the job and ends in seconds, a sensor polls it from the code server, and a short collect run materializes it. No custom agent image or run launcher.",
   "category": "infrastructure",
   "icon": "Clock",
   "x-dagster-io": {
@@ -15,6 +15,12 @@
     "databricks",
     "dbt-cloud",
     "snowflake",
+    "kubernetes",
+    "step-functions",
+    "aws-glue",
+    "aws-batch",
+    "bigquery",
+    "redshift",
     "pipes",
     "async",
     "deferred",
@@ -32,187 +38,81 @@
       "enum": [
         "databricks",
         "dbt_cloud",
-        "snowflake"
+        "snowflake",
+        "kubernetes_job",
+        "step_functions",
+        "glue_job",
+        "aws_batch",
+        "bigquery",
+        "redshift_data"
       ],
       "ui:widget": "select",
       "label": "Backend",
       "description": "The external system that runs the job.",
       "required": true
     },
-    "databricks_host": {
-      "type": "string",
-      "label": "Databricks Host",
-      "description": "Databricks workspace URL, e.g. 'https://dbc-abc123.cloud.databricks.com'. Set this or databricks_host_env_var.",
-      "required": false,
-      "default": null
-    },
-    "databricks_host_env_var": {
-      "type": "string",
-      "label": "Databricks Host Env Var",
-      "description": "Env var holding the Databricks workspace URL.",
-      "required": false,
-      "default": null
-    },
-    "databricks_token_env_var": {
-      "type": "string",
-      "label": "Databricks Token Env Var",
-      "description": "Env var holding a Databricks access token. Read at run time.",
-      "required": false,
-      "default": null
-    },
-    "databricks_job_id": {
-      "type": "integer",
-      "label": "Databricks Job ID",
-      "description": "Databricks job to trigger with run_now.",
-      "required": false,
-      "default": null
-    },
-    "databricks_job_parameters": {
+    "databricks": {
       "type": "object",
-      "ui:widget": "key-value",
-      "label": "Databricks Job Parameters",
-      "description": "Job parameters for run_now. {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled in; partitioned runs also get a partition_key parameter.",
+      "label": "Databricks",
+      "description": "Databricks connection and job (host, token_env_var, job_id, job_parameters, pipes_volume). Required when backend='databricks'.",
       "required": false,
       "default": null
     },
-    "databricks_pipes_volume": {
-      "type": "string",
-      "label": "Databricks Pipes Volume",
-      "description": "Unity Catalog volume path, e.g. '/Volumes/main/ops/dagster_pipes'. Enables Dagster Pipes: the job receives DAGSTER_PIPES_CONTEXT and DAGSTER_PIPES_MESSAGES job parameters and writes its messages there; the collect run replays them.",
+    "dbt_cloud": {
+      "type": "object",
+      "label": "dbt Cloud",
+      "description": "dbt Cloud account and job (account_id, job_id, auth_token_env_var, base_url, steps_override, fetch_run_results). Required when backend='dbt_cloud'.",
       "required": false,
       "default": null
     },
-    "dbt_cloud_account_id": {
-      "type": "integer",
-      "label": "dbt Cloud Account ID",
-      "description": "dbt Cloud account ID (numeric).",
+    "snowflake": {
+      "type": "object",
+      "label": "Snowflake",
+      "description": "Snowflake connection and statement (account, user, password_env_var, warehouse, role, database, schema_name, sql, num_statements). Required when backend='snowflake'.",
       "required": false,
       "default": null
     },
-    "dbt_cloud_job_id": {
-      "type": "integer",
-      "label": "dbt Cloud Job ID",
-      "description": "dbt Cloud job to trigger.",
+    "kubernetes_job": {
+      "type": "object",
+      "label": "Kubernetes Job",
+      "description": "Kubernetes Job spec (image, command, args, namespace, env_vars, labels, resource limits/requests, kubeconfig/in-cluster resolution). Required when backend='kubernetes_job'.",
       "required": false,
       "default": null
     },
-    "dbt_cloud_auth_token_env_var": {
-      "type": "string",
-      "label": "dbt Cloud Auth Token Env Var",
-      "description": "Env var holding the dbt Cloud API token. Read at run time.",
+    "step_functions": {
+      "type": "object",
+      "label": "AWS Step Functions",
+      "description": "AWS Step Functions state machine to start (state_machine_arn, input, aws_region, credentials). Required when backend='step_functions'.",
       "required": false,
       "default": null
     },
-    "dbt_cloud_base_url": {
-      "type": "string",
-      "label": "dbt Cloud Base URL",
-      "description": "Your dbt Cloud access URL, e.g. 'https://ab123.us1.dbt.com'.",
-      "required": false,
-      "default": "https://cloud.getdbt.com"
-    },
-    "dbt_cloud_steps_override": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      },
-      "ui:widget": "list",
-      "label": "dbt Cloud Steps Override",
-      "description": "Per-run steps_override. Partition tokens are filled in, e.g. \"dbt build --vars '{day: {partition_date}}'\".",
+    "glue_job": {
+      "type": "object",
+      "label": "AWS Glue",
+      "description": "AWS Glue job to trigger with StartJobRun (job_name, arguments, aws_region, credentials). Required when backend='glue_job'.",
       "required": false,
       "default": null
     },
-    "dbt_cloud_fetch_run_results": {
-      "type": "boolean",
-      "ui:widget": "checkbox",
-      "label": "dbt Cloud Fetch Run Results",
-      "description": "On success, read run_results.json and record node counts by status.",
-      "required": false,
-      "default": true
-    },
-    "snowflake_account": {
-      "type": "string",
-      "label": "Snowflake Account",
-      "description": "Snowflake account identifier. Set this or snowflake_account_env_var.",
+    "aws_batch": {
+      "type": "object",
+      "label": "AWS Batch",
+      "description": "AWS Batch job queue/definition to submit to (job_queue, job_definition, parameters, command_override, environment_overrides, aws_region, credentials). Required when backend='aws_batch'.",
       "required": false,
       "default": null
     },
-    "snowflake_account_env_var": {
-      "type": "string",
-      "label": "Snowflake Account Env Var",
-      "description": "Env var holding the Snowflake account identifier.",
+    "bigquery": {
+      "type": "object",
+      "label": "BigQuery",
+      "description": "BigQuery query to run asynchronously (sql, project, location, dataset, credentials_path_env_var). Required when backend='bigquery'.",
       "required": false,
       "default": null
     },
-    "snowflake_user": {
-      "type": "string",
-      "label": "Snowflake User",
-      "description": "Snowflake username. Set this or snowflake_user_env_var.",
+    "redshift_data": {
+      "type": "object",
+      "label": "Redshift Data API",
+      "description": "Redshift Data API statement to run asynchronously (cluster_identifier or workgroup_name, db_user, secret_arn, database, sql, aws_region, credentials). Required when backend='redshift_data'.",
       "required": false,
       "default": null
-    },
-    "snowflake_user_env_var": {
-      "type": "string",
-      "label": "Snowflake User Env Var",
-      "description": "Env var holding the Snowflake username.",
-      "required": false,
-      "default": null
-    },
-    "snowflake_password_env_var": {
-      "type": "string",
-      "label": "Snowflake Password Env Var",
-      "description": "Env var holding the Snowflake password or a programmatic access token.",
-      "required": false,
-      "default": null
-    },
-    "snowflake_private_key_path_env_var": {
-      "type": "string",
-      "label": "Snowflake Private Key Path Env Var",
-      "description": "Env var holding the path to an RSA private key file, for key-pair auth.",
-      "required": false,
-      "default": null
-    },
-    "snowflake_warehouse": {
-      "type": "string",
-      "label": "Snowflake Warehouse",
-      "description": "Warehouse to run the statement on.",
-      "required": false,
-      "default": null
-    },
-    "snowflake_role": {
-      "type": "string",
-      "label": "Snowflake Role",
-      "description": "Role to run the statement as.",
-      "required": false,
-      "default": null
-    },
-    "snowflake_database": {
-      "type": "string",
-      "label": "Snowflake Database",
-      "description": "Default database.",
-      "required": false,
-      "default": null
-    },
-    "snowflake_schema_name": {
-      "type": "string",
-      "label": "Snowflake Schema Name",
-      "description": "Default schema.",
-      "required": false,
-      "default": null
-    },
-    "snowflake_sql": {
-      "type": "string",
-      "label": "Snowflake SQL",
-      "description": "Statement to run asynchronously. Bind partition values with %(partition_key)s, %(partition_date)s, %(partition_start)s or %(partition_end)s. Async queries outlive the session only while ABORT_DETACHED_QUERY is FALSE (Snowflake's default).",
-      "required": false,
-      "default": null,
-      "ui:widget": "code"
-    },
-    "snowflake_num_statements": {
-      "type": "integer",
-      "label": "Snowflake Num Statements",
-      "description": "Number of statements in snowflake_sql; 0 allows any number.",
-      "required": false,
-      "default": 1
     },
     "timeout_seconds": {
       "type": "number",
@@ -436,369 +336,6 @@
         "exponential"
       ],
       "ui:widget": "select"
-    },
-    "kubernetes_job_image": {
-      "type": "string",
-      "label": "Kubernetes Job Image",
-      "description": "Container image to run, e.g. 'my-registry/my-job:v1'. Required for backend 'kubernetes_job'.",
-      "required": false
-    },
-    "kubernetes_job_command": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      },
-      "label": "Kubernetes Job Command",
-      "description": "Override container command.",
-      "required": false
-    },
-    "kubernetes_job_args": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      },
-      "label": "Kubernetes Job Args",
-      "description": "Container args. {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled in.",
-      "required": false
-    },
-    "kubernetes_job_namespace": {
-      "type": "string",
-      "label": "Kubernetes Job Namespace",
-      "description": "Kubernetes namespace the Job is created in.",
-      "required": false
-    },
-    "kubernetes_job_env_vars": {
-      "type": "object",
-      "label": "Kubernetes Job Env Vars",
-      "description": "Env vars injected into the container. Partition tokens are filled in.",
-      "required": false
-    },
-    "kubernetes_job_labels": {
-      "type": "object",
-      "label": "Kubernetes Job Labels",
-      "description": "Kubernetes labels applied to the Job and its Pod template.",
-      "required": false
-    },
-    "kubernetes_job_service_account_name": {
-      "type": "string",
-      "label": "Kubernetes Job Service Account Name",
-      "description": "Kubernetes service account the Job's Pod runs under. Defaults to the namespace's 'default' service account.",
-      "required": false
-    },
-    "kubernetes_job_image_pull_policy": {
-      "type": "string",
-      "label": "Kubernetes Job Image Pull Policy",
-      "description": "Override the image pull policy, e.g. 'Always', 'IfNotPresent', 'Never'.",
-      "required": false
-    },
-    "kubernetes_job_cpu_limit": {
-      "type": "string",
-      "label": "Kubernetes Job Cpu Limit",
-      "description": "CPU limit, e.g. '1000m'.",
-      "required": false
-    },
-    "kubernetes_job_memory_limit": {
-      "type": "string",
-      "label": "Kubernetes Job Memory Limit",
-      "description": "Memory limit, e.g. '2Gi'.",
-      "required": false
-    },
-    "kubernetes_job_cpu_request": {
-      "type": "string",
-      "label": "Kubernetes Job Cpu Request",
-      "description": "CPU request, e.g. '500m' -- the guaranteed minimum, as distinct from kubernetes_job_cpu_limit's ceiling.",
-      "required": false
-    },
-    "kubernetes_job_memory_request": {
-      "type": "string",
-      "label": "Kubernetes Job Memory Request",
-      "description": "Memory request, e.g. '1Gi'.",
-      "required": false
-    },
-    "kubernetes_job_ttl_seconds_after_finished": {
-      "type": "integer",
-      "label": "Kubernetes Job Ttl Seconds After Finished",
-      "description": "Kubernetes' own .spec.ttlSecondsAfterFinished -- the cluster's TTL controller deletes the finished Job after this long, regardless of success or failure.",
-      "required": false
-    },
-    "kubernetes_job_fetch_pod_logs": {
-      "type": "boolean",
-      "label": "Kubernetes Job Fetch Pod Logs",
-      "description": "On success, fetch the last kubernetes_job_log_tail_lines of the Job's pod log as materialization metadata.",
-      "required": false
-    },
-    "kubernetes_job_log_tail_lines": {
-      "type": "integer",
-      "label": "Kubernetes Job Log Tail Lines",
-      "description": "Pod log lines fetched when kubernetes_job_fetch_pod_logs is set.",
-      "required": false
-    },
-    "kubernetes_job_kubeconfig_file": {
-      "type": "string",
-      "label": "Kubernetes Job Kubeconfig File",
-      "description": "Path to a kubeconfig file for out-of-cluster execution (e.g. a local dev machine or a CI runner outside the target cluster). When set, in-cluster config loading is disabled in favor of this file.",
-      "required": false
-    },
-    "kubernetes_job_kube_context": {
-      "type": "string",
-      "label": "Kubernetes Job Kube Context",
-      "description": "Context within kubernetes_job_kubeconfig_file to use. Ignored if that field is unset.",
-      "required": false
-    },
-    "kubernetes_job_in_cluster": {
-      "type": "boolean",
-      "label": "Kubernetes Job In Cluster",
-      "description": "Force in-cluster service-account config (True) or local kubeconfig discovery -- ~/.kube/config or $KUBECONFIG -- (False) when kubernetes_job_kubeconfig_file is unset. Leave unset to assume in-cluster (this component's historical default, matching k8s_job_asset's execute_k8s_job path).",
-      "required": false
-    },
-    "step_functions_state_machine_arn": {
-      "type": "string",
-      "label": "Step Functions State Machine Arn",
-      "description": "ARN of the Step Functions state machine to start. Required for backend 'step_functions'.",
-      "required": false
-    },
-    "step_functions_input": {
-      "type": "object",
-      "label": "Step Functions Input",
-      "description": "StartExecution input, rendered to JSON. {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled into string values.",
-      "required": false
-    },
-    "step_functions_aws_region": {
-      "type": "string",
-      "label": "Step Functions Aws Region",
-      "description": "AWS region. Set this or step_functions_aws_region_env_var.",
-      "required": false
-    },
-    "step_functions_aws_region_env_var": {
-      "type": "string",
-      "label": "Step Functions Aws Region Env Var",
-      "description": "Env var holding the AWS region.",
-      "required": false
-    },
-    "step_functions_aws_access_key_id_env_var": {
-      "type": "string",
-      "label": "Step Functions Aws Access Key Id Env Var",
-      "description": "Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain.",
-      "required": false
-    },
-    "step_functions_aws_secret_access_key_env_var": {
-      "type": "string",
-      "label": "Step Functions Aws Secret Access Key Env Var",
-      "description": "Env var holding an AWS secret access key.",
-      "required": false
-    },
-    "step_functions_aws_session_token_env_var": {
-      "type": "string",
-      "label": "Step Functions Aws Session Token Env Var",
-      "description": "Env var holding an AWS session token, for temporary credentials.",
-      "required": false
-    },
-    "glue_job_name": {
-      "type": "string",
-      "label": "Glue Job Name",
-      "description": "AWS Glue job to trigger with StartJobRun. Required for backend 'glue_job'.",
-      "required": false
-    },
-    "glue_job_arguments": {
-      "type": "object",
-      "label": "Glue Job Arguments",
-      "description": "Glue job Arguments. {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled in.",
-      "required": false
-    },
-    "glue_aws_region": {
-      "type": "string",
-      "label": "Glue Aws Region",
-      "description": "AWS region. Set this or glue_aws_region_env_var.",
-      "required": false
-    },
-    "glue_aws_region_env_var": {
-      "type": "string",
-      "label": "Glue Aws Region Env Var",
-      "description": "Env var holding the AWS region.",
-      "required": false
-    },
-    "glue_aws_access_key_id_env_var": {
-      "type": "string",
-      "label": "Glue Aws Access Key Id Env Var",
-      "description": "Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain.",
-      "required": false
-    },
-    "glue_aws_secret_access_key_env_var": {
-      "type": "string",
-      "label": "Glue Aws Secret Access Key Env Var",
-      "description": "Env var holding an AWS secret access key.",
-      "required": false
-    },
-    "glue_aws_session_token_env_var": {
-      "type": "string",
-      "label": "Glue Aws Session Token Env Var",
-      "description": "Env var holding an AWS session token, for temporary credentials.",
-      "required": false
-    },
-    "aws_batch_job_queue": {
-      "type": "string",
-      "label": "Aws Batch Job Queue",
-      "description": "AWS Batch job queue to submit to. Required for backend 'aws_batch'.",
-      "required": false
-    },
-    "aws_batch_job_definition": {
-      "type": "string",
-      "label": "Aws Batch Job Definition",
-      "description": "AWS Batch job definition (name or ARN, optionally with a :revision). Required for backend 'aws_batch'.",
-      "required": false
-    },
-    "aws_batch_job_name_prefix": {
-      "type": "string",
-      "label": "Aws Batch Job Name Prefix",
-      "description": "Prefix for the generated job name (defaults to 'dagster'). Each submission gets a fresh, randomly-suffixed name -- AWS Batch job names aren't idempotency keys.",
-      "required": false
-    },
-    "aws_batch_parameters": {
-      "type": "object",
-      "label": "Aws Batch Parameters",
-      "description": "AWS Batch job Parameters (substituted into the job definition's command placeholders). {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled in.",
-      "required": false
-    },
-    "aws_batch_command_override": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      },
-      "label": "Aws Batch Command Override",
-      "description": "Override the container command. Partition tokens are filled in.",
-      "required": false
-    },
-    "aws_batch_environment_overrides": {
-      "type": "object",
-      "label": "Aws Batch Environment Overrides",
-      "description": "Override/add container environment variables. Partition tokens are filled in.",
-      "required": false
-    },
-    "aws_batch_aws_region": {
-      "type": "string",
-      "label": "Aws Batch Aws Region",
-      "description": "AWS region. Set this or aws_batch_aws_region_env_var.",
-      "required": false
-    },
-    "aws_batch_aws_region_env_var": {
-      "type": "string",
-      "label": "Aws Batch Aws Region Env Var",
-      "description": "Env var holding the AWS region.",
-      "required": false
-    },
-    "aws_batch_aws_access_key_id_env_var": {
-      "type": "string",
-      "label": "Aws Batch Aws Access Key Id Env Var",
-      "description": "Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain.",
-      "required": false
-    },
-    "aws_batch_aws_secret_access_key_env_var": {
-      "type": "string",
-      "label": "Aws Batch Aws Secret Access Key Env Var",
-      "description": "Env var holding an AWS secret access key.",
-      "required": false
-    },
-    "aws_batch_aws_session_token_env_var": {
-      "type": "string",
-      "label": "Aws Batch Aws Session Token Env Var",
-      "description": "Env var holding an AWS session token, for temporary credentials.",
-      "required": false
-    },
-    "bigquery_sql": {
-      "type": "string",
-      "label": "Bigquery Sql",
-      "description": "Query to run asynchronously. Bind partition values with @partition_key, @partition_date, @partition_start or @partition_end (BigQuery named query parameters). Required for backend 'bigquery'.",
-      "required": false
-    },
-    "bigquery_project": {
-      "type": "string",
-      "label": "Bigquery Project",
-      "description": "GCP project to run the query in. Defaults to the credentials' own project.",
-      "required": false
-    },
-    "bigquery_location": {
-      "type": "string",
-      "label": "Bigquery Location",
-      "description": "BigQuery location/region, e.g. 'US' or 'EU'. BigQuery jobs are region-scoped; re-fetching a job's status requires the same location it was submitted with.",
-      "required": false
-    },
-    "bigquery_dataset": {
-      "type": "string",
-      "label": "Bigquery Dataset",
-      "description": "Default dataset unqualified table names in bigquery_sql resolve against.",
-      "required": false
-    },
-    "bigquery_credentials_path_env_var": {
-      "type": "string",
-      "label": "Bigquery Credentials Path Env Var",
-      "description": "Env var holding the path to a GCP service-account JSON key file. Unset uses Application Default Credentials (gcloud SDK login, or the GCE/Cloud Run/Cloud Function metadata server).",
-      "required": false
-    },
-    "redshift_data_cluster_identifier": {
-      "type": "string",
-      "label": "Redshift Data Cluster Identifier",
-      "description": "Provisioned Redshift cluster to run the statement on. Set this (with redshift_data_db_user or redshift_data_secret_arn) OR redshift_data_workgroup_name, not both.",
-      "required": false
-    },
-    "redshift_data_db_user": {
-      "type": "string",
-      "label": "Redshift Data Db User",
-      "description": "Database user for temporary IAM credentials. Only valid with redshift_data_cluster_identifier.",
-      "required": false
-    },
-    "redshift_data_workgroup_name": {
-      "type": "string",
-      "label": "Redshift Data Workgroup Name",
-      "description": "Redshift Serverless workgroup to run the statement on. Set this OR redshift_data_cluster_identifier, not both.",
-      "required": false
-    },
-    "redshift_data_secret_arn": {
-      "type": "string",
-      "label": "Redshift Data Secret Arn",
-      "description": "Secrets Manager secret ARN holding database credentials.",
-      "required": false
-    },
-    "redshift_data_database": {
-      "type": "string",
-      "label": "Redshift Data Database",
-      "description": "Database to run the statement against. Required for backend 'redshift_data'.",
-      "required": false
-    },
-    "redshift_data_sql": {
-      "type": "string",
-      "label": "Redshift Data Sql",
-      "description": "Statement to run asynchronously. Bind partition values with :partition_key, :partition_date, :partition_start or :partition_end (Redshift Data API named parameters) -- only bind the ones your SQL actually references. Required for backend 'redshift_data'.",
-      "required": false
-    },
-    "redshift_data_aws_region": {
-      "type": "string",
-      "label": "Redshift Data Aws Region",
-      "description": "AWS region. Set this or redshift_data_aws_region_env_var.",
-      "required": false
-    },
-    "redshift_data_aws_region_env_var": {
-      "type": "string",
-      "label": "Redshift Data Aws Region Env Var",
-      "description": "Env var holding the AWS region.",
-      "required": false
-    },
-    "redshift_data_aws_access_key_id_env_var": {
-      "type": "string",
-      "label": "Redshift Data Aws Access Key Id Env Var",
-      "description": "Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain.",
-      "required": false
-    },
-    "redshift_data_aws_secret_access_key_env_var": {
-      "type": "string",
-      "label": "Redshift Data Aws Secret Access Key Env Var",
-      "description": "Env var holding an AWS secret access key.",
-      "required": false
-    },
-    "redshift_data_aws_session_token_env_var": {
-      "type": "string",
-      "label": "Redshift Data Aws Session Token Env Var",
-      "description": "Env var holding an AWS session token, for temporary credentials.",
-      "required": false
     }
   }
 }

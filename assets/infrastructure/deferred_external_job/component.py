@@ -145,25 +145,25 @@ class _DatabricksBackend(_Backend):
     def _client(self):
         from databricks.sdk import WorkspaceClient
 
-        host = self.c.databricks_host or _env(self.c.databricks_host_env_var, "databricks_host_env_var")
-        return WorkspaceClient(host=host, token=_env(self.c.databricks_token_env_var, "databricks_token_env_var"))
+        host = self.c.databricks.host or _env(self.c.databricks.host_env_var, "databricks.host_env_var")
+        return WorkspaceClient(host=host, token=_env(self.c.databricks.token_env_var, "databricks.token_env_var"))
 
     def submit(self, context, tokens):
-        if self.c.databricks_job_id is None:
-            raise ValueError("databricks_job_id is required for backend 'databricks'.")
-        params = {str(k): str(v) for k, v in _substitute_partition(dict(self.c.databricks_job_parameters or {}), tokens).items()}
+        if self.c.databricks.job_id is None:
+            raise ValueError("databricks.job_id is required for backend 'databricks'.")
+        params = {str(k): str(v) for k, v in _substitute_partition(dict(self.c.databricks.job_parameters or {}), tokens).items()}
         if tokens.get("partition_key"):
             params.setdefault("partition_key", tokens["partition_key"])
         handle: Dict[str, Any] = {}
-        if self.c.databricks_pipes_volume:
+        if self.c.databricks.pipes_volume:
             name = re.sub(r"[^A-Za-z0-9_.-]", "_", f"{context.run.run_id}-{tokens.get('partition_key', '')}".strip("-"))
-            path = f"{self.c.databricks_pipes_volume.rstrip('/')}/{name}.jsonl"
+            path = f"{self.c.databricks.pipes_volume.rstrip('/')}/{name}.jsonl"
             params.update(_pipes_bootstrap_params(context, path))
             handle["messages_path"] = path
         # A retry of the same run and partition returns the same Databricks run.
         token = hashlib.sha1(f"{context.run.run_id}:{tokens.get('partition_key', '')}".encode()).hexdigest()
         waiter = self._client().jobs.run_now(
-            job_id=int(self.c.databricks_job_id), job_parameters=params, idempotency_token=token
+            job_id=int(self.c.databricks.job_id), job_parameters=params, idempotency_token=token
         )
         run_id = getattr(waiter.response, "run_id", None) if getattr(waiter, "response", None) else None
         handle["run_id"] = int(run_id if run_id is not None else waiter.run_id)
@@ -213,14 +213,14 @@ class _DbtCloudBackend(_Backend):
     def _request(self, method: str, path: str, **kwargs) -> Dict[str, Any]:
         import requests
 
-        if self.c.dbt_cloud_account_id is None:
-            raise ValueError("dbt_cloud_account_id is required for backend 'dbt_cloud'.")
-        base = self.c.dbt_cloud_base_url.rstrip("/")
+        if self.c.dbt_cloud.account_id is None:
+            raise ValueError("dbt_cloud.account_id is required for backend 'dbt_cloud'.")
+        base = self.c.dbt_cloud.base_url.rstrip("/")
         response = requests.request(
             method,
-            f"{base}/api/v2/accounts/{self.c.dbt_cloud_account_id}/{path}",
+            f"{base}/api/v2/accounts/{self.c.dbt_cloud.account_id}/{path}",
             headers={
-                "Authorization": f"Token {_env(self.c.dbt_cloud_auth_token_env_var, 'dbt_cloud_auth_token_env_var')}",
+                "Authorization": f"Token {_env(self.c.dbt_cloud.auth_token_env_var, 'dbt_cloud.auth_token_env_var')}",
                 "Accept": "application/json",
             },
             timeout=30,
@@ -230,12 +230,12 @@ class _DbtCloudBackend(_Backend):
         return response.json()
 
     def submit(self, context, tokens):
-        if self.c.dbt_cloud_job_id is None:
-            raise ValueError("dbt_cloud_job_id is required for backend 'dbt_cloud'.")
+        if self.c.dbt_cloud.job_id is None:
+            raise ValueError("dbt_cloud.job_id is required for backend 'dbt_cloud'.")
         body: Dict[str, Any] = {"cause": f"Dagster run {context.run.run_id}"}
-        if self.c.dbt_cloud_steps_override:
-            body["steps_override"] = _substitute_partition(list(self.c.dbt_cloud_steps_override), tokens)
-        data = self._request("POST", f"jobs/{self.c.dbt_cloud_job_id}/run/", json=body)["data"]
+        if self.c.dbt_cloud.steps_override:
+            body["steps_override"] = _substitute_partition(list(self.c.dbt_cloud.steps_override), tokens)
+        data = self._request("POST", f"jobs/{self.c.dbt_cloud.job_id}/run/", json=body)["data"]
         return {"run_id": int(data["id"])}
 
     def poll(self, handle):
@@ -257,7 +257,7 @@ class _DbtCloudBackend(_Backend):
         from collections import Counter
 
         metadata = dict(state.metadata)
-        if self.c.dbt_cloud_fetch_run_results:
+        if self.c.dbt_cloud.fetch_run_results:
             try:
                 results = self._request("GET", f"runs/{handle['run_id']}/artifacts/run_results.json").get("results", [])
                 metadata["dbt_nodes"] = len(results)
@@ -280,29 +280,29 @@ class _SnowflakeBackend(_Backend):
     def _connect(self):
         import snowflake.connector
 
-        c = self.c
+        c = self.c.snowflake
         args: Dict[str, Any] = {
-            "account": c.snowflake_account or _env(c.snowflake_account_env_var, "snowflake_account_env_var"),
-            "user": c.snowflake_user or _env(c.snowflake_user_env_var, "snowflake_user_env_var"),
+            "account": c.account or _env(c.account_env_var, "snowflake.account_env_var"),
+            "user": c.user or _env(c.user_env_var, "snowflake.user_env_var"),
         }
-        if c.snowflake_password_env_var:
-            args["password"] = _env(c.snowflake_password_env_var, "snowflake_password_env_var")
-        if c.snowflake_private_key_path_env_var:
-            args["private_key_file"] = _env(c.snowflake_private_key_path_env_var, "snowflake_private_key_path_env_var")
-        for key, value in (("warehouse", c.snowflake_warehouse), ("role", c.snowflake_role),
-                           ("database", c.snowflake_database), ("schema", c.snowflake_schema_name)):
+        if c.password_env_var:
+            args["password"] = _env(c.password_env_var, "snowflake.password_env_var")
+        if c.private_key_path_env_var:
+            args["private_key_file"] = _env(c.private_key_path_env_var, "snowflake.private_key_path_env_var")
+        for key, value in (("warehouse", c.warehouse), ("role", c.role),
+                           ("database", c.database), ("schema", c.schema_name)):
             if value:
                 args[key] = value
         return snowflake.connector.connect(**args)
 
     def submit(self, context, tokens):
-        if not self.c.snowflake_sql:
-            raise ValueError("snowflake_sql is required for backend 'snowflake'.")
+        if not self.c.snowflake.sql:
+            raise ValueError("snowflake.sql is required for backend 'snowflake'.")
         params = {"partition_key": None, "partition_date": None, "partition_start": None, "partition_end": None, **tokens}
         conn = self._connect()
         try:
             cursor = conn.cursor()
-            cursor.execute_async(self.c.snowflake_sql, params, num_statements=self.c.snowflake_num_statements)
+            cursor.execute_async(self.c.snowflake.sql, params, num_statements=self.c.snowflake.num_statements)
             return {"query_id": cursor.sfqid}
         finally:
             conn.close()
@@ -398,15 +398,15 @@ class _KubernetesJobBackend(_Backend):
     def _apis(self):
         from kubernetes import client as k8s_client
 
-        _k8s_load_config(self.c.kubernetes_job_kubeconfig_file, self.c.kubernetes_job_kube_context, self.c.kubernetes_job_in_cluster)
+        _k8s_load_config(self.c.kubernetes_job.kubeconfig_file, self.c.kubernetes_job.kube_context, self.c.kubernetes_job.in_cluster)
         return k8s_client.BatchV1Api(), k8s_client.CoreV1Api()
 
     def submit(self, context, tokens):
         from kubernetes import client as k8s_client
 
-        c = self.c
-        if not c.kubernetes_job_image:
-            raise ValueError("kubernetes_job_image is required for backend 'kubernetes_job'.")
+        c = self.c.kubernetes_job
+        if not c.image:
+            raise ValueError("kubernetes_job.image is required for backend 'kubernetes_job'.")
         batch, _ = self._apis()
 
         # Not idempotent across a retried submit run (unlike Databricks' idempotency token): a
@@ -415,33 +415,33 @@ class _KubernetesJobBackend(_Backend):
         raw = f"deferred-{context.run.run_id[:8]}-{tokens.get('partition_key', '')}-{uuid.uuid4().hex[:8]}"
         name = re.sub(r"[^a-z0-9-]+", "-", raw.lower()).strip("-")[:63]
 
-        env_vars = _substitute_partition(dict(c.kubernetes_job_env_vars or {}), tokens)
-        args = _substitute_partition(list(c.kubernetes_job_args or []), tokens) or None
-        limits = {k: v for k, v in {"cpu": c.kubernetes_job_cpu_limit, "memory": c.kubernetes_job_memory_limit}.items() if v}
-        requests = {k: v for k, v in {"cpu": c.kubernetes_job_cpu_request, "memory": c.kubernetes_job_memory_request}.items() if v}
+        env_vars = _substitute_partition(dict(c.env_vars or {}), tokens)
+        args = _substitute_partition(list(c.args or []), tokens) or None
+        limits = {k: v for k, v in {"cpu": c.cpu_limit, "memory": c.memory_limit}.items() if v}
+        requests = {k: v for k, v in {"cpu": c.cpu_request, "memory": c.memory_request}.items() if v}
         resources = k8s_client.V1ResourceRequirements(limits=limits or None, requests=requests or None) if (limits or requests) else None
 
         container = k8s_client.V1Container(
-            name="main", image=c.kubernetes_job_image, command=c.kubernetes_job_command, args=args,
+            name="main", image=c.image, command=c.command, args=args,
             env=[k8s_client.V1EnvVar(name=k, value=str(v)) for k, v in env_vars.items()] or None,
-            resources=resources, image_pull_policy=c.kubernetes_job_image_pull_policy,
+            resources=resources, image_pull_policy=c.image_pull_policy,
         )
         pod_spec = k8s_client.V1PodSpec(
-            containers=[container], restart_policy="Never", service_account_name=c.kubernetes_job_service_account_name,
+            containers=[container], restart_policy="Never", service_account_name=c.service_account_name,
         )
         job = k8s_client.V1Job(
             api_version="batch/v1", kind="Job",
-            metadata=k8s_client.V1ObjectMeta(name=name, labels=c.kubernetes_job_labels or None),
+            metadata=k8s_client.V1ObjectMeta(name=name, labels=c.labels or None),
             spec=k8s_client.V1JobSpec(
                 template=k8s_client.V1PodTemplateSpec(
-                    metadata=k8s_client.V1ObjectMeta(labels=c.kubernetes_job_labels or None), spec=pod_spec,
+                    metadata=k8s_client.V1ObjectMeta(labels=c.labels or None), spec=pod_spec,
                 ),
                 backoff_limit=0,
-                ttl_seconds_after_finished=c.kubernetes_job_ttl_seconds_after_finished,
+                ttl_seconds_after_finished=c.ttl_seconds_after_finished,
             ),
         )
-        batch.create_namespaced_job(namespace=c.kubernetes_job_namespace, body=job)
-        return {"namespace": c.kubernetes_job_namespace, "job_name": name}
+        batch.create_namespaced_job(namespace=c.namespace, body=job)
+        return {"namespace": c.namespace, "job_name": name}
 
     def poll_many(self, handles):
         batch, _ = self._apis()
@@ -466,14 +466,14 @@ class _KubernetesJobBackend(_Backend):
 
     def collect(self, context, handle, state):
         metadata = dict(state.metadata)
-        if self.c.kubernetes_job_fetch_pod_logs:
+        if self.c.kubernetes_job.fetch_pod_logs:
             try:
                 _, core = self._apis()
                 pods = core.list_namespaced_pod(namespace=handle["namespace"], label_selector=f"job-name={handle['job_name']}")
                 if pods.items:
                     log_text = core.read_namespaced_pod_log(
                         name=pods.items[0].metadata.name, namespace=handle["namespace"],
-                        tail_lines=self.c.kubernetes_job_log_tail_lines,
+                        tail_lines=self.c.kubernetes_job.log_tail_lines,
                     )
                     metadata["kubernetes_pod_log_tail"] = dg.MetadataValue.text(log_text[-8000:])
             except Exception as e:  # noqa: BLE001 - pod logs are a nice-to-have
@@ -502,21 +502,21 @@ class _StepFunctionsBackend(_Backend):
         self.c = c
 
     def _client(self):
-        c = self.c
+        c = self.c.step_functions
         return _aws_client(
-            "stepfunctions", c.step_functions_aws_region, c.step_functions_aws_region_env_var,
-            c.step_functions_aws_access_key_id_env_var, c.step_functions_aws_secret_access_key_env_var,
-            c.step_functions_aws_session_token_env_var,
+            "stepfunctions", c.aws_region, c.aws_region_env_var,
+            c.aws_access_key_id_env_var, c.aws_secret_access_key_env_var,
+            c.aws_session_token_env_var,
         )
 
     def submit(self, context, tokens):
-        c = self.c
-        if not c.step_functions_state_machine_arn:
-            raise ValueError("step_functions_state_machine_arn is required for backend 'step_functions'.")
-        payload = _substitute_partition(dict(c.step_functions_input or {}), tokens)
+        c = self.c.step_functions
+        if not c.state_machine_arn:
+            raise ValueError("step_functions.state_machine_arn is required for backend 'step_functions'.")
+        payload = _substitute_partition(dict(c.input or {}), tokens)
         name = f"dagster-{context.run.run_id[:8]}-{uuid.uuid4().hex[:8]}"
         response = self._client().start_execution(
-            stateMachineArn=c.step_functions_state_machine_arn, name=name, input=json.dumps(payload),
+            stateMachineArn=c.state_machine_arn, name=name, input=json.dumps(payload),
         )
         return {"execution_arn": response["executionArn"]}
 
@@ -562,20 +562,20 @@ class _GlueJobBackend(_Backend):
         self.c = c
 
     def _client(self):
-        c = self.c
+        c = self.c.glue_job
         return _aws_client(
-            "glue", c.glue_aws_region, c.glue_aws_region_env_var,
-            c.glue_aws_access_key_id_env_var, c.glue_aws_secret_access_key_env_var,
-            c.glue_aws_session_token_env_var,
+            "glue", c.aws_region, c.aws_region_env_var,
+            c.aws_access_key_id_env_var, c.aws_secret_access_key_env_var,
+            c.aws_session_token_env_var,
         )
 
     def submit(self, context, tokens):
-        c = self.c
-        if not c.glue_job_name:
-            raise ValueError("glue_job_name is required for backend 'glue_job'.")
-        args = {str(k): str(v) for k, v in _substitute_partition(dict(c.glue_job_arguments or {}), tokens).items()}
-        response = self._client().start_job_run(JobName=c.glue_job_name, Arguments=args)
-        return {"job_name": c.glue_job_name, "run_id": response["JobRunId"]}
+        c = self.c.glue_job
+        if not c.job_name:
+            raise ValueError("glue_job.job_name is required for backend 'glue_job'.")
+        args = {str(k): str(v) for k, v in _substitute_partition(dict(c.arguments or {}), tokens).items()}
+        response = self._client().start_job_run(JobName=c.job_name, Arguments=args)
+        return {"job_name": c.job_name, "run_id": response["JobRunId"]}
 
     # poll_many is left as the base class default: confirmed via the installed botocore glue
     # service model that GetJobRun takes a single JobName+RunId and Glue has no batch-describe
@@ -619,33 +619,33 @@ class _AwsBatchBackend(_Backend):
         self.c = c
 
     def _client(self):
-        c = self.c
+        c = self.c.aws_batch
         return _aws_client(
-            "batch", c.aws_batch_aws_region, c.aws_batch_aws_region_env_var,
-            c.aws_batch_aws_access_key_id_env_var, c.aws_batch_aws_secret_access_key_env_var,
-            c.aws_batch_aws_session_token_env_var,
+            "batch", c.aws_region, c.aws_region_env_var,
+            c.aws_access_key_id_env_var, c.aws_secret_access_key_env_var,
+            c.aws_session_token_env_var,
         )
 
     def submit(self, context, tokens):
-        c = self.c
-        if not c.aws_batch_job_queue:
-            raise ValueError("aws_batch_job_queue is required for backend 'aws_batch'.")
-        if not c.aws_batch_job_definition:
-            raise ValueError("aws_batch_job_definition is required for backend 'aws_batch'.")
-        prefix = c.aws_batch_job_name_prefix or "dagster"
+        c = self.c.aws_batch
+        if not c.job_queue:
+            raise ValueError("aws_batch.job_queue is required for backend 'aws_batch'.")
+        if not c.job_definition:
+            raise ValueError("aws_batch.job_definition is required for backend 'aws_batch'.")
+        prefix = c.job_name_prefix or "dagster"
         raw = f"{prefix}-{context.run.run_id[:8]}-{tokens.get('partition_key', '')}-{uuid.uuid4().hex[:8]}"
         name = re.sub(r"[^A-Za-z0-9_-]+", "-", raw).strip("-")[:128]
 
-        kwargs: Dict[str, Any] = {"jobName": name, "jobQueue": c.aws_batch_job_queue, "jobDefinition": c.aws_batch_job_definition}
-        params = {str(k): str(v) for k, v in _substitute_partition(dict(c.aws_batch_parameters or {}), tokens).items()}
+        kwargs: Dict[str, Any] = {"jobName": name, "jobQueue": c.job_queue, "jobDefinition": c.job_definition}
+        params = {str(k): str(v) for k, v in _substitute_partition(dict(c.parameters or {}), tokens).items()}
         if params:
             kwargs["parameters"] = params
 
         container_overrides: Dict[str, Any] = {}
-        if c.aws_batch_command_override:
-            container_overrides["command"] = list(_substitute_partition(list(c.aws_batch_command_override), tokens))
-        if c.aws_batch_environment_overrides:
-            env = _substitute_partition(dict(c.aws_batch_environment_overrides), tokens)
+        if c.command_override:
+            container_overrides["command"] = list(_substitute_partition(list(c.command_override), tokens))
+        if c.environment_overrides:
+            env = _substitute_partition(dict(c.environment_overrides), tokens)
             container_overrides["environment"] = [{"name": str(k), "value": str(v)} for k, v in env.items()]
         if container_overrides:
             kwargs["containerOverrides"] = container_overrides
@@ -702,21 +702,21 @@ class _BigQueryBackend(_Backend):
     def _client(self):
         from google.cloud import bigquery
 
-        c = self.c
+        c = self.c.bigquery
         credentials = None
-        if c.bigquery_credentials_path_env_var:
+        if c.credentials_path_env_var:
             from google.oauth2 import service_account
 
-            path = _env(c.bigquery_credentials_path_env_var, "bigquery_credentials_path_env_var")
+            path = _env(c.credentials_path_env_var, "bigquery.credentials_path_env_var")
             credentials = service_account.Credentials.from_service_account_file(path)
-        return bigquery.Client(project=c.bigquery_project, location=c.bigquery_location, credentials=credentials)
+        return bigquery.Client(project=c.project, location=c.location, credentials=credentials)
 
     def submit(self, context, tokens):
         from google.cloud import bigquery
 
-        c = self.c
-        if not c.bigquery_sql:
-            raise ValueError("bigquery_sql is required for backend 'bigquery'.")
+        c = self.c.bigquery
+        if not c.sql:
+            raise ValueError("bigquery.sql is required for backend 'bigquery'.")
         client = self._client()
         # Named parameters (@name), BigQuery's own placeholder style -- distinct from Snowflake's
         # %(name)s pyformat and Redshift Data API's {"name": ..., "value": ...} list. Always bound
@@ -725,12 +725,12 @@ class _BigQueryBackend(_Backend):
         job_config = bigquery.QueryJobConfig(
             query_parameters=[bigquery.ScalarQueryParameter(name, "STRING", value) for name, value in params.items()],
         )
-        if c.bigquery_dataset:
-            job_config.default_dataset = bigquery.DatasetReference(c.bigquery_project or client.project, c.bigquery_dataset)
+        if c.dataset:
+            job_config.default_dataset = bigquery.DatasetReference(c.project or client.project, c.dataset)
         # .query() submits via jobs.insert and returns immediately with a QueryJob; it does not
         # block on completion (that only happens if .result() is called, which this component
         # never does until collect()). The job keeps running in BigQuery regardless.
-        job = client.query(c.bigquery_sql, job_config=job_config, location=c.bigquery_location)
+        job = client.query(c.sql, job_config=job_config, location=c.location)
         return {"job_id": job.job_id, "project": job.project, "location": job.location}
 
     def poll(self, handle):
@@ -776,39 +776,39 @@ class _RedshiftDataBackend(_Backend):
         self.c = c
 
     def _client(self):
-        c = self.c
+        c = self.c.redshift_data
         return _aws_client(
-            "redshift-data", c.redshift_data_aws_region, c.redshift_data_aws_region_env_var,
-            c.redshift_data_aws_access_key_id_env_var, c.redshift_data_aws_secret_access_key_env_var,
-            c.redshift_data_aws_session_token_env_var,
+            "redshift-data", c.aws_region, c.aws_region_env_var,
+            c.aws_access_key_id_env_var, c.aws_secret_access_key_env_var,
+            c.aws_session_token_env_var,
         )
 
     def submit(self, context, tokens):
-        c = self.c
-        if not c.redshift_data_sql:
-            raise ValueError("redshift_data_sql is required for backend 'redshift_data'.")
-        if not c.redshift_data_database:
-            raise ValueError("redshift_data_database is required for backend 'redshift_data'.")
-        if bool(c.redshift_data_cluster_identifier) == bool(c.redshift_data_workgroup_name):
+        c = self.c.redshift_data
+        if not c.sql:
+            raise ValueError("redshift_data.sql is required for backend 'redshift_data'.")
+        if not c.database:
+            raise ValueError("redshift_data.database is required for backend 'redshift_data'.")
+        if bool(c.cluster_identifier) == bool(c.workgroup_name):
             raise ValueError(
-                "Set exactly one of redshift_data_cluster_identifier (provisioned cluster) or "
-                "redshift_data_workgroup_name (Redshift Serverless), not both and not neither."
+                "Set exactly one of redshift_data.cluster_identifier (provisioned cluster) or "
+                "redshift_data.workgroup_name (Redshift Serverless), not both and not neither."
             )
-        if c.redshift_data_cluster_identifier and not (c.redshift_data_db_user or c.redshift_data_secret_arn):
+        if c.cluster_identifier and not (c.db_user or c.secret_arn):
             raise ValueError(
-                "redshift_data_cluster_identifier requires either redshift_data_db_user "
-                "(temporary IAM credentials) or redshift_data_secret_arn (Secrets Manager auth)."
+                "redshift_data.cluster_identifier requires either redshift_data.db_user "
+                "(temporary IAM credentials) or redshift_data.secret_arn (Secrets Manager auth)."
             )
 
-        kwargs: Dict[str, Any] = {"Database": c.redshift_data_database, "Sql": c.redshift_data_sql}
-        if c.redshift_data_cluster_identifier:
-            kwargs["ClusterIdentifier"] = c.redshift_data_cluster_identifier
-            if c.redshift_data_db_user:
-                kwargs["DbUser"] = c.redshift_data_db_user
-        if c.redshift_data_workgroup_name:
-            kwargs["WorkgroupName"] = c.redshift_data_workgroup_name
-        if c.redshift_data_secret_arn:
-            kwargs["SecretArn"] = c.redshift_data_secret_arn
+        kwargs: Dict[str, Any] = {"Database": c.database, "Sql": c.sql}
+        if c.cluster_identifier:
+            kwargs["ClusterIdentifier"] = c.cluster_identifier
+            if c.db_user:
+                kwargs["DbUser"] = c.db_user
+        if c.workgroup_name:
+            kwargs["WorkgroupName"] = c.workgroup_name
+        if c.secret_arn:
+            kwargs["SecretArn"] = c.secret_arn
         # Redshift Data API's own parameter style: a list of {"name": ..., "value": ...} dicts,
         # bound in the SQL as :name -- distinct from Snowflake's %(name)s and BigQuery's @name.
         # Unlike _SnowflakeBackend.submit, only tokens that actually apply to this run are bound:
@@ -1143,6 +1143,174 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+# ---------------------------------------------------------------------------
+# Per-backend nested config blocks
+#
+# Each backend's own fields live under one nested dg.Model field on the component
+# (e.g. `databricks:`, `dbt_cloud:`), instead of a `{backend}_*`-prefixed flat field
+# directly on the component. Dagster's Resolver loads a nested dg.Model natively from
+# nested YAML -- no custom resolution logic needed (same pattern as
+# sql_server_stored_procedure_workspace's `connection: SqlServerConnectionConfig`).
+#
+# A field that needed shape-coercion under the old flat name (e.g. databricks_job_parameters
+# accepting a numeric-looking YAML scalar as a dict value) gets its own small
+# @model_validator(mode="before") on ITS OWN nested class, rather than the top-level
+# component reaching into a nested sub-dict. Confirmed live (not assumed) that a nested
+# dg.Model's own model_validator(mode="before") is actually invoked by the real Resolver
+# YAML-loading path (dagster.components.testing.create_defs_folder_sandbox + build_all_defs),
+# with the raw pre-coercion dict -- same mechanism this repo already confirmed matters for
+# soda_check and sql_server_stored_procedure_workspace's own Resolver quirks.
+# ---------------------------------------------------------------------------
+
+
+class DatabricksConfig(dg.Model):
+    """Databricks connection and job to trigger with ``run_now``."""
+
+    host: Optional[str] = Field(default=None, description="Databricks workspace URL, e.g. 'https://dbc-abc123.cloud.databricks.com'. Set this or host_env_var.")
+    host_env_var: Optional[str] = Field(default=None, description="Env var holding the Databricks workspace URL.")
+    token_env_var: Optional[str] = Field(default=None, description="Env var holding a Databricks access token. Read at run time.")
+    job_id: Optional[int] = Field(default=None, description="Databricks job to trigger with run_now.")
+    job_parameters: Optional[Dict[str, str]] = Field(default=None, description="Job parameters for run_now. {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled in; partitioned runs also get a partition_key parameter.")
+    pipes_volume: Optional[str] = Field(default=None, description="Unity Catalog volume path, e.g. '/Volumes/main/ops/dagster_pipes'. Enables Dagster Pipes: the job receives DAGSTER_PIPES_CONTEXT and DAGSTER_PIPES_MESSAGES job parameters and writes its messages there; the collect run replays them.")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_field_shapes(cls, data):
+        return coerce_field_shapes(data, strs=("job_parameters",))
+
+
+class DbtCloudConfig(dg.Model):
+    """dbt Cloud account, job and auth."""
+
+    account_id: Optional[int] = Field(default=None, description="dbt Cloud account ID (numeric).")
+    job_id: Optional[int] = Field(default=None, description="dbt Cloud job to trigger.")
+    auth_token_env_var: Optional[str] = Field(default=None, description="Env var holding the dbt Cloud API token. Read at run time.")
+    base_url: str = Field(default="https://cloud.getdbt.com", description="Your dbt Cloud access URL, e.g. 'https://ab123.us1.dbt.com'.")
+    steps_override: Optional[List[str]] = Field(default=None, description="Per-run steps_override. Partition tokens are filled in, e.g. \"dbt build --vars '{day: {partition_date}}'\".")
+    fetch_run_results: bool = Field(default=True, description="On success, read run_results.json and record node counts by status.")
+
+
+class SnowflakeConfig(dg.Model):
+    """Snowflake connection and statement to run asynchronously."""
+
+    account: Optional[str] = Field(default=None, description="Snowflake account identifier. Set this or account_env_var.")
+    account_env_var: Optional[str] = Field(default=None, description="Env var holding the Snowflake account identifier.")
+    user: Optional[str] = Field(default=None, description="Snowflake username. Set this or user_env_var.")
+    user_env_var: Optional[str] = Field(default=None, description="Env var holding the Snowflake username.")
+    password_env_var: Optional[str] = Field(default=None, description="Env var holding the Snowflake password or a programmatic access token.")
+    private_key_path_env_var: Optional[str] = Field(default=None, description="Env var holding the path to an RSA private key file, for key-pair auth.")
+    warehouse: Optional[str] = Field(default=None, description="Warehouse to run the statement on.")
+    role: Optional[str] = Field(default=None, description="Role to run the statement as.")
+    database: Optional[str] = Field(default=None, description="Default database.")
+    schema_name: Optional[str] = Field(default=None, description="Default schema.")
+    sql: Optional[str] = Field(default=None, description="Statement to run asynchronously. Bind partition values with %(partition_key)s, %(partition_date)s, %(partition_start)s or %(partition_end)s. Async queries outlive the session only while ABORT_DETACHED_QUERY is FALSE (Snowflake's default).")
+    num_statements: int = Field(default=1, description="Number of statements in sql; 0 allows any number.")
+
+
+class KubernetesJobConfig(dg.Model):
+    """Kubernetes Job spec and kubeconfig/in-cluster resolution."""
+
+    image: Optional[str] = Field(default=None, description="Container image to run, e.g. 'my-registry/my-job:v1'. Required for backend 'kubernetes_job'.")
+    command: Optional[List[str]] = Field(default=None, description="Override container command.")
+    args: Optional[List[str]] = Field(default=None, description="Container args. {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled in.")
+    namespace: str = Field(default="default", description="Kubernetes namespace the Job is created in.")
+    env_vars: Optional[Dict[str, str]] = Field(default=None, description="Env vars injected into the container. Partition tokens are filled in.")
+    labels: Optional[Dict[str, str]] = Field(default=None, description="Kubernetes labels applied to the Job and its Pod template.")
+    service_account_name: Optional[str] = Field(default=None, description="Kubernetes service account the Job's Pod runs under. Defaults to the namespace's 'default' service account.")
+    image_pull_policy: Optional[str] = Field(default=None, description="Override the image pull policy, e.g. 'Always', 'IfNotPresent', 'Never'.")
+    cpu_limit: Optional[str] = Field(default=None, description="CPU limit, e.g. '1000m'.")
+    memory_limit: Optional[str] = Field(default=None, description="Memory limit, e.g. '2Gi'.")
+    cpu_request: Optional[str] = Field(default=None, description="CPU request, e.g. '500m' -- the guaranteed minimum, as distinct from cpu_limit's ceiling.")
+    memory_request: Optional[str] = Field(default=None, description="Memory request, e.g. '1Gi'.")
+    ttl_seconds_after_finished: Optional[int] = Field(default=None, description="Kubernetes' own .spec.ttlSecondsAfterFinished -- the cluster's TTL controller deletes the finished Job after this long, regardless of success or failure.")
+    fetch_pod_logs: bool = Field(default=True, description="On success, fetch the last log_tail_lines of the Job's pod log as materialization metadata.")
+    log_tail_lines: int = Field(default=200, description="Pod log lines fetched when fetch_pod_logs is set.")
+    kubeconfig_file: Optional[str] = Field(default=None, description="Path to a kubeconfig file for out-of-cluster execution (e.g. a local dev machine or a CI runner outside the target cluster). When set, in-cluster config loading is disabled in favor of this file.")
+    kube_context: Optional[str] = Field(default=None, description="Context within kubeconfig_file to use. Ignored if that field is unset.")
+    in_cluster: Optional[bool] = Field(default=None, description="Force in-cluster service-account config (True) or local kubeconfig discovery -- ~/.kube/config or $KUBECONFIG -- (False) when kubeconfig_file is unset. Leave unset to assume in-cluster (this component's historical default, matching k8s_job_asset's execute_k8s_job path).")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_field_shapes(cls, data):
+        return coerce_field_shapes(data, lists=("command", "args"), tags=("labels",), strs=("env_vars",))
+
+
+class StepFunctionsConfig(dg.Model):
+    """AWS Step Functions state machine to start, and AWS region/credentials."""
+
+    state_machine_arn: Optional[str] = Field(default=None, description="ARN of the Step Functions state machine to start. Required for backend 'step_functions'.")
+    input: Optional[Dict[str, Any]] = Field(default=None, description="StartExecution input, rendered to JSON. {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled into string values.")
+    aws_region: Optional[str] = Field(default=None, description="AWS region. Set this or aws_region_env_var.")
+    aws_region_env_var: Optional[str] = Field(default=None, description="Env var holding the AWS region.")
+    aws_access_key_id_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain.")
+    aws_secret_access_key_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS secret access key.")
+    aws_session_token_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS session token, for temporary credentials.")
+
+
+class GlueJobConfig(dg.Model):
+    """AWS Glue job to trigger with StartJobRun, and AWS region/credentials."""
+
+    job_name: Optional[str] = Field(default=None, description="AWS Glue job to trigger with StartJobRun. Required for backend 'glue_job'.")
+    arguments: Optional[Dict[str, str]] = Field(default=None, description="Glue job Arguments. {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled in.")
+    aws_region: Optional[str] = Field(default=None, description="AWS region. Set this or aws_region_env_var.")
+    aws_region_env_var: Optional[str] = Field(default=None, description="Env var holding the AWS region.")
+    aws_access_key_id_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain.")
+    aws_secret_access_key_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS secret access key.")
+    aws_session_token_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS session token, for temporary credentials.")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_field_shapes(cls, data):
+        return coerce_field_shapes(data, strs=("arguments",))
+
+
+class AwsBatchConfig(dg.Model):
+    """AWS Batch job queue/definition to submit, and AWS region/credentials."""
+
+    job_queue: Optional[str] = Field(default=None, description="AWS Batch job queue to submit to. Required for backend 'aws_batch'.")
+    job_definition: Optional[str] = Field(default=None, description="AWS Batch job definition (name or ARN, optionally with a :revision). Required for backend 'aws_batch'.")
+    job_name_prefix: Optional[str] = Field(default=None, description="Prefix for the generated job name (defaults to 'dagster'). Each submission gets a fresh, randomly-suffixed name -- AWS Batch job names aren't idempotency keys.")
+    parameters: Optional[Dict[str, str]] = Field(default=None, description="AWS Batch job Parameters (substituted into the job definition's command placeholders). {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled in.")
+    command_override: Optional[List[str]] = Field(default=None, description="Override the container command. Partition tokens are filled in.")
+    environment_overrides: Optional[Dict[str, str]] = Field(default=None, description="Override/add container environment variables. Partition tokens are filled in.")
+    aws_region: Optional[str] = Field(default=None, description="AWS region. Set this or aws_region_env_var.")
+    aws_region_env_var: Optional[str] = Field(default=None, description="Env var holding the AWS region.")
+    aws_access_key_id_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain.")
+    aws_secret_access_key_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS secret access key.")
+    aws_session_token_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS session token, for temporary credentials.")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_field_shapes(cls, data):
+        return coerce_field_shapes(data, lists=("command_override",), strs=("parameters", "environment_overrides"))
+
+
+class BigQueryConfig(dg.Model):
+    """BigQuery query to run asynchronously, and project/location/credentials."""
+
+    sql: Optional[str] = Field(default=None, description="Query to run asynchronously. Bind partition values with @partition_key, @partition_date, @partition_start or @partition_end (BigQuery named query parameters). Required for backend 'bigquery'.")
+    project: Optional[str] = Field(default=None, description="GCP project to run the query in. Defaults to the credentials' own project.")
+    location: Optional[str] = Field(default=None, description="BigQuery location/region, e.g. 'US' or 'EU'. BigQuery jobs are region-scoped; re-fetching a job's status requires the same location it was submitted with.")
+    dataset: Optional[str] = Field(default=None, description="Default dataset unqualified table names in sql resolve against.")
+    credentials_path_env_var: Optional[str] = Field(default=None, description="Env var holding the path to a GCP service-account JSON key file. Unset uses Application Default Credentials (gcloud SDK login, or the GCE/Cloud Run/Cloud Function metadata server).")
+
+
+class RedshiftDataConfig(dg.Model):
+    """Redshift Data API statement to run asynchronously, cluster/workgroup target and AWS region/credentials."""
+
+    cluster_identifier: Optional[str] = Field(default=None, description="Provisioned Redshift cluster to run the statement on. Set this (with db_user or secret_arn) OR workgroup_name, not both.")
+    db_user: Optional[str] = Field(default=None, description="Database user for temporary IAM credentials. Only valid with cluster_identifier.")
+    workgroup_name: Optional[str] = Field(default=None, description="Redshift Serverless workgroup to run the statement on. Set this OR cluster_identifier, not both.")
+    secret_arn: Optional[str] = Field(default=None, description="Secrets Manager secret ARN holding database credentials.")
+    database: Optional[str] = Field(default=None, description="Database to run the statement against. Required for backend 'redshift_data'.")
+    sql: Optional[str] = Field(default=None, description="Statement to run asynchronously. Bind partition values with :partition_key, :partition_date, :partition_start or :partition_end (Redshift Data API named parameters) -- only bind the ones your SQL actually references. Required for backend 'redshift_data'.")
+    aws_region: Optional[str] = Field(default=None, description="AWS region. Set this or aws_region_env_var.")
+    aws_region_env_var: Optional[str] = Field(default=None, description="Env var holding the AWS region.")
+    aws_access_key_id_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain.")
+    aws_secret_access_key_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS secret access key.")
+    aws_session_token_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS session token, for temporary credentials.")
+
+
 class DeferredExternalJobComponent(dg.Component, dg.Model, dg.Resolvable):
     """Run a long external job (Databricks, dbt Cloud, Snowflake, a Kubernetes Job, an AWS Step
     Functions execution, an AWS Glue job, an AWS Batch job, a BigQuery query, or a Redshift Data
@@ -1158,109 +1326,33 @@ class DeferredExternalJobComponent(dg.Component, dg.Model, dg.Resolvable):
         attributes:
           asset_name: analytics/daily_trades
           backend: databricks
-          databricks_host: https://dbc-abc123.cloud.databricks.com
-          databricks_token_env_var: DATABRICKS_TOKEN
-          databricks_job_id: 123
-          databricks_job_parameters: {run_date: "{partition_date}"}
+          databricks:
+            host: https://dbc-abc123.cloud.databricks.com
+            token_env_var: DATABRICKS_TOKEN
+            job_id: 123
+            job_parameters: {run_date: "{partition_date}"}
           partition_type: daily
           partition_start: "2026-01-01"
         ```
+
+    Only the nested block matching `backend` is required (e.g. `backend: databricks` requires
+    `databricks:` to be set); the other 8 blocks are simply left unset. Setting an unrelated
+    block alongside the active `backend` is accepted and ignored -- it's inert, not an error,
+    since the inactive backend's own code path never reads it.
     """
 
     asset_name: str = Field(description="Asset key this component produces, e.g. 'analytics/daily_trades' (slash-separated for a multi-part key).")
     backend: Literal["databricks", "dbt_cloud", "snowflake", "kubernetes_job", "step_functions", "glue_job", "aws_batch", "bigquery", "redshift_data"] = Field(description="The external system that runs the job.")
 
-    databricks_host: Optional[str] = Field(default=None, description="Databricks workspace URL, e.g. 'https://dbc-abc123.cloud.databricks.com'. Set this or databricks_host_env_var.")
-    databricks_host_env_var: Optional[str] = Field(default=None, description="Env var holding the Databricks workspace URL.")
-    databricks_token_env_var: Optional[str] = Field(default=None, description="Env var holding a Databricks access token. Read at run time.")
-    databricks_job_id: Optional[int] = Field(default=None, description="Databricks job to trigger with run_now.")
-    databricks_job_parameters: Optional[Dict[str, str]] = Field(default=None, description="Job parameters for run_now. {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled in; partitioned runs also get a partition_key parameter.")
-    databricks_pipes_volume: Optional[str] = Field(default=None, description="Unity Catalog volume path, e.g. '/Volumes/main/ops/dagster_pipes'. Enables Dagster Pipes: the job receives DAGSTER_PIPES_CONTEXT and DAGSTER_PIPES_MESSAGES job parameters and writes its messages there; the collect run replays them.")
-
-    dbt_cloud_account_id: Optional[int] = Field(default=None, description="dbt Cloud account ID (numeric).")
-    dbt_cloud_job_id: Optional[int] = Field(default=None, description="dbt Cloud job to trigger.")
-    dbt_cloud_auth_token_env_var: Optional[str] = Field(default=None, description="Env var holding the dbt Cloud API token. Read at run time.")
-    dbt_cloud_base_url: str = Field(default="https://cloud.getdbt.com", description="Your dbt Cloud access URL, e.g. 'https://ab123.us1.dbt.com'.")
-    dbt_cloud_steps_override: Optional[List[str]] = Field(default=None, description="Per-run steps_override. Partition tokens are filled in, e.g. \"dbt build --vars '{day: {partition_date}}'\".")
-    dbt_cloud_fetch_run_results: bool = Field(default=True, description="On success, read run_results.json and record node counts by status.")
-
-    snowflake_account: Optional[str] = Field(default=None, description="Snowflake account identifier. Set this or snowflake_account_env_var.")
-    snowflake_account_env_var: Optional[str] = Field(default=None, description="Env var holding the Snowflake account identifier.")
-    snowflake_user: Optional[str] = Field(default=None, description="Snowflake username. Set this or snowflake_user_env_var.")
-    snowflake_user_env_var: Optional[str] = Field(default=None, description="Env var holding the Snowflake username.")
-    snowflake_password_env_var: Optional[str] = Field(default=None, description="Env var holding the Snowflake password or a programmatic access token.")
-    snowflake_private_key_path_env_var: Optional[str] = Field(default=None, description="Env var holding the path to an RSA private key file, for key-pair auth.")
-    snowflake_warehouse: Optional[str] = Field(default=None, description="Warehouse to run the statement on.")
-    snowflake_role: Optional[str] = Field(default=None, description="Role to run the statement as.")
-    snowflake_database: Optional[str] = Field(default=None, description="Default database.")
-    snowflake_schema_name: Optional[str] = Field(default=None, description="Default schema.")
-    snowflake_sql: Optional[str] = Field(default=None, description="Statement to run asynchronously. Bind partition values with %(partition_key)s, %(partition_date)s, %(partition_start)s or %(partition_end)s. Async queries outlive the session only while ABORT_DETACHED_QUERY is FALSE (Snowflake's default).")
-    snowflake_num_statements: int = Field(default=1, description="Number of statements in snowflake_sql; 0 allows any number.")
-
-    kubernetes_job_image: Optional[str] = Field(default=None, description="Container image to run, e.g. 'my-registry/my-job:v1'. Required for backend 'kubernetes_job'.")
-    kubernetes_job_command: Optional[List[str]] = Field(default=None, description="Override container command.")
-    kubernetes_job_args: Optional[List[str]] = Field(default=None, description="Container args. {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled in.")
-    kubernetes_job_namespace: str = Field(default="default", description="Kubernetes namespace the Job is created in.")
-    kubernetes_job_env_vars: Optional[Dict[str, str]] = Field(default=None, description="Env vars injected into the container. Partition tokens are filled in.")
-    kubernetes_job_labels: Optional[Dict[str, str]] = Field(default=None, description="Kubernetes labels applied to the Job and its Pod template.")
-    kubernetes_job_service_account_name: Optional[str] = Field(default=None, description="Kubernetes service account the Job's Pod runs under. Defaults to the namespace's 'default' service account.")
-    kubernetes_job_image_pull_policy: Optional[str] = Field(default=None, description="Override the image pull policy, e.g. 'Always', 'IfNotPresent', 'Never'.")
-    kubernetes_job_cpu_limit: Optional[str] = Field(default=None, description="CPU limit, e.g. '1000m'.")
-    kubernetes_job_memory_limit: Optional[str] = Field(default=None, description="Memory limit, e.g. '2Gi'.")
-    kubernetes_job_cpu_request: Optional[str] = Field(default=None, description="CPU request, e.g. '500m' -- the guaranteed minimum, as distinct from kubernetes_job_cpu_limit's ceiling.")
-    kubernetes_job_memory_request: Optional[str] = Field(default=None, description="Memory request, e.g. '1Gi'.")
-    kubernetes_job_ttl_seconds_after_finished: Optional[int] = Field(default=None, description="Kubernetes' own .spec.ttlSecondsAfterFinished -- the cluster's TTL controller deletes the finished Job after this long, regardless of success or failure.")
-    kubernetes_job_fetch_pod_logs: bool = Field(default=True, description="On success, fetch the last kubernetes_job_log_tail_lines of the Job's pod log as materialization metadata.")
-    kubernetes_job_log_tail_lines: int = Field(default=200, description="Pod log lines fetched when kubernetes_job_fetch_pod_logs is set.")
-    kubernetes_job_kubeconfig_file: Optional[str] = Field(default=None, description="Path to a kubeconfig file for out-of-cluster execution (e.g. a local dev machine or a CI runner outside the target cluster). When set, in-cluster config loading is disabled in favor of this file.")
-    kubernetes_job_kube_context: Optional[str] = Field(default=None, description="Context within kubernetes_job_kubeconfig_file to use. Ignored if that field is unset.")
-    kubernetes_job_in_cluster: Optional[bool] = Field(default=None, description="Force in-cluster service-account config (True) or local kubeconfig discovery -- ~/.kube/config or $KUBECONFIG -- (False) when kubernetes_job_kubeconfig_file is unset. Leave unset to assume in-cluster (this component's historical default, matching k8s_job_asset's execute_k8s_job path).")
-
-    step_functions_state_machine_arn: Optional[str] = Field(default=None, description="ARN of the Step Functions state machine to start. Required for backend 'step_functions'.")
-    step_functions_input: Optional[Dict[str, Any]] = Field(default=None, description="StartExecution input, rendered to JSON. {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled into string values.")
-    step_functions_aws_region: Optional[str] = Field(default=None, description="AWS region. Set this or step_functions_aws_region_env_var.")
-    step_functions_aws_region_env_var: Optional[str] = Field(default=None, description="Env var holding the AWS region.")
-    step_functions_aws_access_key_id_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain.")
-    step_functions_aws_secret_access_key_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS secret access key.")
-    step_functions_aws_session_token_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS session token, for temporary credentials.")
-
-    glue_job_name: Optional[str] = Field(default=None, description="AWS Glue job to trigger with StartJobRun. Required for backend 'glue_job'.")
-    glue_job_arguments: Optional[Dict[str, str]] = Field(default=None, description="Glue job Arguments. {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled in.")
-    glue_aws_region: Optional[str] = Field(default=None, description="AWS region. Set this or glue_aws_region_env_var.")
-    glue_aws_region_env_var: Optional[str] = Field(default=None, description="Env var holding the AWS region.")
-    glue_aws_access_key_id_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain.")
-    glue_aws_secret_access_key_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS secret access key.")
-    glue_aws_session_token_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS session token, for temporary credentials.")
-
-    aws_batch_job_queue: Optional[str] = Field(default=None, description="AWS Batch job queue to submit to. Required for backend 'aws_batch'.")
-    aws_batch_job_definition: Optional[str] = Field(default=None, description="AWS Batch job definition (name or ARN, optionally with a :revision). Required for backend 'aws_batch'.")
-    aws_batch_job_name_prefix: Optional[str] = Field(default=None, description="Prefix for the generated job name (defaults to 'dagster'). Each submission gets a fresh, randomly-suffixed name -- AWS Batch job names aren't idempotency keys.")
-    aws_batch_parameters: Optional[Dict[str, str]] = Field(default=None, description="AWS Batch job Parameters (substituted into the job definition's command placeholders). {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled in.")
-    aws_batch_command_override: Optional[List[str]] = Field(default=None, description="Override the container command. Partition tokens are filled in.")
-    aws_batch_environment_overrides: Optional[Dict[str, str]] = Field(default=None, description="Override/add container environment variables. Partition tokens are filled in.")
-    aws_batch_aws_region: Optional[str] = Field(default=None, description="AWS region. Set this or aws_batch_aws_region_env_var.")
-    aws_batch_aws_region_env_var: Optional[str] = Field(default=None, description="Env var holding the AWS region.")
-    aws_batch_aws_access_key_id_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain.")
-    aws_batch_aws_secret_access_key_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS secret access key.")
-    aws_batch_aws_session_token_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS session token, for temporary credentials.")
-
-    bigquery_sql: Optional[str] = Field(default=None, description="Query to run asynchronously. Bind partition values with @partition_key, @partition_date, @partition_start or @partition_end (BigQuery named query parameters). Required for backend 'bigquery'.")
-    bigquery_project: Optional[str] = Field(default=None, description="GCP project to run the query in. Defaults to the credentials' own project.")
-    bigquery_location: Optional[str] = Field(default=None, description="BigQuery location/region, e.g. 'US' or 'EU'. BigQuery jobs are region-scoped; re-fetching a job's status requires the same location it was submitted with.")
-    bigquery_dataset: Optional[str] = Field(default=None, description="Default dataset unqualified table names in bigquery_sql resolve against.")
-    bigquery_credentials_path_env_var: Optional[str] = Field(default=None, description="Env var holding the path to a GCP service-account JSON key file. Unset uses Application Default Credentials (gcloud SDK login, or the GCE/Cloud Run/Cloud Function metadata server).")
-
-    redshift_data_cluster_identifier: Optional[str] = Field(default=None, description="Provisioned Redshift cluster to run the statement on. Set this (with redshift_data_db_user or redshift_data_secret_arn) OR redshift_data_workgroup_name, not both.")
-    redshift_data_db_user: Optional[str] = Field(default=None, description="Database user for temporary IAM credentials. Only valid with redshift_data_cluster_identifier.")
-    redshift_data_workgroup_name: Optional[str] = Field(default=None, description="Redshift Serverless workgroup to run the statement on. Set this OR redshift_data_cluster_identifier, not both.")
-    redshift_data_secret_arn: Optional[str] = Field(default=None, description="Secrets Manager secret ARN holding database credentials.")
-    redshift_data_database: Optional[str] = Field(default=None, description="Database to run the statement against. Required for backend 'redshift_data'.")
-    redshift_data_sql: Optional[str] = Field(default=None, description="Statement to run asynchronously. Bind partition values with :partition_key, :partition_date, :partition_start or :partition_end (Redshift Data API named parameters) -- only bind the ones your SQL actually references. Required for backend 'redshift_data'.")
-    redshift_data_aws_region: Optional[str] = Field(default=None, description="AWS region. Set this or redshift_data_aws_region_env_var.")
-    redshift_data_aws_region_env_var: Optional[str] = Field(default=None, description="Env var holding the AWS region.")
-    redshift_data_aws_access_key_id_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain.")
-    redshift_data_aws_secret_access_key_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS secret access key.")
-    redshift_data_aws_session_token_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS session token, for temporary credentials.")
+    databricks: Optional[DatabricksConfig] = Field(default=None, description="Databricks connection and job. Required when backend='databricks'.")
+    dbt_cloud: Optional[DbtCloudConfig] = Field(default=None, description="dbt Cloud account and job. Required when backend='dbt_cloud'.")
+    snowflake: Optional[SnowflakeConfig] = Field(default=None, description="Snowflake connection and statement. Required when backend='snowflake'.")
+    kubernetes_job: Optional[KubernetesJobConfig] = Field(default=None, description="Kubernetes Job spec. Required when backend='kubernetes_job'.")
+    step_functions: Optional[StepFunctionsConfig] = Field(default=None, description="AWS Step Functions state machine. Required when backend='step_functions'.")
+    glue_job: Optional[GlueJobConfig] = Field(default=None, description="AWS Glue job. Required when backend='glue_job'.")
+    aws_batch: Optional[AwsBatchConfig] = Field(default=None, description="AWS Batch job queue/definition. Required when backend='aws_batch'.")
+    bigquery: Optional[BigQueryConfig] = Field(default=None, description="BigQuery query. Required when backend='bigquery'.")
+    redshift_data: Optional[RedshiftDataConfig] = Field(default=None, description="Redshift Data API statement. Required when backend='redshift_data'.")
 
     timeout_seconds: float = Field(default=86400, description="A job not finished after this many seconds is cancelled and its collect run fails.")
     sensor_interval_seconds: int = Field(default=30, description="How often the collector sensor polls running jobs.")
@@ -1296,10 +1388,17 @@ class DeferredExternalJobComponent(dg.Component, dg.Model, dg.Resolvable):
     @classmethod
     def _coerce_field_shapes(cls, data):
         return coerce_field_shapes(
-            data, lists=("deps", "owners", "kinds", "kubernetes_job_command", "kubernetes_job_args", "aws_batch_command_override"),
-            csv=("partition_values",), tags=("asset_tags", "kubernetes_job_labels"),
-            strs=("databricks_job_parameters", "kubernetes_job_env_vars", "glue_job_arguments", "aws_batch_parameters", "aws_batch_environment_overrides"),
+            data, lists=("deps", "owners", "kinds"), csv=("partition_values",), tags=("asset_tags",),
         )
+
+    @model_validator(mode="after")
+    def _require_active_backend_config(self):
+        # Centralized: only the nested block matching `backend` must be set. An unrelated block
+        # set alongside it is accepted silently (not an error, not even a warning) -- it's inert,
+        # since _BACKENDS[self.backend] never reads any other block.
+        if getattr(self, self.backend) is None:
+            raise ValueError(f"backend={self.backend!r} requires the '{self.backend}:' config block to be set.")
+        return self
 
     @classmethod
     def get_form_config(cls):

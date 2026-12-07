@@ -87,89 +87,15 @@ Details that matter:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `databricks_host` | `str` | — | Databricks workspace URL, e.g. 'https://dbc-abc123.cloud.databricks.com'. Set this or databricks_host_env_var. |
-| `databricks_host_env_var` | `str` | — | Env var holding the Databricks workspace URL. |
-| `databricks_token_env_var` | `str` | — | Env var holding a Databricks access token. Read at run time. |
-| `databricks_job_id` | `int` | — | Databricks job to trigger with run_now. |
-| `databricks_job_parameters` | `Dict[str, str]` | — | Job parameters for run_now. {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled in; partitioned runs also get a partition_key parameter. |
-| `databricks_pipes_volume` | `str` | — | Unity Catalog volume path, e.g. '/Volumes/main/ops/dagster_pipes'. Enables Dagster Pipes: the job receives DAGSTER_PIPES_CONTEXT and DAGSTER_PIPES_MESSAGES job parameters and writes its messages there; the collect run replays them. |
-| `dbt_cloud_account_id` | `int` | — | dbt Cloud account ID (numeric). |
-| `dbt_cloud_job_id` | `int` | — | dbt Cloud job to trigger. |
-| `dbt_cloud_auth_token_env_var` | `str` | — | Env var holding the dbt Cloud API token. Read at run time. |
-| `dbt_cloud_base_url` | `str` | `"https://cloud.getdbt.com"` | Your dbt Cloud access URL, e.g. 'https://ab123.us1.dbt.com'. |
-| `dbt_cloud_steps_override` | `List[str]` | — | Per-run steps_override. Partition tokens are filled in, e.g. "dbt build --vars '{day: {partition_date}}'". |
-| `dbt_cloud_fetch_run_results` | `bool` | `true` | On success, read run_results.json and record node counts by status. |
-| `snowflake_account` | `str` | — | Snowflake account identifier. Set this or snowflake_account_env_var. |
-| `snowflake_account_env_var` | `str` | — | Env var holding the Snowflake account identifier. |
-| `snowflake_user` | `str` | — | Snowflake username. Set this or snowflake_user_env_var. |
-| `snowflake_user_env_var` | `str` | — | Env var holding the Snowflake username. |
-| `snowflake_password_env_var` | `str` | — | Env var holding the Snowflake password or a programmatic access token. |
-| `snowflake_private_key_path_env_var` | `str` | — | Env var holding the path to an RSA private key file, for key-pair auth. |
-| `snowflake_warehouse` | `str` | — | Warehouse to run the statement on. |
-| `snowflake_role` | `str` | — | Role to run the statement as. |
-| `snowflake_database` | `str` | — | Default database. |
-| `snowflake_schema_name` | `str` | — | Default schema. |
-| `snowflake_sql` | `str` | — | Statement to run asynchronously. Bind partition values with %(partition_key)s, %(partition_date)s, %(partition_start)s or %(partition_end)s. Async queries outlive the session only while ABORT_DETACHED_QUERY is FALSE (Snowflake's default). |
-| `snowflake_num_statements` | `int` | `1` | Number of statements in snowflake_sql; 0 allows any number. |
-| `kubernetes_job_image` | `str` | — | Container image to run, e.g. 'my-registry/my-job:v1'. Required for backend 'kubernetes_job'. |
-| `kubernetes_job_command` | `List[str]` | — | Override container command. |
-| `kubernetes_job_args` | `List[str]` | — | Container args. {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled in. |
-| `kubernetes_job_namespace` | `str` | `"default"` | Kubernetes namespace the Job is created in. |
-| `kubernetes_job_env_vars` | `Dict[str, str]` | — | Env vars injected into the container. Partition tokens are filled in. |
-| `kubernetes_job_labels` | `Dict[str, str]` | — | Kubernetes labels applied to the Job and its Pod template. |
-| `kubernetes_job_service_account_name` | `str` | — | Kubernetes service account the Job's Pod runs under. Defaults to the namespace's 'default' service account. |
-| `kubernetes_job_image_pull_policy` | `str` | — | Override the image pull policy, e.g. 'Always', 'IfNotPresent', 'Never'. |
-| `kubernetes_job_cpu_limit` | `str` | — | CPU limit, e.g. '1000m'. |
-| `kubernetes_job_memory_limit` | `str` | — | Memory limit, e.g. '2Gi'. |
-| `kubernetes_job_cpu_request` | `str` | — | CPU request, e.g. '500m' -- the guaranteed minimum, as distinct from kubernetes_job_cpu_limit's ceiling. |
-| `kubernetes_job_memory_request` | `str` | — | Memory request, e.g. '1Gi'. |
-| `kubernetes_job_ttl_seconds_after_finished` | `int` | — | Kubernetes' own .spec.ttlSecondsAfterFinished -- the cluster's TTL controller deletes the finished Job after this long, regardless of success or failure. |
-| `kubernetes_job_fetch_pod_logs` | `bool` | `true` | On success, fetch the last kubernetes_job_log_tail_lines of the Job's pod log as materialization metadata. |
-| `kubernetes_job_log_tail_lines` | `int` | `200` | Pod log lines fetched when kubernetes_job_fetch_pod_logs is set. |
-| `kubernetes_job_kubeconfig_file` | `str` | — | Path to a kubeconfig file for out-of-cluster execution (e.g. a local dev machine or a CI runner outside the target cluster). When set, in-cluster config loading is disabled in favor of this file. |
-| `kubernetes_job_kube_context` | `str` | — | Context within kubernetes_job_kubeconfig_file to use. Ignored if that field is unset. |
-| `kubernetes_job_in_cluster` | `bool` | — | Force in-cluster service-account config (True) or local kubeconfig discovery -- ~/.kube/config or $KUBECONFIG -- (False) when kubernetes_job_kubeconfig_file is unset. Leave unset to assume in-cluster (this component's hi… _(full docs in schema.json + component README)_ |
-| `step_functions_state_machine_arn` | `str` | — | ARN of the Step Functions state machine to start. Required for backend 'step_functions'. |
-| `step_functions_input` | `Dict[str, Any]` | — | StartExecution input, rendered to JSON. {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled into string values. |
-| `step_functions_aws_region` | `str` | — | AWS region. Set this or step_functions_aws_region_env_var. |
-| `step_functions_aws_region_env_var` | `str` | — | Env var holding the AWS region. |
-| `step_functions_aws_access_key_id_env_var` | `str` | — | Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain. |
-| `step_functions_aws_secret_access_key_env_var` | `str` | — | Env var holding an AWS secret access key. |
-| `step_functions_aws_session_token_env_var` | `str` | — | Env var holding an AWS session token, for temporary credentials. |
-| `glue_job_name` | `str` | — | AWS Glue job to trigger with StartJobRun. Required for backend 'glue_job'. |
-| `glue_job_arguments` | `Dict[str, str]` | — | Glue job Arguments. {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled in. |
-| `glue_aws_region` | `str` | — | AWS region. Set this or glue_aws_region_env_var. |
-| `glue_aws_region_env_var` | `str` | — | Env var holding the AWS region. |
-| `glue_aws_access_key_id_env_var` | `str` | — | Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain. |
-| `glue_aws_secret_access_key_env_var` | `str` | — | Env var holding an AWS secret access key. |
-| `glue_aws_session_token_env_var` | `str` | — | Env var holding an AWS session token, for temporary credentials. |
-| `aws_batch_job_queue` | `str` | — | AWS Batch job queue to submit to. Required for backend 'aws_batch'. |
-| `aws_batch_job_definition` | `str` | — | AWS Batch job definition (name or ARN, optionally with a :revision). Required for backend 'aws_batch'. |
-| `aws_batch_job_name_prefix` | `str` | — | Prefix for the generated job name (defaults to 'dagster'). Each submission gets a fresh, randomly-suffixed name -- AWS Batch job names aren't idempotency keys. |
-| `aws_batch_parameters` | `Dict[str, str]` | — | AWS Batch job Parameters (substituted into the job definition's command placeholders). {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled in. |
-| `aws_batch_command_override` | `List[str]` | — | Override the container command. Partition tokens are filled in. |
-| `aws_batch_environment_overrides` | `Dict[str, str]` | — | Override/add container environment variables. Partition tokens are filled in. |
-| `aws_batch_aws_region` | `str` | — | AWS region. Set this or aws_batch_aws_region_env_var. |
-| `aws_batch_aws_region_env_var` | `str` | — | Env var holding the AWS region. |
-| `aws_batch_aws_access_key_id_env_var` | `str` | — | Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain. |
-| `aws_batch_aws_secret_access_key_env_var` | `str` | — | Env var holding an AWS secret access key. |
-| `aws_batch_aws_session_token_env_var` | `str` | — | Env var holding an AWS session token, for temporary credentials. |
-| `bigquery_sql` | `str` | — | Query to run asynchronously. Bind partition values with @partition_key, @partition_date, @partition_start or @partition_end (BigQuery named query parameters). Required for backend 'bigquery'. |
-| `bigquery_project` | `str` | — | GCP project to run the query in. Defaults to the credentials' own project. |
-| `bigquery_location` | `str` | — | BigQuery location/region, e.g. 'US' or 'EU'. BigQuery jobs are region-scoped; re-fetching a job's status requires the same location it was submitted with. |
-| `bigquery_dataset` | `str` | — | Default dataset unqualified table names in bigquery_sql resolve against. |
-| `bigquery_credentials_path_env_var` | `str` | — | Env var holding the path to a GCP service-account JSON key file. Unset uses Application Default Credentials (gcloud SDK login, or the GCE/Cloud Run/Cloud Function metadata server). |
-| `redshift_data_cluster_identifier` | `str` | — | Provisioned Redshift cluster to run the statement on. Set this (with redshift_data_db_user or redshift_data_secret_arn) OR redshift_data_workgroup_name, not both. |
-| `redshift_data_db_user` | `str` | — | Database user for temporary IAM credentials. Only valid with redshift_data_cluster_identifier. |
-| `redshift_data_workgroup_name` | `str` | — | Redshift Serverless workgroup to run the statement on. Set this OR redshift_data_cluster_identifier, not both. |
-| `redshift_data_secret_arn` | `str` | — | Secrets Manager secret ARN holding database credentials. |
-| `redshift_data_database` | `str` | — | Database to run the statement against. Required for backend 'redshift_data'. |
-| `redshift_data_sql` | `str` | — | Statement to run asynchronously. Bind partition values with :partition_key, :partition_date, :partition_start or :partition_end (Redshift Data API named parameters) -- only bind the ones your SQL actually references. Req… _(full docs in schema.json + component README)_ |
-| `redshift_data_aws_region` | `str` | — | AWS region. Set this or redshift_data_aws_region_env_var. |
-| `redshift_data_aws_region_env_var` | `str` | — | Env var holding the AWS region. |
-| `redshift_data_aws_access_key_id_env_var` | `str` | — | Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain. |
-| `redshift_data_aws_secret_access_key_env_var` | `str` | — | Env var holding an AWS secret access key. |
-| `redshift_data_aws_session_token_env_var` | `str` | — | Env var holding an AWS session token, for temporary credentials. |
+| `databricks` | `DatabricksConfig` | — | Databricks connection and job. Required when backend='databricks'. |
+| `dbt_cloud` | `DbtCloudConfig` | — | dbt Cloud account and job. Required when backend='dbt_cloud'. |
+| `snowflake` | `SnowflakeConfig` | — | Snowflake connection and statement. Required when backend='snowflake'. |
+| `kubernetes_job` | `KubernetesJobConfig` | — | Kubernetes Job spec. Required when backend='kubernetes_job'. |
+| `step_functions` | `StepFunctionsConfig` | — | AWS Step Functions state machine. Required when backend='step_functions'. |
+| `glue_job` | `GlueJobConfig` | — | AWS Glue job. Required when backend='glue_job'. |
+| `aws_batch` | `AwsBatchConfig` | — | AWS Batch job queue/definition. Required when backend='aws_batch'. |
+| `bigquery` | `BigQueryConfig` | — | BigQuery query. Required when backend='bigquery'. |
+| `redshift_data` | `RedshiftDataConfig` | — | Redshift Data API statement. Required when backend='redshift_data'. |
 | `sensor_interval_seconds` | `int` | `30` | How often the collector sensor polls running jobs. |
 | `max_polls_per_tick` | `int` | `200` | Most jobs polled per sensor tick; a longer backlog is worked through across ticks. |
 | `skip_if_in_flight` | `bool` | `true` | Skip a new submission while a job for the same partition is still running (protects against automation re-requests and repeated clicks). |
@@ -187,24 +113,28 @@ type: dagster_community_components.DeferredExternalJobComponent
 attributes:
   asset_name: analytics/daily_trades
   backend: databricks
-  databricks_host: https://dbc-abc123.cloud.databricks.com
-  databricks_token_env_var: DATABRICKS_TOKEN
-  databricks_job_id: 123
-  databricks_job_parameters:
-    run_date: "{partition_date}"
+  databricks:
+    host: https://dbc-abc123.cloud.databricks.com
+    token_env_var: DATABRICKS_TOKEN
+    job_id: 123
+    job_parameters:
+      run_date: "{partition_date}"
   partition_type: daily
   partition_start: "2026-01-01"
 ```
+
+Only the nested block matching `backend` is required -- `backend: databricks` requires `databricks:`, `backend: dbt_cloud` requires `dbt_cloud:`, and so on for all 9 backends below. Setting an unrelated block alongside the active one is accepted and ignored.
 
 ### dbt Cloud
 
 ```yaml
   backend: dbt_cloud
-  dbt_cloud_account_id: 1234
-  dbt_cloud_job_id: 5678
-  dbt_cloud_auth_token_env_var: DBT_CLOUD_TOKEN
-  dbt_cloud_base_url: https://ab123.us1.dbt.com
-  dbt_cloud_steps_override: ["dbt build --vars '{day: {partition_date}}'"]
+  dbt_cloud:
+    account_id: 1234
+    job_id: 5678
+    auth_token_env_var: DBT_CLOUD_TOKEN
+    base_url: https://ab123.us1.dbt.com
+    steps_override: ["dbt build --vars '{day: {partition_date}}'"]
 ```
 
 On success, the materialization records the run URL and the node counts by status from `run_results.json`.
@@ -213,11 +143,12 @@ On success, the materialization records the run URL and the node counts by statu
 
 ```yaml
   backend: snowflake
-  snowflake_account_env_var: SNOWFLAKE_ACCOUNT
-  snowflake_user_env_var: SNOWFLAKE_USER
-  snowflake_password_env_var: SNOWFLAKE_PASSWORD
-  snowflake_warehouse: TRANSFORM_WH
-  snowflake_sql: "insert into marts.trades select * from raw.trades where trade_date = %(partition_date)s"
+  snowflake:
+    account_env_var: SNOWFLAKE_ACCOUNT
+    user_env_var: SNOWFLAKE_USER
+    password_env_var: SNOWFLAKE_PASSWORD
+    warehouse: TRANSFORM_WH
+    sql: "insert into marts.trades select * from raw.trades where trade_date = %(partition_date)s"
 ```
 
 The statement runs with `execute_async` and is tracked by query ID. Partition values are passed as bind parameters, not string-formatted into the SQL. Async queries keep running after the submitting session closes only while `ABORT_DETACHED_QUERY` is `FALSE` (Snowflake's default).
@@ -226,74 +157,80 @@ The statement runs with `execute_async` and is tracked by query ID. Partition va
 
 ```yaml
   backend: kubernetes_job
-  kubernetes_job_image: my-registry/my-batch-job:v1
-  kubernetes_job_namespace: batch
-  kubernetes_job_env_vars: {RUN_DATE: "{partition_date}"}
-  kubernetes_job_cpu_limit: "2000m"
-  kubernetes_job_memory_limit: 4Gi
+  kubernetes_job:
+    image: my-registry/my-batch-job:v1
+    namespace: batch
+    env_vars: {RUN_DATE: "{partition_date}"}
+    cpu_limit: "2000m"
+    memory_limit: 4Gi
 ```
 
-Builds and creates a real Kubernetes `Job` (via `BatchV1Api.create_namespaced_job`) -- there's no pre-existing Job to point at, unlike `k8s_job_asset`, which runs synchronously in the same run via `execute_k8s_job`. The collector sensor polls `read_namespaced_job_status`; a `Complete`/`Failed` condition on the Job is checked first (more reliable right after the last pod exits than the raw `succeeded`/`failed` counts, which can lag by a tick), falling back to those counts. On success, the last `kubernetes_job_log_tail_lines` of the Job's pod log are attached as metadata (`kubernetes_job_fetch_pod_logs: false` to skip). Kubeconfig/in-cluster resolution follows the same `kubernetes_job_kubeconfig_file` / `kubernetes_job_in_cluster` / `kubernetes_job_kube_context` precedence as `k8s_job_asset`. Each submission gets a fresh, randomly-suffixed Job name -- unlike Databricks, a retried submit run creates a new Job rather than reusing one.
+Builds and creates a real Kubernetes `Job` (via `BatchV1Api.create_namespaced_job`) -- there's no pre-existing Job to point at, unlike `k8s_job_asset`, which runs synchronously in the same run via `execute_k8s_job`. The collector sensor polls `read_namespaced_job_status`; a `Complete`/`Failed` condition on the Job is checked first (more reliable right after the last pod exits than the raw `succeeded`/`failed` counts, which can lag by a tick), falling back to those counts. On success, the last `kubernetes_job.log_tail_lines` of the Job's pod log are attached as metadata (`kubernetes_job.fetch_pod_logs: false` to skip). Kubeconfig/in-cluster resolution follows the same `kubernetes_job.kubeconfig_file` / `kubernetes_job.in_cluster` / `kubernetes_job.kube_context` precedence as `k8s_job_asset`. Each submission gets a fresh, randomly-suffixed Job name -- unlike Databricks, a retried submit run creates a new Job rather than reusing one.
 
 ### AWS Step Functions
 
 ```yaml
   backend: step_functions
-  step_functions_state_machine_arn: arn:aws:states:us-east-1:123456789012:stateMachine:daily-trades
-  step_functions_input: {run_date: "{partition_date}"}
-  step_functions_aws_region: us-east-1
+  step_functions:
+    state_machine_arn: arn:aws:states:us-east-1:123456789012:stateMachine:daily-trades
+    input: {run_date: "{partition_date}"}
+    aws_region: us-east-1
 ```
 
-`StartExecution` is called once; the collector sensor polls `DescribeExecution` (there's no batch-describe operation for executions). `status` maps `RUNNING`/`PENDING_REDRIVE` to running, `SUCCEEDED` to success, `TIMED_OUT` to this component's own timed-out state, `ABORTED` to cancelled, and anything else to failed. On success, `DescribeExecution`'s `output` (JSON) is attached as `step_functions_output` metadata. Credentials default to the code location's own IAM role / boto3's default chain; set `step_functions_aws_access_key_id_env_var` / `step_functions_aws_secret_access_key_env_var` / `step_functions_aws_session_token_env_var` to use explicit credentials instead.
+`StartExecution` is called once; the collector sensor polls `DescribeExecution` (there's no batch-describe operation for executions). `status` maps `RUNNING`/`PENDING_REDRIVE` to running, `SUCCEEDED` to success, `TIMED_OUT` to this component's own timed-out state, `ABORTED` to cancelled, and anything else to failed. On success, `DescribeExecution`'s `output` (JSON) is attached as `step_functions_output` metadata. Credentials default to the code location's own IAM role / boto3's default chain; set `step_functions.aws_access_key_id_env_var` / `step_functions.aws_secret_access_key_env_var` / `step_functions.aws_session_token_env_var` to use explicit credentials instead.
 
 ### AWS Glue
 
 ```yaml
   backend: glue_job
-  glue_job_name: daily-trades-etl
-  glue_job_arguments: {--run_date: "{partition_date}"}
-  glue_aws_region: us-east-1
+  glue_job:
+    job_name: daily-trades-etl
+    arguments: {--run_date: "{partition_date}"}
+    aws_region: us-east-1
 ```
 
-`StartJobRun` is called once; the collector sensor polls `GetJobRun` (Glue has no batch-describe operation for job runs either). Glue's `JobRunState` is more granular than the other backends': `STARTING`/`RUNNING`/`WAITING`/`STOPPING` are all still running, `SUCCEEDED` is success, `STOPPED` is a cancellation, `TIMEOUT` maps to this component's own timed-out state, and `FAILED`/`ERROR`/`EXPIRED` are all failures. On success, `ExecutionTime`, `MaxCapacity`, `WorkerType` and `NumberOfWorkers` are attached as metadata. Same AWS credential convention as Step Functions, under `glue_aws_*` fields.
+`StartJobRun` is called once; the collector sensor polls `GetJobRun` (Glue has no batch-describe operation for job runs either). Glue's `JobRunState` is more granular than the other backends': `STARTING`/`RUNNING`/`WAITING`/`STOPPING` are all still running, `SUCCEEDED` is success, `STOPPED` is a cancellation, `TIMEOUT` maps to this component's own timed-out state, and `FAILED`/`ERROR`/`EXPIRED` are all failures. On success, `ExecutionTime`, `MaxCapacity`, `WorkerType` and `NumberOfWorkers` are attached as metadata. Same AWS credential convention as Step Functions, under `glue_job.aws_*` fields.
 
 ### AWS Batch
 
 ```yaml
   backend: aws_batch
-  aws_batch_job_queue: daily-trades-queue
-  aws_batch_job_definition: daily-trades-job
-  aws_batch_parameters: {run_date: "{partition_date}"}
-  aws_batch_aws_region: us-east-1
+  aws_batch:
+    job_queue: daily-trades-queue
+    job_definition: daily-trades-job
+    parameters: {run_date: "{partition_date}"}
+    aws_region: us-east-1
 ```
 
-`SubmitJob` is called once; unlike Step Functions and Glue, AWS Batch's `DescribeJobs` genuinely batches, so the collector sensor polls up to 100 job IDs per call (chunked automatically for a larger backlog) instead of one request per job. `status` maps `SUBMITTED`/`PENDING`/`RUNNABLE`/`STARTING`/`RUNNING` to running, `SUCCEEDED` to success, and `FAILED` to failure -- AWS Batch has no separate cancelled status; a job terminated before it started still lands on `FAILED` with `statusReason` explaining why. On success, the container's `exitCode`, `startedAt` and `stoppedAt` are attached as metadata. Optionally override the container's `command` (`aws_batch_command_override`) and environment variables (`aws_batch_environment_overrides`); both get partition tokens filled in. Same AWS credential convention as Step Functions and Glue, under `aws_batch_aws_*` fields.
+`SubmitJob` is called once; unlike Step Functions and Glue, AWS Batch's `DescribeJobs` genuinely batches, so the collector sensor polls up to 100 job IDs per call (chunked automatically for a larger backlog) instead of one request per job. `status` maps `SUBMITTED`/`PENDING`/`RUNNABLE`/`STARTING`/`RUNNING` to running, `SUCCEEDED` to success, and `FAILED` to failure -- AWS Batch has no separate cancelled status; a job terminated before it started still lands on `FAILED` with `statusReason` explaining why. On success, the container's `exitCode`, `startedAt` and `stoppedAt` are attached as metadata. Optionally override the container's `command` (`aws_batch.command_override`) and environment variables (`aws_batch.environment_overrides`); both get partition tokens filled in. Same AWS credential convention as Step Functions and Glue, under `aws_batch.aws_*` fields.
 
 ### BigQuery
 
 ```yaml
   backend: bigquery
-  bigquery_project: my-gcp-project
-  bigquery_location: US
-  bigquery_sql: "insert into marts.trades select * from raw.trades where trade_date = @partition_date"
+  bigquery:
+    project: my-gcp-project
+    location: US
+    sql: "insert into marts.trades select * from raw.trades where trade_date = @partition_date"
 ```
 
-`Client.query()` submits the query (via BigQuery's `jobs.insert`) and returns immediately without waiting for it to finish -- the query keeps running in BigQuery regardless of whether the client blocks. The collector sensor polls `get_job` for `state` (`PENDING`/`RUNNING`/`DONE`); a `DONE` job with `error_result` set is a failure. Partition values are bound as **named query parameters** (`@partition_key`, `@partition_date`, `@partition_start`, `@partition_end`) via `bigquery.ScalarQueryParameter` -- BigQuery's own placeholder style, distinct from both Snowflake's `%(name)s` and Redshift's parameter list below. On success, `total_bytes_processed`, `total_bytes_billed` and the result's row count are attached as metadata. Set `bigquery_credentials_path_env_var` for a service-account JSON key file, or leave it unset to use Application Default Credentials.
+`Client.query()` submits the query (via BigQuery's `jobs.insert`) and returns immediately without waiting for it to finish -- the query keeps running in BigQuery regardless of whether the client blocks. The collector sensor polls `get_job` for `state` (`PENDING`/`RUNNING`/`DONE`); a `DONE` job with `error_result` set is a failure. Partition values are bound as **named query parameters** (`@partition_key`, `@partition_date`, `@partition_start`, `@partition_end`) via `bigquery.ScalarQueryParameter` -- BigQuery's own placeholder style, distinct from both Snowflake's `%(name)s` and Redshift's parameter list below. On success, `total_bytes_processed`, `total_bytes_billed` and the result's row count are attached as metadata. Set `bigquery.credentials_path_env_var` for a service-account JSON key file, or leave it unset to use Application Default Credentials.
 
 ### Redshift Data API
 
 ```yaml
   backend: redshift_data
-  redshift_data_workgroup_name: default
-  redshift_data_database: analytics
-  redshift_data_sql: "insert into marts.trades select * from raw.trades where trade_date = :partition_date"
+  redshift_data:
+    workgroup_name: default
+    database: analytics
+    sql: "insert into marts.trades select * from raw.trades where trade_date = :partition_date"
 ```
 
-`ExecuteStatement` is called once; the collector sensor polls `DescribeStatement` (no batch-describe operation for statements). `Status` maps `SUBMITTED`/`PICKED`/`STARTED` to running, `FINISHED` to success, `ABORTED` to cancelled, and `FAILED` to failure. Connection is **either** a provisioned cluster (`redshift_data_cluster_identifier`, paired with `redshift_data_db_user` for temporary IAM credentials or `redshift_data_secret_arn` for Secrets Manager auth) **or** a Serverless workgroup (`redshift_data_workgroup_name`, with `redshift_data_secret_arn` optional since Serverless can authenticate via the caller's own IAM identity) -- set exactly one, validated at submit time. Partition values are bound via the Data API's own parameter style, a `[{"name": ..., "value": ...}]` list, matched to `:partition_key`/`:partition_date`/`:partition_start`/`:partition_end` markers in the SQL -- only the tokens that actually apply to the run are bound (unlike Snowflake's always-four-keys convention, the Data API errors on a parameter with no matching marker in the SQL). On success, `ResultRows` and `ResultSize` are attached as metadata (matching `redshift_data_api_resource`'s own level of detail: row/size counts, not the actual result data). Same AWS region/credential convention as the other AWS backends, under `redshift_data_aws_*` fields.
+`ExecuteStatement` is called once; the collector sensor polls `DescribeStatement` (no batch-describe operation for statements). `Status` maps `SUBMITTED`/`PICKED`/`STARTED` to running, `FINISHED` to success, `ABORTED` to cancelled, and `FAILED` to failure. Connection is **either** a provisioned cluster (`redshift_data.cluster_identifier`, paired with `redshift_data.db_user` for temporary IAM credentials or `redshift_data.secret_arn` for Secrets Manager auth) **or** a Serverless workgroup (`redshift_data.workgroup_name`, with `redshift_data.secret_arn` optional since Serverless can authenticate via the caller's own IAM identity) -- set exactly one, validated at submit time. Partition values are bound via the Data API's own parameter style, a `[{"name": ..., "value": ...}]` list, matched to `:partition_key`/`:partition_date`/`:partition_start`/`:partition_end` markers in the SQL -- only the tokens that actually apply to the run are bound (unlike Snowflake's always-four-keys convention, the Data API errors on a parameter with no matching marker in the SQL). On success, `ResultRows` and `ResultSize` are attached as metadata (matching `redshift_data_api_resource`'s own level of detail: row/size counts, not the actual result data). Same AWS region/credential convention as the other AWS backends, under `redshift_data.aws_*` fields.
 
 ## Dagster Pipes on Databricks
 
-Set `databricks_pipes_volume` (a Unity Catalog volume path). The job then receives `DAGSTER_PIPES_CONTEXT` and `DAGSTER_PIPES_MESSAGES` as job parameters. The context is passed inline, and messages are written to a file on the volume:
+Set `databricks.pipes_volume` (a Unity Catalog volume path). The job then receives `DAGSTER_PIPES_CONTEXT` and `DAGSTER_PIPES_MESSAGES` as job parameters. The context is passed inline, and messages are written to a file on the volume:
 
 ```python
 from dagster_pipes import open_dagster_pipes, PipesMappingParamsLoader
@@ -308,7 +245,7 @@ The collect run downloads that file and replays it through Dagster's own `PipesM
 
 ## Partition tokens
 
-`{partition_key}`, `{partition_date}`, `{partition_start}` and `{partition_end}` are filled into `databricks_job_parameters`, `dbt_cloud_steps_override`, `kubernetes_job_env_vars`/`kubernetes_job_args`, `step_functions_input`, `glue_job_arguments` and `aws_batch_parameters`/`aws_batch_command_override`/`aws_batch_environment_overrides`. For Snowflake, bind them as `%(partition_date)s`; for BigQuery, `@partition_date`; for Redshift Data API, `:partition_date` (three distinct parameter-binding styles -- see each backend's own section above). Partitioned Databricks runs also get a `partition_key` job parameter.
+`{partition_key}`, `{partition_date}`, `{partition_start}` and `{partition_end}` are filled into `databricks.job_parameters`, `dbt_cloud.steps_override`, `kubernetes_job.env_vars`/`kubernetes_job.args`, `step_functions.input`, `glue_job.arguments` and `aws_batch.parameters`/`aws_batch.command_override`/`aws_batch.environment_overrides`. For Snowflake, bind them as `%(partition_date)s`; for BigQuery, `@partition_date`; for Redshift Data API, `:partition_date` (three distinct parameter-binding styles -- see each backend's own section above). Partitioned Databricks runs also get a `partition_key` job parameter.
 
 ## Limitations
 

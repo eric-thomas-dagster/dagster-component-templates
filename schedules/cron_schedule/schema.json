@@ -30,7 +30,7 @@
       "type": "string",
       "label": "Job Name",
       "required": false,
-      "description": "Name of the underlying job (defaults to '<schedule_name>_job')."
+      "description": "Name of the underlying job THIS component builds internally (defaults to '<schedule_name>_job'), over asset_keys/asset_check_keys. Mutually exclusive with existing_job_name -- set this only when this component is ALSO defining the job, not when it's referencing one defined elsewhere."
     },
     "execution_timezone": {
       "type": "string",
@@ -156,6 +156,12 @@
       "type": "string",
       "label": "Calendar Condition",
       "description": "'last_day_of_month' \\| 'last_business_day_of_month' \\| 'first_business_day_of_month'. When set, each tick is ADDITIONALLY gated by this calendar check (on the tick's own scheduled_execution_time date, in execution_timezone) on top of cron_expression -- cron alone can't express 'the actual last day of the month' (28-31, varies) or a business-day boundary. Typical use: set cron_expression to fire on every CANDIDATE day near the boundary (e.g. '0 23 28-31 * *' for last_day_of_month, '0 9 1-3 * *' for first_business_day_of_month) and this filters every other candidate tick down to a SkipReason, leaving exactly the one true match. 'business day' means Mon-Fri only -- no holiday calendar (holidays vary by locale/company; a real holiday list needs a hand-written sensor instead). Only valid with cadence='scheduled'; requires cron_expression explicitly in the partitioned path (see end_date).",
+      "required": false
+    },
+    "existing_job_name": {
+      "type": "string",
+      "label": "Existing Job Name",
+      "description": "Name of an EXISTING job defined by another component instance (e.g. asset_job) in the same code location, instead of this component building its own job. When set, no job is built here -- the bare name string is passed through to Dagster's own `ScheduleDefinition(job_name=...)` constructor kwarg, which Dagster resolves against the repository's actual job definitions at tick-evaluation time (confirmed live: ScheduleDefinition stores it as a by-name AutomationTarget and resolves it via `repository_def.get_job(job_name)`, not by re-defining a new job object here) -- so it correctly targets whatever job another component instance actually defined under that name, with zero name collision. Mutually exclusive with asset_keys, asset_check_keys, and job_name (those all build a NEW job; this targets one that already exists). Not supported with partition_type/partition_dimensions (the partitioned-job path needs this component's own partitions_def-aware job to resolve each tick's partition window) or cadence='once' (which builds its own one-shot job internally).",
       "required": false
     }
   },

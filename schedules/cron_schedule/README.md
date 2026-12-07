@@ -135,7 +135,7 @@ or needs converter-side string parsing (`ProductMapper`) rather than a Dagster p
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `job_name` | `str` | — | Name of the underlying job (defaults to '<schedule_name>_job'). |
+| `job_name` | `str` | — | Name of the underlying job THIS component builds internally (defaults to '<schedule_name>_job'), over asset_keys/asset_check_keys. Mutually exclusive with existing_job_name -- set this only when this component is ALSO de… _(full docs in schema.json + component README)_ |
 | `default_status` | `str` | `"STOPPED"` | 'RUNNING' (live) or 'STOPPED' (dormant; user must enable). |
 
 ### Other
@@ -145,6 +145,7 @@ or needs converter-side string parsing (`ProductMapper`) rather than a Dagster p
 | `cron_expression` | `str` | — | Cron expression (5 fields: m h dom mon dow). E.g. '0 9 * * *' = daily 09:00. REQUIRED when no partition fields are set; OPTIONAL in the partitioned-job path (cadence is inferred from the partitions_def). If supplied in t… _(full docs in schema.json + component README)_ |
 | `asset_keys` | `List[str]` | — | Slash-separated asset keys to materialize on each tick. Set this, asset_check_keys, or both. |
 | `asset_check_keys` | `List[str]` | — | Asset check keys to run on each tick, as '<asset_key>:<check_name>' (asset key segments slash-separated, e.g. 'marts/orders:row_count_check'). Runs just the check -- via Dagster's real AssetSelection.checks(...), confirm… _(full docs in schema.json + component README)_ |
+| `existing_job_name` | `str` | — | Name of an EXISTING job defined by another component instance (e.g. asset_job) in the same code location, instead of this component building its own job. When set, no job is built here -- the bare name string is passed t… _(full docs in schema.json + component README)_ |
 | `execution_timezone` | `str` | — | IANA timezone for cron evaluation, e.g. 'America/Los_Angeles'. Applied in the un-partitioned path (Dagster falls back to UTC when None). Silently IGNORED in the partitioned path — Dagster's build_schedule_from_partitione… _(full docs in schema.json + component README)_ |
 | `cadence` | `str` | `"scheduled"` | 'scheduled' (default): normal cron/partitioned schedule, as below. 'once': mirrors Airflow's @once -- fires a single run the first time this component's sensor evaluates while RUNNING, then never fires again. Builds a se… _(full docs in schema.json + component README)_ |
 | `end_date` | `str` | — | ISO date or datetime (e.g. '2026-06-01'; a value with no timezone is assumed UTC) after which this schedule stops firing -- mirrors Airflow's DAG end_date. Un-partitioned: each tick is skipped once scheduled_execution_ti… _(full docs in schema.json + component README)_ |
@@ -232,6 +233,47 @@ attributes:
   asset_keys: [daily_revenue]
   asset_check_keys: ["marts/orders:freshness_check"]
 ```
+
+### Targeting an EXISTING job by name (`existing_job_name`)
+
+By default this component builds its own job internally (`define_asset_job` over
+`asset_keys`/`asset_check_keys`) -- which means two component instances that both
+build a job over the same asset selection (two `cron_schedule` instances, or
+`cron_schedule` + [`asset_job`](../asset_job/README.md)) collide on the job's name.
+
+`existing_job_name` fixes that: set it to the name of a job ALREADY defined by another
+component instance (e.g. `asset_job`) in the same code location, and this component
+builds NO job of its own. The bare name string is passed straight through to Dagster's
+own `ScheduleDefinition(job_name=...)` constructor kwarg -- confirmed live against the
+real `dagster` package: Dagster stores it as a by-name target and resolves it against
+the repository's actual job definitions via `repository_def.get_job(job_name)` at
+tick-evaluation time, not by re-defining a new job object here. That means it correctly
+targets whatever job the OTHER component instance actually built, with zero name
+collision.
+
+```yaml
+# asset_job instance: owns the job definition
+type: dagster_community_components.AssetJobComponent
+attributes:
+  job_name: nightly_etl_job
+  asset_keys: [orders_clean, customer_segments, daily_revenue]
+```
+
+```yaml
+# cron_schedule instance: owns the schedule, references the job above by name
+type: dagster_community_components.CronScheduleComponent
+attributes:
+  schedule_name: nightly_etl_schedule
+  cron_expression: "0 2 * * *"
+  existing_job_name: nightly_etl_job
+  default_status: RUNNING
+```
+
+Mutually exclusive with `asset_keys`, `asset_check_keys`, and `job_name` (those all
+build a NEW job; `existing_job_name` instead targets one that already exists). Not
+supported with `partition_type`/`partition_dimensions` (the partitioned-job path needs
+this component's own partitions_def-aware job to resolve each tick's partition window)
+or `cadence: once` (which builds its own one-shot job internally).
 
 ### Timezone caveat
 

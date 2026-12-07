@@ -415,7 +415,34 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
             "materialize other assets in the same tick."
         ),
     )
-    job_name: Optional[str] = Field(default=None, description="Name of the underlying job (defaults to '<schedule_name>_job').")
+    job_name: Optional[str] = Field(
+        default=None,
+        description=(
+            "Name of the underlying job THIS component builds internally (defaults to "
+            "'<schedule_name>_job'), over asset_keys/asset_check_keys. Mutually exclusive "
+            "with existing_job_name -- set this only when this component is ALSO defining "
+            "the job, not when it's referencing one defined elsewhere."
+        ),
+    )
+    existing_job_name: Optional[str] = Field(
+        default=None,
+        description=(
+            "Name of an EXISTING job defined by another component instance (e.g. asset_job) "
+            "in the same code location, instead of this component building its own job. When "
+            "set, no job is built here -- the bare name string is passed through to Dagster's "
+            "own `ScheduleDefinition(job_name=...)` constructor kwarg, which Dagster resolves "
+            "against the repository's actual job definitions at tick-evaluation time (confirmed "
+            "live: ScheduleDefinition stores it as a by-name AutomationTarget and resolves it via "
+            "`repository_def.get_job(job_name)`, not by re-defining a new job object here) -- so "
+            "it correctly targets whatever job another component instance actually defined under "
+            "that name, with zero name collision. Mutually exclusive with asset_keys, "
+            "asset_check_keys, and job_name (those all build a NEW job; this targets one that "
+            "already exists). Not supported with partition_type/partition_dimensions (the "
+            "partitioned-job path needs this component's own partitions_def-aware job to resolve "
+            "each tick's partition window) or cadence='once' (which builds its own one-shot job "
+            "internally)."
+        ),
+    )
     execution_timezone: Optional[str] = Field(
         default=None,
         description=(
@@ -593,6 +620,34 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError("add_interval_tags requires partition_type/partition_dimensions -- the un-partitioned path has no interval, only a single trigger instant.")
         if self.calendar_condition and self.calendar_condition not in _CALENDAR_CONDITIONS:
             raise ValueError(f"calendar_condition must be one of {_CALENDAR_CONDITIONS}, got {self.calendar_condition!r}.")
+        if self.existing_job_name:
+            if self.asset_keys or self.asset_check_keys:
+                raise ValueError(
+                    "existing_job_name references a job defined elsewhere by name -- unset "
+                    "asset_keys/asset_check_keys (this component then builds no job of its own)."
+                )
+            if self.job_name:
+                raise ValueError(
+                    "existing_job_name and job_name are mutually exclusive -- job_name names a "
+                    "NEW job this component builds internally; existing_job_name instead "
+                    "references one already defined by another component instance (e.g. "
+                    "asset_job) by its own name string. Set only one."
+                )
+            if self.cadence == "once":
+                raise ValueError(
+                    "cadence='once' builds its own one-shot job internally -- it can't target "
+                    "an externally-defined job by name. Unset existing_job_name or use "
+                    "cadence='scheduled'."
+                )
+            if self.partition_type or self.partition_dimensions:
+                raise ValueError(
+                    "existing_job_name isn't supported with partition_type/partition_dimensions "
+                    "-- the partitioned-job path needs this component's OWN partitions_def-aware "
+                    "job (to resolve each tick's partition window), which an externally-defined "
+                    "job can't supply. Unset partition_type/partition_dimensions, or build the "
+                    "job elsewhere with its own partitions_def and reference it via a plain "
+                    "(un-partitioned) schedule instead."
+                )
         return self
 
     @classmethod
@@ -627,8 +682,14 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
         return selection
 
     def build_defs(self, context: dg.ComponentLoadContext) -> Definitions:
-        targets = [AssetKey.from_user_string(k) for k in (self.asset_keys or [])]
-        selection = self._build_selection(targets)
+        if self.existing_job_name:
+            # Referencing a job defined elsewhere by name -- this component builds no job
+            # of its own, so there's no asset/check selection to assemble here.
+            targets: List[AssetKey] = []
+            selection = None
+        else:
+            targets = [AssetKey.from_user_string(k) for k in (self.asset_keys or [])]
+            selection = self._build_selection(targets)
         _job_name = self.job_name or f"{self.schedule_name}_job"
         _default_status = (
             DefaultScheduleStatus.RUNNING
@@ -773,10 +834,18 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
                 raise ValueError(
                     "cron_expression is required when no partition fields are set."
                 )
-            job = define_asset_job(
-                name=_job_name,
-                selection=selection,
-            )
+            if self.existing_job_name:
+                # By-name reference to a job defined elsewhere (e.g. by an asset_job
+                # component instance) -- pass the bare name through to Dagster's own
+                # ScheduleDefinition(job_name=...) resolution instead of building a job here.
+                job = None
+                _job_kwarg: Dict[str, Any] = {"job_name": self.existing_job_name}
+            else:
+                job = define_asset_job(
+                    name=_job_name,
+                    selection=selection,
+                )
+                _job_kwarg = {"job": job}
             if _advanced:
                 _end, _tag, _tags = _end_dt, self.add_logical_date_tag, self.tags
                 _skip_first, _sched_name, _cal = self.skip_first_tick, self.schedule_name, self.calendar_condition
@@ -796,7 +865,7 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
                 sched = ScheduleDefinition(
                     name=self.schedule_name,
                     cron_schedule=self.cron_expression,
-                    job=job,
+                    **_job_kwarg,
                     execution_timezone=self.execution_timezone or "UTC",
                     execution_fn=_execution_fn,
                     default_status=_default_status,
@@ -805,9 +874,9 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
                 sched = ScheduleDefinition(
                     name=self.schedule_name,
                     cron_schedule=self.cron_expression,
-                    job=job,
+                    **_job_kwarg,
                     execution_timezone=self.execution_timezone or "UTC",
                     default_status=_default_status,
                     tags=self.tags or {},
                 )
-        return Definitions(schedules=[sched], jobs=[job])
+        return Definitions(schedules=[sched], jobs=([job] if job is not None else []))

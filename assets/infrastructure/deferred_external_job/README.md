@@ -37,7 +37,7 @@ Details that matter:
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Asset key this component produces, e.g. 'analytics/daily_trades' (slash-separated for a multi-part key). |
-| `backend` | `Literal['databricks', 'dbt_cloud', 'snowflake']` | The external system that runs the job. |
+| `backend` | `Literal['databricks', 'dbt_cloud', 'snowflake', 'kubernetes…` | The external system that runs the job. |
 
 ### Execution
 
@@ -111,6 +111,24 @@ Details that matter:
 | `snowflake_schema_name` | `str` | — | Default schema. |
 | `snowflake_sql` | `str` | — | Statement to run asynchronously. Bind partition values with %(partition_key)s, %(partition_date)s, %(partition_start)s or %(partition_end)s. Async queries outlive the session only while ABORT_DETACHED_QUERY is FALSE (Snowflake's default). |
 | `snowflake_num_statements` | `int` | `1` | Number of statements in snowflake_sql; 0 allows any number. |
+| `kubernetes_job_image` | `str` | — | Container image to run, e.g. 'my-registry/my-job:v1'. Required for backend 'kubernetes_job'. |
+| `kubernetes_job_command` | `List[str]` | — | Override container command. |
+| `kubernetes_job_args` | `List[str]` | — | Container args. {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled in. |
+| `kubernetes_job_namespace` | `str` | `"default"` | Kubernetes namespace the Job is created in. |
+| `kubernetes_job_env_vars` | `Dict[str, str]` | — | Env vars injected into the container. Partition tokens are filled in. |
+| `kubernetes_job_labels` | `Dict[str, str]` | — | Kubernetes labels applied to the Job and its Pod template. |
+| `kubernetes_job_service_account_name` | `str` | — | Kubernetes service account the Job's Pod runs under. Defaults to the namespace's 'default' service account. |
+| `kubernetes_job_image_pull_policy` | `str` | — | Override the image pull policy, e.g. 'Always', 'IfNotPresent', 'Never'. |
+| `kubernetes_job_cpu_limit` | `str` | — | CPU limit, e.g. '1000m'. |
+| `kubernetes_job_memory_limit` | `str` | — | Memory limit, e.g. '2Gi'. |
+| `kubernetes_job_cpu_request` | `str` | — | CPU request, e.g. '500m' -- the guaranteed minimum, as distinct from kubernetes_job_cpu_limit's ceiling. |
+| `kubernetes_job_memory_request` | `str` | — | Memory request, e.g. '1Gi'. |
+| `kubernetes_job_ttl_seconds_after_finished` | `int` | — | Kubernetes' own .spec.ttlSecondsAfterFinished -- the cluster's TTL controller deletes the finished Job after this long, regardless of success or failure. |
+| `kubernetes_job_fetch_pod_logs` | `bool` | `true` | On success, fetch the last kubernetes_job_log_tail_lines of the Job's pod log as materialization metadata. |
+| `kubernetes_job_log_tail_lines` | `int` | `200` | Pod log lines fetched when kubernetes_job_fetch_pod_logs is set. |
+| `kubernetes_job_kubeconfig_file` | `str` | — | Path to a kubeconfig file for out-of-cluster execution (e.g. a local dev machine or a CI runner outside the target cluster). When set, in-cluster config loading is disabled in favor of this file. |
+| `kubernetes_job_kube_context` | `str` | — | Context within kubernetes_job_kubeconfig_file to use. Ignored if that field is unset. |
+| `kubernetes_job_in_cluster` | `bool` | — | Force in-cluster service-account config (True) or local kubeconfig discovery -- ~/.kube/config or $KUBECONFIG -- (False) when kubernetes_job_kubeconfig_file is unset. Leave unset to assume in-cluster (this component's hi… _(full docs in schema.json + component README)_ |
 | `sensor_interval_seconds` | `int` | `30` | How often the collector sensor polls running jobs. |
 | `max_polls_per_tick` | `int` | `200` | Most jobs polled per sensor tick; a longer backlog is worked through across ticks. |
 | `skip_if_in_flight` | `bool` | `true` | Skip a new submission while a job for the same partition is still running (protects against automation re-requests and repeated clicks). |
@@ -163,6 +181,19 @@ On success, the materialization records the run URL and the node counts by statu
 
 The statement runs with `execute_async` and is tracked by query ID. Partition values are passed as bind parameters, not string-formatted into the SQL. Async queries keep running after the submitting session closes only while `ABORT_DETACHED_QUERY` is `FALSE` (Snowflake's default).
 
+### Kubernetes Job
+
+```yaml
+  backend: kubernetes_job
+  kubernetes_job_image: my-registry/my-batch-job:v1
+  kubernetes_job_namespace: batch
+  kubernetes_job_env_vars: {RUN_DATE: "{partition_date}"}
+  kubernetes_job_cpu_limit: "2000m"
+  kubernetes_job_memory_limit: 4Gi
+```
+
+Builds and creates a real Kubernetes `Job` (via `BatchV1Api.create_namespaced_job`) -- there's no pre-existing Job to point at, unlike `k8s_job_asset`, which runs synchronously in the same run via `execute_k8s_job`. The collector sensor polls `read_namespaced_job_status`; a `Complete`/`Failed` condition on the Job is checked first (more reliable right after the last pod exits than the raw `succeeded`/`failed` counts, which can lag by a tick), falling back to those counts. On success, the last `kubernetes_job_log_tail_lines` of the Job's pod log are attached as metadata (`kubernetes_job_fetch_pod_logs: false` to skip). Kubeconfig/in-cluster resolution follows the same `kubernetes_job_kubeconfig_file` / `kubernetes_job_in_cluster` / `kubernetes_job_kube_context` precedence as `k8s_job_asset`. Each submission gets a fresh, randomly-suffixed Job name -- unlike Databricks, a retried submit run creates a new Job rather than reusing one.
+
 ## Dagster Pipes on Databricks
 
 Set `databricks_pipes_volume` (a Unity Catalog volume path). The job then receives `DAGSTER_PIPES_CONTEXT` and `DAGSTER_PIPES_MESSAGES` as job parameters. The context is passed inline, and messages are written to a file on the volume:
@@ -180,7 +211,7 @@ The collect run downloads that file and replays it through Dagster's own `PipesM
 
 ## Partition tokens
 
-`{partition_key}`, `{partition_date}`, `{partition_start}` and `{partition_end}` are filled into `databricks_job_parameters` and `dbt_cloud_steps_override`. For Snowflake, bind them as `%(partition_date)s` and so on. Partitioned Databricks runs also get a `partition_key` job parameter.
+`{partition_key}`, `{partition_date}`, `{partition_start}` and `{partition_end}` are filled into `databricks_job_parameters`, `dbt_cloud_steps_override` and `kubernetes_job_env_vars`/`kubernetes_job_args`. For Snowflake, bind them as `%(partition_date)s` and so on. Partitioned Databricks runs also get a `partition_key` job parameter.
 
 ## Limitations
 
@@ -189,11 +220,12 @@ The collect run downloads that file and replays it through Dagster's own `PipesM
 - **One partition per run.** Single-run backfill policies (partition ranges) aren't supported.
 - **The collector sensor must be running** for submitted jobs to be collected. It starts `RUNNING` by default (`sensor_default_status`).
 - **Pending jobs live in the sensor cursor**, at about 200 bytes each. Hundreds in flight per asset is fine; tens of thousands is not.
-- **Retries:** Databricks submissions use an idempotency token per run and partition, so a retried submit run returns the same Databricks run. dbt Cloud and Snowflake have no such token, so a retried submit run starts the job again.
+- **Retries:** Databricks submissions use an idempotency token per run and partition, so a retried submit run returns the same Databricks run. dbt Cloud, Snowflake and Kubernetes Job have no such token, so a retried submit run starts the job again.
 
 ## Dependencies
 
 - `requests` (dbt Cloud)
 - `databricks-sdk`, only for `backend: databricks`
 - `snowflake-connector-python`, only for `backend: snowflake`
+- `kubernetes`, only for `backend: kubernetes_job`
 - `dagster-pipes` ships with `dagster`

@@ -436,6 +436,120 @@
         "exponential"
       ],
       "ui:widget": "select"
+    },
+    "kubernetes_job_image": {
+      "type": "string",
+      "label": "Kubernetes Job Image",
+      "description": "Container image to run, e.g. 'my-registry/my-job:v1'. Required for backend 'kubernetes_job'.",
+      "required": false
+    },
+    "kubernetes_job_command": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Kubernetes Job Command",
+      "description": "Override container command.",
+      "required": false
+    },
+    "kubernetes_job_args": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Kubernetes Job Args",
+      "description": "Container args. {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled in.",
+      "required": false
+    },
+    "kubernetes_job_namespace": {
+      "type": "string",
+      "label": "Kubernetes Job Namespace",
+      "description": "Kubernetes namespace the Job is created in.",
+      "required": false
+    },
+    "kubernetes_job_env_vars": {
+      "type": "object",
+      "label": "Kubernetes Job Env Vars",
+      "description": "Env vars injected into the container. Partition tokens are filled in.",
+      "required": false
+    },
+    "kubernetes_job_labels": {
+      "type": "object",
+      "label": "Kubernetes Job Labels",
+      "description": "Kubernetes labels applied to the Job and its Pod template.",
+      "required": false
+    },
+    "kubernetes_job_service_account_name": {
+      "type": "string",
+      "label": "Kubernetes Job Service Account Name",
+      "description": "Kubernetes service account the Job's Pod runs under. Defaults to the namespace's 'default' service account.",
+      "required": false
+    },
+    "kubernetes_job_image_pull_policy": {
+      "type": "string",
+      "label": "Kubernetes Job Image Pull Policy",
+      "description": "Override the image pull policy, e.g. 'Always', 'IfNotPresent', 'Never'.",
+      "required": false
+    },
+    "kubernetes_job_cpu_limit": {
+      "type": "string",
+      "label": "Kubernetes Job Cpu Limit",
+      "description": "CPU limit, e.g. '1000m'.",
+      "required": false
+    },
+    "kubernetes_job_memory_limit": {
+      "type": "string",
+      "label": "Kubernetes Job Memory Limit",
+      "description": "Memory limit, e.g. '2Gi'.",
+      "required": false
+    },
+    "kubernetes_job_cpu_request": {
+      "type": "string",
+      "label": "Kubernetes Job Cpu Request",
+      "description": "CPU request, e.g. '500m' -- the guaranteed minimum, as distinct from kubernetes_job_cpu_limit's ceiling.",
+      "required": false
+    },
+    "kubernetes_job_memory_request": {
+      "type": "string",
+      "label": "Kubernetes Job Memory Request",
+      "description": "Memory request, e.g. '1Gi'.",
+      "required": false
+    },
+    "kubernetes_job_ttl_seconds_after_finished": {
+      "type": "integer",
+      "label": "Kubernetes Job Ttl Seconds After Finished",
+      "description": "Kubernetes' own .spec.ttlSecondsAfterFinished -- the cluster's TTL controller deletes the finished Job after this long, regardless of success or failure.",
+      "required": false
+    },
+    "kubernetes_job_fetch_pod_logs": {
+      "type": "boolean",
+      "label": "Kubernetes Job Fetch Pod Logs",
+      "description": "On success, fetch the last kubernetes_job_log_tail_lines of the Job's pod log as materialization metadata.",
+      "required": false
+    },
+    "kubernetes_job_log_tail_lines": {
+      "type": "integer",
+      "label": "Kubernetes Job Log Tail Lines",
+      "description": "Pod log lines fetched when kubernetes_job_fetch_pod_logs is set.",
+      "required": false
+    },
+    "kubernetes_job_kubeconfig_file": {
+      "type": "string",
+      "label": "Kubernetes Job Kubeconfig File",
+      "description": "Path to a kubeconfig file for out-of-cluster execution (e.g. a local dev machine or a CI runner outside the target cluster). When set, in-cluster config loading is disabled in favor of this file.",
+      "required": false
+    },
+    "kubernetes_job_kube_context": {
+      "type": "string",
+      "label": "Kubernetes Job Kube Context",
+      "description": "Context within kubernetes_job_kubeconfig_file to use. Ignored if that field is unset.",
+      "required": false
+    },
+    "kubernetes_job_in_cluster": {
+      "type": "boolean",
+      "label": "Kubernetes Job In Cluster",
+      "description": "Force in-cluster service-account config (True) or local kubeconfig discovery -- ~/.kube/config or $KUBECONFIG -- (False) when kubernetes_job_kubeconfig_file is unset. Leave unset to assume in-cluster (this component's historical default, matching k8s_job_asset's execute_k8s_job path).",
+      "required": false
     }
   }
 }

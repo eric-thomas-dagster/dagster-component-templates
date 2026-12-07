@@ -256,6 +256,115 @@ def test_snowflake_error_text_reaches_the_failure(monkeypatch):
     assert state.status == "FAILED" and "does not exist" in state.message
 
 
+# --- Kubernetes Jobs -----------------------------------------------------------
+
+
+def _k8s_job_status(conditions=None, succeeded=0, failed=0, active=0):
+    k8s_client = pytest.importorskip("kubernetes.client")
+    return k8s_client.V1JobStatus(
+        succeeded=succeeded, failed=failed, active=active,
+        conditions=[k8s_client.V1JobCondition(type=t, status=s, message=m) for (t, s, m) in (conditions or [])],
+    )
+
+
+@pytest.mark.parametrize(("conditions", "succeeded", "failed", "active", "status"), [
+    ([("Complete", "True", "")], 0, 0, 0, "SUCCEEDED"),
+    ([("Failed", "True", "backoff limit exceeded")], 0, 0, 0, "FAILED"),
+    ([], 1, 0, 0, "SUCCEEDED"),
+    ([], 0, 1, 0, "FAILED"),
+    ([], 0, 0, 1, "RUNNING"),
+    ([], 0, 0, 0, "RUNNING"),
+])
+def test_kubernetes_job_state_mapping(conditions, succeeded, failed, active, status, monkeypatch):
+    pytest.importorskip("kubernetes")
+    batch = MagicMock()
+    batch.read_namespaced_job_status.return_value = SimpleNamespace(status=_k8s_job_status(conditions, succeeded, failed, active))
+    backend = mod._KubernetesJobBackend(SimpleNamespace())
+    monkeypatch.setattr(backend, "_apis", lambda: (batch, MagicMock()))
+    assert backend.poll({"job_name": "j", "namespace": "ns"}).status == status
+
+
+def test_kubernetes_job_submit_requires_image():
+    pytest.importorskip("kubernetes")
+    backend = mod._KubernetesJobBackend(SimpleNamespace(kubernetes_job_image=None))
+    with pytest.raises(ValueError):
+        backend.submit(SimpleNamespace(), {})
+
+
+def test_kubernetes_job_submit_builds_the_job_spec(monkeypatch):
+    pytest.importorskip("kubernetes")
+    batch = MagicMock()
+    c = mod.DeferredExternalJobComponent(
+        asset_name="x", backend="kubernetes_job", kubernetes_job_image="repo/img:1",
+        kubernetes_job_namespace="batch", kubernetes_job_env_vars={"RUN_DATE": "{partition_date}"},
+        kubernetes_job_cpu_limit="1000m",
+    )
+    backend = mod._KubernetesJobBackend(c)
+    monkeypatch.setattr(backend, "_apis", lambda: (batch, MagicMock()))
+    handle = backend.submit(
+        SimpleNamespace(run=SimpleNamespace(run_id="abcdef12-xxxx")),
+        {"partition_key": "2026-12-01", "partition_date": "2026-12-01"},
+    )
+    assert handle["namespace"] == "batch"
+    job = batch.create_namespaced_job.call_args.kwargs["body"]
+    assert batch.create_namespaced_job.call_args.kwargs["namespace"] == "batch"
+    assert job.spec.template.spec.containers[0].image == "repo/img:1"
+    env = {e.name: e.value for e in job.spec.template.spec.containers[0].env}
+    assert env["RUN_DATE"] == "2026-12-01"
+    assert job.spec.template.spec.containers[0].resources.limits["cpu"] == "1000m"
+    assert handle["job_name"] == job.metadata.name
+
+
+def test_kubernetes_job_collect_fetches_pod_log_tail(monkeypatch):
+    pytest.importorskip("kubernetes")
+    batch, core = MagicMock(), MagicMock()
+    core.list_namespaced_pod.return_value = SimpleNamespace(items=[SimpleNamespace(metadata=SimpleNamespace(name="pod-1"))])
+    core.read_namespaced_pod_log.return_value = "line one\nline two\n"
+    backend = mod._KubernetesJobBackend(SimpleNamespace(kubernetes_job_fetch_pod_logs=True, kubernetes_job_log_tail_lines=200))
+    monkeypatch.setattr(backend, "_apis", lambda: (batch, core))
+    [result] = backend.collect(
+        SimpleNamespace(log=MagicMock()), {"job_name": "j", "namespace": "ns"},
+        mod.JobState(mod.SUCCEEDED, metadata={"a": 1}),
+    )
+    assert result.metadata["kubernetes_pod_log_tail"].text == "line one\nline two\n"
+    core.read_namespaced_pod_log.assert_called_once_with(name="pod-1", namespace="ns", tail_lines=200)
+
+
+def test_kubernetes_job_cancel_deletes_with_background_propagation(monkeypatch):
+    pytest.importorskip("kubernetes")
+    batch = MagicMock()
+    backend = mod._KubernetesJobBackend(SimpleNamespace())
+    monkeypatch.setattr(backend, "_apis", lambda: (batch, MagicMock()))
+    backend.cancel({"job_name": "j", "namespace": "ns"})
+    kwargs = batch.delete_namespaced_job.call_args.kwargs
+    assert kwargs["name"] == "j" and kwargs["namespace"] == "ns"
+    assert kwargs["body"].propagation_policy == "Background"
+
+
+def test_kubernetes_job_end_to_end(instance, monkeypatch):
+    pytest.importorskip("kubernetes")
+    batch, core = MagicMock(), MagicMock()
+    running_status = _k8s_job_status([], active=1)
+    done_status = _k8s_job_status([("Complete", "True", "")])
+    calls = {"n": 0}
+
+    def _read_status(*a, **kw):
+        calls["n"] += 1
+        return SimpleNamespace(status=running_status if calls["n"] == 1 else done_status)
+
+    batch.read_namespaced_job_status.side_effect = _read_status
+    core.list_namespaced_pod.return_value = SimpleNamespace(items=[])
+    monkeypatch.setattr(mod._KubernetesJobBackend, "_apis", lambda self: (batch, core))
+
+    h = Harness(mod, instance, asset_name="k8s_batch", backend="kubernetes_job",
+                kubernetes_job_image="repo/img:1", kubernetes_job_namespace="batch")
+    collect = _cycle(h)
+    assert collect.success
+    assert batch.create_namespaced_job.call_args.kwargs["namespace"] == "batch"
+    [mat] = h.materializations()
+    assert mat.asset_materialization.metadata["kubernetes_job_name"].text
+
+
 def test_unknown_backend_is_rejected_by_the_schema():
     from pydantic import ValidationError
 

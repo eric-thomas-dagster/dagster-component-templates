@@ -34,3 +34,11 @@ attributes:
   # snowflake_password_env_var: SNOWFLAKE_PASSWORD
   # snowflake_warehouse: TRANSFORM_WH
   # snowflake_sql: "insert into marts.trades select * from raw.trades where trade_date = %(partition_date)s"
+
+  # Kubernetes Job instead:
+  # backend: kubernetes_job
+  # kubernetes_job_image: my-registry/my-batch-job:v1
+  # kubernetes_job_namespace: batch
+  # kubernetes_job_env_vars: {RUN_DATE: "{partition_date}"}
+  # kubernetes_job_cpu_limit: "2000m"
+  # kubernetes_job_memory_limit: 4Gi

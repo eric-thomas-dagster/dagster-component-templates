@@ -28,18 +28,24 @@ parameters. The collect run downloads the file and replays it through Dagster's
 ``PipesMessageHandler``, so metadata, check results and logs land on the collect run
 as if they had streamed live.
 
+Also supports Kubernetes Jobs the same deferred way.
+
 Verified against the installed SDKs (not guessed): ``JobsAPI.run_now(job_id=...,
 job_parameters=..., idempotency_token=...) -> Wait[Run]`` whose ``.response`` is a
 ``RunNowResponse(run_id=...)``; ``Run.state`` is ``RunState(life_cycle_state,
 result_state, state_message)``; ``SnowflakeCursor.execute_async`` / ``.sfqid``,
 ``SnowflakeConnection.get_query_status`` / ``is_still_running`` / ``is_an_error``;
-dbt Cloud Administrative API v2 run status codes 10 (success), 20 (error), 30 (cancelled).
+dbt Cloud Administrative API v2 run status codes 10 (success), 20 (error), 30 (cancelled);
+``BatchV1Api.create_namespaced_job`` / ``read_namespaced_job_status`` -> ``V1Job.status``
+with ``.succeeded`` / ``.failed`` / ``.active`` counts and ``.conditions`` (``V1JobCondition``
+with ``type`` in ``Complete`` / ``Failed`` and ``status`` ``"True"``/``"False"``).
 """
 import hashlib
 import json
 import os
 import re
 import time
+import uuid
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, Iterator, List, Literal, Mapping, Optional, Sequence
 
@@ -325,7 +331,126 @@ class _SnowflakeBackend(_Backend):
             conn.close()
 
 
-_BACKENDS = {"databricks": _DatabricksBackend, "dbt_cloud": _DbtCloudBackend, "snowflake": _SnowflakeBackend}
+def _k8s_load_config(kubeconfig_file: Optional[str], kube_context: Optional[str], in_cluster: Optional[bool]) -> None:
+    """Mirrors k8s_job_asset's own kubeconfig/in-cluster precedence: an explicit kubeconfig_file
+    always wins; otherwise in_cluster=False loads local kubeconfig discovery (~/.kube/config or
+    $KUBECONFIG); in_cluster=True or unset assumes in-cluster service-account config (this
+    component's historical default, same as k8s_job_asset's execute_k8s_job path)."""
+    from kubernetes import config as k8s_config
+
+    if kubeconfig_file:
+        k8s_config.load_kube_config(config_file=kubeconfig_file, context=kube_context)
+    elif in_cluster is False:
+        k8s_config.load_kube_config(context=kube_context)
+    else:
+        k8s_config.load_incluster_config()
+
+
+class _KubernetesJobBackend(_Backend):
+    kind = "kubernetes_job"
+
+    def __init__(self, c: "DeferredExternalJobComponent"):
+        self.c = c
+
+    def _apis(self):
+        from kubernetes import client as k8s_client
+
+        _k8s_load_config(self.c.kubernetes_job_kubeconfig_file, self.c.kubernetes_job_kube_context, self.c.kubernetes_job_in_cluster)
+        return k8s_client.BatchV1Api(), k8s_client.CoreV1Api()
+
+    def submit(self, context, tokens):
+        from kubernetes import client as k8s_client
+
+        c = self.c
+        if not c.kubernetes_job_image:
+            raise ValueError("kubernetes_job_image is required for backend 'kubernetes_job'.")
+        batch, _ = self._apis()
+
+        # Not idempotent across a retried submit run (unlike Databricks' idempotency token): a
+        # random suffix means a retry always creates a new Job rather than reusing one, same as
+        # dbt Cloud and Snowflake's own retry behavior documented on retry_policy_max_retries.
+        raw = f"deferred-{context.run.run_id[:8]}-{tokens.get('partition_key', '')}-{uuid.uuid4().hex[:8]}"
+        name = re.sub(r"[^a-z0-9-]+", "-", raw.lower()).strip("-")[:63]
+
+        env_vars = _substitute_partition(dict(c.kubernetes_job_env_vars or {}), tokens)
+        args = _substitute_partition(list(c.kubernetes_job_args or []), tokens) or None
+        limits = {k: v for k, v in {"cpu": c.kubernetes_job_cpu_limit, "memory": c.kubernetes_job_memory_limit}.items() if v}
+        requests = {k: v for k, v in {"cpu": c.kubernetes_job_cpu_request, "memory": c.kubernetes_job_memory_request}.items() if v}
+        resources = k8s_client.V1ResourceRequirements(limits=limits or None, requests=requests or None) if (limits or requests) else None
+
+        container = k8s_client.V1Container(
+            name="main", image=c.kubernetes_job_image, command=c.kubernetes_job_command, args=args,
+            env=[k8s_client.V1EnvVar(name=k, value=str(v)) for k, v in env_vars.items()] or None,
+            resources=resources, image_pull_policy=c.kubernetes_job_image_pull_policy,
+        )
+        pod_spec = k8s_client.V1PodSpec(
+            containers=[container], restart_policy="Never", service_account_name=c.kubernetes_job_service_account_name,
+        )
+        job = k8s_client.V1Job(
+            api_version="batch/v1", kind="Job",
+            metadata=k8s_client.V1ObjectMeta(name=name, labels=c.kubernetes_job_labels or None),
+            spec=k8s_client.V1JobSpec(
+                template=k8s_client.V1PodTemplateSpec(
+                    metadata=k8s_client.V1ObjectMeta(labels=c.kubernetes_job_labels or None), spec=pod_spec,
+                ),
+                backoff_limit=0,
+                ttl_seconds_after_finished=c.kubernetes_job_ttl_seconds_after_finished,
+            ),
+        )
+        batch.create_namespaced_job(namespace=c.kubernetes_job_namespace, body=job)
+        return {"namespace": c.kubernetes_job_namespace, "job_name": name}
+
+    def poll_many(self, handles):
+        batch, _ = self._apis()
+        return [self._state(batch, h) for h in handles]
+
+    def _state(self, batch, handle):
+        status = batch.read_namespaced_job_status(name=handle["job_name"], namespace=handle["namespace"]).status
+        metadata: Dict[str, Any] = {"kubernetes_job_name": handle["job_name"], "kubernetes_namespace": handle["namespace"]}
+        conditions = {cond.type: (cond.status, cond.message) for cond in (status.conditions or [])}
+        # Conditions are the more reliable terminal signal (confirmed live: a Job can show
+        # succeeded=0/failed=0 for a moment after its last pod exits, before the condition lands);
+        # raw succeeded/failed counts are the fallback for older clusters whose Jobs lack them.
+        if conditions.get("Complete", (None, None))[0] == "True":
+            return JobState(SUCCEEDED, "Complete", metadata)
+        if conditions.get("Failed", (None, None))[0] == "True":
+            return JobState(FAILED, conditions["Failed"][1] or "Failed", metadata)
+        if (status.succeeded or 0) > 0:
+            return JobState(SUCCEEDED, "succeeded", metadata)
+        if (status.failed or 0) > 0:
+            return JobState(FAILED, "failed", metadata)
+        return JobState(RUNNING, "active" if status.active else "pending", metadata)
+
+    def collect(self, context, handle, state):
+        metadata = dict(state.metadata)
+        if self.c.kubernetes_job_fetch_pod_logs:
+            try:
+                _, core = self._apis()
+                pods = core.list_namespaced_pod(namespace=handle["namespace"], label_selector=f"job-name={handle['job_name']}")
+                if pods.items:
+                    log_text = core.read_namespaced_pod_log(
+                        name=pods.items[0].metadata.name, namespace=handle["namespace"],
+                        tail_lines=self.c.kubernetes_job_log_tail_lines,
+                    )
+                    metadata["kubernetes_pod_log_tail"] = dg.MetadataValue.text(log_text[-8000:])
+            except Exception as e:  # noqa: BLE001 - pod logs are a nice-to-have
+                context.log.warning(f"Could not fetch pod logs for job {handle['job_name']}: {e}")
+        return [dg.MaterializeResult(metadata=metadata)]
+
+    def cancel(self, handle):
+        from kubernetes import client as k8s_client
+
+        batch, _ = self._apis()
+        batch.delete_namespaced_job(
+            name=handle["job_name"], namespace=handle["namespace"],
+            body=k8s_client.V1DeleteOptions(propagation_policy="Background"),
+        )
+
+
+_BACKENDS = {
+    "databricks": _DatabricksBackend, "dbt_cloud": _DbtCloudBackend, "snowflake": _SnowflakeBackend,
+    "kubernetes_job": _KubernetesJobBackend,
+}
 
 
 # ---------------------------------------------------------------------------
@@ -623,7 +748,8 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 
 
 class DeferredExternalJobComponent(dg.Component, dg.Model, dg.Resolvable):
-    """Run a long external job (Databricks, dbt Cloud, Snowflake) as an asset without holding a Dagster run open.
+    """Run a long external job (Databricks, dbt Cloud, Snowflake, or a Kubernetes Job) as an
+    asset without holding a Dagster run open.
 
     The asset's run starts the job and ends in seconds; a collector sensor polls the job from the
     code server; a short collect run materializes the asset (or fails) when the job finishes. No
@@ -645,7 +771,7 @@ class DeferredExternalJobComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     asset_name: str = Field(description="Asset key this component produces, e.g. 'analytics/daily_trades' (slash-separated for a multi-part key).")
-    backend: Literal["databricks", "dbt_cloud", "snowflake"] = Field(description="The external system that runs the job.")
+    backend: Literal["databricks", "dbt_cloud", "snowflake", "kubernetes_job"] = Field(description="The external system that runs the job.")
 
     databricks_host: Optional[str] = Field(default=None, description="Databricks workspace URL, e.g. 'https://dbc-abc123.cloud.databricks.com'. Set this or databricks_host_env_var.")
     databricks_host_env_var: Optional[str] = Field(default=None, description="Env var holding the Databricks workspace URL.")
@@ -673,6 +799,25 @@ class DeferredExternalJobComponent(dg.Component, dg.Model, dg.Resolvable):
     snowflake_schema_name: Optional[str] = Field(default=None, description="Default schema.")
     snowflake_sql: Optional[str] = Field(default=None, description="Statement to run asynchronously. Bind partition values with %(partition_key)s, %(partition_date)s, %(partition_start)s or %(partition_end)s. Async queries outlive the session only while ABORT_DETACHED_QUERY is FALSE (Snowflake's default).")
     snowflake_num_statements: int = Field(default=1, description="Number of statements in snowflake_sql; 0 allows any number.")
+
+    kubernetes_job_image: Optional[str] = Field(default=None, description="Container image to run, e.g. 'my-registry/my-job:v1'. Required for backend 'kubernetes_job'.")
+    kubernetes_job_command: Optional[List[str]] = Field(default=None, description="Override container command.")
+    kubernetes_job_args: Optional[List[str]] = Field(default=None, description="Container args. {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled in.")
+    kubernetes_job_namespace: str = Field(default="default", description="Kubernetes namespace the Job is created in.")
+    kubernetes_job_env_vars: Optional[Dict[str, str]] = Field(default=None, description="Env vars injected into the container. Partition tokens are filled in.")
+    kubernetes_job_labels: Optional[Dict[str, str]] = Field(default=None, description="Kubernetes labels applied to the Job and its Pod template.")
+    kubernetes_job_service_account_name: Optional[str] = Field(default=None, description="Kubernetes service account the Job's Pod runs under. Defaults to the namespace's 'default' service account.")
+    kubernetes_job_image_pull_policy: Optional[str] = Field(default=None, description="Override the image pull policy, e.g. 'Always', 'IfNotPresent', 'Never'.")
+    kubernetes_job_cpu_limit: Optional[str] = Field(default=None, description="CPU limit, e.g. '1000m'.")
+    kubernetes_job_memory_limit: Optional[str] = Field(default=None, description="Memory limit, e.g. '2Gi'.")
+    kubernetes_job_cpu_request: Optional[str] = Field(default=None, description="CPU request, e.g. '500m' -- the guaranteed minimum, as distinct from kubernetes_job_cpu_limit's ceiling.")
+    kubernetes_job_memory_request: Optional[str] = Field(default=None, description="Memory request, e.g. '1Gi'.")
+    kubernetes_job_ttl_seconds_after_finished: Optional[int] = Field(default=None, description="Kubernetes' own .spec.ttlSecondsAfterFinished -- the cluster's TTL controller deletes the finished Job after this long, regardless of success or failure.")
+    kubernetes_job_fetch_pod_logs: bool = Field(default=True, description="On success, fetch the last kubernetes_job_log_tail_lines of the Job's pod log as materialization metadata.")
+    kubernetes_job_log_tail_lines: int = Field(default=200, description="Pod log lines fetched when kubernetes_job_fetch_pod_logs is set.")
+    kubernetes_job_kubeconfig_file: Optional[str] = Field(default=None, description="Path to a kubeconfig file for out-of-cluster execution (e.g. a local dev machine or a CI runner outside the target cluster). When set, in-cluster config loading is disabled in favor of this file.")
+    kubernetes_job_kube_context: Optional[str] = Field(default=None, description="Context within kubernetes_job_kubeconfig_file to use. Ignored if that field is unset.")
+    kubernetes_job_in_cluster: Optional[bool] = Field(default=None, description="Force in-cluster service-account config (True) or local kubeconfig discovery -- ~/.kube/config or $KUBECONFIG -- (False) when kubernetes_job_kubeconfig_file is unset. Leave unset to assume in-cluster (this component's historical default, matching k8s_job_asset's execute_k8s_job path).")
 
     timeout_seconds: float = Field(default=86400, description="A job not finished after this many seconds is cancelled and its collect run fails.")
     sensor_interval_seconds: int = Field(default=30, description="How often the collector sensor polls running jobs.")
@@ -707,8 +852,11 @@ class DeferredExternalJobComponent(dg.Component, dg.Model, dg.Resolvable):
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
-        return coerce_field_shapes(data, lists=("deps", "owners", "kinds"), csv=("partition_values",),
-                                   tags=("asset_tags",), strs=("databricks_job_parameters",))
+        return coerce_field_shapes(
+            data, lists=("deps", "owners", "kinds", "kubernetes_job_command", "kubernetes_job_args"),
+            csv=("partition_values",), tags=("asset_tags", "kubernetes_job_labels"),
+            strs=("databricks_job_parameters", "kubernetes_job_env_vars"),
+        )
 
     @classmethod
     def get_form_config(cls):

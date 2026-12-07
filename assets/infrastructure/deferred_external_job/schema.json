@@ -1,0 +1,441 @@
+{
+  "component_type": "dagster_community_components.DeferredExternalJobComponent",
+  "name": "Deferred External Job",
+  "description": "Run a Databricks job, dbt Cloud job or Snowflake statement as an asset without a Dagster run waiting on it — the run starts the job and ends in seconds, a sensor polls it from the code server, and a short collect run materializes it. No custom agent image or run launcher.",
+  "category": "infrastructure",
+  "icon": "Clock",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "MaterializeResult",
+      "description": "Materialization with the external job's metadata (run URL, ids, rows, dbt node counts, or anything reported through Dagster Pipes)"
+    }
+  },
+  "tags": [
+    "infrastructure",
+    "databricks",
+    "dbt-cloud",
+    "snowflake",
+    "pipes",
+    "async",
+    "deferred",
+    "sensor"
+  ],
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Asset key this component produces, e.g. 'analytics/daily_trades' (slash-separated for a multi-part key).",
+      "required": true
+    },
+    "backend": {
+      "type": "string",
+      "enum": [
+        "databricks",
+        "dbt_cloud",
+        "snowflake"
+      ],
+      "ui:widget": "select",
+      "label": "Backend",
+      "description": "The external system that runs the job.",
+      "required": true
+    },
+    "databricks_host": {
+      "type": "string",
+      "label": "Databricks Host",
+      "description": "Databricks workspace URL, e.g. 'https://dbc-abc123.cloud.databricks.com'. Set this or databricks_host_env_var.",
+      "required": false,
+      "default": null
+    },
+    "databricks_host_env_var": {
+      "type": "string",
+      "label": "Databricks Host Env Var",
+      "description": "Env var holding the Databricks workspace URL.",
+      "required": false,
+      "default": null
+    },
+    "databricks_token_env_var": {
+      "type": "string",
+      "label": "Databricks Token Env Var",
+      "description": "Env var holding a Databricks access token. Read at run time.",
+      "required": false,
+      "default": null
+    },
+    "databricks_job_id": {
+      "type": "integer",
+      "label": "Databricks Job ID",
+      "description": "Databricks job to trigger with run_now.",
+      "required": false,
+      "default": null
+    },
+    "databricks_job_parameters": {
+      "type": "object",
+      "ui:widget": "key-value",
+      "label": "Databricks Job Parameters",
+      "description": "Job parameters for run_now. {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled in; partitioned runs also get a partition_key parameter.",
+      "required": false,
+      "default": null
+    },
+    "databricks_pipes_volume": {
+      "type": "string",
+      "label": "Databricks Pipes Volume",
+      "description": "Unity Catalog volume path, e.g. '/Volumes/main/ops/dagster_pipes'. Enables Dagster Pipes: the job receives DAGSTER_PIPES_CONTEXT and DAGSTER_PIPES_MESSAGES job parameters and writes its messages there; the collect run replays them.",
+      "required": false,
+      "default": null
+    },
+    "dbt_cloud_account_id": {
+      "type": "integer",
+      "label": "dbt Cloud Account ID",
+      "description": "dbt Cloud account ID (numeric).",
+      "required": false,
+      "default": null
+    },
+    "dbt_cloud_job_id": {
+      "type": "integer",
+      "label": "dbt Cloud Job ID",
+      "description": "dbt Cloud job to trigger.",
+      "required": false,
+      "default": null
+    },
+    "dbt_cloud_auth_token_env_var": {
+      "type": "string",
+      "label": "dbt Cloud Auth Token Env Var",
+      "description": "Env var holding the dbt Cloud API token. Read at run time.",
+      "required": false,
+      "default": null
+    },
+    "dbt_cloud_base_url": {
+      "type": "string",
+      "label": "dbt Cloud Base URL",
+      "description": "Your dbt Cloud access URL, e.g. 'https://ab123.us1.dbt.com'.",
+      "required": false,
+      "default": "https://cloud.getdbt.com"
+    },
+    "dbt_cloud_steps_override": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "ui:widget": "list",
+      "label": "dbt Cloud Steps Override",
+      "description": "Per-run steps_override. Partition tokens are filled in, e.g. \"dbt build --vars '{day: {partition_date}}'\".",
+      "required": false,
+      "default": null
+    },
+    "dbt_cloud_fetch_run_results": {
+      "type": "boolean",
+      "ui:widget": "checkbox",
+      "label": "dbt Cloud Fetch Run Results",
+      "description": "On success, read run_results.json and record node counts by status.",
+      "required": false,
+      "default": true
+    },
+    "snowflake_account": {
+      "type": "string",
+      "label": "Snowflake Account",
+      "description": "Snowflake account identifier. Set this or snowflake_account_env_var.",
+      "required": false,
+      "default": null
+    },
+    "snowflake_account_env_var": {
+      "type": "string",
+      "label": "Snowflake Account Env Var",
+      "description": "Env var holding the Snowflake account identifier.",
+      "required": false,
+      "default": null
+    },
+    "snowflake_user": {
+      "type": "string",
+      "label": "Snowflake User",
+      "description": "Snowflake username. Set this or snowflake_user_env_var.",
+      "required": false,
+      "default": null
+    },
+    "snowflake_user_env_var": {
+      "type": "string",
+      "label": "Snowflake User Env Var",
+      "description": "Env var holding the Snowflake username.",
+      "required": false,
+      "default": null
+    },
+    "snowflake_password_env_var": {
+      "type": "string",
+      "label": "Snowflake Password Env Var",
+      "description": "Env var holding the Snowflake password or a programmatic access token.",
+      "required": false,
+      "default": null
+    },
+    "snowflake_private_key_path_env_var": {
+      "type": "string",
+      "label": "Snowflake Private Key Path Env Var",
+      "description": "Env var holding the path to an RSA private key file, for key-pair auth.",
+      "required": false,
+      "default": null
+    },
+    "snowflake_warehouse": {
+      "type": "string",
+      "label": "Snowflake Warehouse",
+      "description": "Warehouse to run the statement on.",
+      "required": false,
+      "default": null
+    },
+    "snowflake_role": {
+      "type": "string",
+      "label": "Snowflake Role",
+      "description": "Role to run the statement as.",
+      "required": false,
+      "default": null
+    },
+    "snowflake_database": {
+      "type": "string",
+      "label": "Snowflake Database",
+      "description": "Default database.",
+      "required": false,
+      "default": null
+    },
+    "snowflake_schema_name": {
+      "type": "string",
+      "label": "Snowflake Schema Name",
+      "description": "Default schema.",
+      "required": false,
+      "default": null
+    },
+    "snowflake_sql": {
+      "type": "string",
+      "label": "Snowflake SQL",
+      "description": "Statement to run asynchronously. Bind partition values with %(partition_key)s, %(partition_date)s, %(partition_start)s or %(partition_end)s. Async queries outlive the session only while ABORT_DETACHED_QUERY is FALSE (Snowflake's default).",
+      "required": false,
+      "default": null,
+      "ui:widget": "code"
+    },
+    "snowflake_num_statements": {
+      "type": "integer",
+      "label": "Snowflake Num Statements",
+      "description": "Number of statements in snowflake_sql; 0 allows any number.",
+      "required": false,
+      "default": 1
+    },
+    "timeout_seconds": {
+      "type": "number",
+      "label": "Timeout Seconds",
+      "description": "A job not finished after this many seconds is cancelled and its collect run fails.",
+      "required": false,
+      "default": 86400
+    },
+    "sensor_interval_seconds": {
+      "type": "integer",
+      "label": "Sensor Interval Seconds",
+      "description": "How often the collector sensor polls running jobs.",
+      "required": false,
+      "default": 30
+    },
+    "max_polls_per_tick": {
+      "type": "integer",
+      "label": "Max Polls Per Tick",
+      "description": "Most jobs polled per sensor tick; a longer backlog is worked through across ticks.",
+      "required": false,
+      "default": 200
+    },
+    "skip_if_in_flight": {
+      "type": "boolean",
+      "ui:widget": "checkbox",
+      "label": "Skip If In Flight",
+      "description": "Skip a new submission while a job for the same partition is still running (protects against automation re-requests and repeated clicks).",
+      "required": false,
+      "default": true
+    },
+    "backfill_mode": {
+      "type": "string",
+      "enum": [
+        "wait",
+        "defer"
+      ],
+      "ui:widget": "select",
+      "label": "Backfill Mode",
+      "description": "Asset backfills mark a partition failed when its run succeeds without materializing it, so by default runs launched by a backfill wait in-process like a normal trigger-and-poll asset. 'defer' defers inside backfills too, at the cost of the backfill reporting false failures.",
+      "required": false,
+      "default": "wait"
+    },
+    "wait_poll_interval_seconds": {
+      "type": "number",
+      "label": "Wait Poll Interval Seconds",
+      "description": "Seconds between polls in wait mode.",
+      "required": false,
+      "default": 30
+    },
+    "sensor_default_status": {
+      "type": "string",
+      "enum": [
+        "RUNNING",
+        "STOPPED"
+      ],
+      "ui:widget": "select",
+      "label": "Sensor Default Status",
+      "description": "Whether the collector sensor starts running when deployed. It must run for submitted jobs to be collected.",
+      "required": false,
+      "default": "RUNNING"
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description shown in the Dagster catalog.",
+      "required": false,
+      "default": null
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Dagster asset group name.",
+      "required": false,
+      "default": null
+    },
+    "deps": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "ui:widget": "list",
+      "label": "Deps",
+      "description": "Upstream asset keys this asset depends on (lineage only).",
+      "required": false,
+      "default": null
+    },
+    "owners": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "ui:widget": "list",
+      "label": "Owners",
+      "description": "Asset owners — team names ('team:analytics') or email addresses.",
+      "required": false,
+      "default": null
+    },
+    "asset_tags": {
+      "type": "object",
+      "ui:widget": "key-value",
+      "label": "Asset Tags",
+      "description": "Additional key-value tags applied to the asset in the Dagster catalog.",
+      "required": false,
+      "default": null
+    },
+    "kinds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "ui:widget": "list",
+      "label": "Kinds",
+      "description": "Asset kinds for the catalog. Defaults to the backend name.",
+      "required": false,
+      "default": null
+    },
+    "freshness_max_lag_minutes": {
+      "type": "integer",
+      "label": "Freshness Max Lag Minutes",
+      "description": "Maximum acceptable lag in minutes before the asset is considered stale. Builds a FreshnessPolicy when set.",
+      "required": false,
+      "default": null
+    },
+    "freshness_cron": {
+      "type": "string",
+      "label": "Freshness Cron",
+      "description": "Cron schedule string for the freshness policy, e.g. '0 9 * * 1-5' (weekdays 9am).",
+      "required": false,
+      "default": null
+    },
+    "partition_type": {
+      "type": "string",
+      "label": "Partition Type",
+      "description": "Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'cron', 'static', 'dynamic', 'multi', or None for unpartitioned.",
+      "required": false,
+      "default": null,
+      "enum": [
+        "daily",
+        "hourly",
+        "weekly",
+        "monthly",
+        "cron",
+        "static",
+        "dynamic",
+        "multi"
+      ],
+      "ui:widget": "select"
+    },
+    "partition_start": {
+      "type": "string",
+      "label": "Partition Start",
+      "description": "Partition start date in ISO format (e.g. '2024-01-01'). Required for time-based partition types.",
+      "required": false,
+      "default": null
+    },
+    "partition_values": {
+      "type": "string",
+      "label": "Partition Values",
+      "description": "Comma-separated values for static or multi partitioning, e.g. 'nyse,nasdaq'.",
+      "required": false,
+      "default": null
+    },
+    "dynamic_partition_name": {
+      "type": "string",
+      "label": "Dynamic Partition Name",
+      "description": "Name of the DynamicPartitionsDefinition when partition_type='dynamic'.",
+      "required": false,
+      "default": null
+    },
+    "partition_cron_schedule": {
+      "type": "string",
+      "label": "Partition Cron Schedule",
+      "description": "Required when partition_type='cron'. A cron expression for the date axis, e.g. '0 0 * * 1-5' for weekdays only.",
+      "required": false,
+      "default": null
+    },
+    "partition_cron_fmt": {
+      "type": "string",
+      "label": "Partition Cron Fmt",
+      "description": "strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule.",
+      "required": false,
+      "default": "%Y-%m-%d"
+    },
+    "partition_end_offset": {
+      "type": "integer",
+      "label": "Partition End Offset",
+      "description": "Passed through to the time-based partitions definition. 0 (Dagster's default) holds only COMPLETED windows; 1 includes the current, in-progress window.",
+      "required": false,
+      "default": 0
+    },
+    "partition_timezone": {
+      "type": "string",
+      "label": "Partition Timezone",
+      "description": "IANA timezone for the time-based partitions definition (UTC when unset).",
+      "required": false,
+      "default": null
+    },
+    "retry_policy_max_retries": {
+      "type": "integer",
+      "label": "Retry Policy Max Retries",
+      "description": "Max retries on failure of the submit or collect step. Defines a RetryPolicy when set. Databricks submissions are idempotent per run and partition; dbt Cloud and Snowflake retries submit again.",
+      "required": false,
+      "default": null
+    },
+    "retry_policy_delay_seconds": {
+      "type": "integer",
+      "label": "Retry Policy Delay Seconds",
+      "description": "Seconds between retries (default 1).",
+      "required": false,
+      "default": null
+    },
+    "retry_policy_backoff": {
+      "type": "string",
+      "label": "Retry Policy Backoff",
+      "description": "Backoff strategy: 'fixed' (default), 'linear', or 'exponential'.",
+      "required": false,
+      "default": "fixed",
+      "enum": [
+        "fixed",
+        "linear",
+        "exponential"
+      ],
+      "ui:widget": "select"
+    }
+  }
+}

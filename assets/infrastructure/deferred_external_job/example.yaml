@@ -1,0 +1,36 @@
+type: dagster_community_components.DeferredExternalJobComponent
+attributes:
+  asset_name: analytics/daily_trades
+  backend: databricks
+  databricks_host: https://dbc-abc123.cloud.databricks.com
+  databricks_token_env_var: DATABRICKS_TOKEN
+  databricks_job_id: 123
+  databricks_job_parameters:
+    run_date: "{partition_date}"
+  # Optional: Dagster Pipes. The job reads DAGSTER_PIPES_CONTEXT / DAGSTER_PIPES_MESSAGES from
+  # its job parameters and reports metadata and checks; the collect run replays them.
+  # databricks_pipes_volume: /Volumes/main/ops/dagster_pipes
+
+  partition_type: daily
+  partition_start: "2026-01-01"
+  deps: [raw/trades]
+  group_name: analytics
+
+  # The job is cancelled and the collect run fails after this long.
+  timeout_seconds: 21600
+  sensor_interval_seconds: 30
+
+  # dbt Cloud instead:
+  # backend: dbt_cloud
+  # dbt_cloud_account_id: 1234
+  # dbt_cloud_job_id: 5678
+  # dbt_cloud_auth_token_env_var: DBT_CLOUD_TOKEN
+  # dbt_cloud_steps_override: ["dbt build --vars '{day: {partition_date}}'"]
+
+  # Snowflake instead:
+  # backend: snowflake
+  # snowflake_account_env_var: SNOWFLAKE_ACCOUNT
+  # snowflake_user_env_var: SNOWFLAKE_USER
+  # snowflake_password_env_var: SNOWFLAKE_PASSWORD
+  # snowflake_warehouse: TRANSFORM_WH
+  # snowflake_sql: "insert into marts.trades select * from raw.trades where trade_date = %(partition_date)s"

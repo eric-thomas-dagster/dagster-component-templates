@@ -444,6 +444,7 @@ _CLASS_PATHS: dict[str, str] = {
     "DeelIngestionComponent": "assets/ingestion/deel_ingestion/component.py",
     "DefaultResourceComponent": "resources/default_resource/component.py",
     "DefaultWorkflowTriggerComponent": "assets/reverse_etl/default_workflow_trigger/component.py",
+    "DeferredExternalJobComponent": "assets/infrastructure/deferred_external_job/component.py",
     "DeltaIngestionComponent": "assets/ingestion/delta_ingestion/component.py",
     "DeltaLakeIOManagerComponent": "io_managers/delta_lake_io_manager/component.py",
     "DeltaLakePolarsIOManagerComponent": "io_managers/deltalake_polars_io_manager/component.py",

@@ -86,13 +86,13 @@ Priority order: `severity_override` > `attributes.severity` > runtime outcome (`
 
 ## Multi-dataset routing
 
-When a single SodaCL file checks multiple datasets, use `asset_key_map` to route each `checks for <dataset>:` block to a different Dagster asset. Datasets not in the map fall back to the component-level `asset_key`.
+When a single SodaCL file checks multiple datasets, use `asset_key_map` to route each `checks for <dataset>:` block to a different Dagster asset. Datasets not in the map fall back to the component-level `asset_key`. A `for each dataset X:` block with a literal `datasets:` list (no wildcard pattern) is also enumerated — one `AssetCheckSpec` per `(dataset, check)` pair, routed through `asset_key_map` the same way. A wildcarded `datasets:` pattern (e.g. `cust%`) can only be resolved against the live datasource at scan time, so that block falls back to the single aggregate check instead of being guessed at statically.
 
 ## Scan variables, working directory, and blocking
 
 Confirmed against the installed soda-core 3.5.6 directly (not assumed):
 
-- **`variables`** — e.g. `{MIN_ROWS: "1"}` for a SodaCL check referencing `${MIN_ROWS}` (the equivalent of `soda scan ... -v MIN_ROWS=1`). Soda substitutes the variable into a check's own reported name before matching it back to this component's pre-parsed spec — this component substitutes the same way, so a check using a variable doesn't fall through to "no result returned by Soda scan". A check with an explicit SodaCL `name:` attribute is matched the same way, by that explicit name, since Soda reports it verbatim instead of the check string. An unquoted numeric/boolean YAML scalar (e.g. `variables: {MIN_ROWS: 1}`) is coerced to its string form before validation, since both pydantic's `Dict[str, str]` and Soda's own `add_variables()` require string values.
+- **`variables`** — e.g. `{MIN_ROWS: "1"}` for a SodaCL check referencing `${MIN_ROWS}` (the equivalent of `soda scan ... -v MIN_ROWS=1`). An unquoted numeric/boolean YAML scalar (e.g. `variables: {MIN_ROWS: 1}`) is coerced to its string form before validation, since both pydantic's `Dict[str, str]` and Soda's own `add_variables()` require string values. Each scan result is matched back to its pre-parsed `AssetCheckSpec` by `(file, source line, dataset)`, not by reconstructing the check's text — so a check using a variable, an explicit `name:`, a `warn:`/`fail:` threshold, a `schema:` check, identical check text repeated across datasets, and a `for each dataset:` block (one real check per iteration) are all matched correctly instead of falling through to "no result returned by Soda scan" or, for `for each`, silently not reporting at all.
 - **`working_directory`** — resolves a relative path *inside* the Soda configuration itself (e.g. a DuckDB `path: wh.duckdb`) the same way a shell `cd /soda && soda scan ...` would. Without it, that path resolves against the Dagster process's own working directory, not wherever the Soda project actually lives. It also scopes the `build_defs`-time SodaCL pre-parse that enumerates per-check `AssetCheckSpec`s — not just scan execution — so a `checks_yaml_paths` relative to `working_directory` is still found at code-location-load time instead of silently collapsing to the single aggregate check.
 - **`blocking`** / **`blocking_by_asset_key`** — `blocking: true` sets `AssetCheckSpec(blocking=True)` on every emitted check, so a failed check fails the step (matching `soda scan`'s own non-zero exit code on a failed/errored check). `blocking_by_asset_key: {"warehouse/orders": true}` overrides the default per routed asset key.
 
@@ -101,7 +101,7 @@ type: dagster_community_components.SodaCheckComponent
 attributes:
   asset_key: warehouse/orders
   data_source_name: my_postgres
-  checks_yaml_paths: ./soda/checks   # a directory -- expanded to every *.yml/*.yaml in it
+  checks_yaml_paths: ./soda/checks   # a directory -- expanded recursively to every *.yml/*.yaml under it
   soda_configuration_path: ./soda/configuration.yaml
   working_directory: ./soda
   variables:

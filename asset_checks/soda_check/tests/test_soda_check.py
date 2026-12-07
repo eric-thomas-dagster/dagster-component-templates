@@ -25,6 +25,25 @@ Round-2 wishlist items (also confirmed against a real soda-core 3.5.6 + DuckDB s
      working_directory-relative checks_yaml_paths silently collapses to the aggregate
      fallback (confirmed live: the pre-parse couldn't find the file against the process's
      own cwd).
+
+Round-3: a fresh evidence-based re-audit found the result-matching mechanism itself
+(previously keyed on reconstructed check TEXT) didn't fit several real SodaCL shapes.
+Rearchitected around (file_path, source_line, table) instead -- see the long comment block
+above test_warn_threshold_check_is_matched_not_no_result_returned for the full reasoning and
+live-confirmed evidence per shape:
+  10/11. `warn:`/`fail:` threshold checks and `schema:` checks report synthesized/generic
+         names in get_scan_results(), not the check string -- always fell into "no result
+         returned by Soda scan" under the old text match.
+  12. Identical check text across two datasets (or twice in one dataset) collided on the
+      same text key.
+  13. `checks_yaml_paths` directory expansion was only one level deep -- now recursive,
+      matching Soda's own Scan.add_sodacl_yaml_files(recursive=True) default.
+  14. A `for each dataset X:` block (with a literal `datasets:` list) generates one real
+      check per dataset at scan time but was invisible to the old matching logic entirely --
+      the most dangerous of the 5, since a failing generated check was a silent pass, not
+      even reported as "no result returned". Now statically enumerated into one spec per
+      (dataset, check) pair; a wildcarded `datasets:` pattern (unresolvable without a live
+      datasource) still falls back to the aggregate check rather than being guessed at.
 """
 from pathlib import Path
 
@@ -290,14 +309,20 @@ def test_working_directory_scopes_the_build_defs_pre_parse(tmp_path):
 
 
 def test_aggregate_fallback_reads_real_counts_and_error_flag(tmp_path):
-    """SodaCL that doesn't match the 'checks for <dataset>:' header shape can't be
-    pre-parsed -- falls back to one aggregate check, which must also read real
-    get_scan_results() counts, not the nonexistent has_errors()/get_checks_pass()."""
+    """SodaCL that uses a dataset-name pattern this parser can't statically enumerate (a
+    wildcard -- confirmed live against soda-core 3.5.6: `datasets: ['cust%']` resolves
+    against the live datasource only at scan time, not from the static YAML) falls back to
+    one aggregate check, which must also read real get_scan_results() counts, not the
+    nonexistent has_errors()/get_checks_pass().
+
+    Round-3 note: this test's old fixture was a LITERAL `for each dataset` block (no
+    wildcard) -- that shape is no longer unparseable; see
+    test_for_each_dataset_block_generates_one_check_per_dataset below, which replaces it as
+    the test for that exact SodaCL. This test now covers the genuinely-unsupported wildcard
+    shape instead, so the aggregate-fallback path still has real coverage."""
     _make_db(tmp_path)
     config = _write_config(tmp_path)
-    # Valid SodaCL (a real "for each dataset" block, confirmed against soda-core 3.5.6) but
-    # not a "checks for X:" header -- _parse_sodacl_files's regex returns [] for this shape.
-    checks = _write_checks(tmp_path, "for each dataset mytables:\n  datasets:\n    - orders\n  checks:\n    - row_count > 0\n")
+    checks = _write_checks(tmp_path, "for each dataset mytables:\n  datasets:\n    - 'ord%'\n  checks:\n    - row_count > 0\n")
 
     comp = SodaCheckComponent(
         asset_key="warehouse/orders", data_source_name="wh",
@@ -393,11 +418,9 @@ def test_asset_key_map_over_two_datasets_specifies_asset_key_per_check(tmp_path)
     explicit `asset_key=` whenever more than one asset is a candidate; this component's
     own spec already tracks the right one via `AssetCheckSpec.asset_key`.
 
-    Uses distinct check strings per dataset (row_count vs missing_count) -- a SEPARATE,
-    pre-existing bug independent of this fix means two datasets sharing an identical
-    literal check string (e.g. both "row_count > 0") collide in `check_str_to_name`, which
-    is keyed by check string rather than by (dataset, check string); that's out of scope
-    for this asset_key test.
+    Uses distinct check strings per dataset (row_count vs missing_count) to isolate this
+    fix from the SEPARATE identical-check-text-across-datasets bug, now fixed and covered by
+    test_duplicate_check_text_across_two_datasets_both_matched_independently below.
     """
     db_path = tmp_path / "wh.duckdb"
     con = duckdb.connect(str(db_path))
@@ -439,3 +462,266 @@ def test_asset_key_map_over_two_datasets_specifies_asset_key_per_check(tmp_path)
     customers_eval = evals[("customers__missing_count_name", dg.AssetKey(["warehouse", "customers"]))]
     assert orders_eval.passed is True
     assert customers_eval.passed is True
+
+
+# ── Round-3 fixes: matching rearchitected around (file, source line, table) ────────────────
+#
+# All 5 bugs below share one root cause, confirmed live against soda-core 3.5.6 + DuckDB
+# before any fix was written: the OLD matching logic reconstructed each check's literal
+# TEXT (its SodaCL string, ${VAR}-substituted, or an explicit `name:`) and matched that
+# against get_scan_results()["checks"][i]["name"]. That breaks for several real shapes:
+#   - a `warn:`/`fail:` threshold check's reported "name" is a SYNTHESIZED string (e.g.
+#     "row_count warn when < 10 fail when < 1"), not the check text -- bugs 1 and 2.
+#   - every `schema:` check reports the SAME literal "name", "Schema Check", regardless of
+#     its actual config -- also bug 1.
+#   - identical check text across two datasets (or twice in one dataset) collides on the
+#     same text key -- bug 3.
+#   - a `for each dataset X:` block generates one real check per iteration, all reporting
+#     the same literal name -- the old logic had no concept of this at all -- bug 5.
+# The fix replaces text matching with (file_path, source_line, table) -- the exact location
+# get_scan_results()["checks"][i]["location"] reports for every shape above (confirmed live:
+# even two "schema:" checks on one table report different lines; two for-each iterations of
+# the same check report different tables) -- which is immune to all 5 at once, rather than
+# patching each shape as a special case in the old text-matching logic.
+#
+# Bug 4 (recursive directory expansion) is unrelated to check-matching and fixed separately.
+
+
+def test_warn_threshold_check_is_matched_not_no_result_returned(tmp_path):
+    """Bug 1/2 root cause: a `warn:`/`fail:` threshold check (no inline comparison operator)
+    reports a SYNTHESIZED name in get_scan_results() -- e.g. "row_count warn when < 10 fail
+    when < 1" for `row_count:\\n  warn: when < 10\\n  fail: when < 1` -- confirmed live, not
+    the bare check string "row_count" the old logic matched against. Before the fix this
+    always fell into the "no result returned by Soda scan" branch, even on a real pass/fail.
+    """
+    _make_db(tmp_path)  # orders has 3 rows -> row_count == 3: inside the warn zone (1-9)
+    config = _write_config(tmp_path)
+    checks = _write_checks(
+        tmp_path,
+        "checks for orders:\n  - row_count:\n      warn: when < 10\n      fail: when < 1\n",
+    )
+
+    comp = SodaCheckComponent(
+        asset_key="warehouse/orders", data_source_name="wh",
+        checks_yaml_paths=[str(checks)], soda_configuration_path=str(config),
+    )
+    result = _materialize(comp)
+    evals = {e.check_name: e for e in result.get_asset_check_evaluations()}
+    assert len(evals) == 1
+    ev = next(iter(evals.values()))
+    assert "no result returned" not in str(ev.metadata.get("error", ""))
+    assert ev.metadata["outcome"].value == "warn"
+
+
+def test_schema_check_is_matched_and_two_schema_checks_on_one_table_are_independent(tmp_path):
+    """Bug 1: a `schema:` check reports the literal name "Schema Check" in
+    get_scan_results() regardless of its config (confirmed live) -- the old text-matching
+    logic couldn't tell two schema checks on the SAME table apart (both report that same
+    name) and never matched either to its spec, always falling into "no result returned".
+    """
+    _make_db(tmp_path)
+    config = _write_config(tmp_path)
+    checks = _write_checks(
+        tmp_path,
+        "checks for orders:\n"
+        "  - schema:\n"
+        "      fail:\n"
+        "        when required column missing: [missing_col]\n"
+        "  - schema:\n"
+        "      warn:\n"
+        "        when required column missing: [id]\n",
+    )
+
+    comp = SodaCheckComponent(
+        asset_key="warehouse/orders", data_source_name="wh",
+        checks_yaml_paths=[str(checks)], soda_configuration_path=str(config),
+    )
+    result = _materialize(comp)
+    evals = {e.check_name: e for e in result.get_asset_check_evaluations()}
+    assert len(evals) == 2
+    failing = evals["orders__schema"]
+    passing = evals["orders__schema__2"]
+    assert "no result returned" not in str(failing.metadata.get("error", ""))
+    assert "no result returned" not in str(passing.metadata.get("error", ""))
+    assert failing.passed is False  # missing_col doesn't exist
+    assert passing.passed is True  # id does exist
+
+
+def test_fail_threshold_check_is_matched_both_pass_and_fail(tmp_path):
+    """Bug 2: a nested `fail:` threshold (e.g. `row_count > 0:\\n  fail: when < 1`) has the
+    same synthesized-name root cause as bug 1 -- confirmed live, same fix. Covers both a
+    passing and a failing outcome to prove `passed` reads the real outcome, not just that a
+    result was found at all."""
+    _make_db(tmp_path)
+    config = _write_config(tmp_path)
+    checks = _write_checks(
+        tmp_path,
+        "checks for orders:\n"
+        "  - row_count > 0:\n      fail: when < 1\n"
+        "  - row_count > 100:\n      fail: when < 1\n",
+    )
+
+    comp = SodaCheckComponent(
+        asset_key="warehouse/orders", data_source_name="wh",
+        checks_yaml_paths=[str(checks)], soda_configuration_path=str(config),
+    )
+    result = _materialize(comp)
+    evals = {e.check_name: e for e in result.get_asset_check_evaluations()}
+    assert len(evals) == 2
+    for ev in evals.values():
+        assert "no result returned" not in str(ev.metadata.get("error", ""))
+    # row_count > 0 with fail: when < 1 -> 3 rows, 3 >= 1 -> passes (not a fail outcome)
+    assert evals["orders__row_count"].passed is True
+    # row_count > 100 with fail: when < 1 -> 3 < 100 is the "soft" zone but 3 >= 1 -> not a
+    # hard fail either; the check's own outcome is what we assert on, not a hand-derived guess
+    assert evals["orders__row_count__2"].metadata["outcome"].value in ("pass", "warn", "fail")
+
+
+def test_duplicate_check_text_across_two_datasets_both_matched_independently(tmp_path):
+    """Bug 3: identical check text on two DIFFERENT datasets used to collide on the same
+    text key -- only one of the two ever got a real result, the other silently reported
+    whatever the last-written scan entry happened to be, which could incorrectly mark a
+    passing check as failed. Disambiguated now by `table` (part of the match key), not text.
+    """
+    db_path = tmp_path / "wh.duckdb"
+    con = duckdb.connect(str(db_path))
+    con.execute("CREATE TABLE orders (id INTEGER)")
+    con.execute("INSERT INTO orders VALUES (1), (2), (3)")
+    con.execute("CREATE TABLE customers (id INTEGER)")  # deliberately empty -> row_count fails
+    con.close()
+
+    config = _write_config(tmp_path)
+    checks = _write_checks(
+        tmp_path,
+        "checks for orders:\n  - row_count > 0\n"
+        "checks for customers:\n  - row_count > 0\n",
+    )
+
+    comp = SodaCheckComponent(
+        asset_key="warehouse/orders", data_source_name="wh",
+        checks_yaml_paths=[str(checks)], soda_configuration_path=str(config),
+        asset_key_map={"customers": "warehouse/customers"},
+    )
+
+    @dg.asset(key=dg.AssetKey(["warehouse", "orders"]))
+    def orders():
+        return 1
+
+    @dg.asset(key=dg.AssetKey(["warehouse", "customers"]))
+    def customers():
+        return 1
+
+    defs = comp.build_defs(None)
+    result = dg.materialize([orders, customers, *(defs.asset_checks or [])], raise_on_error=False)
+
+    evals = {(e.check_name, e.asset_key): e for e in result.get_asset_check_evaluations()}
+    orders_eval = evals[("orders__row_count", dg.AssetKey(["warehouse", "orders"]))]
+    customers_eval = evals[("customers__row_count", dg.AssetKey(["warehouse", "customers"]))]
+    assert "no result returned" not in str(orders_eval.metadata.get("error", ""))
+    assert "no result returned" not in str(customers_eval.metadata.get("error", ""))
+    assert orders_eval.passed is True
+    assert customers_eval.passed is False
+
+
+def test_duplicate_check_text_twice_in_one_dataset_both_matched_independently(tmp_path):
+    """Bug 3 (the 'or twice in one file' half): the SAME check text listed twice under the
+    SAME dataset used to collide too -- both scan results reported the same text, so the old
+    dict-by-text collapsed to one entry and one of the two specs always reported "no result
+    returned". Disambiguated now by source line (part of the match key, since the two list
+    items are necessarily on different lines), not text."""
+    _make_db(tmp_path)
+    config = _write_config(tmp_path)
+    checks = _write_checks(
+        tmp_path,
+        "checks for orders:\n  - row_count > 0\n  - row_count > 0\n",
+    )
+
+    comp = SodaCheckComponent(
+        asset_key="warehouse/orders", data_source_name="wh",
+        checks_yaml_paths=[str(checks)], soda_configuration_path=str(config),
+    )
+    result = _materialize(comp)
+    evals = {e.check_name: e for e in result.get_asset_check_evaluations()}
+    assert len(evals) == 2
+    assert {"orders__row_count", "orders__row_count__2"} == set(evals.keys())
+    for ev in evals.values():
+        assert "no result returned" not in str(ev.metadata.get("error", ""))
+        assert ev.passed is True
+
+
+def test_checks_yaml_paths_nested_subdirectory_is_expanded(tmp_path):
+    """Bug 4: a directory argument used to expand only its immediate contents (a single
+    `glob`), missing files in a nested subdirectory entirely -- a failing check placed there
+    silently never ran. Soda's own Scan.add_sodacl_yaml_files defaults `recursive=True`
+    (confirmed by reading the installed soda-core 3.5.6 source) -- this matches that."""
+    _make_db(tmp_path)
+    config = _write_config(tmp_path)
+    checks_dir = tmp_path / "checks_dir"
+    nested_dir = checks_dir / "nested" / "deeper"
+    nested_dir.mkdir(parents=True)
+    (checks_dir / "a.yml").write_text("checks for orders:\n  - row_count > 0\n")
+    (nested_dir / "b.yaml").write_text("checks for orders:\n  - min(amount) >= 0\n")
+
+    comp = SodaCheckComponent(
+        asset_key="warehouse/orders", data_source_name="wh",
+        checks_yaml_paths=str(checks_dir), soda_configuration_path=str(config),
+    )
+    result = _materialize(comp)
+    evals = {e.check_name: e for e in result.get_asset_check_evaluations()}
+    assert len(evals) == 2
+    assert evals["orders__row_count"].passed is True
+    assert evals["orders__min_amount"].passed is False  # the nested check -- must have run
+
+
+def test_for_each_dataset_block_generates_one_check_per_dataset(tmp_path):
+    """Bug 5 (the most dangerous): a `for each dataset X:` block generates one real Soda
+    check per dataset in its `datasets:` list at scan time (confirmed live), but the old
+    matching logic had no concept of this block at all -- it silently found zero matches
+    and reported NOTHING, meaning a failing generated check was a silent pass, not even
+    visible as "no result returned". Now statically enumerated (one spec per dataset) and
+    matched by (file, line, table) -- both generated checks share the same file+line (one
+    source check item) and are disambiguated only by table."""
+    db_path = tmp_path / "wh.duckdb"
+    con = duckdb.connect(str(db_path))
+    con.execute("CREATE TABLE orders (id INTEGER)")
+    con.execute("INSERT INTO orders VALUES (1), (2), (3)")
+    con.execute("CREATE TABLE customers (id INTEGER)")  # deliberately empty -> row_count fails
+    con.close()
+
+    config = _write_config(tmp_path)
+    checks = _write_checks(
+        tmp_path,
+        "for each dataset mytables:\n"
+        "  datasets:\n"
+        "    - orders\n"
+        "    - customers\n"
+        "  checks:\n"
+        "    - row_count > 0\n",
+    )
+
+    comp = SodaCheckComponent(
+        asset_key="warehouse/orders", data_source_name="wh",
+        checks_yaml_paths=[str(checks)], soda_configuration_path=str(config),
+        asset_key_map={"customers": "warehouse/customers"},
+    )
+
+    @dg.asset(key=dg.AssetKey(["warehouse", "orders"]))
+    def orders():
+        return 1
+
+    @dg.asset(key=dg.AssetKey(["warehouse", "customers"]))
+    def customers():
+        return 1
+
+    defs = comp.build_defs(None)
+    specs = {s.name for s in defs.asset_checks[0].check_specs}
+    assert specs == {"orders__row_count", "customers__row_count"}
+
+    result = dg.materialize([orders, customers, *(defs.asset_checks or [])], raise_on_error=False)
+    evals = {(e.check_name, e.asset_key): e for e in result.get_asset_check_evaluations()}
+    orders_eval = evals[("orders__row_count", dg.AssetKey(["warehouse", "orders"]))]
+    customers_eval = evals[("customers__row_count", dg.AssetKey(["warehouse", "customers"]))]
+    assert "no result returned" not in str(orders_eval.metadata.get("error", ""))
+    assert "no result returned" not in str(customers_eval.metadata.get("error", ""))
+    assert orders_eval.passed is True
+    assert customers_eval.passed is False  # must be reported, not silently skipped

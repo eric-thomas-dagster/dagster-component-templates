@@ -211,22 +211,33 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
 
         if parsed:
             specs = [p["spec"] for p in parsed]
-            # Soda resolves ${VAR} placeholders into a check's own `name` field before
-            # execution (confirmed via a real scan: get_scan_results()["checks"][i]["name"]
-            # is the substituted text, while ["definition"] keeps the original template) --
-            # so matching a pre-parsed spec back to its scan result by check string needs
-            # the same substitution, or any check using a variable always reports "no result
-            # returned by Soda scan" below.
-            #
-            # A check with an explicit SodaCL `name:` attribute reports THAT name verbatim
-            # in get_scan_results()["checks"][i]["name"] instead of the check string or its
-            # substituted form (confirmed live against soda-core 3.5.6) -- so a named check
-            # must be matched by its explicit name, not by check_str, or it always falls
-            # into the "no result returned by Soda scan" branch below.
-            check_str_to_name = {
-                (p["explicit_name"] or _substitute_scan_variables(p["check_str"], self.variables)): p["spec"].name
-                for p in parsed
-            }
+            # Matching a scan result back to the exact pre-parsed spec it came from used to
+            # be done by reconstructing the check's literal TEXT (the check string, optionally
+            # ${VAR}-substituted, or an explicit `name:`). That collapsed under several real
+            # SodaCL shapes, confirmed live against soda-core 3.5.6 + DuckDB:
+            #   - `warn:`/`fail:` threshold checks (e.g. `row_count:\n warn: when < 10\n fail:
+            #     when < 1`) report a SYNTHESIZED name like "row_count warn when < 10 fail when
+            #     < 1" -- not the check string -- so they never matched and always fell into
+            #     "no result returned by Soda scan".
+            #   - `schema:` checks all report the SAME literal name, "Schema Check", regardless
+            #     of their actual config -- two schema checks on the same table are
+            #     indistinguishable by name alone.
+            #   - identical check text across two datasets (or twice in one file) collides on
+            #     the same text key, silently dropping one of the two results.
+            #   - a `for each dataset X:` block (bug fixed below too) generates one real check
+            #     per iteration, all reporting the SAME literal name -- disambiguated only by
+            #     which table they ran against.
+            # Soda's own get_scan_results()["checks"][i] instead carries `location.filePath` +
+            # `location.line` -- the EXACT file and 1-indexed source line the check was
+            # declared on -- plus `table`, the dataset it ran against. That triple is a stable,
+            # version-independent identity for every shape above (confirmed live: two "schema:"
+            # checks on one table report the same name but different lines; two for-each
+            # iterations of the same check report the same name and line but different tables).
+            # So specs are now matched by (file_path, source_line, table) instead of by text --
+            # _parse_sodacl_files below records that triple per spec via a line-number-aware
+            # YAML parse (yaml.compose-style node walk, not yaml.safe_load, since safe_load
+            # discards line information).
+            match_key_to_spec_name = {p["match_key"]: p["spec"].name for p in parsed}
             name_to_meta_severity = {p["spec"].name: p["meta_severity"] for p in parsed}
 
             @multi_asset_check(
@@ -282,14 +293,17 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
                 # soda-core 3.5.6 has no get_checks_pass() (only get_checks_fail/_warn
                 # exist) -- confirmed by inspecting the installed Scan class directly.
                 # get_scan_results()["checks"] is the real, version-stable source: a
-                # list of dicts with name/outcome/table/dataSource/definition/identity,
-                # confirmed by running a real scan. "name" is the SodaCL line as written,
-                # same string _name_for_soda_check already keys specs by.
+                # list of dicts with name/outcome/table/location/dataSource/definition/
+                # identity, confirmed by running a real scan. Matched by (file, line, table)
+                # -- see the comment above match_key_to_spec_name for why text-based matching
+                # (by "name") doesn't work for several real SodaCL shapes.
                 results_by_name = {}
                 all_checks = scan_results.get("checks") or []
 
                 for ch in all_checks:
-                    name = check_str_to_name.get((ch.get("name") or "").strip())
+                    loc = ch.get("location") or {}
+                    match_key = (loc.get("filePath"), loc.get("line"), ch.get("table"))
+                    name = match_key_to_spec_name.get(match_key)
                     if name is None:
                         continue
                     outcome = (ch.get("outcome") or "").lower()
@@ -407,32 +421,25 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
 
 
 _DATASET_HEADER = re.compile(r"^checks\s+for\s+(\S+)\s*$", re.IGNORECASE)
-
-
-def _substitute_scan_variables(text: str, variables: Optional[Dict[str, str]]) -> str:
-    """Plain ${KEY} -> value substitution, matching Soda's own resolution of scan variables
-    (confirmed live: Scan.add_variables + a SodaCL check referencing ${VAR} reports the
-    SUBSTITUTED text as that check's `name` in get_scan_results(), not the template)."""
-    if not variables:
-        return text
-    for k, v in variables.items():
-        text = text.replace("${" + k + "}", str(v))
-    return text
+_FOR_EACH_DATASET_HEADER = re.compile(r"^for\s+each\s+dataset\s+(\S+)\s*$", re.IGNORECASE)
+_WILDCARD_CHARS = set("%*?")
 
 
 def _expand_sodacl_paths(paths: List[str]) -> List[str]:
-    """`soda scan -c configuration.yml checks_dir` expands a directory argument to every
-    *.yml/*.yaml file in it -- confirmed, this is what the real `soda` CLI does, and what a
-    converted BashOperator command relies on. Scan.add_sodacl_yaml_file takes a single
-    file_path (confirmed via the installed soda-core 3.5.6 signature), so passing a bare
-    directory string straight through would silently read no checks at all. Non-directory
-    paths pass through unchanged."""
+    """A directory argument expands to every *.yml/*.yaml file in it -- recursively.
+    Confirmed by reading the installed soda-core 3.5.6 source directly: Scan's own
+    add_sodacl_yaml_files(path, recursive=True) -- what `soda scan sodacl_dir` itself calls
+    for a directory CLI argument -- defaults `recursive=True` and walks nested subdirectories.
+    A one-level glob here used to miss files in a nested folder, silently skipping their
+    checks. Scan.add_sodacl_yaml_file (singular, what this component calls per resolved file)
+    takes only one file_path, so a bare directory string passed straight through would
+    silently read no checks at all. Non-directory paths pass through unchanged."""
     out: List[str] = []
     for p in paths:
         path = Path(p).expanduser()
         if path.is_dir():
-            out.extend(sorted(str(f) for f in path.glob("*.yml")))
-            out.extend(sorted(str(f) for f in path.glob("*.yaml")))
+            out.extend(sorted(str(f) for f in path.rglob("*.yml")))
+            out.extend(sorted(str(f) for f in path.rglob("*.yaml")))
         else:
             out.append(p)
     return out
@@ -460,16 +467,28 @@ def _parse_sodacl_files(
     blocking: bool = False,
     blocking_by_asset_key: Optional[Dict[str, bool]] = None,
 ) -> List[Dict]:
-    """Walk every SodaCL file and emit one parsed entry per check.
+    """Walk every SodaCL file and emit one parsed entry per check (including per-iteration
+    entries for a `for each dataset X:` block with a literal `datasets:` list).
 
-    Returns a list of dicts: {spec, check_str, meta_severity}.
-    Returns [] if nothing could be parsed (caller falls back to aggregate).
+    Returns a list of dicts: {spec, check_str, meta_severity, match_key}. match_key is
+    (file_path, source_line, table) -- see the long comment above match_key_to_spec_name in
+    build_defs for why matching is keyed on source position rather than check text.
+
+    Returns [] if nothing could be parsed, or a block uses a shape this parser can't
+    statically enumerate (e.g. a wildcarded `for each dataset` dataset-name pattern, which
+    can only be resolved against a live datasource at scan time) -- the caller falls back to
+    one aggregate check, which still runs every configured check for real via Soda itself,
+    just without individual per-check attribution.
+
+    Uses a line-number-aware YAML parse (node composition via yaml.SafeLoader, not
+    yaml.safe_load) because get_scan_results()["checks"][i]["location"]["line"] -- the key
+    this component matches scan results against -- is a 1-indexed source line, and
+    yaml.safe_load discards line information entirely.
     """
     try:
         import yaml
     except ImportError:
         return []
-    from dagster import AssetCheckSpec
 
     out = []
     seen_names = set()
@@ -479,80 +498,168 @@ def _parse_sodacl_files(
         if not path.exists():
             return []
         try:
-            data = yaml.safe_load(path.read_text())
+            text = path.read_text()
+            loader = yaml.SafeLoader(text)
+            root_node = loader.get_single_node()
         except Exception:
             return []
-        if not isinstance(data, dict):
+        if root_node is None or not isinstance(root_node, yaml.MappingNode):
             return []
 
-        for header, items in data.items():
-            if not isinstance(header, str):
+        for key_node, value_node in root_node.value:
+            header = _node_scalar_str(key_node)
+            if header is None:
                 continue
-            m = _DATASET_HEADER.match(header.strip())
-            if not m:
-                continue
-            dataset = m.group(1)
-            asset_key = asset_key_map.get(dataset, default_asset_key)
-            if not isinstance(items, list):
+            header = header.strip()
+
+            m = _DATASET_HEADER.match(header)
+            if m:
+                dataset = m.group(1)
+                if not isinstance(value_node, yaml.SequenceNode):
+                    continue
+                for item_node in value_node.value:
+                    entry = _parse_check_item_node(item_node, loader)
+                    if entry is None:
+                        continue
+                    check_str, meta_severity, line = entry
+                    _append_parsed_check(
+                        out, seen_names, dataset=dataset, check_str=check_str,
+                        meta_severity=meta_severity, file_path=p, line=line,
+                        asset_key=asset_key_map.get(dataset, default_asset_key),
+                        blocking=blocking, blocking_by_asset_key=blocking_by_asset_key,
+                    )
                 continue
 
-            for item in items:
-                check_str, meta_severity, explicit_name = _normalize_check_item(item)
-                if not check_str:
-                    continue
-                base = _name_for_soda_check(check_str)
-                # dataset prefix avoids collisions across blocks
-                base = f"{dataset}__{base}"
-                name = base
-                i = 1
-                while name in seen_names:
-                    i += 1
-                    name = f"{base}__{i}"
-                seen_names.add(name)
-                out.append({
-                    "spec": AssetCheckSpec(
-                        name=name,
-                        asset=asset_key,
-                        description=f"Soda: {check_str}",
-                        blocking=_resolve_blocking(asset_key, blocking, blocking_by_asset_key),
-                    ),
-                    "check_str": check_str.strip(),
-                    "meta_severity": meta_severity,
-                    "explicit_name": explicit_name,
-                })
+            m = _FOR_EACH_DATASET_HEADER.match(header)
+            if m:
+                # `for each dataset X:` with a `datasets:` list and a `checks:` list expands
+                # to one real Soda check per (dataset, check) pair at scan time (confirmed
+                # live) -- all silently invisible to the old text-matching logic, since it
+                # had no concept of this block at all. Only a LITERAL datasets list can be
+                # statically enumerated here; a wildcard/regex pattern (e.g. 'cust%') is only
+                # resolvable against a live datasource at scan time, so that whole file bails
+                # to the aggregate fallback instead of silently under-enumerating.
+                if not isinstance(value_node, yaml.MappingNode):
+                    return []
+                datasets_node = None
+                checks_node = None
+                for fk_node, fv_node in value_node.value:
+                    fk = _node_scalar_str(fk_node)
+                    if fk is None:
+                        continue
+                    fk = fk.strip().lower()
+                    if fk == "datasets":
+                        datasets_node = fv_node
+                    elif fk == "checks":
+                        checks_node = fv_node
+                if (
+                    datasets_node is None or checks_node is None
+                    or not isinstance(datasets_node, yaml.SequenceNode)
+                    or not isinstance(checks_node, yaml.SequenceNode)
+                ):
+                    return []
+                dataset_names = []
+                for dn_node in datasets_node.value:
+                    dn = _node_scalar_str(dn_node)
+                    if dn is None:
+                        return []
+                    dn = dn.strip()
+                    if not dn or any(c in dn for c in _WILDCARD_CHARS) or dn.startswith("/"):
+                        return []
+                    dataset_names.append(dn)
+                for item_node in checks_node.value:
+                    entry = _parse_check_item_node(item_node, loader)
+                    if entry is None:
+                        continue
+                    check_str, meta_severity, line = entry
+                    for dataset in dataset_names:
+                        _append_parsed_check(
+                            out, seen_names, dataset=dataset, check_str=check_str,
+                            meta_severity=meta_severity, file_path=p, line=line,
+                            asset_key=asset_key_map.get(dataset, default_asset_key),
+                            blocking=blocking, blocking_by_asset_key=blocking_by_asset_key,
+                        )
+                continue
+
+            # Unrecognized header shape -- skip just this block, matching the existing
+            # permissive behavior (a file can mix a supported block with one this parser
+            # doesn't yet understand).
 
     return out
 
 
-def _normalize_check_item(item) -> tuple:
-    """Pull the check string + (optional) severity + (optional) explicit name out of a
-    SodaCL list item.
+def _append_parsed_check(
+    out: List[Dict], seen_names: set, *, dataset: str, check_str: str,
+    meta_severity: Optional[str], file_path: str, line: int, asset_key,
+    blocking: bool, blocking_by_asset_key: Optional[Dict[str, bool]],
+) -> None:
+    base = f"{dataset}__{_name_for_soda_check(check_str)}"  # dataset prefix avoids name collisions
+    name = base
+    i = 1
+    while name in seen_names:
+        i += 1
+        name = f"{base}__{i}"
+    seen_names.add(name)
+    out.append({
+        "spec": dg.AssetCheckSpec(
+            name=name,
+            asset=asset_key,
+            description=f"Soda: {check_str}",
+            blocking=_resolve_blocking(asset_key, blocking, blocking_by_asset_key),
+        ),
+        "check_str": check_str.strip(),
+        "meta_severity": meta_severity,
+        # (file, source line, dataset/table) -- matches get_scan_results()["checks"][i]'s
+        # location.filePath / location.line / table for this exact check (confirmed live).
+        "match_key": (file_path, line, dataset),
+    })
+
+
+def _node_scalar_str(node) -> Optional[str]:
+    import yaml
+
+    if isinstance(node, yaml.ScalarNode):
+        return node.value
+    return None
+
+
+def _parse_check_item_node(item_node, loader) -> Optional[tuple]:
+    """Pull (check_str, meta_severity, source_line) out of one SodaCL list-item node.
 
     SodaCL allows two shapes per check:
-      - `missing_count(x) = 0`                 (str)
-      - `missing_count(x) = 0:` with attrs     (single-key dict) -- attrs may include a
-        top-level `name:` (confirmed live: get_scan_results()["checks"][i]["name"] reports
-        this explicit name verbatim, not the check string, when one is set).
+      - `missing_count(x) = 0`                 (bare scalar)
+      - `missing_count(x) = 0:` with attrs     (single-key mapping) -- attrs may include
+        `attributes.severity`, a top-level `warn:` threshold, and/or a `name:` (an explicit
+        name no longer needs special handling here -- see match_key above; Soda reports it
+        verbatim as that result's own "name" field regardless of how we match it).
+
+    source_line is the mapping key's (or the bare scalar's) 1-indexed start line -- the same
+    value get_scan_results()["checks"][i]["location"]["line"] reports for this check
+    (confirmed live against soda-core 3.5.6).
     """
-    if isinstance(item, str):
-        return item.strip(), None, None
-    if isinstance(item, dict) and len(item) == 1:
-        check_str, attrs = next(iter(item.items()))
-        if not isinstance(check_str, str):
-            return None, None, None
+    import yaml
+
+    if isinstance(item_node, yaml.ScalarNode):
+        check_str = item_node.value
+        if not isinstance(check_str, str) or not check_str.strip():
+            return None
+        return check_str.strip(), None, item_node.start_mark.line + 1
+
+    if isinstance(item_node, yaml.MappingNode) and len(item_node.value) == 1:
+        check_key_node, attrs_node = item_node.value[0]
+        check_str = _node_scalar_str(check_key_node)
+        if check_str is None:
+            return None
         meta_severity = None
-        explicit_name = None
-        if isinstance(attrs, dict):
-            # Soda allows `attributes.severity` or top-level `warn:` / `fail:` thresholds.
+        if isinstance(attrs_node, yaml.MappingNode):
+            attrs = loader.construct_mapping(attrs_node, deep=True)
             attributes = attrs.get("attributes") or {}
             meta_severity = attributes.get("severity") if isinstance(attributes, dict) else None
             if meta_severity is None and "warn" in attrs:
                 meta_severity = "WARN"
-            raw_name = attrs.get("name")
-            if isinstance(raw_name, str) and raw_name.strip():
-                explicit_name = raw_name.strip()
-        return check_str.strip(), meta_severity, explicit_name
-    return None, None, None
+        return check_str.strip(), meta_severity, check_key_node.start_mark.line + 1
+
+    return None
 
 
 def _resolve_severity(

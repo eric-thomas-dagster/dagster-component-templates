@@ -27211,6 +27211,50 @@
       ]
     },
     {
+      "id": "email_inbox_sensor",
+      "name": "EmailInboxSensor",
+      "category": "sensor",
+      "description": "Poll an IMAP mailbox and trigger a run when a new message matches.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "sensors/email_inbox_sensor",
+      "tags": [
+        "sensor",
+        "email",
+        "imap"
+      ],
+      "dependencies": {
+        "pip": []
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/email_inbox_sensor/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/email_inbox_sensor/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/email_inbox_sensor/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/email_inbox_sensor/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/email_inbox_sensor/requirements.txt",
+      "validation": {
+        "level": "unit_tested",
+        "evidence": "sensors/email_inbox_sensor/tests/",
+        "last_validated": "2026-12-07"
+      },
+      "produces": [
+        "sensor"
+      ],
+      "agent_hints": {
+        "outputs": "RunRequest per new IMAP message matching subject_pattern/from_pattern since the last-seen UID.",
+        "requires_pip": []
+      },
+      "keywords": [
+        "imap",
+        "email",
+        "mailbox",
+        "inbox",
+        "trigger",
+        "event listener",
+        "watcher"
+      ],
+      "icon": "Mail"
+    },
+    {
       "id": "email_parser",
       "name": "Email Parser",
       "category": "transformation",

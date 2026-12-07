@@ -524,6 +524,7 @@ _CLASS_PATHS: dict[str, str] = {
     "ElasticsearchResource": "resources/elasticsearch_resource/component.py",
     "ElasticsearchResourceComponent": "resources/elasticsearch_resource/component.py",
     "EmailApprovalGateComponent": "assets/ai/email_approval_gate/component.py",
+    "EmailInboxSensorComponent": "sensors/email_inbox_sensor/component.py",
     "EmailParserComponent": "assets/transforms/email_parser/component.py",
     "EmailSendAssetComponent": "assets/sinks/email_send_asset/component.py",
     "EmbeddingMergeCalibrationCheckComponent": "assets/ai/embedding_merge_calibration_check/component.py",

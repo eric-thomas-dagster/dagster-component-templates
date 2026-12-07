@@ -1,0 +1,129 @@
+{
+  "component_type": "dagster_community_components.EmailInboxSensorComponent",
+  "description": "Poll an IMAP mailbox and trigger a run when a new message matches.",
+  "category": "sensor",
+  "icon": "Mail",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "RunRequest",
+      "description": "RunRequest per new matching email"
+    }
+  },
+  "attributes": {
+    "sensor_name": {
+      "description": "Unique name for this sensor.",
+      "type": "string",
+      "label": "Sensor Name",
+      "required": true
+    },
+    "host": {
+      "description": "IMAP server hostname (imap.gmail.com / outlook.office365.com / etc.).",
+      "type": "string",
+      "label": "Host",
+      "required": true
+    },
+    "port": {
+      "description": "IMAP port (default 993, the IMAPS port).",
+      "type": "integer",
+      "label": "Port",
+      "default": 993,
+      "required": false
+    },
+    "use_ssl": {
+      "description": "Use IMAPS (TLS). False for plaintext IMAP4 on a trusted network.",
+      "type": "boolean",
+      "label": "Use Ssl",
+      "default": true,
+      "required": false
+    },
+    "username_env_var": {
+      "description": "Env var containing the mailbox username (typically the email address).",
+      "type": "string",
+      "label": "Username Env Var",
+      "required": true
+    },
+    "password_env_var": {
+      "description": "Env var containing the password (for Gmail use an app password). Never a literal password field.",
+      "type": "string",
+      "label": "Password Env Var",
+      "required": true
+    },
+    "mailbox": {
+      "description": "IMAP folder to monitor. Common: INBOX, '[Gmail]/All Mail', Archive.",
+      "type": "string",
+      "label": "Mailbox",
+      "default": "INBOX",
+      "required": false
+    },
+    "search_criteria": {
+      "description": "IMAP search expression evaluated every tick, e.g. 'UNSEEN', 'ALL', '(FROM \"alerts@\")', 'SINCE 01-Jan-2025'. Combined with the UID cursor client-side (only UIDs greater than the last-seen UID are ever considered), so this does not need to -- and should not -- express the incremental window itself.",
+      "type": "string",
+      "label": "Search Criteria",
+      "default": "UNSEEN",
+      "required": false
+    },
+    "subject_pattern": {
+      "description": "Regex (re.search) against the decoded Subject header. Unset: no subject filter.",
+      "type": "string",
+      "label": "Subject Pattern",
+      "required": false
+    },
+    "from_pattern": {
+      "description": "Regex (re.search) against the decoded From header. Unset: no from filter.",
+      "type": "string",
+      "label": "From Pattern",
+      "required": false
+    },
+    "mark_as_read": {
+      "description": "After a message fires a RunRequest, set the \\Seen flag on it. Only applied to messages that matched subject_pattern/from_pattern (when set) -- a message this sensor filtered out is left untouched. Default False: flipping \\Seen is a side effect on a real mailbox a human or another tool may also be reading.",
+      "type": "boolean",
+      "label": "Mark As Read",
+      "default": false,
+      "required": false
+    },
+    "max_messages_per_tick": {
+      "description": "Cap on how many new messages to fetch and evaluate in a single tick.",
+      "type": "integer",
+      "label": "Max Messages Per Tick",
+      "default": 20,
+      "required": false
+    },
+    "minimum_interval_seconds": {
+      "description": "Minimum time (in seconds) between sensor evaluations.",
+      "type": "integer",
+      "label": "Minimum Interval Seconds",
+      "default": 60,
+      "required": false
+    },
+    "default_status": {
+      "description": "Default status of the sensor ('running' or 'stopped'). Defaults to 'stopped' -- unlike a local directory or an S3 bucket this component owns, an IMAP mailbox is a real, possibly shared, credentialed account; start it deliberately once host/mailbox/patterns are confirmed correct.",
+      "type": "string",
+      "label": "Default Status",
+      "default": "stopped",
+      "enum": [
+        "running",
+        "stopped"
+      ],
+      "required": false
+    },
+    "job_name": {
+      "description": "Name of the job to trigger when a matching message is detected.",
+      "type": "string",
+      "label": "Job Name",
+      "required": true
+    },
+    "op_name": {
+      "description": "Op name to key the run_config under. Emitted as `{'ops': {op_name: {'config': {...}}}}`. Defaults to 'config' for backward-compat parity with S3MonitorSensorComponent -- set this to the target job's actual op name if it isn't 'config'.",
+      "type": "string",
+      "label": "Op Name",
+      "default": "config",
+      "required": false
+    }
+  },
+  "tags": [
+    "sensor",
+    "email",
+    "imap"
+  ],
+  "name": "EmailInboxSensor"
+}

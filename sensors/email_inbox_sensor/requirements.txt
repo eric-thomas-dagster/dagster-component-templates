@@ -1,0 +1,1 @@
+# stdlib-only (imaplib + email are built into Python; no network client beyond the stdlib IMAP connection is needed).

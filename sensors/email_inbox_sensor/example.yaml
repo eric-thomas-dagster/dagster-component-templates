@@ -1,0 +1,13 @@
+type: dagster_community_components.EmailInboxSensorComponent
+attributes:
+  sensor_name: support_inbox_sensor
+  host: imap.gmail.com
+  username_env_var: SUPPORT_INBOX_USER
+  password_env_var: SUPPORT_INBOX_APP_PASSWORD
+  mailbox: INBOX
+  search_criteria: "UNSEEN"
+  subject_pattern: "(?i)invoice|contract"
+  from_pattern: "@vendor\\.example\\.com$"
+  mark_as_read: true
+  job_name: process_inbound_email_job
+  minimum_interval_seconds: 60

@@ -60,36 +60,41 @@ def test_definition_file_matches_soft_checks_without_a_registry():
 
 # ── numbers_reproduce (tolerance math) ──────────────────────────────────────────────────────
 def test_numbers_reproduce_skipped_when_unconfigured():
-    result = mod._verify_numbers_reproduce({"numbers_cited": [42.0]}, None)
+    result, columns = mod._verify_numbers_reproduce({"numbers_cited": [42.0]}, None)
     assert result["passed"] is True
     assert "not configured" in result["detail"]
+    assert columns is None
 
 
 def test_numbers_reproduce_passes_within_tolerance(monkeypatch):
-    monkeypatch.setattr(mod, "_run_reproduction_query", lambda source_cfg, receipt: [1234.555])
+    monkeypatch.setattr(mod, "_run_reproduction_query", lambda source_cfg, receipt: ([1234.555], ["revenue"]))
     receipt = {"numbers_cited": [1234.56]}  # abs(1234.56 - 1234.555) == 0.005 <= 0.01
-    result = mod._verify_numbers_reproduce(receipt, {"database_url_env_var": "X", "sql": "select 1"})
+    result, columns = mod._verify_numbers_reproduce(receipt, {"database_url_env_var": "X", "sql": "select 1"})
     assert result["passed"] is True
+    assert columns == ["revenue"]
 
 
 def test_numbers_reproduce_fails_just_outside_tolerance(monkeypatch):
-    monkeypatch.setattr(mod, "_run_reproduction_query", lambda source_cfg, receipt: [1234.0])
+    monkeypatch.setattr(mod, "_run_reproduction_query", lambda source_cfg, receipt: ([1234.0], ["revenue"]))
     receipt = {"numbers_cited": [1234.02]}  # abs diff == 0.02 > 0.01
-    result = mod._verify_numbers_reproduce(receipt, {"database_url_env_var": "X", "sql": "select 1"})
+    result, columns = mod._verify_numbers_reproduce(receipt, {"database_url_env_var": "X", "sql": "select 1"})
     assert result["passed"] is False
     assert "1234.02" in result["detail"]
+    assert columns == ["revenue"]  # columns are still returned even when the check itself fails
 
 
 def test_numbers_reproduce_matches_each_cited_number_independently(monkeypatch):
-    monkeypatch.setattr(mod, "_run_reproduction_query", lambda source_cfg, receipt: [10.0, 20.0, 30.0])
+    monkeypatch.setattr(mod, "_run_reproduction_query", lambda source_cfg, receipt: ([10.0, 20.0, 30.0], ["a", "b", "c"]))
     receipt = {"numbers_cited": [10.005, 30.0]}
-    result = mod._verify_numbers_reproduce(receipt, {"database_url_env_var": "X", "sql": "select 1"})
+    result, columns = mod._verify_numbers_reproduce(receipt, {"database_url_env_var": "X", "sql": "select 1"})
     assert result["passed"] is True
+    assert columns == ["a", "b", "c"]
 
 
 def test_numbers_reproduce_fails_on_bad_numeric_input():
-    result = mod._verify_numbers_reproduce({"numbers_cited": ["not-a-number"]}, None)
+    result, columns = mod._verify_numbers_reproduce({"numbers_cited": ["not-a-number"]}, None)
     assert result["passed"] is False
+    assert columns is None
 
 
 def test_numbers_reproduce_surfaces_query_failure_as_a_failing_check(monkeypatch):
@@ -97,9 +102,10 @@ def test_numbers_reproduce_surfaces_query_failure_as_a_failing_check(monkeypatch
         raise RuntimeError("warehouse unreachable")
 
     monkeypatch.setattr(mod, "_run_reproduction_query", _boom)
-    result = mod._verify_numbers_reproduce({"numbers_cited": [1.0]}, {"database_url_env_var": "X", "sql": "select 1"})
+    result, columns = mod._verify_numbers_reproduce({"numbers_cited": [1.0]}, {"database_url_env_var": "X", "sql": "select 1"})
     assert result["passed"] is False
     assert "warehouse unreachable" in result["detail"]
+    assert columns is None
 
 
 # ── answer_states_the_numbers (format-variant matching) ─────────────────────────────────────

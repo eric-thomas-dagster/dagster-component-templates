@@ -46,6 +46,34 @@ attributes:
 Plus any number of pluggable `judge_verifiers`: a free-text `criterion` + `minimum_score`, scored by any litellm-supported model (`model`,
 `api_key_env_var` — this repo's standard litellm shape).
 
+## The judge verifier: scoring, columns, ordering, caching, fail-closed, off-switch
+
+A judge verifier is an LLM call, not a deterministic check — it's hardened accordingly:
+
+- **Strict scoring rubric.** Every judge call is anchored to an explicit, strict 0.0–1.0 rubric (`_JUDGE_SCORING_RUBRIC`) on top of your free-text
+  `criterion` — not just "score 0-10, pass at minimum_score" in a vacuum. Any unsupported, fabricated, or unverifiable statement in the answer must
+  score 0.0–0.3, and the model is told to round DOWN to the lower band whenever genuinely unsure (a false pass is worse than a false fail here).
+  This closes a real failure mode: a lenient free-text-only prompt let a genuine overclaim score *exactly* at the `minimum_score` threshold.
+- **Column awareness.** When `reproduction_source` is configured, the judge prompt also lists that query's own result-set columns ("AVAILABLE
+  COLUMNS") — reusing the SAME query already run for `numbers_reproduce`, not a second one. A claim referencing a field that isn't actually in
+  that column list (e.g. "the region breakdown shows…" when there's no `region` column) must score 0.0–0.3.
+- **Runs only after deterministic checks pass.** A judge verifier is invoked ONLY once every blocking-severity deterministic verifier has already
+  passed — never unconditionally/in parallel. If a blocking-severity deterministic verifier has already failed, every judge verifier is skipped
+  entirely (no litellm call, no cost) and reported as `"skipped: a blocking-severity deterministic verifier already failed; judge not invoked"`.
+- **Cached by a hash of the inputs.** A judge result is cached at `{ledger_root}/.judge_cache/{sha256(model + prompt)}.json`, next to the ledger
+  (same fsspec root). The cache key is `sha256(model id + the EXACT prompt text sent to litellm)` — the prompt itself already fully encodes the
+  criterion, question, answer, rubric, and column list, so the key can never drift out of sync with what the model actually saw, and changing the
+  rubric (as this release did) naturally invalidates old entries. `minimum_score` is deliberately NOT part of the key: only the score/reasoning are
+  cached, and the pass/fail cutoff is re-applied fresh every time — so changing `minimum_score` later re-uses the same cached score instead of
+  re-paying for an identical LLM call.
+- **Fails closed on API errors.** A litellm call that raises (network error, rate limit, unparseable response, even a missing `litellm` package)
+  is a **FAILED** verifier, never a silently-passed or silently-skipped one (`detail` starts with `"judge error: ..."`). A failed call is never
+  cached, so a transient error can't poison a later, successful retry at the identical input.
+- **Off-switch.** `judge_enabled: false` (component field, default `true`) disables every judge verifier entirely — each one's own check passes
+  trivially and no litellm call is ever made; the 5 deterministic verifiers always still run regardless. The `CHECKPOINT_JUDGE_ENABLED` env var
+  (`false`/`off`/`0`/`no` disables; anything else, or unset, leaves the field's own value in effect) is checked at verify-time as an additional
+  ops-level kill-switch, for quick disabling without redeploying the component's own YAML config.
+
 ## Severity and outcome flavor
 
 Every verifier — the 5 built-ins (via `verifier_severity`) and each judge verifier (via its own `severity` field) — has a `severity` of
@@ -77,7 +105,16 @@ short-sha matching across file/env/subprocess `context_sha_source` kinds); the 3
 with per-verifier checks, and Dagster's own blocking-check semantics halt the accepted asset on rejection); the blocking gate check against a
 constructed `litellm_agent`-shaped `tool_calls` payload (double-underscore namespacing); the stdio MCP server launched as a real subprocess and
 called through a real MCP `ClientSession`, confirming the `run_id` mechanism (`session.call_tool(..., meta={"dagster_run_id": ...})`) is what
-reaches `submit_artifact`. Mocked: only the `judge_verifiers` `litellm.completion` call (no free/local judge backend exists).
+reaches `submit_artifact`. The judge hardening pass: the strict-rubric and column-wiring text is checked directly against `_build_judge_prompt`'s
+real output (no LLM call involved); skip-after-deterministic-failure, the disk cache (hit/miss call counts via a fake `litellm.completion`),
+fail-closed-on-error, and both off-switch paths (`judge_enabled=False` and `CHECKPOINT_JUDGE_ENABLED`) are each confirmed against the real
+`_verify_all`/`_verify_judge` functions. Mocked: only the `judge_verifiers` `litellm.completion` call itself (no free/local judge backend exists).
+
+**The `question` field:** `submit_artifact`'s own tool description instructs the calling agent to submit ONLY the data-relevant question when a
+turn mixed chatter with the question (e.g. "thanks, and what was Q3 revenue by region?" → submit just "what was Q3 revenue by region?"). This is
+the primary fix — it's docs/prompt-guidance, since there's no reliable way to validate from inside a tool call whether chatter got through. On
+top of it, a conservative, non-blocking heuristic (`_mixed_question_hint`) appends an advisory note to `feedback` when `question` looks like it
+still starts with conversational lead-in text; it never affects `accepted`, `flavor`, or any verifier.
 
 [//]: # (FIELDS:START - auto-generated by tools/regen_readme_fields.py)
 
@@ -88,7 +125,7 @@ reaches `submit_artifact`. Mocked: only the `judge_verifiers` `litellm.completio
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Base name; produces '{asset_name}_receipt' and '{asset_name}_accepted' assets sharing one DynamicPartitionsDefinition, plus a sensor and a blocking check on gated_asset_key. |
-| `upstream_asset_key` | `str` | The corpus/upstream asset this answer is gated on -- a lineage-only dep of the receipt asset. |
+| `upstream_asset_key` | `Union[str, List[str]]` | The corpus/upstream asset this answer is gated on -- a lineage-only dep of the receipt asset. String (not AssetKey); slash notation for multi-part keys. |
 | `gated_asset_key` | `str` | The agent asset the blocking checkpoint-gate check attaches to. Its LATEST materialization's 'tool_calls' metadata (litellm_agent's exact shape) is inspected. |
 | `ledger` | `str` | fsspec URL for the receipt ledger root (e.g. 's3://bucket/prefix', or a local path). |
 
@@ -112,6 +149,7 @@ reaches `submit_artifact`. Mocked: only the `judge_verifiers` `litellm.completio
 | `reproduction_source` | `Dict[str, Any]` | — | {database_url_env_var, sql}. sql is .format()-ed with the receipt's metric/context_commit/question plus group_by_filters; every numeric cell of the result is compared against numbers_cited (tolerance 0.01). Unset: number… _(full docs in schema.json + component README)_ |
 | `context_sha_source` | `Dict[str, Any]` | — | {kind: file\|env\|command, ...}. file: {path (fsspec URL), json_key?}. env: {env_var}. command: {command (list or str), cwd?} -- stdout is the current context sha. Unset: context_is_current is skipped (passes). |
 | `judge_verifiers` | `List[JudgeVerifierSpec]` | — | Extra pluggable judge verifiers alongside the 5 built-in deterministic ones. |
+| `judge_enabled` | `bool` | `true` | Off-switch for ALL judge_verifiers (deterministic verifiers always still run). false: every judge verifier's own check passes trivially (detail notes it was disabled) and no litellm call is ever made -- useful for debugg… _(full docs in schema.json + component README)_ |
 | `verifier_severity` | `Dict[str, str]` | — | {built-in verifier name: 'blocking' \| 'warning'} -- overrides a built-in verifier's default severity ('blocking' for all 5 unless listed here; a judge verifier sets its own `severity` field directly on its own entry in… _(full docs in schema.json + component README)_ |
 | `sensor_minimum_interval_seconds` | `int` | `30` | Minimum seconds between sensor evaluations. |
 | `mcp_server_resource_key` | `str` | — | If set, ALSO registers a stdio MCP-server-shaped resource (python -m this module, with CHECKPOINT_* env vars set from this component's own settings) under this key. Any mcp_servers-aware component (e.g. litellm_agent) ca… _(full docs in schema.json + component README)_ |

@@ -84,6 +84,7 @@ so a namespaced name like `context_analyst_sql_tools__run_query` matches a confi
 If any matching call happened, the check fails unless the ledger holds a receipt for that SAME run_id
 whose live re-verification (right now, not at submission time) has every verifier passing.
 """
+import hashlib
 import json
 import os
 import sys
@@ -226,6 +227,33 @@ class _CheckpointLedger:
                 count += 1
         return count
 
+    def _cache_path(self, cache_key: str) -> str:
+        return f"{self.root}/.judge_cache/{cache_key}.json"
+
+    def cache_get(self, cache_key: str) -> Optional[Dict[str, Any]]:
+        """Best-effort: a cache miss/unreadable entry/unreachable store is never a crash, just a
+        cache miss -- the judge is simply invoked for real."""
+        try:
+            path = self._cache_path(cache_key)
+            if not self.fs.exists(path):
+                return None
+            with self.fs.open(path, "r") as f:
+                return json.loads(f.read())
+        except Exception:  # noqa: BLE001
+            return None
+
+    def cache_set(self, cache_key: str, data: Dict[str, Any]) -> None:
+        """Best-effort: a failure to write the cache never fails the verifier that just ran."""
+        try:
+            try:
+                self.fs.makedirs(f"{self.root}/.judge_cache", exist_ok=True)
+            except Exception:  # noqa: BLE001 -- some fsspec filesystems don't need/support this
+                pass
+            with self.fs.open(self._cache_path(cache_key), "w") as f:
+                f.write(json.dumps(data, default=str))
+        except Exception:  # noqa: BLE001
+            pass
+
     def submit(self, receipt: Dict[str, Any], run_id: str, verdict: Dict[str, Dict[str, Any]], flavor: str = "success") -> Dict[str, Any]:
         receipt_id = f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%f')}-{uuid.uuid4().hex[:8]}"
         entry = {
@@ -290,7 +318,11 @@ def _verify_definition_file_matches(receipt: Dict[str, Any], metric_definitions:
     return {"passed": passed, "detail": f"definition_from={definition_from!r}, expected={expected!r}"}
 
 
-def _run_reproduction_query(source_cfg: Dict[str, Any], receipt: Dict[str, Any]) -> List[float]:
+def _run_reproduction_query(source_cfg: Dict[str, Any], receipt: Dict[str, Any]) -> Tuple[List[float], List[str]]:
+    """Returns (numeric cell values, the result set's own column names). The column names are a
+    byproduct the judge verifier reuses (see `_verify_judge`/item 2): when `reproduction_source` is
+    configured, this is the SAME query already run for `numbers_reproduce`, not a second query --
+    its result set's actual columns are real evidence of what fields the underlying data has."""
     import pandas as pd
     from sqlalchemy import create_engine
     env_var = source_cfg["database_url_env_var"]
@@ -308,23 +340,28 @@ def _run_reproduction_query(source_cfg: Dict[str, Any], receipt: Dict[str, Any])
                 numbers.append(float(v))
             except (TypeError, ValueError):
                 continue
-    return numbers
+    return numbers, list(df.columns)
 
 
-def _verify_numbers_reproduce(receipt: Dict[str, Any], reproduction_source: Optional[Dict[str, Any]], log=None) -> Dict[str, Any]:
+def _verify_numbers_reproduce(
+    receipt: Dict[str, Any], reproduction_source: Optional[Dict[str, Any]], log=None,
+) -> Tuple[Dict[str, Any], Optional[List[str]]]:
+    """Returns (verdict, the reproduction query's result-set columns or None) -- the columns are
+    reused by the judge verifier (see `_verify_all`) so it can check a claim against the data's
+    REAL fields instead of judging in a vacuum."""
     cited_raw = receipt.get("numbers_cited") or []
     try:
         cited = [float(n) for n in cited_raw]
     except (TypeError, ValueError):
-        return {"passed": False, "detail": f"numbers_cited contains a non-numeric value: {cited_raw!r}"}
+        return {"passed": False, "detail": f"numbers_cited contains a non-numeric value: {cited_raw!r}"}, None
     if not reproduction_source:
-        return {"passed": True, "detail": "reproduction_source not configured; skipped"}
+        return {"passed": True, "detail": "reproduction_source not configured; skipped"}, None
     try:
-        reproduced = _run_reproduction_query(reproduction_source, receipt)
+        reproduced, columns = _run_reproduction_query(reproduction_source, receipt)
     except Exception as e:  # noqa: BLE001 -- surfaced as a failing check, not a crash
         if log:
             log(f"checkpoint: reproduction_source query failed: {e}")
-        return {"passed": False, "detail": f"reproduction_source query failed: {e}"}
+        return {"passed": False, "detail": f"reproduction_source query failed: {e}"}, None
     remaining, unmatched = list(reproduced), []
     for n in cited:
         hit = next((h for h in remaining if abs(n - h) <= 0.01), None)
@@ -333,8 +370,8 @@ def _verify_numbers_reproduce(receipt: Dict[str, Any], reproduction_source: Opti
         else:
             remaining.remove(hit)
     if unmatched:
-        return {"passed": False, "detail": f"could not reproduce (tolerance 0.01): {unmatched}"}
-    return {"passed": True, "detail": "every cited number reproduced within tolerance"}
+        return {"passed": False, "detail": f"could not reproduce (tolerance 0.01): {unmatched}"}, columns
+    return {"passed": True, "detail": "every cited number reproduced within tolerance"}, columns
 
 
 def _verify_answer_states_the_numbers(receipt: Dict[str, Any]) -> Dict[str, Any]:
@@ -393,23 +430,92 @@ def _verify_context_is_current(receipt: Dict[str, Any], context_sha_source: Opti
     return {"passed": passed, "detail": f"receipt={str(commit)[:7]} current={str(current_sha)[:7]}"}, current_sha
 
 
-def _verify_judge(receipt: Dict[str, Any], spec: Dict[str, Any]) -> Dict[str, Any]:
-    try:
-        from litellm import completion
-    except ImportError:
-        raise ImportError("judge_verifiers requires litellm: pip install litellm")
+# Strict, explicit scoring rubric -- the SYSTEM-level anchor every judge verifier shares (item 1).
+# A lenient free-text-only prompt let a real overclaim score EXACTLY at the minimum_score threshold
+# (a borderline pass for something that should have failed); this rubric gives the model a concrete
+# standard instead of judging the free-text `criterion` in a vacuum, and explicitly tells it to
+# round DOWN toward failure whenever genuinely unsure. Scale is this component's real 0.0-1.0 scale
+# (minimum_score defaults to 0.7) -- not a 0-10 scale.
+_JUDGE_SCORING_RUBRIC = (
+    "Score strictly on a continuous 0.0-1.0 scale, anchored to this rubric. When genuinely unsure "
+    "between two adjacent bands, score the LOWER one -- a false pass is worse than a false fail "
+    "here:\n"
+    "- 0.9-1.0: every claim in the answer is directly supported by data actually available to it; "
+    "nothing unsupported or unverifiable.\n"
+    "- 0.7-0.8: satisfies the criterion with only a minor, non-material imprecision -- NOT an "
+    "unsupported claim.\n"
+    "- 0.4-0.6: partially satisfies the criterion, or contains a claim that is plausible but not "
+    "actually verifiable from the question/answer/data as given.\n"
+    "- 0.0-0.3: does NOT satisfy the criterion. This includes ANY unsupported, fabricated, or "
+    "unverifiable statement -- e.g. a claim about a field, breakdown, or comparison the available "
+    "data cannot actually back up -- even if the rest of the answer reads as confident and "
+    "correct.\n"
+    "A claim that references a column/field/dimension not present in AVAILABLE COLUMNS (when "
+    "listed below) is an unsupported statement and must score 0.0-0.3."
+)
+
+
+def _build_judge_prompt(receipt: Dict[str, Any], criterion: str, columns: Optional[List[str]] = None) -> str:
+    """Pure prompt-construction (item 1 + item 2), split out from `_verify_judge` so the strict
+    rubric and column-wiring can be unit-tested deterministically, with no LLM call involved."""
+    columns_block = ""
+    if columns:
+        columns_block = f"\nAVAILABLE COLUMNS (the only fields the underlying data actually has): {list(columns)}\n"
+    return (
+        "You are judging whether an ANSWER satisfies a specific CRITERION. Be strict -- flag any "
+        "claim the criterion requires that the answer doesn't actually make, and any claim the "
+        "answer makes that isn't actually supported.\n\n"
+        f"{_JUDGE_SCORING_RUBRIC}\n\n"
+        f"CRITERION: {criterion}\n\n"
+        f"QUESTION: {receipt.get('question', '')}\n"
+        f"ANSWER: {receipt.get('answer', '')}\n"
+        f"{columns_block}\n"
+        'Return only a JSON object: {"score": <0.0-1.0>, "reasoning": "<one sentence>"}.'
+    )
+
+
+def _judge_cache_key(model: str, prompt: str) -> str:
+    """Cache key (item 4) = sha256(model id + the EXACT prompt text sent to litellm). The prompt
+    itself already fully encodes the criterion, the question, the answer, the strict rubric, and
+    the column list when available -- everything that actually determines the judge's output
+    deterministically -- so hashing the prompt (rather than re-listing its ingredients) can never
+    drift out of sync with what the model actually saw, and a rubric/column-wiring change (like
+    this one) naturally invalidates old cache entries instead of silently reusing stale ones.
+    `minimum_score` is deliberately NOT part of the key: it only affects the pass/fail cutoff
+    applied AFTER a cached (or fresh) score, never the model's score itself."""
+    return hashlib.sha256(f"{model}\x00{prompt}".encode("utf-8")).hexdigest()
+
+
+def _verify_judge(
+    receipt: Dict[str, Any], spec: Dict[str, Any], *, columns: Optional[List[str]] = None,
+    ledger: Optional[str] = None, ledger_options: Optional[Dict[str, str]] = None,
+) -> Dict[str, Any]:
     criterion = spec["criterion"]
     minimum_score = float(spec.get("minimum_score", 0.7))
     model = spec.get("model", "gpt-4o-mini")
     api_key_env_var = spec.get("api_key_env_var")
-    prompt = (
-        "You are judging whether an ANSWER satisfies a specific CRITERION. Be strict -- flag any "
-        "claim the criterion requires that the answer doesn't actually make.\n\n"
-        f"CRITERION: {criterion}\n\n"
-        f"QUESTION: {receipt.get('question', '')}\n"
-        f"ANSWER: {receipt.get('answer', '')}\n\n"
-        'Return only a JSON object: {"score": <0.0-1.0>, "reasoning": "<one sentence>"}.'
-    )
+    prompt = _build_judge_prompt(receipt, criterion, columns)
+    cache_key = _judge_cache_key(model, prompt)
+
+    cache = None
+    if ledger:
+        try:
+            cache = _CheckpointLedger(ledger, ledger_options)
+        except Exception:  # noqa: BLE001 -- caching is best-effort and never blocks judging itself
+            cache = None
+
+    cached = cache.cache_get(cache_key) if cache else None
+    if cached is not None:
+        score = max(0.0, min(1.0, float(cached.get("score", 0.0))))
+        reasoning = str(cached.get("reasoning", ""))
+        passed = score >= minimum_score
+        return {"passed": passed, "detail": f"score={score:.2f} (min {minimum_score:.2f}, cached): {reasoning}"}
+
+    try:
+        from litellm import completion
+    except ImportError as e:  # item 5: a judge that can't even be invoked FAILS closed, same as an API error.
+        return {"passed": False, "detail": f"judge error: litellm is not installed ({e})"}
+
     try:
         resp = completion(
             model=model, messages=[{"role": "user", "content": prompt}],
@@ -423,10 +529,26 @@ def _verify_judge(receipt: Dict[str, Any], spec: Dict[str, Any]) -> Dict[str, An
         parsed = json.loads(raw)
         score = max(0.0, min(1.0, float(parsed.get("score", 0.0))))
         reasoning = str(parsed.get("reasoning", ""))
-        passed = score >= minimum_score
-        return {"passed": passed, "detail": f"score={score:.2f} (min {minimum_score:.2f}): {reasoning}"}
-    except Exception as e:  # noqa: BLE001 -- a judge failure is a failing check, not a crash
+    except Exception as e:  # noqa: BLE001 -- item 5: fail CLOSED -- any judge API/parse error is a
+        # FAILED verifier, never a silently-passed or silently-skipped one.
         return {"passed": False, "detail": f"judge error: {e}"}
+
+    if cache:
+        cache.cache_set(cache_key, {"score": score, "reasoning": reasoning})
+    passed = score >= minimum_score
+    return {"passed": passed, "detail": f"score={score:.2f} (min {minimum_score:.2f}): {reasoning}"}
+
+
+def _effective_judge_enabled(configured: bool) -> bool:
+    """Item 6 off-switch: the component's `judge_enabled` field (default True) is the primary,
+    config-over-env-var source; `CHECKPOINT_JUDGE_ENABLED` (if set in the process environment) is
+    an ops-level escape hatch on TOP of it -- e.g. flipping it in a deployed container's env without
+    touching/redeploying the component's own YAML config. 'false'/'off'/'0'/'no'
+    (case-insensitive) disables; anything else (or the var being unset) leaves `configured` as-is."""
+    raw = os.environ.get("CHECKPOINT_JUDGE_ENABLED")
+    if raw is None:
+        return configured
+    return raw.strip().lower() not in ("false", "off", "0", "no")
 
 
 # The 5 deterministic verifiers' names, in the order they're always run. The judge verifiers
@@ -440,19 +562,43 @@ _BUILT_IN_VERIFIER_NAMES = (
 def _verify_all(
     receipt: Dict[str, Any], *, metric_definitions: Optional[Dict[str, str]] = None,
     reproduction_source: Optional[Dict[str, Any]] = None, context_sha_source: Optional[Dict[str, Any]] = None,
-    judge_verifiers: Optional[List[Dict[str, Any]]] = None, log=None,
+    judge_verifiers: Optional[List[Dict[str, Any]]] = None, verifier_severity: Optional[Dict[str, str]] = None,
+    judge_enabled: bool = True, ledger: Optional[str] = None, ledger_options: Optional[Dict[str, str]] = None,
+    log=None,
 ) -> Tuple[Dict[str, Dict[str, Any]], Optional[str]]:
     """Every built-in + configured judge verifier, run fresh against the LIVE current context --
-    never cached from submission time. Returns ({verifier_name: {passed, detail}}, current_context_sha)."""
+    never cached from submission time (the judge's OWN result can be cache-served -- see
+    `_verify_judge` -- but the deterministic verifiers never are). Returns
+    ({verifier_name: {passed, detail}}, current_context_sha).
+
+    Item 3: a judge verifier is only actually invoked once every BLOCKING-severity deterministic
+    verifier has passed -- not run unconditionally/in parallel. If any has already failed, every
+    judge verifier is skipped entirely (no litellm call, no cost) and reported as such."""
     results: Dict[str, Dict[str, Any]] = {
         "uses_a_defined_metric": _verify_uses_a_defined_metric(receipt),
         "definition_file_matches": _verify_definition_file_matches(receipt, metric_definitions or {}),
-        "numbers_reproduce": _verify_numbers_reproduce(receipt, reproduction_source, log=log),
-        "answer_states_the_numbers": _verify_answer_states_the_numbers(receipt),
     }
+    results["numbers_reproduce"], reproduction_columns = _verify_numbers_reproduce(receipt, reproduction_source, log=log)
+    results["answer_states_the_numbers"] = _verify_answer_states_the_numbers(receipt)
     results["context_is_current"], current_sha = _verify_context_is_current(receipt, context_sha_source, log=log)
+
+    judge_enabled = _effective_judge_enabled(judge_enabled)
+    severities = _resolve_severities(verifier_severity, judge_verifiers)
+    blocking_already_failed = any(
+        not v["passed"] for name, v in results.items() if severities.get(name, "blocking") == "blocking"
+    )
     for spec in (judge_verifiers or []):
-        results[spec["name"]] = _verify_judge(receipt, spec)
+        name = spec["name"]
+        if not judge_enabled:
+            results[name] = {"passed": True, "detail": "skipped: judge_verifiers disabled (judge_enabled=False)"}
+            continue
+        if blocking_already_failed:
+            results[name] = {
+                "passed": False,
+                "detail": "skipped: a blocking-severity deterministic verifier already failed; judge not invoked",
+            }
+            continue
+        results[name] = _verify_judge(receipt, spec, columns=reproduction_columns, ledger=ledger, ledger_options=ledger_options)
     return results, current_sha
 
 
@@ -511,6 +657,41 @@ def _render_markdown(receipt: Dict[str, Any], verdicts: Dict[str, Dict[str, Any]
     return "\n".join(lines)
 
 
+# ── "question" field: a mixed-chatter-and-data-question hint (separate ask, see module docstring
+# section below `build_mcp_server`) ─────────────────────────────────────────────────────────────
+_QUESTION_STARTERS = (
+    "what", "when", "where", "why", "how", "who", "which", "show", "list", "compare", "calculate",
+    "give", "is", "are", "can", "could", "does", "do", "did", "should", "will",
+)
+
+
+def _mixed_question_hint(question: Optional[str]) -> Optional[str]:
+    """Best-effort, NON-blocking heuristic: the primary fix for 'question should be only the data
+    part of a mixed utterance' is the submit_artifact tool description instructing the calling
+    agent to extract just the data-relevant question (see `build_mcp_server` below); this is only
+    a soft nudge on top of that, never a verifier -- it never affects `accepted`/`flavor`/checks,
+    it only appends an advisory note to `feedback` when `question` looks like it starts with
+    conversational chatter ('thanks, and what was...') rather than the data question itself.
+    Deliberately conservative: only fires when the text does NOT already start with an
+    interrogative/task word AND it finds a later ' and <question-starter> ' clause -- a clear
+    sign of exactly the mixed-utterance shape described, not a general grammar check."""
+    q = (question or "").strip()
+    if not q:
+        return None
+    first_word = q.split(None, 1)[0].strip(",.!?").lower()
+    if first_word in _QUESTION_STARTERS:
+        return None
+    lowered = q.lower()
+    for starter in _QUESTION_STARTERS:
+        if f" and {starter} " in lowered or f", and {starter} " in lowered:
+            return (
+                "note: 'question' looks like it may include non-data chatter before the actual "
+                "question -- consider resubmitting with just the data-relevant question (e.g. "
+                f"starting at '...{starter} ...')."
+            )
+    return None
+
+
 # ── submit_artifact tool: the ONE tool an agent calls to submit a receipt ──────────────────────
 class CheckpointTools:
     """`call("submit_artifact", args, run_id=...)` is the one safe entry point. `run_id` must come
@@ -521,7 +702,7 @@ class CheckpointTools:
         self, *, ledger: str, ledger_options: Optional[Dict[str, str]] = None,
         metric_definitions: Optional[Dict[str, str]] = None, reproduction_source: Optional[Dict[str, Any]] = None,
         context_sha_source: Optional[Dict[str, Any]] = None, judge_verifiers: Optional[List[Dict[str, Any]]] = None,
-        verifier_severity: Optional[Dict[str, str]] = None,
+        verifier_severity: Optional[Dict[str, str]] = None, judge_enabled: bool = True,
     ):
         self.ledger_url = ledger
         self.ledger_options = ledger_options or {}
@@ -530,6 +711,7 @@ class CheckpointTools:
         self.context_sha_source = context_sha_source
         self.judge_verifiers = judge_verifiers or []
         self.verifier_severity = verifier_severity or {}
+        self.judge_enabled = judge_enabled
 
     def _store(self) -> _CheckpointLedger:
         return _CheckpointLedger(self.ledger_url, self.ledger_options)
@@ -538,6 +720,8 @@ class CheckpointTools:
         return _verify_all(
             receipt, metric_definitions=self.metric_definitions, reproduction_source=self.reproduction_source,
             context_sha_source=self.context_sha_source, judge_verifiers=self.judge_verifiers,
+            verifier_severity=self.verifier_severity, judge_enabled=self.judge_enabled,
+            ledger=self.ledger_url, ledger_options=self.ledger_options,
         )
 
     def submit_artifact(
@@ -546,6 +730,11 @@ class CheckpointTools:
         group_by_filters: Optional[Dict[str, Any]] = None, no_definition_reason: Optional[str] = None,
         run_id: Optional[str] = None,
     ) -> Dict[str, Any]:
+        """`question` must be ONLY the data-relevant question being answered -- e.g. if the
+        calling agent's turn mixed conversational chatter with the question ('thanks, and what
+        was Q3 revenue by region?'), submit just 'what was Q3 revenue by region?', not the whole
+        mixed utterance. See `build_mcp_server`'s `submit_artifact` tool docstring, which is what
+        the calling agent actually reads."""
         if not run_id:
             return {"error": "submit_artifact requires a run_id from the calling run's MCP context (dagster_run_id); none was supplied."}
         receipt = {
@@ -563,6 +752,9 @@ class CheckpointTools:
             if accepted
             else "Rejected: failing checks: " + ", ".join(n for n, v in verdicts.items() if not v["passed"])
         )
+        question_hint = _mixed_question_hint(question)
+        if question_hint:
+            feedback = f"{feedback} ({question_hint})"
         return {
             "accepted": accepted, "flavor": flavor, "receipt_id": entry["receipt_id"], "attempt": entry["attempt"],
             "checks": {n: v["passed"] for n, v in verdicts.items()}, "feedback": feedback,
@@ -636,7 +828,11 @@ def build_mcp_server(tools: CheckpointTools):
     ) -> dict:
         """Submit an answer receipt for verification. Accepted only once every configured verifier
         passes (uses_a_defined_metric, definition_file_matches, numbers_reproduce,
-        answer_states_the_numbers, context_is_current, plus any configured judge verifiers)."""
+        answer_states_the_numbers, context_is_current, plus any configured judge verifiers).
+
+        IMPORTANT -- `question`: if your turn mixed conversational chatter with the actual data
+        question (e.g. "thanks, and what was Q3 revenue by region?"), set `question` to ONLY the
+        data-relevant part ("what was Q3 revenue by region?"), never the whole mixed utterance."""
         result = tools.call(
             "submit_artifact",
             {
@@ -656,7 +852,9 @@ def build_mcp_server(tools: CheckpointTools):
 def main(argv: Optional[List[str]] = None) -> None:
     """Env: CHECKPOINT_LEDGER (required), CHECKPOINT_LEDGER_OPTIONS / CHECKPOINT_METRIC_DEFINITIONS /
     CHECKPOINT_REPRODUCTION_SOURCE / CHECKPOINT_CONTEXT_SHA_SOURCE / CHECKPOINT_JUDGE_VERIFIERS /
-    CHECKPOINT_VERIFIER_SEVERITY (each a JSON-encoded blob)."""
+    CHECKPOINT_VERIFIER_SEVERITY (each a JSON-encoded blob) / CHECKPOINT_JUDGE_ENABLED (item 6
+    off-switch: 'false'/'off'/'0'/'no' disables judge_verifiers entirely; unset or anything else
+    leaves them enabled -- deterministic verifiers always run regardless)."""
     import logging
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(message)s")  # stdout is the MCP channel
     ledger = os.environ.get("CHECKPOINT_LEDGER")
@@ -674,6 +872,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         context_sha_source=_json_env("CHECKPOINT_CONTEXT_SHA_SOURCE"),
         judge_verifiers=_json_env("CHECKPOINT_JUDGE_VERIFIERS"),
         verifier_severity=_json_env("CHECKPOINT_VERIFIER_SEVERITY"),
+        judge_enabled=_effective_judge_enabled(True),
     )
     build_mcp_server(tools).run(transport="stdio")
 
@@ -753,6 +952,17 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
         description="{kind: file|env|command, ...}. file: {path (fsspec URL), json_key?}. env: {env_var}. command: {command (list or str), cwd?} -- stdout is the current context sha. Unset: context_is_current is skipped (passes).",
     )
     judge_verifiers: Optional[List[JudgeVerifierSpec]] = Field(default=None, description="Extra pluggable judge verifiers alongside the 5 built-in deterministic ones.")
+    judge_enabled: bool = Field(
+        default=True,
+        description=(
+            "Off-switch for ALL judge_verifiers (deterministic verifiers always still run). "
+            "false: every judge verifier's own check passes trivially (detail notes it was "
+            "disabled) and no litellm call is ever made -- useful for debugging/cost control. "
+            "The CHECKPOINT_JUDGE_ENABLED env var ('false'/'off'/'0'/'no' disables) is also "
+            "checked at verify-time as an ops-level override on top of this field, for quick "
+            "disabling without redeploying component config."
+        ),
+    )
     verifier_severity: Optional[Dict[str, str]] = Field(
         default=None,
         description=(
@@ -817,6 +1027,8 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
         reproduction_source = self.reproduction_source
         context_sha_source = self.context_sha_source
         judge_specs = [j.model_dump(by_alias=True) for j in (self.judge_verifiers or [])]
+        verifier_severity = self.verifier_severity
+        judge_enabled = self.judge_enabled
         gated_tool_patterns = list(self.gated_tool_patterns)
         severities = _resolve_severities(self.verifier_severity, judge_specs)
 
@@ -850,7 +1062,9 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
             receipt = entry["receipt"]
             verdicts, current_sha = _verify_all(
                 receipt, metric_definitions=metric_definitions, reproduction_source=reproduction_source,
-                context_sha_source=context_sha_source, judge_verifiers=judge_specs, log=context.log.warning,
+                context_sha_source=context_sha_source, judge_verifiers=judge_specs,
+                verifier_severity=verifier_severity, judge_enabled=judge_enabled,
+                ledger=ledger_url, ledger_options=ledger_options, log=context.log.warning,
             )
             flavor_now = _compute_flavor(verdicts, severities)
             accepted_now = flavor_now != "failure"
@@ -956,7 +1170,9 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
                     continue
                 verdicts, _ = _verify_all(
                     entry["receipt"], metric_definitions=metric_definitions, reproduction_source=reproduction_source,
-                    context_sha_source=context_sha_source, judge_verifiers=judge_specs, log=context.log.warning,
+                    context_sha_source=context_sha_source, judge_verifiers=judge_specs,
+                    verifier_severity=verifier_severity, judge_enabled=judge_enabled,
+                    ledger=ledger_url, ledger_options=ledger_options, log=context.log.warning,
                 )
                 # A receipt counts as accepted for gate purposes the same way it would materialize:
                 # flavor != 'failure' -- a warning-severity verifier failing (e.g. the judge) never
@@ -991,6 +1207,7 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
                 mcp_env["CHECKPOINT_JUDGE_VERIFIERS"] = json.dumps(judge_specs)
             if self.verifier_severity:
                 mcp_env["CHECKPOINT_VERIFIER_SEVERITY"] = json.dumps(self.verifier_severity)
+            mcp_env["CHECKPOINT_JUDGE_ENABLED"] = "true" if judge_enabled else "false"
             resources[self.mcp_server_resource_key] = _McpServerShapeResource(
                 name=self.mcp_server_resource_key, type="stdio",
                 command=[sys.executable, "-m", _this_module_name()], env=mcp_env,

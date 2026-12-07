@@ -116,6 +116,14 @@
         }
       }
     },
+    "judge_enabled": {
+      "type": "boolean",
+      "label": "Judge Enabled",
+      "required": false,
+      "default": true,
+      "ui:widget": "checkbox",
+      "description": "Off-switch for ALL judge_verifiers (deterministic verifiers always still run). false: every judge verifier's own check passes trivially (detail notes it was disabled) and no litellm call is ever made -- useful for debugging/cost control. The CHECKPOINT_JUDGE_ENABLED env var ('false'/'off'/'0'/'no' disables) is also checked at verify-time as an ops-level override on top of this field, for quick disabling without redeploying component config."
+    },
     "verifier_severity": {
       "type": "object",
       "label": "Verifier Severity",

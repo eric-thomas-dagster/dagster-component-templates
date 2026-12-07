@@ -1,0 +1,16 @@
+# Required
+dagster
+pandas>=2.0.0
+
+# Optional — only needed for duckdb_path destination
+# duckdb
+
+# Optional — only needed for s3_path destination (parquet write + ambient boto3/fsspec credentials)
+# pyarrow
+# s3fs
+
+# Optional — only needed for sql_resource_key destination's SQLAlchemy-connection fallback path
+# sqlalchemy
+
+# Optional — enables rule: faker columns (locale-specific names, addresses, etc.)
+# faker

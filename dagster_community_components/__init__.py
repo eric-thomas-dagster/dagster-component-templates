@@ -288,6 +288,7 @@ _CLASS_PATHS: dict[str, str] = {
     "ContextReceiptBigQuerySyncComponent": "assets/ai/context_receipt_bigquery_sync/component.py",
     "ContextReceiptStore": "resources/context_receipt_store/component.py",
     "ContextReceiptStoreComponent": "resources/context_receipt_store/component.py",
+    "ContextSqlToolServerComponent": "assets/ai/context_sql_tool_server/component.py",
     "ContractExtractorComponent": "assets/ai/contract_extractor/component.py",
     "ControlMIntegrationComponent": "integrations/controlm_integration/component.py",
     "ConversationMemoryComponent": "assets/ai/conversation_memory/component.py",

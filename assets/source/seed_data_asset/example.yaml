@@ -1,0 +1,30 @@
+type: dagster_community_components.SeedDataAssetComponent
+attributes:
+  asset_name: seed/orders
+  description: "Deterministic demo orders table -- built once, identical across every process/pod that needs it."
+  group_name: seed_data
+  duckdb_path: "/tmp/demo_fixtures/orders.duckdb"
+  table_name: orders
+  row_count: 200
+  seed: 7
+  columns:
+    - name: order_id
+      rule: sequence
+    - name: customer_id
+      rule: range
+      min: 1
+      max: 40
+      format: "C{value:03d}"
+    - name: total
+      rule: range
+      min: 8
+      max: 480
+      value_type: float
+      round_digits: 2
+  # A few guaranteed/known edge-case rows appended verbatim after the 200 generated ones --
+  # reproduces the hand-rolled reference's own hardcoded planted outliers.
+  extra_rows:
+    - { order_id: 201, customer_id: "C017", total: 9800.0 }
+    - { order_id: 202, customer_id: "C031", total: 15250.5 }
+    - { order_id: 203, customer_id: "C004", total: -42.0 }
+  force_rebuild: false

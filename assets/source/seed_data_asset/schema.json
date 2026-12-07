@@ -1,0 +1,183 @@
+{
+  "component_type": "dagster_community_components.SeedDataAssetComponent",
+  "description": "SeedDataAssetComponent — deterministic, idempotent seed/fixture data for demos and tests.",
+  "category": "source",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "table"
+    }
+  },
+  "icon": "Database",
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "required": true,
+      "description": "Dagster asset name."
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "label": "Rows",
+      "required": false,
+      "default": null,
+      "description": "Literal row dicts (simplest case). Set exactly one of rows / columns."
+    },
+    "columns": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "label": "Columns",
+      "required": false,
+      "default": null,
+      "description": "Generator spec: list of {name, rule, ...}. rule='sequence' (start=1, step=1, optional format) for an auto-incrementing id; rule='literal' needs 'values' (cycles values[i % len(values)]); rule='range' needs 'min'/'max' (optional value_type: int|float, round_digits, format e.g. \"C{value:03d}\"); rule='faker' needs 'provider' (optional locale, provider_kwargs) -- requires `pip install faker`. Requires row_count. Set exactly one of rows / columns."
+    },
+    "row_count": {
+      "type": "integer",
+      "label": "Row Count",
+      "required": false,
+      "default": null,
+      "description": "Required when 'columns' is set."
+    },
+    "seed": {
+      "type": "integer",
+      "label": "Seed",
+      "required": false,
+      "default": 7,
+      "description": "Fixed seed for deterministic generation (matches the hand-rolled reference this component generalizes)."
+    },
+    "extra_rows": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "label": "Extra Rows",
+      "required": false,
+      "default": null,
+      "description": "Literal rows appended verbatim after the generated ones (e.g. planted known outliers/edge cases)."
+    },
+    "duckdb_path": {
+      "type": "string",
+      "label": "Duckdb Path",
+      "required": false,
+      "default": null,
+      "description": "DuckDB file destination. Exactly one of duckdb_path / sql_resource_key / s3_path must be set."
+    },
+    "sql_resource_key": {
+      "type": "string",
+      "label": "Sql Resource Key",
+      "required": false,
+      "default": null,
+      "description": "An existing SQL resource (DuckDB-like .register()/.execute(), or a plain SQLAlchemy connection). Requires table_name."
+    },
+    "table_name": {
+      "type": "string",
+      "label": "Table Name",
+      "required": false,
+      "default": "seed_data",
+      "description": "Table name for duckdb_path or sql_resource_key destinations."
+    },
+    "s3_path": {
+      "type": "string",
+      "label": "S3 Path",
+      "required": false,
+      "default": null,
+      "description": "S3 parquet destination, e.g. 's3://bucket/prefix/table.parquet'."
+    },
+    "s3_resource_key": {
+      "type": "string",
+      "label": "S3 Resource Key",
+      "required": false,
+      "default": null,
+      "description": "Optional resource exposing .get_client() (a boto3 S3 client) for custom credentials/endpoint. Falls back to ambient boto3/fsspec credential discovery when unset."
+    },
+    "s3_region_name": {
+      "type": "string",
+      "label": "S3 Region Name",
+      "required": false,
+      "default": null,
+      "description": "AWS region for the ambient-credentials path. Ignored when s3_resource_key is set."
+    },
+    "force_rebuild": {
+      "type": "boolean",
+      "label": "Force Rebuild",
+      "required": false,
+      "default": false,
+      "description": "Always rebuild even if the destination already holds data. Default: build lazily only if missing (the hand-rolled reference's own semantic)."
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "required": false,
+      "default": null,
+      "description": "Asset description."
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "required": false,
+      "default": null,
+      "description": "Dagster asset group name."
+    },
+    "owners": {
+      "description": "Asset owners — team names (team:analytics) or email addresses.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Owners",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    },
+    "asset_tags": {
+      "description": "Key-value tags applied to the asset in the Dagster catalog, e.g. {\"domain\": \"finance\"}.",
+      "label": "Asset Tags",
+      "required": false,
+      "type": "object",
+      "ui:widget": "key-value"
+    },
+    "kinds": {
+      "description": "Asset kinds shown in the Dagster catalog (e.g. snowflake, python). Auto-inferred from component name if empty.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Kinds",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    },
+    "deps": {
+      "description": "Lineage-only upstream asset keys (no data passed at runtime).",
+      "items": {
+        "type": "string"
+      },
+      "label": "Deps",
+      "required": false,
+      "type": "array"
+    },
+    "retry_policy_max_retries": {
+      "description": "Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc.",
+      "label": "Retry Policy Max Retries",
+      "required": false,
+      "type": "integer"
+    },
+    "retry_policy_delay_seconds": {
+      "description": "Seconds between retries (default 1).",
+      "label": "Retry Policy Delay Seconds",
+      "required": false,
+      "type": "integer"
+    },
+    "retry_policy_backoff": {
+      "default": "fixed",
+      "description": "Backoff strategy: 'fixed' (default), 'linear', or 'exponential'.",
+      "enum": ["exponential", "linear", "fixed"],
+      "label": "Retry Policy Backoff",
+      "required": false,
+      "type": "string",
+      "ui:widget": "select"
+    }
+  }
+}

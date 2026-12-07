@@ -20,3 +20,9 @@ attributes:
   # recursive: true
   # file_pattern: "(?P<site>dc_\\d+)/(?P<date>\\d{4}-\\d{2}-\\d{2})/.*\\.csv"
   # partition_dimensions: [site, date]
+
+  # --- Example: move a file out of directory_path once it has triggered, so it's
+  # never re-scanned. Collisions in archive_directory are suffixed with the
+  # moved file's mtime, never overwritten or errored -- see README. ---
+  # move_after_processing: true
+  # archive_directory: /data/incoming/_archive

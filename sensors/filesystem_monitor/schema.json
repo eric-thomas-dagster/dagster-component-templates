@@ -67,6 +67,21 @@
       "default": false,
       "ui:widget": "checkbox"
     },
+    "move_after_processing": {
+      "type": "boolean",
+      "label": "Move After Processing",
+      "description": "After a matching file is successfully identified as new and its RunRequest/AssetMaterialization has been built for this tick, move it out of directory_path into archive_directory -- so it physically can't be rescanned or reprocessed. Requires archive_directory. Default false preserves existing behavior for every current user: files are left in place, and the mtime cursor alone is what keeps them from firing twice.",
+      "required": false,
+      "default": false,
+      "ui:widget": "checkbox"
+    },
+    "archive_directory": {
+      "type": "string",
+      "label": "Archive Directory",
+      "description": "Required when move_after_processing is true. Directory a matching file is moved into once it has triggered -- created automatically if it doesn't exist. The move happens BEFORE the RunRequest/AssetMaterialization is emitted and the cursor is advanced past that file: if the move fails, nothing fires for that file and it is left untouched in directory_path for a clean retry on the next tick, instead of firing a run for a file that was never actually archived. A filename collision in archive_directory (the same filename arriving again, e.g. on a later day) is resolved by suffixing the moved file with its own mtime, never by overwriting the earlier file or erroring.",
+      "required": false,
+      "default": null
+    },
     "batch_into_one_run": {
       "type": "boolean",
       "label": "Batch Into One Run",

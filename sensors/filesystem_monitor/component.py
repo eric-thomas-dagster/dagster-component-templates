@@ -6,6 +6,7 @@ Passes file information via run_config to downstream assets.
 
 import json
 import os
+import shutil
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
@@ -93,6 +94,44 @@ def _write_json_state(state_path, state):
     except Exception:  # noqa: BLE001
         pass
 # END file-size-stability check
+
+
+# BEGIN move-after-processing (local to this component -- see move_after_processing/archive_directory)
+def _archive_file(file_path: str, archive_directory: str, mtime: float) -> str:
+    """Moves file_path into archive_directory and returns the final archived path.
+
+    Collision handling: if a file with the same name is already sitting in
+    archive_directory (e.g. the same filename landed on two different days), it is NOT
+    silently overwritten (would destroy the earlier file) and does NOT raise (a same-name
+    re-arrival is a completely normal occurrence for a watched drop directory, not an error
+    condition). Instead the moved file is suffixed with its own mtime
+    (YYYYMMDDTHHMMSS, UTC) -- `invoice.csv` -> `invoice_20251207T140512.csv`. In the
+    vanishingly unlikely case that suffix *also* collides (two same-named files with
+    identical to-the-second mtimes), an incrementing counter is appended until the
+    destination is free.
+
+    shutil.move (not os.rename) because os.rename raises OSError across filesystems/devices,
+    and archive_directory living on a different mount or network share than directory_path
+    is an entirely plausible deployment (e.g. watched dir on local disk, archive on a mounted
+    NAS/S3-backed volume). shutil.move detects that case itself and falls back to a
+    copy-then-delete, so the move always succeeds for any directory layout this sensor can be
+    pointed at, at the cost of not being atomic on a same-filesystem move the way os.rename
+    is -- an acceptable tradeoff since the caller (see build_defs) only ever treats this as
+    "processed" after it returns successfully.
+    """
+    file_name = os.path.basename(file_path)
+    dest = os.path.join(archive_directory, file_name)
+    if os.path.exists(dest):
+        stem, ext = os.path.splitext(file_name)
+        suffix = datetime.fromtimestamp(mtime, tz=timezone.utc).strftime("%Y%m%dT%H%M%S")
+        dest = os.path.join(archive_directory, f"{stem}_{suffix}{ext}")
+        counter = 1
+        while os.path.exists(dest):
+            dest = os.path.join(archive_directory, f"{stem}_{suffix}_{counter}{ext}")
+            counter += 1
+    shutil.move(file_path, dest)
+    return dest
+# END move-after-processing
 
 
 class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
@@ -251,6 +290,32 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
         ),
     )
 
+    move_after_processing: bool = Field(
+        default=False,
+        description=(
+            "After a matching file is successfully identified as new and its RunRequest/"
+            "AssetMaterialization has been built for this tick, move it out of "
+            "directory_path into archive_directory -- so it physically can't be rescanned "
+            "or reprocessed. Requires archive_directory. Default false preserves existing "
+            "behavior for every current user: files are left in place, and the mtime cursor "
+            "alone is what keeps them from firing twice."
+        ),
+    )
+    archive_directory: Optional[str] = Field(
+        default=None,
+        description=(
+            "Required when move_after_processing is true. Directory a matching file is moved "
+            "into once it has triggered -- created automatically if it doesn't exist. The move "
+            "happens BEFORE the RunRequest/AssetMaterialization is emitted and the cursor is "
+            "advanced past that file: if the move fails, nothing fires for that file and it is "
+            "left untouched in directory_path for a clean retry on the next tick, instead of "
+            "firing a run for a file that was never actually archived. A filename collision in "
+            "archive_directory (the same filename arriving again, e.g. on a later day) is "
+            "resolved by suffixing the moved file with its own mtime, never by overwriting the "
+            "earlier file or erroring."
+        ),
+    )
+
     batch_into_one_run: bool = Field(
         default=False,
         description=(
@@ -290,6 +355,13 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
         min_size_bytes = self.min_size_bytes
         require_stable_size = self.require_stable_size
         file_stability_state_path = self.file_stability_state_path or f"./{sensor_name}_file_stability_state.json"
+        move_after_processing = self.move_after_processing
+        archive_directory = self.archive_directory
+
+        if move_after_processing and not archive_directory:
+            raise ValueError(
+                "filesystem_monitor: move_after_processing=True requires archive_directory to be set."
+            )
 
         if batch_into_one_run and partition_mode != "run_config":
             raise ValueError(
@@ -342,6 +414,13 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
             if not os.path.isdir(directory_path):
                 context.log.warning(f"Path is not a directory: {directory_path}")
                 return SensorResult(skip_reason=f"Path is not a directory: {directory_path}")
+
+            if move_after_processing:
+                try:
+                    os.makedirs(archive_directory, exist_ok=True)
+                except Exception as e:
+                    context.log.warning(f"Could not create archive_directory {archive_directory}: {e}")
+                    return SensorResult(skip_reason=f"Could not create archive_directory {archive_directory}: {e}")
 
             if batch_into_one_run:
                 from dagster import DagsterRunStatus, RunsFilter
@@ -453,6 +532,55 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
                     if partition_key is not None:
                         new_partition_keys.append(partition_key)
 
+                    # move_after_processing: move the file BEFORE building the RunRequest/
+                    # AssetMaterialization and BEFORE advancing latest_mtime for it --
+                    # deliberately in that order, not the reverse. Reasoning (also see
+                    # _archive_file's docstring and the README):
+                    #
+                    # A sensor tick's side effects only become real once this function
+                    # returns a SensorResult (that's when the cursor is persisted and the
+                    # RunRequest/AssetMaterialization is committed) -- but a filesystem move
+                    # is NOT transactional with that; it either already happened or it
+                    # didn't by the time we get there. That asymmetry means "fire first,
+                    # archive second" and "archive first, fire second" fail differently:
+                    #
+                    #   - fire-then-move: if the move then fails (permissions, disk full,
+                    #     cross-device edge case), the RunRequest/cursor-advance for this
+                    #     file is already decided -- so it ships and the cursor moves past
+                    #     this file's mtime. The file is now stuck in directory_path forever,
+                    #     unarchived, with no retry and no visible signal -- a silent,
+                    #     permanent partial failure of the exact guarantee
+                    #     move_after_processing promises.
+                    #   - move-then-fire (chosen): if the move fails, we skip this file
+                    #     entirely this tick (no RunRequest/materialization, latest_mtime
+                    #     NOT advanced past it) -- it's simply retried next tick, exactly
+                    #     like any other transient per-file error this sensor already
+                    #     tolerates (see the except below). If the move succeeds, we commit
+                    #     to firing for it.
+                    #
+                    # This does not make the two operations atomic with each other --
+                    # nothing can, short of a two-phase-commit ledger this component doesn't
+                    # implement, since Dagster gives a sensor tick no way to persist a
+                    # partial result. If the whole process crashes between archiving one
+                    # file and this tick's `return SensorResult(...)` below, that one file's
+                    # move already happened but its RunRequest/cursor-advance did not, and it
+                    # will not be rediscovered (it's no longer in directory_path to rescan).
+                    # That narrow window is an accepted, documented limitation -- the
+                    # alternative ordering doesn't close it either (it just turns "possibly
+                    # lost on a process crash" into "silently un-archived forever on an
+                    # ordinary move failure", which is worse and far more likely).
+                    final_file_path = file_path
+                    if move_after_processing:
+                        try:
+                            final_file_path = _archive_file(file_path, archive_directory, mtime)
+                        except Exception as e:
+                            context.log.error(
+                                f"filesystem_monitor: failed to archive {file_path} into "
+                                f"{archive_directory} ({e}); not firing a run for it this tick "
+                                "so it's retried cleanly (file left in place) next tick."
+                            )
+                            continue
+
                     if emit == "materialization":
                         # Record arrival only -- never triggers a run. For files another
                         # scheduler/process already wrote.
@@ -461,7 +589,7 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
                                 asset_key=asset_key,
                                 partition=partition_key,
                                 metadata={
-                                    "file_path": file_path,
+                                    "file_path": final_file_path,
                                     "file_name": file_name,
                                     "mtime": mtime,
                                     "size_bytes": size,
@@ -474,6 +602,8 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
                             RunRequest(
                                 run_key=f"{partition_key}-{mtime}",
                                 partition_key=partition_key,
+                                tags={"dagster/filesystem_monitor_archived_path": final_file_path}
+                                if move_after_processing else None,
                             )
                         )
                     else:
@@ -485,14 +615,18 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
                         # sensor's target job to accept a `resources: {run_files:
                         # ...}` block instead of ops config, or use
                         # partition_mode='static_partition' + a partition key
-                        # derived from the filename.
+                        # derived from the filename. When move_after_processing is set, the
+                        # archived path is at least available via this tag.
                         run_requests.append(
                             RunRequest(
                                 run_key=f"{file_path}-{mtime}",
+                                tags={"dagster/filesystem_monitor_archived_path": final_file_path}
+                                if move_after_processing else None,
                             )
                         )
 
-                    # Track latest modification time
+                    # Track latest modification time -- only for files that actually made it
+                    # all the way through (including the archive move, when enabled).
                     latest_mtime = max(latest_mtime, mtime)
 
                 except Exception as e:

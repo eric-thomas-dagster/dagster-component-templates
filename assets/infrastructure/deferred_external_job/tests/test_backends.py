@@ -809,6 +809,134 @@ def test_bigquery_end_to_end(instance, monkeypatch):
     assert mat.asset_materialization.metadata["bigquery_total_rows"].value == 3
 
 
+# --- Redshift Data API -------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("status", "mapped"), [
+    ("SUBMITTED", "RUNNING"), ("PICKED", "RUNNING"), ("STARTED", "RUNNING"),
+    ("FINISHED", "SUCCEEDED"), ("ABORTED", "CANCELED"), ("FAILED", "FAILED"),
+])
+def test_redshift_data_status_mapping(status, mapped, monkeypatch):
+    pytest.importorskip("boto3")
+    client = MagicMock()
+    client.describe_statement.return_value = {"Status": status, "Error": "boom"}
+    backend = mod._RedshiftDataBackend(SimpleNamespace())
+    monkeypatch.setattr(backend, "_client", lambda: client)
+    result = backend.poll({"statement_id": "s1"})
+    assert result.status == mapped
+    if mapped == "FAILED":
+        assert result.message == "boom"
+
+
+def test_redshift_data_submit_requires_sql_and_database():
+    pytest.importorskip("boto3")
+    backend = mod._RedshiftDataBackend(SimpleNamespace(redshift_data_sql=None, redshift_data_database=None))
+    with pytest.raises(ValueError):
+        backend.submit(SimpleNamespace(), {})
+
+
+def test_redshift_data_submit_requires_exactly_one_of_cluster_or_workgroup():
+    pytest.importorskip("boto3")
+    c = mod.DeferredExternalJobComponent(
+        asset_name="x", backend="redshift_data", redshift_data_sql="select 1", redshift_data_database="db",
+        redshift_data_cluster_identifier="c1", redshift_data_workgroup_name="wg1", redshift_data_db_user="u",
+    )
+    backend = mod._RedshiftDataBackend(c)
+    with pytest.raises(ValueError):
+        backend.submit(SimpleNamespace(), {})
+
+
+def test_redshift_data_cluster_requires_db_user_or_secret_arn():
+    pytest.importorskip("boto3")
+    c = mod.DeferredExternalJobComponent(
+        asset_name="x", backend="redshift_data", redshift_data_sql="select 1", redshift_data_database="db",
+        redshift_data_cluster_identifier="c1",
+    )
+    backend = mod._RedshiftDataBackend(c)
+    with pytest.raises(ValueError):
+        backend.submit(SimpleNamespace(), {})
+
+
+def test_redshift_data_submit_binds_only_present_partition_tokens(monkeypatch):
+    pytest.importorskip("boto3")
+    client = MagicMock()
+    client.execute_statement.return_value = {"Id": "stmt1"}
+    c = mod.DeferredExternalJobComponent(
+        asset_name="x", backend="redshift_data", redshift_data_sql="select * from t where d = :partition_date",
+        redshift_data_database="db", redshift_data_workgroup_name="wg1",
+    )
+    backend = mod._RedshiftDataBackend(c)
+    monkeypatch.setattr(backend, "_client", lambda: client)
+    handle = backend.submit(SimpleNamespace(), {"partition_date": "2026-12-01", "partition_key": "2026-12-01"})
+    kwargs = client.execute_statement.call_args.kwargs
+    assert kwargs["WorkgroupName"] == "wg1" and "ClusterIdentifier" not in kwargs
+    assert sorted(kwargs["Parameters"], key=lambda p: p["name"]) == [
+        {"name": "partition_date", "value": "2026-12-01"}, {"name": "partition_key", "value": "2026-12-01"},
+    ]
+    assert handle == {"statement_id": "stmt1"}
+
+
+def test_redshift_data_submit_with_cluster_and_secret_arn(monkeypatch):
+    pytest.importorskip("boto3")
+    client = MagicMock()
+    client.execute_statement.return_value = {"Id": "stmt1"}
+    c = mod.DeferredExternalJobComponent(
+        asset_name="x", backend="redshift_data", redshift_data_sql="select 1", redshift_data_database="db",
+        redshift_data_cluster_identifier="c1", redshift_data_secret_arn="arn:aws:secretsmanager:1",
+    )
+    backend = mod._RedshiftDataBackend(c)
+    monkeypatch.setattr(backend, "_client", lambda: client)
+    backend.submit(SimpleNamespace(), {})
+    kwargs = client.execute_statement.call_args.kwargs
+    assert kwargs["ClusterIdentifier"] == "c1" and kwargs["SecretArn"] == "arn:aws:secretsmanager:1"
+    assert "Parameters" not in kwargs
+
+
+def test_redshift_data_collect_records_row_and_size_counts(monkeypatch):
+    pytest.importorskip("boto3")
+    client = MagicMock()
+    client.describe_statement.return_value = {"Status": "FINISHED", "ResultRows": 42, "ResultSize": 2048}
+    backend = mod._RedshiftDataBackend(SimpleNamespace())
+    monkeypatch.setattr(backend, "_client", lambda: client)
+    [result] = backend.collect(SimpleNamespace(), {"statement_id": "s1"}, mod.JobState(mod.SUCCEEDED, metadata={}))
+    assert result.metadata["redshift_data_result_rows"] == 42
+    assert result.metadata["redshift_data_result_size"] == 2048
+
+
+def test_redshift_data_cancel_calls_cancel_statement(monkeypatch):
+    pytest.importorskip("boto3")
+    client = MagicMock()
+    backend = mod._RedshiftDataBackend(SimpleNamespace())
+    monkeypatch.setattr(backend, "_client", lambda: client)
+    backend.cancel({"statement_id": "s1"})
+    client.cancel_statement.assert_called_once_with(Id="s1")
+
+
+def test_redshift_data_end_to_end(instance, monkeypatch):
+    pytest.importorskip("boto3")
+    client = MagicMock()
+    client.execute_statement.return_value = {"Id": "stmt1"}
+    calls = {"n": 0}
+
+    def _describe_statement(Id):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return {"Status": "STARTED"}
+        return {"Status": "FINISHED", "ResultRows": 5, "ResultSize": 512}
+
+    client.describe_statement.side_effect = _describe_statement
+    monkeypatch.setattr(mod._RedshiftDataBackend, "_client", lambda self: client)
+
+    h = Harness(mod, instance, asset_name="redshift_rollup", backend="redshift_data",
+                redshift_data_sql="insert into t select * from s where d = :partition_date",
+                redshift_data_database="analytics", redshift_data_workgroup_name="wg1",
+                partition_type="daily", partition_start="2026-12-01")
+    collect = _cycle(h, partition_key="2026-12-01")
+    assert collect.success
+    [mat] = h.materializations("2026-12-01")
+    assert mat.asset_materialization.metadata["redshift_data_result_rows"].value == 5
+
+
 def test_unknown_backend_is_rejected_by_the_schema():
     from pydantic import ValidationError
 

@@ -28,8 +28,8 @@ parameters. The collect run downloads the file and replays it through Dagster's
 ``PipesMessageHandler``, so metadata, check results and logs land on the collect run
 as if they had streamed live.
 
-Also supports Kubernetes Jobs, AWS Step Functions, AWS Glue jobs, AWS Batch jobs and BigQuery
-queries the same deferred way.
+Also supports Kubernetes Jobs, AWS Step Functions, AWS Glue jobs, AWS Batch jobs, BigQuery
+queries and Redshift Data API statements the same deferred way.
 
 Verified against the installed SDKs (not guessed): ``JobsAPI.run_now(job_id=...,
 job_parameters=..., idempotency_token=...) -> Wait[Run]`` whose ``.response`` is a
@@ -54,7 +54,11 @@ submits via ``jobs.insert`` and returns a ``QueryJob`` immediately without block
 against the installed SDK: blocking only happens if ``.result()`` is called); ``QueryJob.state``
 in ``PENDING``, ``RUNNING``, ``DONE``, with ``.error_result`` set on a failed ``DONE`` job;
 named query parameters are ``@name`` via ``bigquery.ScalarQueryParameter`` (confirmed against the
-installed SDK -- distinct from Snowflake's ``%(name)s`` pyformat style).
+installed SDK -- distinct from Snowflake's ``%(name)s`` pyformat style); boto3 ``redshift-data``
+``ExecuteStatement``/``DescribeStatement`` -> ``Status`` in ``SUBMITTED``, ``PICKED``,
+``STARTED``, ``FINISHED``, ``ABORTED``, ``FAILED`` (confirmed against the installed botocore
+service model), with named parameters as a ``[{"name": ..., "value": ...}]`` list bound to
+``:name`` markers in the SQL (a third, distinct parameter-binding convention).
 """
 import hashlib
 import json
@@ -759,10 +763,89 @@ class _BigQueryBackend(_Backend):
         self._client().cancel_job(handle["job_id"], project=handle.get("project"), location=handle.get("location"))
 
 
+class _RedshiftDataBackend(_Backend):
+    kind = "redshift_data"
+    # Confirmed against the installed botocore redshift-data service model's DescribeStatement
+    # Status enum: SUBMITTED, PICKED, STARTED are in-progress; FINISHED is success; ABORTED is a
+    # cancellation; FAILED is a failure. ("ALL" also appears in the enum but is a filter value for
+    # ListStatements, never a real per-statement status.)
+    _RUNNING_STATES = {"SUBMITTED", "PICKED", "STARTED"}
+    _TERMINAL = {"FINISHED": SUCCEEDED, "ABORTED": CANCELED, "FAILED": FAILED}
+
+    def __init__(self, c: "DeferredExternalJobComponent"):
+        self.c = c
+
+    def _client(self):
+        c = self.c
+        return _aws_client(
+            "redshift-data", c.redshift_data_aws_region, c.redshift_data_aws_region_env_var,
+            c.redshift_data_aws_access_key_id_env_var, c.redshift_data_aws_secret_access_key_env_var,
+            c.redshift_data_aws_session_token_env_var,
+        )
+
+    def submit(self, context, tokens):
+        c = self.c
+        if not c.redshift_data_sql:
+            raise ValueError("redshift_data_sql is required for backend 'redshift_data'.")
+        if not c.redshift_data_database:
+            raise ValueError("redshift_data_database is required for backend 'redshift_data'.")
+        if bool(c.redshift_data_cluster_identifier) == bool(c.redshift_data_workgroup_name):
+            raise ValueError(
+                "Set exactly one of redshift_data_cluster_identifier (provisioned cluster) or "
+                "redshift_data_workgroup_name (Redshift Serverless), not both and not neither."
+            )
+        if c.redshift_data_cluster_identifier and not (c.redshift_data_db_user or c.redshift_data_secret_arn):
+            raise ValueError(
+                "redshift_data_cluster_identifier requires either redshift_data_db_user "
+                "(temporary IAM credentials) or redshift_data_secret_arn (Secrets Manager auth)."
+            )
+
+        kwargs: Dict[str, Any] = {"Database": c.redshift_data_database, "Sql": c.redshift_data_sql}
+        if c.redshift_data_cluster_identifier:
+            kwargs["ClusterIdentifier"] = c.redshift_data_cluster_identifier
+            if c.redshift_data_db_user:
+                kwargs["DbUser"] = c.redshift_data_db_user
+        if c.redshift_data_workgroup_name:
+            kwargs["WorkgroupName"] = c.redshift_data_workgroup_name
+        if c.redshift_data_secret_arn:
+            kwargs["SecretArn"] = c.redshift_data_secret_arn
+        # Redshift Data API's own parameter style: a list of {"name": ..., "value": ...} dicts,
+        # bound in the SQL as :name -- distinct from Snowflake's %(name)s and BigQuery's @name.
+        # Unlike _SnowflakeBackend.submit, only tokens that actually apply to this run are bound:
+        # the Data API errors on a Parameters entry with no matching :name marker in the SQL, so
+        # the always-four-keys-with-None pattern Snowflake uses isn't safe here.
+        if tokens:
+            kwargs["Parameters"] = [{"name": k, "value": str(v)} for k, v in tokens.items()]
+
+        response = self._client().execute_statement(**kwargs)
+        return {"statement_id": response["Id"]}
+
+    def poll(self, handle):
+        description = self._client().describe_statement(Id=handle["statement_id"])
+        status = description["Status"]
+        metadata = {"redshift_data_statement_id": handle["statement_id"]}
+        if status in self._RUNNING_STATES:
+            return JobState(RUNNING, status, metadata)
+        message = description.get("Error") or status
+        return JobState(self._TERMINAL.get(status, FAILED), message, metadata)
+
+    def collect(self, context, handle, state):
+        description = self._client().describe_statement(Id=handle["statement_id"])
+        metadata = dict(state.metadata)
+        if description.get("ResultRows") is not None:
+            metadata["redshift_data_result_rows"] = description["ResultRows"]
+        if description.get("ResultSize") is not None:
+            metadata["redshift_data_result_size"] = description["ResultSize"]
+        return [dg.MaterializeResult(metadata=metadata)]
+
+    def cancel(self, handle):
+        self._client().cancel_statement(Id=handle["statement_id"])
+
+
 _BACKENDS = {
     "databricks": _DatabricksBackend, "dbt_cloud": _DbtCloudBackend, "snowflake": _SnowflakeBackend,
     "kubernetes_job": _KubernetesJobBackend, "step_functions": _StepFunctionsBackend, "glue_job": _GlueJobBackend,
-    "aws_batch": _AwsBatchBackend, "bigquery": _BigQueryBackend,
+    "aws_batch": _AwsBatchBackend, "bigquery": _BigQueryBackend, "redshift_data": _RedshiftDataBackend,
 }
 
 
@@ -1062,8 +1145,8 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 
 class DeferredExternalJobComponent(dg.Component, dg.Model, dg.Resolvable):
     """Run a long external job (Databricks, dbt Cloud, Snowflake, a Kubernetes Job, an AWS Step
-    Functions execution, an AWS Glue job, an AWS Batch job, or a BigQuery query) as an asset
-    without holding a Dagster run open.
+    Functions execution, an AWS Glue job, an AWS Batch job, a BigQuery query, or a Redshift Data
+    API statement) as an asset without holding a Dagster run open.
 
     The asset's run starts the job and ends in seconds; a collector sensor polls the job from the
     code server; a short collect run materializes the asset (or fails) when the job finishes. No
@@ -1085,7 +1168,7 @@ class DeferredExternalJobComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     asset_name: str = Field(description="Asset key this component produces, e.g. 'analytics/daily_trades' (slash-separated for a multi-part key).")
-    backend: Literal["databricks", "dbt_cloud", "snowflake", "kubernetes_job", "step_functions", "glue_job", "aws_batch", "bigquery"] = Field(description="The external system that runs the job.")
+    backend: Literal["databricks", "dbt_cloud", "snowflake", "kubernetes_job", "step_functions", "glue_job", "aws_batch", "bigquery", "redshift_data"] = Field(description="The external system that runs the job.")
 
     databricks_host: Optional[str] = Field(default=None, description="Databricks workspace URL, e.g. 'https://dbc-abc123.cloud.databricks.com'. Set this or databricks_host_env_var.")
     databricks_host_env_var: Optional[str] = Field(default=None, description="Env var holding the Databricks workspace URL.")
@@ -1166,6 +1249,18 @@ class DeferredExternalJobComponent(dg.Component, dg.Model, dg.Resolvable):
     bigquery_location: Optional[str] = Field(default=None, description="BigQuery location/region, e.g. 'US' or 'EU'. BigQuery jobs are region-scoped; re-fetching a job's status requires the same location it was submitted with.")
     bigquery_dataset: Optional[str] = Field(default=None, description="Default dataset unqualified table names in bigquery_sql resolve against.")
     bigquery_credentials_path_env_var: Optional[str] = Field(default=None, description="Env var holding the path to a GCP service-account JSON key file. Unset uses Application Default Credentials (gcloud SDK login, or the GCE/Cloud Run/Cloud Function metadata server).")
+
+    redshift_data_cluster_identifier: Optional[str] = Field(default=None, description="Provisioned Redshift cluster to run the statement on. Set this (with redshift_data_db_user or redshift_data_secret_arn) OR redshift_data_workgroup_name, not both.")
+    redshift_data_db_user: Optional[str] = Field(default=None, description="Database user for temporary IAM credentials. Only valid with redshift_data_cluster_identifier.")
+    redshift_data_workgroup_name: Optional[str] = Field(default=None, description="Redshift Serverless workgroup to run the statement on. Set this OR redshift_data_cluster_identifier, not both.")
+    redshift_data_secret_arn: Optional[str] = Field(default=None, description="Secrets Manager secret ARN holding database credentials.")
+    redshift_data_database: Optional[str] = Field(default=None, description="Database to run the statement against. Required for backend 'redshift_data'.")
+    redshift_data_sql: Optional[str] = Field(default=None, description="Statement to run asynchronously. Bind partition values with :partition_key, :partition_date, :partition_start or :partition_end (Redshift Data API named parameters) -- only bind the ones your SQL actually references. Required for backend 'redshift_data'.")
+    redshift_data_aws_region: Optional[str] = Field(default=None, description="AWS region. Set this or redshift_data_aws_region_env_var.")
+    redshift_data_aws_region_env_var: Optional[str] = Field(default=None, description="Env var holding the AWS region.")
+    redshift_data_aws_access_key_id_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain.")
+    redshift_data_aws_secret_access_key_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS secret access key.")
+    redshift_data_aws_session_token_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS session token, for temporary credentials.")
 
     timeout_seconds: float = Field(default=86400, description="A job not finished after this many seconds is cancelled and its collect run fails.")
     sensor_interval_seconds: int = Field(default=30, description="How often the collector sensor polls running jobs.")

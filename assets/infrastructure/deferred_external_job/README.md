@@ -159,6 +159,17 @@ Details that matter:
 | `bigquery_location` | `str` | — | BigQuery location/region, e.g. 'US' or 'EU'. BigQuery jobs are region-scoped; re-fetching a job's status requires the same location it was submitted with. |
 | `bigquery_dataset` | `str` | — | Default dataset unqualified table names in bigquery_sql resolve against. |
 | `bigquery_credentials_path_env_var` | `str` | — | Env var holding the path to a GCP service-account JSON key file. Unset uses Application Default Credentials (gcloud SDK login, or the GCE/Cloud Run/Cloud Function metadata server). |
+| `redshift_data_cluster_identifier` | `str` | — | Provisioned Redshift cluster to run the statement on. Set this (with redshift_data_db_user or redshift_data_secret_arn) OR redshift_data_workgroup_name, not both. |
+| `redshift_data_db_user` | `str` | — | Database user for temporary IAM credentials. Only valid with redshift_data_cluster_identifier. |
+| `redshift_data_workgroup_name` | `str` | — | Redshift Serverless workgroup to run the statement on. Set this OR redshift_data_cluster_identifier, not both. |
+| `redshift_data_secret_arn` | `str` | — | Secrets Manager secret ARN holding database credentials. |
+| `redshift_data_database` | `str` | — | Database to run the statement against. Required for backend 'redshift_data'. |
+| `redshift_data_sql` | `str` | — | Statement to run asynchronously. Bind partition values with :partition_key, :partition_date, :partition_start or :partition_end (Redshift Data API named parameters) -- only bind the ones your SQL actually references. Req… _(full docs in schema.json + component README)_ |
+| `redshift_data_aws_region` | `str` | — | AWS region. Set this or redshift_data_aws_region_env_var. |
+| `redshift_data_aws_region_env_var` | `str` | — | Env var holding the AWS region. |
+| `redshift_data_aws_access_key_id_env_var` | `str` | — | Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain. |
+| `redshift_data_aws_secret_access_key_env_var` | `str` | — | Env var holding an AWS secret access key. |
+| `redshift_data_aws_session_token_env_var` | `str` | — | Env var holding an AWS session token, for temporary credentials. |
 | `sensor_interval_seconds` | `int` | `30` | How often the collector sensor polls running jobs. |
 | `max_polls_per_tick` | `int` | `200` | Most jobs polled per sensor tick; a longer backlog is worked through across ticks. |
 | `skip_if_in_flight` | `bool` | `true` | Skip a new submission while a job for the same partition is still running (protects against automation re-requests and repeated clicks). |
@@ -267,7 +278,18 @@ Builds and creates a real Kubernetes `Job` (via `BatchV1Api.create_namespaced_jo
   bigquery_sql: "insert into marts.trades select * from raw.trades where trade_date = @partition_date"
 ```
 
-`Client.query()` submits the query (via BigQuery's `jobs.insert`) and returns immediately without waiting for it to finish -- the query keeps running in BigQuery regardless of whether the client blocks. The collector sensor polls `get_job` for `state` (`PENDING`/`RUNNING`/`DONE`); a `DONE` job with `error_result` set is a failure. Partition values are bound as **named query parameters** (`@partition_key`, `@partition_date`, `@partition_start`, `@partition_end`) via `bigquery.ScalarQueryParameter` -- BigQuery's own placeholder style, distinct from Snowflake's `%(name)s`. On success, `total_bytes_processed`, `total_bytes_billed` and the result's row count are attached as metadata. Set `bigquery_credentials_path_env_var` for a service-account JSON key file, or leave it unset to use Application Default Credentials.
+`Client.query()` submits the query (via BigQuery's `jobs.insert`) and returns immediately without waiting for it to finish -- the query keeps running in BigQuery regardless of whether the client blocks. The collector sensor polls `get_job` for `state` (`PENDING`/`RUNNING`/`DONE`); a `DONE` job with `error_result` set is a failure. Partition values are bound as **named query parameters** (`@partition_key`, `@partition_date`, `@partition_start`, `@partition_end`) via `bigquery.ScalarQueryParameter` -- BigQuery's own placeholder style, distinct from both Snowflake's `%(name)s` and Redshift's parameter list below. On success, `total_bytes_processed`, `total_bytes_billed` and the result's row count are attached as metadata. Set `bigquery_credentials_path_env_var` for a service-account JSON key file, or leave it unset to use Application Default Credentials.
+
+### Redshift Data API
+
+```yaml
+  backend: redshift_data
+  redshift_data_workgroup_name: default
+  redshift_data_database: analytics
+  redshift_data_sql: "insert into marts.trades select * from raw.trades where trade_date = :partition_date"
+```
+
+`ExecuteStatement` is called once; the collector sensor polls `DescribeStatement` (no batch-describe operation for statements). `Status` maps `SUBMITTED`/`PICKED`/`STARTED` to running, `FINISHED` to success, `ABORTED` to cancelled, and `FAILED` to failure. Connection is **either** a provisioned cluster (`redshift_data_cluster_identifier`, paired with `redshift_data_db_user` for temporary IAM credentials or `redshift_data_secret_arn` for Secrets Manager auth) **or** a Serverless workgroup (`redshift_data_workgroup_name`, with `redshift_data_secret_arn` optional since Serverless can authenticate via the caller's own IAM identity) -- set exactly one, validated at submit time. Partition values are bound via the Data API's own parameter style, a `[{"name": ..., "value": ...}]` list, matched to `:partition_key`/`:partition_date`/`:partition_start`/`:partition_end` markers in the SQL -- only the tokens that actually apply to the run are bound (unlike Snowflake's always-four-keys convention, the Data API errors on a parameter with no matching marker in the SQL). On success, `ResultRows` and `ResultSize` are attached as metadata (matching `redshift_data_api_resource`'s own level of detail: row/size counts, not the actual result data). Same AWS region/credential convention as the other AWS backends, under `redshift_data_aws_*` fields.
 
 ## Dagster Pipes on Databricks
 
@@ -286,7 +308,7 @@ The collect run downloads that file and replays it through Dagster's own `PipesM
 
 ## Partition tokens
 
-`{partition_key}`, `{partition_date}`, `{partition_start}` and `{partition_end}` are filled into `databricks_job_parameters`, `dbt_cloud_steps_override`, `kubernetes_job_env_vars`/`kubernetes_job_args`, `step_functions_input`, `glue_job_arguments` and `aws_batch_parameters`/`aws_batch_command_override`/`aws_batch_environment_overrides`. For Snowflake, bind them as `%(partition_date)s`; for BigQuery, `@partition_date` (see each backend's own section above). Partitioned Databricks runs also get a `partition_key` job parameter.
+`{partition_key}`, `{partition_date}`, `{partition_start}` and `{partition_end}` are filled into `databricks_job_parameters`, `dbt_cloud_steps_override`, `kubernetes_job_env_vars`/`kubernetes_job_args`, `step_functions_input`, `glue_job_arguments` and `aws_batch_parameters`/`aws_batch_command_override`/`aws_batch_environment_overrides`. For Snowflake, bind them as `%(partition_date)s`; for BigQuery, `@partition_date`; for Redshift Data API, `:partition_date` (three distinct parameter-binding styles -- see each backend's own section above). Partitioned Databricks runs also get a `partition_key` job parameter.
 
 ## Limitations
 
@@ -295,8 +317,8 @@ The collect run downloads that file and replays it through Dagster's own `PipesM
 - **One partition per run.** Single-run backfill policies (partition ranges) aren't supported.
 - **The collector sensor must be running** for submitted jobs to be collected. It starts `RUNNING` by default (`sensor_default_status`).
 - **Pending jobs live in the sensor cursor**, at about 200 bytes each. Hundreds in flight per asset is fine; tens of thousands is not.
-- **Retries:** Databricks submissions use an idempotency token per run and partition, so a retried submit run returns the same Databricks run. dbt Cloud, Snowflake, Kubernetes Job, Step Functions, Glue, AWS Batch and BigQuery have no such token, so a retried submit run starts the job again.
-- **No batch polling for Step Functions, Glue or BigQuery.** None of these APIs has a batch-describe operation for executions/job runs/query jobs, so the collector sensor polls them one at a time per tick (same as Databricks' and dbt Cloud's own `get_run`/runs endpoints, which are also single-item). **AWS Batch is the exception:** `DescribeJobs` genuinely batches, so it's polled up to 100 job IDs per call.
+- **Retries:** Databricks submissions use an idempotency token per run and partition, so a retried submit run returns the same Databricks run. dbt Cloud, Snowflake, Kubernetes Job, Step Functions, Glue, AWS Batch, BigQuery and Redshift Data API have no such token, so a retried submit run starts the job again.
+- **No batch polling for Step Functions, Glue, BigQuery or Redshift Data API.** None of these APIs has a batch-describe operation for executions/job runs/query jobs/statements, so the collector sensor polls them one at a time per tick (same as Databricks' and dbt Cloud's own `get_run`/runs endpoints, which are also single-item). **AWS Batch is the exception:** `DescribeJobs` genuinely batches, so it's polled up to 100 job IDs per call.
 
 ## Dependencies
 
@@ -304,6 +326,6 @@ The collect run downloads that file and replays it through Dagster's own `PipesM
 - `databricks-sdk`, only for `backend: databricks`
 - `snowflake-connector-python`, only for `backend: snowflake`
 - `kubernetes`, only for `backend: kubernetes_job`
-- `boto3`, only for `backend: step_functions`, `backend: glue_job`, or `backend: aws_batch`
+- `boto3`, only for `backend: step_functions`, `backend: glue_job`, `backend: aws_batch`, or `backend: redshift_data`
 - `google-cloud-bigquery`, only for `backend: bigquery`
 - `dagster-pipes` ships with `dagster`

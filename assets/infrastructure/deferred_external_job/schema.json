@@ -733,6 +733,72 @@
       "label": "Bigquery Credentials Path Env Var",
       "description": "Env var holding the path to a GCP service-account JSON key file. Unset uses Application Default Credentials (gcloud SDK login, or the GCE/Cloud Run/Cloud Function metadata server).",
       "required": false
+    },
+    "redshift_data_cluster_identifier": {
+      "type": "string",
+      "label": "Redshift Data Cluster Identifier",
+      "description": "Provisioned Redshift cluster to run the statement on. Set this (with redshift_data_db_user or redshift_data_secret_arn) OR redshift_data_workgroup_name, not both.",
+      "required": false
+    },
+    "redshift_data_db_user": {
+      "type": "string",
+      "label": "Redshift Data Db User",
+      "description": "Database user for temporary IAM credentials. Only valid with redshift_data_cluster_identifier.",
+      "required": false
+    },
+    "redshift_data_workgroup_name": {
+      "type": "string",
+      "label": "Redshift Data Workgroup Name",
+      "description": "Redshift Serverless workgroup to run the statement on. Set this OR redshift_data_cluster_identifier, not both.",
+      "required": false
+    },
+    "redshift_data_secret_arn": {
+      "type": "string",
+      "label": "Redshift Data Secret Arn",
+      "description": "Secrets Manager secret ARN holding database credentials.",
+      "required": false
+    },
+    "redshift_data_database": {
+      "type": "string",
+      "label": "Redshift Data Database",
+      "description": "Database to run the statement against. Required for backend 'redshift_data'.",
+      "required": false
+    },
+    "redshift_data_sql": {
+      "type": "string",
+      "label": "Redshift Data Sql",
+      "description": "Statement to run asynchronously. Bind partition values with :partition_key, :partition_date, :partition_start or :partition_end (Redshift Data API named parameters) -- only bind the ones your SQL actually references. Required for backend 'redshift_data'.",
+      "required": false
+    },
+    "redshift_data_aws_region": {
+      "type": "string",
+      "label": "Redshift Data Aws Region",
+      "description": "AWS region. Set this or redshift_data_aws_region_env_var.",
+      "required": false
+    },
+    "redshift_data_aws_region_env_var": {
+      "type": "string",
+      "label": "Redshift Data Aws Region Env Var",
+      "description": "Env var holding the AWS region.",
+      "required": false
+    },
+    "redshift_data_aws_access_key_id_env_var": {
+      "type": "string",
+      "label": "Redshift Data Aws Access Key Id Env Var",
+      "description": "Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain.",
+      "required": false
+    },
+    "redshift_data_aws_secret_access_key_env_var": {
+      "type": "string",
+      "label": "Redshift Data Aws Secret Access Key Env Var",
+      "description": "Env var holding an AWS secret access key.",
+      "required": false
+    },
+    "redshift_data_aws_session_token_env_var": {
+      "type": "string",
+      "label": "Redshift Data Aws Session Token Env Var",
+      "description": "Env var holding an AWS session token, for temporary credentials.",
+      "required": false
     }
   }
 }

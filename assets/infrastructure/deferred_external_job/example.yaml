@@ -67,3 +67,10 @@ attributes:
   # bigquery_project: my-gcp-project
   # bigquery_location: US
   # bigquery_sql: "insert into marts.trades select * from raw.trades where trade_date = @partition_date"
+
+  # Redshift Data API instead:
+  # backend: redshift_data
+  # redshift_data_workgroup_name: default
+  # redshift_data_database: analytics
+  # redshift_data_sql: "insert into marts.trades select * from raw.trades where trade_date = :partition_date"
+  # redshift_data_aws_region: us-east-1

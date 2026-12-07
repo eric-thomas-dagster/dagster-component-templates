@@ -273,6 +273,7 @@ _CLASS_PATHS: dict[str, str] = {
     "CohortAnalysisComponent": "assets/analytics/cohort_analysis/component.py",
     "CollibraExportJobComponent": "jobs/collibra_export_job/component.py",
     "ComfyUIWorkflowRunAssetComponent": "assets/ai/comfyui_workflow_run_asset/component.py",
+    "CommitWatchSensorComponent": "sensors/commit_watch_sensor/component.py",
     "CommunityComponentInstallerComponent": "assets/infrastructure/community_component_installer/component.py",
     "ComposerAirflowAuthBackendResourceComponent": "resources/composer_airflow_auth_backend/component.py",
     "ConcurIngestionComponent": "assets/ingestion/concur_ingestion/component.py",

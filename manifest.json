@@ -14788,6 +14788,57 @@
       ]
     },
     {
+      "id": "commit_watch_sensor",
+      "name": "CommitWatchSensor",
+      "category": "sensor",
+      "description": "Trigger a run when a GitHub branch/ref's HEAD commit SHA moves (not the laggier Events feed).",
+      "path": "sensors/commit_watch_sensor",
+      "tags": [
+        "sensor",
+        "github",
+        "vcs",
+        "ci"
+      ],
+      "icon": "si:github",
+      "type": "dagster_community_components.CommitWatchSensorComponent",
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/commit_watch_sensor/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/commit_watch_sensor/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/commit_watch_sensor/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/commit_watch_sensor/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/commit_watch_sensor/requirements.txt",
+      "component_type": "dagster_community_components.CommitWatchSensorComponent",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-07"
+      },
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "requests"
+        ]
+      },
+      "produces": [
+        "sensor"
+      ],
+      "agent_hints": {
+        "outputs": "RunRequest when the watched ref's HEAD SHA changes",
+        "requires_pip": [
+          "requests"
+        ]
+      },
+      "keywords": [
+        "github",
+        "commit",
+        "head sha",
+        "branch watch",
+        "trigger",
+        "event listener",
+        "watcher",
+        "path filter"
+      ]
+    },
+    {
       "id": "community_component_installer",
       "name": "Community Component Installer",
       "category": "infrastructure",

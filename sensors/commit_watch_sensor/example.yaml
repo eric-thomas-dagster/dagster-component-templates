@@ -1,0 +1,10 @@
+type: dagster_community_components.CommitWatchSensorComponent
+attributes:
+  sensor_name: context_repo_head_sensor
+  asset_keys: [context_analyst_corpus]
+  github_repo: "my-org/context-repo"
+  github_ref: main
+  github_token_env_var: CONTEXT_GITHUB_TOKEN
+  minimum_interval_seconds: 60
+  default_status: STOPPED
+  path_filter: "docs/**,*.md"

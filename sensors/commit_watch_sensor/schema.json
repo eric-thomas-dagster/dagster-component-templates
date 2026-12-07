@@ -1,0 +1,94 @@
+{
+  "component_type": "dagster_community_components.CommitWatchSensorComponent",
+  "description": "Trigger a run when a GitHub branch/ref's HEAD commit SHA moves (not the laggier Events feed).",
+  "category": "sensor",
+  "icon": "si:github",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "RunRequest",
+      "description": "RunRequest when the watched ref's HEAD SHA changes"
+    }
+  },
+  "attributes": {
+    "sensor_name": {
+      "description": "Unique sensor name.",
+      "type": "string",
+      "label": "Sensor Name",
+      "required": true
+    },
+    "asset_keys": {
+      "description": "Slash-separated asset keys to materialize when the HEAD SHA moves.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Asset Keys",
+      "required": true
+    },
+    "github_repo": {
+      "description": "GitHub repo in 'owner/name' form.",
+      "type": "string",
+      "label": "Github Repo",
+      "required": true
+    },
+    "github_ref": {
+      "description": "Branch, tag, or commit SHA to watch.",
+      "type": "string",
+      "label": "Github Ref",
+      "default": "main",
+      "required": false
+    },
+    "github_token_env_var": {
+      "description": "Env var with a GitHub PAT (or unset for public repos with rate-limited unauthed access).",
+      "type": "string",
+      "label": "Github Token Env Var",
+      "default": "GITHUB_TOKEN",
+      "required": false
+    },
+    "minimum_interval_seconds": {
+      "description": "Minimum seconds between sensor evaluations.",
+      "type": "integer",
+      "label": "Minimum Interval Seconds",
+      "default": 60,
+      "required": false
+    },
+    "default_status": {
+      "description": "'RUNNING' or 'STOPPED'.",
+      "type": "string",
+      "label": "Default Status",
+      "default": "stopped",
+      "enum": [
+        "running",
+        "stopped"
+      ],
+      "required": false
+    },
+    "path_filter": {
+      "description": "Optional glob, or comma-separated globs (e.g. 'docs/**,*.md'), matched against the changed file paths between the previous and new HEAD SHA (via GitHub's Compare API). When set, a HEAD move whose changed files all miss every pattern is skipped (the cursor still advances past it). Unset (the default) means every HEAD move fires, same as the original hand-rolled reference.",
+      "type": "string",
+      "label": "Path Filter",
+      "required": false
+    },
+    "api_base_url": {
+      "description": "API base URL. Change for GitHub Enterprise Server.",
+      "type": "string",
+      "label": "Api Base Url",
+      "default": "https://api.github.com",
+      "required": false
+    },
+    "request_timeout_seconds": {
+      "description": "HTTP timeout for each GitHub API call.",
+      "type": "integer",
+      "label": "Request Timeout Seconds",
+      "default": 30,
+      "required": false
+    }
+  },
+  "tags": [
+    "sensor",
+    "github",
+    "vcs",
+    "ci"
+  ],
+  "name": "CommitWatchSensor"
+}

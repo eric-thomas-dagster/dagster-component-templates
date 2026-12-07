@@ -448,6 +448,12 @@
       "label": "Review Output Path",
       "description": "JSONL file path for review_margin's calibration log (append mode, parent dirs created automatically). Required when review_margin is set; ignored otherwise.",
       "required": false
+    },
+    "lancedb_storage_options": {
+      "type": "object",
+      "label": "Lancedb Storage Options",
+      "description": "Only affects provider='lancedb'. Passed through unmodified to `lancedb.connect(connection_string, storage_options=...)` -- confirmed live against the installed lancedb 0.41.0 `connect()` signature, which genuinely accepts a `storage_options: Optional[Dict[str, str]]` kwarg. `connection_string` itself already supports an `s3://bucket/prefix` URI for a real, zero-extra-infrastructure knowledge base on Dagster+ Hybrid (local-path LanceDB data doesn't survive separate pods there), but without this field an S3 connection relies entirely on ambient AWS credentials in the process environment. Keys confirmed from lancedb's own installed source (its `connect()` docstring's own worked S3 example, plus a region-aliasing check in lancedb/__init__.py): 'aws_access_key_id', 'aws_secret_access_key', 'aws_region' (equivalently 'region'). Also documented at https://docs.lancedb.com/storage/ (the page `connect()`'s own docstring points to): 'endpoint' for a custom/non-AWS S3-compatible endpoint (e.g. MinIO), 'allow_http' ('true' to permit a non-HTTPS custom endpoint), 'aws_server_side_encryption' plus 'aws_sse_kms_key_id'. All values must be strings (e.g. quote booleans as 'true'/'false'). Set this on both VectorStoreWriterComponent and this component when pointed at the same S3-backed table, so both the write and query/retrieval-count-write-back paths connect the same way. Leave unset (default) for a local path connection_string, or when relying on ambient credentials/environment for S3 -- no behavior change from before this field existed.",
+      "required": false
     }
   },
   "tags": [

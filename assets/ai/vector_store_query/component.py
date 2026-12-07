@@ -589,6 +589,7 @@ def _increment_retrieval_counts(
     collection_name: str, vector_bucket_name: Optional[str], aws_region: Optional[str],
     expanded_api_key: Optional[str], context: Any,
     chroma_resource_key: Optional[str] = None, qdrant_resource_key: Optional[str] = None,
+    lancedb_storage_options: Optional[Dict[str, str]] = None,
 ) -> None:
     """Opt-in write side-effect (track_retrieval_count): bumps each returned hit's own
     'retrieval_count' metadata by 1, persisted back into the vector store via each provider's
@@ -670,7 +671,7 @@ def _increment_retrieval_counts(
 
         elif provider == "lancedb":
             import lancedb
-            db = lancedb.connect(connection_string or "./lancedb_data")
+            db = lancedb.connect(connection_string or "./lancedb_data", storage_options=lancedb_storage_options)
             tbl = db.open_table(collection_name)
             if "retrieval_count" not in tbl.schema.names:
                 tbl.add_columns({"retrieval_count": "0"})
@@ -849,6 +850,28 @@ class VectorStoreQueryComponent(Component, Model, Resolvable):
             "of a real AWS account (no effect on chromadb/pinecone/qdrant/faiss). Set false for "
             "a real S3 Vectors bucket. Point `connection_string` at the same path "
             "VectorStoreWriterComponent's demo mode wrote to, to query what it wrote."
+        ),
+    )
+    lancedb_storage_options: Optional[Dict[str, str]] = Field(
+        default=None,
+        description=(
+            "Only affects provider='lancedb'. Passed through unmodified to `lancedb.connect(connection_string, "
+            "storage_options=...)` -- confirmed live against the installed lancedb 0.41.0 `connect()` signature, "
+            "which genuinely accepts a `storage_options: Optional[Dict[str, str]]` kwarg. `connection_string` "
+            "itself already supports an `s3://bucket/prefix` URI for a real, zero-extra-infrastructure knowledge "
+            "base on Dagster+ Hybrid (local-path LanceDB data doesn't survive separate pods there), but without "
+            "this field an S3 connection relies entirely on ambient AWS credentials in the process environment. "
+            "Keys confirmed from lancedb's own installed source (its `connect()` docstring's own worked S3 "
+            "example, plus a region-aliasing check in lancedb/__init__.py): 'aws_access_key_id', "
+            "'aws_secret_access_key', 'aws_region' (equivalently 'region'). Also documented at "
+            "https://docs.lancedb.com/storage/ (the page `connect()`'s own docstring points to): 'endpoint' for "
+            "a custom/non-AWS S3-compatible endpoint (e.g. MinIO), 'allow_http' ('true' to permit a non-HTTPS "
+            "custom endpoint), 'aws_server_side_encryption' plus 'aws_sse_kms_key_id'. All values must be "
+            "strings (e.g. quote booleans as 'true'/'false'). Set this on both VectorStoreWriterComponent and "
+            "this component when pointed at the same S3-backed table, so both the write and query/retrieval-"
+            "count-write-back paths connect the same way. Leave unset (default) for a local path "
+            "connection_string, or when relying on ambient credentials/environment for S3 -- no behavior change "
+            "from before this field existed."
         ),
     )
     description: Optional[str] = Field(default=None, description="Asset description")
@@ -1136,6 +1159,7 @@ class VectorStoreQueryComponent(Component, Model, Resolvable):
         vector_bucket_name = self.vector_bucket_name
         aws_region = self.aws_region
         demo_mode = self.demo_mode
+        lancedb_storage_options = self.lancedb_storage_options
         description = self.description or f"Query {provider}/{collection_name}"
         group_name = self.group_name
         upstream_asset_key = self.upstream_asset_key
@@ -1477,7 +1501,7 @@ group_name=group_name,
                     import json as _json
                     import lancedb
 
-                    db_conn = lancedb.connect(connection_string or "./lancedb_data")
+                    db_conn = lancedb.connect(connection_string or "./lancedb_data", storage_options=lancedb_storage_options)
                     tbl = db_conn.open_table(collection_name)
                     search = tbl.search(query_embedding).limit(_fetch_k)
                     if filter_metadata:
@@ -1529,6 +1553,7 @@ group_name=group_name,
                         vector_bucket_name=vector_bucket_name, aws_region=aws_region,
                         expanded_api_key=expanded_api_key, context=context,
                         chroma_resource_key=chroma_resource_key, qdrant_resource_key=qdrant_resource_key,
+                        lancedb_storage_options=lancedb_storage_options,
                     )
 
                 all_results.extend(results)

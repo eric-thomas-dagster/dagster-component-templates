@@ -18,6 +18,27 @@ Native vector storage in S3 (GA since December 2025). Requires `vector_bucket_na
 
 For `provider: chromadb` or `provider: qdrant`, set `chroma_resource_key` (or `qdrant_resource_key`) to the `resource_key` of a registered [`ChromaResourceComponent`](../../../resources/chroma_resource) (or [`QdrantResourceComponent`](../../../resources/qdrant_resource)) to query through that shared connection instead of `connection_string`/`api_key` -- the same resource `vector_store_writer` (or any other component) already points at. Precedence, not an exclusivity rule: set it and it wins, leave it unset and `connection_string`/`api_key` keep working exactly as before. Also honored by `track_retrieval_count`'s write-back. Ignored for every other provider.
 
+## LanceDB (`provider: lancedb`)
+
+Embedded by default -- no account, server, or API key needed for a local `connection_string`. `connection_string` is passed straight through to `lancedb.connect()` unmodified, and lancedb's own backend genuinely supports an `s3://bucket/prefix` URI there -- the recommended pattern for a real vector store on Dagster+ Hybrid with zero extra infrastructure, since a local-path LanceDB directory does not survive separate pods (agent runs, tool subprocesses, and sensors each run in their own pod) but an S3 prefix is shared and durable across all of them.
+
+Set `lancedb_storage_options` for explicit AWS region/credentials/custom-endpoint overrides (confirmed real keys from lancedb's own installed `connect()` docstring and https://docs.lancedb.com/storage/ -- without this field an S3 connection relies entirely on ambient AWS credentials in the process environment):
+
+```yaml
+type: dagster_community_components.VectorStoreQueryComponent
+attributes:
+  asset_name: search_results
+  provider: lancedb
+  collection_name: documents
+  connection_string: s3://my-bucket/lancedb
+  lancedb_storage_options:
+    aws_region: us-east-1
+    aws_access_key_id: ${AWS_ACCESS_KEY_ID}
+    aws_secret_access_key: ${AWS_SECRET_ACCESS_KEY}
+```
+
+Use the same `connection_string`/`lancedb_storage_options` as [`VectorStoreWriterComponent`](../vector_store_writer) to read from (and, with `track_retrieval_count`, write back to) the same S3-backed table.
+
 **Compatible with:**
 - Embedding Generator (producing query embeddings as array or list)
 - Any asset producing embedding array/list
@@ -151,6 +172,7 @@ Returns a Pandas DataFrame with search results containing:
 | `vector_bucket_name` | `str` | — | S3 Vectors bucket name. Required when provider='s3vectors'. Ignored by every other provider. |
 | `aws_region` | `str` | — | AWS region for the s3vectors client. Required when provider='s3vectors'. Ignored by every other provider. |
 | `demo_mode` | `bool` | `true` | Only affects provider='s3vectors' -- queries a local JSON-file-backed fake instead of a real AWS account (no effect on chromadb/pinecone/qdrant/faiss). Set false for a real S3 Vectors bucket. Point `connection_string` at… _(full docs in schema.json + component README)_ |
+| `lancedb_storage_options` | `Dict[str, str]` | — | Only affects provider='lancedb'. Passed through unmodified to `lancedb.connect(connection_string, storage_options=...)` -- confirmed live against the installed lancedb 0.41.0 `connect()` signature, which genuinely accept… _(full docs in schema.json + component README)_ |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `include_preview_metadata` | `bool` | `true` | Include a sample of hits (first preview_rows rows, or a random sample for a large result set) in run metadata as 'sample_hits', alongside the always-present queries_count/hits_count/avg_distance/min_distance/max_distance… _(full docs in schema.json + component README)_ |
 | `preview_rows` | `int` | `25` | Rows to include in the preview metadata. For long DataFrames (>10x preview_rows), a random sample is used; otherwise head(). |
@@ -274,6 +296,7 @@ Point `RetrievalRelevanceCalibrationCheckComponent` (`assets/ai/retrieval_releva
 ## Requirements
 - chromadb >= 0.4.0, pinecone-client >= 3.0.0
 - qdrant-client >= 1.7.0, faiss-cpu >= 1.7.4
+- lancedb >= 0.41.0 (embedded/local by default, no account needed; also supports a real `s3://` connection_string -- see `lancedb_storage_options`)
 - pandas >= 2.0.0
 
 ## Asset Dependencies & Lineage

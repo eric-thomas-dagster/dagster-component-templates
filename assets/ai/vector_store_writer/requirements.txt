@@ -6,8 +6,12 @@ faiss-cpu>=1.7.4
 # provider=s3vectors only -- not needed for demo_mode
 boto3>=1.43
 
-# provider=lancedb only -- embedded/local, no account needed
-lancedb>=0.13.0
+# provider=lancedb only -- embedded/local by default (connection_string a filesystem path,
+# no account needed), but also supports a real s3:// connection_string for a zero-extra-
+# infrastructure knowledge base (see lancedb_storage_options for S3 credentials/region/
+# custom-endpoint overrides). Floor bumped from the old 0.13.0 pin: 0.41.0 is confirmed
+# installed/working for both the local and S3 paths used here.
+lancedb>=0.41.0
 
 pandas>=2.0.0
 numpy>=1.24.0

@@ -6,7 +6,7 @@ Write embeddings to vector databases (Pinecone, ChromaDB, Qdrant, FAISS, AWS S3 
 
 ## Purpose
 
-Store vector embeddings for semantic search and RAG systems. Supports ChromaDB (local), Pinecone (cloud), Qdrant, FAISS, AWS S3 Vectors, and LanceDB (embedded/local).
+Store vector embeddings for semantic search and RAG systems. Supports ChromaDB (local), Pinecone (cloud), Qdrant, FAISS, AWS S3 Vectors, and LanceDB (local by default, or S3-backed for a real, zero-extra-infrastructure knowledge base on Dagster+ Hybrid).
 
 ## AWS S3 Vectors (`provider: s3vectors`)
 
@@ -16,7 +16,28 @@ Native vector storage in S3 (GA since December 2025) -- no separate vector datab
 
 ## LanceDB (`provider: lancedb`)
 
-Embedded/local -- no account, server, or API key, same tier as FAISS. `connection_string` is a local directory (default `./lancedb_data`); `collection_name` is the table name, created on first write via `db.create_table` and upserted into on every later write via `merge_insert("chunk_id").when_matched_update_all().when_not_matched_insert_all()` -- a real, confirmed `lancedb` 0.41.0 API, matching the same upsert pattern [`context_engineering_pipeline`](../context_engineering_pipeline)'s own `write_vector_store` op already uses for this provider. The id column is always stored as `chunk_id` and the embedding as `vector` (lancedb's own vector-column convention) -- this is also exactly the shape [`VectorStoreQueryComponent`](../vector_store_query)'s `provider: lancedb` already expects to read, so the two components interoperate directly. `prune_missing_sources` is supported (via `tbl.delete(...)`, same as chromadb/pinecone/qdrant).
+Embedded by default -- no account, server, or API key needed for a local `connection_string`, same tier as FAISS. `connection_string` is a local directory (default `./lancedb_data`); `collection_name` is the table name, created on first write via `db.create_table` and upserted into on every later write via `merge_insert("chunk_id").when_matched_update_all().when_not_matched_insert_all()` -- a real, confirmed `lancedb` 0.41.0 API, matching the same upsert pattern [`context_engineering_pipeline`](../context_engineering_pipeline)'s own `write_vector_store` op already uses for this provider. The id column is always stored as `chunk_id` and the embedding as `vector` (lancedb's own vector-column convention) -- this is also exactly the shape [`VectorStoreQueryComponent`](../vector_store_query)'s `provider: lancedb` already expects to read, so the two components interoperate directly. `prune_missing_sources` is supported (via `tbl.delete(...)`, same as chromadb/pinecone/qdrant).
+
+### A real knowledge base on Dagster+ Hybrid: S3-backed LanceDB
+
+LanceDB is not only embedded/local -- `connection_string` is passed straight through to `lancedb.connect()` unmodified, and lancedb's own backend genuinely supports an `s3://bucket/prefix` URI there. This is the recommended pattern for a real vector store on Dagster+ Hybrid with zero extra infrastructure: a local-path LanceDB directory does not survive separate pods (agent runs, tool subprocesses, and sensors each run in their own pod), but an S3 prefix is shared and durable across all of them.
+
+Set `lancedb_storage_options` for explicit AWS region/credentials/custom-endpoint overrides (confirmed real keys from lancedb's own installed `connect()` docstring and https://docs.lancedb.com/storage/ -- without this field an S3 connection relies entirely on ambient AWS credentials in the process environment):
+
+```yaml
+type: dagster_community_components.VectorStoreWriterComponent
+attributes:
+  asset_name: vector_store_index
+  provider: lancedb
+  collection_name: documents
+  connection_string: s3://my-bucket/lancedb
+  lancedb_storage_options:
+    aws_region: us-east-1
+    aws_access_key_id: ${AWS_ACCESS_KEY_ID}
+    aws_secret_access_key: ${AWS_SECRET_ACCESS_KEY}
+```
+
+Set the matching `connection_string`/`lancedb_storage_options` on [`VectorStoreQueryComponent`](../vector_store_query) to read from the same S3-backed table.
 
 ### Bucket/index creation is idempotent
 
@@ -234,6 +255,7 @@ Returns a dictionary with status information:
 | `vector_bucket_name` | `str` | — | S3 Vectors bucket name. Required when provider='s3vectors'. Ignored by every other provider. |
 | `aws_region` | `str` | — | AWS region for the s3vectors client. Required when provider='s3vectors'. Ignored by every other provider. |
 | `demo_mode` | `bool` | `true` | Only affects provider='s3vectors' -- writes to a local JSON-file-backed fake instead of a real AWS account (no effect on chromadb/pinecone/qdrant/faiss, which have no demo concept and always hit the real/local service th… _(full docs in schema.json + component README)_ |
+| `lancedb_storage_options` | `Dict[str, str]` | — | Only affects provider='lancedb'. Passed through unmodified to `lancedb.connect(connection_string, storage_options=...)` -- confirmed live against the installed lancedb 0.41.0 `connect()` signature, which genuinely accept… _(full docs in schema.json + component README)_ |
 | `manage_bucket_and_index` | `bool` | `true` | Only affects provider='s3vectors'. When true (default), creates the vector bucket and index on first write if they don't already exist -- idempotently, so a conflict from a bucket/index that already exists (created by ha… _(full docs in schema.json + component README)_ |
 | `nonfilterable_metadata_keys` | `List[str]` | — | Only affects provider='s3vectors', and only takes effect the first time an index is created (manage_bucket_and_index=true) -- AWS's CreateIndex does not allow changing an index's non-filterable metadata keys afterward. F… _(full docs in schema.json + component README)_ |
 
@@ -341,7 +363,7 @@ attributes:
 - chromadb >= 0.4.0, pinecone-client >= 3.0.0
 - qdrant-client >= 1.7.0, faiss-cpu >= 1.7.4
 - boto3 >= 1.43 (s3vectors; demo_mode needs no AWS dependency at all)
-- lancedb >= 0.13.0 (embedded/local, no account needed)
+- lancedb >= 0.41.0 (embedded/local by default, no account needed; also supports a real `s3://` connection_string -- see `lancedb_storage_options`)
 - pandas >= 2.0.0, numpy >= 1.24.0
 
 ## Asset Dependencies & Lineage

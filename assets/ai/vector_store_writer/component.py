@@ -663,6 +663,26 @@ class VectorStoreWriterComponent(Component, Model, Resolvable):
             "a real S3 Vectors bucket."
         ),
     )
+    lancedb_storage_options: Optional[Dict[str, str]] = Field(
+        default=None,
+        description=(
+            "Only affects provider='lancedb'. Passed through unmodified to `lancedb.connect(connection_string, "
+            "storage_options=...)` -- confirmed live against the installed lancedb 0.41.0 `connect()` signature, "
+            "which genuinely accepts a `storage_options: Optional[Dict[str, str]]` kwarg. `connection_string` "
+            "itself already supports an `s3://bucket/prefix` URI for a real, zero-extra-infrastructure knowledge "
+            "base on Dagster+ Hybrid (local-path LanceDB data doesn't survive separate pods there), but without "
+            "this field an S3 connection relies entirely on ambient AWS credentials in the process environment. "
+            "Keys confirmed from lancedb's own installed source (its `connect()` docstring's own worked S3 "
+            "example, plus a region-aliasing check in lancedb/__init__.py): 'aws_access_key_id', "
+            "'aws_secret_access_key', 'aws_region' (equivalently 'region'). Also documented at "
+            "https://docs.lancedb.com/storage/ (the page `connect()`'s own docstring points to): 'endpoint' for "
+            "a custom/non-AWS S3-compatible endpoint (e.g. MinIO), 'allow_http' ('true' to permit a non-HTTPS "
+            "custom endpoint), 'aws_server_side_encryption' plus 'aws_sse_kms_key_id'. All values must be "
+            "strings (e.g. quote booleans as 'true'/'false'). Leave unset (default) for a local path "
+            "connection_string, or when relying on ambient credentials/environment for S3 -- no behavior change "
+            "from before this field existed."
+        ),
+    )
     manage_bucket_and_index: bool = Field(
         default=True,
         description=(
@@ -780,6 +800,7 @@ class VectorStoreWriterComponent(Component, Model, Resolvable):
         demo_mode = self.demo_mode
         manage_bucket_and_index = self.manage_bucket_and_index
         nonfilterable_metadata_keys = self.nonfilterable_metadata_keys
+        lancedb_storage_options = self.lancedb_storage_options
         description = self.description or f"Write embeddings to {provider}/{collection_name}"
         group_name = self.group_name
         upstream_asset_key = self.upstream_asset_key
@@ -1177,7 +1198,7 @@ class VectorStoreWriterComponent(Component, Model, Resolvable):
                 # as the real upsert API.
                 import lancedb
 
-                db = lancedb.connect(connection_string or "./lancedb_data")
+                db = lancedb.connect(connection_string or "./lancedb_data", storage_options=lancedb_storage_options)
 
                 ids = df[_effective_id_column].astype(str).tolist() if _effective_id_column else [f"doc_{i}" for i in range(len(df))]
                 records = []

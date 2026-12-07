@@ -1,8 +1,22 @@
 """SQL URL Resource component."""
+import re
 from typing import Any, Dict, List, Optional, Union
 
 import dagster as dg
 from pydantic import Field
+
+# Matches a psycopg2/pyformat-style named placeholder, e.g. `%(id)s`, and ONLY that
+# exact shape -- a bare `%` (e.g. inside a `LIKE '%foo%'` pattern or a literal '100%'
+# string) has no following `(...)s` group, so it never matches and is left untouched.
+_PYFORMAT_PARAM_RE = re.compile(r"%\((\w+)\)s")
+
+
+def _pyformat_to_named(query: str) -> str:
+    """Translate `%(name)s`-style (pyformat) placeholders to SQLAlchemy's native
+    `:name` style, so a dict `params` value works with either placeholder spelling.
+    A no-op on a query that already uses `:name` (or has no placeholders at all) --
+    the regex only fires on the literal `%(word)s` shape."""
+    return _PYFORMAT_PARAM_RE.sub(r":\1", query)
 
 
 class SQLUrlResource(dg.ConfigurableResource):
@@ -31,11 +45,26 @@ class SQLUrlResource(dg.ConfigurableResource):
         params: Optional[Union[Dict[str, Any], List[Any], tuple]] = None,
         autocommit: bool = True,
         max_rows: Optional[int] = None,
-    ) -> List[Dict[str, Any]]:
-        """Run a query and return rows as a list of dicts. A SELECT's rows are
-        returned; DDL/DML (no rows) returns an empty list after committing.
+    ) -> Optional[List[Dict[str, Any]]]:
+        """Run a query and return rows as a list of dicts. A SELECT (or any statement
+        that produces a result set) returns its rows -- `[]` if it matched zero rows.
+        A statement with no result set at all (DDL like `CREATE TABLE`, or DML like
+        `INSERT`/`UPDATE`/`DELETE` with no `RETURNING` clause) returns `None` instead,
+        after committing -- so a caller can tell "ran fine, wasn't a query" apart from
+        "was a query, matched nothing" (matching Airflow's `DbApiHook.run(...,
+        handler=fetch_all_handler)`, which returns `None` for a no-result-set statement
+        and `[]`/a possibly-empty row list for a real query). This is determined by
+        SQLAlchemy's own `CursorResult.returns_rows`, not by guessing from the SQL text.
 
-        `params` accepts a dict (named placeholders, e.g. `:name`) or a list/tuple
+        **Breaking change note:** earlier versions of this resource returned `[]` for
+        both cases. A caller that does `if resource.execute(...):` or iterates the
+        result is unaffected (`None` and `[]` are both falsy / both safely empty to
+        iterate over via `for row in (result or [])`), but a caller that does
+        `result == []` or `len(result)` to mean "ran, no rows" for a DDL/DML statement
+        will need to check `is None` instead.
+
+        `params` accepts a dict (named placeholders -- either SQLAlchemy's native
+        `:name` style or psycopg2/pyformat `%(name)s` style, both work) or a list/tuple
         (positional placeholders, e.g. `?`/`%s` -- whatever the underlying DBAPI
         driver's own paramstyle is; passed through as-is, not translated, matching
         `sql_asset`'s convention). When `params` is omitted entirely, the query is
@@ -68,19 +97,19 @@ class SQLUrlResource(dg.ConfigurableResource):
         engine = self.get_engine()
         with engine.connect() as conn:
             if isinstance(params, dict):
-                result = conn.execute(text(query), params)
+                result = conn.execute(text(_pyformat_to_named(query)), params)
             elif params:
                 result = conn.exec_driver_sql(query, tuple(params) if isinstance(params, list) else params)
             else:
                 result = conn.exec_driver_sql(query)
             if result.returns_rows:
-                rows = []
+                rows: Optional[List[Dict[str, Any]]] = []
                 for i, row in enumerate(result):
                     if max_rows is not None and i >= max_rows:
                         break
                     rows.append(dict(row._mapping))
             else:
-                rows = []
+                rows = None
             if autocommit:
                 conn.commit()
         return rows
@@ -89,11 +118,13 @@ class SQLUrlResource(dg.ConfigurableResource):
         self,
         statements: List[str],
         params_list: Optional[List[Optional[Union[Dict[str, Any], List[Any], tuple]]]] = None,
-    ) -> List[List[Dict[str, Any]]]:
+    ) -> List[Optional[List[Dict[str, Any]]]]:
         """Run several statements inside ONE transaction: all commit together, or
         all roll back together if any statement raises. Returns each statement's
-        rows (empty list for a non-row-returning statement), in the same order as
-        `statements`. `params_list`, if given, must be the same length as
+        result in the same order as `statements` -- a (possibly empty) list of row
+        dicts for a statement that produced a result set, or `None` for one that
+        didn't (DDL/DML with no `RETURNING`), same `None`-vs-`[]` distinction as
+        `execute()`. `params_list`, if given, must be the same length as
         `statements` -- `None` for a given position means that statement takes no
         params."""
         from sqlalchemy import text
@@ -102,12 +133,12 @@ class SQLUrlResource(dg.ConfigurableResource):
             raise ValueError("params_list must be the same length as statements.")
 
         engine = self.get_engine()
-        all_rows: List[List[Dict[str, Any]]] = []
+        all_rows: List[Optional[List[Dict[str, Any]]]] = []
         with engine.begin() as conn:
             for i, stmt in enumerate(statements):
                 params = params_list[i] if params_list is not None else None
                 if isinstance(params, dict):
-                    result = conn.execute(text(stmt), params)
+                    result = conn.execute(text(_pyformat_to_named(stmt)), params)
                 elif params:
                     result = conn.exec_driver_sql(stmt, tuple(params) if isinstance(params, list) else params)
                 else:
@@ -115,7 +146,7 @@ class SQLUrlResource(dg.ConfigurableResource):
                 if result.returns_rows:
                     all_rows.append([dict(row._mapping) for row in result])
                 else:
-                    all_rows.append([])
+                    all_rows.append(None)
         return all_rows
 
     def get_records(
@@ -123,28 +154,31 @@ class SQLUrlResource(dg.ConfigurableResource):
         query: str,
         params: Optional[Union[Dict[str, Any], List[Any], tuple]] = None,
         max_rows: Optional[int] = None,
-    ) -> List[tuple]:
+    ) -> Optional[List[tuple]]:
         """Like `execute()`, but returns rows as tuples (column values in positional
         order) instead of dicts -- matching Airflow's `DbApiHook.get_records()`, for
-        code written against that shape."""
+        code written against that shape. Same `None`-vs-`[]` distinction as
+        `execute()`: `None` for a statement with no result set, `[]` for a real query
+        that matched zero rows. `params` accepts `:name` or `%(name)s`-style dicts,
+        same as `execute()`."""
         from sqlalchemy import text
 
         engine = self.get_engine()
         with engine.connect() as conn:
             if isinstance(params, dict):
-                result = conn.execute(text(query), params)
+                result = conn.execute(text(_pyformat_to_named(query)), params)
             elif params:
                 result = conn.exec_driver_sql(query, tuple(params) if isinstance(params, list) else params)
             else:
                 result = conn.exec_driver_sql(query)
             if result.returns_rows:
-                rows = []
+                rows: Optional[List[tuple]] = []
                 for i, row in enumerate(result):
                     if max_rows is not None and i >= max_rows:
                         break
                     rows.append(tuple(row))
             else:
-                rows = []
+                rows = None
             conn.commit()
         return rows
 
@@ -175,7 +209,7 @@ class SQLUrlResource(dg.ConfigurableResource):
         engine = self.get_engine()
         with engine.connect() as conn:
             if isinstance(params, dict):
-                return pd.read_sql(text(query), conn, params=params)
+                return pd.read_sql(text(_pyformat_to_named(query)), conn, params=params)
             if params:
                 # pandas.read_sql's positional-param support is DBAPI-paramstyle-specific
                 # and inconsistent across dialects; go through exec_driver_sql (same
@@ -252,9 +286,12 @@ class SQLUrlResource(dg.ConfigurableResource):
         """Run a single statement, or a `;`-separated multi-statement string (or an
         explicit list of statements) -- matching Airflow's `DbApiHook.run()`.
         `return_last=True` (the default, matching Airflow's own default) returns only
-        the LAST statement's rows; `return_last=False` returns a list of every
-        statement's rows, in order (same shape `execute_many()` returns). The same
-        `parameters` are applied to every statement when given.
+        the LAST statement's result; `return_last=False` returns a list of every
+        statement's result, in order (same shape `execute_many()` returns). Each
+        statement's result is `None` if it produced no result set (DDL/DML), or a
+        (possibly empty) list of rows if it did -- same `None`-vs-`[]` distinction as
+        `execute()`. The same `parameters` are applied to every statement when given
+        (accepts `:name` or `%(name)s`-style dicts, same as `execute()`).
 
         Splitting a string on `;` is a plain text split, not a SQL parser -- a
         statement containing a literal `;` inside a quoted string literal will split

@@ -66,14 +66,31 @@ def my_asset(sql_url_resource: SQLUrlResource):
     engine = sql_url_resource.get_engine()
 ```
 
-`execute()` works for both SELECTs (returns the matched rows as dicts) and DDL/DML (commits,
-returns an empty list). Any SQLAlchemy URL scheme whose driver is installed works --
-postgresql, mysql, mssql, sqlite, snowflake, bigquery, a `postgresql+psycopg2://` URL for
-Redshift, duckdb, and others -- this resource doesn't restrict the dialect itself.
+`execute()` works for both SELECTs (returns the matched rows as dicts, `[]` if none
+matched) and DDL/DML (commits, returns `None` -- not `[]` -- since there's no result set
+at all). This `None`-vs-`[]` distinction lets a caller tell "ran fine, wasn't a query"
+apart from "was a query, found nothing" (matching Airflow's `DbApiHook.run(...,
+handler=fetch_all_handler)`), and is determined from SQLAlchemy's own
+`CursorResult.returns_rows`, not guessed from the SQL text. **This is a breaking change**
+from earlier versions of this resource, which returned `[]` for both cases: code that does
+`if resource.execute(...):` or iterates the result (`for row in (result or [])`) is
+unaffected, since `None` and `[]` are both falsy / both safely empty to iterate, but code
+that does `result == []` or `len(result)` specifically to mean "ran, no rows" for a
+DDL/DML statement needs to check `result is None` instead. `execute_many()` and `run()`
+(below) carry the same distinction through for each statement's result. Any SQLAlchemy URL
+scheme whose driver is installed works -- postgresql, mysql, mssql, sqlite, snowflake,
+bigquery, a `postgresql+psycopg2://` URL for Redshift, duckdb, and others -- this resource
+doesn't restrict the dialect itself.
 
-`params` accepts a dict (named placeholders) or a list/tuple (positional placeholders --
-whatever the underlying DBAPI driver's own paramstyle is, e.g. `?` for sqlite, `%s` for
-psycopg2 -- passed through as-is, matching `sql_asset`'s convention).
+`params` accepts a dict (named placeholders -- either SQLAlchemy's native `:name` style or
+psycopg2/pyformat `%(name)s` style, e.g. `"WHERE id = %(id)s"` with `{"id": 1}`; both work,
+translated internally before being sent to SQLAlchemy) or a list/tuple (positional
+placeholders -- whatever the underlying DBAPI driver's own paramstyle is, e.g. `?` for
+sqlite, `%s` for psycopg2 -- passed through as-is, matching `sql_asset`'s convention). The
+`%(name)s` -> `:name` translation only ever matches that exact shape (a `%` immediately
+followed by `(word)s`), so a literal `%` elsewhere in the query -- a `LIKE '%foo%'` pattern,
+a literal `'100%'` string -- is never touched, even in the same query string as a real
+`%(name)s` placeholder.
 
 `execute(..., autocommit=False)` skips the final commit -- since each call opens and
 closes its own connection, this only lets you observe a statement's effect within that one
@@ -83,9 +100,10 @@ result set fully into memory.
 
 `execute_many(statements, params_list=None)` runs several statements inside ONE
 transaction -- all commit together, or all roll back together if any one of them raises --
-and returns each statement's rows (`list[list[dict]]`, same order as `statements`). Use this
-instead of several separate `execute()` calls whenever the statements need to succeed or
-fail as a group:
+and returns each statement's result (`list[list[dict] | None]`, same order as
+`statements`: a row list for a statement that produced a result set, `None` for one that
+didn't, same distinction as `execute()`). Use this instead of several separate `execute()`
+calls whenever the statements need to succeed or fail as a group:
 
 ```python
 rows = sql_url_resource.execute_many(
@@ -119,12 +137,14 @@ df = sql_url_resource.get_pandas_df("SELECT * FROM users")                      
 n = sql_url_resource.insert_rows("users", [(3, "Cy", True)], target_fields=["id", "name", "active"])
 
 # A ';'-separated multi-statement string, or an explicit list -- return_last=True (default)
-# returns only the last statement's rows, matching Airflow's own default.
+# returns only the last statement's result, matching Airflow's own default. A statement with
+# no result set (e.g. the CREATE TABLE below, if it were last) returns None, not [].
 result = sql_url_resource.run("CREATE TABLE t (id INTEGER); INSERT INTO t VALUES (1); SELECT * FROM t")
 ```
 
-- `get_records(query, params=None, max_rows=None) -> list[tuple]` -- same as `execute()` but
-  rows come back as tuples (positional order) instead of dicts.
+- `get_records(query, params=None, max_rows=None) -> list[tuple] | None` -- same as
+  `execute()` but rows come back as tuples (positional order) instead of dicts; `None` for a
+  statement with no result set, `[]` for a real query that matched zero rows.
 - `get_first(query, params=None) -> tuple | None` -- first row only, or `None`.
 - `get_pandas_df(query, params=None) -> pandas.DataFrame` -- optional dependency; raises a
   clear `ImportError` if `pandas` isn't installed.
@@ -134,6 +154,7 @@ result = sql_url_resource.run("CREATE TABLE t (id INTEGER); INSERT INTO t VALUES
   implemented for sqlite (`INSERT OR REPLACE`); other dialects raise `NotImplementedError`
   rather than silently emitting a plain insert that would hit a constraint violation instead.
 - `run(sql, parameters=None, autocommit=None, return_last=True)` -- a single statement, a
-  `;`-separated multi-statement string, or an explicit `list[str]`. Splitting a string on `;`
-  is a plain text split, not a SQL parser -- pass a `list[str]` if any statement contains a
+  `;`-separated multi-statement string, or an explicit `list[str]`. Each statement's result is
+  `None` (no result set) or a row list, same distinction as `execute()`. Splitting a string on
+  `;` is a plain text split, not a SQL parser -- pass a `list[str]` if any statement contains a
   literal semicolon.

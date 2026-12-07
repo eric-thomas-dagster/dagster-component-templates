@@ -49,18 +49,35 @@ def test_execute_parameterized_query(mod, db_url):
     assert rows == [{"name": "Ada"}]
 
 
-def test_execute_ddl_commits_and_returns_empty_list(mod, db_url):
+def test_execute_ddl_commits_and_returns_none(mod, db_url):
+    """A statement with no result set (DDL/DML) returns None, not [] -- distinguishing
+    it from a real SELECT that matched zero rows (see test below)."""
     resource = mod.SQLUrlResource(connection_url=db_url)
 
     result = resource.execute("CREATE TABLE t (id INTEGER)")
-    assert result == []
+    assert result is None
 
     # A second, separate resource instance (fresh connection) sees the committed DDL --
     # proves commit() actually happened, not just that the first connection saw its own write.
     resource2 = mod.SQLUrlResource(connection_url=db_url)
-    resource2.execute("INSERT INTO t (id) VALUES (:id)", {"id": 7})
+    insert_result = resource2.execute("INSERT INTO t (id) VALUES (:id)", {"id": 7})
+    assert insert_result is None
     rows = resource2.execute("SELECT id FROM t")
     assert rows == [{"id": 7}]
+
+
+def test_execute_select_matching_zero_rows_returns_empty_list_not_none(mod, db_url):
+    """A real query that matches nothing returns [] -- distinct from the None a
+    no-result-set statement (DDL/DML) returns above. This is the gap being closed:
+    a caller can now tell "ran fine, wasn't a query" apart from "was a query, found
+    nothing"."""
+    resource = mod.SQLUrlResource(connection_url=db_url)
+    resource.execute("CREATE TABLE t (id INTEGER)")
+
+    rows = resource.execute("SELECT id FROM t WHERE id = 999")
+
+    assert rows == []
+    assert rows is not None
 
 
 def test_get_engine_escape_hatch_is_a_real_sqlalchemy_engine(mod, db_url):
@@ -179,6 +196,10 @@ def test_execute_many_commits_all_statements_together(mod, db_url):
         "SELECT id, name FROM t3",
     ], [None, {"id": 1, "name": "Ada"}, None])
 
+    # Non-row-returning statements (DDL/INSERT) report None, not [], same distinction
+    # as execute().
+    assert results[0] is None
+    assert results[1] is None
     assert results[2] == [{"id": 1, "name": "Ada"}]
 
     # A second, separate resource instance sees the committed rows.
@@ -373,6 +394,66 @@ def test_run_multi_statement_return_last_false(mod, db_url):
 
     assert len(result) == 3
     assert result[-1] == [{"id": 1}]
+
+
+def test_run_single_ddl_statement_returns_none(mod, db_url):
+    resource = mod.SQLUrlResource(connection_url=db_url)
+
+    result = resource.run("CREATE TABLE t5 (id INTEGER)")
+
+    assert result is None
+
+
+def test_run_multi_statement_return_last_false_reports_none_for_non_row_statements(mod, db_url):
+    resource = mod.SQLUrlResource(connection_url=db_url)
+
+    result = resource.run(
+        "CREATE TABLE t6 (id INTEGER); INSERT INTO t6 (id) VALUES (1); SELECT id FROM t6",
+        return_last=False,
+    )
+
+    assert result[0] is None
+    assert result[1] is None
+    assert result[2] == [{"id": 1}]
+
+
+def test_execute_pyformat_dict_params(mod, db_url):
+    """psycopg2/pyformat-style %(name)s placeholders work with a dict params value,
+    in addition to the existing SQLAlchemy :name style."""
+    resource = mod.SQLUrlResource(connection_url=db_url)
+    _seed(resource, mod)
+
+    rows = resource.execute("SELECT name FROM users WHERE id = %(id)s", {"id": 2})
+
+    assert rows == [{"name": "Bea"}]
+
+
+def test_execute_pyformat_dict_params_insert(mod, db_url):
+    resource = mod.SQLUrlResource(connection_url=db_url)
+    resource.execute("CREATE TABLE t7 (id INTEGER, name TEXT)")
+
+    result = resource.execute("INSERT INTO t7 (id, name) VALUES (%(id)s, %(name)s)", {"id": 1, "name": "Cy"})
+
+    assert result is None
+    rows = resource.execute("SELECT id, name FROM t7")
+    assert rows == [{"id": 1, "name": "Cy"}]
+
+
+def test_execute_pyformat_params_does_not_corrupt_literal_percent_in_like_pattern(mod, db_url):
+    """A literal '%' inside a LIKE pattern (not a %(name)s placeholder) must survive
+    the pyformat-to-named translation untouched, even when a real %(name)s
+    placeholder is present elsewhere in the same query."""
+    resource = mod.SQLUrlResource(connection_url=db_url)
+    resource.execute("CREATE TABLE t8 (id INTEGER, name TEXT)")
+    resource.execute("INSERT INTO t8 (id, name) VALUES (:id, :name)", {"id": 1, "name": "foobar"})
+    resource.execute("INSERT INTO t8 (id, name) VALUES (:id, :name)", {"id": 2, "name": "nomatch"})
+
+    rows = resource.execute(
+        "SELECT name FROM t8 WHERE id = %(id)s AND name LIKE '%foo%'",
+        {"id": 1},
+    )
+
+    assert rows == [{"name": "foobar"}]
 
 
 def test_run_explicit_statement_list(mod, db_url):

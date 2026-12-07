@@ -412,10 +412,13 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     dry_run: bool = Field(
         default=False,
-        description="If true, download and parse each matched file (so logs show real row/column counts) but skip "
-                    "BOTH pre_copy_script and the actual write to the destination table -- nothing reaches the "
-                    "database. Use to validate a new wildcard/column_mapping/dtype_mapping config before trusting "
-                    "it with real writes.",
+        description="If true, validates config and logs the container/blob path(s) (or, in wildcard mode, the "
+                    "pattern) that WOULD be read and the destination table(s) they'd be written to, WITHOUT ever "
+                    "touching Azure -- no credentials are resolved, no BlobServiceClient is constructed, and no "
+                    "download or listing call is made. pre_copy_script and the actual write to the destination "
+                    "table are also skipped; nothing reaches the database. Use to validate a new "
+                    "wildcard/column_mapping/dtype_mapping config, or that credentials/paths are wired correctly, "
+                    "without needing live Azure access or a real row/column count from the file itself.",
     )
     column_mapping: Optional[dict] = Field(default=None, description="Rename columns: {old: new}")
     group_name: Optional[str] = Field(default="ingestion", description="Asset group name")
@@ -689,6 +692,83 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             from sqlalchemy import create_engine
 
             db_url = _resolve_db_url(context, _self.resource_key, _self.database_url, _self.database_url_env_var)
+            engine = create_engine(db_url)
+
+            dtype_mapping = None
+            if _self.dtype_mapping:
+                import json
+                try:
+                    dtype_mapping = json.loads(_self.dtype_mapping)
+                except json.JSONDecodeError as e:
+                    raise ValueError(f"ADLSToDatabaseAssetComponent: dtype_mapping is not valid JSON: {e}") from e
+
+            effective_container = config.container_name or _self.container_name
+            if not effective_container:
+                raise ValueError(
+                    "ADLSToDatabaseAssetComponent: no container_name -- set it via run_config "
+                    "(e.g. from adls_monitor) or statically on the component."
+                )
+
+            def _resolve_blob_name(partition_key):
+                blob_name = config.blob_name or _self.blob_name
+                if not blob_name:
+                    raise ValueError(
+                        "ADLSToDatabaseAssetComponent: no blob_name -- set it via run_config "
+                        "(e.g. from adls_monitor) or statically on the component."
+                    )
+                if partition_key is not None:
+                    blob_name = blob_name.replace("{partition_key}", partition_key)
+                return blob_name
+
+            def _resolve_table_name(partition_key):
+                table_name = _self.table_name
+                if partition_key is not None:
+                    table_name = table_name.replace("{partition_key}", partition_key)
+                return table_name
+
+            if _self.dry_run:
+                # Validate config/connectivity WITHOUT ever touching Azure: no credentials are
+                # resolved and no BlobServiceClient is constructed at all -- not even a listing
+                # call for wildcard mode. This is deliberately the simplest, truest-to-the-word
+                # reading of dry_run (a user validating config shouldn't need live Azure access
+                # just to dry-run this asset): report the container/blob path(s) -- and, for
+                # wildcard mode, the pattern -- that WOULD have been read, make zero Azure calls.
+                if _self.wildcard:
+                    prefix = _self.blob_name.rstrip("/")
+                    pattern = (
+                        f"{effective_container}/{prefix}/**/{_self.wildcard}"
+                        if _self.recursive else f"{effective_container}/{prefix}/{_self.wildcard}"
+                    )
+                    context.log.info(
+                        f"dry_run: would list blobs under {pattern} and read every match -- "
+                        "skipping Azure entirely (no credentials resolved, no listing or download call made)."
+                    )
+                    would_read = [pattern]
+                    tables = [f"{_self.schema_name + '.' if _self.schema_name else ''}{_self.table_name}"]
+                else:
+                    partition_keys = [None]
+                    if context.has_partition_key or context.has_partition_key_range:
+                        partition_keys = list(context.partition_keys)
+                    would_read = []
+                    tables = []
+                    for pk in partition_keys:
+                        blob_name = _resolve_blob_name(pk)
+                        table_name = _resolve_table_name(pk)
+                        dest = f"{_self.schema_name + '.' if _self.schema_name else ''}{table_name}"
+                        context.log.info(
+                            f"dry_run: would read {effective_container}/{blob_name} and write to {dest} -- "
+                            "skipping Azure entirely (no credentials resolved, no blob downloaded)."
+                        )
+                        would_read.append(f"{effective_container}/{blob_name}")
+                        tables.append(dest)
+                    tables = sorted(set(tables))
+                return dg.MaterializeResult(metadata={
+                    "dry_run": True,
+                    "container": effective_container,
+                    "would_read": would_read if len(would_read) != 1 else would_read[0],
+                    "table": tables[0] if len(tables) == 1 else tables,
+                    "file_format": _self.file_format,
+                })
 
             if _self.azure_account_url_env_var:
                 # A full, already-authenticated account URL (e.g. a SAS URL with the token in its own
@@ -716,15 +796,6 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     account_url=f"https://{account_name}.blob.core.windows.net",
                     credential=account_key,
                 )
-            engine = create_engine(db_url)
-
-            dtype_mapping = None
-            if _self.dtype_mapping:
-                import json
-                try:
-                    dtype_mapping = json.loads(_self.dtype_mapping)
-                except json.JSONDecodeError as e:
-                    raise ValueError(f"ADLSToDatabaseAssetComponent: dtype_mapping is not valid JSON: {e}") from e
 
             # pre_copy_script runs ONCE per distinct destination table this asset run writes to -- not once
             # per source file. Matters in wildcard mode (every matched blob shares one table_name): running a
@@ -792,28 +863,18 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     df = df.rename(columns=_self.column_mapping)
 
                 dest = f"{_self.schema_name + '.' if _self.schema_name else ''}{table_name}"
-                if _self.dry_run:
-                    context.log.info(f"dry_run: would write {len(df)} rows to {dest} (pre_copy_script skipped, nothing written)")
-                else:
-                    pre_copy_key = (_self.schema_name, table_name)
-                    if _self.pre_copy_script and pre_copy_key not in _pre_copy_done:
-                        from sqlalchemy import text
-                        with engine.begin() as conn:
-                            conn.execute(text(_self.pre_copy_script))
-                        _pre_copy_done.add(pre_copy_key)
-                        context.log.info(f"Ran pre_copy_script against {dest}")
+                pre_copy_key = (_self.schema_name, table_name)
+                if _self.pre_copy_script and pre_copy_key not in _pre_copy_done:
+                    from sqlalchemy import text
+                    with engine.begin() as conn:
+                        conn.execute(text(_self.pre_copy_script))
+                    _pre_copy_done.add(pre_copy_key)
+                    context.log.info(f"Ran pre_copy_script against {dest}")
 
-                    df.to_sql(table_name, con=engine, schema=_self.schema_name,
-                              if_exists=_self.if_exists, index=False, method="multi", chunksize=1000)
-                    context.log.info(f"Wrote {len(df)} rows to {dest}")
+                df.to_sql(table_name, con=engine, schema=_self.schema_name,
+                          if_exists=_self.if_exists, index=False, method="multi", chunksize=1000)
+                context.log.info(f"Wrote {len(df)} rows to {dest}")
                 return {"df": df, "blob_name": blob_name, "table_name": table_name, "fmt": fmt}
-
-            effective_container = config.container_name or _self.container_name
-            if not effective_container:
-                raise ValueError(
-                    "ADLSToDatabaseAssetComponent: no container_name -- set it via run_config "
-                    "(e.g. from adls_monitor) or statically on the component."
-                )
 
             if _self.wildcard:
                 # Static wildcard mode: every blob under blob_name (a directory prefix) matching
@@ -842,23 +903,6 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 partition_keys = [None]
                 if context.has_partition_key or context.has_partition_key_range:
                     partition_keys = list(context.partition_keys)
-
-                def _resolve_blob_name(partition_key):
-                    blob_name = config.blob_name or _self.blob_name
-                    if not blob_name:
-                        raise ValueError(
-                            "ADLSToDatabaseAssetComponent: no blob_name -- set it via run_config "
-                            "(e.g. from adls_monitor) or statically on the component."
-                        )
-                    if partition_key is not None:
-                        blob_name = blob_name.replace("{partition_key}", partition_key)
-                    return blob_name
-
-                def _resolve_table_name(partition_key):
-                    table_name = _self.table_name
-                    if partition_key is not None:
-                        table_name = table_name.replace("{partition_key}", partition_key)
-                    return table_name
 
                 results = [
                     _read_and_write(effective_container, _resolve_blob_name(pk), _resolve_table_name(pk))

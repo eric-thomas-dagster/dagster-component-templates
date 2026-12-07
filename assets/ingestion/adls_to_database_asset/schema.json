@@ -445,7 +445,7 @@
     "dry_run": {
       "type": "boolean",
       "label": "Dry Run",
-      "description": "If true, download and parse each matched file (so logs show real row/column counts) but skip BOTH pre_copy_script and the actual write to the destination table -- nothing reaches the database. Use to validate a new wildcard/column_mapping/dtype_mapping config before trusting it with real writes.",
+      "description": "If true, validates config and logs the container/blob path(s) (or, in wildcard mode, the pattern) that WOULD be read and the destination table(s) they'd be written to, WITHOUT ever touching Azure -- no credentials are resolved, no BlobServiceClient is constructed, and no download or listing call is made. pre_copy_script and the actual write to the destination table are also skipped; nothing reaches the database. Use to validate a new wildcard/column_mapping/dtype_mapping config, or that credentials/paths are wired correctly, without needing live Azure access or a real row/column count from the file itself.",
       "required": false
     },
     "azure_sas_token_env_var": {

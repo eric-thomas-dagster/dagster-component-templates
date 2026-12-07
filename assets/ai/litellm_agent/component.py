@@ -15,6 +15,7 @@ The agent loop is the standard tool-calling shape:
 Output is a Python dict (loaded by IO manager) carrying the final answer,
 full transcript, and tool-call/iteration counts.
 """
+import hashlib
 from typing import Any, Dict, List, Literal, Optional, Union
 import dagster as dg
 from dagster import (
@@ -172,6 +173,40 @@ class MCPServerSpec(dg.Model, dg.Resolvable):
             )
         return self
 
+
+def _mcp_server_identifier(spec: "MCPServerSpec") -> str:
+    """Definition-time identity of one `mcp_servers[]` entry, for `_agent_code_version` hashing.
+
+    A `server_resource_key` entry contributes only the key string itself -- the shared
+    MCPServerResource component's own command/url isn't resolvable here (it's only read from
+    `context.resources` at materialization time, inside the asset body, not at this component's
+    `build_defs` time); that resource's own config changes mark ITS consumers stale, not this
+    field. An inline entry contributes name + transport + command/url, which fully determine what
+    gets started."""
+    if spec.server_resource_key:
+        return f"resource:{spec.server_resource_key}"
+    return f"inline:{spec.name}|{spec.type}|{spec.command or spec.url or ''}"
+
+
+def _agent_code_version(prompt: str, model: str, mcp_servers: List["MCPServerSpec"]) -> str:
+    """Dagster `code_version` for a litellm_agent asset -- a deterministic fingerprint of the
+    agent's STATIC, definition-time config: prompt text + model name + the configured
+    `mcp_servers` list (name/transport/command/url, or `resource_key` for a shared server).
+    Editing the prompt, swapping the model, or changing which MCP servers are configured all
+    change this value, so Dagster's freshness/staleness tracking (and anything downstream that
+    keys off `code_version`, e.g. `AutomationCondition.code_version_changed()`) sees the asset as
+    stale the next time it runs.
+
+    Deliberately NOT included, and NOT derivable here: the live tool set an MCP server actually
+    exposes. That list is only discovered at RUN time (`session.list_tools()`, inside `_run_agent`,
+    after each server's own initialize handshake) -- `build_defs`/component-resolve time never
+    sees it, and Dagster evaluates `code_version` as a plain static string once at definition time,
+    so it cannot depend on anything only known at run time. If an MCP server adds, removes, or
+    changes a tool's schema WITHOUT any change to this component's own prompt/model/mcp_servers
+    config, `code_version` will NOT change -- that drift is invisible to this fingerprint."""
+    identifiers = sorted(_mcp_server_identifier(s) for s in mcp_servers)
+    payload = f"{prompt}|{model}|{identifiers}"
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:12]
 
 
 # BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
@@ -688,6 +723,11 @@ class LiteLLMAgentComponent(Component, Model, Resolvable):
         _skill_resource_keys = set(skill_keys or [])
         _required_resource_keys = _mcp_resource_keys | _skill_resource_keys
 
+        # Static-config fingerprint (prompt + model + configured mcp_servers list) -- see
+        # _agent_code_version's own docstring for exactly what this does and does NOT capture
+        # (notably: not the live tool set an MCP server negotiates at run time).
+        _code_version = _agent_code_version(prompt, model, mcp_servers)
+
         @asset(
             key=AssetKey.from_user_string(asset_name),
             partitions_def=partitions_def,
@@ -699,6 +739,7 @@ class LiteLLMAgentComponent(Component, Model, Resolvable):
             retry_policy=_retry_policy,
             deps=[AssetKey.from_user_string(k) for k in (self.deps or [])],
             required_resource_keys=_required_resource_keys or None,
+            code_version=_code_version,
         )
         def _agent_asset(context: AssetExecutionContext) -> Dict[str, Any]:
             import asyncio

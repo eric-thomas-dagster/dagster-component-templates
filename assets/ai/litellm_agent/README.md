@@ -58,6 +58,30 @@ Materialization metadata surfaces `final_answer` (as markdown), `iterations`, `t
 
 ---
 
+## `code_version` (staleness tracking)
+
+The asset sets Dagster's `code_version` to a deterministic hash of this component's STATIC,
+definition-time config: `prompt` text + `model` + the configured `mcp_servers` list (each entry's
+name/transport/command/url, or just the `resource_key` string for a `server_resource_key` entry).
+Editing the prompt, swapping the model, adding/removing/reordering-doesn't-matter an MCP server
+entry all change this value -- so Dagster's freshness/staleness tracking, and anything downstream
+keyed off `code_version` (e.g. `AutomationCondition.code_version_changed()`), correctly sees the
+asset as stale the next time it runs.
+
+**What it does NOT capture:** the live tool set an MCP server actually exposes. The real tool
+list is only discovered at **run time** -- inside the agent loop, after each server's own
+`initialize()`/`list_tools()` handshake completes -- never at `build_defs`/component-resolve
+time, and `code_version` is a plain static string Dagster evaluates once at definition time. So if
+an MCP server adds, removes, or changes a tool's schema without any change to this component's own
+`prompt`/`model`/`mcp_servers` config, `code_version` will **not** change -- that drift is
+invisible to this fingerprint. This matters most for `server_resource_key` entries: the hash
+includes only the resource key string itself (not the shared `MCPServerResourceComponent`'s own
+command/url, which isn't resolvable until `context.resources` is available at materialization
+time), so two agents referencing the same key always hash identically regardless of what that
+resource's server happens to expose live.
+
+---
+
 ## MCP server config
 
 Each entry in `mcp_servers` is one server connection:

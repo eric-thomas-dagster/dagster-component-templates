@@ -256,6 +256,49 @@ def test_snowflake_error_text_reaches_the_failure(monkeypatch):
     assert state.status == "FAILED" and "does not exist" in state.message
 
 
+# --- Shared AWS client helper -------------------------------------------------
+
+
+def test_aws_client_requires_a_region():
+    pytest.importorskip("boto3")
+    with pytest.raises(ValueError):
+        mod._aws_client("glue", None, None, None, None, None)
+
+
+def test_aws_client_omits_credential_kwargs_when_unset(monkeypatch):
+    boto3 = pytest.importorskip("boto3")
+    captured = {}
+
+    class _FakeSession:
+        def __init__(self, **kw):
+            captured.update(kw)
+
+        def client(self, service):
+            return SimpleNamespace(service=service)
+
+    monkeypatch.setattr(boto3, "Session", _FakeSession)
+    mod._aws_client("glue", "us-east-1", None, None, None, None)
+    assert captured == {"region_name": "us-east-1"}
+
+
+def test_aws_client_reads_explicit_credentials_from_env(monkeypatch):
+    boto3 = pytest.importorskip("boto3")
+    captured = {}
+
+    class _FakeSession:
+        def __init__(self, **kw):
+            captured.update(kw)
+
+        def client(self, service):
+            return SimpleNamespace(service=service)
+
+    monkeypatch.setattr(boto3, "Session", _FakeSession)
+    monkeypatch.setenv("AK", "ak-val")
+    monkeypatch.setenv("SK", "sk-val")
+    mod._aws_client("glue", "us-east-1", None, "AK", "SK", None)
+    assert captured == {"region_name": "us-east-1", "aws_access_key_id": "ak-val", "aws_secret_access_key": "sk-val"}
+
+
 # --- Kubernetes Jobs -----------------------------------------------------------
 
 
@@ -363,6 +406,90 @@ def test_kubernetes_job_end_to_end(instance, monkeypatch):
     assert batch.create_namespaced_job.call_args.kwargs["namespace"] == "batch"
     [mat] = h.materializations()
     assert mat.asset_materialization.metadata["kubernetes_job_name"].text
+
+
+# --- AWS Step Functions ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(("status", "mapped"), [
+    ("RUNNING", "RUNNING"), ("PENDING_REDRIVE", "RUNNING"), ("SUCCEEDED", "SUCCEEDED"),
+    ("FAILED", "FAILED"), ("TIMED_OUT", "TIMED_OUT"), ("ABORTED", "CANCELED"),
+])
+def test_step_functions_status_mapping(status, mapped, monkeypatch):
+    pytest.importorskip("boto3")
+    client = MagicMock()
+    client.describe_execution.return_value = {"status": status}
+    backend = mod._StepFunctionsBackend(SimpleNamespace())
+    monkeypatch.setattr(backend, "_client", lambda: client)
+    assert backend.poll({"execution_arn": "arn:x"}).status == mapped
+
+
+def test_step_functions_submit_requires_state_machine_arn():
+    pytest.importorskip("boto3")
+    backend = mod._StepFunctionsBackend(SimpleNamespace(step_functions_state_machine_arn=None))
+    with pytest.raises(ValueError):
+        backend.submit(SimpleNamespace(), {})
+
+
+def test_step_functions_submit_renders_input_and_substitutes_partitions(monkeypatch):
+    pytest.importorskip("boto3")
+    client = MagicMock()
+    client.start_execution.return_value = {"executionArn": "arn:aws:states:us-east-1:1:execution:sm:run1"}
+    c = mod.DeferredExternalJobComponent(
+        asset_name="x", backend="step_functions",
+        step_functions_state_machine_arn="arn:aws:states:us-east-1:1:stateMachine:sm",
+        step_functions_input={"date": "{partition_date}", "n": 3},
+    )
+    backend = mod._StepFunctionsBackend(c)
+    monkeypatch.setattr(backend, "_client", lambda: client)
+    handle = backend.submit(SimpleNamespace(run=SimpleNamespace(run_id="run-id-1234")), {"partition_date": "2026-12-01"})
+    sent = json.loads(client.start_execution.call_args.kwargs["input"])
+    assert sent == {"date": "2026-12-01", "n": 3}
+    assert handle == {"execution_arn": "arn:aws:states:us-east-1:1:execution:sm:run1"}
+
+
+def test_step_functions_collect_parses_output(monkeypatch):
+    pytest.importorskip("boto3")
+    client = MagicMock()
+    client.describe_execution.return_value = {"status": "SUCCEEDED", "output": json.dumps({"rows": 5})}
+    backend = mod._StepFunctionsBackend(SimpleNamespace())
+    monkeypatch.setattr(backend, "_client", lambda: client)
+    [result] = backend.collect(SimpleNamespace(), {"execution_arn": "arn:x"}, mod.JobState(mod.SUCCEEDED, metadata={}))
+    assert result.metadata["step_functions_output"].data == {"rows": 5}
+
+
+def test_step_functions_cancel_stops_execution(monkeypatch):
+    pytest.importorskip("boto3")
+    client = MagicMock()
+    backend = mod._StepFunctionsBackend(SimpleNamespace())
+    monkeypatch.setattr(backend, "_client", lambda: client)
+    backend.cancel({"execution_arn": "arn:x"})
+    client.stop_execution.assert_called_once_with(executionArn="arn:x")
+
+
+def test_step_functions_end_to_end(instance, monkeypatch):
+    pytest.importorskip("boto3")
+    client = MagicMock()
+    client.start_execution.return_value = {"executionArn": "arn:aws:states:us-east-1:1:execution:sm:x"}
+    calls = {"n": 0}
+
+    def _describe(**kw):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return {"status": "RUNNING"}
+        return {"status": "SUCCEEDED", "output": json.dumps({"rows": 9})}
+
+    client.describe_execution.side_effect = _describe
+    monkeypatch.setattr(mod._StepFunctionsBackend, "_client", lambda self: client)
+
+    h = Harness(mod, instance, asset_name="sfn_pipeline", backend="step_functions",
+                step_functions_state_machine_arn="arn:aws:states:us-east-1:1:stateMachine:sm",
+                step_functions_input={"d": "{partition_date}"},
+                partition_type="daily", partition_start="2026-12-01")
+    collect = _cycle(h, partition_key="2026-12-01")
+    assert collect.success
+    [mat] = h.materializations("2026-12-01")
+    assert mat.asset_materialization.metadata["step_functions_output"].data == {"rows": 9}
 
 
 def test_unknown_backend_is_rejected_by_the_schema():

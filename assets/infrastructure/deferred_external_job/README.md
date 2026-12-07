@@ -129,6 +129,13 @@ Details that matter:
 | `kubernetes_job_kubeconfig_file` | `str` | — | Path to a kubeconfig file for out-of-cluster execution (e.g. a local dev machine or a CI runner outside the target cluster). When set, in-cluster config loading is disabled in favor of this file. |
 | `kubernetes_job_kube_context` | `str` | — | Context within kubernetes_job_kubeconfig_file to use. Ignored if that field is unset. |
 | `kubernetes_job_in_cluster` | `bool` | — | Force in-cluster service-account config (True) or local kubeconfig discovery -- ~/.kube/config or $KUBECONFIG -- (False) when kubernetes_job_kubeconfig_file is unset. Leave unset to assume in-cluster (this component's hi… _(full docs in schema.json + component README)_ |
+| `step_functions_state_machine_arn` | `str` | — | ARN of the Step Functions state machine to start. Required for backend 'step_functions'. |
+| `step_functions_input` | `Dict[str, Any]` | — | StartExecution input, rendered to JSON. {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled into string values. |
+| `step_functions_aws_region` | `str` | — | AWS region. Set this or step_functions_aws_region_env_var. |
+| `step_functions_aws_region_env_var` | `str` | — | Env var holding the AWS region. |
+| `step_functions_aws_access_key_id_env_var` | `str` | — | Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain. |
+| `step_functions_aws_secret_access_key_env_var` | `str` | — | Env var holding an AWS secret access key. |
+| `step_functions_aws_session_token_env_var` | `str` | — | Env var holding an AWS session token, for temporary credentials. |
 | `sensor_interval_seconds` | `int` | `30` | How often the collector sensor polls running jobs. |
 | `max_polls_per_tick` | `int` | `200` | Most jobs polled per sensor tick; a longer backlog is worked through across ticks. |
 | `skip_if_in_flight` | `bool` | `true` | Skip a new submission while a job for the same partition is still running (protects against automation re-requests and repeated clicks). |
@@ -194,6 +201,17 @@ The statement runs with `execute_async` and is tracked by query ID. Partition va
 
 Builds and creates a real Kubernetes `Job` (via `BatchV1Api.create_namespaced_job`) -- there's no pre-existing Job to point at, unlike `k8s_job_asset`, which runs synchronously in the same run via `execute_k8s_job`. The collector sensor polls `read_namespaced_job_status`; a `Complete`/`Failed` condition on the Job is checked first (more reliable right after the last pod exits than the raw `succeeded`/`failed` counts, which can lag by a tick), falling back to those counts. On success, the last `kubernetes_job_log_tail_lines` of the Job's pod log are attached as metadata (`kubernetes_job_fetch_pod_logs: false` to skip). Kubeconfig/in-cluster resolution follows the same `kubernetes_job_kubeconfig_file` / `kubernetes_job_in_cluster` / `kubernetes_job_kube_context` precedence as `k8s_job_asset`. Each submission gets a fresh, randomly-suffixed Job name -- unlike Databricks, a retried submit run creates a new Job rather than reusing one.
 
+### AWS Step Functions
+
+```yaml
+  backend: step_functions
+  step_functions_state_machine_arn: arn:aws:states:us-east-1:123456789012:stateMachine:daily-trades
+  step_functions_input: {run_date: "{partition_date}"}
+  step_functions_aws_region: us-east-1
+```
+
+`StartExecution` is called once; the collector sensor polls `DescribeExecution` (there's no batch-describe operation for executions). `status` maps `RUNNING`/`PENDING_REDRIVE` to running, `SUCCEEDED` to success, `TIMED_OUT` to this component's own timed-out state, `ABORTED` to cancelled, and anything else to failed. On success, `DescribeExecution`'s `output` (JSON) is attached as `step_functions_output` metadata. Credentials default to the code location's own IAM role / boto3's default chain; set `step_functions_aws_access_key_id_env_var` / `step_functions_aws_secret_access_key_env_var` / `step_functions_aws_session_token_env_var` to use explicit credentials instead.
+
 ## Dagster Pipes on Databricks
 
 Set `databricks_pipes_volume` (a Unity Catalog volume path). The job then receives `DAGSTER_PIPES_CONTEXT` and `DAGSTER_PIPES_MESSAGES` as job parameters. The context is passed inline, and messages are written to a file on the volume:
@@ -211,7 +229,7 @@ The collect run downloads that file and replays it through Dagster's own `PipesM
 
 ## Partition tokens
 
-`{partition_key}`, `{partition_date}`, `{partition_start}` and `{partition_end}` are filled into `databricks_job_parameters`, `dbt_cloud_steps_override` and `kubernetes_job_env_vars`/`kubernetes_job_args`. For Snowflake, bind them as `%(partition_date)s` and so on. Partitioned Databricks runs also get a `partition_key` job parameter.
+`{partition_key}`, `{partition_date}`, `{partition_start}` and `{partition_end}` are filled into `databricks_job_parameters`, `dbt_cloud_steps_override`, `kubernetes_job_env_vars`/`kubernetes_job_args` and `step_functions_input`. For Snowflake, bind them as `%(partition_date)s` and so on. Partitioned Databricks runs also get a `partition_key` job parameter.
 
 ## Limitations
 
@@ -220,7 +238,8 @@ The collect run downloads that file and replays it through Dagster's own `PipesM
 - **One partition per run.** Single-run backfill policies (partition ranges) aren't supported.
 - **The collector sensor must be running** for submitted jobs to be collected. It starts `RUNNING` by default (`sensor_default_status`).
 - **Pending jobs live in the sensor cursor**, at about 200 bytes each. Hundreds in flight per asset is fine; tens of thousands is not.
-- **Retries:** Databricks submissions use an idempotency token per run and partition, so a retried submit run returns the same Databricks run. dbt Cloud, Snowflake and Kubernetes Job have no such token, so a retried submit run starts the job again.
+- **Retries:** Databricks submissions use an idempotency token per run and partition, so a retried submit run returns the same Databricks run. dbt Cloud, Snowflake, Kubernetes Job and Step Functions have no such token, so a retried submit run starts the job again.
+- **No batch polling for Step Functions.** `DescribeExecution` describes one execution at a time (there's no batch-describe operation), so the collector sensor polls them one at a time per tick (same as Databricks' and dbt Cloud's own `get_run`/runs endpoints, which are also single-item).
 
 ## Dependencies
 
@@ -228,4 +247,5 @@ The collect run downloads that file and replays it through Dagster's own `PipesM
 - `databricks-sdk`, only for `backend: databricks`
 - `snowflake-connector-python`, only for `backend: snowflake`
 - `kubernetes`, only for `backend: kubernetes_job`
+- `boto3`, only for `backend: step_functions`
 - `dagster-pipes` ships with `dagster`

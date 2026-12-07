@@ -28,7 +28,7 @@ parameters. The collect run downloads the file and replays it through Dagster's
 ``PipesMessageHandler``, so metadata, check results and logs land on the collect run
 as if they had streamed live.
 
-Also supports Kubernetes Jobs the same deferred way.
+Also supports Kubernetes Jobs and AWS Step Functions the same deferred way.
 
 Verified against the installed SDKs (not guessed): ``JobsAPI.run_now(job_id=...,
 job_parameters=..., idempotency_token=...) -> Wait[Run]`` whose ``.response`` is a
@@ -38,7 +38,10 @@ result_state, state_message)``; ``SnowflakeCursor.execute_async`` / ``.sfqid``,
 dbt Cloud Administrative API v2 run status codes 10 (success), 20 (error), 30 (cancelled);
 ``BatchV1Api.create_namespaced_job`` / ``read_namespaced_job_status`` -> ``V1Job.status``
 with ``.succeeded`` / ``.failed`` / ``.active`` counts and ``.conditions`` (``V1JobCondition``
-with ``type`` in ``Complete`` / ``Failed`` and ``status`` ``"True"``/``"False"``).
+with ``type`` in ``Complete`` / ``Failed`` and ``status`` ``"True"``/``"False"``); boto3
+``stepfunctions`` ``DescribeExecution`` status in ``RUNNING``, ``SUCCEEDED``, ``FAILED``,
+``TIMED_OUT``, ``ABORTED``, ``PENDING_REDRIVE`` (confirmed against the installed botocore
+service model).
 """
 import hashlib
 import json
@@ -331,6 +334,29 @@ class _SnowflakeBackend(_Backend):
             conn.close()
 
 
+def _aws_client(service: str, region: Optional[str], region_env_var: Optional[str],
+                 access_key_env_var: Optional[str], secret_key_env_var: Optional[str],
+                 session_token_env_var: Optional[str]):
+    """boto3 client shared by the Step Functions and Glue backends: region is explicit (literal
+    value or env var, required); credentials default to boto3's own chain (IAM role, ambient env
+    vars, ~/.aws/credentials) unless explicit credential env vars are set -- matching how this
+    registry's other AWS components (step_functions_asset, aws_glue) let the code location's own
+    role supply credentials rather than requiring them."""
+    import boto3
+
+    resolved_region = region or (_env(region_env_var, "region_env_var") if region_env_var else None)
+    if not resolved_region:
+        raise ValueError(f"An AWS region is required for {service} (set a *_region or *_region_env_var field).")
+    session_kwargs: Dict[str, Any] = {"region_name": resolved_region}
+    if access_key_env_var:
+        session_kwargs["aws_access_key_id"] = _env(access_key_env_var, "access_key_env_var")
+    if secret_key_env_var:
+        session_kwargs["aws_secret_access_key"] = _env(secret_key_env_var, "secret_key_env_var")
+    if session_token_env_var:
+        session_kwargs["aws_session_token"] = _env(session_token_env_var, "session_token_env_var")
+    return boto3.Session(**session_kwargs).client(service)
+
+
 def _k8s_load_config(kubeconfig_file: Optional[str], kube_context: Optional[str], in_cluster: Optional[bool]) -> None:
     """Mirrors k8s_job_asset's own kubeconfig/in-cluster precedence: an explicit kubeconfig_file
     always wins; otherwise in_cluster=False loads local kubeconfig discovery (~/.kube/config or
@@ -447,9 +473,67 @@ class _KubernetesJobBackend(_Backend):
         )
 
 
+class _StepFunctionsBackend(_Backend):
+    kind = "step_functions"
+    # Confirmed against the installed botocore service model's DescribeExecution output shape.
+    # PENDING_REDRIVE is a non-terminal state (the execution failed/timed out but is queued for a
+    # redrive/retry) -- treated as RUNNING rather than FAILED so the collect run doesn't fire
+    # while AWS may still bring the execution to a real terminal status.
+    _TERMINAL = {"SUCCEEDED": SUCCEEDED, "FAILED": FAILED, "TIMED_OUT": TIMED_OUT, "ABORTED": CANCELED}
+
+    def __init__(self, c: "DeferredExternalJobComponent"):
+        self.c = c
+
+    def _client(self):
+        c = self.c
+        return _aws_client(
+            "stepfunctions", c.step_functions_aws_region, c.step_functions_aws_region_env_var,
+            c.step_functions_aws_access_key_id_env_var, c.step_functions_aws_secret_access_key_env_var,
+            c.step_functions_aws_session_token_env_var,
+        )
+
+    def submit(self, context, tokens):
+        c = self.c
+        if not c.step_functions_state_machine_arn:
+            raise ValueError("step_functions_state_machine_arn is required for backend 'step_functions'.")
+        payload = _substitute_partition(dict(c.step_functions_input or {}), tokens)
+        name = f"dagster-{context.run.run_id[:8]}-{uuid.uuid4().hex[:8]}"
+        response = self._client().start_execution(
+            stateMachineArn=c.step_functions_state_machine_arn, name=name, input=json.dumps(payload),
+        )
+        return {"execution_arn": response["executionArn"]}
+
+    # poll_many is left as the base class default (one poll() call per handle): confirmed via the
+    # installed botocore stepfunctions service model that DescribeExecution takes a single
+    # executionArn and there is no batch-describe operation, unlike Databricks' get_run (also
+    # single) which this component already polls one-by-one for the same reason.
+    def poll(self, handle):
+        description = self._client().describe_execution(executionArn=handle["execution_arn"])
+        status = description["status"]
+        metadata = {"step_functions_execution_arn": handle["execution_arn"]}
+        if status in ("RUNNING", "PENDING_REDRIVE"):
+            return JobState(RUNNING, status, metadata)
+        return JobState(self._TERMINAL.get(status, FAILED), status, metadata)
+
+    def collect(self, context, handle, state):
+        metadata = dict(state.metadata)
+        description = self._client().describe_execution(executionArn=handle["execution_arn"])
+        raw_output = description.get("output")
+        if raw_output is not None:
+            try:
+                metadata["step_functions_output"] = dg.MetadataValue.json(json.loads(raw_output))
+            except (TypeError, ValueError):
+                metadata["step_functions_output"] = dg.MetadataValue.text(str(raw_output))
+        return [dg.MaterializeResult(metadata=metadata)]
+
+    def cancel(self, handle):
+        self._client().stop_execution(executionArn=handle["execution_arn"])
+
+
+
 _BACKENDS = {
     "databricks": _DatabricksBackend, "dbt_cloud": _DbtCloudBackend, "snowflake": _SnowflakeBackend,
-    "kubernetes_job": _KubernetesJobBackend,
+    "kubernetes_job": _KubernetesJobBackend, "step_functions": _StepFunctionsBackend,
 }
 
 
@@ -748,8 +832,8 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 
 
 class DeferredExternalJobComponent(dg.Component, dg.Model, dg.Resolvable):
-    """Run a long external job (Databricks, dbt Cloud, Snowflake, or a Kubernetes Job) as an
-    asset without holding a Dagster run open.
+    """Run a long external job (Databricks, dbt Cloud, Snowflake, a Kubernetes Job, or an AWS
+    Step Functions execution) as an asset without holding a Dagster run open.
 
     The asset's run starts the job and ends in seconds; a collector sensor polls the job from the
     code server; a short collect run materializes the asset (or fails) when the job finishes. No
@@ -771,7 +855,7 @@ class DeferredExternalJobComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     asset_name: str = Field(description="Asset key this component produces, e.g. 'analytics/daily_trades' (slash-separated for a multi-part key).")
-    backend: Literal["databricks", "dbt_cloud", "snowflake", "kubernetes_job"] = Field(description="The external system that runs the job.")
+    backend: Literal["databricks", "dbt_cloud", "snowflake", "kubernetes_job", "step_functions"] = Field(description="The external system that runs the job.")
 
     databricks_host: Optional[str] = Field(default=None, description="Databricks workspace URL, e.g. 'https://dbc-abc123.cloud.databricks.com'. Set this or databricks_host_env_var.")
     databricks_host_env_var: Optional[str] = Field(default=None, description="Env var holding the Databricks workspace URL.")
@@ -818,6 +902,14 @@ class DeferredExternalJobComponent(dg.Component, dg.Model, dg.Resolvable):
     kubernetes_job_kubeconfig_file: Optional[str] = Field(default=None, description="Path to a kubeconfig file for out-of-cluster execution (e.g. a local dev machine or a CI runner outside the target cluster). When set, in-cluster config loading is disabled in favor of this file.")
     kubernetes_job_kube_context: Optional[str] = Field(default=None, description="Context within kubernetes_job_kubeconfig_file to use. Ignored if that field is unset.")
     kubernetes_job_in_cluster: Optional[bool] = Field(default=None, description="Force in-cluster service-account config (True) or local kubeconfig discovery -- ~/.kube/config or $KUBECONFIG -- (False) when kubernetes_job_kubeconfig_file is unset. Leave unset to assume in-cluster (this component's historical default, matching k8s_job_asset's execute_k8s_job path).")
+
+    step_functions_state_machine_arn: Optional[str] = Field(default=None, description="ARN of the Step Functions state machine to start. Required for backend 'step_functions'.")
+    step_functions_input: Optional[Dict[str, Any]] = Field(default=None, description="StartExecution input, rendered to JSON. {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled into string values.")
+    step_functions_aws_region: Optional[str] = Field(default=None, description="AWS region. Set this or step_functions_aws_region_env_var.")
+    step_functions_aws_region_env_var: Optional[str] = Field(default=None, description="Env var holding the AWS region.")
+    step_functions_aws_access_key_id_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain.")
+    step_functions_aws_secret_access_key_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS secret access key.")
+    step_functions_aws_session_token_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS session token, for temporary credentials.")
 
     timeout_seconds: float = Field(default=86400, description="A job not finished after this many seconds is cancelled and its collect run fails.")
     sensor_interval_seconds: int = Field(default=30, description="How often the collector sensor polls running jobs.")

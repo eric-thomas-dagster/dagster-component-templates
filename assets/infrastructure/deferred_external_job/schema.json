@@ -550,6 +550,48 @@
       "label": "Kubernetes Job In Cluster",
       "description": "Force in-cluster service-account config (True) or local kubeconfig discovery -- ~/.kube/config or $KUBECONFIG -- (False) when kubernetes_job_kubeconfig_file is unset. Leave unset to assume in-cluster (this component's historical default, matching k8s_job_asset's execute_k8s_job path).",
       "required": false
+    },
+    "step_functions_state_machine_arn": {
+      "type": "string",
+      "label": "Step Functions State Machine Arn",
+      "description": "ARN of the Step Functions state machine to start. Required for backend 'step_functions'.",
+      "required": false
+    },
+    "step_functions_input": {
+      "type": "object",
+      "label": "Step Functions Input",
+      "description": "StartExecution input, rendered to JSON. {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled into string values.",
+      "required": false
+    },
+    "step_functions_aws_region": {
+      "type": "string",
+      "label": "Step Functions Aws Region",
+      "description": "AWS region. Set this or step_functions_aws_region_env_var.",
+      "required": false
+    },
+    "step_functions_aws_region_env_var": {
+      "type": "string",
+      "label": "Step Functions Aws Region Env Var",
+      "description": "Env var holding the AWS region.",
+      "required": false
+    },
+    "step_functions_aws_access_key_id_env_var": {
+      "type": "string",
+      "label": "Step Functions Aws Access Key Id Env Var",
+      "description": "Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain.",
+      "required": false
+    },
+    "step_functions_aws_secret_access_key_env_var": {
+      "type": "string",
+      "label": "Step Functions Aws Secret Access Key Env Var",
+      "description": "Env var holding an AWS secret access key.",
+      "required": false
+    },
+    "step_functions_aws_session_token_env_var": {
+      "type": "string",
+      "label": "Step Functions Aws Session Token Env Var",
+      "description": "Env var holding an AWS session token, for temporary credentials.",
+      "required": false
     }
   }
 }

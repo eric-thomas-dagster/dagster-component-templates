@@ -42,3 +42,9 @@ attributes:
   # kubernetes_job_env_vars: {RUN_DATE: "{partition_date}"}
   # kubernetes_job_cpu_limit: "2000m"
   # kubernetes_job_memory_limit: 4Gi
+
+  # AWS Step Functions instead:
+  # backend: step_functions
+  # step_functions_state_machine_arn: arn:aws:states:us-east-1:123456789012:stateMachine:daily-trades
+  # step_functions_input: {run_date: "{partition_date}"}
+  # step_functions_aws_region: us-east-1

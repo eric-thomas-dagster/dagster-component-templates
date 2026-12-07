@@ -43,7 +43,6 @@ class FakeSqlResource:
 
 def _comp(mod, resource, **kw):
     kw.setdefault("sensor_name", "watch")
-    kw.setdefault("connection_string_env_var", "DATABASE_URL")
     kw.setdefault("table_name", "orders")
     kw.setdefault("watermark_column", "updated_at")
     kw.setdefault("job_name", "process_job")
@@ -69,7 +68,7 @@ def _delete_requests(result):
 
 def test_rejects_unknown_partition_mode(mod):
     comp = mod.SQLMonitorSensorComponent(
-        sensor_name="s", connection_string_env_var="X", table_name="t", watermark_column="w",
+        sensor_name="s", table_name="t", watermark_column="w",
         job_name="j", resource_key="db", partition_mode="bogus",
     )
     with pytest.raises(ValueError, match="partition_mode"):
@@ -78,7 +77,7 @@ def test_rejects_unknown_partition_mode(mod):
 
 def test_dynamic_partition_requires_dynamic_partitions_name(mod):
     comp = mod.SQLMonitorSensorComponent(
-        sensor_name="s", connection_string_env_var="X", table_name="t", watermark_column="w",
+        sensor_name="s", table_name="t", watermark_column="w",
         job_name="j", resource_key="db", partition_mode="dynamic_partition",
     )
     with pytest.raises(ValueError, match="dynamic_partitions_name"):

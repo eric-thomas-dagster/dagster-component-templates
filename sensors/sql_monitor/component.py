@@ -26,7 +26,7 @@ from dagster import (
     Model,
 )
 from dagster._core.definitions.sensor_definition import DefaultSensorStatus
-from pydantic import Field
+from pydantic import Field, model_validator
 
 
 # BEGIN dynamic-partition pruning (inlined per component; keep copies identical — see tests/test_dynamic_partition_pruning.py)
@@ -88,9 +88,10 @@ class SQLMonitorSensorComponent(Component, Model, Resolvable):
 
     sensor_name: str = Field(description="Unique name for this sensor")
 
-    connection_string_env_var: str = Field(
+    connection_string_env_var: Optional[str] = Field(
+        default=None,
         description="Name of the environment variable containing the SQLAlchemy connection string "
-                    "(e.g., 'postgresql://user:pass@host:5432/db')"
+                    "(e.g., 'postgresql://user:pass@host:5432/db'). Set this OR resource_key, not both."
     )
 
     table_name: str = Field(
@@ -99,6 +100,20 @@ class SQLMonitorSensorComponent(Component, Model, Resolvable):
 
     watermark_column: Union[str, int] = Field(
         description="Column used to detect new/updated rows (e.g., 'updated_at', 'created_at', 'id')"
+    )
+
+    where_clause: Optional[str] = Field(
+        default=None,
+        description=(
+            "Optional static SQL condition appended to the sensor's own watermark filter "
+            "(e.g. \"status != 'cancelled'\" or \"region = 'us-east'\"). Spliced in as "
+            "`WHERE {watermark_column} > :watermark AND ({where_clause})`. This must be a "
+            "config-time string the operator writes, never built from row/user input -- it is "
+            "concatenated directly into the query (matching how table_name/watermark_column are "
+            "already interpolated here), not parameterized. Only applies to the native "
+            "SQLAlchemy path; ignored when resource_key is set, since the resource's own "
+            ".poll() implementation controls what rows it returns."
+        ),
     )
 
     job_name: str = Field(description="Name of the job to trigger when new rows are detected")
@@ -127,7 +142,8 @@ class SQLMonitorSensorComponent(Component, Model, Resolvable):
             "is called instead of building a SQLAlchemy engine from "
             "connection_string_env_var. The resource must return a list of dicts, "
             "each shaped {id, ts, source, payload} (payload being the row). "
-            "Use for demo-mode seams or shared connection pooling."
+            "Use for demo-mode seams or shared connection pooling. Set this OR "
+            "connection_string_env_var, not both."
         ),
     )
 
@@ -225,6 +241,15 @@ class SQLMonitorSensorComponent(Component, Model, Resolvable):
         ),
     )
 
+    @model_validator(mode="after")
+    def _check_connection_source(self):
+        if bool(self.connection_string_env_var) == bool(self.resource_key):
+            raise ValueError(
+                "SQLMonitorSensorComponent: set exactly one of connection_string_env_var "
+                "or resource_key, not both and not neither."
+            )
+        return self
+
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
@@ -235,6 +260,7 @@ class SQLMonitorSensorComponent(Component, Model, Resolvable):
         connection_string_env_var = self.connection_string_env_var
         table_name = self.table_name
         watermark_column = self.watermark_column
+        where_clause = self.where_clause
         job_name = self.job_name
         id_column = self.id_column or watermark_column
         batch_size = self.batch_size
@@ -427,9 +453,10 @@ class SQLMonitorSensorComponent(Component, Model, Resolvable):
                 with engine.connect() as conn:
                     if last_watermark is None:
                         # First run — get current max watermark and stop (don't process historical data)
-                        result = conn.execute(
-                            text(f"SELECT MAX({watermark_column}) FROM {table_name}")
-                        )
+                        max_query = f"SELECT MAX({watermark_column}) FROM {table_name}"
+                        if where_clause:
+                            max_query += f" WHERE ({where_clause})"
+                        result = conn.execute(text(max_query))
                         max_val = result.scalar()
                         if max_val is not None:
                             new_watermark = str(max_val)
@@ -443,9 +470,12 @@ class SQLMonitorSensorComponent(Component, Model, Resolvable):
                         )
 
                     # Query for rows newer than the last watermark
+                    where_sql = f"WHERE {watermark_column} > :watermark "
+                    if where_clause:
+                        where_sql += f"AND ({where_clause}) "
                     query = text(
                         f"SELECT * FROM {table_name} "
-                        f"WHERE {watermark_column} > :watermark "
+                        f"{where_sql}"
                         f"ORDER BY {watermark_column} ASC "
                         f"LIMIT :batch_size"
                     )

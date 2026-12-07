@@ -4,6 +4,7 @@ attributes:
   connection_string_env_var: DATABASE_URL
   table_name: orders
   watermark_column: updated_at
+  where_clause: "status != 'cancelled'"
   id_column: id
   job_name: process_new_orders_job
   batch_size: 100

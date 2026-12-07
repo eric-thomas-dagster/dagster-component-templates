@@ -38,7 +38,6 @@ attributes:
 | Field | Type | Description |
 |---|---|---|
 | `sensor_name` | `str` | Unique name for this sensor |
-| `connection_string_env_var` | `str` | Name of the environment variable containing the SQLAlchemy connection string (e.g., 'postgresql://user:pass@host:5432/db') |
 | `table_name` | `str` | Name of the table to monitor. Use 'schema.table' for non-default schemas. |
 | `watermark_column` | `Union[str, int]` | Column used to detect new/updated rows (e.g., 'updated_at', 'created_at', 'id') |
 | `job_name` | `str` | Name of the job to trigger when new rows are detected |
@@ -47,6 +46,7 @@ attributes:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `connection_string_env_var` | `str` | — | Name of the environment variable containing the SQLAlchemy connection string (e.g., 'postgresql://user:pass@host:5432/db'). Set this OR resource_key, not both. |
 | `resource_key` | `str` | — | Optional Dagster resource key providing a pre-configured client. When set, context.resources.<resource_key>.poll(table_name, last_id) is called instead of building a SQLAlchemy engine from connection_string_env_var. The… _(full docs in schema.json + component README)_ |
 
 ### Execution
@@ -73,6 +73,7 @@ attributes:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `where_clause` | `str` | — | Optional static SQL condition appended to the sensor's own watermark filter (e.g. "status != 'cancelled'" or "region = 'us-east'"). Spliced in as `WHERE {watermark_column} > :watermark AND ({where_clause})`. This must be… _(full docs in schema.json + component README)_ |
 | `source_asset_key` | `str` | — | Optional asset key (e.g. 'orders_source') to receive an AssetObservation on every tick that yields new rows. Metadata includes table, new_rows, last_event_id, last_watermark — lets an observable-source asset in the graph… _(full docs in schema.json + component README)_ |
 
 ### Other
@@ -92,12 +93,18 @@ attributes:
 
 ### Required
 - **sensor_name** - Unique sensor name
-- **connection_string_env_var** - Env var containing the SQLAlchemy connection string
 - **table_name** - Table to monitor (use `schema.table` for non-default schemas)
 - **watermark_column** - Column to track new/updated rows (e.g., `updated_at`, `id`)
 - **job_name** - Job to trigger per row
+- Exactly one of **connection_string_env_var** (env var containing the SQLAlchemy connection
+  string) or **resource_key** (a registered resource exposing `.poll(table_name, cursor)`) — set
+  one, not both and not neither.
 
 ### Optional
+- **where_clause** — A static, operator-written SQL condition ANDed into the watermark query
+  (e.g. `"status != 'cancelled'"`). Only applies to the native SQLAlchemy path
+  (`connection_string_env_var`); ignored when `resource_key` is set, since the resource's own
+  `.poll()` implementation controls what rows it returns.
 - **id_column** (default: same as `watermark_column`) — Column used as the run_key for deduplication
 - **batch_size** (default `100`) — Max rows returned per evaluation
 - **minimum_interval_seconds** (default `60`)
@@ -132,6 +139,7 @@ attributes:
   connection_string_env_var: DATABASE_URL
   table_name: orders
   watermark_column: created_at
+  where_clause: "status != 'cancelled'"
   id_column: order_id
   job_name: process_new_order
   batch_size: 50

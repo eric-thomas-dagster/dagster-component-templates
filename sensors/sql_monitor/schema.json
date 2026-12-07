@@ -19,8 +19,9 @@
     "connection_string_env_var": {
       "type": "string",
       "label": "Connection String Env Var",
-      "description": "Name of the environment variable containing the SQLAlchemy connection string ",
-      "required": true
+      "description": "Name of the environment variable containing the SQLAlchemy connection string (e.g., 'postgresql://user:pass@host:5432/db'). Set this OR resource_key, not both.",
+      "required": false,
+      "default": null
     },
     "table_name": {
       "type": "string",
@@ -34,6 +35,13 @@
       "description": "Column used to detect new/updated rows (e.g., 'updated_at', 'created_at', 'id')",
       "required": true,
       "x-dagster-widget": "column"
+    },
+    "where_clause": {
+      "type": "string",
+      "label": "Where Clause",
+      "description": "Optional static SQL condition appended to the sensor's own watermark filter (e.g. \"status != 'cancelled'\"). Spliced in as `WHERE {watermark_column} > :watermark AND ({where_clause})`. Only applies to the native SQLAlchemy path; ignored when resource_key is set.",
+      "required": false,
+      "default": null
     },
     "job_name": {
       "type": "string",
@@ -66,7 +74,7 @@
     "resource_key": {
       "type": "string",
       "label": "Resource Key",
-      "description": "Optional Dagster resource key providing a pre-configured client. ",
+      "description": "Optional Dagster resource key providing a pre-configured client. Set this OR connection_string_env_var, not both.",
       "required": false,
       "default": null,
       "ui:widget": "resource-picker"

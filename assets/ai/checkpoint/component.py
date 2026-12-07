@@ -1,0 +1,1002 @@
+"""CheckpointComponent -- the "answer receipt" gate for a data-answering agent.
+
+Ports a customer's hand-rolled checkpoint system: before an agent's data-backed answer can be
+treated as accepted, it must submit an "answer receipt" (question/answer/metric/definition/numbers
+cited/context commit) through a `submit_artifact` MCP tool, which is re-verified by a fixed set of
+deterministic checks (plus any pluggable LLM-judge checks configured). A Dagster asset pair makes
+every receipt and its acceptance state visible and re-checked on every re-materialization; a sensor
+turns each new ledger entry into a partition + run; a blocking asset check on the agent's own asset
+refuses to call a data-backed answer "accepted" unless a receipt for THAT run actually passed.
+
+Same dual-mode shape as `github_pr_tools`/`agentic_pipeline_authoring_tools`:
+  1. A Dagster component (`CheckpointComponent`) building the receipt/accepted assets, the sensor
+     that turns ledger entries into partitions+runs, and the blocking gate check.
+  2. A self-contained stdio MCP server (`python -m <dotted.path.to.this.module>`) exposing exactly
+     one tool, `submit_artifact`, that an agent calls to submit a receipt.
+`mcp_server_resource_key`, if set, ALSO registers a stdio MCP-server-shaped resource so any
+mcp_servers-aware component (e.g. `litellm_agent`) can reference this server via
+`server_resource_key` -- the agent's own run_id reaches `submit_artifact` out-of-band, via MCP's
+request `_meta` (`session.call_tool(name, args, meta={"dagster_run_id": run_id})`, confirmed against
+`litellm_agent`'s own call site), never as a tool argument a prompt could spoof.
+
+## Store
+
+`ledger` is any fsspec URL (`s3://bucket/prefix`, a local path, `memory://...`); `ledger_options` are
+extra fsspec storage_options (region, endpoint_url, key/secret -- e.g. a MinIO-style S3-compatible
+override). One JSON file per receipt at `{root}/{receipt_id}.json`:
+
+    {"receipt_id": "...", "run_id": "...", "attempt": 1, "submitted_at": "...",
+     "receipt": {...the submitted fields...}, "verdict": {<verifier name>: {"passed", "detail"}, ...}}
+
+## Verifiers
+
+Five deterministic, always-on:
+  - uses_a_defined_metric       -- `metric` was set, OR `no_definition_reason` explicitly justifies
+                                    not using one.
+  - definition_file_matches     -- when `metric_definitions` is configured, `definition_from` must
+                                    equal the registered definition for `metric`; otherwise this only
+                                    checks that `definition_from` was supplied at all.
+  - numbers_reproduce           -- when `reproduction_source` is configured, every number in
+                                    `numbers_cited` must reproduce (within `abs(n - h) <= 0.01`)
+                                    against a FRESH re-query -- never the submission-time snapshot.
+  - answer_states_the_numbers   -- every cited number must actually appear, in some plausible
+                                    textual form (.2f / .1f / .0f / plain str()), in `answer`.
+  - context_is_current          -- `context_commit[:7] == <live current context sha>[:7]`, resolved
+                                    FRESH every time (`context_sha_source`), not trusted from the
+                                    submission snapshot -- this is what makes a later re-materialization
+                                    show drift if the underlying context changed since submission.
+
+Plus any number of pluggable `judge_verifiers`: a free-text `criterion` + `minimum_score`, scored by
+any litellm-supported model (this repo's standard model/api_key_env_var shape). Genuinely new design
+surface vs. the hand-rolled reference, which has none of these.
+
+`reproduction_source` / `context_sha_source` deliberately take NO Dagster resource_key -- the same
+verify() logic runs both inside a Dagster asset (materialization-time re-check) and inside the bare
+stdio MCP server subprocess (submission-time check), which has no `context.resources` at all.
+`reproduction_source: {database_url_env_var, sql}` opens its own SQLAlchemy engine from an env var
+(same fallback shape `rag_grounding_check` already uses); `context_sha_source` reads a file (fsspec
+URL, optionally one JSON key), an env var, or a shell command's stdout -- whichever already carries
+your pipeline's current context identifier.
+
+## Three-part structure, one ledger
+
+  1. `{asset_name}_receipt` -- `DynamicPartitionsDefinition` (one partition per submitted receipt_id),
+     `deps=[upstream_asset_key]` (the corpus/upstream asset this answer is gated on), one blocking
+     `AssetCheckSpec` per verifier. Loads the ledger entry for its partition key and RE-VERIFIES
+     against the LIVE current context every time it materializes.
+  2. `{asset_name}_accepted` -- same partitions, `deps=[{asset_name}_receipt]`, no checks of its own:
+     Dagster's own blocking-check semantics (an `AssetCheckSpec(blocking=True)` failing with
+     `AssetCheckSeverity.ERROR` halts downstream steps in the same run) are what keep this asset from
+     ever materializing a rejected receipt, not logic written here.
+  3. A sensor, `default_status=RUNNING` (the ask's explicit instruction -- the hand-rolled reference
+     defaulted to STOPPED): diffs every ledger receipt_id against
+     `instance.get_dynamic_partitions(...)`, and for each new id issues BOTH an
+     `AddDynamicPartitionsRequest` and a `RunRequest(partition_key=i)` in the same `SensorResult`.
+
+## Blocking gate on the agent's own asset
+
+`gated_asset_key` names the agent asset (e.g. a `litellm_agent` asset) this gate protects. The check
+reads that asset's LATEST materialization's `tool_calls` metadata -- confirmed live against
+`assets/ai/litellm_agent/component.py` (`MetadataValue.json(result["tool_call_details"])`, each entry
+`{"iteration", "tool", "args", "result_preview", "is_error"}`, `"tool"` namespaced
+`{server}__{tool}` with a DOUBLE UNDERSCORE). `gated_tool_patterns` are matched via `.endswith(...)`
+so a namespaced name like `context_analyst_sql_tools__run_query` matches a configured `"run_query"`.
+If any matching call happened, the check fails unless the ledger holds a receipt for that SAME run_id
+whose live re-verification (right now, not at submission time) has every verifier passing.
+"""
+import json
+import os
+import sys
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Literal, Optional, Tuple, Union
+
+import dagster as dg
+from pydantic import ConfigDict, Field, model_validator
+
+
+# BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
+from typing import Any, Dict, List, Optional, Union  # noqa: E402,F401
+from pydantic import model_validator  # noqa: E402,F401
+
+
+def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
+    """Accept the shapes people (and LLMs) naturally write for common boilerplate fields."""
+    if not isinstance(data, dict):
+        return data
+    out = dict(data)
+    for k in lists:  # List[str]: "a" / "a, b" -> ["a", "b"]; strip + drop empties
+        v = out.get(k)
+        if isinstance(v, str):
+            v = v.split(",")
+        if isinstance(v, (list, tuple)):
+            out[k] = [x.strip() if isinstance(x, str) else x for x in v if not (isinstance(x, str) and not x.strip())]
+    for k in csv:  # comma-separated str given as a list -> "a,b"
+        v = out.get(k)
+        if isinstance(v, (list, tuple, set)):
+            out[k] = ",".join(str(x).strip() for x in v)
+    for k in tags:  # Dict[str, str]: scalars -> str, ["k=v"] / ["k:v"] -> {k: v}
+        v = out.get(k)
+        if isinstance(v, (list, tuple)) and v and all(isinstance(x, str) and ("=" in x or ":" in x) for x in v):
+            v = dict((p.strip() for p in (x.split("=", 1) if "=" in x else x.split(":", 1))) for x in v)
+        if isinstance(v, dict):
+            out[k] = {str(a).strip(): (str(b).lower() if isinstance(b, bool) else str(b)) for a, b in v.items() if b is not None}
+    for k in strs:  # str (or Dict[str, str]) fields: a numeric-looking YAML scalar resolves to int/float/bool
+        v = out.get(k)
+        if isinstance(v, bool):
+            out[k] = "true" if v else "false"
+        elif isinstance(v, (int, float)):
+            out[k] = str(v)
+        elif isinstance(v, dict):
+            out[k] = {str(a): (("true" if b is True else "false") if isinstance(b, bool) else (str(b) if isinstance(b, (int, float)) else b)) for a, b in v.items()}
+    return out
+# END field-shape normalization
+
+
+# BEGIN upstream-asset-key normalization (inlined per component; keep copies identical — see tests/test_upstream_keys.py)
+from typing import List, Optional, Union  # noqa: E402,F401
+from pydantic import model_validator  # noqa: E402,F401
+
+
+def normalize_upstream_keys(single, plural=None) -> List[str]:
+    """Merge ``upstream_asset_key`` / ``upstream_asset_keys`` into one clean list.
+
+    Each argument may be a str, a list/tuple of str, or None. Entries are
+    stripped, empties dropped, and duplicates removed (order preserved).
+    """
+    out: List[str] = []
+    for value in (single, plural):
+        if value is None:
+            continue
+        items = [value] if isinstance(value, str) else value
+        if not isinstance(items, (list, tuple)):
+            raise ValueError(
+                f"upstream asset key(s) must be a string or a list of strings, got {value!r}"
+            )
+        for item in items:
+            if not isinstance(item, str):
+                raise ValueError(f"upstream asset keys must be strings, got {item!r}")
+            item = item.strip()
+            if item and item not in out:
+                out.append(item)
+    return out
+
+
+def coerce_upstream_input(data, *, component: str, mode: str, optional: bool = True):
+    """Rewrite raw component input so both spellings/shapes land on the declared field(s).
+
+    mode "single": declared field is ``upstream_asset_key`` (str); >1 key is an error.
+    mode "multi":  declared field is ``upstream_asset_keys`` (list).
+    mode "both":   both fields are declared; everything is merged into the plural one.
+    """
+    if not isinstance(data, dict):
+        return data
+    if "upstream_asset_key" not in data and "upstream_asset_keys" not in data:
+        return data
+    keys = normalize_upstream_keys(data.get("upstream_asset_key"), data.get("upstream_asset_keys"))
+    out = {k: v for k, v in data.items() if k not in ("upstream_asset_key", "upstream_asset_keys")}
+    if mode == "single":
+        if len(keys) > 1:
+            raise ValueError(f"{component} takes exactly one upstream asset, got {keys}")
+        out["upstream_asset_key"] = keys[0] if keys else (None if optional else "")
+    else:
+        out["upstream_asset_keys"] = keys or (None if optional else [])
+    return out
+# END upstream-asset-key normalization
+
+
+# ── fsspec-backed receipt ledger ────────────────────────────────────────────────────────────────
+class _CheckpointLedger:
+    """One JSON file per receipt at `{root}/{receipt_id}.json`, over any fsspec URL (confirmed
+    against the hand-rolled reference: `fsspec.core.url_to_fs(ledger_url, **ledger_options)`)."""
+
+    def __init__(self, ledger: str, ledger_options: Optional[Dict[str, str]] = None):
+        import fsspec
+        self.fs, self.root = fsspec.core.url_to_fs(ledger, **(ledger_options or {}))
+        self.root = self.root.rstrip("/") or "/"
+
+    def _path(self, receipt_id: str) -> str:
+        return f"{self.root}/{receipt_id}.json"
+
+    def _ensure_root(self) -> None:
+        try:
+            self.fs.makedirs(self.root, exist_ok=True)
+        except Exception:  # noqa: BLE001 -- some fsspec filesystems (memory://) don't need/support this
+            pass
+
+    def list_ids(self) -> List[str]:
+        self._ensure_root()
+        if not self.fs.exists(self.root):
+            return []
+        return sorted(Path(p).stem for p in self.fs.glob(f"{self.root}/*.json"))
+
+    def get(self, receipt_id: str) -> Dict[str, Any]:
+        with self.fs.open(self._path(receipt_id), "r") as f:
+            return json.loads(f.read())
+
+    def _count_for_run(self, run_id: str) -> int:
+        count = 0
+        for rid in self.list_ids():
+            try:
+                entry = self.get(rid)
+            except Exception:  # noqa: BLE001 -- a malformed/partially-written entry never blocks counting
+                continue
+            if entry.get("run_id") == run_id:
+                count += 1
+        return count
+
+    def submit(self, receipt: Dict[str, Any], run_id: str, verdict: Dict[str, Dict[str, Any]], flavor: str = "success") -> Dict[str, Any]:
+        receipt_id = f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%f')}-{uuid.uuid4().hex[:8]}"
+        entry = {
+            "receipt_id": receipt_id,
+            "run_id": run_id,
+            "attempt": 1 + self._count_for_run(run_id),
+            "submitted_at": datetime.now(timezone.utc).isoformat(),
+            "receipt": dict(receipt),
+            "verdict": verdict,
+            "flavor": flavor,
+        }
+        self._ensure_root()
+        with self.fs.open(self._path(receipt_id), "w") as f:
+            f.write(json.dumps(entry, indent=2, default=str))
+        return entry
+
+
+# ── Verifiers (inlined; shared by the MCP submit tool AND the Dagster assets/gate check -- the
+# same function must run identically inside a bare stdio subprocess with no Dagster context at all,
+# and inside a Dagster asset at materialization time, which is why neither reproduction_source nor
+# context_sha_source ever reach for a Dagster resource_key) ───────────────────────────────────────
+_NUMBER_FORMATS = (".2f", ".1f", ".0f")
+
+
+def _format_variants(n: float) -> List[str]:
+    variants = set()
+    for fmt in _NUMBER_FORMATS:
+        try:
+            variants.add(f"{n:{fmt}}")
+        except (ValueError, TypeError):
+            pass
+    variants.add(str(n))
+    try:
+        if float(n).is_integer():
+            variants.add(str(int(n)))
+    except (ValueError, OverflowError):
+        pass
+    return sorted(variants, key=len, reverse=True)
+
+
+def _verify_uses_a_defined_metric(receipt: Dict[str, Any]) -> Dict[str, Any]:
+    metric, reason = receipt.get("metric"), receipt.get("no_definition_reason")
+    if metric:
+        return {"passed": True, "detail": f"uses metric {metric!r}"}
+    if reason:
+        return {"passed": True, "detail": f"no metric used; justified: {reason}"}
+    return {"passed": False, "detail": "no metric set and no no_definition_reason given"}
+
+
+def _verify_definition_file_matches(receipt: Dict[str, Any], metric_definitions: Dict[str, str]) -> Dict[str, Any]:
+    metric, definition_from = receipt.get("metric"), receipt.get("definition_from")
+    if not metric:
+        return {"passed": True, "detail": "no metric used; nothing to match"}
+    if not metric_definitions:
+        if definition_from:
+            return {"passed": True, "detail": "metric_definitions not configured; only checked definition_from was supplied"}
+        return {"passed": False, "detail": "metric_definitions not configured and definition_from is missing"}
+    expected = metric_definitions.get(metric)
+    if expected is None:
+        return {"passed": False, "detail": f"metric {metric!r} is not in metric_definitions"}
+    passed = definition_from == expected
+    return {"passed": passed, "detail": f"definition_from={definition_from!r}, expected={expected!r}"}
+
+
+def _run_reproduction_query(source_cfg: Dict[str, Any], receipt: Dict[str, Any]) -> List[float]:
+    import pandas as pd
+    from sqlalchemy import create_engine
+    env_var = source_cfg["database_url_env_var"]
+    url = os.environ.get(env_var, "")
+    if not url:
+        raise ValueError(f"reproduction_source.database_url_env_var {env_var!r} is unset")
+    fmt_args = {"metric": receipt.get("metric"), "context_commit": receipt.get("context_commit"), "question": receipt.get("question")}
+    fmt_args.update(receipt.get("group_by_filters") or {})
+    sql = source_cfg["sql"].format(**fmt_args)
+    df = pd.read_sql(sql, create_engine(url))
+    numbers: List[float] = []
+    for col in df.columns:
+        for v in df[col]:
+            try:
+                numbers.append(float(v))
+            except (TypeError, ValueError):
+                continue
+    return numbers
+
+
+def _verify_numbers_reproduce(receipt: Dict[str, Any], reproduction_source: Optional[Dict[str, Any]], log=None) -> Dict[str, Any]:
+    cited_raw = receipt.get("numbers_cited") or []
+    try:
+        cited = [float(n) for n in cited_raw]
+    except (TypeError, ValueError):
+        return {"passed": False, "detail": f"numbers_cited contains a non-numeric value: {cited_raw!r}"}
+    if not reproduction_source:
+        return {"passed": True, "detail": "reproduction_source not configured; skipped"}
+    try:
+        reproduced = _run_reproduction_query(reproduction_source, receipt)
+    except Exception as e:  # noqa: BLE001 -- surfaced as a failing check, not a crash
+        if log:
+            log(f"checkpoint: reproduction_source query failed: {e}")
+        return {"passed": False, "detail": f"reproduction_source query failed: {e}"}
+    remaining, unmatched = list(reproduced), []
+    for n in cited:
+        hit = next((h for h in remaining if abs(n - h) <= 0.01), None)
+        if hit is None:
+            unmatched.append(n)
+        else:
+            remaining.remove(hit)
+    if unmatched:
+        return {"passed": False, "detail": f"could not reproduce (tolerance 0.01): {unmatched}"}
+    return {"passed": True, "detail": "every cited number reproduced within tolerance"}
+
+
+def _verify_answer_states_the_numbers(receipt: Dict[str, Any]) -> Dict[str, Any]:
+    answer = str(receipt.get("answer") or "")
+    missing = []
+    for raw in (receipt.get("numbers_cited") or []):
+        try:
+            n = float(raw)
+        except (TypeError, ValueError):
+            missing.append(raw)
+            continue
+        if not any(v in answer for v in _format_variants(n)):
+            missing.append(raw)
+    if missing:
+        return {"passed": False, "detail": f"answer text does not state: {missing}"}
+    return {"passed": True, "detail": "answer states every cited number"}
+
+
+def _resolve_context_sha(source_cfg: Dict[str, Any]) -> Optional[str]:
+    kind = source_cfg.get("kind", "file")
+    if kind == "env":
+        return os.environ.get(source_cfg["env_var"])
+    if kind == "file":
+        import fsspec
+        fs, p = fsspec.core.url_to_fs(source_cfg["path"])
+        with fs.open(p, "r") as f:
+            text = f.read().strip()
+        json_key = source_cfg.get("json_key")
+        return json.loads(text).get(json_key) if json_key else text
+    if kind == "command":
+        import subprocess
+        command = source_cfg["command"]
+        out = subprocess.run(
+            command, shell=isinstance(command, str), cwd=source_cfg.get("cwd"),
+            capture_output=True, text=True, timeout=30,
+        )
+        return out.stdout.strip() if out.returncode == 0 else None
+    raise ValueError(f"unknown context_sha_source kind: {kind!r}")
+
+
+def _verify_context_is_current(receipt: Dict[str, Any], context_sha_source: Optional[Dict[str, Any]], log=None) -> Tuple[Dict[str, Any], Optional[str]]:
+    if not context_sha_source:
+        return {"passed": True, "detail": "context_sha_source not configured; skipped"}, None
+    commit = receipt.get("context_commit")
+    try:
+        current_sha = _resolve_context_sha(context_sha_source)
+    except Exception as e:  # noqa: BLE001
+        if log:
+            log(f"checkpoint: context_sha_source resolution failed: {e}")
+        return {"passed": False, "detail": f"context_sha_source resolution failed: {e}"}, None
+    if not commit:
+        return {"passed": False, "detail": "no context_commit on the receipt"}, current_sha
+    if not current_sha:
+        return {"passed": False, "detail": "could not resolve the current context sha"}, current_sha
+    passed = str(commit)[:7] == str(current_sha)[:7]
+    return {"passed": passed, "detail": f"receipt={str(commit)[:7]} current={str(current_sha)[:7]}"}, current_sha
+
+
+def _verify_judge(receipt: Dict[str, Any], spec: Dict[str, Any]) -> Dict[str, Any]:
+    try:
+        from litellm import completion
+    except ImportError:
+        raise ImportError("judge_verifiers requires litellm: pip install litellm")
+    criterion = spec["criterion"]
+    minimum_score = float(spec.get("minimum_score", 0.7))
+    model = spec.get("model", "gpt-4o-mini")
+    api_key_env_var = spec.get("api_key_env_var")
+    prompt = (
+        "You are judging whether an ANSWER satisfies a specific CRITERION. Be strict -- flag any "
+        "claim the criterion requires that the answer doesn't actually make.\n\n"
+        f"CRITERION: {criterion}\n\n"
+        f"QUESTION: {receipt.get('question', '')}\n"
+        f"ANSWER: {receipt.get('answer', '')}\n\n"
+        'Return only a JSON object: {"score": <0.0-1.0>, "reasoning": "<one sentence>"}.'
+    )
+    try:
+        resp = completion(
+            model=model, messages=[{"role": "user", "content": prompt}],
+            api_key=os.environ.get(api_key_env_var) if api_key_env_var else None,
+        )
+        raw = resp.choices[0].message.content.strip()
+        if raw.startswith("```"):
+            raw = raw.split("```")[1]
+            if raw.startswith("json"):
+                raw = raw[4:]
+        parsed = json.loads(raw)
+        score = max(0.0, min(1.0, float(parsed.get("score", 0.0))))
+        reasoning = str(parsed.get("reasoning", ""))
+        passed = score >= minimum_score
+        return {"passed": passed, "detail": f"score={score:.2f} (min {minimum_score:.2f}): {reasoning}"}
+    except Exception as e:  # noqa: BLE001 -- a judge failure is a failing check, not a crash
+        return {"passed": False, "detail": f"judge error: {e}"}
+
+
+# The 5 deterministic verifiers' names, in the order they're always run. The judge verifiers
+# add their own names on top of these (see JudgeVerifierSpec.name).
+_BUILT_IN_VERIFIER_NAMES = (
+    "uses_a_defined_metric", "definition_file_matches", "numbers_reproduce",
+    "answer_states_the_numbers", "context_is_current",
+)
+
+
+def _verify_all(
+    receipt: Dict[str, Any], *, metric_definitions: Optional[Dict[str, str]] = None,
+    reproduction_source: Optional[Dict[str, Any]] = None, context_sha_source: Optional[Dict[str, Any]] = None,
+    judge_verifiers: Optional[List[Dict[str, Any]]] = None, log=None,
+) -> Tuple[Dict[str, Dict[str, Any]], Optional[str]]:
+    """Every built-in + configured judge verifier, run fresh against the LIVE current context --
+    never cached from submission time. Returns ({verifier_name: {passed, detail}}, current_context_sha)."""
+    results: Dict[str, Dict[str, Any]] = {
+        "uses_a_defined_metric": _verify_uses_a_defined_metric(receipt),
+        "definition_file_matches": _verify_definition_file_matches(receipt, metric_definitions or {}),
+        "numbers_reproduce": _verify_numbers_reproduce(receipt, reproduction_source, log=log),
+        "answer_states_the_numbers": _verify_answer_states_the_numbers(receipt),
+    }
+    results["context_is_current"], current_sha = _verify_context_is_current(receipt, context_sha_source, log=log)
+    for spec in (judge_verifiers or []):
+        results[spec["name"]] = _verify_judge(receipt, spec)
+    return results, current_sha
+
+
+def _resolve_severities(
+    verifier_severity: Optional[Dict[str, str]], judge_verifiers: Optional[List[Dict[str, Any]]],
+) -> Dict[str, str]:
+    """{verifier_name: 'blocking' | 'warning'} for every built-in + judge verifier. Same mechanism
+    Dagster's own AssetCheckSpec(blocking=...) already gives asset checks -- this just lets a
+    deployer pick which verifiers use it, per verifier, instead of inventing a parallel concept.
+    Every built-in verifier defaults to 'blocking' (today's only behavior) unless overridden by
+    `verifier_severity`; a judge verifier's own `severity` field is its default source."""
+    severities: Dict[str, str] = {n: "blocking" for n in _BUILT_IN_VERIFIER_NAMES}
+    for name, sev in (verifier_severity or {}).items():
+        if sev not in ("blocking", "warning"):
+            raise ValueError(f"verifier_severity[{name!r}] must be 'blocking' or 'warning', got {sev!r}")
+        severities[name] = sev
+    for spec in (judge_verifiers or []):
+        sev = spec.get("severity", "blocking")
+        if sev not in ("blocking", "warning"):
+            raise ValueError(f"judge verifier {spec['name']!r} severity must be 'blocking' or 'warning', got {sev!r}")
+        severities[spec["name"]] = sev
+    return severities
+
+
+def _compute_flavor(verdicts: Dict[str, Dict[str, Any]], severities: Dict[str, str]) -> str:
+    """3-way outcome, built on the SAME blocking/non-blocking split Dagster's own asset checks
+    already give: 'failure' if any BLOCKING-severity verifier failed; 'warning' if nothing blocking
+    failed but at least one warning-severity verifier did; 'success' otherwise (zero failures at
+    all). With no severity ever configured (every verifier defaults to 'blocking'), this collapses
+    to exactly today's binary accept/reject -- 'warning' can never fire."""
+    failed = [n for n, v in verdicts.items() if not v["passed"]]
+    if not failed:
+        return "success"
+    if any(severities.get(n, "blocking") == "blocking" for n in failed):
+        return "failure"
+    return "warning"
+
+
+_FLAVOR_ICONS = {"success": "✅", "warning": "⚠️", "failure": "❌"}
+
+
+def _render_markdown(receipt: Dict[str, Any], verdicts: Dict[str, Dict[str, Any]], flavor: str) -> str:
+    lines = [
+        f"## Answer receipt: {receipt.get('question', '')}",
+        f"**Outcome:** {_FLAVOR_ICONS.get(flavor, '?')} {flavor}",
+        f"**Answer:** {receipt.get('answer', '')}",
+        f"**Metric:** {receipt.get('metric') or 'none'}  ·  **Definition:** {receipt.get('definition_from') or 'none'}"
+        f"  ·  **Context commit:** {receipt.get('context_commit') or '?'}",
+        f"**Numbers cited:** {receipt.get('numbers_cited') or []}",
+        "",
+        "### Verifiers",
+    ]
+    for name, v in verdicts.items():
+        icon = "✅" if v["passed"] else "❌"
+        lines.append(f"- {icon} **{name}**: {v['detail']}")
+    return "\n".join(lines)
+
+
+# ── submit_artifact tool: the ONE tool an agent calls to submit a receipt ──────────────────────
+class CheckpointTools:
+    """`call("submit_artifact", args, run_id=...)` is the one safe entry point. `run_id` must come
+    from the MCP server's own `ctx`-derived out-of-band request `_meta` (see `build_mcp_server`
+    below) -- never a model-supplied argument, which a prompt could spoof."""
+
+    def __init__(
+        self, *, ledger: str, ledger_options: Optional[Dict[str, str]] = None,
+        metric_definitions: Optional[Dict[str, str]] = None, reproduction_source: Optional[Dict[str, Any]] = None,
+        context_sha_source: Optional[Dict[str, Any]] = None, judge_verifiers: Optional[List[Dict[str, Any]]] = None,
+        verifier_severity: Optional[Dict[str, str]] = None,
+    ):
+        self.ledger_url = ledger
+        self.ledger_options = ledger_options or {}
+        self.metric_definitions = metric_definitions or {}
+        self.reproduction_source = reproduction_source
+        self.context_sha_source = context_sha_source
+        self.judge_verifiers = judge_verifiers or []
+        self.verifier_severity = verifier_severity or {}
+
+    def _store(self) -> _CheckpointLedger:
+        return _CheckpointLedger(self.ledger_url, self.ledger_options)
+
+    def verify(self, receipt: Dict[str, Any]) -> Tuple[Dict[str, Dict[str, Any]], Optional[str]]:
+        return _verify_all(
+            receipt, metric_definitions=self.metric_definitions, reproduction_source=self.reproduction_source,
+            context_sha_source=self.context_sha_source, judge_verifiers=self.judge_verifiers,
+        )
+
+    def submit_artifact(
+        self, *, question: str, answer: str, metric: Optional[str] = None, definition_from: Optional[str] = None,
+        numbers_cited: Optional[List[Any]] = None, context_commit: Optional[str] = None,
+        group_by_filters: Optional[Dict[str, Any]] = None, no_definition_reason: Optional[str] = None,
+        run_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        if not run_id:
+            return {"error": "submit_artifact requires a run_id from the calling run's MCP context (dagster_run_id); none was supplied."}
+        receipt = {
+            "question": question, "answer": answer, "metric": metric, "definition_from": definition_from,
+            "numbers_cited": list(numbers_cited or []), "context_commit": context_commit,
+            "group_by_filters": group_by_filters, "no_definition_reason": no_definition_reason,
+        }
+        verdicts, _ = self.verify(receipt)
+        severities = _resolve_severities(self.verifier_severity, self.judge_verifiers)
+        flavor = _compute_flavor(verdicts, severities)
+        accepted = flavor != "failure"
+        entry = self._store().submit(receipt, run_id, verdicts, flavor)
+        feedback = (
+            "Accepted."
+            if accepted
+            else "Rejected: failing checks: " + ", ".join(n for n, v in verdicts.items() if not v["passed"])
+        )
+        return {
+            "accepted": accepted, "flavor": flavor, "receipt_id": entry["receipt_id"], "attempt": entry["attempt"],
+            "checks": {n: v["passed"] for n, v in verdicts.items()}, "feedback": feedback,
+        }
+
+    def call(self, tool: str, args: Dict[str, Any], *, run_id: Optional[str] = None) -> Dict[str, Any]:
+        if tool != "submit_artifact":
+            return {"error": f"unknown tool {tool!r}; available: ['submit_artifact']"}
+        try:
+            return self.submit_artifact(**args, run_id=run_id)
+        except TypeError as e:
+            return {"error": f"bad arguments for submit_artifact: {e}"}
+        except Exception as e:  # noqa: BLE001 -- surface as data, the agent loop must not crash
+            return {"error": f"submit_artifact failed: {type(e).__name__}: {e}"}
+
+
+def _this_module_name() -> str:
+    """The real importable dotted path for `python -m <this>` -- same mechanism
+    `github_pr_tools`/`agentic_pipeline_authoring_tools` each carry (duplicated here, not imported,
+    per this repo's self-contained-component convention)."""
+    if __spec__ is not None:
+        return __spec__.name
+    raise RuntimeError(
+        "checkpoint's mcp_server_resource_key path must be run as `python -m <dotted.path.to.this.module>`, "
+        "not `python component.py` directly."
+    )
+
+
+class _McpServerShapeResource(dg.ConfigurableResource):
+    """Minimal MCPServerResource-shaped resource (name/type/command/url/env/headers/headers_env) --
+    inlined here rather than imported from resources/mcp_server_resource (confirmed not importable
+    across components). Same copy `github_pr_tools` carries."""
+
+    name: str
+    type: Literal["http", "sse", "stdio"] = "stdio"
+    command: Optional[List[str]] = None
+    url: Optional[str] = None
+    env: Optional[Dict[str, str]] = None
+    headers: Optional[Dict[str, str]] = None
+    headers_env: Optional[Dict[str, str]] = None
+
+
+def build_mcp_server(tools: CheckpointTools):
+    """MCP server (official `mcp` package) exposing exactly one tool: `submit_artifact`. Works on
+    mcp 1.x and 2.x (see github_pr_tools for the exact same renamed-class compatibility shim)."""
+    try:  # mcp 2.x renamed FastMCP -> MCPServer
+        from mcp.server.mcpserver import MCPServer as _Server, Context as _Context
+    except ImportError:  # mcp 1.x
+        from mcp.server.fastmcp import FastMCP as _Server, Context as _Context
+    try:
+        from mcp.server.mcpserver.exceptions import ToolError as _SdkToolError  # mcp 2.x
+    except ImportError:
+        from mcp.server.fastmcp.exceptions import ToolError as _SdkToolError  # mcp 1.x
+
+    mcp = _Server("checkpoint")
+
+    def _run_id_from(ctx) -> Optional[str]:
+        """ctx (MCP's Context, type-annotated so the framework injects it -- never a tool argument
+        a prompt supplies) carries this call's out-of-band request _meta; `dagster_run_id` is what
+        the calling agent's own run_id threading puts there."""
+        if ctx is None:
+            return None
+        meta = getattr(getattr(ctx, "request_context", None), "meta", None)
+        return meta.get("dagster_run_id") if isinstance(meta, dict) else getattr(meta, "dagster_run_id", None)
+
+    @mcp.tool()
+    def submit_artifact(
+        question: str, answer: str, metric: str = None, definition_from: str = None,
+        numbers_cited: list = None, context_commit: str = None, group_by_filters: dict = None,
+        no_definition_reason: str = None, ctx: _Context = None,
+    ) -> dict:
+        """Submit an answer receipt for verification. Accepted only once every configured verifier
+        passes (uses_a_defined_metric, definition_file_matches, numbers_reproduce,
+        answer_states_the_numbers, context_is_current, plus any configured judge verifiers)."""
+        result = tools.call(
+            "submit_artifact",
+            {
+                "question": question, "answer": answer, "metric": metric, "definition_from": definition_from,
+                "numbers_cited": numbers_cited, "context_commit": context_commit,
+                "group_by_filters": group_by_filters, "no_definition_reason": no_definition_reason,
+            },
+            run_id=_run_id_from(ctx),
+        )
+        if isinstance(result, dict) and "error" in result:
+            raise _SdkToolError(result["error"])
+        return result
+
+    return mcp
+
+
+def main(argv: Optional[List[str]] = None) -> None:
+    """Env: CHECKPOINT_LEDGER (required), CHECKPOINT_LEDGER_OPTIONS / CHECKPOINT_METRIC_DEFINITIONS /
+    CHECKPOINT_REPRODUCTION_SOURCE / CHECKPOINT_CONTEXT_SHA_SOURCE / CHECKPOINT_JUDGE_VERIFIERS /
+    CHECKPOINT_VERIFIER_SEVERITY (each a JSON-encoded blob)."""
+    import logging
+    logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(message)s")  # stdout is the MCP channel
+    ledger = os.environ.get("CHECKPOINT_LEDGER")
+    if not ledger:
+        raise RuntimeError("CHECKPOINT_LEDGER must be set.")
+
+    def _json_env(name: str):
+        raw = os.environ.get(name)
+        return json.loads(raw) if raw else None
+
+    tools = CheckpointTools(
+        ledger=ledger, ledger_options=_json_env("CHECKPOINT_LEDGER_OPTIONS"),
+        metric_definitions=_json_env("CHECKPOINT_METRIC_DEFINITIONS"),
+        reproduction_source=_json_env("CHECKPOINT_REPRODUCTION_SOURCE"),
+        context_sha_source=_json_env("CHECKPOINT_CONTEXT_SHA_SOURCE"),
+        judge_verifiers=_json_env("CHECKPOINT_JUDGE_VERIFIERS"),
+        verifier_severity=_json_env("CHECKPOINT_VERIFIER_SEVERITY"),
+    )
+    build_mcp_server(tools).run(transport="stdio")
+
+
+if __name__ == "__main__":
+    main()
+
+
+# ── Dagster component: receipt asset + accepted asset + sensor + blocking gate check ───────────
+class JudgeVerifierSpec(dg.Model, dg.Resolvable):
+    """One pluggable LLM-judge verifier: a free-text criterion scored by any litellm-supported
+    model -- the genuinely new verifier type this component adds beyond the hand-rolled reference's
+    five deterministic ones."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    name: str = Field(description="Verifier name -- becomes its own AssetCheckSpec and a line in the receipt markdown. Must not collide with a built-in verifier name.")
+    criterion: str = Field(description="Free-text criterion the judge model scores the answer against, e.g. 'the answer directly addresses the question asked and draws no unsupported conclusions'.")
+    minimum_score: float = Field(default=0.7, description="Minimum score (0.0-1.0) for this verifier to pass.")
+    model_id: str = Field(alias="model", default="gpt-4o-mini", description="litellm model string (e.g. gpt-4o, claude-haiku-4-5-20251001).")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the provider API key.")
+    severity: Literal["blocking", "warning"] = Field(
+        default="blocking",
+        description=(
+            "'blocking' (default): this verifier's own AssetCheckSpec has blocking=True, same as "
+            "every built-in verifier -- a failure here fails the whole submission (flavor='failure') "
+            "and halts the accepted asset. 'warning': blocking=False -- a failure here never "
+            "rejects the submission by itself (flavor='warning' instead of 'failure', as long as "
+            "every blocking verifier passed); it still runs, still reports its own pass/fail, it "
+            "just doesn't gate anything. A judge's score is inherently softer/more subjective than "
+            "the 5 deterministic checks -- this is the natural one to mark 'warning'."
+        ),
+    )
+
+
+class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
+    """The answer-receipt / checkpoint gate for a data-answering agent. See module docstring for
+    the full design (store shape, verifiers, three-part asset structure, blocking gate).
+
+    Example:
+        ```yaml
+        type: dagster_community_components.CheckpointComponent
+        attributes:
+          asset_name: metric_answer
+          upstream_asset_key: context_analyst_corpus
+          gated_asset_key: context_analyst_agent
+          gated_tool_patterns: [run_query, run_metric]
+          ledger: s3://my-bucket/checkpoints
+          metric_definitions:
+            weekly_active_users: metrics/wau.sql
+          context_sha_source:
+            kind: command
+            command: ["git", "rev-parse", "HEAD"]
+            cwd: /opt/dagster/context
+          mcp_server_resource_key: checkpoint_tools
+        ```
+    """
+
+    asset_name: str = Field(description="Base name; produces '{asset_name}_receipt' and '{asset_name}_accepted' assets sharing one DynamicPartitionsDefinition, plus a sensor and a blocking check on gated_asset_key.")
+    upstream_asset_key: Union[str, List[str]] = Field(description="The corpus/upstream asset this answer is gated on -- a lineage-only dep of the receipt asset. String (not AssetKey); slash notation for multi-part keys.")
+    gated_asset_key: str = Field(description="The agent asset the blocking checkpoint-gate check attaches to. Its LATEST materialization's 'tool_calls' metadata (litellm_agent's exact shape) is inspected.")
+    gated_tool_patterns: List[str] = Field(
+        default_factory=lambda: ["run_query", "run_metric"],
+        description="Substrings matched via str.endswith(...) against each tool_calls entry's namespaced 'tool' value (e.g. 'context_analyst_sql_tools__run_query' matches 'run_query'). A match means this run needed a receipt.",
+    )
+
+    ledger: str = Field(description="fsspec URL for the receipt ledger root (e.g. 's3://bucket/prefix', or a local path).")
+    ledger_options: Optional[Dict[str, str]] = Field(default=None, description="Extra fsspec storage_options (region, endpoint_url, key/secret -- e.g. a MinIO-style S3-compatible override).")
+
+    metric_definitions: Optional[Dict[str, str]] = Field(default=None, description="metric name -> the definition_from value a receipt citing that metric must match. Unset: definition_file_matches only checks that definition_from was supplied.")
+    reproduction_source: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="{database_url_env_var, sql}. sql is .format()-ed with the receipt's metric/context_commit/question plus group_by_filters; every numeric cell of the result is compared against numbers_cited (tolerance 0.01). Unset: numbers_reproduce is skipped (passes).",
+    )
+    context_sha_source: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="{kind: file|env|command, ...}. file: {path (fsspec URL), json_key?}. env: {env_var}. command: {command (list or str), cwd?} -- stdout is the current context sha. Unset: context_is_current is skipped (passes).",
+    )
+    judge_verifiers: Optional[List[JudgeVerifierSpec]] = Field(default=None, description="Extra pluggable judge verifiers alongside the 5 built-in deterministic ones.")
+    verifier_severity: Optional[Dict[str, str]] = Field(
+        default=None,
+        description=(
+            "{built-in verifier name: 'blocking' | 'warning'} -- overrides a built-in verifier's "
+            "default severity ('blocking' for all 5 unless listed here; a judge verifier sets its "
+            "own `severity` field directly on its own entry in judge_verifiers instead). A "
+            "'warning'-severity verifier's own AssetCheckSpec gets blocking=False: it still runs "
+            "and reports pass/fail, it just never halts the accepted asset by itself. Every "
+            "submission/receipt gets an overall `flavor` ('success' | 'warning' | 'failure'): "
+            "'failure' if any blocking verifier failed, 'warning' if only warning-severity "
+            "verifiers failed, 'success' otherwise. Leaving this unset (and leaving every judge "
+            "verifier's severity at its 'blocking' default) makes flavor exactly today's binary "
+            "accept/reject -- 'warning' can never fire."
+        ),
+    )
+
+    sensor_minimum_interval_seconds: int = Field(default=30, description="Minimum seconds between sensor evaluations.")
+
+    mcp_server_resource_key: Optional[str] = Field(
+        default=None,
+        description="If set, ALSO registers a stdio MCP-server-shaped resource (python -m this module, with CHECKPOINT_* env vars set from this component's own settings) under this key. Any mcp_servers-aware component (e.g. litellm_agent) can then reference submit_artifact via server_resource_key.",
+    )
+
+    group_name: Optional[str] = Field(default=None, description="Dagster asset group name.")
+    description: Optional[str] = Field(default=None, description="Asset description.")
+    owners: Optional[List[str]] = Field(default=None, description="Asset owners.")
+    kinds: Optional[List[str]] = Field(default=None, description="Asset kinds for the Dagster catalog. Defaults to ['checkpoint', 'verification'].")
+    asset_tags: Optional[Union[Dict[str, Any], List[str]]] = Field(default=None, description="Extra asset tags.")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_field_shapes(cls, data):
+        return coerce_field_shapes(data, lists=("owners", "kinds", "gated_tool_patterns"), tags=("asset_tags",))
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_upstream_asset_keys(cls, data):
+        return coerce_upstream_input(data, component=cls.__name__, mode="single", optional=False)
+
+    @classmethod
+    def get_form_config(cls):
+        from dagster.components.resolved.form_config import ComponentFormConfig
+        return ComponentFormConfig(label="Checkpoint", editable=True)
+
+    def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        asset_name = self.asset_name
+        if not self.ledger:
+            raise ValueError("CheckpointComponent: ledger is required.")
+        if not self.gated_tool_patterns:
+            raise ValueError("CheckpointComponent: gated_tool_patterns needs at least one pattern.")
+
+        receipt_key = dg.AssetKey.from_user_string(f"{asset_name}_receipt")
+        accepted_key = dg.AssetKey.from_user_string(f"{asset_name}_accepted")
+        gated_key = dg.AssetKey.from_user_string(self.gated_asset_key)
+        upstream_key = dg.AssetKey.from_user_string(self.upstream_asset_key)
+        partitions_name = f"{asset_name}_receipts"
+        partitions_def = dg.DynamicPartitionsDefinition(name=partitions_name)
+
+        ledger_url = self.ledger
+        ledger_options = self.ledger_options
+        metric_definitions = self.metric_definitions or {}
+        reproduction_source = self.reproduction_source
+        context_sha_source = self.context_sha_source
+        judge_specs = [j.model_dump(by_alias=True) for j in (self.judge_verifiers or [])]
+        gated_tool_patterns = list(self.gated_tool_patterns)
+        severities = _resolve_severities(self.verifier_severity, judge_specs)
+
+        verifier_names = list(_BUILT_IN_VERIFIER_NAMES) + [j["name"] for j in judge_specs]
+
+        kinds = self.kinds or ["checkpoint", "verification"]
+        tags = dict(self.asset_tags or {})
+        for k in kinds:
+            tags[f"dagster/kind/{k}"] = ""
+
+        def _tool_requires_receipt(tool_name: str) -> bool:
+            return any(str(tool_name).endswith(p) for p in gated_tool_patterns)
+
+        check_specs = [
+            dg.AssetCheckSpec(
+                name=n, asset=receipt_key, description=f"Checkpoint verifier: {n} (severity: {severities[n]})",
+                blocking=(severities[n] == "blocking"),
+            )
+            for n in verifier_names
+        ]
+
+        @dg.asset(
+            key=receipt_key, partitions_def=partitions_def, group_name=self.group_name,
+            description=self.description or f"Answer receipt for {asset_name} -- re-verified against the live current context on every materialization.",
+            owners=self.owners or None, tags=tags, deps=[upstream_key], check_specs=check_specs,
+        )
+        def _receipt_asset(context: dg.AssetExecutionContext):
+            receipt_id = context.partition_key
+            store = _CheckpointLedger(ledger_url, ledger_options)
+            entry = store.get(receipt_id)
+            receipt = entry["receipt"]
+            verdicts, current_sha = _verify_all(
+                receipt, metric_definitions=metric_definitions, reproduction_source=reproduction_source,
+                context_sha_source=context_sha_source, judge_verifiers=judge_specs, log=context.log.warning,
+            )
+            flavor_now = _compute_flavor(verdicts, severities)
+            accepted_now = flavor_now != "failure"
+            # entry["flavor"] is present for anything submitted through submit_artifact after this
+            # feature shipped; an older ledger entry (written before flavor existed) falls back to
+            # the all-passed computation flavor itself collapses to when nothing is 'warning'.
+            submission_flavor = entry.get("flavor") or (
+                "success" if (bool(entry.get("verdict")) and all(v.get("passed") for v in entry["verdict"].values())) else "failure"
+            )
+            accepted_at_submission = submission_flavor != "failure"
+            markdown = _render_markdown(receipt, verdicts, flavor_now)
+
+            md: Dict[str, Any] = {
+                "question": dg.MetadataValue.text(receipt.get("question") or ""),
+                "receipt": dg.MetadataValue.md(markdown),
+                "metric": dg.MetadataValue.text(receipt.get("metric") or ""),
+                "definition_from": dg.MetadataValue.text(receipt.get("definition_from") or ""),
+                "context_commit_at_submission": dg.MetadataValue.text(receipt.get("context_commit") or ""),
+                "context_commit_now": dg.MetadataValue.text(current_sha or ""),
+                "numbers_cited": dg.MetadataValue.json(receipt.get("numbers_cited") or []),
+                "attempt": dg.MetadataValue.int(entry.get("attempt") or 1),
+                "accepted_at_submission": dg.MetadataValue.bool(accepted_at_submission),
+                "accepted_now": dg.MetadataValue.bool(accepted_now),
+                "agent_run_id": dg.MetadataValue.text(entry.get("run_id") or ""),
+                "flavor": dg.MetadataValue.text(flavor_now),
+            }
+            yield dg.Output(value=entry, metadata=md)
+            for name, v in verdicts.items():
+                yield dg.AssetCheckResult(
+                    check_name=name, passed=v["passed"],
+                    severity=dg.AssetCheckSeverity.ERROR if not v["passed"] else dg.AssetCheckSeverity.WARN,
+                    description=v["detail"],
+                )
+
+        @dg.asset(
+            key=accepted_key, partitions_def=partitions_def, group_name=self.group_name,
+            description=f"Downstream re-emission of {asset_name}_receipt -- only reached once every blocking verifier on the receipt has passed (Dagster's own blocking-check semantics halt this step otherwise).",
+            owners=self.owners or None, tags=tags, deps=[receipt_key],
+        )
+        def _accepted_asset(context: dg.AssetExecutionContext):
+            receipt_id = context.partition_key
+            store = _CheckpointLedger(ledger_url, ledger_options)
+            entry = store.get(receipt_id)
+            context.add_output_metadata({
+                "receipt_id": dg.MetadataValue.text(receipt_id),
+                "agent_run_id": dg.MetadataValue.text(entry.get("run_id") or ""),
+            })
+            return entry
+
+        @dg.sensor(
+            name=f"{asset_name}_checkpoint_sensor",
+            minimum_interval_seconds=self.sensor_minimum_interval_seconds,
+            default_status=dg.DefaultSensorStatus.RUNNING,
+            asset_selection=dg.AssetSelection.assets(receipt_key, accepted_key),
+        )
+        def _checkpoint_sensor(context: dg.SensorEvaluationContext):
+            store = _CheckpointLedger(ledger_url, ledger_options)
+            all_ids = store.list_ids()
+            known = set(context.instance.get_dynamic_partitions(partitions_name))
+            new_ids = [i for i in all_ids if i not in known]
+            if not new_ids:
+                return dg.SensorResult(skip_reason="no new checkpoint receipts")
+            return dg.SensorResult(
+                run_requests=[dg.RunRequest(run_key=i, partition_key=i) for i in new_ids],
+                dynamic_partitions_requests=[
+                    dg.AddDynamicPartitionsRequest(partitions_def_name=partitions_name, partition_keys=new_ids),
+                ],
+            )
+
+        def _extract_metadata_value(mat, key: str):
+            if not mat or not mat.metadata or key not in mat.metadata:
+                return None
+            return getattr(mat.metadata[key], "value", None)
+
+        @dg.asset_check(
+            asset=gated_key, name=f"{asset_name}_checkpoint_gate", blocking=True,
+            description="Fails unless this run has an accepted checkpoint receipt whenever a gated data tool was used.",
+        )
+        def _checkpoint_gate(context: dg.AssetCheckExecutionContext) -> dg.AssetCheckResult:
+            records = context.instance.get_event_records(
+                event_records_filter=dg.EventRecordsFilter(event_type=dg.DagsterEventType.ASSET_MATERIALIZATION, asset_key=gated_key),
+                limit=1, ascending=False,
+            )
+            if not records:
+                return dg.AssetCheckResult(passed=True, description="no materialization of the gated asset yet")
+            rec = records[0]
+            run_id = rec.run_id
+            tool_calls = _extract_metadata_value(rec.asset_materialization, "tool_calls") or []
+            matched = [tc for tc in tool_calls if _tool_requires_receipt(tc.get("tool", ""))]
+            if not matched:
+                return dg.AssetCheckResult(
+                    passed=True, description="no gated tool call in this run; no receipt required",
+                    metadata={"run_id": run_id, "gated_calls": 0},
+                )
+            store = _CheckpointLedger(ledger_url, ledger_options)
+            accepted_ids: List[str] = []
+            for rid in store.list_ids():
+                try:
+                    entry = store.get(rid)
+                except Exception:  # noqa: BLE001
+                    continue
+                if entry.get("run_id") != run_id:
+                    continue
+                verdicts, _ = _verify_all(
+                    entry["receipt"], metric_definitions=metric_definitions, reproduction_source=reproduction_source,
+                    context_sha_source=context_sha_source, judge_verifiers=judge_specs, log=context.log.warning,
+                )
+                # A receipt counts as accepted for gate purposes the same way it would materialize:
+                # flavor != 'failure' -- a warning-severity verifier failing (e.g. the judge) never
+                # blocks the gate by itself, only a blocking-severity failure does.
+                if _compute_flavor(verdicts, severities) != "failure":
+                    accepted_ids.append(rid)
+            passed = bool(accepted_ids)
+            description = (
+                f"{len(matched)} gated tool call(s) in run {run_id}; "
+                + (f"accepted receipt(s): {accepted_ids}" if passed else "no accepted checkpoint receipt for this run")
+            )
+            return dg.AssetCheckResult(
+                passed=passed, severity=dg.AssetCheckSeverity.ERROR if not passed else dg.AssetCheckSeverity.WARN,
+                description=description,
+                metadata={"run_id": run_id, "gated_calls": len(matched), "accepted_receipt_ids": dg.MetadataValue.json(accepted_ids)},
+            )
+
+        resources: Dict[str, Any] = {}
+        if self.mcp_server_resource_key:
+            mcp_env = {
+                "CHECKPOINT_LEDGER": ledger_url,
+            }
+            if ledger_options:
+                mcp_env["CHECKPOINT_LEDGER_OPTIONS"] = json.dumps(ledger_options)
+            if metric_definitions:
+                mcp_env["CHECKPOINT_METRIC_DEFINITIONS"] = json.dumps(metric_definitions)
+            if reproduction_source:
+                mcp_env["CHECKPOINT_REPRODUCTION_SOURCE"] = json.dumps(reproduction_source)
+            if context_sha_source:
+                mcp_env["CHECKPOINT_CONTEXT_SHA_SOURCE"] = json.dumps(context_sha_source)
+            if judge_specs:
+                mcp_env["CHECKPOINT_JUDGE_VERIFIERS"] = json.dumps(judge_specs)
+            if self.verifier_severity:
+                mcp_env["CHECKPOINT_VERIFIER_SEVERITY"] = json.dumps(self.verifier_severity)
+            resources[self.mcp_server_resource_key] = _McpServerShapeResource(
+                name=self.mcp_server_resource_key, type="stdio",
+                command=[sys.executable, "-m", _this_module_name()], env=mcp_env,
+            )
+
+        return dg.Definitions(
+            assets=[_receipt_asset, _accepted_asset], asset_checks=[_checkpoint_gate],
+            sensors=[_checkpoint_sensor], resources=resources or None,
+        )

@@ -1,0 +1,188 @@
+{
+  "component_type": "dagster_community_components.CheckpointComponent",
+  "description": "The answer-receipt / checkpoint gate for a data-answering agent: a submit_artifact MCP tool takes a receipt (question/answer/metric/definition/numbers cited/context commit), re-verified by 5 deterministic checks plus pluggable LLM-judge verifiers. A receipt asset + accepted asset share one DynamicPartitionsDefinition, a sensor turns each new ledger entry into a run, and a blocking asset check on the agent's own asset refuses to call a run 'accepted' unless a receipt for that run actually passed.",
+  "category": "ai",
+  "icon": "ShieldCheck",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "resource",
+      "description": "Receipt asset + accepted asset (DynamicPartitionsDefinition), a sensor, a blocking asset check on gated_asset_key, and (optionally) a stdio MCP server resource exposing submit_artifact."
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Base name; produces '{asset_name}_receipt' and '{asset_name}_accepted' assets sharing one DynamicPartitionsDefinition, plus a sensor and a blocking check on gated_asset_key.",
+      "required": true
+    },
+    "upstream_asset_key": {
+      "type": "string",
+      "label": "Upstream Asset Key",
+      "description": "The corpus/upstream asset this answer is gated on -- a lineage-only dep of the receipt asset.",
+      "required": true
+    },
+    "gated_asset_key": {
+      "type": "string",
+      "label": "Gated Asset Key",
+      "description": "The agent asset the blocking checkpoint-gate check attaches to. Its LATEST materialization's 'tool_calls' metadata (litellm_agent's exact shape) is inspected.",
+      "required": true
+    },
+    "gated_tool_patterns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": [
+        "run_query",
+        "run_metric"
+      ],
+      "label": "Gated Tool Patterns",
+      "description": "Substrings matched via str.endswith(...) against each tool_calls entry's namespaced 'tool' value (e.g. 'context_analyst_sql_tools__run_query' matches 'run_query'). A match means this run needed a receipt.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "ledger": {
+      "type": "string",
+      "label": "Ledger",
+      "description": "fsspec URL for the receipt ledger root (e.g. 's3://bucket/prefix', or a local path).",
+      "required": true
+    },
+    "ledger_options": {
+      "type": "object",
+      "label": "Ledger Options",
+      "description": "Extra fsspec storage_options (region, endpoint_url, key/secret -- e.g. a MinIO-style S3-compatible override).",
+      "required": false,
+      "ui:widget": "key-value"
+    },
+    "metric_definitions": {
+      "type": "object",
+      "label": "Metric Definitions",
+      "description": "metric name -> the definition_from value a receipt citing that metric must match. Unset: definition_file_matches only checks that definition_from was supplied.",
+      "required": false,
+      "ui:widget": "key-value"
+    },
+    "reproduction_source": {
+      "type": "object",
+      "label": "Reproduction Source",
+      "description": "{database_url_env_var, sql}. sql is .format()-ed with the receipt's metric/context_commit/question plus group_by_filters; every numeric cell of the result is compared against numbers_cited (tolerance 0.01). Unset: numbers_reproduce is skipped (passes).",
+      "required": false
+    },
+    "context_sha_source": {
+      "type": "object",
+      "label": "Context Sha Source",
+      "description": "{kind: file|env|command, ...}. file: {path (fsspec URL), json_key?}. env: {env_var}. command: {command (list or str), cwd?} -- stdout is the current context sha. Unset: context_is_current is skipped (passes).",
+      "required": false
+    },
+    "judge_verifiers": {
+      "type": "array",
+      "label": "Judge Verifiers",
+      "description": "Extra pluggable judge verifiers alongside the 5 built-in deterministic ones.",
+      "required": false,
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Verifier name -- becomes its own AssetCheckSpec and a line in the receipt markdown. Must not collide with a built-in verifier name."
+          },
+          "criterion": {
+            "type": "string",
+            "description": "Free-text criterion the judge model scores the answer against, e.g. 'the answer directly addresses the question asked and draws no unsupported conclusions'."
+          },
+          "minimum_score": {
+            "type": "number",
+            "default": 0.7,
+            "description": "Minimum score (0.0-1.0) for this verifier to pass."
+          },
+          "model": {
+            "type": "string",
+            "default": "gpt-4o-mini",
+            "description": "litellm model string (e.g. gpt-4o, claude-haiku-4-5-20251001)."
+          },
+          "api_key_env_var": {
+            "type": "string",
+            "description": "Env var holding the provider API key."
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "blocking",
+              "warning"
+            ],
+            "default": "blocking",
+            "description": "'blocking': a failure here fails the whole submission (flavor='failure') and halts the accepted asset. 'warning': a failure here marks flavor='warning' instead (as long as every blocking verifier passed) -- it still runs and reports pass/fail, it just doesn't gate anything. A judge's score is inherently softer/more subjective than the 5 deterministic checks -- this is the natural one to mark 'warning'."
+          }
+        }
+      }
+    },
+    "verifier_severity": {
+      "type": "object",
+      "label": "Verifier Severity",
+      "description": "{built-in verifier name: 'blocking' | 'warning'} -- overrides a built-in verifier's default severity ('blocking' for all 5 unless listed here). A 'warning'-severity verifier's own AssetCheckSpec gets blocking=False. Every submission/receipt gets an overall `flavor` ('success' | 'warning' | 'failure'). Leaving this unset makes flavor exactly today's binary accept/reject.",
+      "required": false,
+      "ui:widget": "key-value"
+    },
+    "sensor_minimum_interval_seconds": {
+      "type": "integer",
+      "default": 30,
+      "label": "Sensor Minimum Interval Seconds",
+      "description": "Minimum seconds between sensor evaluations.",
+      "required": false
+    },
+    "mcp_server_resource_key": {
+      "type": "string",
+      "label": "Mcp Server Resource Key",
+      "description": "If set, ALSO registers a stdio MCP-server-shaped resource (python -m this module, with CHECKPOINT_* env vars set from this component's own settings) under this key. Any mcp_servers-aware component (e.g. litellm_agent) can then reference submit_artifact via server_resource_key.",
+      "required": false
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Dagster asset group name.",
+      "required": false
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false
+    },
+    "owners": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Owners",
+      "description": "Asset owners.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "kinds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Kinds",
+      "description": "Asset kinds for the Dagster catalog. Defaults to ['checkpoint', 'verification'].",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "asset_tags": {
+      "type": "object",
+      "label": "Asset Tags",
+      "description": "Extra asset tags.",
+      "required": false,
+      "ui:widget": "key-value"
+    }
+  },
+  "tags": [
+    "ai",
+    "agent",
+    "checkpoint",
+    "receipt",
+    "verification",
+    "mcp"
+  ],
+  "name": "checkpoint"
+}

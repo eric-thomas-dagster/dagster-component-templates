@@ -1,0 +1,16 @@
+fsspec
+
+# reproduction_source (numbers_reproduce verifier):
+#   pip install pandas sqlalchemy
+
+# judge_verifiers:
+#   pip install litellm
+
+# only for the stdio MCP server entrypoint (python -m <module>); verified with mcp 1.30.0 and 2.3.0. The
+# in-process receipt asset / gate check do not need it
+mcp>=1.30,<3
+
+# cloud ledger URLs (s3://, gs://, abfs://): install the matching fsspec driver
+#   pip install s3fs   # s3://
+#   pip install gcsfs  # gs://
+#   pip install adlfs  # abfs://

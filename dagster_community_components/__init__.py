@@ -227,6 +227,7 @@ _CLASS_PATHS: dict[str, str] = {
     "ChargebeeResourceComponent": "resources/chargebee_resource/component.py",
     "ChargifyIngestionComponent": "assets/ingestion/chargify_ingestion/component.py",
     "ChatgptEnterpriseIngestionComponent": "assets/ingestion/chatgpt_enterprise_ingestion/component.py",
+    "CheckpointComponent": "assets/ai/checkpoint/component.py",
     "ChorusByZoomInfoIngestionComponent": "assets/ingestion/chorus_by_zoominfo_ingestion/component.py",
     "ChromaResourceComponent": "resources/chroma_resource/component.py",
     "ChromadbAssetComponent": "assets/analytics/chromadb_asset/component.py",

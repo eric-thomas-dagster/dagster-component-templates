@@ -41,6 +41,7 @@ on:
       - "resources/mcp_oauth_login/**"
       - "assets/ai/github_pr_tools/**"
       - "assets/ai/context_sql_tool_server/**"
+      - "assets/ai/checkpoint/**"
       - "assets/ai/dagster_api_check_tools/**"
       - "assets/ai/dagster_discovery_tools/**"
       - "assets/ai/linear_ticket_tools/**"
@@ -86,6 +87,7 @@ env:
     resources/mcp_oauth_login/tests
     assets/ai/github_pr_tools/tests
     assets/ai/context_sql_tool_server/tests
+    assets/ai/checkpoint/tests
     assets/ai/dagster_api_check_tools/tests
     assets/ai/dagster_discovery_tools/tests
     assets/ai/linear_ticket_tools/tests

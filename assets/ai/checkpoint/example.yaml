@@ -1,0 +1,49 @@
+type: dagster_community_components.CheckpointComponent
+
+attributes:
+  asset_name: metric_answer
+  upstream_asset_key: context_analyst_corpus
+  gated_asset_key: context_analyst_agent
+  gated_tool_patterns:
+    - run_query
+    - run_metric
+
+  ledger: s3://my-bucket/checkpoints
+  ledger_options:
+    region_name: us-east-1
+
+  metric_definitions:
+    weekly_active_users: metrics/wau.sql
+    gross_margin: metrics/gross_margin.sql
+
+  reproduction_source:
+    database_url_env_var: WAREHOUSE_URL
+    sql: "SELECT value FROM metric_values WHERE metric = '{metric}'"
+
+  context_sha_source:
+    kind: command
+    command: ["git", "rev-parse", "HEAD"]
+    cwd: /opt/dagster/context
+
+  judge_verifiers:
+    - name: answer_is_on_topic
+      criterion: "The answer directly addresses the question asked and draws no unsupported conclusions beyond the cited numbers."
+      minimum_score: 0.7
+      model: gpt-4o-mini
+      api_key_env_var: OPENAI_API_KEY
+      # 'warning' (default is 'blocking'): a judge score is inherently softer/more subjective than
+      # the 5 deterministic checks below -- a failure here marks the submission flavor='warning'
+      # (still accepted, still materializes) instead of flavor='failure' (blocked), as long as
+      # every blocking-severity verifier passed.
+      severity: warning
+
+  # Optional: override a BUILT-IN verifier's own severity (every built-in defaults to 'blocking').
+  # verifier_severity:
+  #   numbers_reproduce: warning
+
+  mcp_server_resource_key: checkpoint_tools
+
+  sensor_minimum_interval_seconds: 30
+  group_name: agents
+  owners:
+    - team:data-platform

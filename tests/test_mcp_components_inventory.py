@@ -43,6 +43,7 @@ MCP_COMPONENTS = {
     "resources/mcp_oauth_login": "client (general sign-in CLI, who-am-I tool confirmation)",
     "assets/ai/github_pr_tools": "server",
     "assets/ai/context_sql_tool_server": "server",
+    "assets/ai/checkpoint": "server",
     "assets/ai/dagster_api_check_tools": "server",
     "assets/ai/dagster_discovery_tools": "server",
     "assets/ai/linear_ticket_tools": "server",

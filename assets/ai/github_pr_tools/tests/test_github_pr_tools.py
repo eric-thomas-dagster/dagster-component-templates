@@ -40,10 +40,13 @@ class FakeGithubApi:
         self.files = {}
         self.checks = {}
         self.reviews = {}
-        self.contents = {}
+        self.contents = {}  # path -> content ON base_branch (test-seeded; a PUT to a different branch never touches this)
+        self.file_shas = {}  # path -> sha ON base_branch (defaults to "filesha" when a path is in self.contents but unset here)
+        self.branch_files = {}  # branch name -> path -> {"content", "sha"}: that branch's own state, built up by its PUTs
         self.dirs = {}
         self.refs = {"heads/main": "basesha123"}
         self.comments = {}
+        self.fail_put_for = set()  # paths whose PUT /contents returns a 500, to simulate a failed write mid-sequence
 
     def add_dir(self, path, entries):
         """`entries` is a list of {name, type} under `path` ('' for the repo root); `add_dir`
@@ -136,14 +139,36 @@ class FakeGithubApi:
             p = m.group(1)
             if p in self.dirs:
                 return _FakeResp(200, self.dirs[p])
+            ref = (kwargs.get("params") or {}).get("ref")
+            branch_state = self.branch_files.get(ref, {}).get(p) if ref else None
+            if branch_state is not None:
+                # This exact branch has already had a PUT to this path in this test -- real GitHub would
+                # return THAT branch's current content/sha, not base_branch's (possibly now-stale) one.
+                return _FakeResp(200, {"sha": branch_state["sha"], "content": base64.b64encode(branch_state["content"].encode()).decode()})
             if p not in self.contents:
                 return _FakeResp(404, {"message": "Not Found"})
-            return _FakeResp(200, {"sha": "filesha", "content": base64.b64encode(self.contents[p].encode()).decode()})
+            return _FakeResp(200, {"sha": self.file_shas.get(p, "filesha"), "content": base64.b64encode(self.contents[p].encode()).decode()})
         if method == "PUT" and m:
             p = m.group(1)
+            if p in self.fail_put_for:
+                return _FakeResp(500, {"message": "simulated failure"})
             body = kwargs["json"]
-            self.contents[p] = base64.b64decode(body["content"]).decode()
-            return _FakeResp(201, {"content": {"sha": "newsha"}})
+            branch = body.get("branch")
+            content = base64.b64decode(body["content"]).decode()
+            branch_state = self.branch_files.setdefault(branch, {})
+            current = branch_state.get(p)
+            # IMPORTANT: a PUT to `branch` only ever advances `branch`'s own state -- self.contents/
+            # self.file_shas (base_branch's state) are a seed read from, never written to, by a PUT.
+            # Real GitHub works the same way: writing to a feature branch never touches main.
+            current_sha = current["sha"] if current is not None else (self.file_shas.get(p, "filesha") if p in self.contents else None)
+            sent_sha = body.get("sha")
+            if current_sha != sent_sha:
+                # Real GitHub: the contents PUT's `sha` must match the file's CURRENT sha ON THAT BRANCH, or
+                # it 409s -- this is what a stale (base_branch-pinned) sha reproduces on a second write.
+                return _FakeResp(409, {"message": f"{p} is at sha {current_sha!r} but update expected {sent_sha!r}"})
+            new_sha = f"sha-{branch}-{p}-{len(branch_state) + 1}"
+            branch_state[p] = {"content": content, "sha": new_sha}
+            return _FakeResp(201, {"content": {"sha": new_sha}})
         raise AssertionError(f"FakeGithubApi: no handler for {method} {path}")
 
 
@@ -327,7 +352,8 @@ def test_propose_fix_applies_a_targeted_edit(mod, patched):
     tools = _tools(mod, api)
     result = tools.t_propose_fix("fix-1", "Fix a.py", "body", [{"path": "src/a.py", "old": "line2", "new": "line2-fixed"}])
     assert result["branch"] == "agent/fix-1"
-    assert api.contents["src/a.py"] == "line1\nline2-fixed\nline3\n"
+    # The edit landed on the NEW branch (base_branch itself is never written to by propose_fix).
+    assert api.branch_files["agent/fix-1"]["src/a.py"]["content"] == "line1\nline2-fixed\nline3\n"
 
 
 def test_propose_fix_refuses_a_protected_path(mod, patched):
@@ -814,3 +840,92 @@ def test_list_files_repo_root_and_a_subdir(mod, patched):
     subdir = tools.t_list_files("src/sub")
     assert [e["path"] for e in subdir["entries"]] == ["src/sub/b.py"]
     assert subdir["entries"][0]["type"] == "file"
+
+
+# ── 4 real bugs found via a research pass over propose_fix: two edits to the same path in one call pinned
+# BOTH the sha lookup and the content read to base_branch (stale the moment the first PUT in the loop wrote
+# to the new branch) -> a real GitHub 409 on the second PUT; a failure anywhere after branch creation left
+# the branch dangling forever (no cleanup); the file-count check counted raw edit entries, not distinct
+# paths; and branch_prefix was prepended unconditionally, so a model re-using an already-prefixed branch
+# name (e.g. copied from list_open_pull_requests' head_ref) doubled the prefix. ──────────────────────────
+
+
+def test_propose_fix_two_edits_to_the_same_file_do_not_409(mod, patched):
+    """Both edits target src/a.py. The buggy code read/validated BOTH against base_branch, so the first
+    PUT (which moves the branch's sha forward) made the second PUT's base_branch-pinned sha stale -> 409."""
+    api = patched
+    api.contents["src/a.py"] = "line1\nline2\nline3\n"
+    tools = _tools(mod, api)
+    result = tools.t_propose_fix(
+        "fix-1", "Fix a.py", "body",
+        [
+            {"path": "src/a.py", "old": "line1", "new": "line1-fixed"},
+            {"path": "src/a.py", "old": "line2", "new": "line2-fixed"},
+        ],
+    )
+    assert "error" not in result
+    assert result["branch"] == "agent/fix-1"
+    # Both edits landed, applied against each other's output -- not just the first one, and not a 409.
+    assert api.branch_files["agent/fix-1"]["src/a.py"]["content"] == "line1-fixed\nline2-fixed\nline3\n"
+    puts = [c for c in api.calls if c[0] == "PUT" and "/contents/" in c[1]]
+    assert len(puts) == 2
+    # The second PUT's sha must be the FIRST put's response sha, not a base_branch-pinned re-read of the
+    # (by-then-stale) original sha -- that's exactly the distinction that 409s under the old code.
+    assert puts[0][3]["json"]["sha"] != puts[1][3]["json"]["sha"]
+
+
+def test_propose_fix_cleans_up_the_branch_when_a_put_fails(mod, patched):
+    """A PUT failing partway through (here, the second file) must not leave an orphan branch with no PR
+    pointing at it -- the created branch should be deleted before the error is surfaced."""
+    api = patched
+    api.contents["src/a.py"] = "hello\n"
+    api.contents["src/b.py"] = "world\n"
+    api.fail_put_for = {"src/b.py"}
+    tools = _tools(mod, api, max_files_per_fix=2)
+    result = tools.call("propose_fix", {
+        "branch": "x", "title": "t", "body": "b",
+        "files": [{"path": "src/a.py", "content": "hello2\n"}, {"path": "src/b.py", "content": "world2\n"}],
+    })
+    assert "error" in result
+    assert "heads/agent/x" not in api.refs
+    deletes = [c for c in api.calls if c[0] == "DELETE" and c[1].endswith("/git/refs/heads/agent/x")]
+    assert len(deletes) == 1
+    # No PR was left open pointing at the (now-deleted) branch.
+    assert not api.pulls
+
+
+def test_propose_fix_file_count_is_distinct_paths_not_edit_count(mod, patched):
+    """Two edits to the SAME file must count as 1 file against max_files_per_fix, not 2 -- the error
+    message itself says 'files', implying distinct paths."""
+    api = patched
+    api.contents["src/a.py"] = "line1\nline2\n"
+    tools = _tools(mod, api, max_files_per_fix=1)
+    ok = tools.call("propose_fix", {
+        "branch": "y", "title": "t", "body": "b",
+        "files": [
+            {"path": "src/a.py", "old": "line1", "new": "line1-fixed"},
+            {"path": "src/a.py", "old": "line2", "new": "line2-fixed"},
+        ],
+    })
+    assert "error" not in ok
+
+    api2 = FakeGithubApi()
+    tools2 = _tools(mod, api2, max_files_per_fix=1)
+    bad = tools2.call("propose_fix", {
+        "branch": "z", "title": "t", "body": "b",
+        "files": [{"path": "src/a.py", "content": "x"}, {"path": "src/b.py", "content": "y"}],
+    })
+    assert "error" in bad and "between 1 and 1 files" in bad["error"]
+
+
+def test_propose_fix_strips_an_already_prefixed_branch_name_instead_of_doubling_it(mod, patched):
+    """A model re-using a branch name it already saw prefixed (e.g. list_open_pull_requests' own
+    head_ref, 'agent/fix-1') as the `branch` argument for a NEW propose_fix call must not come out as
+    the doubled 'agent/agent-fix-1' -- passing an already-prefixed name back in is a no-op."""
+    api = patched
+    api.contents["src/a.py"] = "x\n"
+    tools = _tools(mod, api)
+    result = tools.t_propose_fix("agent/fix-1", "t", "b", [{"path": "src/a.py", "content": "y"}])
+    assert result["branch"] == "agent/fix-1"
+    assert "heads/agent/fix-1" in api.refs
+    assert "agent-fix-1" not in api.refs.get("heads/agent/fix-1", "") and "agent/agent-fix-1" not in api.refs

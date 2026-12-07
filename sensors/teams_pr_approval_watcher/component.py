@@ -191,18 +191,6 @@ def _gh_read_file(repo: str, path: str, ref: str, *, token: str, api_base_url: s
     return base64.b64decode(item["content"]).decode("utf-8")
 
 
-def _gh_apply_edit(repo: str, path: str, edit: Dict[str, Any], *, ref: str, token: str, api_base_url: str) -> str:
-    """Replace one exact piece of the current file, so formatting everywhere else is untouched -- a whole-file
-    rewrite drops a blank line or fails a formatter on a one-line fix."""
-    current = _gh_read_file(repo, path, ref, token=token, api_base_url=api_base_url)
-    old, new = edit.get("old"), edit.get("new")
-    if not old or new is None:
-        raise GithubPrScopeError(f"{path}: give either content, or old and new text.")
-    if current.count(old) != 1:
-        raise GithubPrScopeError(f"{path}: the old text must appear exactly once (found {current.count(old)}).")
-    return current.replace(old, new)
-
-
 def _gh_propose_fix(
     repo: str, branch: str, title: str, body: str, files: List[Dict[str, Any]], *,
     base_branch: str, branch_prefix: str, protected_paths, max_files_per_fix: int,
@@ -210,7 +198,10 @@ def _gh_propose_fix(
     exclude_paths=(),
 ) -> Dict[str, Any]:
     import base64
-    if not files or len(files) > max_files_per_fix:
+    distinct_paths = {_gh_safe_path(f["path"]) for f in files} if files else set()
+    if not files or len(distinct_paths) > max_files_per_fix:
+        # Distinct PATHS, not the raw edit-entry count -- two {old, new} edits to the SAME file is one
+        # file against this limit, matching what the error message itself says ("files").
         raise GithubPrScopeError(f"A fix changes between 1 and {max_files_per_fix} files.")
     for f in files:
         p = _gh_safe_path(f["path"])
@@ -218,7 +209,7 @@ def _gh_propose_fix(
             raise GithubPrScopeError(f"{p} is protected; agents may not change it.")
         if _gh_path_matches_any(p, exclude_paths):
             raise GithubPrScopeError(f"{p} is excluded (exclude_paths); agents may not change it.")
-    wanted = {_gh_safe_path(f["path"]) for f in files}
+    wanted = distinct_paths
     for open_pr in _gh_call("GET", repo, "/pulls", token=token, api_base_url=api_base_url, params={"state": "open", "per_page": 50}):
         touched = {
             f["filename"]
@@ -234,26 +225,61 @@ def _gh_propose_fix(
         # practice mode only withholds the real branch/commit/PR creation, not the checks that would
         # have refused it anyway.
         return {"practice_mode": True, "would_open": "pull_request", "title": title, "files": sorted(wanted)}
+    if branch.startswith(branch_prefix):
+        # Idempotent prefixing: a model that re-uses an already-prefixed branch name it saw elsewhere
+        # (e.g. list_open_pull_requests' own head_ref, "agent/fix-1") as THIS call's `branch` argument
+        # must not come out doubled ("agent/agent-fix-1") -- strip branch_prefix before slugifying, not
+        # after, since '/' in branch_prefix never survives slugifying into something re-matchable.
+        branch = branch[len(branch_prefix):]
     slug = "".join(c if c.isalnum() or c in "-_" else "-" for c in branch)[:60].strip("-") or "fix"
     name = branch_prefix + slug
     base_sha = _gh_call("GET", repo, f"/git/ref/heads/{base_branch}", token=token, api_base_url=api_base_url)["object"]["sha"]
     _gh_call("POST", repo, "/git/refs", token=token, api_base_url=api_base_url, json={"ref": f"refs/heads/{name}", "sha": base_sha})
-    for f in files:
-        p = _gh_safe_path(f["path"])
+    try:
+        # path -> {"content", "sha"} as last written to the NEW branch `name` IN THIS CALL. Read from
+        # base_branch only the FIRST time a path is touched -- a second edit to the SAME path later in
+        # this same call reads/writes against what THIS call already PUT to `name`, not a re-read of
+        # (by-then-stale) base_branch, so it neither 409s nor silently drops the first edit's change.
+        file_state: Dict[str, Dict[str, Optional[str]]] = {}
+        for f in files:
+            p = _gh_safe_path(f["path"])
+            if p not in file_state:
+                try:
+                    existing = _gh_call("GET", repo, f"/contents/{p}", token=token, api_base_url=api_base_url, params={"ref": base_branch})
+                    file_state[p] = {"content": base64.b64decode(existing["content"]).decode("utf-8"), "sha": existing["sha"]}
+                except GithubPrScopeError:
+                    file_state[p] = {"content": None, "sha": None}
+            state = file_state[p]
+            if "content" in f:
+                content = f["content"]
+            else:
+                old, new = f.get("old"), f.get("new")
+                if not old or new is None:
+                    raise GithubPrScopeError(f"{p}: give either content, or old and new text.")
+                current = state["content"]
+                if current is None:
+                    raise GithubPrScopeError(f"{p}: no such file on {base_branch}; give content for a new file.")
+                if current.count(old) != 1:
+                    raise GithubPrScopeError(f"{p}: the old text must appear exactly once (found {current.count(old)}).")
+                content = current.replace(old, new)
+            payload: Dict[str, Any] = {"message": title, "content": base64.b64encode(content.encode()).decode(), "branch": name}
+            if state["sha"]:
+                payload["sha"] = state["sha"]
+            put_result = _gh_call("PUT", repo, f"/contents/{p}", token=token, api_base_url=api_base_url, json=payload)
+            file_state[p] = {"content": content, "sha": (put_result.get("content") or {}).get("sha") or state["sha"]}
+        footer = f"\n\n---\nOpened by an engineering agent. Kind: {kind}. {note}".rstrip()
+        pr = _gh_call(
+            "POST", repo, "/pulls", token=token, api_base_url=api_base_url,
+            json={"title": title, "body": body + footer, "head": name, "base": base_branch},
+        )
+    except Exception:
+        # A failed PUT or a failed PR creation leaves an orphan branch with no PR ever pointing at it --
+        # delete it before re-raising, so the caller still sees the ORIGINAL failure, not a cleanup error.
         try:
-            existing = _gh_call("GET", repo, f"/contents/{p}", token=token, api_base_url=api_base_url, params={"ref": base_branch})["sha"]
+            _gh_call("DELETE", repo, f"/git/refs/heads/{name}", token=token, api_base_url=api_base_url)
         except GithubPrScopeError:
-            existing = None
-        content = f["content"] if "content" in f else _gh_apply_edit(repo, p, f, ref=base_branch, token=token, api_base_url=api_base_url)
-        payload: Dict[str, Any] = {"message": title, "content": base64.b64encode(content.encode()).decode(), "branch": name}
-        if existing:
-            payload["sha"] = existing
-        _gh_call("PUT", repo, f"/contents/{p}", token=token, api_base_url=api_base_url, json=payload)
-    footer = f"\n\n---\nOpened by an engineering agent. Kind: {kind}. {note}".rstrip()
-    pr = _gh_call(
-        "POST", repo, "/pulls", token=token, api_base_url=api_base_url,
-        json={"title": title, "body": body + footer, "head": name, "base": base_branch},
-    )
+            pass
+        raise
     return {"number": pr["number"], "url": pr["html_url"], "branch": name}
 
 

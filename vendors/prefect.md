@@ -93,9 +93,9 @@ All 5 components accept the same connection shape — swap `api_url` / `api_key_
 - **Parameters vs config.** Flow parameters go in the component's `parameters:` dict, not run config. The Dagster launchpad exposes these for override on manual re-run.
 - **Background task identity is import-path-sensitive.** Prefect derives a task's identity (`task_key`) from how its defining module was imported. If the task-serving process runs its own file directly (`python my_tasks.py` with a `__main__` guard calling `.serve()`), that task registers under `__main__`, not the dotted path `task_import_path` uses — the two processes then have mismatched identities, `.delay()`-submitted runs sit at `SCHEDULED` forever, and the worker never sees them. Serve the task from a small driver script that imports it the same way (`from my_tasks import my_task; my_task.serve()`), never from the defining file's own `__main__`.
 
-## Design note — revised: `prefect_workspace` does exist now
+## Why `prefect_workspace` exists
 
-An earlier version of this doc argued against a `prefect_workspace` component: "Prefect deployments are code-defined... the flows are already Python modules the customer owns," implying discovery would be redundant. That reasoning didn't hold up — it's only true if the customer is *also* running something that statically scans their Prefect repo for flow/deployment definitions, which nothing in this registry does. Without that, "the customer owns the code" doesn't help them; they still have to hand-write one `prefect_flow_run` block per deployment, the same problem `mlflow_workspace` / `snowflake_workspace` exist to solve for their own targets. `prefect_workspace` closes that gap the same way.
+Prefect deployments are code-defined, but that doesn't make a discovery component redundant — "the customer owns the code" only helps if something *else* is already statically scanning their Prefect repo for flow/deployment definitions, and nothing in this registry does that. Without it, every deployment still needs its own hand-written `prefect_flow_run` block. `prefect_workspace` solves this the same way `mlflow_workspace` / `snowflake_workspace` solve it for their own targets: point it at a live Prefect instance and get one triggerable asset per deployment, discovered automatically.
 
 ## Walkthroughs
 

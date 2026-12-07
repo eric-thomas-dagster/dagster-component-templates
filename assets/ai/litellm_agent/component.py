@@ -30,7 +30,7 @@ from dagster import (
     Resolvable,
     asset,
 )
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
 
 # BEGIN reasoning-output normalization (inlined per component; keep copies identical — see tests/test_reasoning_output.py)
@@ -404,8 +404,6 @@ class LiteLLMAgentComponent(Component, Model, Resolvable):
         ```
     """
 
-    model_config = ConfigDict(populate_by_name=True)
-
     asset_name: str = Field(description="Output Dagster asset name.")
     prompt: str = Field(description="User prompt sent to the model on the first turn.")
     system_prompt: Optional[str] = Field(
@@ -425,8 +423,7 @@ class LiteLLMAgentComponent(Component, Model, Resolvable):
             "that, or when no such doc exists."
         ),
     )
-    model_id: str = Field(
-        alias="model",
+    model: str = Field(
         default="gpt-4o-mini",
         description="LiteLLM model string (e.g. gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-2.5-flash).",
     )
@@ -644,7 +641,7 @@ class LiteLLMAgentComponent(Component, Model, Resolvable):
         prompt = self.prompt
         system_prompt = self.system_prompt
         context_notes = self.context_notes
-        model = self.model_id
+        model = self.model
         api_key_env_var = self.api_key_env_var
         api_base_env_var = self.api_base_env_var
         temperature = self.temperature

@@ -711,6 +711,104 @@ def test_aws_batch_end_to_end(instance, monkeypatch):
     assert mat.asset_materialization.metadata["aws_batch_exit_code"].value == 0
 
 
+# --- BigQuery --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("state", "error_result", "status"), [
+    ("PENDING", None, "RUNNING"), ("RUNNING", None, "RUNNING"),
+    ("DONE", None, "SUCCEEDED"), ("DONE", {"message": "bad sql"}, "FAILED"),
+])
+def test_bigquery_status_mapping(state, error_result, status, monkeypatch):
+    pytest.importorskip("google.cloud.bigquery")
+    job = SimpleNamespace(state=state, error_result=error_result)
+    client = MagicMock()
+    client.get_job.return_value = job
+    backend = mod._BigQueryBackend(SimpleNamespace())
+    monkeypatch.setattr(backend, "_client", lambda: client)
+    result = backend.poll({"job_id": "job1"})
+    assert result.status == status
+    if status == "FAILED":
+        assert result.message == "bad sql"
+
+
+def test_bigquery_submit_requires_sql():
+    pytest.importorskip("google.cloud.bigquery")
+    backend = mod._BigQueryBackend(SimpleNamespace(bigquery_sql=None))
+    with pytest.raises(ValueError):
+        backend.submit(SimpleNamespace(), {})
+
+
+def test_bigquery_submit_binds_named_query_parameters(monkeypatch):
+    bigquery = pytest.importorskip("google.cloud.bigquery")
+    client = MagicMock()
+    client.project = "proj"
+    submitted_job = SimpleNamespace(job_id="job1", project="proj", location="US")
+    client.query.return_value = submitted_job
+    c = mod.DeferredExternalJobComponent(asset_name="x", backend="bigquery", bigquery_sql="select @partition_date")
+    backend = mod._BigQueryBackend(c)
+    monkeypatch.setattr(backend, "_client", lambda: client)
+    handle = backend.submit(SimpleNamespace(), {"partition_date": "2026-12-01", "partition_key": "2026-12-01"})
+    job_config = client.query.call_args.kwargs["job_config"]
+    params = {p.name: p.value for p in job_config.query_parameters}
+    assert params["partition_date"] == "2026-12-01"
+    assert params["partition_start"] is None  # not applicable to this run -- bound as a null param, not omitted
+    assert all(isinstance(p, bigquery.ScalarQueryParameter) for p in job_config.query_parameters)
+    assert handle == {"job_id": "job1", "project": "proj", "location": "US"}
+
+
+def test_bigquery_collect_records_bytes_and_row_count(monkeypatch):
+    pytest.importorskip("google.cloud.bigquery")
+    job = SimpleNamespace(
+        total_bytes_processed=1024, total_bytes_billed=2048,
+        result=lambda: SimpleNamespace(total_rows=7),
+    )
+    client = MagicMock()
+    client.get_job.return_value = job
+    backend = mod._BigQueryBackend(SimpleNamespace())
+    monkeypatch.setattr(backend, "_client", lambda: client)
+    [result] = backend.collect(SimpleNamespace(log=MagicMock()), {"job_id": "job1"}, mod.JobState(mod.SUCCEEDED, metadata={}))
+    assert result.metadata["bigquery_bytes_processed"] == 1024
+    assert result.metadata["bigquery_bytes_billed"] == 2048
+    assert result.metadata["bigquery_total_rows"] == 7
+
+
+def test_bigquery_cancel_calls_cancel_job(monkeypatch):
+    pytest.importorskip("google.cloud.bigquery")
+    client = MagicMock()
+    backend = mod._BigQueryBackend(SimpleNamespace())
+    monkeypatch.setattr(backend, "_client", lambda: client)
+    backend.cancel({"job_id": "job1", "project": "proj", "location": "US"})
+    client.cancel_job.assert_called_once_with("job1", project="proj", location="US")
+
+
+def test_bigquery_end_to_end(instance, monkeypatch):
+    pytest.importorskip("google.cloud.bigquery")
+    client = MagicMock()
+    client.project = "proj"
+    client.query.return_value = SimpleNamespace(job_id="job1", project="proj", location="US")
+    calls = {"n": 0}
+
+    def _get_job(job_id, project=None, location=None):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return SimpleNamespace(state="RUNNING", error_result=None)
+        return SimpleNamespace(
+            state="DONE", error_result=None, total_bytes_processed=99, total_bytes_billed=100,
+            result=lambda: SimpleNamespace(total_rows=3),
+        )
+
+    client.get_job.side_effect = _get_job
+    monkeypatch.setattr(mod._BigQueryBackend, "_client", lambda self: client)
+
+    h = Harness(mod, instance, asset_name="bq_rollup", backend="bigquery",
+                bigquery_sql="select * from t where d = @partition_date",
+                partition_type="daily", partition_start="2026-12-01")
+    collect = _cycle(h, partition_key="2026-12-01")
+    assert collect.success
+    [mat] = h.materializations("2026-12-01")
+    assert mat.asset_materialization.metadata["bigquery_total_rows"].value == 3
+
+
 def test_unknown_backend_is_rejected_by_the_schema():
     from pydantic import ValidationError
 

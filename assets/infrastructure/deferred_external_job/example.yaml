@@ -61,3 +61,9 @@ attributes:
   # aws_batch_job_definition: daily-trades-job
   # aws_batch_parameters: {run_date: "{partition_date}"}
   # aws_batch_aws_region: us-east-1
+
+  # BigQuery instead:
+  # backend: bigquery
+  # bigquery_project: my-gcp-project
+  # bigquery_location: US
+  # bigquery_sql: "insert into marts.trades select * from raw.trades where trade_date = @partition_date"

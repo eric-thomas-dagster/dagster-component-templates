@@ -23079,7 +23079,7 @@
       "id": "deferred_external_job",
       "name": "Deferred External Job",
       "category": "infrastructure",
-      "description": "Run a Databricks job, dbt Cloud job, Snowflake statement, Kubernetes Job, AWS Step Functions execution, AWS Glue job or AWS Batch job as an asset without a Dagster run waiting on it \u2014 the run starts the job and ends in seconds, a sensor polls it from the code server, and a short collect run materializes it. No custom agent image or run launcher.",
+      "description": "Run a Databricks job, dbt Cloud job, Snowflake statement, Kubernetes Job, AWS Step Functions execution, AWS Glue job, AWS Batch job or BigQuery query as an asset without a Dagster run waiting on it \u2014 the run starts the job and ends in seconds, a sensor polls it from the code server, and a short collect run materializes it. No custom agent image or run launcher.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/infrastructure/deferred_external_job",
@@ -23092,6 +23092,7 @@
         "step-functions",
         "aws-glue",
         "aws-batch",
+        "bigquery",
         "pipes",
         "async",
         "deferred",
@@ -23125,6 +23126,9 @@
         ],
         "backend=aws_batch": [
           "boto3>=1.28.0"
+        ],
+        "backend=bigquery": [
+          "google-cloud-bigquery>=3.11.0"
         ]
       },
       "icon": "Clock",
@@ -23137,11 +23141,11 @@
         "sensor"
       ],
       "agent_hints": {
-        "when_to_use": "User runs long external jobs (Databricks jobs, dbt Cloud jobs, Snowflake statements, Kubernetes Jobs, AWS Step Functions executions, AWS Glue jobs, AWS Batch jobs) from Dagster and the runs that wait on them are expensive: each waiting run holds a pod/run worker, so many concurrent long jobs mean a bigger cluster or queueing. This component starts the job and ends the run in seconds; a sensor on the code server polls the job and a short collect run materializes the asset. No custom agent image or run launcher. Also the pick for 'fire and forget, but still get the asset materialization and Pipes metadata when it finishes'.",
+        "when_to_use": "User runs long external jobs (Databricks jobs, dbt Cloud jobs, Snowflake statements, Kubernetes Jobs, AWS Step Functions executions, AWS Glue jobs, AWS Batch jobs, BigQuery queries) from Dagster and the runs that wait on them are expensive: each waiting run holds a pod/run worker, so many concurrent long jobs mean a bigger cluster or queueing. This component starts the job and ends the run in seconds; a sensor on the code server polls the job and a short collect run materializes the asset. No custom agent image or run launcher. Also the pick for 'fire and forget, but still get the asset materialization and Pipes metadata when it finishes'.",
         "inputs": "None (lineage-only deps). The external job's id/config plus credential env var names.",
-        "outputs": "One asset materialized by the collect run, with the job's metadata (run URL, ids, rows affected, dbt node counts by status, Step Functions execution output, Glue execution time/capacity, Kubernetes pod log tail, AWS Batch exit code/timestamps, or anything the job reports through Dagster Pipes on Databricks).",
+        "outputs": "One asset materialized by the collect run, with the job's metadata (run URL, ids, rows affected, dbt node counts by status, Step Functions execution output, Glue execution time/capacity, Kubernetes pod log tail, AWS Batch exit code/timestamps, BigQuery bytes processed/billed/row count, or anything the job reports through Dagster Pipes on Databricks).",
         "output_type": "asset+sensor",
-        "side_effects": "Starts external jobs (Databricks run_now, dbt Cloud job run, Snowflake async query, a Kubernetes Job, a Step Functions execution, a Glue job run, an AWS Batch job); cancels a job that passes timeout_seconds. Records AssetObservations on the asset for each submission and completion.",
+        "side_effects": "Starts external jobs (Databricks run_now, dbt Cloud job run, Snowflake async query, a Kubernetes Job, a Step Functions execution, a Glue job run, an AWS Batch job, a BigQuery query job); cancels a job that passes timeout_seconds. Records AssetObservations on the asset for each submission and completion.",
         "typical_upstream": "Schedules or automation conditions on the asset; upstream raw assets via deps.",
         "typical_downstream": "Any asset with an eager or cron automation condition: it fires on the collect run's materialization, not on submission.",
         "example_prompts": [
@@ -23152,9 +23156,10 @@
           "Run a Kubernetes Job for each partition without a Dagster run waiting on the pod",
           "Start a Step Functions execution and materialize the asset once it finishes, not while it's waiting",
           "Trigger a Glue job and only use a run worker for the seconds it takes to start it",
-          "Submit an AWS Batch job per partition without a run worker waiting on hundreds of concurrent jobs"
+          "Submit an AWS Batch job per partition without a run worker waiting on hundreds of concurrent jobs",
+          "Run a long BigQuery query asynchronously and materialize the asset once it finishes"
         ],
-        "anti_uses": "Do NOT use when the job takes seconds (a plain trigger-and-wait asset is simpler: abinitio_run_asset, dbt_cloud_trigger_job, lambda_invoke_asset, k8s_job_asset, step_functions_asset, aws_glue). Do NOT use when asset backfills must report correct status while also not holding a run (backfill runs wait in-process by default). Do NOT use for single-run (partition range) backfills. Does not need dbt_cloud_resource / snowflake_resource / databricks_jobs_resource; credentials are configured on the component.",
+        "anti_uses": "Do NOT use when the job takes seconds (a plain trigger-and-wait asset is simpler: abinitio_run_asset, dbt_cloud_trigger_job, lambda_invoke_asset, k8s_job_asset, step_functions_asset, aws_glue). Do NOT use when asset backfills must report correct status while also not holding a run (backfill runs wait in-process by default). Do NOT use for single-run (partition range) backfills. Does not need dbt_cloud_resource / snowflake_resource / databricks_jobs_resource / bigquery_resource; credentials are configured on the component.",
         "requires_pip": [
           "requests>=2.28.0"
         ],
@@ -23176,6 +23181,7 @@
         "step functions execution",
         "glue job run",
         "aws batch job",
+        "bigquery query",
         "dagster pipes",
         "pod memory",
         "concurrency",

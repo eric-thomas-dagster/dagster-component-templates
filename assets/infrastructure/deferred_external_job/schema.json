@@ -703,6 +703,36 @@
       "label": "Aws Batch Aws Session Token Env Var",
       "description": "Env var holding an AWS session token, for temporary credentials.",
       "required": false
+    },
+    "bigquery_sql": {
+      "type": "string",
+      "label": "Bigquery Sql",
+      "description": "Query to run asynchronously. Bind partition values with @partition_key, @partition_date, @partition_start or @partition_end (BigQuery named query parameters). Required for backend 'bigquery'.",
+      "required": false
+    },
+    "bigquery_project": {
+      "type": "string",
+      "label": "Bigquery Project",
+      "description": "GCP project to run the query in. Defaults to the credentials' own project.",
+      "required": false
+    },
+    "bigquery_location": {
+      "type": "string",
+      "label": "Bigquery Location",
+      "description": "BigQuery location/region, e.g. 'US' or 'EU'. BigQuery jobs are region-scoped; re-fetching a job's status requires the same location it was submitted with.",
+      "required": false
+    },
+    "bigquery_dataset": {
+      "type": "string",
+      "label": "Bigquery Dataset",
+      "description": "Default dataset unqualified table names in bigquery_sql resolve against.",
+      "required": false
+    },
+    "bigquery_credentials_path_env_var": {
+      "type": "string",
+      "label": "Bigquery Credentials Path Env Var",
+      "description": "Env var holding the path to a GCP service-account JSON key file. Unset uses Application Default Credentials (gcloud SDK login, or the GCE/Cloud Run/Cloud Function metadata server).",
+      "required": false
     }
   }
 }

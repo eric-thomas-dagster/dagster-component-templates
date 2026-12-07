@@ -28,8 +28,8 @@ parameters. The collect run downloads the file and replays it through Dagster's
 ``PipesMessageHandler``, so metadata, check results and logs land on the collect run
 as if they had streamed live.
 
-Also supports Kubernetes Jobs, AWS Step Functions, AWS Glue jobs and AWS Batch jobs the same
-deferred way.
+Also supports Kubernetes Jobs, AWS Step Functions, AWS Glue jobs, AWS Batch jobs and BigQuery
+queries the same deferred way.
 
 Verified against the installed SDKs (not guessed): ``JobsAPI.run_now(job_id=...,
 job_parameters=..., idempotency_token=...) -> Wait[Run]`` whose ``.response`` is a
@@ -49,7 +49,12 @@ backends -- see ``_GlueJobBackend`` for the exact mapping); boto3 ``batch``
 ``SubmitJob``/``DescribeJobs`` -> ``JobDetail.status`` in ``SUBMITTED``, ``PENDING``,
 ``RUNNABLE``, ``STARTING``, ``RUNNING``, ``SUCCEEDED``, ``FAILED`` (confirmed against the
 installed botocore service model; ``DescribeJobs`` genuinely batches, unlike the other AWS
-backends -- see ``_AwsBatchBackend.poll_many``).
+backends -- see ``_AwsBatchBackend.poll_many``); ``google.cloud.bigquery`` ``Client.query()``
+submits via ``jobs.insert`` and returns a ``QueryJob`` immediately without blocking (confirmed
+against the installed SDK: blocking only happens if ``.result()`` is called); ``QueryJob.state``
+in ``PENDING``, ``RUNNING``, ``DONE``, with ``.error_result`` set on a failed ``DONE`` job;
+named query parameters are ``@name`` via ``bigquery.ScalarQueryParameter`` (confirmed against the
+installed SDK -- distinct from Snowflake's ``%(name)s`` pyformat style).
 """
 import hashlib
 import json
@@ -682,10 +687,82 @@ class _AwsBatchBackend(_Backend):
         self._client().terminate_job(jobId=handle["job_id"], reason="Cancelled by deferred_external_job (timeout_seconds exceeded).")
 
 
+class _BigQueryBackend(_Backend):
+    kind = "bigquery"
+    # Confirmed against the installed google-cloud-bigquery SDK: QueryJob.state is one of
+    # PENDING, RUNNING, DONE (confirmed via the base _AsyncJob.state property's docstring);
+    # a DONE job can still be a failure, checked via error_result.
+    def __init__(self, c: "DeferredExternalJobComponent"):
+        self.c = c
+
+    def _client(self):
+        from google.cloud import bigquery
+
+        c = self.c
+        credentials = None
+        if c.bigquery_credentials_path_env_var:
+            from google.oauth2 import service_account
+
+            path = _env(c.bigquery_credentials_path_env_var, "bigquery_credentials_path_env_var")
+            credentials = service_account.Credentials.from_service_account_file(path)
+        return bigquery.Client(project=c.bigquery_project, location=c.bigquery_location, credentials=credentials)
+
+    def submit(self, context, tokens):
+        from google.cloud import bigquery
+
+        c = self.c
+        if not c.bigquery_sql:
+            raise ValueError("bigquery_sql is required for backend 'bigquery'.")
+        client = self._client()
+        # Named parameters (@name), BigQuery's own placeholder style -- distinct from Snowflake's
+        # %(name)s pyformat and Redshift Data API's {"name": ..., "value": ...} list. Always bound
+        # (None when unpartitioned or the dimension doesn't apply), same as _SnowflakeBackend.submit.
+        params = {"partition_key": None, "partition_date": None, "partition_start": None, "partition_end": None, **tokens}
+        job_config = bigquery.QueryJobConfig(
+            query_parameters=[bigquery.ScalarQueryParameter(name, "STRING", value) for name, value in params.items()],
+        )
+        if c.bigquery_dataset:
+            job_config.default_dataset = bigquery.DatasetReference(c.bigquery_project or client.project, c.bigquery_dataset)
+        # .query() submits via jobs.insert and returns immediately with a QueryJob; it does not
+        # block on completion (that only happens if .result() is called, which this component
+        # never does until collect()). The job keeps running in BigQuery regardless.
+        job = client.query(c.bigquery_sql, job_config=job_config, location=c.bigquery_location)
+        return {"job_id": job.job_id, "project": job.project, "location": job.location}
+
+    def poll(self, handle):
+        job = self._client().get_job(handle["job_id"], project=handle.get("project"), location=handle.get("location"))
+        metadata: Dict[str, Any] = {"bigquery_job_id": handle["job_id"]}
+        if job.state != "DONE":
+            return JobState(RUNNING, job.state or "PENDING", metadata)
+        if job.error_result:
+            message = job.error_result.get("message") or str(job.error_result)
+            return JobState(FAILED, message, metadata)
+        return JobState(SUCCEEDED, "DONE", metadata)
+
+    def collect(self, context, handle, state):
+        client = self._client()
+        job = client.get_job(handle["job_id"], project=handle.get("project"), location=handle.get("location"))
+        metadata = dict(state.metadata)
+        if job.total_bytes_processed is not None:
+            metadata["bigquery_bytes_processed"] = job.total_bytes_processed
+        if job.total_bytes_billed is not None:
+            metadata["bigquery_bytes_billed"] = job.total_bytes_billed
+        try:
+            rows = job.result()  # Already DONE, so this returns immediately (no further waiting).
+            if rows.total_rows is not None:
+                metadata["bigquery_total_rows"] = rows.total_rows
+        except Exception as e:  # noqa: BLE001 - row count is a nice-to-have
+            context.log.warning(f"Could not fetch result row count for job {handle['job_id']}: {e}")
+        return [dg.MaterializeResult(metadata=metadata)]
+
+    def cancel(self, handle):
+        self._client().cancel_job(handle["job_id"], project=handle.get("project"), location=handle.get("location"))
+
+
 _BACKENDS = {
     "databricks": _DatabricksBackend, "dbt_cloud": _DbtCloudBackend, "snowflake": _SnowflakeBackend,
     "kubernetes_job": _KubernetesJobBackend, "step_functions": _StepFunctionsBackend, "glue_job": _GlueJobBackend,
-    "aws_batch": _AwsBatchBackend,
+    "aws_batch": _AwsBatchBackend, "bigquery": _BigQueryBackend,
 }
 
 
@@ -985,8 +1062,8 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 
 class DeferredExternalJobComponent(dg.Component, dg.Model, dg.Resolvable):
     """Run a long external job (Databricks, dbt Cloud, Snowflake, a Kubernetes Job, an AWS Step
-    Functions execution, an AWS Glue job, or an AWS Batch job) as an asset without holding a
-    Dagster run open.
+    Functions execution, an AWS Glue job, an AWS Batch job, or a BigQuery query) as an asset
+    without holding a Dagster run open.
 
     The asset's run starts the job and ends in seconds; a collector sensor polls the job from the
     code server; a short collect run materializes the asset (or fails) when the job finishes. No
@@ -1008,7 +1085,7 @@ class DeferredExternalJobComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     asset_name: str = Field(description="Asset key this component produces, e.g. 'analytics/daily_trades' (slash-separated for a multi-part key).")
-    backend: Literal["databricks", "dbt_cloud", "snowflake", "kubernetes_job", "step_functions", "glue_job", "aws_batch"] = Field(description="The external system that runs the job.")
+    backend: Literal["databricks", "dbt_cloud", "snowflake", "kubernetes_job", "step_functions", "glue_job", "aws_batch", "bigquery"] = Field(description="The external system that runs the job.")
 
     databricks_host: Optional[str] = Field(default=None, description="Databricks workspace URL, e.g. 'https://dbc-abc123.cloud.databricks.com'. Set this or databricks_host_env_var.")
     databricks_host_env_var: Optional[str] = Field(default=None, description="Env var holding the Databricks workspace URL.")
@@ -1083,6 +1160,12 @@ class DeferredExternalJobComponent(dg.Component, dg.Model, dg.Resolvable):
     aws_batch_aws_access_key_id_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain.")
     aws_batch_aws_secret_access_key_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS secret access key.")
     aws_batch_aws_session_token_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS session token, for temporary credentials.")
+
+    bigquery_sql: Optional[str] = Field(default=None, description="Query to run asynchronously. Bind partition values with @partition_key, @partition_date, @partition_start or @partition_end (BigQuery named query parameters). Required for backend 'bigquery'.")
+    bigquery_project: Optional[str] = Field(default=None, description="GCP project to run the query in. Defaults to the credentials' own project.")
+    bigquery_location: Optional[str] = Field(default=None, description="BigQuery location/region, e.g. 'US' or 'EU'. BigQuery jobs are region-scoped; re-fetching a job's status requires the same location it was submitted with.")
+    bigquery_dataset: Optional[str] = Field(default=None, description="Default dataset unqualified table names in bigquery_sql resolve against.")
+    bigquery_credentials_path_env_var: Optional[str] = Field(default=None, description="Env var holding the path to a GCP service-account JSON key file. Unset uses Application Default Credentials (gcloud SDK login, or the GCE/Cloud Run/Cloud Function metadata server).")
 
     timeout_seconds: float = Field(default=86400, description="A job not finished after this many seconds is cancelled and its collect run fails.")
     sensor_interval_seconds: int = Field(default=30, description="How often the collector sensor polls running jobs.")

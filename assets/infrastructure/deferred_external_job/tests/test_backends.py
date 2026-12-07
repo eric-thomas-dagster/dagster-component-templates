@@ -492,6 +492,97 @@ def test_step_functions_end_to_end(instance, monkeypatch):
     assert mat.asset_materialization.metadata["step_functions_output"].data == {"rows": 9}
 
 
+# --- AWS Glue ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("state", "mapped"), [
+    ("STARTING", "RUNNING"), ("RUNNING", "RUNNING"), ("WAITING", "RUNNING"), ("STOPPING", "RUNNING"),
+    ("SUCCEEDED", "SUCCEEDED"), ("STOPPED", "CANCELED"), ("TIMEOUT", "TIMED_OUT"),
+    ("FAILED", "FAILED"), ("ERROR", "FAILED"), ("EXPIRED", "FAILED"),
+])
+def test_glue_state_mapping(state, mapped, monkeypatch):
+    pytest.importorskip("boto3")
+    client = MagicMock()
+    client.get_job_run.return_value = {"JobRun": {"JobRunState": state, "ErrorMessage": "boom"}}
+    backend = mod._GlueJobBackend(SimpleNamespace())
+    monkeypatch.setattr(backend, "_client", lambda: client)
+    result = backend.poll({"job_name": "j", "run_id": "r1"})
+    assert result.status == mapped
+    if mapped == "FAILED":
+        assert result.message == "boom"
+
+
+def test_glue_submit_requires_job_name():
+    pytest.importorskip("boto3")
+    backend = mod._GlueJobBackend(SimpleNamespace(glue_job_name=None))
+    with pytest.raises(ValueError):
+        backend.submit(SimpleNamespace(), {})
+
+
+def test_glue_submit_renders_arguments_and_substitutes_partitions(monkeypatch):
+    pytest.importorskip("boto3")
+    client = MagicMock()
+    client.start_job_run.return_value = {"JobRunId": "jr_123"}
+    c = mod.DeferredExternalJobComponent(
+        asset_name="x", backend="glue_job", glue_job_name="my-job",
+        glue_job_arguments={"--run_date": "{partition_date}"},
+    )
+    backend = mod._GlueJobBackend(c)
+    monkeypatch.setattr(backend, "_client", lambda: client)
+    handle = backend.submit(SimpleNamespace(), {"partition_date": "2026-12-01"})
+    assert client.start_job_run.call_args.kwargs["Arguments"] == {"--run_date": "2026-12-01"}
+    assert handle == {"job_name": "my-job", "run_id": "jr_123"}
+
+
+def test_glue_collect_records_execution_metadata(monkeypatch):
+    pytest.importorskip("boto3")
+    client = MagicMock()
+    client.get_job_run.return_value = {"JobRun": {
+        "JobRunState": "SUCCEEDED", "ExecutionTime": 42, "MaxCapacity": 2.0,
+        "WorkerType": "G.1X", "NumberOfWorkers": 5,
+    }}
+    backend = mod._GlueJobBackend(SimpleNamespace())
+    monkeypatch.setattr(backend, "_client", lambda: client)
+    [result] = backend.collect(
+        SimpleNamespace(), {"job_name": "j", "run_id": "r1"},
+        mod.JobState(mod.SUCCEEDED, metadata={"glue_job_run_id": "r1"}),
+    )
+    assert result.metadata["glue_execution_time_seconds"] == 42
+    assert result.metadata["glue_worker_type"] == "G.1X"
+
+
+def test_glue_cancel_batch_stops_the_run(monkeypatch):
+    pytest.importorskip("boto3")
+    client = MagicMock()
+    backend = mod._GlueJobBackend(SimpleNamespace())
+    monkeypatch.setattr(backend, "_client", lambda: client)
+    backend.cancel({"job_name": "j", "run_id": "r1"})
+    client.batch_stop_job_run.assert_called_once_with(JobName="j", JobRunIds=["r1"])
+
+
+def test_glue_job_end_to_end(instance, monkeypatch):
+    pytest.importorskip("boto3")
+    client = MagicMock()
+    client.start_job_run.return_value = {"JobRunId": "jr_1"}
+    calls = {"n": 0}
+
+    def _get_job_run(**kw):
+        calls["n"] += 1
+        state = "RUNNING" if calls["n"] == 1 else "SUCCEEDED"
+        return {"JobRun": {"JobRunState": state, "ExecutionTime": 12}}
+
+    client.get_job_run.side_effect = _get_job_run
+    monkeypatch.setattr(mod._GlueJobBackend, "_client", lambda self: client)
+
+    h = Harness(mod, instance, asset_name="glue_etl", backend="glue_job", glue_job_name="my-etl",
+                glue_job_arguments={"--d": "{partition_date}"},
+                partition_type="daily", partition_start="2026-12-01")
+    collect = _cycle(h, partition_key="2026-12-01")
+    assert collect.success
+    [mat] = h.materializations("2026-12-01")
+    assert mat.asset_materialization.metadata["glue_execution_time_seconds"].value == 12
+
+
 def test_unknown_backend_is_rejected_by_the_schema():
     from pydantic import ValidationError
 

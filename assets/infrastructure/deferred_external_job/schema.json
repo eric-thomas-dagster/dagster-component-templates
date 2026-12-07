@@ -592,6 +592,48 @@
       "label": "Step Functions Aws Session Token Env Var",
       "description": "Env var holding an AWS session token, for temporary credentials.",
       "required": false
+    },
+    "glue_job_name": {
+      "type": "string",
+      "label": "Glue Job Name",
+      "description": "AWS Glue job to trigger with StartJobRun. Required for backend 'glue_job'.",
+      "required": false
+    },
+    "glue_job_arguments": {
+      "type": "object",
+      "label": "Glue Job Arguments",
+      "description": "Glue job Arguments. {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled in.",
+      "required": false
+    },
+    "glue_aws_region": {
+      "type": "string",
+      "label": "Glue Aws Region",
+      "description": "AWS region. Set this or glue_aws_region_env_var.",
+      "required": false
+    },
+    "glue_aws_region_env_var": {
+      "type": "string",
+      "label": "Glue Aws Region Env Var",
+      "description": "Env var holding the AWS region.",
+      "required": false
+    },
+    "glue_aws_access_key_id_env_var": {
+      "type": "string",
+      "label": "Glue Aws Access Key Id Env Var",
+      "description": "Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain.",
+      "required": false
+    },
+    "glue_aws_secret_access_key_env_var": {
+      "type": "string",
+      "label": "Glue Aws Secret Access Key Env Var",
+      "description": "Env var holding an AWS secret access key.",
+      "required": false
+    },
+    "glue_aws_session_token_env_var": {
+      "type": "string",
+      "label": "Glue Aws Session Token Env Var",
+      "description": "Env var holding an AWS session token, for temporary credentials.",
+      "required": false
     }
   }
 }

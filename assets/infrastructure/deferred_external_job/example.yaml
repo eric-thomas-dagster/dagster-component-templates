@@ -48,3 +48,9 @@ attributes:
   # step_functions_state_machine_arn: arn:aws:states:us-east-1:123456789012:stateMachine:daily-trades
   # step_functions_input: {run_date: "{partition_date}"}
   # step_functions_aws_region: us-east-1
+
+  # AWS Glue instead:
+  # backend: glue_job
+  # glue_job_name: daily-trades-etl
+  # glue_job_arguments: {--run_date: "{partition_date}"}
+  # glue_aws_region: us-east-1

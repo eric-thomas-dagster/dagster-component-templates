@@ -136,6 +136,13 @@ Details that matter:
 | `step_functions_aws_access_key_id_env_var` | `str` | — | Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain. |
 | `step_functions_aws_secret_access_key_env_var` | `str` | — | Env var holding an AWS secret access key. |
 | `step_functions_aws_session_token_env_var` | `str` | — | Env var holding an AWS session token, for temporary credentials. |
+| `glue_job_name` | `str` | — | AWS Glue job to trigger with StartJobRun. Required for backend 'glue_job'. |
+| `glue_job_arguments` | `Dict[str, str]` | — | Glue job Arguments. {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled in. |
+| `glue_aws_region` | `str` | — | AWS region. Set this or glue_aws_region_env_var. |
+| `glue_aws_region_env_var` | `str` | — | Env var holding the AWS region. |
+| `glue_aws_access_key_id_env_var` | `str` | — | Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain. |
+| `glue_aws_secret_access_key_env_var` | `str` | — | Env var holding an AWS secret access key. |
+| `glue_aws_session_token_env_var` | `str` | — | Env var holding an AWS session token, for temporary credentials. |
 | `sensor_interval_seconds` | `int` | `30` | How often the collector sensor polls running jobs. |
 | `max_polls_per_tick` | `int` | `200` | Most jobs polled per sensor tick; a longer backlog is worked through across ticks. |
 | `skip_if_in_flight` | `bool` | `true` | Skip a new submission while a job for the same partition is still running (protects against automation re-requests and repeated clicks). |
@@ -212,6 +219,17 @@ Builds and creates a real Kubernetes `Job` (via `BatchV1Api.create_namespaced_jo
 
 `StartExecution` is called once; the collector sensor polls `DescribeExecution` (there's no batch-describe operation for executions). `status` maps `RUNNING`/`PENDING_REDRIVE` to running, `SUCCEEDED` to success, `TIMED_OUT` to this component's own timed-out state, `ABORTED` to cancelled, and anything else to failed. On success, `DescribeExecution`'s `output` (JSON) is attached as `step_functions_output` metadata. Credentials default to the code location's own IAM role / boto3's default chain; set `step_functions_aws_access_key_id_env_var` / `step_functions_aws_secret_access_key_env_var` / `step_functions_aws_session_token_env_var` to use explicit credentials instead.
 
+### AWS Glue
+
+```yaml
+  backend: glue_job
+  glue_job_name: daily-trades-etl
+  glue_job_arguments: {--run_date: "{partition_date}"}
+  glue_aws_region: us-east-1
+```
+
+`StartJobRun` is called once; the collector sensor polls `GetJobRun` (Glue has no batch-describe operation for job runs either). Glue's `JobRunState` is more granular than the other backends': `STARTING`/`RUNNING`/`WAITING`/`STOPPING` are all still running, `SUCCEEDED` is success, `STOPPED` is a cancellation, `TIMEOUT` maps to this component's own timed-out state, and `FAILED`/`ERROR`/`EXPIRED` are all failures. On success, `ExecutionTime`, `MaxCapacity`, `WorkerType` and `NumberOfWorkers` are attached as metadata. Same AWS credential convention as Step Functions, under `glue_aws_*` fields.
+
 ## Dagster Pipes on Databricks
 
 Set `databricks_pipes_volume` (a Unity Catalog volume path). The job then receives `DAGSTER_PIPES_CONTEXT` and `DAGSTER_PIPES_MESSAGES` as job parameters. The context is passed inline, and messages are written to a file on the volume:
@@ -229,7 +247,7 @@ The collect run downloads that file and replays it through Dagster's own `PipesM
 
 ## Partition tokens
 
-`{partition_key}`, `{partition_date}`, `{partition_start}` and `{partition_end}` are filled into `databricks_job_parameters`, `dbt_cloud_steps_override`, `kubernetes_job_env_vars`/`kubernetes_job_args` and `step_functions_input`. For Snowflake, bind them as `%(partition_date)s` and so on. Partitioned Databricks runs also get a `partition_key` job parameter.
+`{partition_key}`, `{partition_date}`, `{partition_start}` and `{partition_end}` are filled into `databricks_job_parameters`, `dbt_cloud_steps_override`, `kubernetes_job_env_vars`/`kubernetes_job_args`, `step_functions_input` and `glue_job_arguments`. For Snowflake, bind them as `%(partition_date)s` and so on. Partitioned Databricks runs also get a `partition_key` job parameter.
 
 ## Limitations
 
@@ -238,8 +256,8 @@ The collect run downloads that file and replays it through Dagster's own `PipesM
 - **One partition per run.** Single-run backfill policies (partition ranges) aren't supported.
 - **The collector sensor must be running** for submitted jobs to be collected. It starts `RUNNING` by default (`sensor_default_status`).
 - **Pending jobs live in the sensor cursor**, at about 200 bytes each. Hundreds in flight per asset is fine; tens of thousands is not.
-- **Retries:** Databricks submissions use an idempotency token per run and partition, so a retried submit run returns the same Databricks run. dbt Cloud, Snowflake, Kubernetes Job and Step Functions have no such token, so a retried submit run starts the job again.
-- **No batch polling for Step Functions.** `DescribeExecution` describes one execution at a time (there's no batch-describe operation), so the collector sensor polls them one at a time per tick (same as Databricks' and dbt Cloud's own `get_run`/runs endpoints, which are also single-item).
+- **Retries:** Databricks submissions use an idempotency token per run and partition, so a retried submit run returns the same Databricks run. dbt Cloud, Snowflake, Kubernetes Job, Step Functions and Glue have no such token, so a retried submit run starts the job again.
+- **No batch polling for Step Functions or Glue.** Neither service's API has a batch-describe operation for executions/job runs, so the collector sensor polls them one at a time per tick (same as Databricks' and dbt Cloud's own `get_run`/runs endpoints, which are also single-item).
 
 ## Dependencies
 
@@ -247,5 +265,5 @@ The collect run downloads that file and replays it through Dagster's own `PipesM
 - `databricks-sdk`, only for `backend: databricks`
 - `snowflake-connector-python`, only for `backend: snowflake`
 - `kubernetes`, only for `backend: kubernetes_job`
-- `boto3`, only for `backend: step_functions`
+- `boto3`, only for `backend: step_functions` or `backend: glue_job`
 - `dagster-pipes` ships with `dagster`

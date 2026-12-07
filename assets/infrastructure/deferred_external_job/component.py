@@ -28,7 +28,7 @@ parameters. The collect run downloads the file and replays it through Dagster's
 ``PipesMessageHandler``, so metadata, check results and logs land on the collect run
 as if they had streamed live.
 
-Also supports Kubernetes Jobs and AWS Step Functions the same deferred way.
+Also supports Kubernetes Jobs, AWS Step Functions and AWS Glue jobs the same deferred way.
 
 Verified against the installed SDKs (not guessed): ``JobsAPI.run_now(job_id=...,
 job_parameters=..., idempotency_token=...) -> Wait[Run]`` whose ``.response`` is a
@@ -41,7 +41,10 @@ with ``.succeeded`` / ``.failed`` / ``.active`` counts and ``.conditions`` (``V1
 with ``type`` in ``Complete`` / ``Failed`` and ``status`` ``"True"``/``"False"``); boto3
 ``stepfunctions`` ``DescribeExecution`` status in ``RUNNING``, ``SUCCEEDED``, ``FAILED``,
 ``TIMED_OUT``, ``ABORTED``, ``PENDING_REDRIVE`` (confirmed against the installed botocore
-service model).
+service model); boto3 ``glue`` ``GetJobRun`` -> ``JobRun.JobRunState`` in ``STARTING``,
+``RUNNING``, ``STOPPING``, ``STOPPED``, ``SUCCEEDED``, ``FAILED``, ``TIMEOUT``, ``ERROR``,
+``WAITING``, ``EXPIRED`` (also confirmed against botocore; more granular than the other
+backends -- see ``_GlueJobBackend`` for the exact mapping).
 """
 import hashlib
 import json
@@ -530,10 +533,66 @@ class _StepFunctionsBackend(_Backend):
         self._client().stop_execution(executionArn=handle["execution_arn"])
 
 
+class _GlueJobBackend(_Backend):
+    kind = "glue_job"
+    # Confirmed against the installed botocore glue service model's GetJobRun output shape.
+    # Glue has more granular states than the other backends: STARTING/WAITING/STOPPING are
+    # in-progress (not yet a final outcome); STOPPED is a successful cancel (-> CANCELED, not
+    # FAILED); TIMEOUT is this run's own execution timeout (-> this component's TIMED_OUT, not
+    # FAILED, so it reads the same as this component's own timeout_seconds path); ERROR/EXPIRED
+    # are both terminal failures with no separate JobState status of their own, so both map FAILED.
+    _RUNNING_STATES = {"STARTING", "RUNNING", "WAITING", "STOPPING"}
+    _TERMINAL = {"SUCCEEDED": SUCCEEDED, "STOPPED": CANCELED, "TIMEOUT": TIMED_OUT, "FAILED": FAILED, "ERROR": FAILED, "EXPIRED": FAILED}
+
+    def __init__(self, c: "DeferredExternalJobComponent"):
+        self.c = c
+
+    def _client(self):
+        c = self.c
+        return _aws_client(
+            "glue", c.glue_aws_region, c.glue_aws_region_env_var,
+            c.glue_aws_access_key_id_env_var, c.glue_aws_secret_access_key_env_var,
+            c.glue_aws_session_token_env_var,
+        )
+
+    def submit(self, context, tokens):
+        c = self.c
+        if not c.glue_job_name:
+            raise ValueError("glue_job_name is required for backend 'glue_job'.")
+        args = {str(k): str(v) for k, v in _substitute_partition(dict(c.glue_job_arguments or {}), tokens).items()}
+        response = self._client().start_job_run(JobName=c.glue_job_name, Arguments=args)
+        return {"job_name": c.glue_job_name, "run_id": response["JobRunId"]}
+
+    # poll_many is left as the base class default: confirmed via the installed botocore glue
+    # service model that GetJobRun takes a single JobName+RunId and Glue has no batch-describe
+    # operation for job RUNS (BatchGetJobs only covers job DEFINITIONS, a different resource).
+    def poll(self, handle):
+        run = self._client().get_job_run(JobName=handle["job_name"], RunId=handle["run_id"])["JobRun"]
+        state = run.get("JobRunState", "")
+        metadata = {"glue_job_run_id": handle["run_id"]}
+        if state in self._RUNNING_STATES:
+            return JobState(RUNNING, state, metadata)
+        return JobState(self._TERMINAL.get(state, FAILED), run.get("ErrorMessage") or state, metadata)
+
+    def collect(self, context, handle, state):
+        run = self._client().get_job_run(JobName=handle["job_name"], RunId=handle["run_id"])["JobRun"]
+        metadata = dict(state.metadata)
+        metadata["glue_execution_time_seconds"] = run.get("ExecutionTime") or 0
+        if run.get("MaxCapacity") is not None:
+            metadata["glue_max_capacity"] = run["MaxCapacity"]
+        if run.get("WorkerType"):
+            metadata["glue_worker_type"] = run["WorkerType"]
+        if run.get("NumberOfWorkers") is not None:
+            metadata["glue_number_of_workers"] = run["NumberOfWorkers"]
+        return [dg.MaterializeResult(metadata=metadata)]
+
+    def cancel(self, handle):
+        self._client().batch_stop_job_run(JobName=handle["job_name"], JobRunIds=[handle["run_id"]])
+
 
 _BACKENDS = {
     "databricks": _DatabricksBackend, "dbt_cloud": _DbtCloudBackend, "snowflake": _SnowflakeBackend,
-    "kubernetes_job": _KubernetesJobBackend, "step_functions": _StepFunctionsBackend,
+    "kubernetes_job": _KubernetesJobBackend, "step_functions": _StepFunctionsBackend, "glue_job": _GlueJobBackend,
 }
 
 
@@ -832,8 +891,8 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 
 
 class DeferredExternalJobComponent(dg.Component, dg.Model, dg.Resolvable):
-    """Run a long external job (Databricks, dbt Cloud, Snowflake, a Kubernetes Job, or an AWS
-    Step Functions execution) as an asset without holding a Dagster run open.
+    """Run a long external job (Databricks, dbt Cloud, Snowflake, a Kubernetes Job, an AWS Step
+    Functions execution, or an AWS Glue job) as an asset without holding a Dagster run open.
 
     The asset's run starts the job and ends in seconds; a collector sensor polls the job from the
     code server; a short collect run materializes the asset (or fails) when the job finishes. No
@@ -855,7 +914,7 @@ class DeferredExternalJobComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     asset_name: str = Field(description="Asset key this component produces, e.g. 'analytics/daily_trades' (slash-separated for a multi-part key).")
-    backend: Literal["databricks", "dbt_cloud", "snowflake", "kubernetes_job", "step_functions"] = Field(description="The external system that runs the job.")
+    backend: Literal["databricks", "dbt_cloud", "snowflake", "kubernetes_job", "step_functions", "glue_job"] = Field(description="The external system that runs the job.")
 
     databricks_host: Optional[str] = Field(default=None, description="Databricks workspace URL, e.g. 'https://dbc-abc123.cloud.databricks.com'. Set this or databricks_host_env_var.")
     databricks_host_env_var: Optional[str] = Field(default=None, description="Env var holding the Databricks workspace URL.")
@@ -911,6 +970,14 @@ class DeferredExternalJobComponent(dg.Component, dg.Model, dg.Resolvable):
     step_functions_aws_secret_access_key_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS secret access key.")
     step_functions_aws_session_token_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS session token, for temporary credentials.")
 
+    glue_job_name: Optional[str] = Field(default=None, description="AWS Glue job to trigger with StartJobRun. Required for backend 'glue_job'.")
+    glue_job_arguments: Optional[Dict[str, str]] = Field(default=None, description="Glue job Arguments. {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled in.")
+    glue_aws_region: Optional[str] = Field(default=None, description="AWS region. Set this or glue_aws_region_env_var.")
+    glue_aws_region_env_var: Optional[str] = Field(default=None, description="Env var holding the AWS region.")
+    glue_aws_access_key_id_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain.")
+    glue_aws_secret_access_key_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS secret access key.")
+    glue_aws_session_token_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS session token, for temporary credentials.")
+
     timeout_seconds: float = Field(default=86400, description="A job not finished after this many seconds is cancelled and its collect run fails.")
     sensor_interval_seconds: int = Field(default=30, description="How often the collector sensor polls running jobs.")
     max_polls_per_tick: int = Field(default=200, description="Most jobs polled per sensor tick; a longer backlog is worked through across ticks.")
@@ -947,7 +1014,7 @@ class DeferredExternalJobComponent(dg.Component, dg.Model, dg.Resolvable):
         return coerce_field_shapes(
             data, lists=("deps", "owners", "kinds", "kubernetes_job_command", "kubernetes_job_args"),
             csv=("partition_values",), tags=("asset_tags", "kubernetes_job_labels"),
-            strs=("databricks_job_parameters", "kubernetes_job_env_vars"),
+            strs=("databricks_job_parameters", "kubernetes_job_env_vars", "glue_job_arguments"),
         )
 
     @classmethod

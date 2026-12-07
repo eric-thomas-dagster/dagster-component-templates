@@ -1,0 +1,68 @@
+{
+  "component_type": "dagster_community_components.FreshnessCheckComponent",
+  "description": "FreshnessCheckComponent — warehouse-agnostic DATA freshness check.",
+  "category": "check",
+  "icon": "Clock",
+  "attributes": {
+    "asset_key": {
+      "type": "string",
+      "label": "Asset Key",
+      "required": false,
+      "description": "Asset key this check validates."
+    },
+    "check_name": {
+      "type": "string",
+      "label": "Check Name",
+      "required": false,
+      "description": "Defaults to '<last asset-key segment>_data_freshness_check'."
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "required": false,
+      "description": "Dagster resource key of a registered SQL resource exposing .get_connection() or .get_engine() (e.g. duckdb_resource, postgres_resource)."
+    },
+    "table_name": {
+      "type": "string",
+      "label": "Table Name",
+      "required": false,
+      "description": "Table to check, exactly as it should appear after FROM (e.g. 'orders' or 'analytics.daily_summary' -- schema-qualify as your dialect requires)."
+    },
+    "timestamp_column": {
+      "type": "string",
+      "label": "Timestamp Column",
+      "required": false,
+      "description": "Column holding each row's own update/event time. A naive (timezone-less) value is assumed to already be UTC."
+    },
+    "where_clause": {
+      "type": "string",
+      "label": "Where Clause",
+      "required": false,
+      "description": "Optional SQL boolean expression (no leading WHERE) to scope which rows count, e.g. \"status = 'success'\"."
+    },
+    "max_lag_minutes": {
+      "type": "integer",
+      "label": "Max Lag Minutes",
+      "required": false,
+      "description": "Max allowed age (now - MAX(timestamp_column)) in minutes. Check fails if exceeded."
+    },
+    "severity": {
+      "type": "string",
+      "label": "Severity",
+      "required": false,
+      "default": "ERROR"
+    },
+    "blocking": {
+      "type": "boolean",
+      "label": "Blocking",
+      "required": false,
+      "description": "Default False -- freshness checks usually alert, not block downstream materializations.",
+      "default": false
+    }
+  },
+  "tags": [
+    "freshness-check",
+    "asset_checks"
+  ],
+  "name": "Freshness Check"
+}

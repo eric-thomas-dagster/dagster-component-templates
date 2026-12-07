@@ -1,0 +1,10 @@
+type: dagster_community_components.FreshnessCheckComponent
+attributes:
+  asset_key: warehouse/orders
+  resource_key: duckdb_resource
+  table_name: orders
+  timestamp_column: updated_at
+  where_clause: "status = 'success'"   # optional
+  max_lag_minutes: 1440                # 24 hours
+  severity: ERROR
+  blocking: false                      # default — alert, don't block downstream

@@ -32734,6 +32734,59 @@
       "vendor": "Freshdesk"
     },
     {
+      "id": "freshness_check",
+      "name": "Freshness Check",
+      "category": "check",
+      "description": "FreshnessCheckComponent — warehouse-agnostic DATA freshness check.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "asset_checks/freshness_check",
+      "tags": [
+        "freshness-check",
+        "asset_checks"
+      ],
+      "dependencies": {
+        "pip": [
+          "sqlalchemy"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/freshness_check/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/freshness_check/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/freshness_check/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/freshness_check/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/freshness_check/requirements.txt",
+      "icon": "Clock",
+      "validation": {
+        "level": "live",
+        "evidence": "component-scoped pytest against a real DuckDB table (.get_connection() path) and a real SQLite table reached through a SQLAlchemy engine (.get_engine() path): fresh/stale/where_clause/empty-table/blocking cases all pass.",
+        "last_validated": "2026-12-07"
+      },
+      "produces": [
+        "asset_check"
+      ],
+      "agent_hints": {
+        "input_type": "sql table",
+        "output_type": "AssetCheckResult",
+        "outputs": "Asset check that fails if MAX(timestamp_column) in a warehouse table is older than max_lag_minutes.",
+        "anti_uses": "For \"did Dagster materialize this asset recently\" use native FreshnessPolicy instead (via a component's own freshness_max_lag_minutes/freshness_cron fields, or post_processing.attributes.freshness_policy) -- this component checks the DATA's own clock, not Dagster's run history.",
+        "requires_pip": [
+          "sqlalchemy"
+        ]
+      },
+      "consumes": [
+        "resource:sql"
+      ],
+      "keywords": [
+        "freshness",
+        "data freshness",
+        "staleness",
+        "sla",
+        "data quality",
+        "warehouse agnostic",
+        "timestamp column"
+      ]
+    },
+    {
       "id": "freshsales_ingestion",
       "name": "Freshsales (Freshworks CRM) Ingestion",
       "category": "ingestion",

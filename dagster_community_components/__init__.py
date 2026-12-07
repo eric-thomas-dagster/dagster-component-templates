@@ -640,6 +640,7 @@ _CLASS_PATHS: dict[str, str] = {
     "FreshdeskIngestionComponent": "assets/ingestion/freshdesk_ingestion/component.py",
     "FreshdeskResource": "resources/freshdesk_resource/component.py",
     "FreshdeskResourceComponent": "resources/freshdesk_resource/component.py",
+    "FreshnessCheckComponent": "asset_checks/freshness_check/component.py",
     "FreshsalesIngestionComponent": "assets/ingestion/freshsales_ingestion/component.py",
     "FreshserviceIngestionComponent": "assets/ingestion/freshservice_ingestion/component.py",
     "FreshserviceResourceComponent": "resources/freshservice_resource/component.py",

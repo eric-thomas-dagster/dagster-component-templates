@@ -9,7 +9,7 @@ Simplified API:
 from typing import Optional, List, Dict, Any, Union, Literal
 import dagster as dg
 from dagster import AssetKey, asset_check, AssetCheckResult, AssetCheckExecutionContext, MetadataValue, DagsterEventType, EventRecordsFilter
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, model_validator, ValidationError
 import pandas as pd
 import numpy as np
 import os
@@ -1468,7 +1468,23 @@ class BaseCheckConfig(BaseModel):
     allowed_failures: int = Field(0, description="Number of groups allowed to fail")
     blocking: bool = Field(False, description="Whether this check is blocking (fails the pipeline)")
     name: Optional[str] = Field(None, description="Custom name for this check")
-    severity: Optional[CheckSeverity] = Field(CheckSeverity.WARN, description="Severity level for the check")
+    severity: Optional[CheckSeverity] = Field(
+        CheckSeverity.WARN,
+        description="Severity level for the check: 'WARN' or 'ERROR' (case-insensitive -- 'warn'/'Warn'/'WARN' all accepted).",
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_severity_case(cls, data):
+        """severity is case-insensitive: 'warn'/'Warn'/'WARN' (and 'error'/'Error'/'ERROR') all
+        resolve to the same CheckSeverity member. Normalizes to upper-case before the Enum field
+        validates, rather than widening the Enum itself, so CheckSeverity.WARN/.ERROR stay the
+        single canonical pair every executor already compares against."""
+        if isinstance(data, dict) and isinstance(data.get("severity"), str):
+            out = dict(data)
+            out["severity"] = out["severity"].upper()
+            return out
+        return data
 
 
 class RowCountCheckConfig(BaseCheckConfig):
@@ -1479,7 +1495,31 @@ class RowCountCheckConfig(BaseCheckConfig):
 
 class NullCheckConfig(BaseCheckConfig):
     """Configuration for null value checks."""
-    columns: List[Union[str, int]] = Field(..., description="Columns to check for null values")
+    columns: List[Union[str, int]] = Field(
+        ...,
+        description=(
+            "Columns to check for null values. Also accepts the singular-sugar shapes a flat "
+            "`column: <name>` entry (instead of `columns: [<name>]`), or a bare `columns: <name>` "
+            "string/int (instead of a one-element list) -- both are auto-wrapped into a list."
+        ),
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_shapes(cls, data):
+        """Tolerant singular-to-list coercion (this repo's `_coerce_shapes` convention, e.g.
+        TriggerSpec in sensors/slack_run_request_sensor/component.py): a flat `column: x` (the
+        shape most callers -- and LLM-generated plans -- naturally produce) is treated as sugar
+        for `columns: [x]`, and a bare `columns: x` string/int is wrapped into a one-element list."""
+        if not isinstance(data, dict):
+            return data
+        out = dict(data)
+        if "columns" not in out and "column" in out:
+            out["columns"] = out.pop("column")
+        v = out.get("columns")
+        if isinstance(v, (str, int)) and not isinstance(v, bool):
+            out["columns"] = [v]
+        return out
 
 
 class StaticThresholdConfig(BaseCheckConfig):
@@ -1575,6 +1615,9 @@ class RangeCheckColumnSpec(BaseModel):
     )
 
 
+_RANGE_CHECK_SPEC_KEYS = ("column", "min_value", "max_value", "target_value", "tolerance_pct", "tolerance_check_type")
+
+
 class RangeCheckConfig(BaseCheckConfig):
     """Configuration for range validation checks."""
     columns: List[RangeCheckColumnSpec] = Field(..., description=(
@@ -1584,8 +1627,29 @@ class RangeCheckConfig(BaseCheckConfig):
         "instead -- min_value/max_value are derived from target_value +/- "
         "abs(target_value)*tolerance_pct/100. tolerance_check_type is 'equal_to' (default, derives "
         "both bounds), 'geq_to' (only min_value), or 'leq_to' (only max_value). An explicitly-set "
-        "min_value/max_value always wins over a derived one."
+        "min_value/max_value always wins over a derived one. Also accepts a flat single-column "
+        "shorthand at this check's top level -- {column, min_value?, max_value?, target_value?, "
+        "tolerance_pct?, tolerance_check_type?} without the `columns: [...]` wrapper, or a bare "
+        "`columns: {...}` single dict instead of a one-element list -- both auto-wrapped."
     ))
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_shapes(cls, data):
+        """Tolerant singular-to-list coercion (this repo's `_coerce_shapes` convention): a flat
+        `column: x` (+ min_value/max_value/target_value/tolerance_pct/tolerance_check_type) at
+        this check's top level is sugar for a one-element `columns: [{...}]`, matching the shape
+        most callers -- and LLM-generated plans -- naturally produce. A bare `columns: {...}`
+        single dict is likewise wrapped into a one-element list."""
+        if not isinstance(data, dict):
+            return data
+        out = dict(data)
+        if "columns" not in out and "column" in out:
+            spec = {k: out.pop(k) for k in list(out.keys()) if k in _RANGE_CHECK_SPEC_KEYS}
+            out["columns"] = [spec]
+        elif isinstance(out.get("columns"), dict):
+            out["columns"] = [out["columns"]]
+        return out
 
     @model_validator(mode="after")
     def _validate_tolerance_check_type(self):
@@ -1631,9 +1695,42 @@ class UniquenessCheckColumnSpec(BaseModel):
         return self
 
 
+_UNIQUENESS_CHECK_SPEC_KEYS = ("column", "max_duplicates", "max_duplicate_pct")
+
+
 class UniquenessCheckConfig(BaseCheckConfig):
     """Configuration for uniqueness validation checks."""
-    columns: List[UniquenessCheckColumnSpec] = Field(..., description="Column configurations for uniqueness checks. Each entry may set 'max_duplicates' (int, default 0) and/or 'max_duplicate_pct' (float 0-100, default None) to tolerate some duplication instead of requiring zero duplicates.")
+    columns: List[UniquenessCheckColumnSpec] = Field(
+        ...,
+        description=(
+            "Column configurations for uniqueness checks. Each entry may set 'max_duplicates' "
+            "(int, default 0) and/or 'max_duplicate_pct' (float 0-100, default None) to tolerate "
+            "some duplication instead of requiring zero duplicates. Also accepts a flat "
+            "single-column shorthand at this check's top level -- {column, max_duplicates?, "
+            "max_duplicate_pct?} without the `columns: [...]` wrapper, or a bare `columns: {...}` "
+            "single dict instead of a one-element list -- both auto-wrapped."
+        ),
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_shapes(cls, data):
+        """Tolerant singular-to-list coercion (this repo's `_coerce_shapes` convention): a flat
+        `column: x` (+ max_duplicates/max_duplicate_pct) at this check's top level is sugar for a
+        one-element `columns: [{column: x, ...}]`, matching the shape most callers -- and
+        LLM-generated plans -- naturally produce. A bare `columns: {...}` single dict is likewise
+        wrapped into a one-element list. (Does not touch a top-level `columns: [...]` that is
+        already a list -- that shape is ambiguous with UniquenessCheckColumnSpec's own `columns`
+        joint-uniqueness field and is left for the caller to spell out explicitly.)"""
+        if not isinstance(data, dict):
+            return data
+        out = dict(data)
+        if "columns" not in out and "column" in out:
+            spec = {k: out.pop(k) for k in list(out.keys()) if k in _UNIQUENESS_CHECK_SPEC_KEYS}
+            out["columns"] = [spec]
+        elif isinstance(out.get("columns"), dict):
+            out["columns"] = [out["columns"]]
+        return out
 
 
 class DistinctCheckConfig(BaseCheckConfig):
@@ -2110,6 +2207,33 @@ class EnhancedDataQualityChecks(dg.Component, dg.Model, dg.Resolvable):
             return None
         return None
 
+    @staticmethod
+    def _describe_check_config_error(asset_name: str, error: ValidationError) -> str:
+        """Turn a pydantic ValidationError from constructing a per-asset check component into a
+        message naming the asset, the check TYPE, and the FIELD that was the problem -- so a bad
+        entry among many assets/check-types doesn't read as an opaque "uniqueness_check.0.columns"
+        path with no indication which YAML block it came from. Does not change fail-loud-at-load
+        behavior; only improves what the raised message says."""
+        lines = []
+        for err in error.errors():
+            loc = err.get("loc", ())
+            check_type = loc[0] if loc else "<unknown check type>"
+            # loc shape is (check_type, entry_index, *field_path) for a list-of-configs field
+            # (e.g. ("uniqueness_check", 0, "columns")), or just (check_type,) for a
+            # component-level field with no per-entry index.
+            entry_index = loc[1] if len(loc) > 1 and isinstance(loc[1], int) else None
+            field_path = ".".join(str(p) for p in loc[2:]) if len(loc) > 2 else (
+                ".".join(str(p) for p in loc[1:]) if entry_index is None and len(loc) > 1 else None
+            )
+            where = f"check type {check_type!r}"
+            if entry_index is not None:
+                where += f" (entry #{entry_index + 1})"
+            if field_path:
+                where += f", field {field_path!r}"
+            lines.append(f"asset {asset_name!r}, {where}: {err.get('msg', 'invalid value')}")
+        detail = "; ".join(lines) if lines else str(error)
+        return f"enhanced_data_quality_checks: invalid check config -- {detail}"
+
     def _create_asset_component(self, asset_name: str, asset_config: dict):
         """Create a temporary component instance for a single asset."""
 
@@ -2166,9 +2290,18 @@ class EnhancedDataQualityChecks(dg.Component, dg.Model, dg.Resolvable):
                     # Direct field assignment (for backward compatibility)
                     component_data[check_name] = check_config
         
-        # Create a new instance with this data
-        new_component = type(self)(**component_data)
-        
+        # Create a new instance with this data. A malformed check entry here fails the WHOLE
+        # code location at load time (by design -- a genuinely malformed config should be loud,
+        # not silently skipped) but pydantic's own ValidationError on `type(self)(**component_data)`
+        # names only the bare field path (e.g. "uniqueness_check.0.columns"), with no indication
+        # of WHICH asset's YAML block it came from. Re-raise with that context prepended instead.
+        try:
+            new_component = type(self)(**component_data)
+        except ValidationError as e:
+            raise ValueError(
+                self._describe_check_config_error(asset_name, e)
+            ) from e
+
         # Store the asset name and asset key for use in creating asset checks.
         # Split on both '.' (schema.table style) and '/' (hierarchical group)
         # since Dagster asset keys must be `[A-Za-z0-9_]+` per segment.

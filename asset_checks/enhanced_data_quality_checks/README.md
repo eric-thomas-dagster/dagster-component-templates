@@ -23,7 +23,7 @@ The Enhanced Data Quality Checks component provides a powerful, flexible system 
 |---|---|---|---|
 | `group_by` | `str` | — | Column to group by for analysis |
 | `name` | `str` | — | Custom name for this check |
-| `severity` | `CheckSeverity` | — | Severity level for the check |
+| `severity` | `CheckSeverity` | — | Severity level for the check: 'WARN' or 'ERROR' (case-insensitive -- 'warn'/'Warn'/'WARN' all accepted). |
 
 [//]: # (FIELDS:END)
 
@@ -65,6 +65,16 @@ null_check:
     blocking: true
 ```
 
+For a single column, `column: "user_id"` (singular, no list) is also accepted as shorthand for
+`columns: ["user_id"]`:
+
+```yaml
+null_check:
+  - name: "user_id_not_null"
+    column: "user_id"
+    blocking: true
+```
+
 #### 3. Data Type Check
 Validates that columns have the expected data types.
 
@@ -94,6 +104,19 @@ range_check:
       - column: "quantity"
         min_value: 1
         max_value: 100
+    blocking: false
+```
+
+For a single column, the `columns: [...]` wrapper can be skipped entirely -- `column`,
+`min_value`/`max_value` (or `target_value`/`tolerance_pct`/`tolerance_check_type`) set directly
+on the check entry are sugar for a one-element `columns` list:
+
+```yaml
+range_check:
+  - name: "price_range"
+    column: "price"
+    min_value: 0.01
+    max_value: 10000
     blocking: false
 ```
 
@@ -142,6 +165,17 @@ uniqueness_check:
       - column: "sku"
         max_duplicates: 5        # tolerate up to 5 duplicate rows
         max_duplicate_pct: 1.0   # and/or up to 1% of total rows
+```
+
+For a single column, the `columns: [...]` wrapper can be skipped entirely -- `column` (+
+optional `max_duplicates`/`max_duplicate_pct`) set directly on the check entry is sugar for a
+one-element `columns` list:
+
+```yaml
+uniqueness_check:
+  - name: "order_id_uniqueness"
+    column: "order_id"
+    blocking: true
 ```
 
 #### 7b. Distinct Check
@@ -584,7 +618,7 @@ All check types support these common options:
 - `group_by` (optional): Column to group by for analysis
 - `allowed_failures` (optional): Number of groups allowed to fail (default: 0)
 - `blocking` (optional): Whether check failure blocks the pipeline (default: false)
-- `severity` (optional): "WARN" or "ERROR" (default: "WARN")
+- `severity` (optional): "WARN" or "ERROR", case-insensitive -- "warn"/"Warn"/"WARN" all accepted (default: "WARN")
 
 ## Global Configuration
 

@@ -148,7 +148,7 @@
         "type": "string"
       },
       "label": "Null Check",
-      "description": "List of null value checks for specified columns",
+      "description": "List of null value checks for specified columns. Each entry also accepts a flat `column: <name>` (singular) in place of `columns: [<name>]`, auto-wrapped into a one-element list.",
       "required": false,
       "default": null,
       "ui:widget": "list"
@@ -291,7 +291,7 @@
         ]
       },
       "label": "Range Check",
-      "description": "Column configurations with min/max values, or a tolerance-based shortcut (target_value + tolerance_pct + optional tolerance_check_type), matching Airflow SQLColumnCheckOperator conventions.",
+      "description": "Column configurations with min/max values, or a tolerance-based shortcut (target_value + tolerance_pct + optional tolerance_check_type), matching Airflow SQLColumnCheckOperator conventions. Each entry also accepts a flat single-column shorthand at its top level -- {column, min_value?, max_value?, target_value?, tolerance_pct?, tolerance_check_type?} -- without the `columns: [...]` wrapper, auto-wrapped into a one-element list.",
       "required": false,
       "default": null,
       "ui:widget": "list"
@@ -324,7 +324,7 @@
         }
       },
       "label": "Uniqueness Check",
-      "description": "List of uniqueness validation checks for column combinations",
+      "description": "List of uniqueness validation checks for column combinations. Each entry also accepts a flat single-column shorthand at its top level -- {column, max_duplicates?, max_duplicate_pct?} -- without the `columns: [...]` wrapper, auto-wrapped into a one-element list.",
       "required": false,
       "default": null,
       "ui:widget": "list"

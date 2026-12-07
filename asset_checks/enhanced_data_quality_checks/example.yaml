@@ -80,6 +80,28 @@ attributes:
               expected_type: "bool"
           blocking: true
 
+      # null_check/range_check/uniqueness_check all accept a flat singular
+      # `column:` (instead of the full `columns: [...]` wrapper) for a
+      # single-column check -- sugar for the one-element list form.
+      # `severity` is also case-insensitive ("warn"/"Warn"/"WARN" all work).
+      null_check:
+        - name: "users_user_id_not_null"
+          column: "user_id"
+          severity: "error"
+          blocking: true
+
+      uniqueness_check:
+        - name: "users_user_id_uniqueness"
+          column: "user_id"
+          blocking: true
+
+      range_check:
+        - name: "users_signup_age_days_range"
+          column: "signup_age_days"
+          min_value: 0
+          max_value: 36500
+          severity: "warn"
+
     # Comprehensive validation example with grouping
     CLEANED.orders_cleaned:
       database_resource_key: "duckdb"

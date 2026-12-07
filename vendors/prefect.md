@@ -2,29 +2,27 @@
 
 [Prefect](https://www.prefect.io/) is a Python-native workflow engine — flows and tasks defined in code, executed on Python workers, with a hosted control plane (Prefect Cloud) or self-hosted Prefect Server. Common landings: ETL that lives in Python, background jobs, teams that grew up on the Prefect DSL, ML training loops, script-forward data science work.
 
-Prefect is a **workflow engine**, not a data orchestrator. Framed differently: Prefect is closer to Temporal than to Dagster — both are durable-execution engines for code-centric workflows, and both benefit from being placed into Dagster's asset catalog rather than replacing it. Dagster's role in a Prefect-adopting stack is the connective tissue: give Prefect flows first-class asset identity with lineage, gate downstream data work on their completion, and drive them from Dagster's schedule / sensor / partition model.
+Prefect is a **workflow engine**, not a data orchestrator, and both benefit from being placed into Dagster's asset catalog rather than replacing it. Dagster's role in a Prefect-adopting stack is the connective tissue: give Prefect flows first-class asset identity with lineage, gate downstream data work on their completion, and drive them from Dagster's schedule / sensor / partition model.
 
-The community registry ships **5 Prefect components** covering the trigger + observe + discovery + resource-registration surface — the same shape as [Temporal](temporal.md) and [Argo](argo.md).
+The community registry ships **5 Prefect components** covering the trigger + observe + discovery + resource-registration surface — the same shape as [Argo](argo.md).
 
 **Requires Prefect 3.0+.** Verified directly, not assumed: Prefect 2's `@task` objects have no `.delay()` method at all (background tasks are a Prefect 3 feature), and Prefect 2's client schema classes (`LogFilter`, `ArtifactFilter`, etc.) aren't even Pydantic v2 models the way Prefect 3's are. Prefect 3 was a substantial rewrite — deployment model, client internals, background tasks as a new capability — nothing here works against 2.x unmodified.
 
-## Positioning — Prefect vs. Temporal vs. Dagster
+## Positioning — Prefect vs. Dagster
 
-|                                    | Prefect                     | Temporal                     | Dagster                    |
-|---|---|---|---|
-| **Primary domain**                  | Python workflows            | Durable execution, any language | Data assets + lineage    |
-| **Programming model**               | `@flow` / `@task` decorators | `@workflow` / `@activity` classes | `@asset` / `@op` decorators |
-| **Execution model**                 | Python worker pool          | Language-native worker pool  | Compute per-asset         |
-| **State survival**                  | Storage-backed              | Event-sourced replay         | Materialization events    |
-| **Native asset lineage**            | No                          | No                           | **Yes** (first-class)    |
-| **Native data-side triggers** (S3, DB, freshness) | No               | No                           | **Yes**                  |
-| **Typical use case shift TO Dagster** | "we have flows but no lineage / data catalog" | "we run workflows but analysts want to see their outputs" | — |
+|                                    | Prefect                     | Dagster                    |
+|---|---|---|
+| **Primary domain**                  | Python workflows            | Data assets + lineage    |
+| **Programming model**               | `@flow` / `@task` decorators | `@asset` / `@op` decorators |
+| **Execution model**                 | Python worker pool          | Compute per-asset         |
+| **State survival**                  | Storage-backed              | Materialization events    |
+| **Native asset lineage**            | No                          | **Yes** (first-class)    |
+| **Native data-side triggers** (S3, DB, freshness) | No               | **Yes**                  |
+| **Typical use case shift TO Dagster** | "we have flows but no lineage / data catalog" | — |
 
-The pattern is the same in both directions:
-- **Prefect → Dagster** when the team hits "we don't know what data our flows produce or when."
-- **Temporal → Dagster** when the team hits "we run durable workflows but want data-side triggers."
+The pattern: **Prefect → Dagster** when the team hits "we don't know what data our flows produce or when."
 
-**Dagster doesn't replace either.** It puts them in the asset catalog and connects them to the rest of the data stack.
+**Dagster doesn't replace Prefect.** It puts Prefect's flows in the asset catalog and connects them to the rest of the data stack.
 
 ## Two modes of interaction
 
@@ -86,14 +84,6 @@ All 5 components accept the same connection shape — swap `api_url` / `api_key_
 - **Deployment vs flow.** `prefect_flow_run` triggers a deployment (by name), not a bare flow. Prefect's model requires a deployment to specify infrastructure + parameters + schedule; the component follows that convention.
 - **Parameters vs config.** Flow parameters go in the component's `parameters:` dict, not run config. The Dagster launchpad exposes these for override on manual re-run.
 - **Background task identity is import-path-sensitive.** Prefect derives a task's identity (`task_key`) from how its defining module was imported. If the task-serving process runs its own file directly (`python my_tasks.py` with a `__main__` guard calling `.serve()`), that task registers under `__main__`, not the dotted path `task_import_path` uses — the two processes then have mismatched identities, `.delay()`-submitted runs sit at `SCHEDULED` forever, and the worker never sees them. Serve the task from a small driver script that imports it the same way (`from my_tasks import my_task; my_task.serve()`), never from the defining file's own `__main__`.
-
-## Compared to Temporal
-
-Both are durable-execution workflow engines that pair with Dagster the same way (`external_asset` + `trigger` + `sensor` trio). Choose based on programming model:
-- **Prefect** — Python-first, `@flow` / `@task` decorator DSL, hosted control plane. Best for teams already writing Python data code.
-- **Temporal** — language-agnostic, `@workflow` / `@activity` class model, event-sourced replay. Best for teams needing multi-language durable execution or long-lived interactive workflows with signals + queries.
-
-Not competitive with each other — they solve slightly different needs. Both benefit from Dagster's catalog role.
 
 ## Design note — revised: `prefect_workspace` does exist now
 

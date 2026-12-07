@@ -75,6 +75,30 @@ def test_missing_source_dir_fails_loudly(tmp_path):
     assert not result.success
 
 
+def test_empty_source_dir_raises(tmp_path):
+    # Regression test: Path("").resolve() silently resolves to the process cwd, and
+    # cwd.is_dir() is virtually always True -- so an empty source_dir used to glob over
+    # whatever directory the Dagster process happened to be running from instead of
+    # raising a clear config error.
+    comp = DocumentCorpusComponent(asset_name="corpus", source_dir="", file_glob="*.md")
+    with pytest.raises(ValueError, match="source_dir"):
+        comp.build_defs(None)
+
+
+def test_whitespace_only_source_dir_raises(tmp_path):
+    comp = DocumentCorpusComponent(asset_name="corpus", source_dir="   ", file_glob="*.md")
+    with pytest.raises(ValueError, match="source_dir"):
+        comp.build_defs(None)
+
+
+def test_nonempty_source_dir_still_works(tmp_path):
+    _write(tmp_path / "a.md", "hello")
+    comp = DocumentCorpusComponent(asset_name="corpus", source_dir=str(tmp_path), file_glob="*.md")
+    result = _materialize(comp)
+    df = result.asset_value("corpus")
+    assert len(df) == 1
+
+
 def test_pdf_extraction_real_file(tmp_path):
     from reportlab.pdfgen import canvas
 

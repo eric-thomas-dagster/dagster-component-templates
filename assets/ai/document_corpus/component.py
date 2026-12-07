@@ -345,6 +345,9 @@ class DocumentCorpusComponent(dg.Component, dg.Model, dg.Resolvable):
         include_preview = self.include_preview_metadata
         preview_rows = self.preview_rows
 
+        if not source_dir or not source_dir.strip():
+            raise ValueError("DocumentCorpusComponent: source_dir must be a non-empty path or fsspec URI.")
+
         if not file_glob or not file_glob.strip():
             raise ValueError("DocumentCorpusComponent: file_glob must be a non-empty glob pattern.")
 

@@ -14,7 +14,7 @@ Register a dagster-dbt DbtCloudClientResource for use by other components
 
 | Field | Type | Description |
 |---|---|---|
-| `auth_token_env_var` | `str` | Environment variable holding the dbt Cloud API token |
+| `auth_token_env_var` | `str` | Environment variable holding the dbt Cloud API token. Read lazily at run time, not at code-location load. |
 | `account_id` | `int` | dbt Cloud account ID (numeric) |
 
 ### Connection
@@ -27,6 +27,7 @@ Register a dagster-dbt DbtCloudClientResource for use by other components
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `dbt_cloud_host` | `str` | `"https://cloud.getdbt.com/"` | dbt Cloud API host. Override for a regional deployment (e.g. 'https://my_org.cloud.getdbt.com/') or a self-hosted instance. Passed straight through to dagster-dbt's own `dbt_cloud_host` field. |
 | `disable_schedule_on_trigger` | `bool` | `false` | Whether triggering a job run through this resource also disables that job's own cron schedule in dbt Cloud. The underlying dagster-dbt DbtCloudResource defaults this to True; this component defaults it to False instead… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
@@ -40,6 +41,8 @@ attributes:
   # Required
   auth_token_env_var: MY_AUTH_TOKEN_ENV_VAR  # env var name
   account_id: 12345   # numeric dbt Cloud account ID
+  # Optional: only needed for a regional or self-hosted dbt Cloud instance
+  dbt_cloud_host: https://my_org.cloud.getdbt.com/
 ```
 
 ## Usage in other components
@@ -59,3 +62,7 @@ Set the corresponding environment variable before running Dagster:
 ```bash
 export AUTH_TOKEN_ENV_VAR_VALUE="your-secret-here"
 ```
+
+The token is resolved lazily, at the point a run actually uses this resource -- not when the
+code location loads. An unset `auth_token_env_var` never breaks the whole code location; it
+only fails the specific run that tries to use this resource, with a clear config error.

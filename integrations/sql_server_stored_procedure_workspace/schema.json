@@ -47,7 +47,7 @@
     "assets_by_procedure": {
       "type": "object",
       "label": "Assets By Procedure",
-      "description": "Override the asset spec for specific procedures, keyed by qualified name '<schema>.<procedure>'. Mirrors the official dagster-databricks DatabricksWorkspaceComponent.assets_by_task_key shape. Use deps: to declare real run-order between procedures; params: for EXEC parameter values ({partition_key}/{run_id} substituted); sql_agent_job_name: for polling_sensor coverage.",
+      "description": "Override the asset spec for specific procedures, keyed by qualified name '<schema>.<procedure>'. Mirrors the official dagster-databricks DatabricksWorkspaceComponent.assets_by_task_key shape. Use deps: to declare real run-order between procedures; params: for EXEC parameter values ({partition_key}/{run_id} substituted, bound with their real type -- note a numeric-looking YAML string like \"1.50\" is still re-interpreted as a number by Dagster's own Resolver, quoting does not protect it); sql_agent_job_name: for polling_sensor coverage.",
       "required": false,
       "default": null
     },
@@ -160,7 +160,7 @@
     "capture_result_set": {
       "type": "boolean",
       "label": "Capture Result Set",
-      "description": "If true, a procedure call that returns rows (a SELECT inside the proc, not just DML) has its FIRST result set captured via SQLAlchemy's CursorResult.mappings() (pyodbc cursor.fetchall() under the hood) and attached to the materialization as the 'sqlserver/result_set' metadata (JSON list of row dicts), in addition to rows_affected. A procedure wrapping multiple SELECTs only has its first result set captured (no cursor.nextset() walk). Default false: rows_affected alone, unchanged.",
+      "description": "If true, a procedure call that returns rows (a SELECT inside the proc, not just DML) has every result set it produces captured and attached to the materialization, in addition to rows_affected: 'sqlserver/result_set' (the FIRST result set only, kept for backward compatibility) and 'sqlserver/result_sets' (JSON list of ALL result sets, walked via the DBAPI cursor's nextset() -- e.g. pyodbc's, for a procedure wrapping multiple SELECTs). Default false: rows_affected alone, unchanged.",
       "required": false
     }
   },

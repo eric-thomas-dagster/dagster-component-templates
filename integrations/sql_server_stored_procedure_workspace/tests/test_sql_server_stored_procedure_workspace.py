@@ -298,19 +298,110 @@ def test_two_instances_noop_action_also_does_not_collide(tmp_path):
     merged.get_repository_def()
 
 
+# ── Two-instance defs_state_key collision (real bug: key derived from connection.server
+# alone, not from the same instance-distinguishing value the asset keys/node name use) ──
+
+def test_defs_state_config_key_differs_across_two_asset_key_prefixes():
+    """Unit-level confirmation: defs_state_config.key must differ whenever asset_key_prefix
+    differs, even for two instances pointed at the exact same connection.server (or both in
+    demo_mode with no server at all) -- the realistic case a DuplicateDefsStateKeyWarning
+    actually fires for. Before the fix this derived its key from connection.server alone, so
+    two such instances collided on the SAME key despite emitting disjoint asset keys."""
+    comp_a = _component(asset_key_prefix=["sqlserver", "site_a"])
+    comp_b = _component(asset_key_prefix=["sqlserver", "site_b"])
+    assert comp_a.defs_state_config.key != comp_b.defs_state_config.key
+
+
+def test_two_instances_with_same_server_do_not_collide_on_defs_state_key(tmp_path):
+    """Live regression test through the real Dagster Components/Resolver YAML-loading path
+    (dagster.components.testing.create_defs_folder_sandbox + build_all_defs) -- the same real
+    mechanism that raises DuplicateDefsStateKeyWarning (component_tree_state.py's
+    mark_component_defs_state_key), not just a direct comparison of two Python objects.
+    Confirmed live (before the fix) that two instances sharing connection.server='sql-01' but
+    configured with DIFFERENT asset_key_prefix still emitted the warning, because the old
+    defs_state_config derived its key from connection.server alone."""
+    import sys
+    import warnings
+    from pathlib import Path
+
+    from dagster.components.testing import create_defs_folder_sandbox
+
+    shim_name = "_sql_server_dup_key_shim"
+    comp_path = Path(__file__).resolve().parent.parent / "component.py"
+    shim_path = tmp_path / f"{shim_name}.py"
+    shim_path.write_text(
+        "import importlib.util\n"
+        f"spec = importlib.util.spec_from_file_location('{shim_name}_real', {str(comp_path)!r})\n"
+        "mod = importlib.util.module_from_spec(spec)\n"
+        "spec.loader.exec_module(mod)\n"
+        "SqlServerStoredProcedureWorkspaceComponent = mod.SqlServerStoredProcedureWorkspaceComponent\n"
+    )
+    sys.path.insert(0, str(tmp_path))
+
+    try:
+        with create_defs_folder_sandbox() as sb:
+            for site in ("site_a", "site_b"):
+                d = sb.defs_folder_path / site
+                d.mkdir()
+                (d / "defs.yaml").write_text(
+                    "type: " + f"{shim_name}.SqlServerStoredProcedureWorkspaceComponent\n"
+                    "attributes:\n"
+                    f"  connection:\n    server: sql-01\n    database: demo\n"
+                    f"  demo_mode: true\n  action: noop\n"
+                    f"  asset_key_prefix: [sqlserver, {site}]\n"
+                )
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                with sb.build_all_defs():
+                    pass
+            dup_warnings = [w for w in caught if "defs state key" in str(w.message)]
+            assert dup_warnings == [], f"unexpected DuplicateDefsStateKeyWarning: {dup_warnings}"
+    finally:
+        sys.path.remove(str(tmp_path))
+        sys.modules.pop(f"{shim_name}_real", None)
+
+
 # ── Typed parameters: no more blanket str(v) before binding ────────────────
 
+class _FakeCursor:
+    """Shaped like the raw DBAPI cursor `CursorResult.cursor` exposes (confirmed live:
+    `sqlalchemy.engine.cursor.CursorResult.__init__` does `self.cursor = context.cursor`) --
+    `description` + `fetchall()` for the CURRENT result set, `nextset()` to advance to the
+    next one (the optional PEP 249 method pyodbc implements for mssql+pyodbc multi-SELECT
+    procs). `result_sets` is a list of (columns, rows) where rows is a list of row tuples,
+    one entry per SELECT the fake procedure call "produces"."""
+
+    def __init__(self, result_sets):
+        self._result_sets = list(result_sets)
+        self._idx = 0
+        self.description = None
+        self._pending_rows = []
+        self._load_current()
+
+    def _load_current(self):
+        if self._idx < len(self._result_sets):
+            cols, rows = self._result_sets[self._idx]
+            self.description = [(c,) for c in cols]
+            self._pending_rows = list(rows)
+        else:
+            self.description = None
+            self._pending_rows = []
+
+    def fetchall(self):
+        rows, self._pending_rows = self._pending_rows, []
+        return rows
+
+    def nextset(self):
+        self._idx += 1
+        self._load_current()
+        return self._idx < len(self._result_sets)
+
+
 class _FakeResult:
-    def __init__(self, rowcount=-1, returns_rows=False, rows=None):
+    def __init__(self, rowcount=-1, returns_rows=False, cursor=None):
         self.rowcount = rowcount
         self.returns_rows = returns_rows
-        self._rows = rows or []
-
-    def mappings(self):
-        return self
-
-    def all(self):
-        return self._rows
+        self.cursor = cursor
 
 
 class _FakeConn:
@@ -320,7 +411,11 @@ class _FakeConn:
 
     def execute(self, stmt, params):
         self._captured_params.append(dict(params))
-        return self._result
+        # A plain _FakeResult is reused verbatim across every procedure in a multi-asset
+        # run (stateless, matching the no-result-set tests below); a callable is invoked
+        # fresh PER execute() call so a cursor's fetchall()/nextset() mutable state doesn't
+        # leak between the two procedures _TWO_PROCS always exercises.
+        return self._result() if callable(self._result) else self._result
 
     def commit(self):
         pass
@@ -390,7 +485,12 @@ def test_execute_still_substitutes_placeholder_strings(tmp_path, monkeypatch):
 
 def test_capture_result_set_attaches_rows_when_enabled(tmp_path, monkeypatch):
     rows = [{"id": 1, "name": "a"}, {"id": 2, "name": "b"}]
-    fake_engine = _FakeEngine(_FakeResult(rowcount=2, returns_rows=True, rows=rows), [])
+    # Callable factory, not a shared singleton -- see the multi-result-set test below for
+    # why: a DBAPI cursor's fetchall()/nextset() state is one-shot, and _TWO_PROCS means
+    # _execute_procedure runs twice in this one materialization.
+    fake_engine = _FakeEngine(
+        lambda: _FakeResult(rowcount=2, returns_rows=True, cursor=_FakeCursor([(["id", "name"], [(1, "a"), (2, "b")])])), [],
+    )
     comp = _component(demo_mode=False, action="execute", capture_result_set=True)
     monkeypatch.setattr(comp, "_build_engine", lambda context=None: fake_engine)
     defs = comp.build_defs_from_state(None, _write_state(tmp_path, _TWO_PROCS))
@@ -401,13 +501,48 @@ def test_capture_result_set_attaches_rows_when_enabled(tmp_path, monkeypatch):
         md = ev.materialization.metadata
         assert md["sqlserver/rows_affected"].value == 2
         assert md["sqlserver/result_set"].value == rows
+        # A single-result-set proc still gets the new key -- just wrapping the one set.
+        assert md["sqlserver/result_sets"].value == [rows]
+
+
+def test_capture_result_set_walks_every_result_set_a_multi_select_proc_produces(tmp_path, monkeypatch):
+    """Gap 1 fix: a procedure wrapping more than one SELECT used to only ever surface its
+    FIRST result set (no cursor.nextset() walk). Confirmed live against real SQLAlchemy +
+    sqlite that `CursorResult.cursor` (the raw DBAPI cursor `nextset()` lives on) is nulled
+    out by SQLAlchemy's own "soft close" the moment anything calls `.mappings().all()` on
+    the CursorResult -- so the real fix has to read every result set (including the first)
+    straight off the raw cursor, never through the SQLAlchemy wrapper's own fetch methods."""
+    rs1 = (["id", "name"], [(1, "a"), (2, "b")])
+    rs2 = (["total"], [(99,)])
+    # Callable factory: _TWO_PROCS means _execute_procedure runs twice in this one
+    # materialization, and a DBAPI cursor's fetchall()/nextset() state is one-shot --
+    # each procedure call needs its OWN fresh cursor, not a shared mutated one.
+    fake_engine = _FakeEngine(
+        lambda: _FakeResult(rowcount=2, returns_rows=True, cursor=_FakeCursor([rs1, rs2])), [],
+    )
+    comp = _component(demo_mode=False, action="execute", capture_result_set=True)
+    monkeypatch.setattr(comp, "_build_engine", lambda context=None: fake_engine)
+    defs = comp.build_defs_from_state(None, _write_state(tmp_path, _TWO_PROCS))
+    result = dg.materialize(list(defs.assets), raise_on_error=True)
+    assert result.success
+
+    expected = [
+        [{"id": 1, "name": "a"}, {"id": 2, "name": "b"}],
+        [{"total": 99}],
+    ]
+    for ev in result.get_asset_materialization_events():
+        md = ev.materialization.metadata
+        assert md["sqlserver/result_sets"].value == expected
+        # Backward compatibility: result_set still holds just the FIRST result set, so an
+        # existing config/dashboard reading the single-result-set key keeps working.
+        assert md["sqlserver/result_set"].value == expected[0]
 
 
 def test_capture_result_set_default_false_omits_result_set_metadata(tmp_path, monkeypatch):
     """Existing rows_affected-only behavior is unchanged when capture_result_set is not
     enabled, even for a procedure call whose result actually returns rows."""
-    rows = [{"id": 1, "name": "a"}]
-    fake_engine = _FakeEngine(_FakeResult(rowcount=1, returns_rows=True, rows=rows), [])
+    cursor = _FakeCursor([(["id", "name"], [(1, "a")])])
+    fake_engine = _FakeEngine(_FakeResult(rowcount=1, returns_rows=True, cursor=cursor), [])
     comp = _component(demo_mode=False, action="execute")  # capture_result_set defaults False
     monkeypatch.setattr(comp, "_build_engine", lambda context=None: fake_engine)
     defs = comp.build_defs_from_state(None, _write_state(tmp_path, _TWO_PROCS))
@@ -417,6 +552,7 @@ def test_capture_result_set_default_false_omits_result_set_metadata(tmp_path, mo
     for ev in result.get_asset_materialization_events():
         md = ev.materialization.metadata
         assert "sqlserver/result_set" not in md
+        assert "sqlserver/result_sets" not in md
         assert md["sqlserver/rows_affected"].value == 1
 
 
@@ -438,3 +574,79 @@ def test_execute_passes_context_so_a_partitioned_run_routes_its_own_connection(m
     defs = comp.build_defs_from_state(None, _write_state(tmp_path, _TWO_PROCS))
     result = dg.materialize(list(defs.assets), partition_key="site_a", raise_on_error=True)
     assert result.success
+
+
+# ── params: numeric-looking YAML scalars through the real Resolver path ───────────────
+#
+# Confirmed live (NOT the originally-suspected mechanism): this is NOT a plain-YAML
+# int/float-resolver quirk, and quoting a value in defs.yaml does NOT protect it. Dagster's
+# own Components/Resolver framework (dagster/components/resolved/context.py,
+# ResolutionContext._resolve_inner_value) runs EVERY string value -- quoted or not, whether
+# or not it contains `{{ }}` Jinja syntax -- through `jinja2.nativetypes.NativeTemplate`,
+# whose single-expression render path re-parses the rendered text as a Python literal via
+# `ast.literal_eval`. So `params: {rate: "1.50"}` (quoted!) still arrives here as the FLOAT
+# 1.5, identical to writing it unquoted, and the trailing zero is unrecoverable by the time
+# ANY component code runs -- this happens upstream of this class's own model_validator.
+# `code: "007"` happens to survive as the string '007' only because Python 3 forbids a
+# leading-zero decimal int literal (`ast.literal_eval("007")` raises SyntaxError, so
+# NativeTemplate falls back to the original string) -- not because of any YAML-level
+# int-resolver rule, and not because of anything special-cased in this component.
+#
+# Given that, `assets_by_procedure.*.params` deliberately does NOT blanket-stringify numeric
+# values the way soda_check's `variables` field does: `variables` are always semantically
+# strings (required by Soda's own `Scan.add_variables()` API), but EXEC parameters
+# legitimately need their real int/float/bool/date type for correct native driver binding --
+# that native-typing behavior was itself a real bugfix earlier this session (replacing a
+# blanket `str(v)` that used to run before every EXEC call). Re-applying soda_check's
+# stringify-everything fix here would silently convert every numeric EXEC parameter (counts,
+# IDs, flags) to text and reintroduce that exact regression. These tests lock in the real,
+# understood (not further "fixable" from inside this component) behavior instead.
+
+def test_defs_yaml_quoted_decimal_param_is_still_float_via_the_resolver(tmp_path):
+    """The real regression case the task described: a quoted `rate: "1.50"` in an actual
+    defs.yaml, loaded through the real Components/Resolver path (not direct Python
+    construction, which never exercises this at all)."""
+    import sys
+    from pathlib import Path
+
+    from dagster.components.testing import create_defs_folder_sandbox
+
+    shim_name = "_sql_server_params_coercion_shim"
+    comp_path = Path(__file__).resolve().parent.parent / "component.py"
+    shim_path = tmp_path / f"{shim_name}.py"
+    shim_path.write_text(
+        "import importlib.util\n"
+        f"spec = importlib.util.spec_from_file_location('{shim_name}_real', {str(comp_path)!r})\n"
+        "mod = importlib.util.module_from_spec(spec)\n"
+        "spec.loader.exec_module(mod)\n"
+        "SqlServerStoredProcedureWorkspaceComponent = mod.SqlServerStoredProcedureWorkspaceComponent\n"
+    )
+    sys.path.insert(0, str(tmp_path))
+
+    yaml_text = (
+        f"type: {shim_name}.SqlServerStoredProcedureWorkspaceComponent\n"
+        "attributes:\n"
+        "  connection:\n    server: demo-server\n    database: demo\n"
+        "  demo_mode: true\n  action: noop\n"
+        "  assets_by_procedure:\n"
+        "    dbo.LoadSilverClaims:\n"
+        "      key: silver/claims\n"
+        "      params:\n"
+        '        rate: "1.50"\n'
+        '        code: "007"\n'
+        "        plain_string: hello\n"
+    )
+    try:
+        with create_defs_folder_sandbox() as sb:
+            d = sb.defs_folder_path / "f"
+            d.mkdir()
+            (d / "defs.yaml").write_text(yaml_text)
+            with sb.load_component_and_build_defs(defs_path=d) as (comp, _defs):
+                params = comp.assets_by_procedure["dbo.LoadSilverClaims"]["params"]
+                # The quote around "1.50" does NOT protect it -- confirmed asymmetry:
+                assert params["rate"] == 1.5 and isinstance(params["rate"], float)
+                assert params["code"] == "007" and isinstance(params["code"], str)
+                assert params["plain_string"] == "hello"
+    finally:
+        sys.path.remove(str(tmp_path))
+        sys.modules.pop(f"{shim_name}_real", None)

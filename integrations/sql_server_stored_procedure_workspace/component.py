@@ -245,11 +245,14 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
         default=False,
         description=(
             "If true, a procedure call that returns rows (a SELECT inside the proc, not just "
-            "DML) has its FIRST result set captured via SQLAlchemy's CursorResult.mappings() "
-            "(pyodbc cursor.fetchall() under the hood) and attached to the materialization as "
-            "the 'sqlserver/result_set' metadata (JSON list of row dicts), in addition to "
-            "rows_affected. A procedure wrapping multiple SELECTs only has its first result set "
-            "captured (no cursor.nextset() walk). Default false: rows_affected alone, unchanged."
+            "DML) has every result set it produces captured and attached to the "
+            "materialization, in addition to rows_affected: 'sqlserver/result_set' (the FIRST "
+            "result set only, JSON list of row dicts -- kept for backward compatibility with "
+            "configs/dashboards written against the single-result-set shape) AND "
+            "'sqlserver/result_sets' (JSON list of result sets, each a list of row dicts -- ALL "
+            "result sets a multi-SELECT procedure produces, walked via the DBAPI cursor's "
+            "nextset(), e.g. pyodbc's for mssql+pyodbc). A procedure with only one result set "
+            "has result_sets == [result_set]. Default false: rows_affected alone, unchanged."
         ),
     )
     assets_by_procedure: Optional[Dict[str, Dict[str, Any]]] = Field(
@@ -262,7 +265,19 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
             "params (dict of EXEC parameter name -> value; `{partition_key}`/`{run_id}` are "
             "substituted at execute time), sql_agent_job_name (the SQL Agent job wrapping this "
             "procedure, if any -- required for polling_sensor coverage of this procedure; "
-            "procedures without it are simply skipped by the sensor, not an error)."
+            "procedures without it are simply skipped by the sensor, not an error). "
+            "KNOWN LIMITATION on params: a value is passed through with whatever real Python "
+            "type Dagster's own Resolver hands this component (int/float/bool/str), which lets "
+            "the driver bind it natively -- but Dagster's Resolver runs every YAML string "
+            "(quoted or not) through Jinja2's NativeTemplate renderer, which re-parses the "
+            "rendered text as a Python literal; a value written as `rate: \"1.50\"` (quoted!) "
+            "still arrives here as the float 1.5, same as if it were written unquoted, and the "
+            "trailing zero is unrecoverable by the time any component code runs. A value like "
+            "`code: \"007\"` happens to survive as the string '007' only because Python 3 "
+            "forbids a leading-zero decimal int literal, not because of any special-casing "
+            "here. This is a Dagster Components/Resolver-framework-level behavior (affects any "
+            "string-shaped field in any component, not just this one) and cannot be overridden "
+            "from inside a single component."
         ),
     )
     action: str = Field(
@@ -306,9 +321,24 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
     def _coerce_field_shapes(cls, data):
         return coerce_field_shapes(data, lists=("owners", "kinds"), csv=(), tags=("tags",))
 
+    def _instance_prefix(self) -> List[str]:
+        """The per-instance asset key prefix -- used to build every emitted asset key (see
+        _get_asset_spec), the @multi_asset node name (see _multi_asset_node_name), AND (below)
+        the defs_state key. Reusing the SAME value for all three means any two instances that
+        already produce disjoint asset keys (the normal way to run two instances of this
+        component) also get disjoint node names and disjoint state keys, for the same reason --
+        one signal, three places it mattered. Before this fix, defs_state_config derived its
+        key from connection.server alone, which collided across two instances pointed at the
+        same SQL Server host/demo_mode but configured with different asset_key_prefix (real bug,
+        confirmed via DuplicateDefsStateKeyWarning on two-instance runs)."""
+        return self.asset_key_prefix or ["sqlserver", self.connection.server or "demo"]
+
     @property
     def defs_state_config(self) -> "DefsStateConfig":
-        return DefsStateConfig.from_args(self.defs_state, default_key=f"SqlServerStoredProcedureWorkspaceComponent[{self.connection.server or 'conn'}]")
+        composite = "/".join(str(p) for p in self._instance_prefix())
+        return DefsStateConfig.from_args(
+            self.defs_state, default_key=f"SqlServerStoredProcedureWorkspaceComponent[{composite}]"
+        )
 
     @staticmethod
     def _resolve_env_var(name: str, field_name: str) -> str:
@@ -465,7 +495,7 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
 
     def _get_asset_spec(self, proc: Dict[str, Any], partitions_def) -> dg.AssetSpec:
         qualified_name = f"{proc['schema_name']}.{proc['procedure_name']}"
-        prefix = self.asset_key_prefix or ["sqlserver", self.connection.server or "demo"]
+        prefix = self._instance_prefix()
         base_kwargs: Dict[str, Any] = dict(
             key=dg.AssetKey([*prefix, proc["schema_name"], proc["procedure_name"]]),
             group_name=self.group_name,
@@ -485,9 +515,48 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
         rng = random.Random(qualified_name)
         context.log.info(f"[SQL SERVER DEMO] EXEC {qualified_name} -> Succeeded")
         result_set = None
+        result_sets = None
         if self.capture_result_set:
             result_set = [{"id": i, "value": rng.randint(1, 100)} for i in range(1, 4)]
-        return {"status": "Succeeded", "rows_affected": rng.randint(10, 5000), "result_set": result_set}
+            result_sets = [result_set]
+        return {
+            "status": "Succeeded", "rows_affected": rng.randint(10, 5000),
+            "result_set": result_set, "result_sets": result_sets,
+        }
+
+    @staticmethod
+    def _walk_all_result_sets(raw_cursor) -> List[List[Dict[str, Any]]]:
+        """Collect EVERY result set a multi-SELECT stored procedure call produced, via the raw
+        DBAPI cursor's (optional, PEP 249) `nextset()` -- pyodbc implements this for
+        mssql+pyodbc, which is how a proc wrapping more than one SELECT surfaces its later
+        result sets at all. Confirmed live: SQLAlchemy's `CursorResult.cursor` IS the raw DBAPI
+        cursor (`self.cursor = context.cursor` in sqlalchemy.engine.cursor.CursorResult), but
+        calling any SQLAlchemy-level fetch (`.mappings().all()`, `.fetchall()`, etc.) on the
+        CursorResult triggers its own "soft close" once the first result set is exhausted,
+        which sets `CursorResult.cursor = None` -- so `raw_cursor` must be captured by the
+        caller BEFORE any such call, and every result set (including the first) must be read
+        off `raw_cursor` directly (`.description` + `.fetchall()`), never via the SQLAlchemy
+        wrapper, or the cursor reference needed for the nextset() walk is already gone."""
+        result_sets: List[List[Dict[str, Any]]] = []
+        if raw_cursor is None or raw_cursor.description is None:
+            return result_sets
+        cols = [c[0] for c in raw_cursor.description]
+        result_sets.append([dict(zip(cols, row)) for row in raw_cursor.fetchall()])
+        if not hasattr(raw_cursor, "nextset"):
+            return result_sets  # driver doesn't implement the optional DB-API 2.0 method at all
+        while True:
+            try:
+                has_more = raw_cursor.nextset()
+            except Exception:
+                # Some drivers raise (rather than return falsy) once there's truly nothing left.
+                break
+            if not has_more:
+                break
+            if raw_cursor.description is None:
+                continue  # a non-row-returning statement between SELECTs (e.g. an interim UPDATE)
+            cols = [c[0] for c in raw_cursor.description]
+            result_sets.append([dict(zip(cols, row)) for row in raw_cursor.fetchall()])
+        return result_sets
 
     def _execute_procedure(self, engine, proc: Dict[str, Any], params: Dict[str, Any], context) -> Dict[str, Any]:
         qualified_name = f"[{proc['schema_name']}].[{proc['procedure_name']}]"
@@ -497,7 +566,7 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
             return self._execute_procedure_demo(f"{proc['schema_name']}.{proc['procedure_name']}", context)
         if self.dry_run:
             context.log.info(f"[DRY RUN] {exec_sql}" + (f"  -- params={params}" if params else ""))
-            return {"status": "dry_run — not executed", "rows_affected": None, "result_set": None}
+            return {"status": "dry_run — not executed", "rows_affected": None, "result_set": None, "result_sets": None}
         from sqlalchemy import text
 
         with engine.connect() as conn:
@@ -511,13 +580,17 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
             # normalize that to None rather than reporting a nonsensical negative count.
             rows_affected = result.rowcount if result.rowcount is not None and result.rowcount >= 0 else None
             result_set = None
+            result_sets = None
             if self.capture_result_set and result.returns_rows:
-                # First result set only -- a proc with multiple SELECTs would need a
-                # cursor.nextset() walk on the raw DBAPI cursor, which SQLAlchemy's
-                # CursorResult does not expose; documented as a known limitation above.
-                result_set = [dict(row) for row in result.mappings().all()]
+                # Grab the raw DBAPI cursor BEFORE any SQLAlchemy-level fetch -- see
+                # _walk_all_result_sets's docstring for why the order here matters.
+                result_sets = self._walk_all_result_sets(result.cursor)
+                result_set = result_sets[0] if result_sets else None
             conn.commit()
-        return {"status": "Succeeded", "rows_affected": rows_affected, "result_set": result_set}
+        return {
+            "status": "Succeeded", "rows_affected": rows_affected,
+            "result_set": result_set, "result_sets": result_sets,
+        }
 
     @classmethod
     def get_form_config(cls):
@@ -573,7 +646,7 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
         or collide on both for the same reason. A bare hardcoded literal here collided
         across ANY two instances regardless of their asset keys (real bug, confirmed
         via DagsterInvalidDefinitionError on two-instance runs)."""
-        prefix = self.asset_key_prefix or ["sqlserver", self.connection.server or "demo"]
+        prefix = self._instance_prefix()
         raw = "sql_server_procedures_" + "_".join(str(p) for p in prefix)
         return re.sub(r"[^a-zA-Z0-9_]", "_", raw.lower())
 
@@ -628,6 +701,8 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
                     }
                     if _self.capture_result_set and result.get("result_set") is not None:
                         metadata["sqlserver/result_set"] = dg.MetadataValue.json(result["result_set"])
+                    if _self.capture_result_set and result.get("result_sets") is not None:
+                        metadata["sqlserver/result_sets"] = dg.MetadataValue.json(result["result_sets"])
                     yield dg.MaterializeResult(asset_key=spec.key, metadata=metadata)
 
             assets = [_execute]

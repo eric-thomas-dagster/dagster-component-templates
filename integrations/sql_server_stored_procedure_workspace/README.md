@@ -78,6 +78,8 @@ assets_by_procedure:
 
 Keyed by the procedure's qualified name (`<schema>.<procedure>`). `key` / `group_name` / `description` / `kinds` / `owners` replace; `deps` / `metadata` / `tags` merge onto whatever the default spec already set. `params:` is a dict of `EXEC` parameter name → value, bound as real SQL parameters (never string-interpolated) — `{partition_key}` and `{run_id}` are substituted at execute time. `sql_agent_job_name` names the SQL Agent job wrapping this procedure (if any); it's required for `polling_sensor` coverage of this specific procedure — a procedure without it is simply skipped by the sensor, not an error (most stored procedures aren't wrapped in a SQL Agent job at all).
 
+**Known limitation — `params` values and numeric-looking YAML scalars.** A `params` value is passed through with whatever real Python type Dagster's own Resolver hands this component (int/float/bool/str), so the driver can bind it natively — on purpose: an earlier version of this component blanket-`str()`'d every parameter before binding, and that's been fixed. The tradeoff is that Dagster's Components/Resolver framework runs *every* string value it resolves — quoted or not, with or without `{{ }}` Jinja syntax — through `jinja2.nativetypes.NativeTemplate`, which re-parses the rendered text as a Python literal (`ast.literal_eval`). So `params: {rate: "1.50"}`, even written with quotes, still arrives here as the float `1.5`, not the string `"1.50"` — the quoting does not protect it, and the trailing zero is gone before any component code ever runs. A value like `params: {code: "007"}` happens to survive as the string `"007"` only because Python 3 forbids a leading-zero decimal int literal, not because of anything special-cased here. This is a Dagster Components/Resolver-framework-level behavior (it affects any string-shaped field on any component, not just this one) and cannot be worked around from inside `component.py`. If an `EXEC` parameter must be bound as an exact numeric-looking string, design the procedure/call around that constraint rather than relying on YAML quoting to preserve it.
+
 ## Actions
 
 - **`action: noop` (default)** — external asset shape. Every discovered procedure becomes a Dagster asset, but materialize does nothing. Use this when Dagster only observes the procedures (via `polling_sensor: true`) without triggering them.
@@ -120,6 +122,20 @@ procedures:
 ## `dry_run`
 
 Set `dry_run: true` to log the `EXEC [schema].[procedure] @p = :p` statement each `action: execute` procedure would run (the same SQLAlchemy named-parameter binding the real path uses — parameters are never string-interpolated) and skip the real SQL Server connection entirely. Combine with `procedures:` above for a fully offline dry-run of a generated project, with no connection details needed at all.
+
+## Capturing result sets — `capture_result_set`
+
+Set `capture_result_set: true` to attach the rows a procedure call returns (a `SELECT` inside the proc, not just DML) to its materialization, in addition to `rows_affected`:
+
+- **`sqlserver/result_set`** — the procedure's FIRST result set only, as a JSON list of row dicts. Kept for backward compatibility with any existing config/dashboard written against the single-result-set shape.
+- **`sqlserver/result_sets`** — a JSON list of *every* result set the procedure produced, each one a list of row dicts, walked via the DBAPI cursor's `nextset()` (pyodbc implements this for `mssql+pyodbc`). A procedure with only one `SELECT` still gets this key, as `[result_set]`.
+
+A procedure wrapping multiple `SELECT`s used to only ever surface its first result set — this is now a real `cursor.nextset()` walk, not just the first fetch. Both keys are only attached when the procedure actually returns rows (`capture_result_set: true` and the call's `returns_rows`); a DML-only procedure still only gets `rows_affected`.
+
+## Known limitations
+
+- **`params` and numeric-looking YAML scalars** — see "assets_by_procedure" above. Quoting a `params` value in YAML does not protect it from Dagster's own Resolver reinterpreting it as a number; this is a framework-level behavior, not specific to this component.
+- **Two instances, same `connection.server`** — `asset_key_prefix` (defaulted from `["sqlserver", connection.server or "demo"]`) is the one value this component uses to keep two instances' asset keys, `@multi_asset` node name, AND `defs_state` cache key all disjoint. Running two instances against the same server (or both in `demo_mode` with no server set) without giving each a distinct `asset_key_prefix` will collide on all three.
 
 ## Companion components
 
@@ -164,7 +180,7 @@ Set `dry_run: true` to log the `EXEC [schema].[procedure] @p = :p` statement eac
 | `procedure_selector` | `SqlServerProcedureSelector` | — | Filter which procedures become assets. Omit for every procedure. |
 | `procedures` | `List[SqlServerProcedureDeclaration]` | — | Explicitly declare procedures (name only) instead of discovering them from sys.procedures/sys.schemas -- skips the whole StateBackedComponent cache round-trip (no state file read or written), so a generated/offline proje… _(full docs in schema.json + component README)_ |
 | `dry_run` | `bool` | `false` | Log the `EXEC [schema].[procedure] @p = :p` statement each execute-mode procedure would run (same SQLAlchemy named-parameter binding the real path uses) and skip the real SQL Server connection entirely -- same convention… _(full docs in schema.json + component README)_ |
-| `capture_result_set` | `bool` | `false` | If true, a procedure call that returns rows (a SELECT inside the proc, not just DML) has its FIRST result set captured via SQLAlchemy's CursorResult.mappings() (pyodbc cursor.fetchall() under the hood) and attached to th… _(full docs in schema.json + component README)_ |
+| `capture_result_set` | `bool` | `false` | If true, a procedure call that returns rows (a SELECT inside the proc, not just DML) has every result set it produces captured and attached to the materialization, in addition to rows_affected: 'sqlserver/result_set' (th… _(full docs in schema.json + component README)_ |
 | `assets_by_procedure` | `Dict[str, Dict[str, Any]]` | — | Per-procedure overrides keyed by qualified name ('<schema>.<procedure>'). Mirrors the official dagster-databricks DatabricksWorkspaceComponent.assets_by_task_key shape. Per-procedure keys (all optional): key, group_name… _(full docs in schema.json + component README)_ |
 | `action` | `str` | `"noop"` | noop (default) = external asset, declare-only, materialize does nothing. execute = materialize runs EXEC [schema].[procedure] (with assets_by_procedure.params bound as parameters, never string-interpolated). Subsettable… _(full docs in schema.json + component README)_ |
 | `polling_sensor` | `bool` | `false` | If true, adds ONE sensor (not one per procedure) that polls msdb.dbo.sysjobhistory for completions of each procedure's sql_agent_job_name (set via assets_by_procedure) and emits AssetObservation for runs Dagster did not… _(full docs in schema.json + component README)_ |

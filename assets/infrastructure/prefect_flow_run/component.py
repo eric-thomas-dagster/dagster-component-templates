@@ -54,6 +54,15 @@ of needing any shared filesystem or blob store:
 
 Both cost one extra API call per poll tick; both default off.
 
+`job_variables` (per-run infra overrides, e.g. `{"env": {"FOO": "bar"}}`),
+`work_queue_name` (override the deployment's default work queue), and
+`idempotency_key` (dedupe a submission retried while the Prefect flow run is
+still in flight — see the field's own docstring for a real, server-source-
+verified gotcha: the same key returns the SAME flow run FOREVER once created,
+even after it reaches a terminal FAILED/CRASHED/CANCELLED state, so it is
+opt-in with no auto-derived default) are all passed straight to
+`run_deployment()`.
+
 Docs: https://docs.prefect.io/latest/develop/deployments/
 """
 import json
@@ -400,12 +409,19 @@ def _run_via_pipes(
     context: "dg.AssetExecutionContext",
     cfg: "PrefectFlowRunAssetComponent",
     params: Dict[str, Any],
+    job_variables: Optional[Dict[str, Any]] = None,
 ):
     """execution_mode='pipes' path — delegates to dagster-prefect's official Pipes client.
 
     Requires `pip install dagster-prefect` (not a hard dependency of this component —
     imported lazily so execution_mode='poll', the default, never needs it) and the
     target flow to open a Pipes session (`open_dagster_pipes()`).
+
+    job_variables IS supported here — PipesPrefectDeploymentClient._launch takes it
+    and merges it with the Pipes env vars (`_job_variables_with_pipes_env`, confirmed
+    against the installed package). idempotency_key and work_queue_name are NOT —
+    `_launch`'s signature has no such parameters — so those two are ignored with a
+    warning below instead of silently dropped.
     """
     try:
         from dagster_prefect import PipesPrefectDeploymentClient
@@ -447,6 +463,20 @@ def _run_via_pipes(
             "reports metadata/checks through its own message reader instead. "
             "Ignoring."
         )
+    if cfg.idempotency_key:
+        context.log.warning(
+            "execution_mode='pipes' does not support idempotency_key -- "
+            "dagster-prefect's PipesPrefectDeploymentClient._launch has no such "
+            "parameter (confirmed against the installed dagster-prefect package). "
+            "Ignoring."
+        )
+    if cfg.work_queue_name:
+        context.log.warning(
+            "execution_mode='pipes' does not support work_queue_name -- "
+            "dagster-prefect's PipesPrefectDeploymentClient._launch has no such "
+            "parameter (confirmed against the installed dagster-prefect package). "
+            "Ignoring."
+        )
 
     api_key = os.environ.get(cfg.api_key_env_var) if cfg.api_key_env_var else None
     prefect_resource = DagsterPrefectResource(
@@ -462,6 +492,7 @@ def _run_via_pipes(
         deployment=cfg.deployment_name,
         parameters=params or None,
         tags=list(cfg.tags or []),
+        job_variables=job_variables or None,
     ).get_materialize_result()
 
 
@@ -581,6 +612,25 @@ class PrefectFlowRunAssetComponent(dg.Component, dg.Model, dg.Resolvable):
           execution_mode: pipes
           api_url: http://127.0.0.1:4200/api
         ```
+
+    Example — per-run infra overrides and a non-default work queue (job_variables'
+    `env` values are templated like `parameters`):
+
+        ```yaml
+        type: dagster_community_components.PrefectFlowRunAssetComponent
+        attributes:
+          asset_name: parsed_document
+          deployment_name: "document-parser/main"
+          parameters:
+            file_path: "{partition_key}"
+          job_variables:
+            image: "my-registry/parser:2026.12"
+            env:
+              DOCUMENT_ID: "{partition_key}"
+          work_queue_name: gpu-pool
+          partition_type: dynamic
+          dynamic_partition_name: incoming_files
+        ```
     """
 
     asset_name: str = Field(description="Dagster asset name (or '/' path).")
@@ -599,7 +649,25 @@ class PrefectFlowRunAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "`{partition_window_end}` substitute the ISO 8601 start/end of the current "
             "time-window partition (daily/weekly/monthly/hourly only — empty string "
             "otherwise); for a multi-dimensional partition, `{partition_<dimension>}` "
-            "substitutes each axis's own value. Non-string values pass through."
+            "substitutes each axis's own value. Nested dict/list values are templated "
+            "too (recursively) — non-string leaves pass through."
+        ),
+    )
+    job_variables: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Infrastructure overrides applied to this flow run only, passed straight "
+            "to run_deployment(job_variables=...) — e.g. {'image': 'my-image:tag', "
+            "'env': {'FOO': 'bar'}, 'cpu': 2}. Shape is work-pool-specific; `env` is "
+            "confirmed (against the installed prefect + dagster-prefect packages) as "
+            "a standard key across every work pool type — dagster-prefect's own Pipes "
+            "client uses the identical mechanism internally (ENV_JOB_VARIABLE='env' "
+            "in pipes_deployment.py, merged with the flow's Pipes env vars). String "
+            "values are templated the same as `parameters` (including nested inside "
+            "dicts/lists, e.g. `env` values) — `{partition_key}`, `{run_id}`, etc. "
+            "Supported in both execution_mode='poll' and 'pipes' — "
+            "PipesPrefectDeploymentClient._launch accepts the same kwarg, confirmed "
+            "against the installed dagster-prefect package."
         ),
     )
     wait_for_result: bool = Field(
@@ -631,6 +699,44 @@ class PrefectFlowRunAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         description=(
             "Optional flow run name. Templated with `{partition_key}` and "
             "`{run_id}` like parameter values."
+        ),
+    )
+    idempotency_key: Optional[str] = Field(
+        default=None,
+        description=(
+            "Opt-in only — no default is ever auto-derived (e.g. from deployment_name + "
+            "partition_key), unlike this repo's own precedent for sha1-hashed retry keys "
+            "elsewhere, because of a real gotcha confirmed by reading Prefect's own server "
+            "source (prefect.server.models.flow_runs.create_flow_run): the key is scoped "
+            "to (flow_id, idempotency_key) as a permanent, state-blind uniqueness "
+            "constraint (INSERT ... ON CONFLICT DO NOTHING on exactly those two columns, "
+            "then a read-back of whichever row exists). The FIRST flow run ever created "
+            "with a given key is returned on EVERY later call with that same key, "
+            "forever — regardless of whether that run later reached a terminal FAILED / "
+            "CRASHED / CANCELLED state. There is no re-trigger. Safe for deduping a "
+            "submission retried while the original run is still in flight (e.g. a "
+            "transient Dagster-side retry before Prefect's run reaches a terminal "
+            "state); NOT a 'try again' mechanism — a retry after a genuine Prefect-side "
+            "failure needs a NEW key, or you get the same stale failed run back every "
+            "time. Passed to run_deployment(idempotency_key=...); templated like "
+            "`parameters` if you build your own (e.g. '{deployment_name}-{partition_key}' "
+            "plus your own attempt/version marker). Not supported in "
+            "execution_mode='pipes' (dagster-prefect's PipesPrefectDeploymentClient has "
+            "no idempotency_key parameter, confirmed against the installed package) — "
+            "ignored with a warning there."
+        ),
+    )
+    work_queue_name: Optional[str] = Field(
+        default=None,
+        description=(
+            "Work queue to submit this flow run to, overriding the deployment's own "
+            "default work queue. Passed straight through to "
+            "run_deployment(work_queue_name=...) — not templated, since a static "
+            "work-queue name doesn't benefit from per-partition substitution the way "
+            "parameters/flow_run_name/job_variables do. Not supported in "
+            "execution_mode='pipes' (dagster-prefect's PipesPrefectDeploymentClient has "
+            "no work_queue_name parameter, confirmed against the installed package) — "
+            "ignored with a warning there."
         ),
     )
 
@@ -912,7 +1018,13 @@ class PrefectFlowRunAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             {partition_key}, {partition_start}/{partition_end}, {partition_date}, and (for a
             multi-dimensional partition) {partition_<dimension>} per axis. {partition_window_start}/
             {partition_window_end} are kept as aliases for {partition_start}/{partition_end} since
-            they were this field's original documented names."""
+            they were this field's original documented names. Recurses through dicts/lists (e.g. a
+            job_variables={'env': {'FOO': '{partition_key}'}} nested value) -- non-string, non-dict,
+            non-list leaves pass through unchanged."""
+            if isinstance(value, dict):
+                return {k: _template(v, tokens, run_id) for k, v in value.items()}
+            if isinstance(value, (list, tuple)):
+                return type(value)(_template(v, tokens, run_id) for v in value)
             if not isinstance(value, str):
                 return value
             value = value.replace("{run_id}", run_id)
@@ -921,6 +1033,21 @@ class PrefectFlowRunAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             for key, val in tokens.items():
                 value = value.replace("{" + key + "}", val)
             return value
+
+        def _collect_template_strings(value):
+            """All string leaves inside value, recursing through dicts/lists -- used only to
+            check for a bare {partition_key} token before templating (see
+            _reject_composite_partition_key_token below). Needed because _template now recurses
+            into nested structures (job_variables), so the composite-partition-key guard has to
+            look at the same depth or it would miss a {partition_key} buried inside, say,
+            job_variables={'env': {'FOO': '{partition_key}'}}."""
+            if isinstance(value, str):
+                return [value]
+            if isinstance(value, dict):
+                return [s for v in value.values() for s in _collect_template_strings(v)]
+            if isinstance(value, (list, tuple)):
+                return [s for v in value for s in _collect_template_strings(v)]
+            return []
 
         def _reject_composite_partition_key_token(context, templated_values):
             """{partition_key} on a multi-dimensional partition is a meaningless
@@ -982,8 +1109,10 @@ class PrefectFlowRunAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
             _reject_composite_partition_key_token(
                 context,
-                list((_self.parameters or {}).values())
-                + ([_self.flow_run_name] if _self.flow_run_name else []),
+                _collect_template_strings(_self.parameters)
+                + ([_self.flow_run_name] if _self.flow_run_name else [])
+                + _collect_template_strings(_self.job_variables)
+                + ([_self.idempotency_key] if _self.idempotency_key else []),
             )
 
             params = {}
@@ -994,6 +1123,14 @@ class PrefectFlowRunAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 _template(_self.flow_run_name, _tokens, run_id)
                 if _self.flow_run_name else None
             )
+            job_variables = (
+                _template(_self.job_variables, _tokens, run_id)
+                if _self.job_variables else None
+            )
+            idempotency_key = (
+                _template(_self.idempotency_key, _tokens, run_id)
+                if _self.idempotency_key else None
+            )
 
             context.log.info(
                 f"Triggering Prefect deployment {_self.deployment_name!r} "
@@ -1002,7 +1139,7 @@ class PrefectFlowRunAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             )
 
             if _self.execution_mode == "pipes":
-                yield _run_via_pipes(context, _self, params)
+                yield _run_via_pipes(context, _self, params, job_variables=job_variables)
                 return
 
             # execution_mode == "poll": submit without waiting (timeout=0), then
@@ -1015,6 +1152,9 @@ class PrefectFlowRunAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 tags=list(_self.tags or []),
                 timeout=0,
                 poll_interval=_self.poll_interval_seconds,
+                job_variables=job_variables,
+                idempotency_key=idempotency_key,
+                work_queue_name=_self.work_queue_name,
             )
 
             collected_checks: List[Any] = []

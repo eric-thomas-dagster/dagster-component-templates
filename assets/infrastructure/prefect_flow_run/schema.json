@@ -318,6 +318,27 @@
       "description": "For Backfill Policy = 'multi_run' only: maximum partitions materialized per run. Leave empty for Dagster's default (1).",
       "required": false,
       "default": null
+    },
+    "job_variables": {
+      "type": "object",
+      "label": "Job Variables",
+      "description": "Per-run infra overrides passed to run_deployment(job_variables=...), e.g. {'image': ..., 'env': {...}}. String values (incl. nested) are templated like parameters.",
+      "required": false,
+      "default": null
+    },
+    "idempotency_key": {
+      "type": "string",
+      "label": "Idempotency Key",
+      "description": "Opt-in dedup key for run_deployment(). No auto-derived default -- Prefect returns the SAME flow run forever for a reused key, even after a terminal failure, so set this only if you understand that tradeoff.",
+      "required": false,
+      "default": null
+    },
+    "work_queue_name": {
+      "type": "string",
+      "label": "Work Queue Name",
+      "description": "Work queue to submit this flow run to, overriding the deployment's default. Not templated.",
+      "required": false,
+      "default": null
     }
   }
 }

@@ -47,6 +47,14 @@ The pattern: **Prefect → Dagster** when the team hits "we don't know what data
 
 `check_names` turns a matching Prefect table artifact into a real Dagster `AssetCheckResult` — a convention this registry defines on top of Prefect's artifacts (Prefect has no native pass/fail check primitive), not something `dagster-prefect` does. One real wrinkle worth knowing: Prefect artifact keys must be lowercase letters/digits/dashes (no underscores), while Dagster check names must match `^[A-Za-z0-9_]+$` (no dashes) — the two systems' naming rules directly conflict. Both components translate automatically (`check_names: [row_count_check]` matches an artifact keyed `row-count-check`), but the flow/task author needs to know the dash form when writing `create_table_artifact(key=...)`.
 
+### Honest comparison to the official `dagster-prefect` client
+
+Checked directly against the installed `dagster-prefect` source, not assumed:
+
+- **True, symmetric Pipes protocol.** `PipesPrefectDeploymentClient` / `PipesPrefectTaskClient` give the full two-way Pipes contract (materializations, asset checks, arbitrary metadata, logs) — the same mental model as every other Pipes-based Dagster integration (Databricks, K8s, etc.). `execution_mode: pipes` on `prefect_flow_run` / `prefect_background_task` delegates to this exact client, so this isn't a gap — it's an available mode for teams that already know Dagster Pipes and would rather reuse that model than learn this registry's own `stream_logs` / `stream_artifacts` / `check_names` convention.
+- **Raw log lines forwarded live — checked, and not a gap.** `stream_logs` already forwards every Prefect log line into `context.log`, mapping Prefect's numeric log levels onto the matching Dagster log method (critical/error/warning/info) as it goes — a more faithful forward than the official client's own flat-text log line.
+- **Partition → flow parameter safety — a real gap, now fixed.** The official client's `partition_parameter` explicitly rejects a `MultiPartitionKey` ("pass the dimensions you want as ordinary parameters instead"), because a multi-dimensional partition's key is a meaningless comma-joined composite string once substituted into a parameter. `{partition_key}` here used to substitute exactly that composite string with no warning. Fixed: it's now rejected with a clear error pointing at the `{partition_<dimension>}` tokens, which already existed but were silently never substituted — found while verifying this comparison, not reported separately.
+
 ## Pairing patterns
 
 **Case A — Prefect owns the schedule (observe-only).** Prefect Cloud deployment schedules, application-code-driven `run_deployment` calls, cron in Prefect. Pair `prefect_resource` + `prefect_flow_run_sensor` — the sensor emits `AssetMaterialization` events keyed to whatever asset represents the flow's output, and Dagster downstream work triggers off those materializations.

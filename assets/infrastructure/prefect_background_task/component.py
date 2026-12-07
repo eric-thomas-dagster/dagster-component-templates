@@ -479,9 +479,12 @@ class PrefectBackgroundTaskAssetComponent(dg.Component, dg.Model, dg.Resolvable)
         default=None,
         description=(
             "Keyword arguments passed to task.delay(**parameters). String values "
-            "are templated: `{partition_key}`, `{run_id}`, `{partition_window_start}` / "
-            "`{partition_window_end}` (time-window partitions only). Non-string "
-            "values pass through."
+            "are templated: `{partition_key}` (rejected with a clear error for a "
+            "multi-dimensional partition — use the per-dimension tokens instead), "
+            "`{run_id}`, `{partition_date}` (YYYY-MM-DD), `{partition_window_start}` / "
+            "`{partition_window_end}` (time-window partitions only), and "
+            "`{partition_<dimension>}` per axis for a multi-dimensional partition. "
+            "Non-string values pass through."
         ),
     )
     wait_for_result: bool = Field(
@@ -749,17 +752,40 @@ class PrefectBackgroundTaskAssetComponent(dg.Component, dg.Model, dg.Resolvable)
                 if key:
                     os.environ["PREFECT_API_KEY"] = key
 
-        def _template(
-            value: Any, partition_key: str, run_id: str, window_start: str, window_end: str,
-        ) -> Any:
+        def _template(value: Any, tokens: Dict[str, str], run_id: str) -> Any:
+            """Substitutes {run_id} and every {partition_*} token _partition_vars computed --
+            {partition_key}, {partition_start}/{partition_end}, {partition_date}, and (for a
+            multi-dimensional partition) {partition_<dimension>} per axis. {partition_window_start}/
+            {partition_window_end} are kept as aliases for {partition_start}/{partition_end} since
+            they were this field's original documented names."""
             if not isinstance(value, str):
                 return value
-            return (
-                value.replace("{partition_key}", partition_key)
-                .replace("{run_id}", run_id)
-                .replace("{partition_window_start}", window_start)
-                .replace("{partition_window_end}", window_end)
-            )
+            value = value.replace("{run_id}", run_id)
+            value = value.replace("{partition_window_start}", tokens.get("partition_start", ""))
+            value = value.replace("{partition_window_end}", tokens.get("partition_end", ""))
+            for key, val in tokens.items():
+                value = value.replace("{" + key + "}", val)
+            return value
+
+        def _reject_composite_partition_key_token(context, templated_values):
+            """{partition_key} on a multi-dimensional partition is a meaningless
+            comma-joined composite string ("a,b") once substituted into a task
+            parameter -- reject it with a clear error pointing at the per-dimension
+            {partition_<dimension>} tokens instead. Matches dagster-prefect's own
+            PipesPrefectDeploymentClient, which rejects a MultiPartitionKey passed as
+            partition_parameter for the identical reason."""
+            if not context.has_partition_key:
+                return
+            pk = context.partition_key
+            if not hasattr(pk, "keys_by_dimension"):
+                return
+            if any(isinstance(v, str) and "{partition_key}" in v for v in templated_values):
+                dims = ", ".join(f"{{partition_{d}}}" for d in pk.keys_by_dimension)
+                raise dg.Failure(
+                    f"{{partition_key}} does not support multi-dimensional partitions, "
+                    f"whose keys are composite ({pk!r}). Reference the dimensions you "
+                    f"want instead: {dims}."
+                )
 
         backfill_policy = None
         if partitions_def is not None and self.backfill_policy == "single_run":
@@ -790,15 +816,13 @@ class PrefectBackgroundTaskAssetComponent(dg.Component, dg.Model, dg.Resolvable)
             task_fn = _import_task(_self.task_import_path)
 
             _tokens = _partition_vars(context)
-            partition_key = _tokens.get("partition_key", "")
             run_id = str(getattr(context, "run_id", "") or "")
 
-            window_start = _tokens.get("partition_start", "")
-            window_end = _tokens.get("partition_end", "")
+            _reject_composite_partition_key_token(context, list((_self.parameters or {}).values()))
 
             params = {}
             for k, v in (_self.parameters or {}).items():
-                params[k] = _template(v, partition_key, run_id, window_start, window_end)
+                params[k] = _template(v, _tokens, run_id)
 
             context.log.info(
                 f"Submitting Prefect background task {_self.task_import_path!r} "

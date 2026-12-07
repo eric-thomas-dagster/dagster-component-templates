@@ -18,7 +18,9 @@ Works against:
 
 ## Templating
 
-String parameter values (and `flow_run_name`) support `{partition_key}`, `{run_id}`, and `{partition_window_start}` / `{partition_window_end}` (ISO 8601, time-window partitions only — empty string otherwise). Non-string values pass through unchanged.
+String parameter values (and `flow_run_name`) support `{partition_key}`, `{run_id}`, `{partition_date}` (`YYYY-MM-DD`, time-window partitions), `{partition_window_start}` / `{partition_window_end}` (ISO 8601, time-window partitions only — empty string otherwise), and, for a multi-dimensional partition, `{partition_<dimension>}` per axis (e.g. `{partition_date}` + `{partition_site}` for a `date`/`site` multi-partition). Non-string values pass through unchanged.
+
+`{partition_key}` on a multi-dimensional partition is rejected with a clear error rather than silently substituting a meaningless comma-joined composite string (`"2024-01-01,dc_01"`) — reference the per-dimension tokens instead. This matches `dagster-prefect`'s own `PipesPrefectDeploymentClient`, which rejects a `MultiPartitionKey` passed as `partition_parameter` for the identical reason.
 
 ## Failure semantics
 
@@ -78,7 +80,7 @@ Opt-in delegation to the official `dagster-prefect` package's `PipesPrefectDeplo
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `parameters` | `Dict[str, Any]` | — | Parameters passed to the flow run. String values are templated: `{partition_key}` substitutes the current partition key; `{run_id}` substitutes the Dagster run_id; `{partition_window_start}` / `{partition_window_end}` su… _(full docs in schema.json + component README)_ |
+| `parameters` | `Dict[str, Any]` | — | Parameters passed to the flow run. String values are templated: `{partition_key}` substitutes the current partition key (rejected with a clear error for a multi-dimensional partition, whose key is a meaningless comma-joi… _(full docs in schema.json + component README)_ |
 | `timeout_seconds` | `int` | — | Only used when wait_for_result=True. Max seconds to wait for the flow run. None = wait indefinitely. If exceeded, the asset raises. |
 | `poll_interval_seconds` | `float` | `5.0` | Only used when wait_for_result=True. Seconds between polls. |
 
@@ -109,6 +111,8 @@ Opt-in delegation to the official `dagster-prefect` package's `PipesPrefectDeplo
 | `partition_type` | `str` | — | 'daily'\|'weekly'\|'monthly'\|'hourly'\|'static'\|'dynamic'\|'multi'\|None |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | — |
 | `partition_values` | `Union[str, List[str]]` | — | — |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | — |
@@ -119,7 +123,7 @@ Opt-in delegation to the official `dagster-prefect` package's `PipesPrefectDeplo
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | — |
 | `retry_policy_delay_seconds` | `int` | — | — |
-| `retry_policy_backoff` | `str` | `"exponential"` | — |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 

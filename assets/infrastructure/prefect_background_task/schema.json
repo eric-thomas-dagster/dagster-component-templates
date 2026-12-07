@@ -25,7 +25,7 @@
       "type": "object",
       "label": "Parameters",
       "required": false,
-      "description": "Keyword args passed to task.delay(**parameters). Templated: {partition_key}, {run_id}, {partition_window_start}, {partition_window_end}.",
+      "description": "Keyword args passed to task.delay(**parameters). Templated: {partition_key} (rejected for a multi-dimensional partition -- use the per-dimension tokens instead), {run_id}, {partition_date}, {partition_window_start}, {partition_window_end}, {partition_<dimension>} per axis.",
       "default": null
     },
     "wait_for_result": {

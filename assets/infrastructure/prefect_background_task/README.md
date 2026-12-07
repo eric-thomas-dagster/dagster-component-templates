@@ -22,7 +22,9 @@ Unlike `prefect_flow_run`, there's no `forward_termination` field. Prefect's tas
 
 ## Templating
 
-String parameter values support `{partition_key}`, `{run_id}`, `{partition_window_start}` / `{partition_window_end}` (time-window partitions only). Non-string values pass through unchanged.
+String parameter values support `{partition_key}`, `{run_id}`, `{partition_date}` (`YYYY-MM-DD`, time-window partitions), `{partition_window_start}` / `{partition_window_end}` (time-window partitions only), and, for a multi-dimensional partition, `{partition_<dimension>}` per axis. Non-string values pass through unchanged.
+
+`{partition_key}` on a multi-dimensional partition is rejected with a clear error rather than silently substituting a meaningless comma-joined composite string — reference the per-dimension tokens instead. Matches `dagster-prefect`'s own `PipesPrefectDeploymentClient`, which rejects a `MultiPartitionKey` passed as `partition_parameter` for the identical reason.
 
 ## Serving the task
 
@@ -65,7 +67,7 @@ Identical to `prefect_flow_run.check_names`, including the required translation:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `parameters` | `Dict[str, Any]` | — | Keyword arguments passed to task.delay(**parameters). String values are templated: `{partition_key}`, `{run_id}`, `{partition_window_start}` / `{partition_window_end}` (time-window partitions only). Non-string values pass through. |
+| `parameters` | `Dict[str, Any]` | — | Keyword arguments passed to task.delay(**parameters). String values are templated: `{partition_key}` (rejected with a clear error for a multi-dimensional partition — use the per-dimension tokens instead), `{run_id}`, `{p… _(full docs in schema.json + component README)_ |
 | `timeout_seconds` | `int` | — | Only used when wait_for_result=True. Max seconds to wait. None = wait indefinitely. If exceeded, the asset raises. |
 | `poll_interval_seconds` | `float` | `5.0` | Only used when wait_for_result=True. Seconds between polls. |
 
@@ -95,6 +97,8 @@ Identical to `prefect_flow_run.check_names`, including the required translation:
 | `partition_type` | `str` | — | 'daily'\|'weekly'\|'monthly'\|'hourly'\|'static'\|'dynamic'\|'multi'\|None |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | — |
 | `partition_values` | `Union[str, List[str]]` | — | — |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | — |
@@ -105,7 +109,7 @@ Identical to `prefect_flow_run.check_names`, including the required translation:
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | — |
 | `retry_policy_delay_seconds` | `int` | — | — |
-| `retry_policy_backoff` | `str` | `"exponential"` | — |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 

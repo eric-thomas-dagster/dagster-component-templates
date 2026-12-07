@@ -25,7 +25,7 @@
       "type": "object",
       "label": "Parameters",
       "required": false,
-      "description": "Parameters passed to the flow run. String values are templated: {partition_key}, {run_id}, {partition_window_start}, {partition_window_end}.",
+      "description": "Parameters passed to the flow run. String values are templated: {partition_key} (rejected for a multi-dimensional partition -- use the per-dimension tokens instead), {run_id}, {partition_date}, {partition_window_start}, {partition_window_end}, {partition_<dimension>} per axis.",
       "default": null
     },
     "wait_for_result": {

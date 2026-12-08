@@ -88,6 +88,10 @@ Priority order: `severity_override` > `attributes.severity` > runtime outcome (`
 
 When a single SodaCL file checks multiple datasets, use `asset_key_map` to route each `checks for <dataset>:` block to a different Dagster asset. Datasets not in the map fall back to the component-level `asset_key`. A `for each dataset X:` block with a literal `datasets:` list (no wildcard pattern) is also enumerated — one `AssetCheckSpec` per `(dataset, check)` pair, routed through `asset_key_map` the same way. A wildcarded `datasets:` pattern (e.g. `cust%`) can only be resolved against the live datasource at scan time, so that block falls back to the single aggregate check instead of being guessed at statically.
 
+## The `_unenumerated_soda_results` catch-all check
+
+Some SodaCL block shapes can't be statically enumerated into their own `AssetCheckSpec` — a filter-scoped `checks for <dataset> [<filter_name>]:` block (paired with a `filter <dataset> [<filter_name>]:` block), a partition-filtered header, or any other header shape this parser doesn't specifically recognize. Those blocks still run for real inside the same Soda scan (the whole file is handed to Soda, not just the enumerated subset), so a real failure there must never be silently dropped. Whenever `checks_yaml_paths` is statically enumerable at all, a `_unenumerated_soda_results` check is always included alongside the per-check specs: it passes when every scan result Soda returns either matches an enumerated spec or itself passed, and fails (naming each offending check's dataset/filter/outcome/file/line in its metadata) the moment any unmatched result comes back non-`pass`. It respects `blocking`/`blocking_by_asset_key` the same way every other check does, routed to the component's default `asset_key`.
+
 ## Scan variables, working directory, and blocking
 
 Confirmed against the installed soda-core 3.5.6 directly (not assumed):

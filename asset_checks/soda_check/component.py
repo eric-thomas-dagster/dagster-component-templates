@@ -211,6 +211,38 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
 
         if parsed:
             specs = [p["spec"] for p in parsed]
+            # Catch-all for any SodaCL block shape the static pre-parse above can't
+            # enumerate -- a filter-scoped `checks for <dataset> [<filter_name>]:` block, a
+            # partition-filtered header, or a `for each dataset` block with a wildcard/
+            # include-exclude pattern. Those blocks run for real inside the SAME Scan (the
+            # whole file is still handed to Scan.add_sodacl_yaml_file -- only the static
+            # per-check enumeration skips them), so get_scan_results()["checks"] DOES contain
+            # their outcome; without this, a real failing result there had no AssetCheckSpec
+            # to attach to and was silently dropped, while the step still reported success.
+            # Confirmed live against soda-core 3.5.6: a `filter orders [positive]:` +
+            # `checks for orders [positive]:` block mixed with a plain `checks for orders:`
+            # block produces scan exit code 2, but the filter-scoped check's header never
+            # matches _DATASET_HEADER (it has a trailing "[positive]" token), so it was never
+            # enumerated and its failing result vanished.
+            _seen_spec_names = {p["spec"].name for p in parsed}
+            _catch_all_name = "_unenumerated_soda_results"
+            _n = 1
+            while _catch_all_name in _seen_spec_names:
+                _n += 1
+                _catch_all_name = f"_unenumerated_soda_results__{_n}"
+            catch_all_spec = AssetCheckSpec(
+                name=_catch_all_name,
+                asset=default_asset_key,
+                description=(
+                    "Catches any Soda scan result that the static SodaCL pre-parse couldn't "
+                    "individually enumerate (e.g. a filter-scoped 'checks for <dataset> "
+                    "[<filter>]:' block, a partition-filtered header, or a wildcard/"
+                    "include-exclude 'for each dataset' block). Fails if soda-core reports a "
+                    "non-pass outcome for any such result, so it can never be silently dropped."
+                ),
+                blocking=_resolve_blocking(default_asset_key, self.blocking, self.blocking_by_asset_key),
+            )
+            specs = specs + [catch_all_spec]
             # Matching a scan result back to the exact pre-parsed spec it came from used to
             # be done by reconstructing the check's literal TEXT (the check string, optionally
             # ${VAR}-substituted, or an explicit `name:`). That collapsed under several real
@@ -298,6 +330,7 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
                 # -- see the comment above match_key_to_spec_name for why text-based matching
                 # (by "name") doesn't work for several real SodaCL shapes.
                 results_by_name = {}
+                unmatched_checks = []
                 all_checks = scan_results.get("checks") or []
 
                 for ch in all_checks:
@@ -305,6 +338,7 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
                     match_key = (loc.get("filePath"), loc.get("line"), ch.get("table"))
                     name = match_key_to_spec_name.get(match_key)
                     if name is None:
+                        unmatched_checks.append(ch)
                         continue
                     outcome = (ch.get("outcome") or "").lower()
                     results_by_name[name] = {
@@ -315,6 +349,8 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
                     }
 
                 for spec in specs:
+                    if spec.name == catch_all_spec.name:
+                        continue
                     res = results_by_name.get(spec.name)
                     if res is None:
                         # Soda didn't return a result for this spec — likely the
@@ -352,6 +388,47 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
                             outcome=res["outcome"],
                         ),
                         metadata=md,
+                    )
+
+                # See the long comment above catch_all_spec's construction: anything Soda
+                # reported that this parser couldn't statically enumerate must never be
+                # silently dropped -- a non-"pass" outcome here fails the catch-all check and
+                # names exactly which block(s) it came from.
+                failing_unmatched = [
+                    ch for ch in unmatched_checks if (ch.get("outcome") or "").lower() != "pass"
+                ]
+                if failing_unmatched:
+                    has_hard_failure = any(
+                        (ch.get("outcome") or "").lower() in ("fail", "error")
+                        for ch in failing_unmatched
+                    )
+                    yield AssetCheckResult(
+                        check_name=catch_all_spec.name,
+                        asset_key=catch_all_spec.asset_key,
+                        passed=False,
+                        severity=AssetCheckSeverity.ERROR if has_hard_failure else AssetCheckSeverity.WARN,
+                        metadata={
+                            "unenumerated_non_pass_count": len(failing_unmatched),
+                            "unenumerated_checks": [
+                                {
+                                    "check": ch.get("name"),
+                                    "table": ch.get("table"),
+                                    "filter": ch.get("filter"),
+                                    "outcome": ch.get("outcome"),
+                                    "file": (ch.get("location") or {}).get("filePath"),
+                                    "line": (ch.get("location") or {}).get("line"),
+                                }
+                                for ch in failing_unmatched
+                            ],
+                        },
+                    )
+                else:
+                    yield AssetCheckResult(
+                        check_name=catch_all_spec.name,
+                        asset_key=catch_all_spec.asset_key,
+                        passed=True,
+                        severity=AssetCheckSeverity.ERROR,
+                        metadata={"unenumerated_total": len(unmatched_checks)},
                     )
 
             return dg.Definitions(asset_checks=[soda_checks])

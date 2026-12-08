@@ -84,6 +84,32 @@ def _write_checks(tmp_path, content, filename="checks.yml"):
     return path
 
 
+_CATCH_ALL_PREFIX = "_unenumerated_soda_results"
+
+
+def _real_evals(result):
+    """Evaluations for only the statically-enumerated checks -- excludes the catch-all check
+    added for unenumerated SodaCL blocks (see the catch_all tests below), so pre-existing
+    tests asserting an exact enumerated-check count/set are unaffected by its presence."""
+    return {
+        e.check_name: e
+        for e in result.get_asset_check_evaluations()
+        if not e.check_name.startswith(_CATCH_ALL_PREFIX)
+    }
+
+
+def _real_evals_by_key(result):
+    return {
+        (e.check_name, e.asset_key): e
+        for e in result.get_asset_check_evaluations()
+        if not e.check_name.startswith(_CATCH_ALL_PREFIX)
+    }
+
+
+def _real_specs(check_specs):
+    return [s for s in check_specs if not s.name.startswith(_CATCH_ALL_PREFIX)]
+
+
 def _materialize(comp):
     @dg.asset(key=dg.AssetKey(["warehouse", "orders"]))
     def orders():
@@ -105,7 +131,7 @@ def test_real_scan_reports_both_pass_and_fail_outcomes(tmp_path):
         checks_yaml_paths=[str(checks)], soda_configuration_path=str(config),
     )
     result = _materialize(comp)
-    evals = {e.check_name: e for e in result.get_asset_check_evaluations()}
+    evals = _real_evals(result)
     assert len(evals) == 2
     assert evals["orders__row_count"].passed is True
     assert evals["orders__min_amount"].passed is False
@@ -126,7 +152,7 @@ def test_checks_yaml_paths_directory_is_expanded(tmp_path):
         checks_yaml_paths=str(checks_dir), soda_configuration_path=str(config),
     )
     result = _materialize(comp)
-    evals = {e.check_name: e for e in result.get_asset_check_evaluations()}
+    evals = _real_evals(result)
     assert len(evals) == 2
     assert evals["orders__row_count"].passed is True
     assert evals["orders__min_amount"].passed is False
@@ -143,7 +169,7 @@ def test_variables_resolve_sodacl_placeholders(tmp_path):
         variables={"MIN_ROWS": "0"},
     )
     result = _materialize(comp)
-    evals = {e.check_name: e for e in result.get_asset_check_evaluations()}
+    evals = _real_evals(result)
     assert len(evals) == 1
     ev = next(iter(evals.values()))
     assert "error" not in ev.metadata or "variable" not in str(ev.metadata.get("error", "")).lower()
@@ -165,7 +191,7 @@ def test_working_directory_resolves_relative_duckdb_path(tmp_path):
         working_directory=str(soda_dir),
     )
     result = _materialize(comp)
-    evals = {e.check_name: e for e in result.get_asset_check_evaluations()}
+    evals = _real_evals(result)
     assert len(evals) == 1
     assert next(iter(evals.values())).passed is True
 
@@ -181,7 +207,7 @@ def test_blocking_true_fails_the_run_on_a_failed_check(tmp_path):
         blocking=True,
     )
     defs = comp.build_defs(None)
-    spec = next(iter(defs.asset_checks[0].check_specs))
+    spec = next(iter(_real_specs(defs.asset_checks[0].check_specs)))
     assert spec.blocking is True
 
     @dg.asset(key=dg.AssetKey(["warehouse", "orders"]))
@@ -216,7 +242,7 @@ def test_blocking_by_asset_key_overrides_the_plain_default(tmp_path):
         blocking=False, blocking_by_asset_key={"warehouse/orders": True},
     )
     defs = comp.build_defs(None)
-    spec = next(iter(defs.asset_checks[0].check_specs))
+    spec = next(iter(_real_specs(defs.asset_checks[0].check_specs)))
     assert spec.blocking is True
 
     comp_unmatched = SodaCheckComponent(
@@ -225,7 +251,7 @@ def test_blocking_by_asset_key_overrides_the_plain_default(tmp_path):
         blocking=False, blocking_by_asset_key={"some/other_asset": True},
     )
     defs2 = comp_unmatched.build_defs(None)
-    spec2 = next(iter(defs2.asset_checks[0].check_specs))
+    spec2 = next(iter(_real_specs(defs2.asset_checks[0].check_specs)))
     assert spec2.blocking is False
 
 
@@ -248,7 +274,7 @@ def test_named_check_result_is_matched_by_its_explicit_name(tmp_path):
         checks_yaml_paths=[str(checks)], soda_configuration_path=str(config),
     )
     result = _materialize(comp)
-    evals = {e.check_name: e for e in result.get_asset_check_evaluations()}
+    evals = _real_evals(result)
     assert len(evals) == 2
     named = evals["orders__row_count"]
     assert named.passed is True
@@ -273,7 +299,7 @@ def test_variables_coerces_numeric_and_boolean_yaml_scalars(tmp_path):
     )
     assert comp.variables == {"MIN_ROWS": "1"}
     result = _materialize(comp)
-    evals = {e.check_name: e for e in result.get_asset_check_evaluations()}
+    evals = _real_evals(result)
     assert len(evals) == 1
     assert next(iter(evals.values())).passed is True
 
@@ -295,7 +321,7 @@ def test_working_directory_scopes_the_build_defs_pre_parse(tmp_path):
         working_directory=str(soda_dir),
     )
     defs = comp.build_defs(None)
-    specs = list(defs.asset_checks[0].check_specs)
+    specs = _real_specs(defs.asset_checks[0].check_specs)
     assert {s.name for s in specs} == {"orders__row_count", "orders__min_amount"}
 
     @dg.asset(key=dg.AssetKey(["warehouse", "orders"]))
@@ -303,7 +329,7 @@ def test_working_directory_scopes_the_build_defs_pre_parse(tmp_path):
         return 1
 
     result = dg.materialize([orders, *defs.asset_checks], raise_on_error=False)
-    evals = {e.check_name: e for e in result.get_asset_check_evaluations()}
+    evals = _real_evals(result)
     assert evals["orders__row_count"].passed is True
     assert evals["orders__min_amount"].passed is False
 
@@ -404,7 +430,7 @@ def test_defs_yaml_bare_numeric_variable_loads_through_the_resolver(tmp_path):
         sys.path.remove(str(tmp_path))
         sys.modules.pop(f"{shim_name}_real", None)
 
-    evals = {e.check_name: e for e in result.get_asset_check_evaluations()}
+    evals = _real_evals(result)
     assert len(evals) == 1
     ev = next(iter(evals.values()))
     assert "no result returned" not in str(ev.metadata.get("error", ""))
@@ -457,7 +483,7 @@ def test_asset_key_map_over_two_datasets_specifies_asset_key_per_check(tmp_path)
     result = dg.materialize([orders, customers, *(defs.asset_checks or [])], raise_on_error=True)
     assert result.success is True
 
-    evals = {(e.check_name, e.asset_key): e for e in result.get_asset_check_evaluations()}
+    evals = _real_evals_by_key(result)
     orders_eval = evals[("orders__row_count", dg.AssetKey(["warehouse", "orders"]))]
     customers_eval = evals[("customers__missing_count_name", dg.AssetKey(["warehouse", "customers"]))]
     assert orders_eval.passed is True
@@ -506,7 +532,7 @@ def test_warn_threshold_check_is_matched_not_no_result_returned(tmp_path):
         checks_yaml_paths=[str(checks)], soda_configuration_path=str(config),
     )
     result = _materialize(comp)
-    evals = {e.check_name: e for e in result.get_asset_check_evaluations()}
+    evals = _real_evals(result)
     assert len(evals) == 1
     ev = next(iter(evals.values()))
     assert "no result returned" not in str(ev.metadata.get("error", ""))
@@ -537,7 +563,7 @@ def test_schema_check_is_matched_and_two_schema_checks_on_one_table_are_independ
         checks_yaml_paths=[str(checks)], soda_configuration_path=str(config),
     )
     result = _materialize(comp)
-    evals = {e.check_name: e for e in result.get_asset_check_evaluations()}
+    evals = _real_evals(result)
     assert len(evals) == 2
     failing = evals["orders__schema"]
     passing = evals["orders__schema__2"]
@@ -566,7 +592,7 @@ def test_fail_threshold_check_is_matched_both_pass_and_fail(tmp_path):
         checks_yaml_paths=[str(checks)], soda_configuration_path=str(config),
     )
     result = _materialize(comp)
-    evals = {e.check_name: e for e in result.get_asset_check_evaluations()}
+    evals = _real_evals(result)
     assert len(evals) == 2
     for ev in evals.values():
         assert "no result returned" not in str(ev.metadata.get("error", ""))
@@ -614,7 +640,7 @@ def test_duplicate_check_text_across_two_datasets_both_matched_independently(tmp
     defs = comp.build_defs(None)
     result = dg.materialize([orders, customers, *(defs.asset_checks or [])], raise_on_error=False)
 
-    evals = {(e.check_name, e.asset_key): e for e in result.get_asset_check_evaluations()}
+    evals = _real_evals_by_key(result)
     orders_eval = evals[("orders__row_count", dg.AssetKey(["warehouse", "orders"]))]
     customers_eval = evals[("customers__row_count", dg.AssetKey(["warehouse", "customers"]))]
     assert "no result returned" not in str(orders_eval.metadata.get("error", ""))
@@ -641,7 +667,7 @@ def test_duplicate_check_text_twice_in_one_dataset_both_matched_independently(tm
         checks_yaml_paths=[str(checks)], soda_configuration_path=str(config),
     )
     result = _materialize(comp)
-    evals = {e.check_name: e for e in result.get_asset_check_evaluations()}
+    evals = _real_evals(result)
     assert len(evals) == 2
     assert {"orders__row_count", "orders__row_count__2"} == set(evals.keys())
     for ev in evals.values():
@@ -667,7 +693,7 @@ def test_checks_yaml_paths_nested_subdirectory_is_expanded(tmp_path):
         checks_yaml_paths=str(checks_dir), soda_configuration_path=str(config),
     )
     result = _materialize(comp)
-    evals = {e.check_name: e for e in result.get_asset_check_evaluations()}
+    evals = _real_evals(result)
     assert len(evals) == 2
     assert evals["orders__row_count"].passed is True
     assert evals["orders__min_amount"].passed is False  # the nested check -- must have run
@@ -714,14 +740,162 @@ def test_for_each_dataset_block_generates_one_check_per_dataset(tmp_path):
         return 1
 
     defs = comp.build_defs(None)
-    specs = {s.name for s in defs.asset_checks[0].check_specs}
+    specs = {s.name for s in _real_specs(defs.asset_checks[0].check_specs)}
     assert specs == {"orders__row_count", "customers__row_count"}
 
     result = dg.materialize([orders, customers, *(defs.asset_checks or [])], raise_on_error=False)
-    evals = {(e.check_name, e.asset_key): e for e in result.get_asset_check_evaluations()}
+    evals = _real_evals_by_key(result)
     orders_eval = evals[("orders__row_count", dg.AssetKey(["warehouse", "orders"]))]
     customers_eval = evals[("customers__row_count", dg.AssetKey(["warehouse", "customers"]))]
     assert "no result returned" not in str(orders_eval.metadata.get("error", ""))
     assert "no result returned" not in str(customers_eval.metadata.get("error", ""))
     assert orders_eval.passed is True
     assert customers_eval.passed is False  # must be reported, not silently skipped
+
+
+# ── catch-all for unenumerated SodaCL blocks (migration-skills feedback item 5) ────────────
+#
+# Confirmed live against soda-core 3.5.6: a `filter orders [positive]:` + `checks for orders
+# [positive]:` block mixed with a plain `checks for orders:` block produces scan exit code 2
+# (the filtered check fails), but the filter-scoped header never matches _DATASET_HEADER (it
+# has a trailing "[positive]" token after the dataset name), so it was never enumerated into
+# its own AssetCheckSpec -- the failing result had nowhere to attach and the whole asset-check
+# step reported success. A dedicated catch-all AssetCheckSpec now reports any Soda result that
+# doesn't match an enumerated spec, failing when one of those is non-"pass".
+
+
+def test_filter_scoped_check_failure_fails_the_catch_all_not_silently_dropped(tmp_path):
+    _make_db(tmp_path)
+    config = _write_config(tmp_path)
+    checks = _write_checks(
+        tmp_path,
+        "checks for orders:\n"
+        "  - row_count > 0\n"
+        "\n"
+        "filter orders [positive]:\n"
+        "  where: amount > 0\n"
+        "\n"
+        "checks for orders [positive]:\n"
+        "  - min(amount) >= 100\n",  # real data's min positive amount is 10 -- fails
+    )
+
+    comp = SodaCheckComponent(
+        asset_key="warehouse/orders", data_source_name="wh",
+        checks_yaml_paths=[str(checks)], soda_configuration_path=str(config),
+    )
+    defs = comp.build_defs(None)
+
+    # The filter-scoped block is NOT individually enumerated (confirmed: only the plain
+    # "orders__row_count" spec is built) -- the catch-all spec covers it instead.
+    enumerated_names = {s.name for s in _real_specs(defs.asset_checks[0].check_specs)}
+    assert enumerated_names == {"orders__row_count"}
+    all_names = {s.name for s in defs.asset_checks[0].check_specs}
+    assert all_names - enumerated_names == {"_unenumerated_soda_results"}
+
+    @dg.asset(key=dg.AssetKey(["warehouse", "orders"]))
+    def orders():
+        return 1
+
+    result = dg.materialize([orders, *defs.asset_checks], raise_on_error=False)
+    all_evals = {e.check_name: e for e in result.get_asset_check_evaluations()}
+
+    # The enumerated check (unaffected by the filter-scoped failure) still passes.
+    assert all_evals["orders__row_count"].passed is True
+
+    # Before this fix: the filter-scoped check's real soda-core "fail" outcome had no spec to
+    # attach to and vanished -- the run succeeded despite a real scan exit code 2. Now it must
+    # surface as a failing catch-all result, and the overall run must not silently succeed.
+    catch_all = all_evals["_unenumerated_soda_results"]
+    assert catch_all.passed is False
+    assert catch_all.metadata["unenumerated_non_pass_count"].value == 1
+    details = catch_all.metadata["unenumerated_checks"].value
+    assert details[0]["outcome"] == "fail"
+    assert details[0]["filter"] == "positive"
+    # blocking=False (the default, unset here) -- same as every other check in this
+    # component, a failing non-blocking check is visible but doesn't fail the run. See
+    # test_catch_all_respects_blocking for the blocking=True case.
+    assert result.success is True
+
+
+def test_filter_scoped_check_passing_keeps_catch_all_passing(tmp_path):
+    """The catch-all must not cry wolf: when the unenumerated block's real check passes,
+    the catch-all result must also pass."""
+    _make_db(tmp_path)
+    config = _write_config(tmp_path)
+    checks = _write_checks(
+        tmp_path,
+        "checks for orders:\n"
+        "  - row_count > 0\n"
+        "\n"
+        "filter orders [positive]:\n"
+        "  where: amount > 0\n"
+        "\n"
+        "checks for orders [positive]:\n"
+        "  - min(amount) >= 1\n",  # real data's min positive amount is 10 -- passes
+    )
+
+    comp = SodaCheckComponent(
+        asset_key="warehouse/orders", data_source_name="wh",
+        checks_yaml_paths=[str(checks)], soda_configuration_path=str(config),
+    )
+    result = _materialize(comp)
+    all_evals = {e.check_name: e for e in result.get_asset_check_evaluations()}
+    assert all_evals["orders__row_count"].passed is True
+    catch_all = all_evals["_unenumerated_soda_results"]
+    assert catch_all.passed is True
+    assert catch_all.metadata["unenumerated_total"].value == 1
+    assert result.success is True
+
+
+def test_no_unenumerated_blocks_catch_all_passes_with_zero_total(tmp_path):
+    """When every block is statically enumerable (the common case), the catch-all check still
+    exists (always declared) but reports a clean pass with zero unenumerated results."""
+    _make_db(tmp_path)
+    config = _write_config(tmp_path)
+    checks = _write_checks(tmp_path, "checks for orders:\n  - row_count > 0\n")
+
+    comp = SodaCheckComponent(
+        asset_key="warehouse/orders", data_source_name="wh",
+        checks_yaml_paths=[str(checks)], soda_configuration_path=str(config),
+    )
+    result = _materialize(comp)
+    all_evals = {e.check_name: e for e in result.get_asset_check_evaluations()}
+    catch_all = all_evals["_unenumerated_soda_results"]
+    assert catch_all.passed is True
+    assert catch_all.metadata["unenumerated_total"].value == 0
+
+
+def test_catch_all_respects_blocking(tmp_path):
+    """blocking=True must also block the run when the catch-all itself fails (a filter-scoped
+    check failing), not just when an enumerated check fails."""
+    _make_db(tmp_path)
+    config = _write_config(tmp_path)
+    checks = _write_checks(
+        tmp_path,
+        "checks for orders:\n"
+        "  - row_count > 0\n"
+        "\n"
+        "filter orders [positive]:\n"
+        "  where: amount > 0\n"
+        "\n"
+        "checks for orders [positive]:\n"
+        "  - min(amount) >= 100\n",
+    )
+
+    comp = SodaCheckComponent(
+        asset_key="warehouse/orders", data_source_name="wh",
+        checks_yaml_paths=[str(checks)], soda_configuration_path=str(config),
+        blocking=True,
+    )
+    defs = comp.build_defs(None)
+    catch_all_spec = next(
+        s for s in defs.asset_checks[0].check_specs if s.name == "_unenumerated_soda_results"
+    )
+    assert catch_all_spec.blocking is True
+
+    @dg.asset(key=dg.AssetKey(["warehouse", "orders"]))
+    def orders():
+        return 1
+
+    result = dg.materialize([orders, *defs.asset_checks], raise_on_error=False)
+    assert result.success is False

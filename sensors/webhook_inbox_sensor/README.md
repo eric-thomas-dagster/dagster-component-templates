@@ -19,10 +19,12 @@ necessarily two separate pieces, running as two separate processes:
 
 1. **`resources/webhook_inbox_receiver`** -- a small standalone HTTP server (stdlib
    `http.server.ThreadingHTTPServer`, no Dagster involved at all) that you run as its own
-   always-on process. It accepts the vendor's POST, verifies an HMAC signature if configured,
-   and appends one JSONL line per accepted webhook to a local inbox file. It responds 200
-   immediately and does no further processing -- vendors retry aggressively on anything but a
-   fast 2xx.
+   always-on process. It accepts the vendor's POST, verifies a static auth token and/or an
+   HMAC signature if either is configured (see that component's own README for both -- a
+   static shared-secret header for vendors that don't sign with HMAC, an HMAC digest for ones
+   that do, independently of each other), and appends one JSONL line per accepted webhook to
+   a local inbox file. It responds 200 immediately and does no further processing -- vendors
+   retry aggressively on anything but a fast 2xx.
 2. **`webhook_inbox_sensor`** (this component) -- an ordinary Dagster sensor, exactly like
    `sqs_monitor` or `s3_monitor`, except it polls that same local inbox file instead of an AWS
    service. Each new line becomes a `RunRequest`.

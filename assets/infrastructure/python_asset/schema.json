@@ -1,0 +1,104 @@
+{
+  "component_type": "dagster_community_components.PythonAssetComponent",
+  "description": "Run UI-authored, inline Python source as a Dagster asset -- the plain 'write Python here' case, no callable_path module needed.",
+  "category": "infrastructure",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "Any"
+    }
+  },
+  "icon": "Function",
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "required": true,
+      "description": "Dagster asset name (or '/' path)."
+    },
+    "code": {
+      "type": "string",
+      "label": "Code",
+      "required": true,
+      "description": "Python source executed as the asset's whole body. Runs with `inputs` (dict of named upstream values) and `params` (static dict) already bound in scope. Assign a `result` variable -- its value becomes the asset's materialized output (defaults to None if never assigned).",
+      "ui:widget": "textarea"
+    },
+    "inputs": {
+      "type": "object",
+      "label": "Inputs",
+      "required": false,
+      "description": "{name: upstream_asset_key} -- loads each upstream's full value via its IO manager and binds it to `inputs['name']` in the code's namespace.",
+      "default": null,
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "deps": {
+      "type": "array",
+      "label": "Deps",
+      "required": false,
+      "description": "Lineage-only upstream asset keys (no value loaded -- use `inputs` for that).",
+      "default": null,
+      "items": {
+        "type": "string"
+      }
+    },
+    "params": {
+      "type": "object",
+      "label": "Params",
+      "required": false,
+      "description": "Static dict bound as `params` in the code's namespace.",
+      "default": null
+    },
+    "timeout_seconds": {
+      "type": "number",
+      "label": "Timeout Seconds",
+      "required": false,
+      "description": "Hard wall-clock timeout for the whole execution -- the subprocess is terminated if `code` doesn't finish in time.",
+      "default": 60.0
+    },
+    "group_name": {
+      "description": "Dagster asset group.",
+      "type": "string",
+      "label": "Group Name",
+      "required": false,
+      "default": null
+    },
+    "description": {
+      "description": "Asset description.",
+      "type": "string",
+      "label": "Description",
+      "required": false,
+      "default": null
+    },
+    "owners": {
+      "description": "Asset owners.",
+      "type": "array",
+      "label": "Owners",
+      "required": false,
+      "default": null,
+      "items": {
+        "type": "string"
+      }
+    },
+    "asset_tags": {
+      "description": "Extra asset tags.",
+      "type": "object",
+      "label": "Asset Tags",
+      "required": false,
+      "default": null,
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "kinds": {
+      "type": "array",
+      "label": "Kinds",
+      "required": false,
+      "description": "Asset kinds. Defaults to ['python'].",
+      "default": null,
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

@@ -1207,6 +1207,7 @@ _CLASS_PATHS: dict[str, str] = {
     "PySparkFeedOrchestratorComponent": "assets/transforms/pyspark_feed_orchestrator/component.py",
     "PySparkPipelineComponent": "assets/transforms/pyspark_pipeline/component.py",
     "PySparkResourceComponent": "resources/pyspark_resource/component.py",
+    "PythonAssetComponent": "assets/infrastructure/python_asset/component.py",
     "PythonCallableAssetComponent": "assets/infrastructure/python_callable_asset/component.py",
     "PythonCallableJobComponent": "jobs/python_callable_job/component.py",
     "PythonSensorComponent": "sensors/python_sensor/component.py",

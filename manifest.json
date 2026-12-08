@@ -60901,6 +60901,53 @@
       "vendor": "Apache Spark"
     },
     {
+      "id": "python_asset",
+      "component_type": "dagster_community_components.PythonAssetComponent",
+      "name": "PythonAsset",
+      "category": "infrastructure",
+      "description": "Run UI-authored, inline Python source as a Dagster asset -- the plain 'write Python here' case, no callable_path module needed.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/infrastructure/python_asset",
+      "tags": [
+        "infrastructure",
+        "python",
+        "inline",
+        "official"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/python_asset/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/python_asset/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/python_asset/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/python_asset/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/python_asset/requirements.txt",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-08"
+      },
+      "produces": [
+        "asset"
+      ],
+      "agent_hints": {
+        "outputs": "Whatever `code` assigns to `result` (any picklable object).",
+        "requires_pip": [
+          "dagster"
+        ]
+      },
+      "keywords": [
+        "python",
+        "inline",
+        "script",
+        "infra"
+      ],
+      "icon": "Function",
+      "component_type": "dagster_community_components.PythonAssetComponent"
+    },
+    {
       "id": "python_callable_asset",
       "component_type": "dagster_community_components.PythonCallableAssetComponent",
       "name": "PythonCallableAsset",

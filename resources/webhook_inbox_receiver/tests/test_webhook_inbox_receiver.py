@@ -177,6 +177,98 @@ def test_signature_verified_before_json_parsing_rejects_bad_sig_on_non_json_body
     assert "signature" in json.loads(resp_body)["error"]
 
 
+# --- static auth-token verification --------------------------------------------------------
+
+def test_valid_auth_token_accepted_and_written(running_server):
+    factory, inbox_path = running_server
+    base_url, _config = factory(auth_token_header_name="X-Webhook-Token", auth_token="shared-secret")
+    body = json.dumps({"job_id": "xyz"}).encode()
+
+    status, _resp_body = _post(base_url, "/webhook", body, headers={"X-Webhook-Token": "shared-secret", "Content-Type": "application/json"})
+
+    assert status == 200
+    lines = _read_inbox_lines(inbox_path)
+    assert len(lines) == 1
+    assert json.loads(lines[0])["body"] == {"job_id": "xyz"}
+
+
+def test_invalid_auth_token_rejected_401_and_nothing_written(running_server):
+    factory, inbox_path = running_server
+    base_url, _config = factory(auth_token_header_name="X-Webhook-Token", auth_token="shared-secret")
+    body = json.dumps({"job_id": "xyz"}).encode()
+
+    status, resp_body = _post(base_url, "/webhook", body, headers={"X-Webhook-Token": "wrong", "Content-Type": "application/json"})
+
+    assert status == 401
+    assert "auth token verification failed" in json.loads(resp_body)["error"]
+    assert _read_inbox_lines(inbox_path) == []
+
+
+def test_missing_auth_token_header_rejected_401_when_token_configured(running_server):
+    factory, inbox_path = running_server
+    base_url, _config = factory(auth_token_header_name="X-Webhook-Token", auth_token="shared-secret")
+    body = json.dumps({"a": 1}).encode()
+
+    status, _resp_body = _post(base_url, "/webhook", body)
+
+    assert status == 401
+    assert _read_inbox_lines(inbox_path) == []
+
+
+def test_auth_token_with_bearer_prefix(running_server):
+    factory, inbox_path = running_server
+    base_url, _config = factory(
+        auth_token_header_name="Authorization", auth_token="shared-secret", auth_token_prefix="Bearer ",
+    )
+    body = json.dumps({"a": 1}).encode()
+
+    status, _resp_body = _post(base_url, "/webhook", body, headers={"Authorization": "Bearer shared-secret", "Content-Type": "application/json"})
+
+    assert status == 200
+    assert len(_read_inbox_lines(inbox_path)) == 1
+
+
+def test_auth_token_checked_before_signature(running_server):
+    """Auth-token and HMAC-signature checks are independent -- a wrong token is rejected
+    even if the (unrelated) signature header is entirely absent, and vice versa."""
+    factory, inbox_path = running_server
+    base_url, _config = factory(
+        auth_token_header_name="X-Webhook-Token", auth_token="shared-secret",
+        signature_header_name="X-Signature-256", signature_secret="supersecret", signature_prefix="sha256=",
+    )
+    body = json.dumps({"a": 1}).encode()
+    sig = _sign("supersecret", body, prefix="sha256=")
+
+    # Right signature, wrong/missing token -> still rejected.
+    status, resp_body = _post(base_url, "/webhook", body, headers={"X-Signature-256": sig})
+    assert status == 401
+    assert "auth token" in json.loads(resp_body)["error"]
+    assert _read_inbox_lines(inbox_path) == []
+
+    # Right token AND right signature -> accepted.
+    status, _resp_body = _post(
+        base_url, "/webhook", body,
+        headers={"X-Webhook-Token": "shared-secret", "X-Signature-256": sig, "Content-Type": "application/json"},
+    )
+    assert status == 200
+    assert len(_read_inbox_lines(inbox_path)) == 1
+
+
+# --- verify_auth_token unit coverage --------------------------------------------------------
+
+def test_verify_auth_token_rejects_missing_header(mod):
+    config = mod.ReceiverConfig(inbox_path="unused", auth_token="t")
+    assert mod.verify_auth_token(config, None) is False
+    assert mod.verify_auth_token(config, "") is False
+
+
+def test_verify_auth_token_strips_configured_prefix(mod):
+    config = mod.ReceiverConfig(inbox_path="unused", auth_token="t", auth_token_prefix="Bearer ")
+    assert mod.verify_auth_token(config, "Bearer t") is True
+    assert mod.verify_auth_token(config, "Bearer wrong") is False
+    assert mod.verify_auth_token(config, "t") is True  # no prefix present is fine too
+
+
 # --- concurrency -------------------------------------------------------------------------
 
 def test_concurrent_posts_do_not_corrupt_inbox_file(running_server):

@@ -35,11 +35,19 @@ python -m dagster_community_components.resources.webhook_inbox_receiver \
   --port 8080 \
   --path /webhook \
   --inbox-path /var/lib/webhooks/inbox.jsonl \
+  --auth-token-header-name Authorization \
+  --auth-token-env-var VENDOR_WEBHOOK_TOKEN \
+  --auth-token-prefix "Bearer " \
   --signature-header-name X-Signature-256 \
   --signature-secret-env-var OCR_VENDOR_WEBHOOK_SECRET \
   --signature-algorithm sha256 \
   --signature-prefix "sha256="
 ```
+
+`--auth-token-*` and `--signature-*` are independent -- configure either, both, or neither.
+A static shared-token vendor (one header, one fixed value, no digest) only needs
+`--auth-token-*`; an HMAC-signing vendor only needs `--signature-*`; configuring both means a
+request must pass whichever checks are configured.
 
 Every flag has an environment-variable equivalent (`WEBHOOK_INBOX_RECEIVER_<FIELD>`, e.g.
 `WEBHOOK_INBOX_RECEIVER_PORT`, `WEBHOOK_INBOX_RECEIVER_INBOX_PATH`), so it can be driven
@@ -51,6 +59,9 @@ entirely by environment in a container or systemd unit with no CLI flags at all.
 | `--port` | `WEBHOOK_INBOX_RECEIVER_PORT` | `8080` | Port to listen on |
 | `--path` | `WEBHOOK_INBOX_RECEIVER_PATH` | `/webhook` | POST path to accept callbacks on |
 | `--inbox-path` | `WEBHOOK_INBOX_RECEIVER_INBOX_PATH` | *(required)* | Local JSONL file to append accepted webhooks to |
+| `--auth-token-header-name` | `WEBHOOK_INBOX_RECEIVER_AUTH_TOKEN_HEADER_NAME` | *(unset)* | Header carrying a static shared secret, e.g. `Authorization` or `X-Webhook-Token` |
+| `--auth-token-env-var` | `WEBHOOK_INBOX_RECEIVER_AUTH_TOKEN_ENV_VAR` | *(unset)* | Name of the env var holding the shared auth token (the token's value itself is never passed on the command line) |
+| `--auth-token-prefix` | `WEBHOOK_INBOX_RECEIVER_AUTH_TOKEN_PREFIX` | `""` | Prefix to strip from the header value before comparing, e.g. `Bearer ` for an `Authorization` header |
 | `--signature-header-name` | `WEBHOOK_INBOX_RECEIVER_SIGNATURE_HEADER_NAME` | *(unset)* | Header carrying the vendor's HMAC signature, e.g. `X-Signature-256` |
 | `--signature-secret-env-var` | `WEBHOOK_INBOX_RECEIVER_SIGNATURE_SECRET_ENV_VAR` | *(unset)* | Name of the env var holding the shared HMAC secret (the secret's value itself is never passed on the command line) |
 | `--signature-algorithm` | `WEBHOOK_INBOX_RECEIVER_SIGNATURE_ALGORITHM` | `sha256` | `hashlib` algorithm name for the HMAC digest |
@@ -59,16 +70,21 @@ entirely by environment in a container or systemd unit with no CLI flags at all.
 ## Request handling
 
 - Only `POST` to the configured `--path` is accepted; anything else gets `404`.
+- If `--auth-token-env-var` is configured: the configured `--auth-token-prefix` is stripped
+  from the `--auth-token-header-name` header value if present, and the result is compared
+  against the token with `hmac.compare_digest` (constant-time, despite this being a plain
+  equality check, not an HMAC digest). A missing or mismatched token gets `401`, and
+  **nothing is written to the inbox file**. Checked before the signature check below.
 - If `--signature-secret-env-var` is configured: the HMAC is computed as
   `hmac.new(secret.encode(), raw_body_bytes, <algorithm>).hexdigest()`, the configured
   `--signature-prefix` is stripped from the header value if present, and the two are compared
   with `hmac.compare_digest` (constant-time). A missing or mismatched signature gets `401`,
-  and **nothing is written to the inbox file**. Signature verification happens before JSON
-  parsing, so a bad-signature request can't be used to probe whether verification is enabled.
-- If `--signature-secret-env-var` is NOT configured: **every** POST with a valid JSON body is
-  accepted, unauthenticated. This is an insecure default, documented as such -- it is suitable
-  only for a trusted network or local development. Configure signature verification for
-  anything reachable from the open internet.
+  and **nothing is written to the inbox file**. Both checks happen before JSON parsing, so a
+  bad-token/bad-signature request can't be used to probe whether verification is enabled.
+- If NEITHER `--auth-token-env-var` nor `--signature-secret-env-var` is configured: **every**
+  POST with a valid JSON body is accepted, unauthenticated. This is an insecure default,
+  documented as such -- it is suitable only for a trusted network or local development.
+  Configure one (or both) for anything reachable from the open internet.
 - A non-JSON (or empty) body gets `400`.
 - An accepted request gets one JSONL line appended to `--inbox-path`:
   `{"received_at": "<UTC ISO 8601>", "remote_addr": "<client IP>", "path": "<request path>",

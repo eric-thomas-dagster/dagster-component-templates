@@ -1,0 +1,13 @@
+type: dagster_community_components.PythonAssetComponent
+attributes:
+  asset_name: enriched_orders
+  inputs:
+    orders: raw/orders
+  params:
+    tax_rate: 0.08
+  code: |
+    total = float(orders["price"].sum()) * (1 + params["tax_rate"])
+    result = {"total_with_tax": total}
+  timeout_seconds: 60
+  group_name: infrastructure
+  description: "Inline, UI-authored Python asset -- no callable_path module needed."

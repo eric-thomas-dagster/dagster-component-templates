@@ -91,7 +91,8 @@ class SQLMonitorSensorComponent(Component, Model, Resolvable):
     connection_string_env_var: Optional[str] = Field(
         default=None,
         description="Name of the environment variable containing the SQLAlchemy connection string "
-                    "(e.g., 'postgresql://user:pass@host:5432/db'). Set this OR resource_key, not both."
+                    "(e.g., 'postgresql://user:pass@host:5432/db'). Set this OR resource_key, not both.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     table_name: str = Field(

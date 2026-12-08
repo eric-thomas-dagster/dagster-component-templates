@@ -315,13 +315,14 @@ class TaskChainAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "`cwd`, `env_vars`, `success_exit_codes` (List[int], additional codes treated as "
             "success), `skip_on_exit_code` (int, treated as a no-op success).\n"
             "- `sql`: exactly one of `resource_key` (a registered resource exposing "
-            ".get_connection()) or `connection_env` (env var holding a SQLAlchemy URL, connected "
-            "directly -- no Dagster resource needed), unless the chain's own `dry_run` is True, "
+            ".get_connection()) or `connection_env_var` (env var holding a SQLAlchemy URL, connected "
+            "directly -- no Dagster resource needed; the old key `connection_env` still works too, "
+            "for back-compat), unless the chain's own `dry_run` is True, "
             "which needs neither. Plus exactly one of `sql`/`sql_file`/`sql_statements`, "
             "`parameters`, `pre_sql` (same shapes as `sql_asset`). A sql step's `resource_key` is "
             "only ever declared as a required_resource_key when it's actually in play (not "
             "dry_run) -- see `sql_asset`'s own README for why that specific constraint can't be "
-            "deferred further; `connection_env` or the chain's `dry_run` avoid it entirely.\n"
+            "deferred further; `connection_env_var` or the chain's `dry_run` avoid it entirely.\n"
             "- `python`: `callable_path` (required, 'module.path:function_name'), `args`, "
             "`kwargs` (same shape as `python_callable_asset`'s static-call mode -- no Airflow "
             "execution-context injection here; use `python_callable_asset` directly for that)."
@@ -427,11 +428,11 @@ class TaskChainAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     raise ValueError(f"TaskChainAssetComponent: step {step_id!r} (type=command) requires `command`.")
             elif step_type == "sql":
                 has_resource_key = bool(step.get("resource_key"))
-                has_connection_env = bool(step.get("connection_env"))
+                has_connection_env = bool(_step_connection_env_var(step))
                 if has_resource_key and has_connection_env:
-                    raise ValueError(f"TaskChainAssetComponent: step {step_id!r} (type=sql) must set at most one of `resource_key` or `connection_env`.")
+                    raise ValueError(f"TaskChainAssetComponent: step {step_id!r} (type=sql) must set at most one of `resource_key` or `connection_env_var`.")
                 if not self.dry_run and not has_resource_key and not has_connection_env:
-                    raise ValueError(f"TaskChainAssetComponent: step {step_id!r} (type=sql) requires `resource_key` or `connection_env` (unless the chain's own dry_run is True).")
+                    raise ValueError(f"TaskChainAssetComponent: step {step_id!r} (type=sql) requires `resource_key` or `connection_env_var` (unless the chain's own dry_run is True).")
                 sources = [s for s in (step.get("sql"), step.get("sql_file"), step.get("sql_statements")) if s]
                 if len(sources) != 1:
                     raise ValueError(f"TaskChainAssetComponent: step {step_id!r} (type=sql) must set exactly one of `sql`, `sql_file`, `sql_statements`.")
@@ -458,9 +459,9 @@ class TaskChainAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         # Only declared when actually needed (a sql step using resource_key, and not dry_run --
         # which never touches a connection). Declaring it unconditionally would force Dagster to
         # validate every sql step's resource is registered at REPOSITORY-DEF resolution time (dg
-        # check defs / dg dev), even for a step using connection_env instead, or a chain that's
+        # check defs / dg dev), even for a step using connection_env_var instead, or a chain that's
         # only ever run with dry_run=True -- same constraint, and same fix, as SqlAssetComponent's
-        # own resource_key/connection_env/dry_run fields; see that component's README for why
+        # own resource_key/connection_env_var/dry_run fields; see that component's README for why
         # this can't be deferred further for resource_key specifically.
         sql_resource_keys = set() if dry_run else {s["resource_key"] for s in steps if s.get("type") == "sql" and s.get("resource_key")}
 
@@ -610,14 +611,22 @@ def _run_command_step(step: dict, partition_key: Optional[str], context: dg.Asse
     return detail
 
 
+def _step_connection_env_var(step: dict) -> Optional[str]:
+    """`connection_env_var` is the canonical key (credential-naming convention: a secret from
+    the environment is always `<thing>_env_var`); `connection_env` is accepted too since steps
+    are a raw dict (no Pydantic Field to attach a validation_alias to), for back-compat with
+    YAML written before the rename."""
+    return step.get("connection_env_var") or step.get("connection_env")
+
+
 def _run_sql_step(step: dict, context: dg.AssetExecutionContext) -> dict:
-    if step.get("connection_env"):
+    connection_env = _step_connection_env_var(step)
+    if connection_env:
         from sqlalchemy import create_engine
 
-        connection_env = step["connection_env"]
         url = dg.EnvVar(connection_env).get_value()
         if not url:
-            raise _StepFailure(f"connection_env={connection_env!r} is set but that environment variable is empty/unset")
+            raise _StepFailure(f"connection_env_var={connection_env!r} is set but that environment variable is empty/unset")
         acquire = nullcontext(create_engine(url).raw_connection())
     else:
         resource_key = step["resource_key"]

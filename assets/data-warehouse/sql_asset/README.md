@@ -48,7 +48,7 @@ timeout_seconds: 300             # kills the step's wait (not the query itself) 
 the underlying query may keep running server-side past the deadline (Python threads can't be
 forcibly killed, and this doesn't cancel the query), but the Dagster step fails and moves on.
 
-## `connection_env` / `dry_run` — load/preview before the connection is wired up
+## `connection_env_var` / `dry_run` — load/preview before the connection is wired up
 
 `resource_key` needs an already-registered Dagster resource under that key -- and because
 `context.resources` access requires declaring that key in `required_resource_keys`, Dagster
@@ -58,18 +58,18 @@ load at all. Two ways around this, for exactly that situation:
 
 ```yaml
 # Option 1: connect directly via a SQLAlchemy URL, no Dagster resource needed at all
-connection_env: ANALYTICS_DB_URL   # env var holding e.g. 'postgresql://user:pass@host/db'
+connection_env_var: ANALYTICS_DB_URL   # env var holding e.g. 'postgresql://user:pass@host/db'
 
 # Option 2: preview the SQL with no connection attempted at all
 dry_run: true
 ```
 
-`connection_env` never touches Dagster's resource system -- this asset's definitions always load
+`connection_env_var` never touches Dagster's resource system -- this asset's definitions always load
 cleanly regardless of whether the env var is set yet; a missing/empty env var only fails at
 materialization time, with a message naming the env var. `dry_run` logs the fully-resolved SQL
 (`pre_sql` + the main statement(s)) and returns without opening any connection at all -- useful
-to sanity-check a chain before any resource or `connection_env` is configured. Set exactly one of
-`resource_key` / `connection_env` (unless `dry_run` is `true`, which needs neither).
+to sanity-check a chain before any resource or `connection_env_var` is configured. Set exactly one of
+`resource_key` / `connection_env_var` (unless `dry_run` is `true`, which needs neither). (The old field name `connection_env` still works as a YAML key, for back-compat.)
 
 **The constraint `resource_key` itself can't avoid** (confirmed against Dagster's own execution
 model, not assumed): an op/asset can only read `context.resources.<key>` for a key it declared in
@@ -79,7 +79,7 @@ register under the same key, to paper over a not-yet-configured project, would i
 with the project's real one the moment it's configured (`Definitions.merge` raises on two
 different resource defs sharing a key) -- worse than today's behavior, not better. So using
 `resource_key` genuinely requires that resource registered for this asset's definitions to load,
-full stop; `connection_env` or `dry_run` are the ways to defer that.
+full stop; `connection_env_var` or `dry_run` are the ways to defer that.
 
 ## `run_window` — skip cleanly, don't fail, outside a time window
 
@@ -166,7 +166,7 @@ live-tested against a running `dg` project in this environment.)
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `connection_env` | `str` | — | Env var holding a SQLAlchemy connection URL (e.g. 'postgresql://user:pass@host/db'), read at RUN time and connected via sqlalchemy.create_engine(url).raw_connection() -- a plain DBAPI connection, same shape resource_key'… _(full docs in schema.json + component README)_ |
+| `connection_env_var` | `str` | — | Env var holding a SQLAlchemy connection URL (e.g. 'postgresql://user:pass@host/db'), read at RUN time and connected via sqlalchemy.create_engine(url).raw_connection() -- a plain DBAPI connection, same shape resource_key'… _(full docs in schema.json + component README)_ |
 | `dry_run` | `bool` | `false` | Log the fully-resolved SQL (pre_sql + the main statement(s)) and skip actually running it -- no resource is looked up, no SQLAlchemy engine is created, no connection is opened at all. Output metadata always includes dry_… _(full docs in schema.json + component README)_ |
 | `sql` | `str` | — | SQL text, run in a single cursor.execute() call unless split_statements is set. Whether multiple ;-separated statements run in one call is otherwise driver-dependent (works for psycopg2/duckdb; most other drivers run onl… _(full docs in schema.json + component README)_ |
 | `sql_file` | `str` | — | Path (relative to the Dagster process working directory) to a .sql file, read and treated the same as `sql`. Set exactly one of sql / sql_file / sql_statements. |
@@ -207,7 +207,7 @@ dagster
 sqlalchemy
 ```
 
-`sqlalchemy` is only imported when `connection_env` is actually used. Using `resource_key`
+`sqlalchemy` is only imported when `connection_env_var` is actually used. Using `resource_key`
 instead needs whatever driver that resource already requires (e.g. `psycopg2-binary` for
 `postgres_resource`) — not an extra dependency of this component itself.
 

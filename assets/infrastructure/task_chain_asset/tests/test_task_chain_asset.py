@@ -66,11 +66,20 @@ def test_command_step_requires_command(mod):
 
 
 def test_sql_step_requires_resource_key_or_connection_env(mod):
-    with pytest.raises(ValueError, match="requires `resource_key` or `connection_env`"):
+    with pytest.raises(ValueError, match="requires `resource_key` or `connection_env_var`"):
         mod.TaskChainAssetComponent(asset_key="infra/t", steps=[{"id": "a", "type": "sql", "sql": "SELECT 1"}])
 
 
 def test_sql_step_rejects_both_resource_key_and_connection_env(mod):
+    with pytest.raises(ValueError, match="at most one"):
+        mod.TaskChainAssetComponent(asset_key="infra/t", steps=[
+            {"id": "a", "type": "sql", "resource_key": "db", "connection_env_var": "DB_URL", "sql": "SELECT 1"},
+        ])
+
+
+def test_sql_step_old_connection_env_key_still_rejected_alongside_resource_key(mod):
+    """Back-compat: the old `connection_env` dict key (pre-rename) is still recognized by the
+    mutual-exclusivity check, not silently ignored."""
     with pytest.raises(ValueError, match="at most one"):
         mod.TaskChainAssetComponent(asset_key="infra/t", steps=[
             {"id": "a", "type": "sql", "resource_key": "db", "connection_env": "DB_URL", "sql": "SELECT 1"},
@@ -212,8 +221,19 @@ def test_defs_load_cleanly_with_dry_run_and_sql_step_resource_not_registered(mod
 
 
 def test_defs_load_cleanly_with_connection_env_sql_step_and_no_resource_registered(mod):
+    """Uses the old `connection_env` key -- proves back-compat for YAML written before the
+    rename to `connection_env_var`."""
     component = mod.TaskChainAssetComponent(asset_key="infra/t", steps=[
         {"id": "a", "type": "sql", "connection_env": "DB_URL", "sql": "SELECT 1"},
+    ])
+    asset_def = component.build_defs(context=None).assets[0]
+    repo = dg.Definitions(assets=[asset_def]).get_repository_def()  # must not raise
+    assert repo is not None
+
+
+def test_defs_load_cleanly_with_connection_env_var_sql_step_and_no_resource_registered(mod):
+    component = mod.TaskChainAssetComponent(asset_key="infra/t", steps=[
+        {"id": "a", "type": "sql", "connection_env_var": "DB_URL", "sql": "SELECT 1"},
     ])
     asset_def = component.build_defs(context=None).assets[0]
     repo = dg.Definitions(assets=[asset_def]).get_repository_def()  # must not raise

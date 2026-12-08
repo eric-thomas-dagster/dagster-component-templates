@@ -2029,6 +2029,71 @@ def _route_tool_schemas(specialists: List[dict], include_reasoning: bool) -> Lis
     return tools
 
 
+def _run_specialist_completion(specialist: dict, text: str, context, *, label: str) -> Dict[str, Any]:
+    """Run ONE specialist's turn for `route`/`conditional_route`: a plain LLM completion by
+    default, or -- when the specialist declares `mcp_servers:` -- a full tool-use loop over
+    those servers, so a route/conditional_route specialist can reach tools the same way a
+    `tool_use_loop` step already does. Reuses `_do_tool_use_loop` itself (built a synthetic
+    one-step/one-source `state`) rather than a second, parallel tool-calling implementation --
+    every piece of that machinery (MCP discovery, the finalize tool, required_tool_calls,
+    allowed_tools, policy, skill_keys) comes along for free and can never drift from
+    `tool_use_loop`'s own behavior.
+
+    Normalizes both shapes to the same `_completion`-compatible keys (content, usage, cost_usd,
+    latency_ms, tokens_total, n_llm_calls) so `_route_pick_one`/`_do_conditional_route` don't
+    need to know which path ran."""
+    if not specialist.get("mcp_servers"):
+        result = _completion(
+            model=specialist["model"],
+            system_prompt=specialist.get("system_prompt"),
+            user_prompt=text,
+            api_key_env_var=specialist.get("api_key_env_var"),
+            api_base_env_var=specialist.get("api_base_env_var"),
+            temperature=specialist.get("temperature", 0.0),
+            max_tokens=specialist.get("max_tokens", 2048),
+            reasoning_effort=specialist.get("reasoning_effort"),
+            thinking_budget=specialist.get("thinking_budget"),
+            prompt_caching=bool(specialist.get("prompt_caching", False)),
+        )
+        result["n_llm_calls"] = 1
+        return result
+
+    synth_step = {
+        "id": f"{label}:specialist", "op": "tool_use_loop",
+        "model": specialist["model"],
+        "api_key_env_var": specialist.get("api_key_env_var"),
+        "api_base_env_var": specialist.get("api_base_env_var"),
+        "system_prompt": specialist.get("system_prompt"),
+        "prompt_template": "{text}",
+        "temperature": specialist.get("temperature", 0.0),
+        "max_tokens": specialist.get("max_tokens", 2048),
+        "reasoning_effort": specialist.get("reasoning_effort"),
+        "thinking_budget": specialist.get("thinking_budget"),
+        "prompt_caching": bool(specialist.get("prompt_caching", False)),
+        "mcp_servers": specialist["mcp_servers"],
+        "max_iterations": specialist.get("max_iterations", 10),
+        "allowed_tools": specialist.get("allowed_tools"),
+        "on_allowed_tools_unmatched": specialist.get("on_allowed_tools_unmatched", "fail"),
+        "required_tool_calls": specialist.get("required_tool_calls"),
+        "on_required_tool_calls_missing": specialist.get("on_required_tool_calls_missing", "fail"),
+        "finalize_tool_name": specialist.get("finalize_tool_name", "finalize"),
+        "source": "__specialist_input__",
+    }
+    synth_state = {"__specialist_input__": {"text": text}}
+    tul_result = _do_tool_use_loop(synth_step, synth_state, context)
+    return {
+        "content": tul_result["text"],
+        "usage": {"tokens_in": tul_result.get("tokens_in"), "tokens_out": tul_result.get("tokens_out")},
+        "cost_usd": tul_result.get("cost_usd"),
+        "latency_ms": tul_result.get("latency_ms"),
+        "tokens_total": tul_result.get("tokens_total"),
+        "n_llm_calls": tul_result.get("n_llm_calls") or 1,
+        "n_tool_calls": tul_result.get("n_tool_calls"),
+        "tool_call_trace": tul_result.get("tool_call_trace"),
+        "stop_reason": tul_result.get("stop_reason"),
+    }
+
+
 def _route_pick_one(router: dict, specialists: List[dict], names: List[str], fallback: Optional[str],
                      include_reasoning: bool, tools: List[dict], text: str, context, label: str):
     """One router decision + one specialist answer for `text`. `label` names what's being routed
@@ -2076,18 +2141,7 @@ def _route_pick_one(router: dict, specialists: List[dict], names: List[str], fal
         routing_source = "fallback"
 
     specialist = next(s for s in specialists if s["name"] == selected)
-    specialist_result = _completion(
-        model=specialist["model"],
-        system_prompt=specialist.get("system_prompt"),
-        user_prompt=text,
-        api_key_env_var=specialist.get("api_key_env_var"),
-        api_base_env_var=specialist.get("api_base_env_var"),
-        temperature=specialist.get("temperature", 0.0),
-        max_tokens=specialist.get("max_tokens", 2048),
-        reasoning_effort=specialist.get("reasoning_effort"),
-        thinking_budget=specialist.get("thinking_budget"),
-        prompt_caching=bool(specialist.get("prompt_caching", False)),
-    )
+    specialist_result = _run_specialist_completion(specialist, text, context, label=label)
     return selected, reasoning, routing_source, router_result, specialist_result
 
 
@@ -2160,7 +2214,7 @@ def _do_route(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
         )
         specialist = next(s for s in specialists if s["name"] == selected)
         context.log.info(f"[route] selected specialist={selected} → {specialist['model']}")
-        return {
+        result = {
             "text": specialist_result["content"],
             "selected_specialist": selected,
             "router_reasoning": reasoning,
@@ -2172,10 +2226,17 @@ def _do_route(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
             "cost_usd": _sum_cost(router_result, specialist_result),
             "latency_ms": _sum_latency(router_result, specialist_result),
             "tokens_total": _sum_tokens(router_result, specialist_result),
-            "n_llm_calls": 2,
-            "usage": {"router": router_result["usage"], "specialist": specialist_result["usage"]},
+            # 1 router call + however many LLM calls the specialist actually made (1 for a plain
+            # completion; N for a tool-using specialist's tool-use loop -- see mcp_servers above).
+            "n_llm_calls": 1 + (specialist_result.get("n_llm_calls") or 1),
+            "usage": {"router": router_result["usage"], "specialist": specialist_result.get("usage")},
             "op": "route",
         }
+        if specialist_result.get("tool_call_trace") is not None:
+            result["tool_call_trace"] = specialist_result["tool_call_trace"]
+            result["n_tool_calls"] = specialist_result.get("n_tool_calls")
+            result["specialist_stop_reason"] = specialist_result.get("stop_reason")
+        return result
 
     # ── per_item ──────────────────────────────────────────────────────────
     items = _parse_items(src_text)
@@ -2197,15 +2258,19 @@ def _do_route(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
     all_llm_results: List[Dict[str, Any]] = []
     counts: Dict[str, int] = {}
     n_fallbacks = 0
+    n_llm_calls = 0
 
     def _store(i, item, selected, reasoning, routing_source, router_result, specialist_result):
-        nonlocal n_fallbacks
+        nonlocal n_fallbacks, n_llm_calls
         results[i] = {
             "item": item, "selected_specialist": selected, "router_reasoning": reasoning,
             "routing_source": routing_source, "text": specialist_result["content"],
         }
         all_llm_results.append(router_result)
         all_llm_results.append(specialist_result)
+        # 1 router call + however many LLM calls this item's specialist actually made (>1 for a
+        # tool-using specialist's own tool-use loop -- see mcp_servers above).
+        n_llm_calls += 1 + (specialist_result.get("n_llm_calls") or 1)
         counts[selected] = counts.get(selected, 0) + 1
         if routing_source == "fallback":
             n_fallbacks += 1
@@ -2236,7 +2301,7 @@ def _do_route(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
         "cost_usd": _sum_cost(*all_llm_results),
         "latency_ms": _sum_latency(*all_llm_results),
         "tokens_total": _sum_tokens(*all_llm_results),
-        "n_llm_calls": len(all_llm_results),
+        "n_llm_calls": n_llm_calls,
         "op": "route",
     }
 
@@ -2383,19 +2448,10 @@ def _do_conditional_route(step: dict, state: Dict[str, Any], context) -> Dict[st
             f"[conditional_route:{step.get('id', '?')}] picked={selected!r} "
             f"via={routing_source} (condition #{match_index})"
         )
-        specialist_result = _completion(
-            model=specialist["model"],
-            system_prompt=specialist.get("system_prompt"),
-            user_prompt=src_text,
-            api_key_env_var=specialist.get("api_key_env_var"),
-            api_base_env_var=specialist.get("api_base_env_var"),
-            temperature=specialist.get("temperature", 0.0),
-            max_tokens=specialist.get("max_tokens", 2048),
-            reasoning_effort=specialist.get("reasoning_effort"),
-            thinking_budget=specialist.get("thinking_budget"),
-            prompt_caching=bool(specialist.get("prompt_caching", False)),
+        specialist_result = _run_specialist_completion(
+            specialist, src_text, context, label=f"step {step.get('id', '?')!r}"
         )
-        return {
+        result = {
             "text": specialist_result["content"],
             "selected_specialist": selected,
             "routing_source": routing_source,
@@ -2407,10 +2463,15 @@ def _do_conditional_route(step: dict, state: Dict[str, Any], context) -> Dict[st
             "cost_usd": _sum_cost(specialist_result),
             "latency_ms": _sum_latency(specialist_result),
             "tokens_total": _sum_tokens(specialist_result),
-            "n_llm_calls": 1,
-            "usage": {"specialist": specialist_result["usage"]},
+            "n_llm_calls": specialist_result.get("n_llm_calls") or 1,
+            "usage": {"specialist": specialist_result.get("usage")},
             "op": "conditional_route",
         }
+        if specialist_result.get("tool_call_trace") is not None:
+            result["tool_call_trace"] = specialist_result["tool_call_trace"]
+            result["n_tool_calls"] = specialist_result.get("n_tool_calls")
+            result["specialist_stop_reason"] = specialist_result.get("stop_reason")
+        return result
 
     # ── per_item ──────────────────────────────────────────────────────────
     items = _parse_items(src_text)
@@ -2424,32 +2485,23 @@ def _do_conditional_route(step: dict, state: Dict[str, Any], context) -> Dict[st
         item_str = json.dumps(item) if not isinstance(item, str) else item
         selected, routing_source, match_index, _matched = _pick_conditional(conditions, default, item_str)
         specialist = next(s for s in specialists if s["name"] == selected)
-        specialist_result = _completion(
-            model=specialist["model"],
-            system_prompt=specialist.get("system_prompt"),
-            user_prompt=item_str,
-            api_key_env_var=specialist.get("api_key_env_var"),
-            api_base_env_var=specialist.get("api_base_env_var"),
-            temperature=specialist.get("temperature", 0.0),
-            max_tokens=specialist.get("max_tokens", 2048),
-            reasoning_effort=specialist.get("reasoning_effort"),
-            thinking_budget=specialist.get("thinking_budget"),
-            prompt_caching=bool(specialist.get("prompt_caching", False)),
-        )
+        specialist_result = _run_specialist_completion(specialist, item_str, context, label=f"item {item!r}")
         return i, item, selected, routing_source, match_index, specialist_result
 
     results: List[Any] = [None] * len(items)
     all_llm_results: List[Dict[str, Any]] = []
     counts: Dict[str, int] = {}
     n_defaulted = 0
+    n_llm_calls = 0
 
     def _store(i, item, selected, routing_source, match_index, specialist_result):
-        nonlocal n_defaulted
+        nonlocal n_defaulted, n_llm_calls
         results[i] = {
             "item": item, "selected_specialist": selected, "routing_source": routing_source,
             "match_index": match_index, "text": specialist_result["content"],
         }
         all_llm_results.append(specialist_result)
+        n_llm_calls += specialist_result.get("n_llm_calls") or 1
         counts[selected] = counts.get(selected, 0) + 1
         if routing_source == "default":
             n_defaulted += 1
@@ -2479,7 +2531,7 @@ def _do_conditional_route(step: dict, state: Dict[str, Any], context) -> Dict[st
         "cost_usd": _sum_cost(*all_llm_results),
         "latency_ms": _sum_latency(*all_llm_results),
         "tokens_total": _sum_tokens(*all_llm_results),
-        "n_llm_calls": len(all_llm_results),
+        "n_llm_calls": n_llm_calls,
         "op": "conditional_route",
     }
 
@@ -3840,19 +3892,20 @@ def _mcp_tools_to_openai_schema(
     return schemas
 
 
-def _tool_name_allowed_for_required(name: str, patterns: List[str]) -> bool:
-    """fnmatch '*'-wildcard match of a called tool name against required_tool_calls patterns."""
-    return any(fnmatch.fnmatch(name, pattern) for pattern in patterns)
-
-
-def _missing_required_tool_groups(called_names: List[str], required_tool_calls: List[Any]) -> List[Any]:
+def _missing_required_tool_groups(called_names: "List[tuple[str, str]]", required_tool_calls: List[Any]) -> List[Any]:
     """required_tool_calls: each entry is a single pattern (required) or a list of patterns (an
-    'any of' group). Returns the entries never satisfied by any name in called_names -- whether a
-    matched call itself errored doesn't matter, only whether it was attempted."""
+    'any of' group). `called_names` is `[(bare_name, namespaced_name), ...]` for every tool actually
+    called (whether it errored or not) -- matched via the SAME `_tool_matches_allowed` helper
+    `allowed_tools` already uses, so a bare, unnamespaced pattern ("open_issue") matches a real call
+    to the namespaced tool ("svc__open_issue") the same way an allowed_tools entry already does,
+    instead of only ever matching the fully-namespaced form (the inconsistency this fixes: before
+    this, a required_tool_calls pattern was fnmatch'd ONLY against the namespaced name, via a second,
+    separate matching function -- a bare pattern silently never matched anything a real tool_use_loop
+    ever calls). Returns the entries never satisfied by any called tool."""
     missing = []
     for entry in required_tool_calls:
         patterns = entry if isinstance(entry, list) else [entry]
-        if not any(_tool_name_allowed_for_required(name, patterns) for name in called_names):
+        if not any(_tool_matches_allowed(bare, namespaced, patterns) for bare, namespaced in called_names):
             missing.append(entry)
     return missing
 
@@ -4127,8 +4180,15 @@ def _do_tool_use_loop(step: dict, state: Dict[str, Any], context) -> Dict[str, A
     skill_load_count = 0
     required_tools_reminder_sent = False
 
-    def _called_tool_names() -> List[str]:
-        return [t["tool_name"] for t in trajectory if str(t.get("phase", "")).startswith("tool_call") and t.get("tool_name")]
+    def _called_tool_names() -> "List[tuple[str, str]]":
+        """[(bare_name, namespaced_name), ...] for every tool call attempted this loop -- `tool_name` in the
+        trajectory is always the NAMESPACED form (what the model actually called; see tool_index's keys), so
+        the bare form is recovered from tool_index (falls back to the namespaced name itself for a synthetic
+        tool like load_skill/read_skill_file, which was never namespaced to begin with)."""
+        return [
+            (tool_index.get(t["tool_name"], {}).get("name", t["tool_name"]), t["tool_name"])
+            for t in trajectory if str(t.get("phase", "")).startswith("tool_call") and t.get("tool_name")
+        ]
 
     for iteration in range(1, max_iterations + 1):
         kwargs: Dict[str, Any] = {
@@ -7618,6 +7678,27 @@ def _make_plan_round_ops(step: dict, *, prefix: str, fo_op_guard, required_resou
             p["llm_results"] = llm_results
             plan_progress = dict(new_state.get("__plan__") or {})
 
+            # A blocking failure (replans exhausted, on_fail: fail) halts the pipeline RIGHT HERE -- this
+            # round's own collector op raises before any LATER round even runs, instead of letting every
+            # remaining round execute as a silent no-op (empty queue -> empty batch -> nothing to do) until
+            # the last one finally notices and raises. That used to be this function's actual behavior:
+            # on_fail: fail only ever raised at round_index == max_steps, which wasted up to
+            # (max_steps - round_index) real Dagster op executions on rounds that could do nothing, and --
+            # the real bug -- deferred the failure signal for all of them instead of surfacing it at the
+            # exact round whose task output failed.
+            #
+            # There is no Dagster AssetCheckResult to query here instead: a per_step_ops pipeline's declared
+            # assets are ALL emitted together by ONE terminal `_extract_op`, after every round has finished --
+            # nothing in this chain materializes mid-run, so there is no asset yet for a blocking asset check
+            # (Dagster's own blocking-check feature included) to evaluate against before that point. The real,
+            # available "stop the next round" mechanism is op-failure propagation: this op raising means the
+            # round graphs chained after it (`state = step_op(state)` in _build_per_step_ops_defs) never get
+            # an input and never run, and `_extract_op` never runs either -- a genuine mid-run halt, just not
+            # via the asset-check API. `verifier:` (run per task, just above) is this component's real
+            # per-task "blocking check"; pair it with `on_fail: fail` for exactly that gate.
+            if p["status"] == "failed" and step.get("on_fail", "continue") == "fail":
+                raise RuntimeError(f"[plan:{step_id}] failed after {p['n_replans']} replan(s); last: {p['done'][-1]['reason']}")
+
             if round_index == max_steps:
                 # Mirrors the planner op's own "max_steps" check (same meaning: real work still queued, budget
                 # exhausted) for the one case that check can't catch -- THIS round's own execution being what
@@ -7634,8 +7715,6 @@ def _make_plan_round_ops(step: dict, *, prefix: str, fo_op_guard, required_resou
                     text = r["content"]
                 else:
                     text = good[-1]["output"] if good else ""
-                if p["status"] == "failed" and step.get("on_fail", "continue") == "fail":
-                    raise RuntimeError(f"[plan:{step_id}] failed after {p['n_replans']} replan(s); last: {p['done'][-1]['reason']}")
                 agg = _agg(llm_results)
                 for o in p.get("extra_cost", []):
                     agg["cost_usd"] = round((agg["cost_usd"] or 0) + (o.get("cost_usd") or 0), 6) or None
@@ -8885,13 +8964,26 @@ def _run_step(step: dict, state: Dict[str, Any], context) -> None:
     if when:
         run_it, why = _when_ok(when, state)
         if not run_it:
-            try:
-                passthrough = _get_source_text(state, step.get("source", _ROOT_SOURCE_ID))
-            except ValueError:
-                passthrough = ""
+            # A skip must never be mistaken for a real answer downstream (the bug this guards against: a
+            # skipped step used to forward its upstream source's text UNCHANGED, as if it had actually run --
+            # invisible both to a downstream step reading `.text` and to anyone reading the output). `on_skip`
+            # (default 'marker') controls the shape; 'skipped'/'skip_reason' are always set either way so a
+            # `when:` on THIS step's result can branch on the skip itself, regardless of which shape `text` took.
+            on_skip = when.get("on_skip", "marker")
+            if on_skip == "passthrough":
+                try:
+                    text = _get_source_text(state, step.get("source", _ROOT_SOURCE_ID))
+                except ValueError:
+                    text = ""
+            elif on_skip == "empty":
+                text = ""
+            elif on_skip == "marker":
+                text = json.dumps({"_skipped": True, "step_id": step_id, "reason": why})
+            else:
+                raise ValueError(f"when.on_skip must be 'marker' | 'empty' | 'passthrough'; got {on_skip!r}")
             context.log.info(f"[step {step_id!r}] op={op!r} SKIPPED ({why})")
-            state[step_id] = {"text": passthrough, "op": op, "skipped": True, "skip_reason": why,
-                              "n_llm_calls": 0, "materialized_at": _now_iso()}
+            state[step_id] = {"text": text, "op": op, "skipped": True, "_skipped": True, "skip_reason": why,
+                              "step_id": step_id, "n_llm_calls": 0, "materialized_at": _now_iso()}
             return
 
     context.log.info(f"[step {step_id!r}] op={op!r}")
@@ -9562,6 +9654,19 @@ class _WhenGuard(BaseModel):
     lt: Optional[float] = Field(default=None, description="Predicate: numeric less-than.")
     lte: Optional[float] = Field(default=None, description="Predicate: numeric less-than-or-equal.")
     not_: Optional[bool] = Field(default=None, alias="not", description="Negate the predicate's result.")
+    on_skip: Literal["marker", "empty", "passthrough"] = Field(
+        default="marker",
+        description=(
+            "Shape of a SKIPPED step's own `text` (and downstream of it, anything that reads this step's "
+            "text as its own source). 'marker' (default): a structured JSON marker "
+            "`{_skipped: true, step_id, reason}` -- detectable by a downstream `when:` or by code reading "
+            "`.text`, instead of being indistinguishable from a real answer. 'empty': `text` is \"\" -- use "
+            "when nothing downstream should read a skipped step's output at all. 'passthrough': the pre-"
+            "0.10.209 behavior -- the upstream source's text forwarded unchanged, as if this step had "
+            "actually run on it; opt into this only for a pipeline that already depends on that shape. "
+            "Every shape still sets `skipped: true` and `skip_reason` on the step's own result either way."
+        ),
+    )
 
 
 class _PolicyConfig(BaseModel):
@@ -9600,18 +9705,12 @@ class _LLMSubConfig(BaseModel):
     prompt_caching: bool = Field(default=False, description="Anthropic models only: wraps the system prompt with cache_control: ephemeral (only has a confirmed effect inside tool_use_loop).")
 
 
-class _SpecialistConfig(_LLMSubConfig):
-    """One specialist in `route`/`conditional_route`'s `specialists:` list."""
-    name: str = Field(description="Valid identifier -- used as the router's tool-call name (route) or the `then:`/`default:` target (conditional_route).")
-    description: Optional[str] = Field(default=None, description="Seeds the router's routing decision (route only; unused by conditional_route's deterministic pick).")
-
-
 class _MCPServerSpec(BaseModel):
-    """MCP server spec, shared by `mcp_call.server`, `tool_use_loop.mcp_servers[]`, and
-    `plan.executor.mcp_servers`. Exactly one of (`name` + transport fields) or
-    `server_resource_key` is required -- enforced at runtime (_resolve_mcp_server_cfg), not
-    by this schema, since a discriminated sub-union here would need its own tag field this
-    spec doesn't have."""
+    """MCP server spec, shared by `mcp_call.server`, `tool_use_loop.mcp_servers[]`,
+    `plan.executor.mcp_servers`, and `route`/`conditional_route`'s `specialists[].mcp_servers`.
+    Exactly one of (`name` + transport fields) or `server_resource_key` is required --
+    enforced at runtime (_resolve_mcp_server_cfg), not by this schema, since a discriminated
+    sub-union here would need its own tag field this spec doesn't have."""
     model_config = ConfigDict(extra="allow")
     name: Optional[str] = Field(default=None, description="Label for logs/errors. Required unless server_resource_key is set.")
     type: Literal["stdio", "http", "streamable_http", "streamable-http", "sse", "fastmcp"] = Field(default="stdio", description="Transport.")
@@ -9625,6 +9724,29 @@ class _MCPServerSpec(BaseModel):
     timeout_seconds: int = Field(default=300, description="Bounds connect + handshake + the call (fastmcp: the only timeout that applies).")
     startup_timeout_seconds: int = Field(default=60, description="Bounds the MCP initialize handshake only (stdio/http/sse).")
     server_resource_key: Optional[str] = Field(default=None, description="Shares a registered MCPServerResource instead of an inline name+transport spec. Exactly one of this or `name` is required.")
+
+
+class _SpecialistConfig(_LLMSubConfig):
+    """One specialist in `route`/`conditional_route`'s `specialists:` list."""
+    name: str = Field(description="Valid identifier -- used as the router's tool-call name (route) or the `then:`/`default:` target (conditional_route).")
+    description: Optional[str] = Field(default=None, description="Seeds the router's routing decision (route only; unused by conditional_route's deterministic pick).")
+    mcp_servers: Optional[List[_MCPServerSpec]] = Field(
+        default=None,
+        description=(
+            "Makes this specialist a tool-using agent instead of a plain completion -- same shape as "
+            "`tool_use_loop.mcp_servers`, and run through the SAME tool-use-loop machinery (tool discovery, "
+            "the synthetic finalize tool, required_tool_calls enforcement, policy) rather than a second, "
+            "separate implementation. Unset (the default): this specialist is a plain LLM call with no tools, "
+            "as before. A router/conditional_route pick that needs to actually DO something (look something "
+            "up, file something) rather than just answer from its own prompt should set this."
+        ),
+    )
+    max_iterations: int = Field(default=10, description="mcp_servers only: hard cap on this specialist's tool-use loop iterations.")
+    allowed_tools: Optional[List[str]] = Field(default=None, description="mcp_servers only: same allowlist shape as tool_use_loop.allowed_tools (bare or namespaced names, fnmatch globs).")
+    on_allowed_tools_unmatched: Literal["fail", "warn"] = Field(default="fail", description="mcp_servers only: same meaning as tool_use_loop.on_allowed_tools_unmatched.")
+    required_tool_calls: Optional[List[Union[str, List[str]]]] = Field(default=None, description="mcp_servers only: same meaning as tool_use_loop.required_tool_calls.")
+    on_required_tool_calls_missing: Literal["fail", "warn"] = Field(default="fail", description="mcp_servers only: same meaning as tool_use_loop.on_required_tool_calls_missing.")
+    finalize_tool_name: str = Field(default="finalize", description="mcp_servers only: same meaning as tool_use_loop.finalize_tool_name.")
 
 
 class _VerifierConfig(_LLMSubConfig):

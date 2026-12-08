@@ -111,3 +111,39 @@ def test_without_required_tool_calls_nothing_changes(mod, fake_litellm, tool_use
 
     assert out["text"] == "done"
     assert "required_tools_missing" not in out
+
+
+# ── bare (unnamespaced) tool name in required_tool_calls -- must match the same way allowed_tools already does ──
+#
+# Confirmed live before the fix: the model only ever calls the NAMESPACED name (svc__open_issue), but
+# required_tool_calls fnmatch'd a pattern straight against that name with no bare-name fallback -- so
+# `required_tool_calls: ["open_issue"]` (the natural way to write it, and the form allowed_tools already
+# accepts) silently never matched, even though the tool WAS called every time.
+
+def test_bare_tool_name_in_required_tool_calls_matches_the_namespaced_call(mod, fake_litellm, tool_use_loop_capture):
+    fake_litellm.reply("", tool_calls=[tool_call("svc__open_issue", {}, id="t1")])
+    fake_litellm.reply("", tool_calls=[tool_call("finalize", {"answer": "done"}, id="f1")])
+
+    out = mod._do_tool_use_loop(_base_step(required_tool_calls=["open_issue"]), new_state(), _ctx())
+
+    assert out["text"] == "done" and out["required_tools_missing"] == []
+    phases = [t["phase"] for t in out["tool_call_trace"]]
+    assert "finalize_rejected" not in phases  # bare pattern matched -- no reminder needed
+
+
+def test_bare_tool_name_glob_in_required_tool_calls_also_matches(mod, fake_litellm, tool_use_loop_capture):
+    fake_litellm.reply("", tool_calls=[tool_call("svc__open_issue", {}, id="t1")])
+    fake_litellm.reply("", tool_calls=[tool_call("finalize", {"answer": "done"}, id="f1")])
+
+    out = mod._do_tool_use_loop(_base_step(required_tool_calls=["open_*"]), new_state(), _ctx())
+
+    assert out["text"] == "done" and out["required_tools_missing"] == []
+
+
+def test_bare_tool_name_still_reports_missing_when_never_called(mod, fake_litellm, tool_use_loop_capture):
+    fake_litellm.reply("", tool_calls=[tool_call("finalize", {"answer": "done early"}, id="f1")])
+    fake_litellm.reply("", tool_calls=[tool_call("finalize", {"answer": "still done"}, id="f2")])
+
+    out = mod._do_tool_use_loop(_base_step(required_tool_calls=["open_issue"], on_required_tool_calls_missing="warn"), new_state(), _ctx())
+
+    assert out["required_tools_missing"] == ["open_issue"]

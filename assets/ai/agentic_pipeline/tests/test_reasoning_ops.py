@@ -254,14 +254,42 @@ def test_decide_rejects_unknown_outcome_unless_a_default_is_set(mod, fake_litell
 
 # ── when: guard ───────────────────────────────────────────────────────────────
 
-def test_when_guard_skips_and_passes_text_through(mod, fake_litellm, ctx):
+def test_when_guard_skip_emits_a_structured_marker_by_default(mod, fake_litellm, ctx):
+    # A skip must never look like a real answer: default on_skip no longer forwards the upstream
+    # source's text unchanged -- it's a detectable {_skipped: true, ...} marker instead.
     state = new_state(text="hello")
     state["d"] = {"text": "x", "outcome": "auto_close", "confidence": 0.95}
     out, _ = run(mod, ctx, {"id": "s", "op": "llm_call", "model": "m", "source": "d", "when": {"source": "d", "field": "outcome", "equals": "needs_review"}}, state)
-    assert out["skipped"] and out["text"] == "x" and fake_litellm.calls == []        # no model call was made
+    assert out["skipped"] and out["_skipped"] and out["skip_reason"] and out["step_id"] == "s" and fake_litellm.calls == []
+    marker = json.loads(out["text"])
+    assert marker == {"_skipped": True, "step_id": "s", "reason": out["skip_reason"]}
     fake_litellm.reply("ran")
     out, _ = run(mod, ctx, {"id": "s2", "op": "llm_call", "model": "m", "when": {"source": "d", "field": "outcome", "in": ["auto_close", "x"]}}, state)
     assert out["text"] == "ran" and "skipped" not in out
+
+
+def test_when_guard_on_skip_empty_emits_no_text(mod, fake_litellm, ctx):
+    state = new_state(text="hello")
+    state["d"] = {"text": "x", "outcome": "auto_close"}
+    out, _ = run(mod, ctx, {"id": "s", "op": "llm_call", "model": "m", "source": "d",
+                            "when": {"source": "d", "field": "outcome", "equals": "needs_review", "on_skip": "empty"}}, state)
+    assert out["skipped"] and out["text"] == "" and fake_litellm.calls == []
+
+
+def test_when_guard_on_skip_passthrough_keeps_the_old_behavior(mod, fake_litellm, ctx):
+    state = new_state(text="hello")
+    state["d"] = {"text": "x", "outcome": "auto_close"}
+    out, _ = run(mod, ctx, {"id": "s", "op": "llm_call", "model": "m", "source": "d",
+                            "when": {"source": "d", "field": "outcome", "equals": "needs_review", "on_skip": "passthrough"}}, state)
+    assert out["skipped"] and out["text"] == "x" and fake_litellm.calls == []
+
+
+def test_when_guard_rejects_an_unknown_on_skip(mod, fake_litellm, ctx):
+    state = new_state(text="hello")
+    state["d"] = {"text": "x", "outcome": "auto_close"}
+    with pytest.raises(ValueError, match="on_skip"):
+        run(mod, ctx, {"id": "s", "op": "llm_call", "model": "m", "source": "d",
+                       "when": {"source": "d", "field": "outcome", "equals": "needs_review", "on_skip": "bogus"}}, state)
 
 
 @pytest.mark.parametrize("when,expected_runs", [

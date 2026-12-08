@@ -298,6 +298,17 @@
               "description": "Negate the predicate's result.",
               "title": "Not"
             },
+            "on_skip": {
+              "default": "marker",
+              "description": "Shape of a SKIPPED step's own `text` (and downstream of it, anything that reads this step's text as its own source). 'marker' (default): a structured JSON marker `{_skipped: true, step_id, reason}` -- detectable by a downstream `when:` or by code reading `.text`, instead of being indistinguishable from a real answer. 'empty': `text` is \"\" -- use when nothing downstream should read a skipped step's output at all. 'passthrough': the pre-0.10.209 behavior -- the upstream source's text forwarded unchanged, as if this step had actually run on it; opt into this only for a pipeline that already depends on that shape. Every shape still sets `skipped: true` and `skip_reason` on the step's own result either way.",
+              "enum": [
+                "marker",
+                "empty",
+                "passthrough"
+              ],
+              "title": "On Skip",
+              "type": "string"
+            },
             "regex": {
               "anyOf": [
                 {
@@ -789,6 +800,17 @@
               "default": null,
               "description": "Negate the predicate's result.",
               "title": "Not"
+            },
+            "on_skip": {
+              "default": "marker",
+              "description": "Shape of a SKIPPED step's own `text` (and downstream of it, anything that reads this step's text as its own source). 'marker' (default): a structured JSON marker `{_skipped: true, step_id, reason}` -- detectable by a downstream `when:` or by code reading `.text`, instead of being indistinguishable from a real answer. 'empty': `text` is \"\" -- use when nothing downstream should read a skipped step's output at all. 'passthrough': the pre-0.10.209 behavior -- the upstream source's text forwarded unchanged, as if this step had actually run on it; opt into this only for a pipeline that already depends on that shape. Every shape still sets `skipped: true` and `skip_reason` on the step's own result either way.",
+              "enum": [
+                "marker",
+                "empty",
+                "passthrough"
+              ],
+              "title": "On Skip",
+              "type": "string"
             },
             "regex": {
               "anyOf": [
@@ -1655,6 +1677,17 @@
               "description": "Negate the predicate's result.",
               "title": "Not"
             },
+            "on_skip": {
+              "default": "marker",
+              "description": "Shape of a SKIPPED step's own `text` (and downstream of it, anything that reads this step's text as its own source). 'marker' (default): a structured JSON marker `{_skipped: true, step_id, reason}` -- detectable by a downstream `when:` or by code reading `.text`, instead of being indistinguishable from a real answer. 'empty': `text` is \"\" -- use when nothing downstream should read a skipped step's output at all. 'passthrough': the pre-0.10.209 behavior -- the upstream source's text forwarded unchanged, as if this step had actually run on it; opt into this only for a pipeline that already depends on that shape. Every shape still sets `skipped: true` and `skip_reason` on the step's own result either way.",
+              "enum": [
+                "marker",
+                "empty",
+                "passthrough"
+              ],
+              "title": "On Skip",
+              "type": "string"
+            },
             "regex": {
               "anyOf": [
                 {
@@ -2449,6 +2482,17 @@
               "description": "Negate the predicate's result.",
               "title": "Not"
             },
+            "on_skip": {
+              "default": "marker",
+              "description": "Shape of a SKIPPED step's own `text` (and downstream of it, anything that reads this step's text as its own source). 'marker' (default): a structured JSON marker `{_skipped: true, step_id, reason}` -- detectable by a downstream `when:` or by code reading `.text`, instead of being indistinguishable from a real answer. 'empty': `text` is \"\" -- use when nothing downstream should read a skipped step's output at all. 'passthrough': the pre-0.10.209 behavior -- the upstream source's text forwarded unchanged, as if this step had actually run on it; opt into this only for a pipeline that already depends on that shape. Every shape still sets `skipped: true` and `skip_reason` on the step's own result either way.",
+              "enum": [
+                "marker",
+                "empty",
+                "passthrough"
+              ],
+              "title": "On Skip",
+              "type": "string"
+            },
             "regex": {
               "anyOf": [
                 {
@@ -2952,6 +2996,17 @@
               "description": "Negate the predicate's result.",
               "title": "Not"
             },
+            "on_skip": {
+              "default": "marker",
+              "description": "Shape of a SKIPPED step's own `text` (and downstream of it, anything that reads this step's text as its own source). 'marker' (default): a structured JSON marker `{_skipped: true, step_id, reason}` -- detectable by a downstream `when:` or by code reading `.text`, instead of being indistinguishable from a real answer. 'empty': `text` is \"\" -- use when nothing downstream should read a skipped step's output at all. 'passthrough': the pre-0.10.209 behavior -- the upstream source's text forwarded unchanged, as if this step had actually run on it; opt into this only for a pipeline that already depends on that shape. Every shape still sets `skipped: true` and `skip_reason` on the step's own result either way.",
+              "enum": [
+                "marker",
+                "empty",
+                "passthrough"
+              ],
+              "title": "On Skip",
+              "type": "string"
+            },
             "regex": {
               "anyOf": [
                 {
@@ -3286,6 +3341,170 @@
           "title": "_InputPort",
           "type": "object"
         },
+        "_MCPServerSpec": {
+          "additionalProperties": true,
+          "description": "MCP server spec, shared by `mcp_call.server`, `tool_use_loop.mcp_servers[]`,\n`plan.executor.mcp_servers`, and `route`/`conditional_route`'s `specialists[].mcp_servers`.\nExactly one of (`name` + transport fields) or `server_resource_key` is required --\nenforced at runtime (_resolve_mcp_server_cfg), not by this schema, since a discriminated\nsub-union here would need its own tag field this spec doesn't have.",
+          "properties": {
+            "bearer_env": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "fastmcp only: env var -> Authorization: Bearer <value> header.",
+              "title": "Bearer Env"
+            },
+            "command": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "stdio only: [executable, *args].",
+              "title": "Command"
+            },
+            "config": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "fastmcp only: inline mcp.json-style {mcpServers: {...}} dict.",
+              "title": "Config"
+            },
+            "env": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "stdio only: literal env vars merged with the inherited parent env (or restricted via policy.env.allow).",
+              "title": "Env"
+            },
+            "headers": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "http/sse/fastmcp: literal HTTP headers.",
+              "title": "Headers"
+            },
+            "headers_env": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "{header_name: env_var_name} -- deferred header value lookup.",
+              "title": "Headers Env"
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Label for logs/errors. Required unless server_resource_key is set.",
+              "title": "Name"
+            },
+            "server_resource_key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Shares a registered MCPServerResource instead of an inline name+transport spec. Exactly one of this or `name` is required.",
+              "title": "Server Resource Key"
+            },
+            "startup_timeout_seconds": {
+              "default": 60,
+              "description": "Bounds the MCP initialize handshake only (stdio/http/sse).",
+              "title": "Startup Timeout Seconds",
+              "type": "integer"
+            },
+            "timeout_seconds": {
+              "default": 300,
+              "description": "Bounds connect + handshake + the call (fastmcp: the only timeout that applies).",
+              "title": "Timeout Seconds",
+              "type": "integer"
+            },
+            "type": {
+              "default": "stdio",
+              "description": "Transport.",
+              "enum": [
+                "stdio",
+                "http",
+                "streamable_http",
+                "streamable-http",
+                "sse",
+                "fastmcp"
+              ],
+              "title": "Type",
+              "type": "string"
+            },
+            "url": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "http/sse/fastmcp: endpoint URL.",
+              "title": "Url"
+            }
+          },
+          "title": "_MCPServerSpec",
+          "type": "object"
+        },
         "_PolicyConfig": {
           "additionalProperties": true,
           "description": "Security/governance policy -- pipeline-level (`AgenticPipelineComponent.policy`) or a\nper-step override (which can only be MORE restrictive than the pipeline-level one).\nSection sub-shapes are intentionally loose (Dict/List) -- this models the real section\nnames so an agent/UI can discover them, not every nested validation rule\n(`policy.budget.ledger`/`breaker`/`tools.arg_rules` stay unexpanded for now).",
@@ -3419,6 +3638,22 @@
           "additionalProperties": true,
           "description": "One specialist in `route`/`conditional_route`'s `specialists:` list.",
           "properties": {
+            "allowed_tools": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "mcp_servers only: same allowlist shape as tool_use_loop.allowed_tools (bare or namespaced names, fnmatch globs).",
+              "title": "Allowed Tools"
+            },
             "api_base_env_var": {
               "anyOf": [
                 {
@@ -3458,6 +3693,18 @@
               "description": "Seeds the router's routing decision (route only; unused by conditional_route's deterministic pick).",
               "title": "Description"
             },
+            "finalize_tool_name": {
+              "default": "finalize",
+              "description": "mcp_servers only: same meaning as tool_use_loop.finalize_tool_name.",
+              "title": "Finalize Tool Name",
+              "type": "string"
+            },
+            "max_iterations": {
+              "default": 10,
+              "description": "mcp_servers only: hard cap on this specialist's tool-use loop iterations.",
+              "title": "Max Iterations",
+              "type": "integer"
+            },
             "max_tokens": {
               "anyOf": [
                 {
@@ -3470,6 +3717,22 @@
               "default": null,
               "description": "Max completion tokens. Context-specific default if unset.",
               "title": "Max Tokens"
+            },
+            "mcp_servers": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/_MCPServerSpec"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Makes this specialist a tool-using agent instead of a plain completion -- same shape as `tool_use_loop.mcp_servers`, and run through the SAME tool-use-loop machinery (tool discovery, the synthetic finalize tool, required_tool_calls enforcement, policy) rather than a second, separate implementation. Unset (the default): this specialist is a plain LLM call with no tools, as before. A router/conditional_route pick that needs to actually DO something (look something up, file something) rather than just answer from its own prompt should set this.",
+              "title": "Mcp Servers"
             },
             "model": {
               "anyOf": [
@@ -3487,6 +3750,26 @@
             "name": {
               "description": "Valid identifier -- used as the router's tool-call name (route) or the `then:`/`default:` target (conditional_route).",
               "title": "Name",
+              "type": "string"
+            },
+            "on_allowed_tools_unmatched": {
+              "default": "fail",
+              "description": "mcp_servers only: same meaning as tool_use_loop.on_allowed_tools_unmatched.",
+              "enum": [
+                "fail",
+                "warn"
+              ],
+              "title": "On Allowed Tools Unmatched",
+              "type": "string"
+            },
+            "on_required_tool_calls_missing": {
+              "default": "fail",
+              "description": "mcp_servers only: same meaning as tool_use_loop.on_required_tool_calls_missing.",
+              "enum": [
+                "fail",
+                "warn"
+              ],
+              "title": "On Required Tool Calls Missing",
               "type": "string"
             },
             "prompt_caching": {
@@ -3512,6 +3795,32 @@
               "default": null,
               "description": "Reasoning-model effort level, forwarded to OpenAI o1/o3 models via LiteLLM. Silently dropped by models that don't accept it.",
               "title": "Reasoning Effort"
+            },
+            "required_tool_calls": {
+              "anyOf": [
+                {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "mcp_servers only: same meaning as tool_use_loop.required_tool_calls.",
+              "title": "Required Tool Calls"
             },
             "system_prompt": {
               "anyOf": [
@@ -3693,6 +4002,17 @@
               "default": null,
               "description": "Negate the predicate's result.",
               "title": "Not"
+            },
+            "on_skip": {
+              "default": "marker",
+              "description": "Shape of a SKIPPED step's own `text` (and downstream of it, anything that reads this step's text as its own source). 'marker' (default): a structured JSON marker `{_skipped: true, step_id, reason}` -- detectable by a downstream `when:` or by code reading `.text`, instead of being indistinguishable from a real answer. 'empty': `text` is \"\" -- use when nothing downstream should read a skipped step's output at all. 'passthrough': the pre-0.10.209 behavior -- the upstream source's text forwarded unchanged, as if this step had actually run on it; opt into this only for a pipeline that already depends on that shape. Every shape still sets `skipped: true` and `skip_reason` on the step's own result either way.",
+              "enum": [
+                "marker",
+                "empty",
+                "passthrough"
+              ],
+              "title": "On Skip",
+              "type": "string"
             },
             "regex": {
               "anyOf": [
@@ -4318,6 +4638,17 @@
               "description": "Negate the predicate's result.",
               "title": "Not"
             },
+            "on_skip": {
+              "default": "marker",
+              "description": "Shape of a SKIPPED step's own `text` (and downstream of it, anything that reads this step's text as its own source). 'marker' (default): a structured JSON marker `{_skipped: true, step_id, reason}` -- detectable by a downstream `when:` or by code reading `.text`, instead of being indistinguishable from a real answer. 'empty': `text` is \"\" -- use when nothing downstream should read a skipped step's output at all. 'passthrough': the pre-0.10.209 behavior -- the upstream source's text forwarded unchanged, as if this step had actually run on it; opt into this only for a pipeline that already depends on that shape. Every shape still sets `skipped: true` and `skip_reason` on the step's own result either way.",
+              "enum": [
+                "marker",
+                "empty",
+                "passthrough"
+              ],
+              "title": "On Skip",
+              "type": "string"
+            },
             "regex": {
               "anyOf": [
                 {
@@ -4923,6 +5254,17 @@
               "description": "Negate the predicate's result.",
               "title": "Not"
             },
+            "on_skip": {
+              "default": "marker",
+              "description": "Shape of a SKIPPED step's own `text` (and downstream of it, anything that reads this step's text as its own source). 'marker' (default): a structured JSON marker `{_skipped: true, step_id, reason}` -- detectable by a downstream `when:` or by code reading `.text`, instead of being indistinguishable from a real answer. 'empty': `text` is \"\" -- use when nothing downstream should read a skipped step's output at all. 'passthrough': the pre-0.10.209 behavior -- the upstream source's text forwarded unchanged, as if this step had actually run on it; opt into this only for a pipeline that already depends on that shape. Every shape still sets `skipped: true` and `skip_reason` on the step's own result either way.",
+              "enum": [
+                "marker",
+                "empty",
+                "passthrough"
+              ],
+              "title": "On Skip",
+              "type": "string"
+            },
             "regex": {
               "anyOf": [
                 {
@@ -5389,6 +5731,17 @@
               "default": null,
               "description": "Negate the predicate's result.",
               "title": "Not"
+            },
+            "on_skip": {
+              "default": "marker",
+              "description": "Shape of a SKIPPED step's own `text` (and downstream of it, anything that reads this step's text as its own source). 'marker' (default): a structured JSON marker `{_skipped: true, step_id, reason}` -- detectable by a downstream `when:` or by code reading `.text`, instead of being indistinguishable from a real answer. 'empty': `text` is \"\" -- use when nothing downstream should read a skipped step's output at all. 'passthrough': the pre-0.10.209 behavior -- the upstream source's text forwarded unchanged, as if this step had actually run on it; opt into this only for a pipeline that already depends on that shape. Every shape still sets `skipped: true` and `skip_reason` on the step's own result either way.",
+              "enum": [
+                "marker",
+                "empty",
+                "passthrough"
+              ],
+              "title": "On Skip",
+              "type": "string"
             },
             "regex": {
               "anyOf": [
@@ -6033,6 +6386,17 @@
               "description": "Negate the predicate's result.",
               "title": "Not"
             },
+            "on_skip": {
+              "default": "marker",
+              "description": "Shape of a SKIPPED step's own `text` (and downstream of it, anything that reads this step's text as its own source). 'marker' (default): a structured JSON marker `{_skipped: true, step_id, reason}` -- detectable by a downstream `when:` or by code reading `.text`, instead of being indistinguishable from a real answer. 'empty': `text` is \"\" -- use when nothing downstream should read a skipped step's output at all. 'passthrough': the pre-0.10.209 behavior -- the upstream source's text forwarded unchanged, as if this step had actually run on it; opt into this only for a pipeline that already depends on that shape. Every shape still sets `skipped: true` and `skip_reason` on the step's own result either way.",
+              "enum": [
+                "marker",
+                "empty",
+                "passthrough"
+              ],
+              "title": "On Skip",
+              "type": "string"
+            },
             "regex": {
               "anyOf": [
                 {
@@ -6568,6 +6932,17 @@
               "description": "Negate the predicate's result.",
               "title": "Not"
             },
+            "on_skip": {
+              "default": "marker",
+              "description": "Shape of a SKIPPED step's own `text` (and downstream of it, anything that reads this step's text as its own source). 'marker' (default): a structured JSON marker `{_skipped: true, step_id, reason}` -- detectable by a downstream `when:` or by code reading `.text`, instead of being indistinguishable from a real answer. 'empty': `text` is \"\" -- use when nothing downstream should read a skipped step's output at all. 'passthrough': the pre-0.10.209 behavior -- the upstream source's text forwarded unchanged, as if this step had actually run on it; opt into this only for a pipeline that already depends on that shape. Every shape still sets `skipped: true` and `skip_reason` on the step's own result either way.",
+              "enum": [
+                "marker",
+                "empty",
+                "passthrough"
+              ],
+              "title": "On Skip",
+              "type": "string"
+            },
             "regex": {
               "anyOf": [
                 {
@@ -7094,6 +7469,17 @@
               "default": null,
               "description": "Negate the predicate's result.",
               "title": "Not"
+            },
+            "on_skip": {
+              "default": "marker",
+              "description": "Shape of a SKIPPED step's own `text` (and downstream of it, anything that reads this step's text as its own source). 'marker' (default): a structured JSON marker `{_skipped: true, step_id, reason}` -- detectable by a downstream `when:` or by code reading `.text`, instead of being indistinguishable from a real answer. 'empty': `text` is \"\" -- use when nothing downstream should read a skipped step's output at all. 'passthrough': the pre-0.10.209 behavior -- the upstream source's text forwarded unchanged, as if this step had actually run on it; opt into this only for a pipeline that already depends on that shape. Every shape still sets `skipped: true` and `skip_reason` on the step's own result either way.",
+              "enum": [
+                "marker",
+                "empty",
+                "passthrough"
+              ],
+              "title": "On Skip",
+              "type": "string"
             },
             "regex": {
               "anyOf": [
@@ -7668,6 +8054,17 @@
               "description": "Negate the predicate's result.",
               "title": "Not"
             },
+            "on_skip": {
+              "default": "marker",
+              "description": "Shape of a SKIPPED step's own `text` (and downstream of it, anything that reads this step's text as its own source). 'marker' (default): a structured JSON marker `{_skipped: true, step_id, reason}` -- detectable by a downstream `when:` or by code reading `.text`, instead of being indistinguishable from a real answer. 'empty': `text` is \"\" -- use when nothing downstream should read a skipped step's output at all. 'passthrough': the pre-0.10.209 behavior -- the upstream source's text forwarded unchanged, as if this step had actually run on it; opt into this only for a pipeline that already depends on that shape. Every shape still sets `skipped: true` and `skip_reason` on the step's own result either way.",
+              "enum": [
+                "marker",
+                "empty",
+                "passthrough"
+              ],
+              "title": "On Skip",
+              "type": "string"
+            },
             "regex": {
               "anyOf": [
                 {
@@ -8132,6 +8529,17 @@
               "default": null,
               "description": "Negate the predicate's result.",
               "title": "Not"
+            },
+            "on_skip": {
+              "default": "marker",
+              "description": "Shape of a SKIPPED step's own `text` (and downstream of it, anything that reads this step's text as its own source). 'marker' (default): a structured JSON marker `{_skipped: true, step_id, reason}` -- detectable by a downstream `when:` or by code reading `.text`, instead of being indistinguishable from a real answer. 'empty': `text` is \"\" -- use when nothing downstream should read a skipped step's output at all. 'passthrough': the pre-0.10.209 behavior -- the upstream source's text forwarded unchanged, as if this step had actually run on it; opt into this only for a pipeline that already depends on that shape. Every shape still sets `skipped: true` and `skip_reason` on the step's own result either way.",
+              "enum": [
+                "marker",
+                "empty",
+                "passthrough"
+              ],
+              "title": "On Skip",
+              "type": "string"
             },
             "regex": {
               "anyOf": [
@@ -8601,6 +9009,17 @@
               "default": null,
               "description": "Negate the predicate's result.",
               "title": "Not"
+            },
+            "on_skip": {
+              "default": "marker",
+              "description": "Shape of a SKIPPED step's own `text` (and downstream of it, anything that reads this step's text as its own source). 'marker' (default): a structured JSON marker `{_skipped: true, step_id, reason}` -- detectable by a downstream `when:` or by code reading `.text`, instead of being indistinguishable from a real answer. 'empty': `text` is \"\" -- use when nothing downstream should read a skipped step's output at all. 'passthrough': the pre-0.10.209 behavior -- the upstream source's text forwarded unchanged, as if this step had actually run on it; opt into this only for a pipeline that already depends on that shape. Every shape still sets `skipped: true` and `skip_reason` on the step's own result either way.",
+              "enum": [
+                "marker",
+                "empty",
+                "passthrough"
+              ],
+              "title": "On Skip",
+              "type": "string"
             },
             "regex": {
               "anyOf": [
@@ -9091,6 +9510,17 @@
               "default": null,
               "description": "Negate the predicate's result.",
               "title": "Not"
+            },
+            "on_skip": {
+              "default": "marker",
+              "description": "Shape of a SKIPPED step's own `text` (and downstream of it, anything that reads this step's text as its own source). 'marker' (default): a structured JSON marker `{_skipped: true, step_id, reason}` -- detectable by a downstream `when:` or by code reading `.text`, instead of being indistinguishable from a real answer. 'empty': `text` is \"\" -- use when nothing downstream should read a skipped step's output at all. 'passthrough': the pre-0.10.209 behavior -- the upstream source's text forwarded unchanged, as if this step had actually run on it; opt into this only for a pipeline that already depends on that shape. Every shape still sets `skipped: true` and `skip_reason` on the step's own result either way.",
+              "enum": [
+                "marker",
+                "empty",
+                "passthrough"
+              ],
+              "title": "On Skip",
+              "type": "string"
             },
             "regex": {
               "anyOf": [
@@ -9610,6 +10040,17 @@
               "default": null,
               "description": "Negate the predicate's result.",
               "title": "Not"
+            },
+            "on_skip": {
+              "default": "marker",
+              "description": "Shape of a SKIPPED step's own `text` (and downstream of it, anything that reads this step's text as its own source). 'marker' (default): a structured JSON marker `{_skipped: true, step_id, reason}` -- detectable by a downstream `when:` or by code reading `.text`, instead of being indistinguishable from a real answer. 'empty': `text` is \"\" -- use when nothing downstream should read a skipped step's output at all. 'passthrough': the pre-0.10.209 behavior -- the upstream source's text forwarded unchanged, as if this step had actually run on it; opt into this only for a pipeline that already depends on that shape. Every shape still sets `skipped: true` and `skip_reason` on the step's own result either way.",
+              "enum": [
+                "marker",
+                "empty",
+                "passthrough"
+              ],
+              "title": "On Skip",
+              "type": "string"
             },
             "regex": {
               "anyOf": [
@@ -10171,6 +10612,17 @@
               "description": "Negate the predicate's result.",
               "title": "Not"
             },
+            "on_skip": {
+              "default": "marker",
+              "description": "Shape of a SKIPPED step's own `text` (and downstream of it, anything that reads this step's text as its own source). 'marker' (default): a structured JSON marker `{_skipped: true, step_id, reason}` -- detectable by a downstream `when:` or by code reading `.text`, instead of being indistinguishable from a real answer. 'empty': `text` is \"\" -- use when nothing downstream should read a skipped step's output at all. 'passthrough': the pre-0.10.209 behavior -- the upstream source's text forwarded unchanged, as if this step had actually run on it; opt into this only for a pipeline that already depends on that shape. Every shape still sets `skipped: true` and `skip_reason` on the step's own result either way.",
+              "enum": [
+                "marker",
+                "empty",
+                "passthrough"
+              ],
+              "title": "On Skip",
+              "type": "string"
+            },
             "regex": {
               "anyOf": [
                 {
@@ -10526,7 +10978,7 @@
         },
         "_MCPServerSpec": {
           "additionalProperties": true,
-          "description": "MCP server spec, shared by `mcp_call.server`, `tool_use_loop.mcp_servers[]`, and\n`plan.executor.mcp_servers`. Exactly one of (`name` + transport fields) or\n`server_resource_key` is required -- enforced at runtime (_resolve_mcp_server_cfg), not\nby this schema, since a discriminated sub-union here would need its own tag field this\nspec doesn't have.",
+          "description": "MCP server spec, shared by `mcp_call.server`, `tool_use_loop.mcp_servers[]`,\n`plan.executor.mcp_servers`, and `route`/`conditional_route`'s `specialists[].mcp_servers`.\nExactly one of (`name` + transport fields) or `server_resource_key` is required --\nenforced at runtime (_resolve_mcp_server_cfg), not by this schema, since a discriminated\nsub-union here would need its own tag field this spec doesn't have.",
           "properties": {
             "bearer_env": {
               "anyOf": [
@@ -10951,6 +11403,17 @@
               "default": null,
               "description": "Negate the predicate's result.",
               "title": "Not"
+            },
+            "on_skip": {
+              "default": "marker",
+              "description": "Shape of a SKIPPED step's own `text` (and downstream of it, anything that reads this step's text as its own source). 'marker' (default): a structured JSON marker `{_skipped: true, step_id, reason}` -- detectable by a downstream `when:` or by code reading `.text`, instead of being indistinguishable from a real answer. 'empty': `text` is \"\" -- use when nothing downstream should read a skipped step's output at all. 'passthrough': the pre-0.10.209 behavior -- the upstream source's text forwarded unchanged, as if this step had actually run on it; opt into this only for a pipeline that already depends on that shape. Every shape still sets `skipped: true` and `skip_reason` on the step's own result either way.",
+              "enum": [
+                "marker",
+                "empty",
+                "passthrough"
+              ],
+              "title": "On Skip",
+              "type": "string"
             },
             "regex": {
               "anyOf": [
@@ -11817,6 +12280,17 @@
               "description": "Negate the predicate's result.",
               "title": "Not"
             },
+            "on_skip": {
+              "default": "marker",
+              "description": "Shape of a SKIPPED step's own `text` (and downstream of it, anything that reads this step's text as its own source). 'marker' (default): a structured JSON marker `{_skipped: true, step_id, reason}` -- detectable by a downstream `when:` or by code reading `.text`, instead of being indistinguishable from a real answer. 'empty': `text` is \"\" -- use when nothing downstream should read a skipped step's output at all. 'passthrough': the pre-0.10.209 behavior -- the upstream source's text forwarded unchanged, as if this step had actually run on it; opt into this only for a pipeline that already depends on that shape. Every shape still sets `skipped: true` and `skip_reason` on the step's own result either way.",
+              "enum": [
+                "marker",
+                "empty",
+                "passthrough"
+              ],
+              "title": "On Skip",
+              "type": "string"
+            },
             "regex": {
               "anyOf": [
                 {
@@ -12387,6 +12861,17 @@
               "description": "Negate the predicate's result.",
               "title": "Not"
             },
+            "on_skip": {
+              "default": "marker",
+              "description": "Shape of a SKIPPED step's own `text` (and downstream of it, anything that reads this step's text as its own source). 'marker' (default): a structured JSON marker `{_skipped: true, step_id, reason}` -- detectable by a downstream `when:` or by code reading `.text`, instead of being indistinguishable from a real answer. 'empty': `text` is \"\" -- use when nothing downstream should read a skipped step's output at all. 'passthrough': the pre-0.10.209 behavior -- the upstream source's text forwarded unchanged, as if this step had actually run on it; opt into this only for a pipeline that already depends on that shape. Every shape still sets `skipped: true` and `skip_reason` on the step's own result either way.",
+              "enum": [
+                "marker",
+                "empty",
+                "passthrough"
+              ],
+              "title": "On Skip",
+              "type": "string"
+            },
             "regex": {
               "anyOf": [
                 {
@@ -12832,6 +13317,170 @@
           "title": "_LLMSubConfig",
           "type": "object"
         },
+        "_MCPServerSpec": {
+          "additionalProperties": true,
+          "description": "MCP server spec, shared by `mcp_call.server`, `tool_use_loop.mcp_servers[]`,\n`plan.executor.mcp_servers`, and `route`/`conditional_route`'s `specialists[].mcp_servers`.\nExactly one of (`name` + transport fields) or `server_resource_key` is required --\nenforced at runtime (_resolve_mcp_server_cfg), not by this schema, since a discriminated\nsub-union here would need its own tag field this spec doesn't have.",
+          "properties": {
+            "bearer_env": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "fastmcp only: env var -> Authorization: Bearer <value> header.",
+              "title": "Bearer Env"
+            },
+            "command": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "stdio only: [executable, *args].",
+              "title": "Command"
+            },
+            "config": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "fastmcp only: inline mcp.json-style {mcpServers: {...}} dict.",
+              "title": "Config"
+            },
+            "env": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "stdio only: literal env vars merged with the inherited parent env (or restricted via policy.env.allow).",
+              "title": "Env"
+            },
+            "headers": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "http/sse/fastmcp: literal HTTP headers.",
+              "title": "Headers"
+            },
+            "headers_env": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "{header_name: env_var_name} -- deferred header value lookup.",
+              "title": "Headers Env"
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Label for logs/errors. Required unless server_resource_key is set.",
+              "title": "Name"
+            },
+            "server_resource_key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Shares a registered MCPServerResource instead of an inline name+transport spec. Exactly one of this or `name` is required.",
+              "title": "Server Resource Key"
+            },
+            "startup_timeout_seconds": {
+              "default": 60,
+              "description": "Bounds the MCP initialize handshake only (stdio/http/sse).",
+              "title": "Startup Timeout Seconds",
+              "type": "integer"
+            },
+            "timeout_seconds": {
+              "default": 300,
+              "description": "Bounds connect + handshake + the call (fastmcp: the only timeout that applies).",
+              "title": "Timeout Seconds",
+              "type": "integer"
+            },
+            "type": {
+              "default": "stdio",
+              "description": "Transport.",
+              "enum": [
+                "stdio",
+                "http",
+                "streamable_http",
+                "streamable-http",
+                "sse",
+                "fastmcp"
+              ],
+              "title": "Type",
+              "type": "string"
+            },
+            "url": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "http/sse/fastmcp: endpoint URL.",
+              "title": "Url"
+            }
+          },
+          "title": "_MCPServerSpec",
+          "type": "object"
+        },
         "_PolicyConfig": {
           "additionalProperties": true,
           "description": "Security/governance policy -- pipeline-level (`AgenticPipelineComponent.policy`) or a\nper-step override (which can only be MORE restrictive than the pipeline-level one).\nSection sub-shapes are intentionally loose (Dict/List) -- this models the real section\nnames so an agent/UI can discover them, not every nested validation rule\n(`policy.budget.ledger`/`breaker`/`tools.arg_rules` stay unexpanded for now).",
@@ -12965,6 +13614,22 @@
           "additionalProperties": true,
           "description": "One specialist in `route`/`conditional_route`'s `specialists:` list.",
           "properties": {
+            "allowed_tools": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "mcp_servers only: same allowlist shape as tool_use_loop.allowed_tools (bare or namespaced names, fnmatch globs).",
+              "title": "Allowed Tools"
+            },
             "api_base_env_var": {
               "anyOf": [
                 {
@@ -13004,6 +13669,18 @@
               "description": "Seeds the router's routing decision (route only; unused by conditional_route's deterministic pick).",
               "title": "Description"
             },
+            "finalize_tool_name": {
+              "default": "finalize",
+              "description": "mcp_servers only: same meaning as tool_use_loop.finalize_tool_name.",
+              "title": "Finalize Tool Name",
+              "type": "string"
+            },
+            "max_iterations": {
+              "default": 10,
+              "description": "mcp_servers only: hard cap on this specialist's tool-use loop iterations.",
+              "title": "Max Iterations",
+              "type": "integer"
+            },
             "max_tokens": {
               "anyOf": [
                 {
@@ -13016,6 +13693,22 @@
               "default": null,
               "description": "Max completion tokens. Context-specific default if unset.",
               "title": "Max Tokens"
+            },
+            "mcp_servers": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/_MCPServerSpec"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Makes this specialist a tool-using agent instead of a plain completion -- same shape as `tool_use_loop.mcp_servers`, and run through the SAME tool-use-loop machinery (tool discovery, the synthetic finalize tool, required_tool_calls enforcement, policy) rather than a second, separate implementation. Unset (the default): this specialist is a plain LLM call with no tools, as before. A router/conditional_route pick that needs to actually DO something (look something up, file something) rather than just answer from its own prompt should set this.",
+              "title": "Mcp Servers"
             },
             "model": {
               "anyOf": [
@@ -13033,6 +13726,26 @@
             "name": {
               "description": "Valid identifier -- used as the router's tool-call name (route) or the `then:`/`default:` target (conditional_route).",
               "title": "Name",
+              "type": "string"
+            },
+            "on_allowed_tools_unmatched": {
+              "default": "fail",
+              "description": "mcp_servers only: same meaning as tool_use_loop.on_allowed_tools_unmatched.",
+              "enum": [
+                "fail",
+                "warn"
+              ],
+              "title": "On Allowed Tools Unmatched",
+              "type": "string"
+            },
+            "on_required_tool_calls_missing": {
+              "default": "fail",
+              "description": "mcp_servers only: same meaning as tool_use_loop.on_required_tool_calls_missing.",
+              "enum": [
+                "fail",
+                "warn"
+              ],
+              "title": "On Required Tool Calls Missing",
               "type": "string"
             },
             "prompt_caching": {
@@ -13058,6 +13771,32 @@
               "default": null,
               "description": "Reasoning-model effort level, forwarded to OpenAI o1/o3 models via LiteLLM. Silently dropped by models that don't accept it.",
               "title": "Reasoning Effort"
+            },
+            "required_tool_calls": {
+              "anyOf": [
+                {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "mcp_servers only: same meaning as tool_use_loop.required_tool_calls.",
+              "title": "Required Tool Calls"
             },
             "system_prompt": {
               "anyOf": [
@@ -13239,6 +13978,17 @@
               "default": null,
               "description": "Negate the predicate's result.",
               "title": "Not"
+            },
+            "on_skip": {
+              "default": "marker",
+              "description": "Shape of a SKIPPED step's own `text` (and downstream of it, anything that reads this step's text as its own source). 'marker' (default): a structured JSON marker `{_skipped: true, step_id, reason}` -- detectable by a downstream `when:` or by code reading `.text`, instead of being indistinguishable from a real answer. 'empty': `text` is \"\" -- use when nothing downstream should read a skipped step's output at all. 'passthrough': the pre-0.10.209 behavior -- the upstream source's text forwarded unchanged, as if this step had actually run on it; opt into this only for a pipeline that already depends on that shape. Every shape still sets `skipped: true` and `skip_reason` on the step's own result either way.",
+              "enum": [
+                "marker",
+                "empty",
+                "passthrough"
+              ],
+              "title": "On Skip",
+              "type": "string"
             },
             "regex": {
               "anyOf": [
@@ -13749,6 +14499,17 @@
               "default": null,
               "description": "Negate the predicate's result.",
               "title": "Not"
+            },
+            "on_skip": {
+              "default": "marker",
+              "description": "Shape of a SKIPPED step's own `text` (and downstream of it, anything that reads this step's text as its own source). 'marker' (default): a structured JSON marker `{_skipped: true, step_id, reason}` -- detectable by a downstream `when:` or by code reading `.text`, instead of being indistinguishable from a real answer. 'empty': `text` is \"\" -- use when nothing downstream should read a skipped step's output at all. 'passthrough': the pre-0.10.209 behavior -- the upstream source's text forwarded unchanged, as if this step had actually run on it; opt into this only for a pipeline that already depends on that shape. Every shape still sets `skipped: true` and `skip_reason` on the step's own result either way.",
+              "enum": [
+                "marker",
+                "empty",
+                "passthrough"
+              ],
+              "title": "On Skip",
+              "type": "string"
             },
             "regex": {
               "anyOf": [
@@ -14310,6 +15071,17 @@
               "description": "Negate the predicate's result.",
               "title": "Not"
             },
+            "on_skip": {
+              "default": "marker",
+              "description": "Shape of a SKIPPED step's own `text` (and downstream of it, anything that reads this step's text as its own source). 'marker' (default): a structured JSON marker `{_skipped: true, step_id, reason}` -- detectable by a downstream `when:` or by code reading `.text`, instead of being indistinguishable from a real answer. 'empty': `text` is \"\" -- use when nothing downstream should read a skipped step's output at all. 'passthrough': the pre-0.10.209 behavior -- the upstream source's text forwarded unchanged, as if this step had actually run on it; opt into this only for a pipeline that already depends on that shape. Every shape still sets `skipped: true` and `skip_reason` on the step's own result either way.",
+              "enum": [
+                "marker",
+                "empty",
+                "passthrough"
+              ],
+              "title": "On Skip",
+              "type": "string"
+            },
             "regex": {
               "anyOf": [
                 {
@@ -14800,6 +15572,17 @@
               "description": "Negate the predicate's result.",
               "title": "Not"
             },
+            "on_skip": {
+              "default": "marker",
+              "description": "Shape of a SKIPPED step's own `text` (and downstream of it, anything that reads this step's text as its own source). 'marker' (default): a structured JSON marker `{_skipped: true, step_id, reason}` -- detectable by a downstream `when:` or by code reading `.text`, instead of being indistinguishable from a real answer. 'empty': `text` is \"\" -- use when nothing downstream should read a skipped step's output at all. 'passthrough': the pre-0.10.209 behavior -- the upstream source's text forwarded unchanged, as if this step had actually run on it; opt into this only for a pipeline that already depends on that shape. Every shape still sets `skipped: true` and `skip_reason` on the step's own result either way.",
+              "enum": [
+                "marker",
+                "empty",
+                "passthrough"
+              ],
+              "title": "On Skip",
+              "type": "string"
+            },
             "regex": {
               "anyOf": [
                 {
@@ -15090,7 +15873,7 @@
         },
         "_MCPServerSpec": {
           "additionalProperties": true,
-          "description": "MCP server spec, shared by `mcp_call.server`, `tool_use_loop.mcp_servers[]`, and\n`plan.executor.mcp_servers`. Exactly one of (`name` + transport fields) or\n`server_resource_key` is required -- enforced at runtime (_resolve_mcp_server_cfg), not\nby this schema, since a discriminated sub-union here would need its own tag field this\nspec doesn't have.",
+          "description": "MCP server spec, shared by `mcp_call.server`, `tool_use_loop.mcp_servers[]`,\n`plan.executor.mcp_servers`, and `route`/`conditional_route`'s `specialists[].mcp_servers`.\nExactly one of (`name` + transport fields) or `server_resource_key` is required --\nenforced at runtime (_resolve_mcp_server_cfg), not by this schema, since a discriminated\nsub-union here would need its own tag field this spec doesn't have.",
           "properties": {
             "bearer_env": {
               "anyOf": [
@@ -15515,6 +16298,17 @@
               "default": null,
               "description": "Negate the predicate's result.",
               "title": "Not"
+            },
+            "on_skip": {
+              "default": "marker",
+              "description": "Shape of a SKIPPED step's own `text` (and downstream of it, anything that reads this step's text as its own source). 'marker' (default): a structured JSON marker `{_skipped: true, step_id, reason}` -- detectable by a downstream `when:` or by code reading `.text`, instead of being indistinguishable from a real answer. 'empty': `text` is \"\" -- use when nothing downstream should read a skipped step's output at all. 'passthrough': the pre-0.10.209 behavior -- the upstream source's text forwarded unchanged, as if this step had actually run on it; opt into this only for a pipeline that already depends on that shape. Every shape still sets `skipped: true` and `skip_reason` on the step's own result either way.",
+              "enum": [
+                "marker",
+                "empty",
+                "passthrough"
+              ],
+              "title": "On Skip",
+              "type": "string"
             },
             "regex": {
               "anyOf": [
@@ -16186,6 +16980,17 @@
               "default": null,
               "description": "Negate the predicate's result.",
               "title": "Not"
+            },
+            "on_skip": {
+              "default": "marker",
+              "description": "Shape of a SKIPPED step's own `text` (and downstream of it, anything that reads this step's text as its own source). 'marker' (default): a structured JSON marker `{_skipped: true, step_id, reason}` -- detectable by a downstream `when:` or by code reading `.text`, instead of being indistinguishable from a real answer. 'empty': `text` is \"\" -- use when nothing downstream should read a skipped step's output at all. 'passthrough': the pre-0.10.209 behavior -- the upstream source's text forwarded unchanged, as if this step had actually run on it; opt into this only for a pipeline that already depends on that shape. Every shape still sets `skipped: true` and `skip_reason` on the step's own result either way.",
+              "enum": [
+                "marker",
+                "empty",
+                "passthrough"
+              ],
+              "title": "On Skip",
+              "type": "string"
             },
             "regex": {
               "anyOf": [

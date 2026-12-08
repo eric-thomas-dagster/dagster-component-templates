@@ -574,9 +574,15 @@ attributes:
 The ops above (`plan`, `best_of_n`, `cascade`, `verify`, `eval`, `decide`, `approve`) are about *whether to trust* a model's output and
 *who is accountable* for acting on it. Two step-level keys work on **any** op:
 
-- **`when:`** run the step only if a condition on an earlier step holds; otherwise it is recorded as `skipped` (text passed through, no model
-  call). `{source: <step id>, field: <result key — default: its text>, equals | in | contains | regex | gt | gte | lt | lte | truthy | falsy, not: true}`.
+- **`when:`** run the step only if a condition on an earlier step holds; otherwise it is recorded as `skipped: true` (no model
+  call). `{source: <step id>, field: <result key — default: its text>, equals | in | contains | regex | gt | gte | lt | lte | truthy | falsy, not: true,
+  on_skip: marker | empty | passthrough}`.
   This is how you "review only the exceptions": `approve` with `when: {source: decision, field: outcome, equals: needs_review}`.
+  `on_skip` shapes a skipped step's own `text` (default `marker`: a structured `{_skipped: true, step_id, reason}` JSON marker, so a
+  downstream step reading `.text` can't mistake a skip for a real answer) — `empty` emits `""` instead (when nothing downstream should
+  read it at all), `passthrough` forwards the upstream source's text unchanged (the only pre-0.10.209 behavior; opt in only if a
+  pipeline already depends on that shape). `skipped`/`skip_reason` are always set regardless of `on_skip`, so a downstream `when:`
+  can branch on the skip itself either way.
 - **`policy:`** a step-level policy that **narrows** the pipeline `policy:` — it can only be *more* restrictive, never less (every check must
   pass the pipeline policy first). Its `budget:` counts only what that step spends. Use it to give `triage` read-only tools and `publish` none.
 
@@ -636,10 +642,12 @@ Router LLM picks a specialist by name via tool-call; specialist LLM answers.
 
 **`per_item: true`** parses the source as a list (same rule `map`/`invoke_component` use: a JSON array, a dict with a `data`/`items`/`results`/`values` list, else non-empty lines) and runs a fresh router decision + specialist answer for each item — two model calls per item, so prefer a cheap model for the router. `max_concurrent` thread-pools the per-item calls; `output_join` shapes the joined `text` the same way `map`'s does (`records` merges `{item, selected_specialist, router_reasoning, routing_source, text}` per item into one JSON array, directly readable by a downstream `synthesize`/`map`/`reduce`). Metadata gains `routing_counts` (`{specialist_name: count}`), `n_items`, `n_fallbacks` — `n_llm_calls`/`cost_usd`/`tokens_total`/`latency_ms` cover every router + specialist call across all items.
 
+**Tool-using specialists.** A specialist can declare `mcp_servers: [...]` (same shape as `tool_use_loop.mcp_servers`, plus `max_iterations`, `allowed_tools`, `on_allowed_tools_unmatched`, `required_tool_calls`, `on_required_tool_calls_missing`, `finalize_tool_name` — all optional, same meaning as `tool_use_loop`'s own fields) to run as a real tool-use loop instead of a plain completion when the router picks it — the same tool-calling machinery `tool_use_loop` steps use, not a second implementation. A specialist without `mcp_servers` is unchanged: a plain completion. The result's `tool_call_trace`/`n_tool_calls` only appear when the picked specialist actually used tools.
+
 | Field | Required | Default | Description |
 |---|---|---|---|
 | `router` | ✅ | — | LLM sub-config for the router — see above. |
-| `specialists` | ✅ | — | List of specialist LLMs (2+). Each: `{name, description, model, ...LLM sub-config}`. `name` must be a valid identifier (used as a tool-call name); `description` seeds the router's routing decision. |
+| `specialists` | ✅ | — | List of specialist LLMs (2+). Each: `{name, description, model, ...LLM sub-config, mcp_servers?}`. `name` must be a valid identifier (used as a tool-call name); `description` seeds the router's routing decision. `mcp_servers` (optional) makes this ONE specialist a tool-using agent — see "Tool-using specialists" above. |
 | `fallback` |  | — | Specialist name to fall back to if the router can't pick. If unset and the router fails, an exception is raised (`per_item`: the error names the item). |
 | `include_reasoning` |  | `true` | If true, the router asks for a free-text `reasoning` field alongside the tool call and surfaces it as the `router_reasoning` metadata field. |
 | `per_item` |  | `false` | Route a list source one item at a time instead of once for the whole batch. |
@@ -766,6 +774,42 @@ registering resource component.
 
 See [`resources/skill_resource`](../../../resources/skill_resource/README.md) for how to
 register a skill (from a git repo or a local directory) and share it across components.
+
+#### A per-run tool server learning the run id: use MCP's own `_meta`, not an env var
+
+A tool server behind `mcp_call`/`tool_use_loop`/`delegate` (or `plan.executor.mcp_servers`) that needs
+to key its own state on "which Dagster run called me" (a ledger entry, a practice-mode outcome record,
+an idempotency key) should read it from MCP's own out-of-band request metadata, **not** ask for a
+`{run_id}` templated into its `env:`. This component already sends it on every real MCP tool call —
+`_call_mcp_tool_async` passes `meta={"dagster_run_id": run_id}` to `session.call_tool(...)`
+(confirmed in place for `mcp_call`, `tool_use_loop`, and `delegate`'s MCP invocation path alike) —
+so a server built against the real MCP SDK/FastMCP reads it straight back out on its own `Context`:
+
+```python
+def _run_id_from(ctx) -> Optional[str]:
+    # ctx is MCP's Context, type-annotated so the framework injects it -- never a tool argument
+    # a prompt supplies.
+    meta = getattr(getattr(ctx, "request_context", None), "meta", None)
+    return meta.get("dagster_run_id") if isinstance(meta, dict) else getattr(meta, "dagster_run_id", None)
+
+@mcp.tool()
+def my_tool(some_arg: str, ctx: Context) -> dict:
+    run_id = _run_id_from(ctx)
+    ...
+```
+
+This is the same pattern [`assets/ai/github_pr_tools`](../github_pr_tools/README.md) and
+[`assets/ai/checkpoint`](../checkpoint/README.md) use for their own ledger-keyed tools, and it's the
+recommended mechanism for this — not a `{run_id}` placeholder templated into `mcp_servers[].env`,
+which this component deliberately does NOT offer. An env var baked at server-startup time is a
+weaker, spoofable substitute for the same information MCP's protocol already carries out-of-band on
+every call: it would have to be set once per stdio subprocess launch (wrong for any transport that
+isn't a fresh-per-call stdio server, and stale the moment a server is shared via
+`server_resource_key` across more than one call), and nothing stops a prompt-constructed tool
+argument from claiming to be a DIFFERENT run's id if a server were to accept it as one instead. Use
+`_meta` even though it means writing a few lines against the real MCP SDK rather than reading
+`os.environ["DAGSTER_RUN_ID"]` — this is the one mechanism that can't be spoofed by anything the
+model itself controls.
 
 ### `op: handoff`
 
@@ -927,7 +971,7 @@ Batch-level by default — same `per_item` option as `route`: set it to match/ro
 |---|---|---|---|
 | `conditions` | ✅ | — | List of `{when: {regex\|contains\|equals\|jsonpath: ...}, then: <specialist_name>}`. First match wins. |
 | `default` | ✅ | — | Specialist that runs when no condition matches. |
-| `specialists` | ✅ | — | List of `{name, description, model, api_key_env_var, system_prompt, temperature, max_tokens}` — same shape as `route`'s specialists. |
+| `specialists` | ✅ | — | List of `{name, description, model, api_key_env_var, system_prompt, temperature, max_tokens, mcp_servers?}` — same shape as `route`'s specialists, including the same optional `mcp_servers` tool-using-specialist support (see `op: route` above). |
 | `source` |  | Pipeline's original input | Upstream to inspect. **Not** "whatever step ran last" — same root-input default as every other op. |
 | `per_item` |  | `false` | Match/route a list source one item at a time instead of once for the whole batch. |
 | `max_concurrent` |  | `1` | `per_item` only: thread-pool workers for the per-item specialist calls. |
@@ -1374,6 +1418,27 @@ sacrificing either lineage accuracy or race-condition safety. This replaces an e
 README that no parallelism recovery was possible at all — nesting `DynamicOutput`/`.map()`/`.collect()` inside
 one link of the round chain closes that gap for genuinely independent tasks; only this narrower, round-level
 boundary remains.
+
+**A blocking task failure (`verifier` + `on_fail: fail`) halts the round chain immediately, not at the last
+round.** `verifier:` is this op's real per-task output check (an LLM-judge/regex/json/contains verdict on
+each task's own result — the closest thing a `plan` step has to "a blocking check tied to one round's task
+output"). When a task fails it and `max_replans` is exhausted, `on_fail: fail` raises right there, from that
+round's own collector op — every LATER round (which would otherwise have run as a real, but pointless, Dagster
+op doing nothing) never runs at all, because the raising op never returns a value and nothing chained after it
+gets an input. This is a real fix, not just a framing difference: before it, `on_fail: fail` only ever raised
+at the LAST round (`round_N`), so a failure at round 2 of an 8-round plan still burned 6 more real op
+executions before the run was ever marked failed. `on_fail: continue` (the default) is unaffected — it's not a
+blocking gate, so every remaining round still runs through to a best-effort synthesis over whatever tasks did
+succeed, same as before this fix.
+
+This is implemented as op-failure propagation, not a mid-run Dagster `AssetCheckResult` query, because there is
+no asset to query one against: a `per_step_ops: true` pipeline's declared assets are ALL emitted together by
+ONE terminal extract op, after every round (including every `plan` step's own round chain) has finished —
+nothing in this chain materializes mid-run, so Dagster's own check evaluation (blocking or not) has no asset
+yet to run against at the point a task fails. If you need a genuinely external, re-usable blocking check against
+one of this pipeline's declared OUTPUT assets, write an ordinary `@dg.asset_check` targeting it (see
+`asset_checks/` for examples in this repo) — it still only evaluates after the whole run's assets exist, same
+as any Dagster asset check; it cannot gate a round that hasn't happened yet, for the same reason.
 
 ### `op: decide`
 

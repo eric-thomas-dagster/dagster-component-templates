@@ -146,6 +146,46 @@ def test_replan_after_task_failure_produces_the_right_remaining_work(mod, fake_l
     assert [s["ok"] for s in out["steps"]] == [False, True]
 
 
+def test_blocking_failure_halts_immediately_instead_of_running_every_remaining_round(mod, fake_litellm):
+    """on_fail: fail + a verifier that fails with no replan budget left: the run must halt AT THE ROUND the
+    task failed, not after every remaining round has executed as a silent no-op. Before this fix, on_fail:
+    fail only ever raised at round_index == max_steps -- rounds 2 and 3 here would still have run (as real
+    Dagster ops doing nothing) before the failure was ever surfaced."""
+    fake_litellm.reply(plan_json("try the flaky approach", "never reached", "also never reached"))
+    fake_litellm.reply("garbage")  # s1 fails the verifier; max_replans=0 means this is a hard stop, right here
+    result = run(comp(mod, steps=[{
+        "id": "p", "op": "plan", "model": "m", "max_steps": 3, "max_replans": 0, "on_fail": "fail",
+        "verifier": {"kind": "regex", "pattern": "^OK"},
+    }]), raise_on_error=False)
+    assert not result.success
+    step_keys = [e.step_key for e in result.all_events if e.step_key]
+    assert any("round_1_task[s1]" in k for k in step_keys)
+    assert any("round_1_collect" in k for k in step_keys)
+    # rounds 2 and 3 never ran at all -- the failure halted the chain right at round 1's own collector, not
+    # three rounds later.
+    assert not any("round_2" in k for k in step_keys)
+    assert not any("round_3" in k for k in step_keys)
+    assert len(fake_litellm.calls) == 2  # planner + s1's execution only -- no replan, no later round, no synthesis
+
+
+def test_on_fail_continue_still_runs_every_round_to_completion(mod, fake_litellm):
+    """The default on_fail: continue is NOT a blocking gate -- a failed task with no replan budget left still
+    lets the remaining round(s) run through to a best-effort synthesis over whatever succeeded, same as
+    before this fix (only on_fail: fail changes behavior)."""
+    fake_litellm.reply(plan_json("task one", "task two"))
+    fake_litellm.reply("OK: fact found")  # s1 (round 1) passes the verifier
+    fake_litellm.reply("garbage")  # s2 (round 2) fails the verifier; max_replans=0 -- a hard stop, but on_fail is 'continue'
+    fake_litellm.reply("FINAL (best effort)")  # round 3 (last): synthesis still runs over s1's result
+    result = run(comp(mod, steps=[{
+        "id": "p", "op": "plan", "model": "m", "max_steps": 3, "max_replans": 0,
+        "verifier": {"kind": "regex", "pattern": "^OK"},
+    }]))
+    assert result.success
+    out = result.asset_value("p_p")
+    assert out["status"] == "failed" and out["text"] == "FINAL (best effort)"
+    assert [s["ok"] for s in out["steps"]] == [True, False]
+
+
 def test_task_retry_policy_actually_retries(mod, fake_litellm):
     """A transient executor failure is retried per task_retry_policy_max_retries, via a real op-level RetryPolicy
     scoped to just the ONE failing task's mapped op -- a precision improvement over retrying a whole round's

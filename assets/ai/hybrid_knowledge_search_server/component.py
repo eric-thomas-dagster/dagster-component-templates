@@ -1056,6 +1056,11 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
                 # "which pipeline built this chunk", never a citable reference to the source page.
                 "source": meta.get("url") or meta.get("title") or meta.get("source_asset_key"), "doc_id": meta.get("source_id"),
                 "source_version": meta.get("source_version"), "source_code_version": meta.get("source_code_version"),
+                # The real producing asset's key, kept separate from "source" (now the citable page
+                # URL/title) -- a receipt's source_asset_key must stay the pipeline/knowledge-base asset
+                # key regardless of what "source" is for citation, or item_feedback(asset_key) joins
+                # against the URL and finds nothing (the real reported regression).
+                "source_asset_key": meta.get("source_asset_key"),
             })
         return out, eligible_count
 
@@ -1411,7 +1416,7 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
         if (self.receipts_db_path or self.receipts_sql_url_env_var) and vector_hits:
             items = [
                 {
-                    "item_id": h["chunk_id"], "source_asset_key": h.get("source"),
+                    "item_id": h["chunk_id"], "source_asset_key": h.get("source_asset_key"),
                     "source_version": h.get("source_version"), "source_code_version": h.get("source_code_version"),
                     "rank": rank, "score": h.get("score"),
                 }
@@ -1422,7 +1427,9 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
                 sql_schema=self.receipts_sql_schema, sql_table_prefix=self.receipts_sql_table_prefix,
             )
             result["receipt_id"] = writer.record_retrieval(
-                context_name=self._vector_cfg()["collection_name"],
+                # context_name identifies the knowledge base/pipeline the receipt belongs to -- the
+                # vector table name is an implementation detail, not what item_feedback()'s caller scopes by.
+                context_name=self.knowledge_base or self._vector_cfg()["collection_name"],
                 items=items,
                 eligible_count=eligible_count,
                 query_hash=hashlib.sha256(query.encode("utf-8")).hexdigest(),
@@ -1635,6 +1642,8 @@ class HybridKnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable
 
         if self.mcp_server_resource_key:
             mcp_env: Dict[str, str] = {"HYBRID_KG_SEARCH_MAX_RESULTS": str(self.max_results)}
+            if self.knowledge_base:
+                mcp_env["HYBRID_KG_SEARCH_KNOWLEDGE_BASE"] = self.knowledge_base
             if self.receipts_db_path:
                 mcp_env["HYBRID_KG_SEARCH_RECEIPTS_DB_PATH"] = self.receipts_db_path
             if self.receipts_sql_url_env_var:
@@ -1843,7 +1852,9 @@ def main(argv: Optional[List[str]] = None) -> None:
     HYBRID_KG_SEARCH_RECEIPTS_DB_PATH (optional -- enables receipt recording + record_feedback).
     HYBRID_KG_SEARCH_RECEIPTS_SQL_URL_ENV_VAR / _SQL_SCHEMA / _SQL_TABLE_PREFIX (optional --
     alternative to HYBRID_KG_SEARCH_RECEIPTS_DB_PATH for Dagster+ Hybrid; at most one of the two).
-    HYBRID_KG_SEARCH_RUN_ID (optional -- stamped onto each receipt's dagster_run_id column)."""
+    HYBRID_KG_SEARCH_RUN_ID (optional -- stamped onto each receipt's dagster_run_id column),
+    HYBRID_KG_SEARCH_KNOWLEDGE_BASE (optional -- the knowledge base's own identifying asset key;
+    falls back to vector_store.collection_name when unset)."""
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(message)s")
     collection_name = os.environ.get("HYBRID_KG_SEARCH_VECTOR_COLLECTION_NAME")
     if not collection_name:
@@ -1886,6 +1897,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     }
     resource = HybridKnowledgeSearchResource(
         vector_store=_drop_none(vector_store), graph=_drop_none(graph),
+        knowledge_base=os.environ.get("HYBRID_KG_SEARCH_KNOWLEDGE_BASE"),
         max_results=int(os.environ.get("HYBRID_KG_SEARCH_MAX_RESULTS", "50")),
         receipts_db_path=os.environ.get("HYBRID_KG_SEARCH_RECEIPTS_DB_PATH"),
         receipts_sql_url_env_var=os.environ.get("HYBRID_KG_SEARCH_RECEIPTS_SQL_URL_ENV_VAR"),

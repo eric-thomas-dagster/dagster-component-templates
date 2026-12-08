@@ -731,6 +731,17 @@ class KnowledgeSearchResource(dg.ConfigurableResource):
         default=None, description="provider='lancedb' only -- passed through unmodified to lancedb.connect(storage_options=...) (e.g. S3/GCS/Azure credentials for a remote URI). Ignored by every other provider.",
     )
     collection_name: str = Field(description="Collection/index name the knowledge base was written to.")
+    knowledge_base: Optional[str] = Field(
+        default=None,
+        description=(
+            "The knowledge base's own identifying name -- typically the write_vector_store asset's "
+            "own asset key (e.g. 'dagster_docs_kb'). When set, this is what gets recorded as each "
+            "receipt's context_name and item's source_asset_key, instead of collection_name (a vector "
+            "store implementation detail) and instead of 'source' (now the citable page URL/title) -- "
+            "so store.item_feedback(<this value>) finds the rated items a pipeline rebuild is scoped "
+            "by. Falls back to collection_name when unset."
+        ),
+    )
     api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the vector store's API key (pinecone/qdrant).")
     embed_provider: Literal["sentence_transformers", "openai", "cohere", "litellm"] = Field(default="sentence_transformers", description="Must match the embed provider the knowledge base was built with.")
     embed_model: Optional[str] = Field(default=None, description="Must match the embed model the knowledge base was built with.")
@@ -840,7 +851,9 @@ class KnowledgeSearchResource(dg.ConfigurableResource):
                 sql_schema=self.receipts_sql_schema, sql_table_prefix=self.receipts_sql_table_prefix,
             )
             receipt_id = writer.record_retrieval(
-                context_name=self.collection_name,
+                # context_name identifies the knowledge base/pipeline the receipt belongs to -- the
+                # vector collection name is an implementation detail, not what item_feedback()'s caller scopes by.
+                context_name=self.knowledge_base or self.collection_name,
                 items=items,
                 eligible_count=eligible_count,
                 query_hash=hashlib.sha256(query.encode("utf-8")).hexdigest(),
@@ -1039,6 +1052,7 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
             provider=self.provider,
             connection_string=self.connection_string,
             collection_name=self.collection_name,
+            knowledge_base=self.knowledge_base,
             api_key_env_var=self.api_key_env_var,
             embed_provider=self.embed_provider,
             embed_model=self.embed_model,
@@ -1063,6 +1077,8 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
                 "KNOWLEDGE_SEARCH_TEXT_METADATA_KEY": self.text_metadata_key,
                 "KNOWLEDGE_SEARCH_DEMO_MODE": "1" if self.demo_mode else "0",
             }
+            if self.knowledge_base:
+                mcp_env["KNOWLEDGE_SEARCH_KNOWLEDGE_BASE"] = self.knowledge_base
             if self.connection_string:
                 mcp_env["KNOWLEDGE_SEARCH_CONNECTION_STRING"] = self.connection_string
             if self.vector_bucket_name:
@@ -1246,7 +1262,9 @@ def main(argv: Optional[List[str]] = None) -> None:
     KNOWLEDGE_SEARCH_RECEIPTS_DB_PATH (optional -- enables receipt recording + record_feedback),
     KNOWLEDGE_SEARCH_RECEIPTS_SQL_URL_ENV_VAR / _SQL_SCHEMA / _SQL_TABLE_PREFIX (optional --
     alternative to KNOWLEDGE_SEARCH_RECEIPTS_DB_PATH for Dagster+ Hybrid; at most one of the two),
-    KNOWLEDGE_SEARCH_RUN_ID (optional -- stamped onto each receipt's dagster_run_id column)."""
+    KNOWLEDGE_SEARCH_RUN_ID (optional -- stamped onto each receipt's dagster_run_id column),
+    KNOWLEDGE_SEARCH_KNOWLEDGE_BASE (optional -- the knowledge base's own identifying asset key;
+    falls back to KNOWLEDGE_SEARCH_COLLECTION_NAME when unset)."""
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(message)s")  # stdout is the MCP channel
     collection_name = os.environ.get("KNOWLEDGE_SEARCH_COLLECTION_NAME")
     if not collection_name:
@@ -1255,6 +1273,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         provider=os.environ.get("KNOWLEDGE_SEARCH_PROVIDER", "chromadb"),
         connection_string=os.environ.get("KNOWLEDGE_SEARCH_CONNECTION_STRING"),
         collection_name=collection_name,
+        knowledge_base=os.environ.get("KNOWLEDGE_SEARCH_KNOWLEDGE_BASE"),
         api_key_env_var=os.environ.get("KNOWLEDGE_SEARCH_API_KEY_ENV_VAR"),
         embed_provider=os.environ.get("KNOWLEDGE_SEARCH_EMBED_PROVIDER", "sentence_transformers"),
         embed_model=os.environ.get("KNOWLEDGE_SEARCH_EMBED_MODEL"),

@@ -3,16 +3,27 @@ mocking -- sqlite3 is stdlib), with _query_vector_store/_embed_query monkeypatch
 tests don't need a real chromadb/embeddings install or a real graph file -- the thing under
 test is the receipts/quarantine logic on the vector side of search(), not vector-store dispatch
 or graph traversal (already covered by test_hybrid_knowledge_search_server.py)."""
+import importlib.util
 import sqlite3
+from pathlib import Path
 
 import pytest
 
 from .conftest import load_component_module
 
+_CONTEXT_RECEIPT_STORE_PY = Path(__file__).resolve().parents[4] / "resources" / "context_receipt_store" / "component.py"
+
 
 @pytest.fixture()
 def mod():
     return load_component_module()
+
+
+def _load_context_receipt_store_module():
+    spec = importlib.util.spec_from_file_location("context_receipt_store_for_feedback_regression_test", _CONTEXT_RECEIPT_STORE_PY)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def _patch_vector_internals(monkeypatch, mod, hits):
@@ -131,7 +142,7 @@ def test_search_mode_vector_records_a_receipt_and_returns_receipt_id(mod, monkey
     hits = [_hit("c1"), _hit("c2")]
     _patch_vector_internals(monkeypatch, mod, hits)
     db_path = str(tmp_path / "receipts.sqlite3")
-    resource = _resource(mod, receipts_db_path=db_path)
+    resource = _resource(mod, receipts_db_path=db_path, knowledge_base="kb")
     result = resource.search("what is the return policy?", top_k=2, mode="vector")
     assert "receipt_id" in result and result["receipt_id"]
 
@@ -143,6 +154,40 @@ def test_search_mode_vector_records_a_receipt_and_returns_receipt_id(mod, monkey
     assert receipt["eligible_count"] == 2
     items = conn.execute("SELECT * FROM context_receipt_items WHERE receipt_id = ?", (result["receipt_id"],)).fetchall()
     assert {i["item_id"] for i in items} == {"c1", "c2"}
+    # The real reported regression: source_asset_key must stay the producing pipeline/knowledge-base
+    # asset key from chunk metadata, never the citable "source" (page URL) item 10 introduced --
+    # otherwise store.item_feedback(<knowledge base asset key>) finds nothing.
+    assert {i["source_asset_key"] for i in items} == {"kb_asset"}
+
+
+def test_item_feedback_finds_rated_chunks_by_knowledge_base_asset_key_not_by_source_url(mod, monkeypatch, tmp_path):
+    """End-to-end regression test for the reported bug: 6 searches (same query), 5 thumbs_down
+    recorded, then a real ContextReceiptStore.item_feedback() call scoped by the knowledge base's
+    own asset key (what a rebuild pipeline actually scopes by) must see the ratings -- scoping by
+    the chunk's citable source URL (what 0.10.212 accidentally recorded instead) must not."""
+    store_mod = _load_context_receipt_store_module()
+
+    hits = [_hit("c1", source_asset_key="dagster_docs_kb"), _hit("c2", source_asset_key="dagster_docs_kb")]
+    for h in hits:
+        h["metadata"]["url"] = "https://dagster.io/docs/guides/test/asset-checks"
+    _patch_vector_internals(monkeypatch, mod, hits)
+    db_path = str(tmp_path / "receipts.sqlite3")
+    resource = _resource(mod, receipts_db_path=db_path, knowledge_base="dagster_docs_kb")
+
+    receipt_ids = []
+    for _ in range(6):
+        result = resource.search("q", top_k=4, mode="vector")
+        receipt_ids.append(result["receipt_id"])
+    for rid in receipt_ids[:5]:
+        resource.record_feedback(rid, "thumbs_down")
+
+    store = store_mod.ContextReceiptStore(db_path)
+    fb = store.item_feedback("dagster_docs_kb")
+    assert fb["c1"]["retrievals"] == 6
+    assert fb["c1"]["rated"] == 5
+
+    fb_by_url = store.item_feedback("https://dagster.io/docs/guides/test/asset-checks")
+    assert fb_by_url == {}
 
 
 def test_receipt_never_contains_the_raw_query_or_chunk_text(mod, monkeypatch, tmp_path):

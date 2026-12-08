@@ -92,7 +92,7 @@ def test_search_records_a_receipt_and_returns_receipt_id(mod, monkeypatch, tmp_p
     hits = [_hit("c1"), _hit("c2")]
     _patch_search_internals(monkeypatch, mod, hits)
     db_path = str(tmp_path / "receipts.sqlite3")
-    resource = mod.KnowledgeSearchResource(provider="chromadb", collection_name="kb", receipts_db_path=db_path)
+    resource = mod.KnowledgeSearchResource(provider="chromadb", collection_name="kb", receipts_db_path=db_path, knowledge_base="kb")
     result = resource.search("what is the return policy?", top_k=2)
     assert "receipt_id" in result and result["receipt_id"]
 
@@ -104,6 +104,10 @@ def test_search_records_a_receipt_and_returns_receipt_id(mod, monkeypatch, tmp_p
     assert receipt["eligible_count"] == 2
     items = conn.execute("SELECT * FROM context_receipt_items WHERE receipt_id = ?", (result["receipt_id"],)).fetchall()
     assert {i["item_id"] for i in items} == {"c1", "c2"}
+    # source_asset_key must stay the producing pipeline/knowledge-base asset key from chunk
+    # metadata, never the citable "source" (page URL) item 10 introduced -- this server already
+    # kept the two separate (unlike the hybrid server's real reported regression), lock it in.
+    assert {i["source_asset_key"] for i in items} == {"kb_asset"}
 
 
 def test_receipt_stamps_dagster_run_id_when_resource_has_one(mod, monkeypatch, tmp_path):

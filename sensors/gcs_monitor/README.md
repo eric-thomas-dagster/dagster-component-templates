@@ -54,7 +54,7 @@ Perfect for:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `blob_pattern` | `str` | `".*"` | Regex pattern to match object names relative to the prefix (e.g., '.*\.parquet$') |
+| `blob_pattern` | `str` | `".*"` | Regex pattern to match object names relative to the prefix (e.g., '.*\.parquet$'). Also accepts `file_pattern` as a config key (the cross-component canonical name for this concept -- see FIELD_CONVENTIONS.md's 'Pattern matching' section). |
 | `project` | `str` | — | GCP project ID. Uses the project from ADC if not set. |
 | `dynamic_partitions_name` | `str` | — | Required when partition_mode is 'dynamic_partition' or 'both'. Must match the asset's `dynamic_partition_name:` field. |
 

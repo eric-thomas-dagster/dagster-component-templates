@@ -286,6 +286,94 @@ def my_asset(context) -> pd.DataFrame:
 
 For non-DataFrame producers, return `MaterializeResult(metadata={...})`.
 
+## Credential / secret fields
+
+| Canonical | Type | Use when |
+|---|---|---|
+| `<thing>_env_var` | `Optional[str]` | The value comes from an environment variable at run time (e.g. `connection_env_var`, `api_key_env_var`, `username_env_var`, `password_env_var`). Never accept the literal secret value in a field — always the name of the env var holding it. |
+| `resource_key` | `Optional[str]` | The value comes from a registered Dagster resource instead. |
+
+Mark every `<thing>_env_var` field with `json_schema_extra={"ui:widget": "env_var"}` so a builder UI can render an env-var picker (not a plain text box) instead of a field that could be typed into directly with a literal secret. This marker already exists and is used by the `huggingface_*` components (e.g. `huggingface_model_asset`, `huggingface_inference_endpoint`) — reuse it, don't invent a new key:
+
+```python
+connection_env_var: Optional[str] = Field(
+    default=None,
+    description="Env var holding a SQLAlchemy connection URL.",
+    json_schema_extra={"ui:widget": "env_var"},
+)
+```
+
+(Separately, `"ui:widget": "secret"` / `"ui:widget": "password"` already mark the opposite case — a field that *does* accept a literal secret value directly, e.g. `aws_batch_workspace`'s `aws_secret_access_key`. Don't conflate the two: an `_env_var` field is always `"ui:widget": "env_var"`.)
+
+**Avoid:** `<thing>_env` (ambiguous — looks like it could hold the value itself rather than an env var *name*). `sql_asset`/`task_chain_asset` used `connection_env` historically; renamed to `connection_env_var` with a `validation_alias`/old-key fallback for back-compat.
+
+**Out of scope for this marker:** fields that hold a *dict* of env-var names rather than a single one (`headers_env: Dict[str, str]`, `mcp_env: Dict[str, str]` — widely used across the `assets/ai/*` MCP-server/agent components to pass several named headers/env vars through to a subprocess or HTTP call). These are a different shape than a single secret reference and aren't part of this convention; don't rename or re-mark them as part of a credential-naming pass.
+
+## Pattern matching
+
+For a sensor that matches a regex against an object's key/blob-name/file-path relative to a
+prefix/directory (file-arrival and cloud-storage monitors):
+
+| Canonical | Notes |
+|---|---|
+| `file_pattern` | New components: use this, regardless of whether the underlying store calls it a "key", "blob", or "file". |
+
+`key_pattern` (`s3_monitor`, S3's own "key" terminology) and `blob_pattern` (`gcs_monitor`,
+`firebase_storage_monitor`, GCS/Firebase's own "blob" terminology) are existing, unchanged field
+names — each also accepts `file_pattern` as a config key via `validation_alias=AliasChoices(...)`,
+so a form/mapper can always write `file_pattern` and have it resolve correctly regardless of which
+backend the component targets.
+
+**Not unified (different concept, despite overlapping names elsewhere in the registry):**
+- `sftp_monitor`'s `file_pattern` is **glob**-style (`'*.csv'`), not regex, despite the identical
+  field name — a pre-existing same-name-different-semantics inconsistency, not something this
+  alias should paper over. Flagged for a future fix (change `sftp_monitor` to regex, or rename its
+  field to something like `file_glob`), not resolved here.
+
+## Asset selection (list vs. single vs. selector DSL) -- NOT unified, by design
+
+`asset_keys: List[str]` (`cron_schedule`, `schedules/asset_job` -- already consistent with each
+other), `asset_key: str` (`freshness_check`), and `monitored_selection: Union[str, List[str]]`
+(`asset_to_job_trigger_sensor`) all mention "asset selection" but are not synonyms:
+
+- `freshness_check` only ever checks **one** table/asset by design -- `asset_key` singular is
+  correct here, matching the repo's existing `column` (singular) vs. `columns` (plural) convention,
+  not an inconsistency to fix.
+- `monitored_selection` resolves through a richer selector DSL (e.g. `"group:electricera_snowpipes"`),
+  not just a flat list of literal keys -- aliasing it to `asset_keys` would silently drop that
+  capability for anyone who switched to the "canonical" name expecting it to still support selectors.
+
+Pick the field shape (`_asset_key` singular, `_asset_keys` plural list, or a selector-DSL field) that
+matches your component's actual cardinality and selection richness; don't force every asset-list-like
+field to the same name.
+
+## Timezone fields -- NOT unified, by design
+
+`cron_schedule` has both `execution_timezone` (when the schedule's cron **tick itself fires**,
+passed to `build_schedule_from_partitioned_job`) and `partition_timezone` / the multi-axis
+`partition_dimensions[].timezone` (what timezone the **partition windows** roll over in). These
+are genuinely different concepts that happen to share the word "timezone" -- aliasing them
+together would silently change partition data-windowing semantics when someone only meant to
+adjust when the schedule ticks, or vice versa. Keep them distinct in any new component too.
+
+## Timestamp / watermark columns -- NOT unified, by design
+
+`freshness_check.timestamp_column` (`MAX(timestamp_column)` compared against a max-lag threshold
+-- must be time-typed) and `sql_monitor.watermark_column` (`WHERE {watermark_column} > :watermark`
+for incremental polling/dedup -- commonly an integer id or sequence column, not necessarily a
+timestamp at all) serve different purposes despite both often holding a time value. Don't alias
+these together; pick the name that matches what the column is actually used for.
+
+## AWS region fields
+
+`region_name` is the canonical spelling for new AWS-touching components (the large majority --
+50+ existing components already use it). `aws_region` (+ a sibling `aws_region_env_var` on several
+components, e.g. `deferred_external_job`) is an established second spelling used across ~20
+components; it is NOT being renamed or aliased here -- that sweep would touch 70+ files for a
+cosmetic-only inconsistency and isn't worth the risk/diff size in one pass. `region`/`location` on
+non-AWS components (GCP's `location`, Rivery/New Relic/Chronicle/Talend's `region`, etc.) are a
+different concept (not an AWS region) and should never be folded into this group.
+
 ## Renaming fields
 
 Just rename. The registry isn't widely deployed yet, so YAML in the wild is rare. If a renamed field needs backward compatibility later (e.g. after public launch), add `validation_alias=AliasChoices(new, old)` then — but keep the surface clean for now.

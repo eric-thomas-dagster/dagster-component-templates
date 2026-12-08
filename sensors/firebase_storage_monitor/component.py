@@ -11,7 +11,7 @@ from typing import Optional
 
 import dagster as dg
 from dagster._core.definitions.sensor_definition import DefaultSensorStatus
-from pydantic import Field
+from pydantic import AliasChoices, Field
 
 
 class FirebaseStorageMonitorComponent(dg.Component, dg.Model, dg.Resolvable):
@@ -40,7 +40,10 @@ class FirebaseStorageMonitorComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     blob_pattern: str = Field(
         default=".*",
-        description="Regex matched against the blob name relative to the prefix.",
+        description="Regex matched against the blob name relative to the prefix. Also accepts "
+        "`file_pattern` as a config key (the cross-component canonical name for this concept -- "
+        "see FIELD_CONVENTIONS.md's 'Pattern matching' section).",
+        validation_alias=AliasChoices("blob_pattern", "file_pattern"),
     )
     job_name: Optional[str] = Field(
         default=None,

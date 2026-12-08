@@ -32,7 +32,7 @@
     "key_pattern": {
       "type": "string",
       "label": "Key Pattern",
-      "description": "Regex pattern to match object keys (e.g., '.*\\.parquet$' for Parquet files)",
+      "description": "Regex pattern to match object keys (e.g., '.*\\.parquet$' for Parquet files). Also accepts `file_pattern` as a config key (the cross-component canonical name for this concept -- see FIELD_CONVENTIONS.md's 'Pattern matching' section).",
       "required": false,
       "default": ".*"
     },

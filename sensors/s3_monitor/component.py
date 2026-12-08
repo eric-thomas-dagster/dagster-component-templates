@@ -36,7 +36,7 @@ from dagster import (
     Model,
 )
 from dagster._core.definitions.sensor_definition import DefaultSensorStatus
-from pydantic import Field
+from pydantic import AliasChoices, Field
 
 
 # BEGIN dynamic-partition pruning (inlined per component; keep copies identical — see tests/test_dynamic_partition_pruning.py)
@@ -155,7 +155,10 @@ class S3MonitorSensorComponent(Component, Model, Resolvable):
 
     key_pattern: str = Field(
         default=".*",
-        description="Regex pattern to match object keys (e.g., '.*\\.parquet$' for Parquet files)"
+        description="Regex pattern to match object keys (e.g., '.*\\.parquet$' for Parquet files). "
+        "Also accepts `file_pattern` as a config key (the cross-component canonical name for this "
+        "concept -- see FIELD_CONVENTIONS.md's 'Pattern matching' section).",
+        validation_alias=AliasChoices("key_pattern", "file_pattern"),
     )
 
     job_name: str = Field(

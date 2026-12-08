@@ -47,7 +47,7 @@ Pair with a `firebase_resource` component in the same Dagster project.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `blob_pattern` | `str` | `".*"` | Regex matched against the blob name relative to the prefix. |
+| `blob_pattern` | `str` | `".*"` | Regex matched against the blob name relative to the prefix. Also accepts `file_pattern` as a config key (the cross-component canonical name for this concept -- see FIELD_CONVENTIONS.md's 'Pattern matching' section). |
 | `dynamic_partition_name` | `str` | — | If set, register detected blob names as dynamic partitions under this name and yield RunRequest(partition_key=<name>). |
 
 [//]: # (FIELDS:END)

@@ -1,0 +1,63 @@
+"""S3MonitorSensorComponent.key_pattern also accepts `file_pattern` as a config key (the
+cross-component canonical name for this concept, per FIELD_CONVENTIONS.md). Proven through the
+real Resolver/YAML load path, not just direct Python construction -- a class-level validator
+would NOT see this, since Dagster's Resolver validates raw YAML against its own type-derived
+shadow model first."""
+import importlib.util
+import pathlib
+
+import yaml
+from dagster.components.testing import create_defs_folder_sandbox
+
+ROOT = pathlib.Path(__file__).resolve().parents[3]
+
+
+def _load(rel: str, name: str):
+    spec = importlib.util.spec_from_file_location(name, ROOT / rel)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    import sys
+
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _write_defs(sb, tmp_path, monkeypatch, attrs):
+    _load("sensors/s3_monitor/component.py", "_fpa_s3_monitor")
+    (tmp_path / "fpa_shim_s3.py").write_text(
+        "import sys\nS3MonitorSensorComponent = sys.modules['_fpa_s3_monitor'].S3MonitorSensorComponent\n"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    d = sb.defs_folder_path / "f"
+    d.mkdir()
+    (d / "defs.yaml").write_text(
+        yaml.safe_dump({"type": "fpa_shim_s3.S3MonitorSensorComponent", "attributes": attrs})
+    )
+    return d
+
+
+def test_canonical_key_pattern_still_works(tmp_path, monkeypatch):
+    attrs = {
+        "sensor_name": "s3_sensor",
+        "bucket_name": "my-bucket",
+        "job_name": "my_job",
+        "key_pattern": r".*\.parquet$",
+    }
+    with create_defs_folder_sandbox() as sb:
+        d = _write_defs(sb, tmp_path, monkeypatch, attrs)
+        with sb.load_component_and_build_defs(defs_path=d) as (c, _defs):
+            assert c.key_pattern == r".*\.parquet$"
+
+
+def test_file_pattern_alias_resolves_to_key_pattern(tmp_path, monkeypatch):
+    attrs = {
+        "sensor_name": "s3_sensor",
+        "bucket_name": "my-bucket",
+        "job_name": "my_job",
+        "file_pattern": r".*\.csv$",
+    }
+    with create_defs_folder_sandbox() as sb:
+        d = _write_defs(sb, tmp_path, monkeypatch, attrs)
+        with sb.load_component_and_build_defs(defs_path=d) as (c, _defs):
+            assert c.key_pattern == r".*\.csv$"

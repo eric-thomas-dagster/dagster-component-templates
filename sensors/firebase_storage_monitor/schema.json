@@ -32,7 +32,7 @@
     "blob_pattern": {
       "type": "string",
       "label": "Blob Pattern",
-      "description": "Regex matched against the blob name relative to the prefix.",
+      "description": "Regex matched against the blob name relative to the prefix. Also accepts `file_pattern` as a config key (the cross-component canonical name for this concept -- see FIELD_CONVENTIONS.md's 'Pattern matching' section).",
       "required": false,
       "default": ".*"
     },

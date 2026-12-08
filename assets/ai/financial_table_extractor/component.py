@@ -542,6 +542,7 @@ class FinancialTableExtractorComponent(Component, Model, Resolvable):
     api_key_env_var: str = Field(
         default="OPENAI_API_KEY",
         description="Environment variable name holding the API key, used when classify_tables=True.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     llm_max_retries: int = Field(
         default=2,

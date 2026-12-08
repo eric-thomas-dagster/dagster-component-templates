@@ -21,7 +21,8 @@
       "type": "string",
       "label": "Token Env Var",
       "description": "Env var holding a Dagster+ API token with read access to this deployment.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "repo": {
       "type": "string",
@@ -33,7 +34,8 @@
       "type": "string",
       "label": "Github Token Env Var",
       "description": "Env var holding a GitHub token with read access to `repo`.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "github_api_base_url": {
       "type": "string",

@@ -43,7 +43,8 @@
       "type": "string",
       "label": "Github Token Env Var",
       "default": "GITHUB_TOKEN",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "minimum_interval_seconds": {
       "description": "Minimum seconds between sensor evaluations.",

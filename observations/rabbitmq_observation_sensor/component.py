@@ -13,8 +13,8 @@ class RabbitmqObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     queue_name: str = Field(description="RabbitMQ queue name")
     virtual_host: str = Field(default="/", description="RabbitMQ virtual host")
     port: int = Field(default=5672, description="AMQP port")
-    username_env_var: Optional[str] = Field(default=None, description="Env var with username")
-    password_env_var: Optional[str] = Field(default=None, description="Env var with password")
+    username_env_var: Optional[str] = Field(default=None, description="Env var with username", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: Optional[str] = Field(default=None, description="Env var with password", json_schema_extra={"ui:widget": "env_var"})
     check_interval_seconds: int = Field(default=60, description="Seconds between health checks")
     resource_key: Optional[str] = Field(default=None, description="Optional Dagster resource key.")
 

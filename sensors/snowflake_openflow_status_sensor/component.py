@@ -75,14 +75,14 @@ class SnowflakeOpenflowStatusSensorComponent(Component, Model, Resolvable):
         description="Optional Dagster job to trigger via RunRequest on each activity advance.",
     )
 
-    account_env_var: str = Field(default="SNOWFLAKE_ACCOUNT", description="Env var with Snowflake account.")
-    user_env_var: str = Field(default="SNOWFLAKE_USER", description="Env var with Snowflake username.")
-    password_env_var: Optional[str] = Field(default=None, description="Env var with Snowflake password.")
-    pat_env_var: Optional[str] = Field(default=None, description="Env var with Snowflake PAT.")
-    private_key_path_env_var: Optional[str] = Field(default=None, description="Env var with RSA private key path.")
-    private_key_passphrase_env_var: Optional[str] = Field(default=None, description="Env var with private-key passphrase.")
-    warehouse_env_var: Optional[str] = Field(default=None, description="Env var with Snowflake warehouse.")
-    role_env_var: Optional[str] = Field(default=None, description="Env var with Snowflake role.")
+    account_env_var: str = Field(default="SNOWFLAKE_ACCOUNT", description="Env var with Snowflake account.", json_schema_extra={"ui:widget": "env_var"})
+    user_env_var: str = Field(default="SNOWFLAKE_USER", description="Env var with Snowflake username.", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: Optional[str] = Field(default=None, description="Env var with Snowflake password.", json_schema_extra={"ui:widget": "env_var"})
+    pat_env_var: Optional[str] = Field(default=None, description="Env var with Snowflake PAT.", json_schema_extra={"ui:widget": "env_var"})
+    private_key_path_env_var: Optional[str] = Field(default=None, description="Env var with RSA private key path.", json_schema_extra={"ui:widget": "env_var"})
+    private_key_passphrase_env_var: Optional[str] = Field(default=None, description="Env var with private-key passphrase.", json_schema_extra={"ui:widget": "env_var"})
+    warehouse_env_var: Optional[str] = Field(default=None, description="Env var with Snowflake warehouse.", json_schema_extra={"ui:widget": "env_var"})
+    role_env_var: Optional[str] = Field(default=None, description="Env var with Snowflake role.", json_schema_extra={"ui:widget": "env_var"})
 
     minimum_interval_seconds: int = Field(default=120, description="Seconds between Telemetry polls.")
     lookback_minutes: int = Field(default=15, description="How far back to query TELEMETRY each tick.")

@@ -384,6 +384,7 @@ class StripeResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     api_key_env_var: str = Field(
         default="STRIPE_API_KEY",
         description="Env var holding a Stripe secret key (sk_test_... or sk_live_...).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_base_url: str = Field(
         default="https://api.stripe.com/v1",

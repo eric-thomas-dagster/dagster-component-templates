@@ -22,13 +22,15 @@
       "default": "GITHUB_TOKEN",
       "label": "Token Env Var",
       "description": "Env var holding the primary GitHub token (reads, checks CI).",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "reviewer_token_env_var": {
       "type": "string",
       "label": "Reviewer Token Env Var",
       "description": "Env var holding a SECOND GitHub token (a distinct bot/user identity with write access) -- required to actually record an approval. GitHub blocks a PR's own author approving it.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "reviewer_login": {
       "type": "string",
@@ -61,7 +63,8 @@
       "default": "SLACK_BOT_TOKEN",
       "label": "Slack Bot Token Env Var",
       "description": "Env var holding the bot's `xoxb-...` token. Needs `reactions:read` + `chat:write` + `channels:history`/`groups:history`.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "history_lookback_hours": {
       "type": "number",
@@ -177,7 +180,8 @@
       "type": "string",
       "label": "Dagster Cloud Api Token Env Var",
       "description": "Only used when verify_after_merge is true. Env var holding a Dagster+ API token with permission to launch runs in this deployment. Same convention as dagster_discovery_tools' own token_env_var.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "verify_timeout_minutes": {
       "type": "integer",

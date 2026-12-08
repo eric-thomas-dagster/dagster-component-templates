@@ -269,7 +269,8 @@ class WandbReaderComponent(Component, Model, Resolvable):
 
     api_key_env_var: str = Field(
         default="WANDB_API_KEY",
-        description="Environment variable containing W&B API key"
+        description="Environment variable containing W&B API key",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     filters: Optional[Dict[str, Any]] = Field(

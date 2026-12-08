@@ -152,7 +152,8 @@ class ADLSMonitorSensorComponent(Component, Model, Resolvable):
     connection_string_env_var: Optional[str] = Field(
         default=None,
         description="Name of the environment variable containing the storage connection string. "
-                    "If not provided, DefaultAzureCredential is used."
+                    "If not provided, DefaultAzureCredential is used.",
+                    json_schema_extra={"ui:widget": "env_var"},
     )
 
     resource_key: Optional[str] = Field(

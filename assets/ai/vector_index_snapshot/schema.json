@@ -66,7 +66,8 @@
       "label": "Api Key Env Var",
       "required": false,
       "description": "For openai provider: env var holding the API key (e.g. OPENAI_API_KEY)",
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "collection_name": {
       "type": "string",

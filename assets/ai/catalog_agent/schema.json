@@ -80,12 +80,14 @@
       "label": "API Key Env Var",
       "type": "string",
       "required": false,
-      "default": "OPENAI_API_KEY"
+      "default": "OPENAI_API_KEY",
+      "ui:widget": "env_var"
     },
     "api_base_env_var": {
       "label": "API Base Env Var",
       "type": "string",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "temperature": {
       "label": "Temperature",

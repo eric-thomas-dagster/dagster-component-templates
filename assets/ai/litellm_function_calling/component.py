@@ -346,7 +346,7 @@ class LitellmFunctionCallingComponent(Component, Model, Resolvable):
     output_column: Union[str, int] = Field(default="tool_calls", description="Column to write tool call results as JSON string")
     system_prompt: Optional[str] = Field(default=None, description="System message prepended to each request")
     include_reasoning: bool = Field(default=False, description="Reasoning models (Qwen3, DeepSeek-R1, ...) inline <think>...</think>. The thinking is always stripped from the text before tool-call recovery; when true it is also written to an extra '<output_column>_reasoning' column.")
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var name for API key")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var name for API key", json_schema_extra={"ui:widget": "env_var"})
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
         default=None,

@@ -90,7 +90,7 @@ class RedshiftResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     port: int = Field(default=5439, description="Redshift port")
     database: str = Field(description="Database name")
     user: str = Field(description="Database user")
-    password_env_var: str = Field(description="Environment variable holding the Redshift password")
+    password_env_var: str = Field(description="Environment variable holding the Redshift password", json_schema_extra={"ui:widget": "env_var"})
     schema_name: Optional[str] = Field(default=None, description="Default schema")
     autocommit: bool = Field(default=False, description="Enable autocommit mode")
 

@@ -45,7 +45,8 @@
       "type": "string",
       "label": "Username Env Var",
       "description": "Env var with SFTP username",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "type": "string",
@@ -60,7 +61,8 @@
       "label": "Private Key Env Var",
       "description": "Env var with path to SSH private key",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "check_interval_seconds": {
       "type": "integer",

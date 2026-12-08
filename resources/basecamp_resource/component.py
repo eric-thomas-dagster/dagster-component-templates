@@ -40,7 +40,8 @@ class BasecampResource(dg.ConfigurableResource):
         ),
     )
     access_token_env_var: str = Field(
-        description="Env var holding a Basecamp OAuth2 access token (3-legged authorization-code grant)."
+        description="Env var holding a Basecamp OAuth2 access token (3-legged authorization-code grant).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     user_agent: str = Field(
         default="Dagster Community Components (https://github.com/dagster-io)",
@@ -96,6 +97,7 @@ class BasecampResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     access_token_env_var: str = Field(
         default="BASECAMP_ACCESS_TOKEN",
         description="Env var holding a Basecamp OAuth2 access token.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     user_agent: str = Field(
         default="Dagster Community Components (https://github.com/dagster-io)",

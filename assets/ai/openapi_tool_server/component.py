@@ -452,8 +452,8 @@ class OpenApiMcpServerResource(dg.ConfigurableResource):
     spec_url: Optional[str] = Field(default=None, description="The URL the spec was fetched from, if any -- used to resolve a relative servers[].url into an absolute base URL.")
     server_name: str = Field(default="OpenAPI Tool Server", description="Name for the built FastMCP server.")
     operation_ids: Optional[List[str]] = Field(default=None, description="Allow-list of operationIds; None means every operation in the spec.")
-    api_base_url_env_var: str = Field(default="API_BASE_URL", description="Env var with the API base URL, used only when the spec has no servers[] entry.")
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the API key/token.")
+    api_base_url_env_var: str = Field(default="API_BASE_URL", description="Env var with the API base URL, used only when the spec has no servers[] entry.", json_schema_extra={"ui:widget": "env_var"})
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the API key/token.", json_schema_extra={"ui:widget": "env_var"})
     auth_header: str = Field(default="Authorization", description="HTTP header name for the credential.")
     auth_prefix: str = Field(default="Bearer", description="Prefix before the credential value in the header, e.g. 'Bearer'. Empty string for none.")
     validate_output: bool = Field(default=True, description="Passed through to FastMCP.from_openapi -- validate tool responses against the spec's output schema.")
@@ -556,8 +556,8 @@ class OpenApiToolServerComponent(Component, Model, Resolvable):
     spec_url: Optional[str] = Field(default=None, description="URL to fetch the OpenAPI/Swagger spec from (JSON or YAML). Takes precedence over spec_path if both are set.")
     spec_path: Optional[str] = Field(default=None, description="Local file path to the OpenAPI/Swagger spec (JSON or YAML).")
 
-    api_base_url_env_var: str = Field(default="API_BASE_URL", description="Env var with the API base URL. Only used as a fallback when the spec has no servers[] entry with a URL.")
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the API key/token for Authorization.")
+    api_base_url_env_var: str = Field(default="API_BASE_URL", description="Env var with the API base URL. Only used as a fallback when the spec has no servers[] entry with a URL.", json_schema_extra={"ui:widget": "env_var"})
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the API key/token for Authorization.", json_schema_extra={"ui:widget": "env_var"})
     auth_header: str = Field(default="Authorization", description="HTTP header name for the credential.")
     auth_prefix: str = Field(default="Bearer", description="Prefix before the credential value in the header, e.g. 'Bearer'. Set to empty string for none (raw key as the header value).")
 

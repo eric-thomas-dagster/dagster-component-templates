@@ -28,7 +28,7 @@ class WandbResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """Register a Weights & Biases resource for experiment tracking."""
 
     resource_key: str = Field(default="wandb_resource", description="Key used to register this resource. Other components reference it via resource_key.")
-    api_key_env_var: str = Field(description="Environment variable holding the W&B API key")
+    api_key_env_var: str = Field(description="Environment variable holding the W&B API key", json_schema_extra={"ui:widget": "env_var"})
     entity: Optional[str] = Field(default=None, description="W&B entity/team name")
     project: Optional[str] = Field(default=None, description="Default W&B project name")
 

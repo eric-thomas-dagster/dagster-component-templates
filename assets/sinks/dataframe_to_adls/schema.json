@@ -32,7 +32,8 @@
       "label": "Account Name Env Var",
       "description": "Env var containing the Azure storage account name",
       "required": false,
-      "default": "AZURE_STORAGE_ACCOUNT"
+      "default": "AZURE_STORAGE_ACCOUNT",
+      "ui:widget": "env_var"
     },
     "container": {
       "type": "string",
@@ -64,14 +65,16 @@
       "label": "Account Key Env Var",
       "description": "Env var with storage account key (None = use Azure AD / managed identity)",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "connection_string_env_var": {
       "type": "string",
       "label": "Connection String Env Var",
       "description": "Env var with full Azure connection string (alternative to account_key_env_var)",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "compression": {
       "type": "string",

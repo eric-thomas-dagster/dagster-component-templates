@@ -93,9 +93,9 @@ class VictoriaMetricsResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     resource_key: str = Field(default="vm_resource", description="Resource key.")
     base_url: str = Field(description="VictoriaMetrics base URL (e.g. http://localhost:8428).")
     bearer_token: Optional[str] = Field(default=None, description="Bearer token (literal). Set this OR bearer_token_env_var.")
-    bearer_token_env_var: Optional[str] = Field(default=None, description="Env var with bearer token.")
+    bearer_token_env_var: Optional[str] = Field(default=None, description="Env var with bearer token.", json_schema_extra={"ui:widget": "env_var"})
     basic_user: Optional[str] = Field(default=None, description="Optional HTTP basic auth user.")
-    basic_password_env_var: Optional[str] = Field(default=None, description="Env var with HTTP basic password.")
+    basic_password_env_var: Optional[str] = Field(default=None, description="Env var with HTTP basic password.", json_schema_extra={"ui:widget": "env_var"})
     timeout_seconds: int = Field(default=60, ge=1)
 
     @classmethod

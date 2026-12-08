@@ -137,6 +137,7 @@ class SendGridContactUpsertComponent(Component, Model, Resolvable):
     resource_key: Optional[str] = Field(default=None,
         description="SendGridResourceComponent key (preferred).")
     api_key_env_var: Optional[str] = Field(default=None,
+    json_schema_extra={"ui:widget": "env_var"},
         description="Inline auth fallback.")
 
     list_ids: Optional[List[str]] = Field(default=None,
@@ -339,6 +340,7 @@ class SendGridResource(dg.ConfigurableResource):
     """SendGrid Marketing REST API workhorse — auth + typed batch operations."""
 
     api_key_env_var: str = Field(default="SENDGRID_API_KEY",
+    json_schema_extra={"ui:widget": "env_var"},
         description="Env var holding the SendGrid API key (starts with `SG.`).")
     base_url: str = Field(default="https://api.sendgrid.com",
         description="SendGrid API base URL. Use https://api.eu.sendgrid.com for the EU regional subuser.")

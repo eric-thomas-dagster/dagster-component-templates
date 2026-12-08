@@ -553,17 +553,18 @@ class SlackPrApprovalWatcherComponent(dg.Component, dg.Model, dg.Resolvable):
 
     sensor_name: str = Field(default="slack_pr_approval_watcher", description="Unique sensor name.")
     repo: str = Field(description="GitHub repository to act on, 'owner/repo'. Must match the repo sensors/github_pull_request_agent_sensor watches.")
-    token_env_var: str = Field(default="GITHUB_TOKEN", description="Env var holding the primary GitHub token (reads, checks CI).")
+    token_env_var: str = Field(default="GITHUB_TOKEN", description="Env var holding the primary GitHub token (reads, checks CI).", json_schema_extra={"ui:widget": "env_var"})
     reviewer_token_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding a SECOND GitHub token (a distinct bot/user identity with write access) -- required to actually record an approval. GitHub blocks a PR's own author approving it.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     reviewer_login: Optional[str] = Field(default=None, description="The reviewer (second) identity's GitHub username -- checked before merging, to confirm THAT identity (not just anyone) approved.")
     api_base_url: str = Field(default="https://api.github.com", description="API base URL. Change for GitHub Enterprise Server.")
     branch_prefix: str = Field(default="agent/", description="Only branches with this prefix are ever merged automatically.")
 
     slack_channel: str = Field(description="The SAME channel sensors/github_pull_request_agent_sensor posts to.")
-    slack_bot_token_env_var: str = Field(default="SLACK_BOT_TOKEN", description="Env var holding the bot's `xoxb-...` token. Needs `reactions:read` + `chat:write` + `channels:history`/`groups:history`.")
+    slack_bot_token_env_var: str = Field(default="SLACK_BOT_TOKEN", description="Env var holding the bot's `xoxb-...` token. Needs `reactions:read` + `chat:write` + `channels:history`/`groups:history`.", json_schema_extra={"ui:widget": "env_var"})
     history_lookback_hours: float = Field(default=168.0, description="How far back (hours) to scan the channel for still-open PR-review threads.")
     post_branch_deployment_link: bool = Field(
         default=True,
@@ -632,6 +633,7 @@ class SlackPrApprovalWatcherComponent(dg.Component, dg.Model, dg.Resolvable):
     dagster_cloud_api_token_env_var: str = Field(
         default="DAGSTER_CLOUD_API_TOKEN",
         description="Only used when verify_after_merge is true. Env var holding a Dagster+ API token with permission to launch runs in this deployment. Same convention as dagster_discovery_tools' own token_env_var.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     verify_timeout_minutes: int = Field(
         default=30,

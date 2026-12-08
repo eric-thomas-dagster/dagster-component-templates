@@ -33,36 +33,42 @@
     "client_id_env_var": {
       "type": "string",
       "label": "Client ID Env Var",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "client_secret_env_var": {
       "type": "string",
       "label": "Client Secret Env Var",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "refresh_token_env_var": {
       "description": "grant_type=refresh_token",
       "type": "string",
       "label": "Refresh Token Env Var",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "username_env_var": {
       "description": "grant_type=password",
       "type": "string",
       "label": "Username Env Var",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "description": "grant_type=password",
       "type": "string",
       "label": "Password Env Var",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "refresh_writeback_command_env_var": {
       "type": "string",
       "label": "Refresh Writeback Command Env Var",
       "description": "Env var holding a shell command with {token} placeholder. Used to persist rotated refresh tokens.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "refresh_writeback_file": {
       "description": "Simpler alternative: write the new refresh token to this file path. Useful for k8s persistent-volume scenarios.",

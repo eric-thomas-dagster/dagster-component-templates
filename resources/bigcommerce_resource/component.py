@@ -313,6 +313,7 @@ class BigCommerceResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             "Env var holding the BigCommerce API access token (from the "
             "store-level API account you created under Settings -> API)."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_version: str = Field(
         default="v3",

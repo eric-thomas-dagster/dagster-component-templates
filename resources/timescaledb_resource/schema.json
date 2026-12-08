@@ -48,7 +48,8 @@
       "label": "Password Env Var",
       "required": false,
       "description": "Env var with password.",
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "ssl": {
       "type": "boolean",

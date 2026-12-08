@@ -499,10 +499,12 @@ class EmailApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
     smtp_port: int = Field(default=587, description="SMTP port. 587=TLS, 465=SSL.")
     smtp_use_tls: bool = Field(default=True, description="Use STARTTLS after connect.")
     smtp_username_env_var: str = Field(
-        description="Env var holding the SMTP username (usually the from-email)."
+        description="Env var holding the SMTP username (usually the from-email).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     smtp_password_env_var: str = Field(
-        description="Env var holding the SMTP password (app password for Gmail; account password elsewhere)."
+        description="Env var holding the SMTP password (app password for Gmail; account password elsewhere).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     from_email: str = Field(
         description="`From:` address on the outbound approval request."
@@ -536,10 +538,12 @@ class EmailApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
     imap_port: int = Field(default=993, description="IMAP port (993=SSL, 143=cleartext).")
     imap_use_ssl: bool = Field(default=True, description="Use IMAPS (SSL/TLS from connect).")
     imap_username_env_var: str = Field(
-        description="Env var holding the IMAP username (often same as SMTP username)."
+        description="Env var holding the IMAP username (often same as SMTP username).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     imap_password_env_var: str = Field(
-        description="Env var holding the IMAP password (often same as SMTP password)."
+        description="Env var holding the IMAP password (often same as SMTP password).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     imap_mailbox: str = Field(
         default="INBOX",

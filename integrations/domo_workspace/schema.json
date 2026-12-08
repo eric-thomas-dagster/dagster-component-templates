@@ -20,13 +20,15 @@
       "type": "string",
       "label": "Client ID Env Var",
       "description": "Env var holding the Domo OAuth2 client ID (from developer.domo.com).",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "client_secret_env_var": {
       "type": "string",
       "label": "Client Secret Env Var",
       "description": "Env var holding the Domo OAuth2 client secret.",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "demo_mode": {
       "type": "boolean",

@@ -9729,8 +9729,8 @@ class _LLMSubConfig(BaseModel):
     fixed default that wouldn't be accurate everywhere this shape is reused."""
     model_config = ConfigDict(extra="allow")
     model: Optional[str] = Field(default=None, description="LiteLLM model string (gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-2.5-flash, ollama/llama3.2, bedrock/…, groq/…, …). Optional if `persona:` on the step resolves it.")
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the provider's API key (default: the provider's conventional env var name).")
-    api_base_env_var: Optional[str] = Field(default=None, description="Env var holding a custom base URL (self-hosted, proxies, Azure OpenAI).")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the provider's API key (default: the provider's conventional env var name).", json_schema_extra={"ui:widget": "env_var"})
+    api_base_env_var: Optional[str] = Field(default=None, description="Env var holding a custom base URL (self-hosted, proxies, Azure OpenAI).", json_schema_extra={"ui:widget": "env_var"})
     system_prompt: Optional[str] = Field(default=None, description="System prompt for this LLM's persona.")
     temperature: Optional[float] = Field(default=None, description="Sampling temperature. Context-specific default if unset.")
     max_tokens: Optional[int] = Field(default=None, description="Max completion tokens. Context-specific default if unset.")
@@ -9818,8 +9818,8 @@ class LlmCallStep(_StepBase):
     """Single completion. LLM sub-config lives inline on the step."""
     op: Literal["llm_call"]
     model: Optional[str] = Field(default=None, description="LiteLLM model string. Optional if `persona:` on the step resolves it.")
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding API key.")
-    api_base_env_var: Optional[str] = Field(default=None, description="Custom base URL env var.")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding API key.", json_schema_extra={"ui:widget": "env_var"})
+    api_base_env_var: Optional[str] = Field(default=None, description="Custom base URL env var.", json_schema_extra={"ui:widget": "env_var"})
     system_prompt: Optional[str] = Field(default=None, description="System prompt.")
     prompt_template: str = Field(default="{text}", description="Template around the source's text.")
     temperature: float = Field(default=0.0, description="Sampling temperature.")
@@ -9884,8 +9884,8 @@ class SynthesizeStep(_StepBase):
     op: Literal["synthesize"]
     sources: Optional[List[str]] = Field(default=None, description="Positional legacy fan-in: [<step_ids>]. Each source's text is labeled and concatenated; template uses {combined}+{n_sources}.")
     model: Optional[str] = Field(default=None, description="LiteLLM model string. Optional if `persona:` on the step resolves it.")
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding API key.")
-    api_base_env_var: Optional[str] = Field(default=None, description="Custom base URL env var.")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding API key.", json_schema_extra={"ui:widget": "env_var"})
+    api_base_env_var: Optional[str] = Field(default=None, description="Custom base URL env var.", json_schema_extra={"ui:widget": "env_var"})
     system_prompt: Optional[str] = Field(default=None, description="System prompt. {port_name} placeholders substitute when inputs: is used.")
     prompt_template: Optional[str] = Field(default=None, description="Default: inputs -> labeled per-port sections; sources -> {combined} fan-in.")
     temperature: float = Field(default=0.0, description="Sampling temperature.")
@@ -9914,8 +9914,8 @@ class ToolUseLoopStep(_StepBase):
     """Open-ended agent tool-use loop, bounded by max_iterations OR the LLM calling the synthetic finalize tool. One Dagster asset materializes with the full tool-call trajectory in metadata."""
     op: Literal["tool_use_loop"]
     model: Optional[str] = Field(default=None, description="LLM the agent runs on. Optional if `persona:` on the step resolves it.")
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the model provider's key.")
-    api_base_env_var: Optional[str] = Field(default=None, description="Custom base URL env var.")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the model provider's key.", json_schema_extra={"ui:widget": "env_var"})
+    api_base_env_var: Optional[str] = Field(default=None, description="Custom base URL env var.", json_schema_extra={"ui:widget": "env_var"})
     mcp_servers: List[_MCPServerSpec] = Field(description="Tools auto-discovered and namespaced <server name>__<tool name>.")
     skill_keys: Optional[List[str]] = Field(default=None, description="resource_keys of shared SkillResources -- adds load_skill/read_skill_file tools, progressive disclosure.")
     max_iterations: int = Field(default=10, description="Hard cap. Loop stops here regardless of finalize state.")
@@ -9984,8 +9984,8 @@ class MapStep(_StepBase):
     """Apply an LLM call to each item in a list source. Aggregates per-item results into ONE Dagster asset -- fan-out inside a single step."""
     op: Literal["map"]
     model: Optional[str] = Field(default=None, description="LLM per item. Optional if `persona:` on the step resolves it.")
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var for the model provider.")
-    api_base_env_var: Optional[str] = Field(default=None, description="Custom base URL env var.")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var for the model provider.", json_schema_extra={"ui:widget": "env_var"})
+    api_base_env_var: Optional[str] = Field(default=None, description="Custom base URL env var.", json_schema_extra={"ui:widget": "env_var"})
     prompt_template: str = Field(default="{item}", description="Per-item prompt. Placeholders: {item}, {index}, {n}, {text} (raw source), {port_name}.")
     system_prompt: Optional[str] = Field(default=None, description="Applied to every per-item call.")
     max_concurrent: int = Field(default=1, description="Thread-pool workers. 1 = sequential.")
@@ -10004,8 +10004,8 @@ class ExtractStep(_StepBase):
     """Structured JSON extraction -- text -> dict matching an output_schema, forced via tool_choice=required."""
     op: Literal["extract"]
     model: Optional[str] = Field(default=None, description="LiteLLM model string. Optional if `persona:` on the step resolves it.")
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding API key.")
-    api_base_env_var: Optional[str] = Field(default=None, description="Custom base URL env var.")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding API key.", json_schema_extra={"ui:widget": "env_var"})
+    api_base_env_var: Optional[str] = Field(default=None, description="Custom base URL env var.", json_schema_extra={"ui:widget": "env_var"})
     output_schema: Dict[str, Any] = Field(description="JSON Schema object: {type: object, properties: {...}, required: [...]}.")
     strict: bool = Field(default=True, description="Missing required fields raise (false: return the extracted dict as-is).")
     system_prompt: Optional[str] = Field(default=None, description="Override for domain-specific extraction instructions.")
@@ -10021,8 +10021,8 @@ class ClassifyStep(_StepBase):
     """Text -> label from a fixed set, forced via tool_choice=required with a single-field enum parameter."""
     op: Literal["classify"]
     model: Optional[str] = Field(default=None, description="Small model is fine (gpt-4o-mini etc.). Optional if `persona:` on the step resolves it.")
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding API key.")
-    api_base_env_var: Optional[str] = Field(default=None, description="Custom base URL env var.")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding API key.", json_schema_extra={"ui:widget": "env_var"})
+    api_base_env_var: Optional[str] = Field(default=None, description="Custom base URL env var.", json_schema_extra={"ui:widget": "env_var"})
     labels: List[str] = Field(description="Non-empty list of label strings -- the enum.")
     include_rationale: bool = Field(default=True, description="Include a one-sentence explanation (false: cheaper).")
     system_prompt: Optional[str] = Field(default=None, description="Override for domain-specific instructions.")
@@ -10038,8 +10038,8 @@ class ReduceStep(_StepBase):
     """Fold an LLM over chunks of a list, sequentially: prior summary + next chunk -> updated summary."""
     op: Literal["reduce"]
     model: Optional[str] = Field(default=None, description="LiteLLM model string. Optional if `persona:` on the step resolves it.")
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding API key.")
-    api_base_env_var: Optional[str] = Field(default=None, description="Custom base URL env var.")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding API key.", json_schema_extra={"ui:widget": "env_var"})
+    api_base_env_var: Optional[str] = Field(default=None, description="Custom base URL env var.", json_schema_extra={"ui:widget": "env_var"})
     chunk_size: int = Field(default=10, description="Items per fold call.")
     initial_prompt_template: Optional[str] = Field(default=None, description="First-chunk prompt. Placeholders: {items}, {n}.")
     fold_prompt_template: Optional[str] = Field(default=None, description="Subsequent-chunk prompt. Placeholders: {prior}, {items}, {n}, {chunk_index}, {n_chunks}.")
@@ -10055,8 +10055,8 @@ class SelfReflectStep(_StepBase):
     """ONE LLM call that produces draft + self-critique + revised -- cheaper alternative to critique_loop."""
     op: Literal["self_reflect"]
     model: Optional[str] = Field(default=None, description="LiteLLM model string. Optional if `persona:` on the step resolves it.")
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding API key.")
-    api_base_env_var: Optional[str] = Field(default=None, description="Custom base URL env var.")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding API key.", json_schema_extra={"ui:widget": "env_var"})
+    api_base_env_var: Optional[str] = Field(default=None, description="Custom base URL env var.", json_schema_extra={"ui:widget": "env_var"})
     system_prompt: Optional[str] = Field(default=None, description="Override to force domain-specific critique dimensions.")
     prompt_template: str = Field(default="{text}", description="User prompt template.")
     temperature: float = Field(default=0.0, description="Sampling temperature.")
@@ -10126,7 +10126,7 @@ class VerifyStep(_StepBase):
     op: Literal["verify"]
     evidence_source: Optional[Union[str, List[str]]] = Field(default=None, description="Step id(s) holding the evidence. Required unless inputs: {evidence: ...} is given.")
     model: Optional[str] = Field(default=None, description="LLM making the verdict. Optional if `persona:` on the step resolves it.")
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding API key.")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding API key.", json_schema_extra={"ui:widget": "env_var"})
     system_prompt: Optional[str] = Field(default=None, description="Override.")
     min_score: float = Field(default=0.7, description="Pass threshold (0-1).")
     on_fail: Literal["continue", "fail"] = Field(default="continue", description="What happens when the verdict doesn't clear min_score.")

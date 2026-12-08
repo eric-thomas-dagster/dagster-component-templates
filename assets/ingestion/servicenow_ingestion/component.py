@@ -398,18 +398,22 @@ class ServiceNowIngestionComponent(Component, Model, Resolvable):
     instance_env_var: Optional[str] = Field(
         default=None,
         description="Env var with the ServiceNow instance subdomain (e.g. 'mycompany' or 'dev123456'). Required unless resource_key is set.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     username_env_var: Optional[str] = Field(
         default=None,
         description="Env var with ServiceNow username (basic auth). Required unless resource_key or bearer_token_env_var is set.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     password_env_var: Optional[str] = Field(
         default=None,
         description="Env var with ServiceNow password (basic auth). Required unless resource_key or bearer_token_env_var is set.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     bearer_token_env_var: Optional[str] = Field(
         default=None,
         description="Env var with ServiceNow OAuth bearer token. When set, basic-auth env vars are ignored.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     resource_key: Optional[str] = Field(
         default=None,
@@ -504,6 +508,7 @@ class ServiceNowIngestionComponent(Component, Model, Resolvable):
     hash_salt_env_var: Optional[str] = Field(
         default=None,
         description="Alternative to hash_salt: name of an env var holding the salt. Resolved at run-time.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     on_schema_change: Literal["allow_all", "allow_new_columns", "block_all"] = Field(
         default="allow_all",
@@ -574,6 +579,7 @@ class ServiceNowIngestionComponent(Component, Model, Resolvable):
             "Alternative to destination_credentials_url: name of an env var holding the "
             "connection string. Resolved at run-time."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     bucket_url: Optional[str] = Field(
         default=None,

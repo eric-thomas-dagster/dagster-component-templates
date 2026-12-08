@@ -26,7 +26,7 @@ class DynatraceResource(dg.ConfigurableResource):
             "'https://my-server/e/<env-id>'."
         )
     )
-    api_token_env_var: str = Field(description="Env var holding the API token")
+    api_token_env_var: str = Field(description="Env var holding the API token", json_schema_extra={"ui:widget": "env_var"})
 
     def _token(self) -> str:
         token = os.environ.get(self.api_token_env_var)
@@ -73,7 +73,7 @@ class DynatraceResourceComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: str = Field(default="dynatrace", description="Dagster resource key")
     environment_url: str = Field(description="Dynatrace environment URL")
-    api_token_env_var: str = Field(description="Env var holding the API token")
+    api_token_env_var: str = Field(description="Env var holding the API token", json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):

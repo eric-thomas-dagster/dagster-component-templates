@@ -73,6 +73,7 @@ class AzureSearchQueryComponent(Component, Model, Resolvable):
     api_key_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding the query API key. Omit to use DefaultAzureCredential.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     search_text: str = Field(

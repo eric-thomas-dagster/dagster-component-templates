@@ -301,7 +301,7 @@ class BigQueryDdlResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     resource_key: str = Field(default="bigquery_ddl_resource", description="Key used to register this resource. Other components reference it via resource_key.")
     credentials: Optional[Dict[str, Any]] = Field(default=None, description="Service-account JSON as a dict.")
     credentials_path: Optional[str] = Field(default=None, description="Path to a service-account JSON file.")
-    credentials_env_var: Optional[str] = Field(default=None, description="Env var containing the service-account JSON as a string (same convention as bigquery_resource's/dataproc_resource's gcp_credentials_env_var). Checked after credentials and credentials_path; falls back to GOOGLE_APPLICATION_CREDENTIALS, then to full Application Default Credentials (gcloud SDK default login, or the GCE/Cloud Run/Cloud Function metadata server) if none of the three are set.")
+    credentials_env_var: Optional[str] = Field(default=None, description="Env var containing the service-account JSON as a string (same convention as bigquery_resource's/dataproc_resource's gcp_credentials_env_var). Checked after credentials and credentials_path; falls back to GOOGLE_APPLICATION_CREDENTIALS, then to full Application Default Credentials (gcloud SDK default login, or the GCE/Cloud Run/Cloud Function metadata server) if none of the three are set.", json_schema_extra={"ui:widget": "env_var"})
     project_id: Optional[str] = Field(default=None, description="GCP project. Defaults to the service account's own project.")
     location: Optional[str] = Field(default=None, description="Default BigQuery location, e.g. 'US' or 'EU'. Can be overridden per ensure_dataset() call.")
 

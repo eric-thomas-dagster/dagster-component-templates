@@ -388,7 +388,7 @@ class DataprocResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     resource_key: str = Field(default="dataproc_resource", description="Key used to register this resource. Other components reference it via resource_key.")
-    gcp_credentials_env_var: Optional[str] = Field(default=None, description="Env var containing a GCP service account JSON string. Omit to use Application Default Credentials.")
+    gcp_credentials_env_var: Optional[str] = Field(default=None, description="Env var containing a GCP service account JSON string. Omit to use Application Default Credentials.", json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):

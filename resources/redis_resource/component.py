@@ -34,9 +34,9 @@ class RedisResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     host: str = Field(default="localhost", description="Redis host (ignored if url_env_var is set)")
     port: int = Field(default=6379, description="Redis port (ignored if url_env_var is set)")
     db: int = Field(default=0, description="Redis logical database index")
-    password_env_var: Optional[str] = Field(default=None, description="Environment variable holding the Redis password")
+    password_env_var: Optional[str] = Field(default=None, description="Environment variable holding the Redis password", json_schema_extra={"ui:widget": "env_var"})
     ssl: bool = Field(default=False, description="Enable TLS (use rediss:// in url for managed services)")
-    url_env_var: Optional[str] = Field(default=None, description="Environment variable holding a full redis:// or rediss:// URL. When set, takes precedence over host/port/password.")
+    url_env_var: Optional[str] = Field(default=None, description="Environment variable holding a full redis:// or rediss:// URL. When set, takes precedence over host/port/password.", json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):

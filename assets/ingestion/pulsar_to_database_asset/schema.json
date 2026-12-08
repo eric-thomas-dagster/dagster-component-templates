@@ -22,7 +22,8 @@
       "type": "string",
       "label": "Service Url Env Var",
       "description": "Env var with Pulsar service URL. Set this OR service_url.",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "topic": {
       "type": "string",
@@ -57,13 +58,15 @@
       "label": "Token Env Var",
       "description": "Env var with Pulsar JWT auth token",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "database_url_env_var": {
       "type": "string",
       "label": "Database Url Env Var",
       "description": "Env var with SQLAlchemy database URL",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "table_name": {
       "type": "string",

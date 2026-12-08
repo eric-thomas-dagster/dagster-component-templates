@@ -34,7 +34,8 @@
       "label": "Aws Access Key Env Var",
       "description": "Environment variable containing AWS access key ID (uses instance role if None)",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "aws_secret_key_env_var": {
       "type": "string",

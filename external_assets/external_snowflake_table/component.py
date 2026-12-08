@@ -226,10 +226,12 @@ class ExternalSnowflakeTableAsset(dg.Component, dg.Model, dg.Resolvable):
     username_env_var: str = Field(
         default="",
         description="Env var with Snowflake username. Only used when create_observation_sensor=True.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     password_env_var: Optional[str] = Field(
         default=None,
         description="Env var with password. Only used when create_observation_sensor=True.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     authenticator: Optional[str] = Field(
         default=None,
@@ -244,6 +246,7 @@ class ExternalSnowflakeTableAsset(dg.Component, dg.Model, dg.Resolvable):
             "Env var holding the path to a PEM RSA private key file (for authenticator='SNOWFLAKE_JWT'). "
             "Only used when create_observation_sensor=True."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     private_key_file_pwd_env_var: Optional[str] = Field(
         default=None,
@@ -251,6 +254,7 @@ class ExternalSnowflakeTableAsset(dg.Component, dg.Model, dg.Resolvable):
             "Env var holding the passphrase for an encrypted private key file (optional). "
             "Only used when create_observation_sensor=True."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     token_env_var: Optional[str] = Field(
         default=None,
@@ -258,6 +262,7 @@ class ExternalSnowflakeTableAsset(dg.Component, dg.Model, dg.Resolvable):
             "Env var holding an OAuth / PAT token (with authenticator='oauth' or PAT). "
             "Only used when create_observation_sensor=True."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     warehouse: Optional[str] = Field(
         default=None,

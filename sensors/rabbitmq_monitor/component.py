@@ -55,12 +55,14 @@ class RabbitMQMonitorSensorComponent(Component, Model, Resolvable):
 
     username_env_var: Optional[str] = Field(
         default=None,
-        description="Name of the environment variable containing the RabbitMQ username"
+        description="Name of the environment variable containing the RabbitMQ username",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     password_env_var: Optional[str] = Field(
         default=None,
-        description="Name of the environment variable containing the RabbitMQ password"
+        description="Name of the environment variable containing the RabbitMQ password",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     use_tls: bool = Field(default=False, description="Whether to use TLS for the connection")

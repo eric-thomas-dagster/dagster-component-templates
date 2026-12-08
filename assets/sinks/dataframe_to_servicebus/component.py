@@ -147,7 +147,8 @@ class DataframeToServiceBusComponent(Component, Model, Resolvable):
     upstream_asset_key: Union[str, List[str]] = Field(description="Asset key of upstream DataFrame")
 
     connection_string_env_var: str = Field(
-        description="Env var holding the SB namespace or queue/topic-scoped connection string"
+        description="Env var holding the SB namespace or queue/topic-scoped connection string",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     destination_name: str = Field(
         description="Queue or topic name (the SB entity to send to)"

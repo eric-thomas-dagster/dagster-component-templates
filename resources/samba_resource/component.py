@@ -93,7 +93,7 @@ class SambaResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     port: int = Field(default=445, description="SMB port (445 for SMB2/3, the default; 139 for legacy NetBIOS-over-TCP).")
     share_name: str = Field(description="The SMB share name (e.g. 'finance' for \\\\server\\finance).")
     username: str = Field(default="", description="SMB username.")
-    password_env_var: Optional[str] = Field(default=None, description="Env var holding the SMB password.")
+    password_env_var: Optional[str] = Field(default=None, description="Env var holding the SMB password.", json_schema_extra={"ui:widget": "env_var"})
     domain: Optional[str] = Field(default=None, description="Windows domain/workgroup, if the share requires domain-qualified auth (DOMAIN\\username). Leave unset for a local/workgroup account.")
     timeout_seconds: int = Field(default=60, description="Connection timeout in seconds.")
 

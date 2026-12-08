@@ -34,7 +34,7 @@ from pydantic import Field
 class DefaultResource(ConfigurableResource):
     """Dagster resource wrapping the Default (default.com) REST API."""
 
-    api_key_env_var: str = Field(description="Env var holding the Default API key.")
+    api_key_env_var: str = Field(description="Env var holding the Default API key.", json_schema_extra={"ui:widget": "env_var"})
     base_url: str = Field(
         default="https://api.default.com",
         description="Default API base URL.",
@@ -176,6 +176,7 @@ class DefaultResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     api_key_env_var: str = Field(
         description="Env var holding the Default API key.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     base_url: str = Field(
         default="https://api.default.com",

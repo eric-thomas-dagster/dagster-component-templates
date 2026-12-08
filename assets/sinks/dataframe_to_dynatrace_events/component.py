@@ -124,7 +124,7 @@ class DataframeToDynatraceEventsComponent(Component, Model, Resolvable):
     upstream_asset_key: Union[str, List[str]] = Field(description="Asset key of upstream DataFrame")
 
     environment_url: str = Field(description="Dynatrace environment URL")
-    api_token_env_var: str = Field(description="Env var holding the API token (events.ingest scope)")
+    api_token_env_var: str = Field(description="Env var holding the API token (events.ingest scope)", json_schema_extra={"ui:widget": "env_var"})
 
     event_type: str = Field(
         default="CUSTOM_INFO",

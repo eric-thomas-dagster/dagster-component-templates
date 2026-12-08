@@ -26,7 +26,8 @@
       "label": "Host Env Var",
       "required": false,
       "description": "Env var with Doris FE host.",
-      "default": "DORIS_FE_HOST"
+      "default": "DORIS_FE_HOST",
+      "ui:widget": "env_var"
     },
     "query_port": {
       "type": "integer",
@@ -47,14 +48,16 @@
       "label": "Username Env Var",
       "required": false,
       "description": "Env var with username.",
-      "default": "DORIS_USER"
+      "default": "DORIS_USER",
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "type": "string",
       "label": "Password Env Var",
       "required": false,
       "description": "Env var with password.",
-      "default": "DORIS_PASSWORD"
+      "default": "DORIS_PASSWORD",
+      "ui:widget": "env_var"
     },
     "ssl": {
       "type": "boolean",
@@ -68,7 +71,8 @@
       "label": "Connection String Env Var",
       "required": false,
       "description": "Env var with a full SQLAlchemy URL (mysql+pymysql://user:pw@host:9030/db). Overrides the field-by-field host/port/database/username/password configuration.",
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "connection_string_by_partition": {
       "type": "object",

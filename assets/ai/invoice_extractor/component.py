@@ -325,6 +325,7 @@ class InvoiceExtractorComponent(Component, Model, Resolvable):
     api_key_env_var: str = Field(
         default="OPENAI_API_KEY",
         description="Environment variable name holding the API key",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     output_fields: List[str] = Field(
         default=[

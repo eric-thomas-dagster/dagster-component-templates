@@ -46,7 +46,8 @@
       "label": "Connection URL Env Var",
       "description": "Env var holding a SQLAlchemy URL. Required (and only used) when source_table is set.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "partition_filter_column": {
       "type": "string",

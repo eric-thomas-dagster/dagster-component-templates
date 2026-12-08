@@ -59,14 +59,16 @@
       "type": "string",
       "label": "Account Env Var",
       "required": false,
-      "default": "SNOWFLAKE_ACCOUNT"
+      "default": "SNOWFLAKE_ACCOUNT",
+      "ui:widget": "env_var"
     },
     "user_env_var": {
       "description": "Env var containing Snowflake user",
       "type": "string",
       "label": "User Env Var",
       "required": false,
-      "default": "SNOWFLAKE_USER"
+      "default": "SNOWFLAKE_USER",
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "description": "Env var containing Snowflake password",

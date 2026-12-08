@@ -43,7 +43,8 @@
       "required": false,
       "x-dagster-required-unless": [
         "resource_key"
-      ]
+      ],
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "type": "string",
@@ -53,7 +54,8 @@
       "x-dagster-required-unless": [
         "private_key_env_var",
         "resource_key"
-      ]
+      ],
+      "ui:widget": "env_var"
     },
     "private_key_env_var": {
       "type": "string",
@@ -63,7 +65,8 @@
       "x-dagster-required-unless": [
         "password_env_var",
         "resource_key"
-      ]
+      ],
+      "ui:widget": "env_var"
     },
     "resource_key": {
       "type": "string",
@@ -439,7 +442,8 @@
       "type": "string",
       "label": "Destination Credentials Env Var",
       "description": "Alternative to destination_credentials_url: name of an env var holding the connection string.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "bucket_url": {
       "x-dagster-group": "destination",

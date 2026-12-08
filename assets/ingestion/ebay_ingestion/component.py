@@ -130,15 +130,16 @@ class EbayIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    client_id_env_var: str = Field(description="Env var holding the eBay application's client_id (App ID).")
-    client_secret_env_var: str = Field(description="Env var holding the eBay application's client_secret (Cert ID).")
+    client_id_env_var: str = Field(description="Env var holding the eBay application's client_id (App ID).", json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: str = Field(description="Env var holding the eBay application's client_secret (Cert ID).", json_schema_extra={"ui:widget": "env_var"})
     refresh_token_env_var: str = Field(
         description=(
             "Env var holding a previously-issued eBay OAuth refresh_token. Getting the "
             "FIRST refresh_token requires one manual, interactive user-consent "
             "authorization in a browser -- this component only performs the ongoing "
             "server-to-server refresh, not that initial authorization."
-        )
+        ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     marketplace_id: str = Field(
         default="EBAY_US",
@@ -187,7 +188,7 @@ class EbayIngestionComponent(Component, Model, Resolvable):
         description="If True with destination set: emit a MaterializeResult and skip DataFrame return. If False: query the destination back into a DataFrame (SQL destinations only).",
     )
     destination_credentials_url: Optional[str] = Field(default=None, description="Inline connection string passed to dlt's destination factory. If unset, dlt resolves credentials from env vars -- see ../DESTINATIONS.md.")
-    destination_credentials_env_var: Optional[str] = Field(default=None, description="Alternative to destination_credentials_url: name of an env var holding the connection string.")
+    destination_credentials_env_var: Optional[str] = Field(default=None, description="Alternative to destination_credentials_url: name of an env var holding the connection string.", json_schema_extra={"ui:widget": "env_var"})
     bucket_url: Optional[str] = Field(
         default=None,
         description="Bucket/path URL for filesystem-shaped storage. Required when destination='filesystem'. Also used as the staging area for destination='databricks'/'athena'.",

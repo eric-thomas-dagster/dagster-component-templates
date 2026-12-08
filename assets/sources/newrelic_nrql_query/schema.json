@@ -20,7 +20,8 @@
       "description": "Env var holding the User API Key",
       "type": "string",
       "label": "Api Key Env Var",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "account_id": {
       "description": "New Relic Account ID",

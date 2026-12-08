@@ -262,8 +262,8 @@ class DatabricksCleanRoomNotebookRunComponent(dg.Component, dg.Model, dg.Resolva
     """
 
     asset_name: str = Field(description="Dagster asset key.")
-    host_env_var: str = Field(default="DATABRICKS_HOST", description="Env var with the workspace URL (`https://<workspace>.cloud.databricks.com`).")
-    token_env_var: str = Field(default="DATABRICKS_TOKEN", description="Env var with a Databricks PAT or OAuth bearer token.")
+    host_env_var: str = Field(default="DATABRICKS_HOST", description="Env var with the workspace URL (`https://<workspace>.cloud.databricks.com`).", json_schema_extra={"ui:widget": "env_var"})
+    token_env_var: str = Field(default="DATABRICKS_TOKEN", description="Env var with a Databricks PAT or OAuth bearer token.", json_schema_extra={"ui:widget": "env_var"})
 
     clean_room_name: str = Field(description="The clean room the notebook belongs to.")
     notebook_name: str = Field(description="Name of the notebook to run, as it appears in the clean room.")

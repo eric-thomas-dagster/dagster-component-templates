@@ -109,10 +109,12 @@ class TextEmbeddingAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     api_key_env_var: str = Field(
         default="OPENAI_API_KEY",
         description="Env var containing the API key.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_base_env_var: Optional[str] = Field(
         default=None,
         description="Optional env var containing a custom base URL — e.g. https://ai-gateway.vercel.sh/v1 for Vercel AI Gateway.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     dimensions: Optional[int] = Field(
         default=None,

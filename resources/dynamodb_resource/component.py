@@ -35,8 +35,8 @@ class DynamoDBResourceComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: str = Field(default="dynamodb_resource", description="Key used to register this resource. Other components reference it via resource_key.")
     region_name: str = Field(description="AWS region, e.g. 'us-east-1'")
-    aws_access_key_id_env_var: Optional[str] = Field(default=None, description="Environment variable holding the AWS access key ID. Leave empty to use boto3's default credential chain (IAM role, ~/.aws, etc.).")
-    aws_secret_access_key_env_var: Optional[str] = Field(default=None, description="Environment variable holding the AWS secret access key.")
+    aws_access_key_id_env_var: Optional[str] = Field(default=None, description="Environment variable holding the AWS access key ID. Leave empty to use boto3's default credential chain (IAM role, ~/.aws, etc.).", json_schema_extra={"ui:widget": "env_var"})
+    aws_secret_access_key_env_var: Optional[str] = Field(default=None, description="Environment variable holding the AWS secret access key.", json_schema_extra={"ui:widget": "env_var"})
     endpoint_url: Optional[str] = Field(default=None, description="Custom DynamoDB endpoint URL for LocalStack or DynamoDB Local, e.g. 'http://localhost:8000'.")
 
     @classmethod

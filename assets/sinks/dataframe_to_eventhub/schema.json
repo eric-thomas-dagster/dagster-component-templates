@@ -30,7 +30,8 @@
       "type": "string",
       "label": "Connection String Env Var",
       "description": "Env var holding the Event Hubs namespace or hub-scoped connection string",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "eventhub_name": {
       "type": "string",

@@ -229,7 +229,7 @@ class RedshiftIOManagerComponent(dg.Component, dg.Model, dg.Resolvable):
     port: int = Field(default=5439, description="Redshift port (default 5439)")
     database: str = Field(description="Redshift database name")
     user: str = Field(description="Redshift username")
-    password_env_var: str = Field(description="Environment variable holding the Redshift password")
+    password_env_var: str = Field(description="Environment variable holding the Redshift password", json_schema_extra={"ui:widget": "env_var"})
     default_schema: str = Field(
         default="public",
         description="Schema used when asset key has only one component",

@@ -41,7 +41,7 @@ class DatabricksJobsResource(dg.ConfigurableResource):
     """Trigger, submit, or repair a Databricks job run and wait for completion."""
 
     workspace_host: str = Field(description="Databricks workspace URL, e.g. 'https://dbc-abc123.cloud.databricks.com'.")
-    workspace_token_env_var: str = Field(description="Env var holding a Databricks personal access token (or workspace-scoped token).")
+    workspace_token_env_var: str = Field(description="Env var holding a Databricks personal access token (or workspace-scoped token).", json_schema_extra={"ui:widget": "env_var"})
 
     def _client(self):
         from databricks.sdk import WorkspaceClient
@@ -242,7 +242,7 @@ class DatabricksJobsResourceComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: str = Field(default="databricks_jobs_resource", description="Key used to register this resource. Other components/assets reference it via resource_key.")
     workspace_host: str = Field(description="Databricks workspace URL, e.g. 'https://dbc-abc123.cloud.databricks.com'.")
-    workspace_token_env_var: str = Field(description="Env var holding a Databricks personal access token (or workspace-scoped token).")
+    workspace_token_env_var: str = Field(description="Env var holding a Databricks personal access token (or workspace-scoped token).", json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):

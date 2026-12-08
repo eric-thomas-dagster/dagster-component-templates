@@ -11,7 +11,7 @@ class SnowflakeIOManagerComponent(dg.Component, dg.Model, dg.Resolvable):
     resource_key: str = Field(default="io_manager", description="Dagster resource key for this IO manager. Use 'io_manager' to make it the default.")
     account: str = Field(description="Snowflake account identifier, e.g. 'xy12345.us-east-1'")
     user: str = Field(description="Snowflake username")
-    password_env_var: str = Field(description="Environment variable holding the Snowflake password")
+    password_env_var: str = Field(description="Environment variable holding the Snowflake password", json_schema_extra={"ui:widget": "env_var"})
     database: str = Field(description="Snowflake database to store assets in")
     warehouse: Optional[str] = Field(default=None, description="Snowflake virtual warehouse")
     schema_name: Optional[str] = Field(default="PUBLIC", description="Default schema for asset tables")

@@ -20,7 +20,8 @@
       "label": "Access Key Env Var",
       "description": "Name of the environment variable holding the lakeFS access key ID.",
       "required": false,
-      "default": "LAKEFS_ACCESS_KEY_ID"
+      "default": "LAKEFS_ACCESS_KEY_ID",
+      "ui:widget": "env_var"
     },
     "secret_key_env_var": {
       "type": "string",

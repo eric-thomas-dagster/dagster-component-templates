@@ -178,10 +178,12 @@ class JiraServiceManagementResourceComponent(dg.Component, dg.Model, dg.Resolvab
     email_env_var: str = Field(
         default="JSM_EMAIL",
         description="Env var holding the Atlassian account email (Basic auth username).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_token_env_var: str = Field(
         default="JSM_API_TOKEN",
         description="Env var holding an Atlassian API token (from id.atlassian.com/manage-profile/security/api-tokens).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     site_domain: str = Field(
         description='Atlassian site subdomain only, e.g. "mysite" for mysite.atlassian.net.',

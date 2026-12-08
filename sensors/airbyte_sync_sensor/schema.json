@@ -34,7 +34,8 @@
       "label": "Username Env Var",
       "description": "Env var with Airbyte username (Cloud)",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "type": "string",

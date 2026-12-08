@@ -87,17 +87,20 @@
     "auth_username_env_var": {
       "type": "string",
       "label": "Auth Username Env Var",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "auth_password_env_var": {
       "type": "string",
       "label": "Auth Password Env Var",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "auth_token_env_var": {
       "type": "string",
       "label": "Auth Token Env Var",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "extra_headers": {
       "description": "Extra HTTP headers (sap-client, sap-language, ...).",

@@ -30,7 +30,7 @@ class LeverResource(ConfigurableResource):
     `requests.Session`.
     """
 
-    api_key_env_var: str = Field(description="Env var holding the Lever API key (Basic auth username).")
+    api_key_env_var: str = Field(description="Env var holding the Lever API key (Basic auth username).", json_schema_extra={"ui:widget": "env_var"})
     perform_as: str = Field(
         description=(
             "Lever user ID of the acting user, required by Lever on every "
@@ -151,7 +151,7 @@ class LeverResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         default="lever_resource",
         description="Key used to register this resource. Other components reference it via resource_key.",
     )
-    api_key_env_var: str = Field(description="Env var holding the Lever API key (Basic auth username).")
+    api_key_env_var: str = Field(description="Env var holding the Lever API key (Basic auth username).", json_schema_extra={"ui:widget": "env_var"})
     perform_as: str = Field(
         description=(
             "Lever user ID of the acting user, required by Lever on every "

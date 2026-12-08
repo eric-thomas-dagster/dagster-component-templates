@@ -236,6 +236,7 @@ class AudioDiarizedTranscriberComponent(Component, Model, Resolvable):
     hf_token_env_var: str = Field(
         default="HF_TOKEN",
         description="pyannote backend: env var holding a HuggingFace access token with access to pyannote_pipeline.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     whisper_model_size: str = Field(
         default="base",

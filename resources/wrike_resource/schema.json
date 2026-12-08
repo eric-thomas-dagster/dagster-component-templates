@@ -17,7 +17,8 @@
       "label": "Access Token Env Var",
       "required": false,
       "default": "WRIKE_ACCESS_TOKEN",
-      "description": "Env var holding a Wrike permanent access token."
+      "description": "Env var holding a Wrike permanent access token.",
+      "ui:widget": "env_var"
     },
     "base_url": {
       "type": "string",

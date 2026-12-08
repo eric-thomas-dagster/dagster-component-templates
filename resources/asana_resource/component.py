@@ -9,7 +9,8 @@ class AsanaResource(ConfigurableResource):
     """Dagster resource wrapping the Asana Python SDK."""
 
     access_token_env_var: str = Field(
-        description="Env var holding Asana personal access token"
+        description="Env var holding Asana personal access token",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     workspace_gid: Optional[str] = Field(
         default=None,
@@ -59,6 +60,7 @@ class AsanaResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     access_token_env_var: str = Field(
         description="Env var holding Asana personal access token",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     workspace_gid: Optional[str] = Field(
         default=None,

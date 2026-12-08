@@ -12,7 +12,7 @@ class NatsObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     asset_key: str = Field(description="Asset key of the ExternalNatsAsset to observe")
     servers: str = Field(description="Comma-separated NATS server URLs")
     stream_name: str = Field(description="JetStream stream name")
-    credentials_env_var: Optional[str] = Field(default=None, description="Env var with path to NATS .creds file")
+    credentials_env_var: Optional[str] = Field(default=None, description="Env var with path to NATS .creds file", json_schema_extra={"ui:widget": "env_var"})
     check_interval_seconds: int = Field(default=300, description="Seconds between health checks")
     resource_key: Optional[str] = Field(default=None, description="Optional Dagster resource key.")
 

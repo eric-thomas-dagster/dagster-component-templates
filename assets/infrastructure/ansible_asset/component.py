@@ -113,6 +113,7 @@ class AnsibleAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "The component writes the value to a secure temporary file and passes "
             "it as --vault-password-file, then deletes it after the run."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     # --- SSH key --------------------------------------------------------------
@@ -123,6 +124,7 @@ class AnsibleAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "The component writes it to a temp file with 0600 permissions and sets "
             "ANSIBLE_PRIVATE_KEY_FILE for the subprocess."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     # --- Run mode -------------------------------------------------------------

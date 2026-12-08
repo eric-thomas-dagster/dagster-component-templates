@@ -128,7 +128,7 @@ class DataframeToNewRelicLogsComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Dagster asset name")
     upstream_asset_key: Union[str, List[str]] = Field(description="Asset key of upstream DataFrame")
 
-    api_key_env_var: str = Field(description="Env var holding the License Key or User API Key")
+    api_key_env_var: str = Field(description="Env var holding the License Key or User API Key", json_schema_extra={"ui:widget": "env_var"})
     region: str = Field(default="US", description="'US' or 'EU'")
 
     log_type: Optional[str] = Field(

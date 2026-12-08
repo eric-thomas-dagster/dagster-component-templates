@@ -23,13 +23,15 @@
       "label": "Api Key Env Var",
       "description": "Environment variable name holding the API key.",
       "required": false,
-      "default": "OPENAI_API_KEY"
+      "default": "OPENAI_API_KEY",
+      "ui:widget": "env_var"
     },
     "api_base_env_var": {
       "type": "string",
       "label": "Api Base Env Var",
       "description": "Optional environment variable holding an API base URL, for a self-hosted or local OpenAI-compatible model (Ollama, LM Studio, vLLM...), e.g. OLLAMA_API_BASE=http://localhost:11434 with model 'ollama/llava'. Unset = the provider's default endpoint.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "llm_max_retries": {
       "type": "integer",

@@ -355,7 +355,7 @@ class UserpilotIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    api_key_env_var: str = Field(description="Env var holding the Userpilot API key (Environment Page in the Userpilot UI). Sent as 'Authorization: Token <key>'.")
+    api_key_env_var: str = Field(description="Env var holding the Userpilot API key (Environment Page in the Userpilot UI). Sent as 'Authorization: Token <key>'.", json_schema_extra={"ui:widget": "env_var"})
     region: Literal["us", "eu"] = Field(
         default="us",
         description="Userpilot data region. 'us' -> appex.userpilot.io, 'eu' -> appex-eu.userpilot.io.",
@@ -408,6 +408,7 @@ class UserpilotIngestionComponent(Component, Model, Resolvable):
     hash_salt_env_var: Optional[str] = Field(
         default=None,
         description="Alternative to hash_salt: name of an env var holding the salt. Resolved at run-time.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     on_schema_change: Literal["allow_all", "allow_new_columns", "block_all"] = Field(
         default="allow_all",
@@ -478,6 +479,7 @@ class UserpilotIngestionComponent(Component, Model, Resolvable):
             "Alternative to destination_credentials_url: name of an env var holding the "
             "connection string. Resolved at run-time."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     bucket_url: Optional[str] = Field(
         default=None,

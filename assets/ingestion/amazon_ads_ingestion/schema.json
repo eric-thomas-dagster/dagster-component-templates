@@ -28,13 +28,15 @@
       "type": "string",
       "label": "Client Secret Env Var",
       "description": "Env var containing the LWA client secret.",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "refresh_token_env_var": {
       "type": "string",
       "label": "Refresh Token Env Var",
       "description": "Env var containing the long-lived LWA refresh token obtained from a one-time interactive consent in Amazon's Advertising Console. This component only refreshes it; it does not perform the initial consent flow.",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "profile_id": {
       "type": "string",
@@ -372,7 +374,8 @@
       "label": "Destination Credentials Env Var",
       "description": "Alternative to destination_credentials_url: name of an env var holding the connection string.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "bucket_url": {
       "x-dagster-group": "destination",

@@ -71,7 +71,8 @@
       "label": "Api Key Env Var",
       "description": "Environment variable name holding the API key",
       "required": false,
-      "default": "OPENAI_API_KEY"
+      "default": "OPENAI_API_KEY",
+      "ui:widget": "env_var"
     },
     "output_column": {
       "type": "string",

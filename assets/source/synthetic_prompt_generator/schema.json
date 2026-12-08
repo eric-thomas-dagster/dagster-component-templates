@@ -136,12 +136,14 @@
     "api_key_env_var": {
       "label": "API Key Env Var",
       "type": "string",
-      "description": "Mode E: env var holding the LLM provider's API key."
+      "description": "Mode E: env var holding the LLM provider's API key.",
+      "ui:widget": "env_var"
     },
     "api_base_env_var": {
       "label": "API Base Env Var",
       "type": "string",
-      "description": "Mode E: env var holding a custom API base URL."
+      "description": "Mode E: env var holding a custom API base URL.",
+      "ui:widget": "env_var"
     },
     "system_prompt": {
       "label": "System Prompt",

@@ -27,7 +27,7 @@ class NotionDatabaseSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     minimum_interval_seconds: int = Field(default=60, description="Minimum seconds between sensor evaluations.")
     default_status: str = Field(default="STOPPED", description="'RUNNING' or 'STOPPED'.")
     database_id: str = Field(description="Notion database ID (UUID).")
-    api_key_env_var: str = Field(default="NOTION_API_KEY", description="Env var with the Notion integration token.")
+    api_key_env_var: str = Field(default="NOTION_API_KEY", description="Env var with the Notion integration token.", json_schema_extra={"ui:widget": "env_var"})
     page_size: int = Field(default=50, description="Rows fetched per query.")
 
 

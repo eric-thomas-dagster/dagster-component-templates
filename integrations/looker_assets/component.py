@@ -12,8 +12,8 @@ class LookerAssetsComponent(dg.Component, dg.Model, dg.Resolvable):
     """Import Looker LookML views + dashboards as Dagster external assets via dagster-looker."""
 
     base_url: str = Field(description="Looker instance base URL (e.g. 'https://mycompany.looker.com').")
-    client_id_env_var: str = Field(default="LOOKER_CLIENT_ID", description="Env var with API3 client_id.")
-    client_secret_env_var: str = Field(default="LOOKER_CLIENT_SECRET", description="Env var with API3 client_secret.")
+    client_id_env_var: str = Field(default="LOOKER_CLIENT_ID", description="Env var with API3 client_id.", json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: str = Field(default="LOOKER_CLIENT_SECRET", description="Env var with API3 client_secret.", json_schema_extra={"ui:widget": "env_var"})
     project: Optional[str] = Field(default=None, description="Optional LookML project filter.")
 
     @classmethod

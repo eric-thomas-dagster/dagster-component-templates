@@ -22,7 +22,8 @@
       "type": "string",
       "label": "Access Token Env Var",
       "description": "Env var with a GitLab personal, project, or group access token. Sent in the 'PRIVATE-TOKEN' header on every request (GitLab's recommended auth header -- see docs.gitlab.com/ee/api/rest/authentication.html). Required for any private project/group; a public project's read endpoints can be reached without one, but GitLab rate-limits unauthenticated requests much more aggressively.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "base_url": {
       "type": "string",
@@ -131,7 +132,8 @@
       "type": "string",
       "label": "Hash Salt Env Var",
       "description": "Alternative to hash_salt: name of an env var holding the salt. Resolved at run-time.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "on_schema_change": {
       "type": "string",
@@ -437,7 +439,8 @@
       "type": "string",
       "label": "Destination Credentials Env Var",
       "description": "Alternative to destination_credentials_url: name of an env var holding the connection string. Resolved at run-time.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "bucket_url": {
       "x-dagster-group": "destination",

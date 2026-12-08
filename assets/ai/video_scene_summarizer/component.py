@@ -277,7 +277,7 @@ class VideoSceneSummarizerComponent(Component, Model, Resolvable):
     image_quality: int = Field(default=85, ge=1, le=100, description="JPEG quality 1-100 for extracted frames.")
 
     model_id: str = Field(alias="model", default="gpt-4o", description="Vision-capable LLM model name (litellm format).")
-    api_key_env_var: str = Field(default="OPENAI_API_KEY", description="Environment variable holding the API key.")
+    api_key_env_var: str = Field(default="OPENAI_API_KEY", description="Environment variable holding the API key.", json_schema_extra={"ui:widget": "env_var"})
     summary_prompt: str = Field(
         default="Describe what's happening in this video frame in one or two sentences. Be specific about action, setting, and any visible text.",
         description="Instruction sent to the vision LLM alongside each scene frame.",

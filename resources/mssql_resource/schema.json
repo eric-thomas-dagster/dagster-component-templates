@@ -40,7 +40,8 @@
       "type": "string",
       "label": "Password Env Var",
       "description": "Env var holding the password",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "driver": {
       "type": "string",

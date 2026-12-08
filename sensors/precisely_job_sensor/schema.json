@@ -33,7 +33,8 @@
       "label": "Host Env Var",
       "description": "Env var with Precisely Connect host URL",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "api_token_env_var": {
       "type": "string",

@@ -359,7 +359,7 @@ if _HAS_STATE_BACKED:
 else:
     class WarehouseSchemaAssetsComponent(dg.Component, dg.Model, dg.Resolvable):  # type: ignore[no-redef]
         """Fallback: StateBackedComponent not available. Queries DB on every reload."""
-        database_url_env_var: str = dg.Field(description="Env var with SQLAlchemy database URL")
+        database_url_env_var: str = dg.Field(description="Env var with SQLAlchemy database URL", json_schema_extra={"ui:widget": "env_var"})
         schema_names: list = dg.Field(default=["public"])
         exclude_tables: Optional[list] = dg.Field(default=None)
         table_pattern: Optional[str] = dg.Field(default=None)

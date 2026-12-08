@@ -173,7 +173,7 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 
 
 class ExternalSqlAsset(dg.Component, dg.Model, dg.Resolvable):
-    connection_string_env_var: str = Field(description="Env var containing the SQLAlchemy connection string")
+    connection_string_env_var: str = Field(description="Env var containing the SQLAlchemy connection string", json_schema_extra={"ui:widget": "env_var"})
     asset_key: Optional[str] = Field(
         default=None,
         description=(

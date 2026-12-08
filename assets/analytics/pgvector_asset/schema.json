@@ -52,7 +52,8 @@
       "type": "string",
       "label": "Database Url Env Var",
       "description": "Env var containing a PostgreSQL connection string compatible with psycopg2 and the pgvector extension (e.g. ``postgresql://user:pass@host:5432/db``).",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "target_table": {
       "type": "string",
@@ -96,7 +97,8 @@
       "type": "string",
       "label": "API Base URL Env Var",
       "description": "Optional env var containing the API base URL — required for self-hosted providers like Ollama (e.g. http://localhost:11434) or Azure OpenAI. Forwarded to LiteLLM as api_base.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "dimensions": {
       "type": "integer",

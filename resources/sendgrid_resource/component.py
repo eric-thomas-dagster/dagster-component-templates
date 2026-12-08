@@ -24,6 +24,7 @@ class SendGridResource(dg.ConfigurableResource):
     """SendGrid Marketing REST API workhorse — auth + typed batch operations."""
 
     api_key_env_var: str = Field(default="SENDGRID_API_KEY",
+    json_schema_extra={"ui:widget": "env_var"},
         description="Env var holding the SendGrid API key (starts with `SG.`).")
     base_url: str = Field(default="https://api.sendgrid.com",
         description="SendGrid API base URL. Use https://api.eu.sendgrid.com for the EU regional subuser.")
@@ -182,7 +183,7 @@ class SendGridResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """Register a SendGridResource under a resource key for downstream SendGrid components."""
 
     resource_key: str = Field(default="sendgrid")
-    api_key_env_var: str = Field(default="SENDGRID_API_KEY")
+    api_key_env_var: str = Field(default="SENDGRID_API_KEY", json_schema_extra={"ui:widget": "env_var"})
     base_url: str = Field(default="https://api.sendgrid.com")
     request_timeout_seconds: int = Field(default=60)
 

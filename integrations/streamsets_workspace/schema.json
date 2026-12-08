@@ -15,21 +15,24 @@
       "label": "Control Hub URL Env Var",
       "description": "Env var holding the Control Hub base URL, e.g. https://cloud.streamsets.com (SaaS) or your on-prem Control Hub URL.",
       "required": false,
-      "default": "STREAMSETS_CONTROL_HUB_URL"
+      "default": "STREAMSETS_CONTROL_HUB_URL",
+      "ui:widget": "env_var"
     },
     "component_id_env_var": {
       "type": "string",
       "label": "Component ID Env Var",
       "description": "Env var with the API credential's Component ID (Control Hub > Manage > API Credentials).",
       "required": false,
-      "default": "STREAMSETS_COMPONENT_ID"
+      "default": "STREAMSETS_COMPONENT_ID",
+      "ui:widget": "env_var"
     },
     "auth_token_env_var": {
       "type": "string",
       "label": "Auth Token Env Var",
       "description": "Env var with the API credential's Auth Token. Shown once at credential creation -- regenerate the credential if lost.",
       "required": false,
-      "default": "STREAMSETS_AUTH_TOKEN"
+      "default": "STREAMSETS_AUTH_TOKEN",
+      "ui:widget": "env_var"
     },
     "jobs": {
       "type": "array",

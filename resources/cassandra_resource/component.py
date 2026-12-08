@@ -42,7 +42,7 @@ class CassandraResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     port: int = Field(default=9042, description="Cassandra native transport port")
     keyspace: Optional[str] = Field(default="", description="Default keyspace to connect to")
     username: Optional[str] = Field(default="", description="Cassandra username (leave empty for unauthenticated access)")
-    password_env_var: Optional[str] = Field(default=None, description="Environment variable holding the Cassandra password")
+    password_env_var: Optional[str] = Field(default=None, description="Environment variable holding the Cassandra password", json_schema_extra={"ui:widget": "env_var"})
     ssl: bool = Field(default=False, description="Enable TLS using the system default SSL context")
 
     @classmethod

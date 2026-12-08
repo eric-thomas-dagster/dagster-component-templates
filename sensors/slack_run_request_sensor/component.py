@@ -310,6 +310,7 @@ class SlackRunRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     slack_bot_token_env_var: str = Field(
         default="SLACK_BOT_TOKEN",
         description="Env var holding the bot's 'xoxb-...' token. Needs channels:history (or groups:history) + chat:write + users:read.email scopes -- see this file's module docstring, 'Auth'.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     require_owner_authorization: bool = Field(

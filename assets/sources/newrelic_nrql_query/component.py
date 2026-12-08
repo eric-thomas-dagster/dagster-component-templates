@@ -66,7 +66,7 @@ class NewRelicNrqlQueryComponent(Component, Model, Resolvable):
     """Run an NRQL query via NerdGraph → DataFrame asset."""
 
     asset_name: str = Field(description="Output Dagster asset name")
-    api_key_env_var: str = Field(description="Env var holding the User API Key")
+    api_key_env_var: str = Field(description="Env var holding the User API Key", json_schema_extra={"ui:widget": "env_var"})
     account_id: str = Field(description="New Relic Account ID")
     region: str = Field(default="US", description="'US' or 'EU'")
     query: str = Field(description="NRQL query, e.g. 'SELECT count(*) FROM Transaction SINCE 1 hour ago FACET appName' On a partitioned run {partition_key}, {partition_date}, {partition_start} and {partition_end} (and {partition_<dimension>} for multi-partitions) are substituted.")

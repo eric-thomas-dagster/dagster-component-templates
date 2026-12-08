@@ -32,7 +32,8 @@
       "label": "Connection String Env Var",
       "description": "Environment variable containing the MongoDB connection string",
       "required": false,
-      "default": "MONGODB_URI"
+      "default": "MONGODB_URI",
+      "ui:widget": "env_var"
     },
     "database": {
       "type": "string",

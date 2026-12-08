@@ -10,7 +10,7 @@ class ChromaResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     resource_key: str = Field(default="chroma_resource", description="Key used to register this resource. Other components reference it via resource_key.")
     host: Optional[str] = Field(default=None, description="Chroma server host for HTTP client mode, e.g. 'localhost'")
     port: int = Field(default=8000, description="Chroma server port")
-    api_key_env_var: Optional[str] = Field(default=None, description="Environment variable holding the Chroma API key")
+    api_key_env_var: Optional[str] = Field(default=None, description="Environment variable holding the Chroma API key", json_schema_extra={"ui:widget": "env_var"})
     local_path: Optional[str] = Field(default=None, description="Local path for persistent client mode (omit host/port for local)")
 
     @classmethod

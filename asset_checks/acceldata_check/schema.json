@@ -20,7 +20,8 @@
       "type": "string",
       "label": "Api Url Env Var",
       "description": "Env var with Acceldata API base URL (e.g. https://mycompany.acceldata.io)",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "api_token_env_var": {
       "type": "string",

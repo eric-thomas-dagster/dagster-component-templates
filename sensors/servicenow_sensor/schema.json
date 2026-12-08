@@ -21,14 +21,16 @@
       "label": "Instance Env Var",
       "description": "Env var with ServiceNow instance name (e.g. mycompany). Required unless resource_key is set.",
       "required": false,
-      "x-dagster-required-unless": "resource_key"
+      "x-dagster-required-unless": "resource_key",
+      "ui:widget": "env_var"
     },
     "username_env_var": {
       "type": "string",
       "label": "Username Env Var",
       "description": "Env var with ServiceNow username. Required unless resource_key is set.",
       "required": false,
-      "x-dagster-required-unless": "resource_key"
+      "x-dagster-required-unless": "resource_key",
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "type": "string",

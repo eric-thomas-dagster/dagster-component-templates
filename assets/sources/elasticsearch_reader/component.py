@@ -304,11 +304,13 @@ class ElasticsearchReaderComponent(Component, Model, Resolvable):
     host_env_var: Optional[str] = Field(
         default="ELASTICSEARCH_URL",
         description="Env var with Elasticsearch URL. Defaults to ELASTICSEARCH_URL. Set this OR host.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     api_key_env_var: Optional[str] = Field(
         default=None,
-        description="Environment variable containing Elasticsearch API key (optional)"
+        description="Environment variable containing Elasticsearch API key (optional)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     query: Optional[Dict[str, Any]] = Field(

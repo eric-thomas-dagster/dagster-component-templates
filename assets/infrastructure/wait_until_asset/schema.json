@@ -69,25 +69,29 @@
       "type": "string",
       "label": "Sftp Host Env Var",
       "description": "condition='sftp_file_exists' only (required then): env var with the SFTP host. Same convention as sftp_to_database_asset's host_env_var.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "sftp_username_env_var": {
       "type": "string",
       "label": "Sftp Username Env Var",
       "description": "condition='sftp_file_exists' only (required then): env var with the SFTP username.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "sftp_password_env_var": {
       "type": "string",
       "label": "Sftp Password Env Var",
       "description": "condition='sftp_file_exists': env var with the SFTP password. Set this OR sftp_private_key_env_var.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "sftp_private_key_env_var": {
       "type": "string",
       "label": "Sftp Private Key Env Var",
       "description": "condition='sftp_file_exists': env var with a path to an SSH private key file. Set this OR sftp_password_env_var.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "sftp_port": {
       "type": "integer",
@@ -156,7 +160,8 @@
       "type": "string",
       "label": "Gcs Credentials Env Var",
       "description": "condition='gcs_object_exists': env var with a path to a GCP service account JSON key file. Unset uses application-default credentials. Same convention as gcs_to_database_asset's credentials_env_var.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "http_url": {
       "type": "string",
@@ -197,19 +202,22 @@
       "type": "string",
       "label": "Http Auth Username Env Var",
       "description": "condition='http_ok', http_auth_type='basic' only (required then): env var with the basic-auth username.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "http_auth_password_env_var": {
       "type": "string",
       "label": "Http Auth Password Env Var",
       "description": "condition='http_ok', http_auth_type='basic' only (required then): env var with the basic-auth password.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "http_auth_token_env_var": {
       "type": "string",
       "label": "Http Auth Token Env Var",
       "description": "condition='http_ok', http_auth_type='bearer' only (required then): env var with the bearer token.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "http_timeout_seconds": {
       "type": "number",

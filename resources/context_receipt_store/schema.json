@@ -151,7 +151,8 @@
       "type": "string",
       "label": "Gcp Credentials Env Var",
       "description": "backend: bigquery -- env var holding the service-account JSON (base64-encoded, as dagster-gcp expects). Omit to use Application Default Credentials.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "async_writes": {
       "type": "boolean",
@@ -163,7 +164,8 @@
       "type": "string",
       "label": "Sql Url Env Var",
       "description": "backend: sql -- env var holding a SQLAlchemy URL (postgresql://..., mysql+pymysql://..., snowflake://..., databricks://..., duckdb:///file.duckdb). Needs that database's SQLAlchemy driver installed.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "sql_schema": {
       "type": "string",
@@ -193,7 +195,8 @@
       "type": "string",
       "label": "Pseudonym Salt Env Var",
       "description": "Env var holding the secret salt for pseudonymize_callers (required when it is true). Changing it breaks continuity with earlier receipts.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "selftest_asset": {
       "type": "boolean",

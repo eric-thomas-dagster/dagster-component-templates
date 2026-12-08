@@ -372,6 +372,7 @@ class ShopifyResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             "Custom App you created under Settings → Apps and sales channels → "
             "Develop apps)."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_version: str = Field(
         default="2024-01",

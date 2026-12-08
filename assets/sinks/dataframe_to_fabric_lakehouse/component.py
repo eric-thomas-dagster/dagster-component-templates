@@ -139,9 +139,9 @@ class DataframeToFabricLakehouseComponent(Component, Model, Resolvable):
         description="'overwrite' | 'append'. (Delta MERGE not yet supported here.)",
     )
 
-    tenant_id_env_var: Optional[str] = Field(default=None)
-    client_id_env_var: Optional[str] = Field(default=None)
-    client_secret_env_var: Optional[str] = Field(default=None)
+    tenant_id_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
+    client_id_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
     use_azure_cli: bool = Field(
         default=False,
         description="Force Azure CLI auth when no service principal is set (local dev only -- needs an interactive `az login` session). Leave false in production/CI to let delta-rs/object_store's own default credential resolution run instead.",

@@ -59,7 +59,8 @@
       "description": "Env var with the Atlassian API token.",
       "type": "string",
       "label": "Api Token Env Var",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "jql": {
       "description": "Base JQL query (e.g. 'project = OPS AND status != Done').",

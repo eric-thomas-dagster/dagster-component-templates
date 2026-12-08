@@ -61,9 +61,11 @@ class DagsterRunsToSplunkHecSensorComponent(dg.Component, dg.Model, dg.Resolvabl
     sensor_name: str = Field(description="Dagster sensor name.")
     hec_url_env_var: str = Field(
         description="Env var with Splunk HEC endpoint (e.g. https://splunk.acme.com:8088/services/collector).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     hec_token_env_var: str = Field(
         description="Env var with the Splunk HEC token.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     index: Optional[str] = Field(
         default=None,

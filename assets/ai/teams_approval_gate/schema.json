@@ -36,19 +36,22 @@
       "description": "Env var holding the Azure AD tenant id.",
       "type": "string",
       "label": "Tenant ID Env Var",
-      "default": "TEAMS_TENANT_ID"
+      "default": "TEAMS_TENANT_ID",
+      "ui:widget": "env_var"
     },
     "teams_client_id_env_var": {
       "description": "Env var holding the Azure AD app registration client id.",
       "type": "string",
       "label": "Client ID Env Var",
-      "default": "TEAMS_CLIENT_ID"
+      "default": "TEAMS_CLIENT_ID",
+      "ui:widget": "env_var"
     },
     "teams_client_secret_env_var": {
       "description": "Env var holding the Azure AD app registration client secret.",
       "type": "string",
       "label": "Client Secret Env Var",
-      "default": "TEAMS_CLIENT_SECRET"
+      "default": "TEAMS_CLIENT_SECRET",
+      "ui:widget": "env_var"
     },
     "teams_team_id": {
       "description": "Teams team id (from Teams client → team → three-dot menu → Get link).",
@@ -287,7 +290,8 @@
       "type": "string",
       "label": "Teams Refresh Token Env Var",
       "description": "Env var holding the INITIAL OAuth refresh token (from the one-time interactive consent for the dedicated approval-bot account -- see this file's module docstring, 'Auth'). Only the seed -- if Microsoft ever rotates it, the rotated token is persisted to `<approval_dir>/.teams_oauth_state.json` and preferred over this env var from then on.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "correlation_mode": {
       "type": "string",

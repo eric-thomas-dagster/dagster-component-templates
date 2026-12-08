@@ -14,7 +14,8 @@
       "type": "string",
       "label": "Connection String Env Var",
       "description": "Env var containing the SQLAlchemy connection string",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "asset_key": {
       "type": "string",

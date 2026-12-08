@@ -21,7 +21,8 @@
       "type": "string",
       "label": "API Key Env Var",
       "description": "Env var holding the Hex API token (from Hex's workspace settings).",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "demo_mode": {
       "type": "boolean",

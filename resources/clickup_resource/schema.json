@@ -17,7 +17,8 @@
       "label": "Api Token Env Var",
       "required": false,
       "default": "CLICKUP_API_TOKEN",
-      "description": "Env var holding a ClickUp personal API token or OAuth2 access token."
+      "description": "Env var holding a ClickUp personal API token or OAuth2 access token.",
+      "ui:widget": "env_var"
     },
     "base_url": {
       "type": "string",

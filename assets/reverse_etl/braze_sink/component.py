@@ -173,6 +173,7 @@ class BrazeSinkComponent(Component, Model, Resolvable):
             "Inline fallback: env var holding the Braze REST API key. "
             "Only used when `resource_key` is unset."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     rest_endpoint: Optional[str] = Field(
         default=None,
@@ -494,6 +495,7 @@ class BrazeResource(dg.ConfigurableResource):
     api_key_env_var: str = Field(
         default="BRAZE_API_KEY",
         description="Env var holding the Braze REST API key.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     rest_endpoint: str = Field(
         description=(

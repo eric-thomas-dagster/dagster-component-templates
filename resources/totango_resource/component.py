@@ -27,6 +27,7 @@ class TotangoResource(dg.ConfigurableResource):
     app_token_env_var: str = Field(
         default="TOTANGO_APP_TOKEN",
         description="Env var holding the Totango service token (Settings -> Integrations -> API Token)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     def _base_url(self) -> str:
@@ -69,6 +70,7 @@ class TotangoResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     app_token_env_var: str = Field(
         default="TOTANGO_APP_TOKEN",
         description="Env var holding the Totango service token",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     @classmethod

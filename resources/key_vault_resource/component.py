@@ -33,9 +33,9 @@ class KeyVaultResource(dg.ConfigurableResource):
     vault_url: str = Field(
         description="Vault URL (e.g. https://my-kv.vault.azure.net)"
     )
-    tenant_id_env_var: Optional[str] = Field(default=None)
-    client_id_env_var: Optional[str] = Field(default=None)
-    client_secret_env_var: Optional[str] = Field(default=None)
+    tenant_id_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
+    client_id_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
 
     def _client(self):
         try:
@@ -84,9 +84,9 @@ class KeyVaultResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     vault_url: str = Field(
         description="Vault URL (e.g. https://my-kv.vault.azure.net)"
     )
-    tenant_id_env_var: Optional[str] = Field(default=None)
-    client_id_env_var: Optional[str] = Field(default=None)
-    client_secret_env_var: Optional[str] = Field(default=None)
+    tenant_id_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
+    client_id_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):

@@ -85,12 +85,14 @@ class MQTTMonitorSensorComponent(Component, Model, Resolvable):
 
     username_env_var: Optional[str] = Field(
         default=None,
-        description="Name of the environment variable containing the MQTT username"
+        description="Name of the environment variable containing the MQTT username",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     password_env_var: Optional[str] = Field(
         default=None,
-        description="Name of the environment variable containing the MQTT password"
+        description="Name of the environment variable containing the MQTT password",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     minimum_interval_seconds: int = Field(

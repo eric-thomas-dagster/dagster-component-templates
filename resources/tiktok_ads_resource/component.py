@@ -9,7 +9,7 @@ from pydantic import Field
 class TikTokAdsResource(ConfigurableResource):
     """Dagster resource for the TikTok Marketing API."""
 
-    access_token_env_var: str = Field(description="Env var holding the TikTok Marketing API access token")
+    access_token_env_var: str = Field(description="Env var holding the TikTok Marketing API access token", json_schema_extra={"ui:widget": "env_var"})
     advertiser_id: str = Field(description="TikTok Advertiser ID")
     api_base_url: str = Field(
         default="https://business-api.tiktok.com/open_api/v1.3",
@@ -33,6 +33,7 @@ class TikTokAdsResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     access_token_env_var: str = Field(
         description="Env var holding the TikTok Marketing API access token",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     advertiser_id: str = Field(
         description="TikTok Advertiser ID",

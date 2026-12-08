@@ -254,6 +254,7 @@ class AirtableResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     api_key_env_var: str = Field(
         default="AIRTABLE_API_KEY",
         description="Env var holding an Airtable Personal Access Token.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     verify_ssl: bool = Field(default=True, description="TLS cert verification.")
 

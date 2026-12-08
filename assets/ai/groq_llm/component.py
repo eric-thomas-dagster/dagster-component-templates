@@ -221,7 +221,7 @@ class GroqLLMComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Output asset name.")
     upstream_asset_key: Union[str, List[str]] = Field(description="Upstream DataFrame asset key.")
 
-    api_key_env_var: str = Field(default="GROQ_API_KEY", description="Env var holding the Groq API key.")
+    api_key_env_var: str = Field(default="GROQ_API_KEY", description="Env var holding the Groq API key.", json_schema_extra={"ui:widget": "env_var"})
     base_url: str = Field(
         default="https://api.groq.com/openai/v1",
         description="Groq OpenAI-compatible base URL. Override only for proxies.",

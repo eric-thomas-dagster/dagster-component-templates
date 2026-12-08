@@ -219,6 +219,7 @@ class DatabaseSchemaInventoryComponent(dg.Component, dg.Model, dg.Resolvable):
     connection_env_var: Optional[str] = Field(
         default=None,
         description="Env var with the source database SQLAlchemy URL. Set this OR connection.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     database_type: str = Field(
         description=(

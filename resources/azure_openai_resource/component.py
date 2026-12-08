@@ -40,12 +40,13 @@ class AzureOpenAIResource(dg.ConfigurableResource):
     api_key_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding the Azure OpenAI API key. Mutually exclusive with Entra OAuth.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     # Microsoft Entra ID auth (option 2 — preferred)
-    tenant_id_env_var: Optional[str] = Field(default=None)
-    client_id_env_var: Optional[str] = Field(default=None)
-    client_secret_env_var: Optional[str] = Field(default=None)
+    tenant_id_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
+    client_id_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
 
     # Default deployment for convenience — components can override per-call
     default_deployment: Optional[str] = Field(
@@ -128,10 +129,10 @@ class AzureOpenAIResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     azure_endpoint: str = Field(description="Azure OpenAI endpoint URL")
     api_version: str = Field(default="2024-10-21")
     default_deployment: Optional[str] = Field(default=None)
-    api_key_env_var: Optional[str] = Field(default=None)
-    tenant_id_env_var: Optional[str] = Field(default=None)
-    client_id_env_var: Optional[str] = Field(default=None)
-    client_secret_env_var: Optional[str] = Field(default=None)
+    api_key_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
+    tenant_id_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
+    client_id_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):

@@ -30,7 +30,8 @@
       "description": "Env var holding the Sentry DSN. Format: 'https://<key>@sentry.io/<project_id>'.",
       "type": "string",
       "required": false,
-      "default": "SENTRY_DSN"
+      "default": "SENTRY_DSN",
+      "ui:widget": "env_var"
     },
     "environment": {
       "label": "Environment",

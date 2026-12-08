@@ -165,7 +165,7 @@ class MongoDBIOManagerComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Dagster resource key. Use 'io_manager' to make this the default.",
     )
     connection_uri: Optional[str] = Field(default=None, description="MongoDB URI (literal). Set this OR connection_uri_env_var.")
-    connection_uri_env_var: Optional[str] = Field(default="MONGODB_URI", description="Env var holding the MongoDB URI. Set this OR connection_uri.")
+    connection_uri_env_var: Optional[str] = Field(default="MONGODB_URI", description="Env var holding the MongoDB URI. Set this OR connection_uri.", json_schema_extra={"ui:widget": "env_var"})
     database: str = Field(description="MongoDB database name.")
     if_exists: str = Field(default="replace", description="'replace', 'append', or 'fail'.")
 

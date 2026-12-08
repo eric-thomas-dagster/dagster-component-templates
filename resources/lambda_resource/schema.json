@@ -55,7 +55,8 @@
       "type": "string",
       "label": "Connection Uri Env Var",
       "description": "Env var holding a JSON blob ('{\"region_name\": ..., \"aws_access_key_id\": ..., \"aws_secret_access_key\": ..., \"aws_session_token\": ..., \"profile_name\": ...}') as an alternative to the individual fields above. AWS credentials don't map onto an Airflow-style connection URI the way other resources' do, so this is JSON rather than a URI. Explicit fields, if also set, win over the blob's corresponding value.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     }
   },
   "tags": [

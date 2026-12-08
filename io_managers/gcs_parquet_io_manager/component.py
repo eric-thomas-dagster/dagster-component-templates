@@ -175,6 +175,7 @@ class GCSParquetIOManagerComponent(dg.Component, dg.Model, dg.Resolvable):
     gcp_credentials_env_var: Optional[str] = Field(
         default=None,
         description="Environment variable holding a JSON service-account key. Leave empty to use Application Default Credentials.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     @classmethod

@@ -410,12 +410,13 @@ class TeamsRunRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
 
-    teams_tenant_id_env_var: str = Field(default="TEAMS_TENANT_ID", description="Env var holding the Azure AD tenant id.")
-    teams_client_id_env_var: str = Field(default="TEAMS_CLIENT_ID", description="Env var holding the Azure AD app registration client id.")
-    teams_client_secret_env_var: str = Field(default="TEAMS_CLIENT_SECRET", description="Env var holding the Azure AD app registration client secret.")
+    teams_tenant_id_env_var: str = Field(default="TEAMS_TENANT_ID", description="Env var holding the Azure AD tenant id.", json_schema_extra={"ui:widget": "env_var"})
+    teams_client_id_env_var: str = Field(default="TEAMS_CLIENT_ID", description="Env var holding the Azure AD app registration client id.", json_schema_extra={"ui:widget": "env_var"})
+    teams_client_secret_env_var: str = Field(default="TEAMS_CLIENT_SECRET", description="Env var holding the Azure AD app registration client secret.", json_schema_extra={"ui:widget": "env_var"})
     teams_refresh_token_env_var: str = Field(
         default="TEAMS_REFRESH_TOKEN",
         description="Env var holding the INITIAL OAuth refresh token (one-time interactive consent for the dedicated bot account -- see this file's module docstring, 'Auth'). Only the seed; a later rotation is persisted to oauth_state_dir instead.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     require_owner_authorization: bool = Field(

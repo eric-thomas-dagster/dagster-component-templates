@@ -10,7 +10,7 @@ class WeaviateResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     resource_key: str = Field(default="weaviate_resource", description="Key used to register this resource. Other components reference it via resource_key.")
     connection_params: Optional[Dict] = Field(default=None, description="Weaviate connection parameters dict passed to weaviate.connect_to_custom()")
     url: Optional[str] = Field(default=None, description="Weaviate instance URL for cloud or local, e.g. 'https://my-cluster.weaviate.network'")
-    api_key_env_var: Optional[str] = Field(default=None, description="Environment variable holding the Weaviate API key (for Weaviate Cloud)")
+    api_key_env_var: Optional[str] = Field(default=None, description="Environment variable holding the Weaviate API key (for Weaviate Cloud)", json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):

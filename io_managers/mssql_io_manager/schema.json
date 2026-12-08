@@ -16,7 +16,8 @@
       "description": "Env var holding the SQLAlchemy URL.",
       "type": "string",
       "label": "Connection Url Env Var",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "schema_name": {
       "description": "SQL Server schema name.",

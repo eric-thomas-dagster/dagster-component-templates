@@ -35,10 +35,12 @@ class SupabaseResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     url_env_var: str = Field(
         default="SUPABASE_URL",
         description="Env var holding the Supabase project URL (https://<project-ref>.supabase.co)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     key_env_var: str = Field(
         default="SUPABASE_KEY",
         description="Env var holding the Supabase API key (service-role for admin ops)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     use_service_role: bool = Field(
         default=True,

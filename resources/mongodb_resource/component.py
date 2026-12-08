@@ -22,7 +22,7 @@ class MongoDBResourceComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: str = Field(default="mongodb_resource", description="Key used to register this resource. Other components reference it via resource_key.")
     connection_string: Optional[str] = Field(default=None, description="MongoDB connection string (literal). Set this OR connection_string_env_var.")
-    connection_string_env_var: Optional[str] = Field(default=None, description="Env var with the MongoDB connection string. Set this OR connection_string.")
+    connection_string_env_var: Optional[str] = Field(default=None, description="Env var with the MongoDB connection string. Set this OR connection_string.", json_schema_extra={"ui:widget": "env_var"})
     database: str = Field(default="", description="Default database name (optional)")
     tls: bool = Field(default=False, description="Enable TLS. Required for MongoDB Atlas; leave False for local/self-hosted clusters that don't terminate TLS.")
 

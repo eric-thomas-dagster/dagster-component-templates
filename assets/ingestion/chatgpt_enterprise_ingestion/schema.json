@@ -28,7 +28,8 @@
       "type": "string",
       "label": "Compliance Api Key Env Var",
       "description": "Env var holding the Enterprise Compliance API key -- a distinct credential from the general workspace Admin key used for other ChatGPT Admin API endpoints. Created by a workspace owner/admin; requires ChatGPT Enterprise or Edu (not available on Team, Plus or Free).",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "event_type": {
       "type": "string",
@@ -367,7 +368,8 @@
       "label": "Destination Credentials Env Var",
       "description": "Alternative to destination_credentials_url: name of an env var holding the connection string.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "bucket_url": {
       "x-dagster-group": "destination",

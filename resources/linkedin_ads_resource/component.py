@@ -10,7 +10,8 @@ class LinkedInAdsResource(ConfigurableResource):
     """Dagster resource for the LinkedIn Marketing API."""
 
     access_token_env_var: str = Field(
-        description="Env var holding LinkedIn OAuth2 access token"
+        description="Env var holding LinkedIn OAuth2 access token",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     ad_account_id: Optional[str] = Field(
         default=None,
@@ -34,6 +35,7 @@ class LinkedInAdsResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     access_token_env_var: str = Field(
         description="Env var holding LinkedIn OAuth2 access token",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     ad_account_id: Optional[str] = Field(
         default=None,

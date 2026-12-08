@@ -47,19 +47,22 @@
       "description": "Env var holding the SnapLogic account email (auth_mode=basic).",
       "label": "Email Env Var",
       "type": "string",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "description": "Env var holding the SnapLogic account password (auth_mode=basic).",
       "label": "Password Env Var",
       "type": "string",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "jwt_token_env_var": {
       "description": "Env var holding a SnapLogic JWT bearer token (auth_mode=jwt).",
       "label": "JWT Token Env Var",
       "type": "string",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "tasks": {
       "label": "Tasks",

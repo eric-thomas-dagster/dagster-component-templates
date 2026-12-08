@@ -19,7 +19,8 @@ class VaultResource(dg.ConfigurableResource):
         description=(
             "Name of the environment variable that holds the Vault base URL "
             "(e.g. https://vault.company.com). Must not have a trailing slash."
-        )
+        ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     token_env_var: Optional[str] = Field(
         default=None,
@@ -28,6 +29,7 @@ class VaultResource(dg.ConfigurableResource):
             "Used for token-based authentication. "
             "Mutually exclusive with AppRole (role_id_env_var / secret_id_env_var)."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     role_id_env_var: Optional[str] = Field(
         default=None,
@@ -35,6 +37,7 @@ class VaultResource(dg.ConfigurableResource):
             "Name of the environment variable that holds the AppRole role_id. "
             "Both role_id_env_var and secret_id_env_var must be set for AppRole auth."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     secret_id_env_var: Optional[str] = Field(
         default=None,
@@ -42,6 +45,7 @@ class VaultResource(dg.ConfigurableResource):
             "Name of the environment variable that holds the AppRole secret_id. "
             "Both role_id_env_var and secret_id_env_var must be set for AppRole auth."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     namespace: Optional[str] = Field(
         default=None,
@@ -233,7 +237,8 @@ class VaultAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         description=(
             "Name of the environment variable that holds the Vault base URL "
             "(e.g. https://vault.company.com)."
-        )
+        ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     token_env_var: Optional[str] = Field(
         default=None,
@@ -241,6 +246,7 @@ class VaultAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "Name of the environment variable holding a Vault token. "
             "Use this for token-based authentication."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     role_id_env_var: Optional[str] = Field(
         default=None,
@@ -248,6 +254,7 @@ class VaultAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "Name of the environment variable holding an AppRole role_id. "
             "Must be paired with secret_id_env_var."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     secret_id_env_var: Optional[str] = Field(
         default=None,
@@ -255,6 +262,7 @@ class VaultAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "Name of the environment variable holding an AppRole secret_id. "
             "Must be paired with role_id_env_var."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     namespace: Optional[str] = Field(
         default=None,

@@ -468,7 +468,7 @@ class DurableOpenAIAgentComponent(Component, Model, Resolvable):
     prompt: str = Field(description="User prompt sent to the agent.")
     instructions: Optional[str] = Field(default=None, description="Agent instructions (system prompt).")
     model_id: str = Field(alias="model", default="gpt-4o-mini", description="OpenAI model id (e.g. gpt-4o, gpt-4o-mini).")
-    api_key_env_var: str = Field(default="OPENAI_API_KEY", description="Env var holding the OpenAI API key.")
+    api_key_env_var: str = Field(default="OPENAI_API_KEY", description="Env var holding the OpenAI API key.", json_schema_extra={"ui:widget": "env_var"})
     max_turns: int = Field(default=10, ge=1, le=100, description="Max agent-loop turns before `agents.MaxTurnsExceeded` is raised.")
 
     journal_dir: str = Field(

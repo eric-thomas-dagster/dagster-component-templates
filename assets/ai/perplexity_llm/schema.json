@@ -27,7 +27,8 @@
       "type": "string",
       "label": "API Key Env Var",
       "required": false,
-      "default": "PERPLEXITY_API_KEY"
+      "default": "PERPLEXITY_API_KEY",
+      "ui:widget": "env_var"
     },
     "base_url": {
       "description": "Perplexity OpenAI-compatible base URL. Override only for proxies.",

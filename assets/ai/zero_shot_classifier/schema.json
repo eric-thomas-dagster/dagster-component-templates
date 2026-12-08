@@ -84,7 +84,8 @@
       "label": "LLM API Key Env Var",
       "description": "Environment variable holding the API key for mode='llm'.",
       "required": false,
-      "default": "OPENAI_API_KEY"
+      "default": "OPENAI_API_KEY",
+      "ui:widget": "env_var"
     },
     "llm_max_retries": {
       "type": "integer",

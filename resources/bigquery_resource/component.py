@@ -38,7 +38,7 @@ class BigQueryResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     resource_key: str = Field(default="bigquery_resource", description="Key used to register this resource. Other components reference it via resource_key.")
     project: str = Field(description="GCP project ID")
     location: Optional[str] = Field(default=None, description="BigQuery location, e.g. 'US' or 'EU'")
-    gcp_credentials_env_var: Optional[str] = Field(default=None, description="Env var containing GCP service account JSON string")
+    gcp_credentials_env_var: Optional[str] = Field(default=None, description="Env var containing GCP service account JSON string", json_schema_extra={"ui:widget": "env_var"})
     dataset: Optional[str] = Field(default=None, description="Default dataset")
 
     @classmethod

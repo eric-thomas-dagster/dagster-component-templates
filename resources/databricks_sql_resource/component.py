@@ -68,7 +68,8 @@ class DatabricksSqlResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         description="SQL Warehouse HTTP path, e.g. '/sql/1.0/warehouses/a1b234c567d8e9fa' (from the warehouse's Connection Details tab)."
     )
     access_token_env_var: str = Field(
-        description="Env var holding a Databricks personal access token (or an OAuth token). Token-based auth only -- see the component docstring for scope."
+        description="Env var holding a Databricks personal access token (or an OAuth token). Token-based auth only -- see the component docstring for scope.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     catalog: Optional[str] = Field(default=None, description="Default Unity Catalog catalog for the connection.")
     schema_name: Optional[str] = Field(default=None, description="Default schema for the connection.")

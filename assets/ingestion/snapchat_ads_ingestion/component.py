@@ -336,10 +336,12 @@ class SnapchatAdsIngestionComponent(Component, Model, Resolvable):
     )
 
     client_id_env_var: str = Field(
-        description="Env var holding the Snapchat Marketing API OAuth2 client_id (registered at business.snapchat.com)."
+        description="Env var holding the Snapchat Marketing API OAuth2 client_id (registered at business.snapchat.com).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     client_secret_env_var: str = Field(
-        description="Env var holding the Snapchat Marketing API OAuth2 client_secret."
+        description="Env var holding the Snapchat Marketing API OAuth2 client_secret.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     refresh_token_env_var: str = Field(
         description=(
@@ -348,6 +350,7 @@ class SnapchatAdsIngestionComponent(Component, Model, Resolvable):
             "component exchanges the refresh token for a fresh access token on every run "
             "rather than caching one."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     organization_id: Optional[str] = Field(
@@ -422,6 +425,7 @@ class SnapchatAdsIngestionComponent(Component, Model, Resolvable):
     hash_salt_env_var: Optional[str] = Field(
         default=None,
         description="Alternative to hash_salt: name of an env var holding the salt. Resolved at run-time.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     on_schema_change: Literal["allow_all", "allow_new_columns", "block_all"] = Field(
         default="allow_all",
@@ -496,6 +500,7 @@ class SnapchatAdsIngestionComponent(Component, Model, Resolvable):
             "Alternative to destination_credentials_url: name of an env var holding the "
             "connection string. Resolved at run-time."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     bucket_url: Optional[str] = Field(
         default=None,

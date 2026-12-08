@@ -250,6 +250,7 @@ class GeminiImageGenerationComponent(Component, Model, Resolvable):
     api_key_env_var: str = Field(
         default="GEMINI_API_KEY",
         description="Env var holding the Google AI Studio API key. Defaults to GEMINI_API_KEY (also accepts GOOGLE_API_KEY).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     image_model: str = Field(
         default="gemini-2.5-flash-image",

@@ -173,10 +173,12 @@ class ImapInboxSourceComponent(Component, Model, Resolvable):
     use_ssl: bool = Field(default=True, description="Use IMAPS (TLS).")
 
     username_env_var: str = Field(
-        description="Env var containing the mailbox username (typically the email address)."
+        description="Env var containing the mailbox username (typically the email address).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     password_env_var: str = Field(
-        description="Env var containing the password (for Gmail use an app password)."
+        description="Env var containing the password (for Gmail use an app password).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     mailbox: str = Field(

@@ -22,8 +22,8 @@ class SnowflakeTableObservationSensorComponent(dg.Component, dg.Model, dg.Resolv
     database: str = Field(description="Snowflake database")
     schema_name: str = Field(description="Snowflake schema")
     table_name: str = Field(description="Snowflake table")
-    username_env_var: str = Field(description="Env var with Snowflake username")
-    password_env_var: Optional[str] = Field(default=None, description="Env var with password")
+    username_env_var: str = Field(description="Env var with Snowflake username", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: Optional[str] = Field(default=None, description="Env var with password", json_schema_extra={"ui:widget": "env_var"})
     # SSO / keypair / PAT alternatives — for accounts where password auth is
     # disabled. Leave password_env_var unset and use one of these.
     authenticator: Optional[str] = Field(
@@ -33,14 +33,17 @@ class SnowflakeTableObservationSensorComponent(dg.Component, dg.Model, dg.Resolv
     private_key_file_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding the path to a PEM RSA private key file (for authenticator='SNOWFLAKE_JWT').",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     private_key_file_pwd_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding the passphrase for an encrypted private key file (optional).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     token_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding an OAuth / PAT token (with authenticator='oauth' or PAT).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     warehouse: Optional[str] = Field(default=None, description="Snowflake warehouse to use")
     check_interval_seconds: int = Field(default=300, description="Seconds between health checks")

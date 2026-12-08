@@ -26,7 +26,7 @@ class StripeEventSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     asset_keys: List[str] = Field(description="Slash-separated asset keys to materialize when an event matches.")
     minimum_interval_seconds: int = Field(default=60, description="Minimum seconds between sensor evaluations.")
     default_status: str = Field(default="STOPPED", description="'RUNNING' or 'STOPPED'.")
-    api_key_env_var: str = Field(default="STRIPE_API_KEY", description="Env var with the Stripe secret key.")
+    api_key_env_var: str = Field(default="STRIPE_API_KEY", description="Env var with the Stripe secret key.", json_schema_extra={"ui:widget": "env_var"})
     event_types: List[str] = Field(default=["charge.succeeded", "invoice.payment_succeeded", "customer.subscription.created"], description="Stripe event types to listen for.")
     limit_per_tick: int = Field(default=100, description="Max events per evaluation.")
 

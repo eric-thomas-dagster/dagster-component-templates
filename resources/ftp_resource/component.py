@@ -102,8 +102,8 @@ class FTPResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     host: str = Field(description="FTP server hostname or IP")
     port: int = Field(default=21, description="FTP control port")
     username: Optional[str] = Field(default=None, description="FTP username")
-    username_env_var: Optional[str] = Field(default=None, description="Environment variable holding the FTP username. Set this OR username.")
-    password_env_var: Optional[str] = Field(default=None, description="Environment variable holding the FTP password")
+    username_env_var: Optional[str] = Field(default=None, description="Environment variable holding the FTP username. Set this OR username.", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: Optional[str] = Field(default=None, description="Environment variable holding the FTP password", json_schema_extra={"ui:widget": "env_var"})
     use_tls: bool = Field(
         default=False,
         description="Use FTPS (explicit TLS, ftplib.FTP_TLS) instead of plain FTP. Plain FTP sends credentials and data in cleartext -- prefer FTPS whenever the server supports it.",

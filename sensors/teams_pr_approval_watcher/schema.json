@@ -22,13 +22,15 @@
       "default": "GITHUB_TOKEN",
       "label": "Token Env Var",
       "description": "Env var holding the primary GitHub token (reads, checks CI).",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "reviewer_token_env_var": {
       "type": "string",
       "label": "Reviewer Token Env Var",
       "description": "Env var holding a SECOND GitHub token (a distinct bot/user identity with write access) -- required to actually record an approval. GitHub blocks a PR's own author approving it.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "reviewer_login": {
       "type": "string",
@@ -67,28 +69,32 @@
       "default": "TEAMS_TENANT_ID",
       "label": "Teams Tenant Id Env Var",
       "description": "Env var holding the Azure AD tenant id.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "teams_client_id_env_var": {
       "type": "string",
       "default": "TEAMS_CLIENT_ID",
       "label": "Teams Client Id Env Var",
       "description": "Env var holding the Azure AD app registration client id.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "teams_client_secret_env_var": {
       "type": "string",
       "default": "TEAMS_CLIENT_SECRET",
       "label": "Teams Client Secret Env Var",
       "description": "Env var holding the Azure AD app registration client secret.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "teams_refresh_token_env_var": {
       "type": "string",
       "default": "TEAMS_REFRESH_TOKEN",
       "label": "Teams Refresh Token Env Var",
       "description": "Env var holding the OAuth refresh token.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "history_lookback_hours": {
       "type": "number",
@@ -208,7 +214,8 @@
       "default": "DAGSTER_CLOUD_API_TOKEN",
       "label": "Dagster Cloud Api Token Env Var",
       "description": "Only used when verify_after_merge is true. Env var holding a Dagster+ API token with permission to launch runs in this deployment.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "verify_timeout_minutes": {
       "type": "integer",

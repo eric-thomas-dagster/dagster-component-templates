@@ -26,7 +26,7 @@ from pydantic import Field
 class HexProjectAssetsComponent(dg.Component, dg.Model, dg.Resolvable):
     """Run a Hex project on materialization via dagster-hex."""
 
-    api_key_env_var: str = Field(default="HEX_API_KEY", description="Env var with the Hex API key.")
+    api_key_env_var: str = Field(default="HEX_API_KEY", description="Env var with the Hex API key.", json_schema_extra={"ui:widget": "env_var"})
     project_id: str = Field(description="Hex project UUID to run on materialization.")
     asset_name: str = Field(description="Dagster asset name to expose in the catalog.")
     group_name: str = Field(default="hex", description="Asset group name.")

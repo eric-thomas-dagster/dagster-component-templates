@@ -135,9 +135,10 @@ class EtsyIngestionComponent(Component, Model, Resolvable):
             "Env var holding the Etsy app's keystring -- sent as the x-api-key header "
             "on EVERY request (Etsy requires this in addition to the bearer token). "
             "This is the same value as client_id below for a standard Etsy app."
-        )
+        ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
-    client_id_env_var: str = Field(description="Env var holding the Etsy OAuth client_id (the app's keystring).")
+    client_id_env_var: str = Field(description="Env var holding the Etsy OAuth client_id (the app's keystring).", json_schema_extra={"ui:widget": "env_var"})
     refresh_token_env_var: str = Field(
         description=(
             "Env var holding a previously-issued Etsy OAuth refresh_token. Getting the "
@@ -145,7 +146,8 @@ class EtsyIngestionComponent(Component, Model, Resolvable):
             "a browser (Etsy's apps are 'public' OAuth clients, no client_secret) -- this "
             "component only performs the ongoing server-to-server refresh, not that "
             "initial authorization."
-        )
+        ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     shop_id: str = Field(description="Numeric Etsy shop ID to read from (not the shop's name/slug).")
 
@@ -195,7 +197,7 @@ class EtsyIngestionComponent(Component, Model, Resolvable):
         description="If True with destination set: emit a MaterializeResult and skip DataFrame return. If False: query the destination back into a DataFrame (SQL destinations only).",
     )
     destination_credentials_url: Optional[str] = Field(default=None, description="Inline connection string passed to dlt's destination factory. If unset, dlt resolves credentials from env vars -- see ../DESTINATIONS.md.")
-    destination_credentials_env_var: Optional[str] = Field(default=None, description="Alternative to destination_credentials_url: name of an env var holding the connection string.")
+    destination_credentials_env_var: Optional[str] = Field(default=None, description="Alternative to destination_credentials_url: name of an env var holding the connection string.", json_schema_extra={"ui:widget": "env_var"})
     bucket_url: Optional[str] = Field(
         default=None,
         description="Bucket/path URL for filesystem-shaped storage. Required when destination='filesystem'. Also used as the staging area for destination='databricks'/'athena'.",

@@ -102,12 +102,14 @@ class TM1ResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             "Env var with the TM1 server base URL, e.g. 'https://tm1.acme.com:5495'. "
             "Include the port. Do NOT include '/api/v1' — the resource appends it."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
-    username_env_var: str = Field(description="Env var with TM1 username.")
-    password_env_var: str = Field(description="Env var with TM1 password.")
+    username_env_var: str = Field(description="Env var with TM1 username.", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: str = Field(description="Env var with TM1 password.", json_schema_extra={"ui:widget": "env_var"})
     cam_namespace_env_var: Optional[str] = Field(
         default=None,
         description="Env var with CAM namespace (Cognos SSO). Omit for native TM1 auth.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     verify_ssl: bool = Field(
         default=True,

@@ -240,12 +240,12 @@ class ServiceBusToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     asset_name: str = Field(description="Dagster asset name")
-    connection_string_env_var: str = Field(description="Env var with Service Bus connection string")
+    connection_string_env_var: str = Field(description="Env var with Service Bus connection string", json_schema_extra={"ui:widget": "env_var"})
     queue_name: Optional[str] = Field(default=None, description="Queue name (set queue_name OR topic_name+subscription_name)")
     topic_name: Optional[str] = Field(default=None, description="Topic name")
     subscription_name: Optional[str] = Field(default=None, description="Subscription name (required with topic_name)")
     database_url: Optional[str] = Field(default=None, description="SQLAlchemy database URL. Set this OR database_url_env_var OR resource_key.")
-    database_url_env_var: Optional[str] = Field(default=None, description="Env var with SQLAlchemy database URL. Set this OR database_url OR resource_key.")
+    database_url_env_var: Optional[str] = Field(default=None, description="Env var with SQLAlchemy database URL. Set this OR database_url OR resource_key.", json_schema_extra={"ui:widget": "env_var"})
     resource_key: Optional[str] = Field(
         default=None,
         description="Key of a registered SQL resource (e.g. postgres_resource) to use for the destination connection instead of database_url/database_url_env_var. The resource must expose a connection_string property (e.g. PostgresResource, MongoDBResource); not all resource types do.",

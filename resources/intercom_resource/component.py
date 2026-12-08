@@ -12,7 +12,7 @@ from pydantic import Field
 class IntercomResource(dg.ConfigurableResource):
     """Intercom REST API client."""
 
-    api_token_env_var: str = Field(description="Env var with Intercom API token")
+    api_token_env_var: str = Field(description="Env var with Intercom API token", json_schema_extra={"ui:widget": "env_var"})
     base_url: str = Field(default="https://api.intercom.io", description="API base URL")
 
     def _headers(self) -> dict:
@@ -74,7 +74,7 @@ class IntercomResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """Register an Intercom REST API resource."""
 
     resource_key: str = Field(default="intercom", description="Dagster resource key")
-    api_token_env_var: str = Field(description="Env var with Intercom API token")
+    api_token_env_var: str = Field(description="Env var with Intercom API token", json_schema_extra={"ui:widget": "env_var"})
     base_url: str = Field(default="https://api.intercom.io")
 
     @classmethod

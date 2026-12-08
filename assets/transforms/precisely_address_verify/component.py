@@ -188,10 +188,12 @@ class PreciselyAddressVerifyComponent(dg.Component, dg.Model, dg.Resolvable):
     client_id_env_var: str = Field(
         default="PRECISELY_CLIENT_ID",
         description="Env var with Precisely OAuth2 client_id.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     client_secret_env_var: str = Field(
         default="PRECISELY_CLIENT_SECRET",
         description="Env var with Precisely OAuth2 client_secret.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     token_url: str = Field(
         default=PRECISELY_DEFAULT_TOKEN_URL,

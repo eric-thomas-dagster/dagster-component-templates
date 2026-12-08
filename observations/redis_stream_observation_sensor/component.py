@@ -13,7 +13,7 @@ class RedisStreamObservationSensorComponent(dg.Component, dg.Model, dg.Resolvabl
     host: str = Field(default="localhost", description="Redis host")
     port: int = Field(default=6379, description="Redis port")
     db: int = Field(default=0, description="Redis database index")
-    password_env_var: Optional[str] = Field(default=None, description="Env var with Redis password")
+    password_env_var: Optional[str] = Field(default=None, description="Env var with Redis password", json_schema_extra={"ui:widget": "env_var"})
     check_interval_seconds: int = Field(default=60, description="Seconds between health checks")
     resource_key: Optional[str] = Field(default=None, description="Optional Dagster resource key.")
 

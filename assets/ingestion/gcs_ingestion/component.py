@@ -316,6 +316,7 @@ class GcsIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
     credentials_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding a path to a GCP service account JSON key file. Unset uses application-default credentials. Ignored when resource_key is set.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     resource_key: Optional[str] = Field(
         default=None,
@@ -424,6 +425,7 @@ class GcsIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
     destination_credentials_env_var: Optional[str] = Field(
         default=None,
         description="Alternative to destination_credentials_url: name of an env var holding the connection string.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     bucket_url: Optional[str] = Field(
         default=None,

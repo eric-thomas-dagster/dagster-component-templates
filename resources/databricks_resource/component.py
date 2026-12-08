@@ -44,6 +44,7 @@ class DatabricksResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             "(Azure Databricks only) — set ARM_TENANT_ID/CLIENT_ID/CLIENT_SECRET "
             "in the runtime, or rely on managed identity in Azure compute."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     cluster_id: Optional[str] = Field(default=None, description="Default cluster ID for job submissions")
 

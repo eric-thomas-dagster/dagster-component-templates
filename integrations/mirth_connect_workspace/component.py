@@ -246,9 +246,10 @@ class MirthConnectWorkspaceComponent(dg.Component, dg.Model, dg.Resolvable):
     base_url_env_var: str = Field(
         default="MIRTH_BASE_URL",
         description="Env var holding the Administrator REST API base URL, e.g. https://mirth-host:8443/api. The /api suffix is required -- it is the REST root, not the Administrator UI's own path.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
-    username_env_var: str = Field(default="MIRTH_USERNAME", description="Env var with the Mirth username (Basic auth).")
-    password_env_var: str = Field(default="MIRTH_PASSWORD", description="Env var with the Mirth password (Basic auth).")
+    username_env_var: str = Field(default="MIRTH_USERNAME", description="Env var with the Mirth username (Basic auth).", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: str = Field(default="MIRTH_PASSWORD", description="Env var with the Mirth password (Basic auth).", json_schema_extra={"ui:widget": "env_var"})
     verify_ssl: bool = Field(
         default=True,
         description="Mirth ships with a self-signed TLS certificate by default -- set false for lab/demo installs still using the stock cert (same shape as ssis_workspace's trust_server_certificate).",

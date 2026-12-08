@@ -107,10 +107,12 @@ class CubeQueryAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     api_url_env_var: str = Field(
         default="CUBE_URL",
         description="Env var with Cube API base URL (e.g. http://localhost:4000 for local dev).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_token_env_var: Optional[str] = Field(
         default=None,
         description="Optional env var with JWT for Cube Cloud / production auth. Omit for local dev.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     request_timeout_seconds: int = Field(default=60, ge=1, description="Timeout per Cube API call.")
     strip_cube_prefix: bool = Field(

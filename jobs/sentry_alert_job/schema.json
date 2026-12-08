@@ -35,7 +35,8 @@
       "description": "Env var holding the Sentry DSN.",
       "type": "string",
       "required": false,
-      "default": "SENTRY_DSN"
+      "default": "SENTRY_DSN",
+      "ui:widget": "env_var"
     },
     "message": {"label": "Message", 
       "type": "string",

@@ -71,10 +71,12 @@ class DagsterRunsToOtlpMetricsSensorComponent(dg.Component, dg.Model, dg.Resolva
     sensor_name: str = Field(description="Dagster sensor name.")
     otlp_endpoint_env_var: str = Field(
         description="Env var with OTLP/HTTP endpoint base URL. The /v1/metrics path is appended.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     otlp_headers_env_var: Optional[str] = Field(
         default=None,
         description="Env var with comma-separated HTTP headers (k=v,k=v).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     service_name: str = Field(
         default="dagster",

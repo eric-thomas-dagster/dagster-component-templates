@@ -344,6 +344,7 @@ class WandbAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     wandb_api_key_env_var: str = Field(
         default="WANDB_API_KEY",
         description="Environment variable name holding the W&B API key.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     project: str = Field(description="W&B project name to log runs into.")
     entity: Optional[str] = Field(

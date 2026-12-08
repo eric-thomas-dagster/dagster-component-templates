@@ -43,10 +43,10 @@ class NetSuiteResource(dg.ConfigurableResource):
     account_id: str = Field(
         description="NetSuite account id, e.g. '1234567' or '1234567_SB1' (sandbox)."
     )
-    consumer_key_env_var: str = Field(description="Env var with OAuth1 Consumer Key")
-    consumer_secret_env_var: str = Field(description="Env var with OAuth1 Consumer Secret")
-    token_id_env_var: str = Field(description="Env var with OAuth1 Token ID")
-    token_secret_env_var: str = Field(description="Env var with OAuth1 Token Secret")
+    consumer_key_env_var: str = Field(description="Env var with OAuth1 Consumer Key", json_schema_extra={"ui:widget": "env_var"})
+    consumer_secret_env_var: str = Field(description="Env var with OAuth1 Consumer Secret", json_schema_extra={"ui:widget": "env_var"})
+    token_id_env_var: str = Field(description="Env var with OAuth1 Token ID", json_schema_extra={"ui:widget": "env_var"})
+    token_secret_env_var: str = Field(description="Env var with OAuth1 Token Secret", json_schema_extra={"ui:widget": "env_var"})
 
     def _base_url(self) -> str:
         host = _account_id_to_hostname(self.account_id)
@@ -104,10 +104,10 @@ class NetSuiteResourceComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: str = Field(default="netsuite", description="Dagster resource key")
     account_id: str = Field(description="NetSuite account id, e.g. '1234567' or '1234567_SB1'")
-    consumer_key_env_var: str = Field(description="Env var with OAuth1 Consumer Key")
-    consumer_secret_env_var: str = Field(description="Env var with OAuth1 Consumer Secret")
-    token_id_env_var: str = Field(description="Env var with OAuth1 Token ID")
-    token_secret_env_var: str = Field(description="Env var with OAuth1 Token Secret")
+    consumer_key_env_var: str = Field(description="Env var with OAuth1 Consumer Key", json_schema_extra={"ui:widget": "env_var"})
+    consumer_secret_env_var: str = Field(description="Env var with OAuth1 Consumer Secret", json_schema_extra={"ui:widget": "env_var"})
+    token_id_env_var: str = Field(description="Env var with OAuth1 Token ID", json_schema_extra={"ui:widget": "env_var"})
+    token_secret_env_var: str = Field(description="Env var with OAuth1 Token Secret", json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):

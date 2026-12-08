@@ -10,7 +10,9 @@
   "attributes": {
     "asset_name":           {"description": "Output Dagster asset name", "type": "string", "required": true, "label": "Asset Name"},
     "database_url":         {"description": "SQLAlchemy URL. Set this OR database_url_env_var.", "type": "string", "label": "Database URL (literal)"},
-    "database_url_env_var": {"description": "Env var with the URL. Set this OR database_url.", "type": "string", "label": "Database URL Env Var"},
+    "database_url_env_var": {"description": "Env var with the URL. Set this OR database_url.", "type": "string", "label": "Database URL Env Var",
+      "ui:widget": "env_var"
+    },
     "dialect":              {"type": "string", "required": true, "label": "Dialect",
                              "description": "`f'SQL dialect: one of {sorted(_SUPPORTED_DIALECTS)}.'`",
                              "enum": ["duckdb","postgres","postgresql","snowflake","bigquery","redshift","databricks","mssql","mysql"]},

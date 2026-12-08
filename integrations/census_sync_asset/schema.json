@@ -14,7 +14,8 @@
       "description": "Env var with the Census API key.",
       "type": "string",
       "label": "Api Key Env Var",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "sync_id": {
       "description": "Census sync ID to run.",

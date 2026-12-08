@@ -90,6 +90,7 @@ class VercelDeploymentSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     api_token_env_var: str = Field(
         default="VERCEL_API_TOKEN",
         description="Env var holding a Vercel API token (create at https://vercel.com/account/tokens).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_base_url: str = Field(
         default="https://api.vercel.com",

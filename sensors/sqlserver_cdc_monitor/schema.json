@@ -40,7 +40,8 @@
       "label": "Password Env Var",
       "description": "Environment variable holding the SQL Server password",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "driver": {
       "type": "string",

@@ -9,7 +9,8 @@
       "description": "Env var with the incoming-webhook URL.",
       "type": "string",
       "label": "Webhook Url Env Var",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "timeout_seconds": {
       "description": "HTTP timeout.",

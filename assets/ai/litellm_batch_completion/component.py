@@ -343,7 +343,7 @@ class LitellmBatchCompletionComponent(Component, Model, Resolvable):
     fallback_models: Optional[List[str]] = Field(default=None, description="Models to try if primary fails")
     max_workers: int = Field(default=4, description="Parallel threads for batch processing")
     include_reasoning: bool = Field(default=False, description="Reasoning models (Qwen3, DeepSeek-R1, ...) inline <think>...</think>. The thinking is always stripped from the output column; when true it is also written to an extra '<output_column>_reasoning' column.")
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var name for API key")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var name for API key", json_schema_extra={"ui:widget": "env_var"})
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
         default=None,

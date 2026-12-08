@@ -80,9 +80,9 @@ class SynapseSqlPoolAdminJobComponent(dg.Component, dg.Model, dg.Resolvable):
     workspace_name: str = Field(description="Synapse workspace name")
     sql_pool_name: str = Field(description="Dedicated SQL pool name")
 
-    tenant_id_env_var: Optional[str] = Field(default=None)
-    client_id_env_var: Optional[str] = Field(default=None)
-    client_secret_env_var: Optional[str] = Field(default=None)
+    tenant_id_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
+    client_id_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
 
     schedule: Optional[str] = Field(
         default=None,

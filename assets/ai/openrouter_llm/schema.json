@@ -26,7 +26,8 @@
       "type": "string",
       "label": "API Key Env Var",
       "required": false,
-      "default": "OPENROUTER_API_KEY"
+      "default": "OPENROUTER_API_KEY",
+      "ui:widget": "env_var"
     },
     "base_url": {
       "type": "string",

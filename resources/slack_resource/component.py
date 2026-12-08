@@ -84,9 +84,9 @@ class SlackResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     `slack_sdk.WebClient`, same contract as the official `dagster_slack.SlackResource`."""
 
     resource_key: str = Field(default="slack_resource", description="Key used to register this resource. Other components reference it via resource_key.")
-    token_env_var: Optional[str] = Field(default=None, description="Environment variable holding the Slack bot token (xoxb-...). Omit if using webhook_url_env_var instead.")
-    webhook_url_env_var: Optional[str] = Field(default=None, description="Environment variable holding a Slack incoming-webhook URL. Omit if using token_env_var instead.")
-    connection_uri_env_var: Optional[str] = Field(default=None, description="Env var holding a JSON blob ('{\"token\": \"xoxb-...\"}' or '{\"webhook_url\": \"https://...\"}') as an alternative to token_env_var/webhook_url_env_var. A Slack bot token or webhook URL doesn't map onto an Airflow-style connection URI the way other resources' fields do, so this is JSON rather than a URI. Explicit token_env_var/webhook_url_env_var, if also set, win over the blob's corresponding value.")
+    token_env_var: Optional[str] = Field(default=None, description="Environment variable holding the Slack bot token (xoxb-...). Omit if using webhook_url_env_var instead.", json_schema_extra={"ui:widget": "env_var"})
+    webhook_url_env_var: Optional[str] = Field(default=None, description="Environment variable holding a Slack incoming-webhook URL. Omit if using token_env_var instead.", json_schema_extra={"ui:widget": "env_var"})
+    connection_uri_env_var: Optional[str] = Field(default=None, description="Env var holding a JSON blob ('{\"token\": \"xoxb-...\"}' or '{\"webhook_url\": \"https://...\"}') as an alternative to token_env_var/webhook_url_env_var. A Slack bot token or webhook URL doesn't map onto an Airflow-style connection URI the way other resources' fields do, so this is JSON rather than a URI. Explicit token_env_var/webhook_url_env_var, if also set, win over the blob's corresponding value.", json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):

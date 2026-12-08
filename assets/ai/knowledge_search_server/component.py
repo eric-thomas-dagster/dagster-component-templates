@@ -563,27 +563,176 @@ def _create_receipt_sql_engine(url: str) -> Any:
         raise
 
 
+# ── receipts_sql_connection (Hooli feedback, 0.10.212 follow-up): a second alternative to
+# receipts_sql_url_env_var, connecting via the vendor's own raw DBAPI connector instead of a
+# SQLAlchemy URL, so Snowflake key-pair auth (private_key_env_var) actually works --
+# SQLAlchemy's URL-based connect path cannot carry connect_args at all (confirmed: private_key_file
+# is blocked from a URL query string "for safety reasons", and private_key=<DER> hits a real
+# snowflake-sqlalchemy bug, TypeError: typing.Any cannot be used with isinstance()).
+# create_engine(f"{dialect}://", creator=<factory>) sidesteps this entirely: the creator callable
+# supplies an already-built DBAPI connection directly, so the URL is never parsed for connection
+# args at all, while SQLAlchemy's own query-building (sa.text(...)) still works unchanged. Same
+# canonical _DBAPI_KINDS/_build_dbapi_connection resources/context_receipt_store's own
+# sql_connection field uses (copied, not imported, per this repo's self-contained-component
+# convention). ──────────────────────────────────────────────────────────────────────────────────
+_DBAPI_KINDS: Dict[str, Dict[str, Any]] = {
+    "snowflake": {"dialect": "snowflake", "pip": "snowflake-connector-python", "required": ("account", "user"),
+                  "optional": ("warehouse", "database", "schema", "role", "authenticator", "password_env_var", "private_key_env_var",
+                               "private_key_passphrase_env_var", "connect_args", "account_env_var", "user_env_var")},
+    "databricks": {"dialect": "databricks", "pip": "databricks-sql-connector", "required": ("server_hostname", "http_path", "access_token_env_var"),
+                   "optional": ("catalog", "schema", "connect_args")},
+    "postgres": {"dialect": "postgres", "pip": "psycopg2-binary", "required": ("host", "database", "user"),
+                 "optional": ("port", "password_env_var", "connect_args", "user_env_var")},
+    "mysql": {"dialect": "mysql", "pip": "pymysql", "required": ("host", "database", "user"),
+              "optional": ("port", "password_env_var", "connect_args", "user_env_var")},
+}
+_ENV_VAR_ALTERNATES = {"account": "account_env_var", "user": "user_env_var"}
+_DBAPI_SQLALCHEMY_URL_PREFIX = {
+    "snowflake": "snowflake", "databricks": "databricks", "postgres": "postgresql+psycopg2", "mysql": "mysql+pymysql",
+}
+
+
+def _env_secret(env_var: str, what: str) -> str:
+    value = dg.EnvVar(env_var).get_value()
+    if not value:
+        raise ValueError(f"receipts_sql_connection: environment variable {env_var} ({what}) is not set")
+    return value
+
+
+def _resolve_dbapi_value(spec: Dict[str, Any], key: str, *, what: str) -> Any:
+    if spec.get(key):
+        return spec[key]
+    env_key = _ENV_VAR_ALTERNATES.get(key)
+    if env_key and spec.get(env_key):
+        return _env_secret(spec[env_key], what)
+    return None
+
+
+def sql_connection_env_var_names(spec: Dict[str, Any]) -> List[str]:
+    """Every environment variable NAME (never a secret value) a receipts_sql_connection dict
+    references -- used to extend a stdio MCP subprocess's live_env_passthrough so the real secret
+    (read only inside the subprocess, never baked into mcp_env) actually reaches it."""
+    return sorted({v for k, v in spec.items() if k.endswith("_env_var") and isinstance(v, str) and v})
+
+
+def _build_dbapi_connection(spec: Dict[str, Any]):
+    """``receipts_sql_connection`` -> ``(connection_factory, dialect)``. Copied from resources/
+    context_receipt_store's own sql_connection/_build_dbapi_connection (same validation, same
+    Snowflake PEM->DER key-pair handling), not imported. Validates the keys now; imports the vendor
+    connector and reads secrets (``*_env_var`` keys) only when the factory is first called."""
+    kind = spec.get("kind")
+    if kind not in _DBAPI_KINDS:
+        raise ValueError(f"receipts_sql_connection.kind must be one of {sorted(_DBAPI_KINDS)}, got {kind!r}")
+    info = _DBAPI_KINDS[kind]
+    unknown = sorted(set(spec) - {"kind"} - set(info["required"]) - set(info["optional"]))
+    if unknown:
+        raise ValueError(f"receipts_sql_connection (kind: {kind}) has unknown keys {unknown}; accepted: {sorted(set(info['required']) | set(info['optional']))}")
+    missing = [
+        k for k in info["required"]
+        if not spec.get(k) and not spec.get(_ENV_VAR_ALTERNATES.get(k, ""))
+    ]
+    if missing:
+        alt_hint = [f"{k} (or {_ENV_VAR_ALTERNATES[k]})" if k in _ENV_VAR_ALTERNATES else k for k in missing]
+        raise ValueError(f"receipts_sql_connection (kind: {kind}) requires {alt_hint}")
+    if kind == "snowflake" and bool(spec.get("password_env_var")) == bool(spec.get("private_key_env_var")) and spec.get("authenticator") is None:
+        raise ValueError("receipts_sql_connection (kind: snowflake) needs exactly one of password_env_var or private_key_env_var (or an authenticator)")
+    spec = dict(spec)
+
+    def importer(module: str) -> Any:
+        try:
+            import importlib
+
+            return importlib.import_module(module)
+        except ImportError as exc:
+            raise ImportError(f"receipts_sql_connection with kind {kind!r} needs the vendor connector, which is not installed: "
+                              f"pip install {info['pip']}  (underlying error: {exc})") from exc
+
+    def factory() -> Any:
+        extra = dict(spec.get("connect_args") or {})
+        if kind == "snowflake":
+            connector = importer("snowflake.connector")
+            args: Dict[str, Any] = {k: spec[k] for k in ("warehouse", "database", "schema", "role", "authenticator") if spec.get(k)}
+            account = _resolve_dbapi_value(spec, "account", what="Snowflake account")
+            if account:
+                args["account"] = account
+            user = _resolve_dbapi_value(spec, "user", what="Snowflake user")
+            if user:
+                args["user"] = user
+            if spec.get("password_env_var"):
+                args["password"] = _env_secret(spec["password_env_var"], "Snowflake password")
+            if spec.get("private_key_env_var"):
+                from cryptography.hazmat.primitives import serialization
+
+                passphrase = (_env_secret(spec["private_key_passphrase_env_var"], "private key passphrase").encode()
+                              if spec.get("private_key_passphrase_env_var") else None)
+                key = serialization.load_pem_private_key(_env_secret(spec["private_key_env_var"], "PEM private key").encode(), password=passphrase)
+                args["private_key"] = key.private_bytes(serialization.Encoding.DER, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+            return connector.connect(**args, **extra)
+        if kind == "databricks":
+            dbsql = importer("databricks.sql")
+            args = {"server_hostname": spec["server_hostname"], "http_path": spec["http_path"],
+                    "access_token": _env_secret(spec["access_token_env_var"], "Databricks access token")}
+            args.update({k: spec[k] for k in ("catalog", "schema") if spec.get(k)})
+            return dbsql.connect(**args, **extra)
+        args = {"host": spec["host"], "user": _resolve_dbapi_value(spec, "user", what=f"{kind} user")}
+        if spec.get("port"):
+            args["port"] = int(spec["port"])
+        if spec.get("password_env_var"):
+            args["password"] = _env_secret(spec["password_env_var"], f"{kind} password")
+        if kind == "postgres":
+            return importer("psycopg2").connect(dbname=spec["database"], **args, **extra)
+        return importer("pymysql").connect(database=spec["database"], **args, **extra)
+
+    return factory, info["dialect"]
+
+
+def _missing_schema_message(schema: str, exc: Exception) -> Optional[str]:
+    """Heuristic across dialects -- Snowflake/Postgres/MySQL/Databricks all phrase a missing
+    schema/database error differently, but all mention one of these phrases. This writer never
+    issues CREATE SCHEMA (a role that can create tables often cannot create schemas), so a missing
+    schema is an expected, named failure, not a raw driver traceback."""
+    if not schema:
+        return None
+    msg = str(exc).lower()
+    if any(p in msg for p in ("does not exist", "doesn't exist", "unknown database", "not found", "no such schema")):
+        return (f"receipts_sql_schema {schema!r} must already exist -- this writer only ever runs "
+                f"CREATE TABLE IF NOT EXISTS (never CREATE SCHEMA), since a role that can create "
+                f"tables often cannot create schemas. Create the schema yourself, then retry. "
+                f"(underlying error: {exc})")
+    return None
+
+
 class _SqlReceiptWriter:
     """Same public interface as `_ReceiptWriter` (record_retrieval/record_outcome/counts), writing
     through a SQLAlchemy engine instead of sqlite3. Uses the SAME canonical receipt_table_ddl()/
     receipt_table() this module already uses for the sqlite path, so there is exactly one schema
     regardless of backend; SQLAlchemy's own `:name` bind-parameter style works unchanged across
-    every dialect it supports, so no per-dialect paramstyle conversion is needed here (unlike
-    resources/context_receipt_store's own, more general `_DbapiExecutor`, which also supports a
-    bare vendor DBAPI connection with no SQLAlchemy at all -- out of scope for this writer)."""
+    every dialect it supports, so no per-dialect paramstyle conversion is needed here. Accepts
+    EITHER a SQLAlchemy URL (url_env_var) OR a raw DBAPI connection spec (connection_spec) --
+    never both; connection_spec builds its engine via create_engine(creator=...) (see the
+    receipts_sql_connection comment block above) so the same execute()-based code below works
+    unchanged for both."""
 
-    def __init__(self, url_env_var: str, *, schema: str = "", table_prefix: str = ""):
+    def __init__(
+        self, url_env_var: Optional[str] = None, connection_spec: Optional[Dict[str, Any]] = None,
+        *, schema: str = "", table_prefix: str = "",
+    ):
         import sqlalchemy as sa
 
         self._sa = sa
-        url = dg.EnvVar(url_env_var).get_value()
-        if not url:
-            raise ValueError(f"receipts_sql_url_env_var: environment variable {url_env_var!r} is not set")
-        self._engine = _create_receipt_sql_engine(url)
-        raw_dialect = self._engine.dialect.name
-        self._dialect = _SQL_DIALECT_NAMES.get(raw_dialect, raw_dialect)
+        if connection_spec is not None:
+            factory, dialect = _build_dbapi_connection(connection_spec)
+            self._engine = sa.create_engine(f"{_DBAPI_SQLALCHEMY_URL_PREFIX[dialect]}://", creator=factory, pool_pre_ping=True)
+            self._dialect = dialect
+        else:
+            url = dg.EnvVar(url_env_var).get_value()
+            if not url:
+                raise ValueError(f"receipts_sql_url_env_var: environment variable {url_env_var!r} is not set")
+            self._engine = _create_receipt_sql_engine(url)
+            raw_dialect = self._engine.dialect.name
+            self._dialect = _SQL_DIALECT_NAMES.get(raw_dialect, raw_dialect)
         if self._dialect not in RECEIPT_DIALECTS:
-            raise ValueError(f"receipts_sql_url_env_var: unsupported SQL dialect {raw_dialect!r}; supported: {RECEIPT_DIALECTS}")
+            raise ValueError(f"receipts_sql_url_env_var/receipts_sql_connection: unsupported SQL dialect {self._dialect!r}; supported: {RECEIPT_DIALECTS}")
         self._schema, self._prefix = schema, table_prefix
         self._ensure_tables()
 
@@ -598,18 +747,24 @@ class _SqlReceiptWriter:
         # pointed at a sqlite file would hit the exact schema-mismatch bug item 3 already fixed for
         # receipts_db_path, the moment a real ContextReceiptStoreComponent(backend='sqlite') also
         # points at that same file.
-        with self._engine.begin() as conn:
-            if self._dialect == "sqlite" and not self._schema and not self._prefix:
-                for stmt in _sqlite_receipt_table_ddl_with_keys():
+        try:
+            with self._engine.begin() as conn:
+                if self._dialect == "sqlite" and not self._schema and not self._prefix:
+                    for stmt in _sqlite_receipt_table_ddl_with_keys():
+                        conn.execute(self._sa.text(stmt))
+                    return
+                for stmt in receipt_table_ddl(self._schema, self._prefix, self._dialect):
                     conn.execute(self._sa.text(stmt))
-                return
-            for stmt in receipt_table_ddl(self._schema, self._prefix, self._dialect):
-                conn.execute(self._sa.text(stmt))
-            for probe, alter in receipt_column_upgrades(self._schema, self._prefix, self._dialect):
-                try:
-                    conn.execute(self._sa.text(probe))
-                except Exception:  # noqa: BLE001 -- column missing is the expected, handled case
-                    conn.execute(self._sa.text(alter))
+                for probe, alter in receipt_column_upgrades(self._schema, self._prefix, self._dialect):
+                    try:
+                        conn.execute(self._sa.text(probe))
+                    except Exception:  # noqa: BLE001 -- column missing is the expected, handled case
+                        conn.execute(self._sa.text(alter))
+        except Exception as exc:  # noqa: BLE001 -- only to add missing-schema clarity; re-raised either way
+            msg = _missing_schema_message(self._schema, exc)
+            if msg:
+                raise ValueError(msg) from exc
+            raise
 
     def record_retrieval(
         self, *, context_name: str, items: List[Dict[str, Any]],
@@ -675,12 +830,17 @@ class _SqlReceiptWriter:
 
 def _build_receipt_writer(
     *, db_path: Optional[str] = None, sql_url_env_var: Optional[str] = None,
-    sql_schema: str = "", sql_table_prefix: str = "",
+    sql_connection: Optional[Dict[str, Any]] = None, sql_schema: str = "", sql_table_prefix: str = "",
 ):
-    """One of `db_path` (sqlite) or `sql_url_env_var` (any SQLAlchemy-reachable warehouse) -- never
-    both. Returns None when neither is set (receipts disabled)."""
-    if db_path and sql_url_env_var:
-        raise ValueError("receipts: configure at most one of receipts_db_path or receipts_sql_url_env_var, not both")
+    """Exactly one of `db_path` (sqlite), `sql_url_env_var` (any SQLAlchemy-reachable warehouse via
+    a URL), or `sql_connection` (any of those same warehouses via its own raw DBAPI connector --
+    needed for Snowflake key-pair auth, which a SQLAlchemy URL cannot carry). Returns None when
+    none is set (receipts disabled)."""
+    set_count = sum(bool(x) for x in (db_path, sql_url_env_var, sql_connection))
+    if set_count > 1:
+        raise ValueError("receipts: configure at most one of receipts_db_path, receipts_sql_url_env_var, or receipts_sql_connection")
+    if sql_connection:
+        return _SqlReceiptWriter(connection_spec=sql_connection, schema=sql_schema, table_prefix=sql_table_prefix)
     if sql_url_env_var:
         return _SqlReceiptWriter(sql_url_env_var, schema=sql_schema, table_prefix=sql_table_prefix)
     if db_path:
@@ -742,10 +902,10 @@ class KnowledgeSearchResource(dg.ConfigurableResource):
             "by. Falls back to collection_name when unset."
         ),
     )
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the vector store's API key (pinecone/qdrant).")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the vector store's API key (pinecone/qdrant).", json_schema_extra={"ui:widget": "env_var"})
     embed_provider: Literal["sentence_transformers", "openai", "cohere", "litellm"] = Field(default="sentence_transformers", description="Must match the embed provider the knowledge base was built with.")
     embed_model: Optional[str] = Field(default=None, description="Must match the embed model the knowledge base was built with.")
-    embed_api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the embed provider's API key (openai/cohere/litellm).")
+    embed_api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the embed provider's API key (openai/cohere/litellm).", json_schema_extra={"ui:widget": "env_var"})
     text_metadata_key: str = Field(default="chunk_text", description="Metadata key holding chunk text for non-chromadb stores (chromadb always has it via its own documents field regardless). Must match write_vector_store's own text_column if it was customized.")
     receipts_db_path: Optional[str] = Field(
         default=None,
@@ -782,17 +942,50 @@ class KnowledgeSearchResource(dg.ConfigurableResource):
             "snowflake://..., databricks://..., duckdb:///file.duckdb) -- an alternative to "
             "receipts_db_path for Dagster+ Hybrid, where agent runs/sensors/the pipeline run in "
             "different pods and a local sqlite file is lost on every redeploy. Configure at most "
-            "one of receipts_db_path or receipts_sql_url_env_var. Writes the same five receipt "
-            "tables ContextReceiptStoreComponent(backend='sql', sql_url_env_var=<same env var>) "
-            "reads, using the same schema/table_prefix convention (receipts_sql_schema / "
-            "receipts_sql_table_prefix below). Needs that database's SQLAlchemy driver installed."
+            "one of receipts_db_path, receipts_sql_url_env_var, or receipts_sql_connection. "
+            "Writes the same five receipt tables ContextReceiptStoreComponent(backend='sql', "
+            "sql_url_env_var=<same env var>) reads, using the same schema/table_prefix convention "
+            "(receipts_sql_schema / receipts_sql_table_prefix below). Needs that database's "
+            "SQLAlchemy driver installed. A SQLAlchemy URL cannot carry a Snowflake key-pair "
+            "private key (connect_args isn't reachable through a URL) -- use "
+            "receipts_sql_connection for that."
+        ),
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    receipts_sql_connection: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Connect with the vendor's own Python connector, no SQLAlchemy URL needed -- a second "
+            "alternative to receipts_db_path, for when receipts_sql_url_env_var can't carry what's "
+            "needed (Snowflake key-pair auth, most notably). Configure at most one of "
+            "receipts_db_path, receipts_sql_url_env_var, or receipts_sql_connection. Same shape as "
+            "ContextReceiptStoreComponent's own sql_connection field: kind: snowflake {account, "
+            "user, warehouse, database, schema, role, password_env_var or private_key_env_var "
+            "[+ private_key_passphrase_env_var]} (pip install snowflake-connector-python); kind: "
+            "databricks {server_hostname, http_path, access_token_env_var, catalog, schema} (pip "
+            "install databricks-sql-connector); kind: postgres or mysql {host, port, database, "
+            "user, password_env_var} (pip install psycopg2-binary or pymysql). account/user also "
+            "accept account_env_var/user_env_var so an identifier doesn't have to sit as a literal "
+            "string in a public repo's YAML. Secrets are read from the named environment "
+            "variables. Optional connect_args: extra keyword arguments for the connector."
         ),
     )
     receipts_sql_schema: str = Field(
         default="",
-        description="receipts_sql_url_env_var only -- namespace holding the five receipt tables ('database.schema' for Snowflake, 'catalog.schema' for Databricks, 'schema' for Postgres, 'database' for MySQL); empty for the connection default.",
+        description="receipts_sql_url_env_var/receipts_sql_connection only -- namespace holding the five receipt tables ('database.schema' for Snowflake, 'catalog.schema' for Databricks, 'schema' for Postgres, 'database' for MySQL); empty for the connection default. Must already exist: this writer only ever runs CREATE TABLE IF NOT EXISTS, never CREATE SCHEMA (a role that can create tables often cannot create schemas) -- a missing schema fails with a clear, named error instead of a raw driver traceback.",
     )
-    receipts_sql_table_prefix: str = Field(default="", description="receipts_sql_url_env_var only -- prefix for the five receipt table names.")
+    receipts_sql_table_prefix: str = Field(default="", description="receipts_sql_url_env_var/receipts_sql_connection only -- prefix for the five receipt table names.")
+
+    @model_validator(mode="after")
+    def _validate_receipts_config(self):
+        set_count = sum(bool(x) for x in (self.receipts_db_path, self.receipts_sql_url_env_var, self.receipts_sql_connection))
+        if set_count > 1:
+            raise ValueError(
+                "KnowledgeSearchResource: configure at most one of receipts_db_path, "
+                "receipts_sql_url_env_var, or receipts_sql_connection -- they are mutually "
+                "exclusive alternatives for the same receipt store."
+            )
+        return self
 
     def search(self, query: str, top_k: int = 5) -> dict:
         _check_required_env_var(
@@ -845,9 +1038,10 @@ class KnowledgeSearchResource(dg.ConfigurableResource):
                 "score": h.get("score"),
             })
         result: Dict[str, Any] = {"chunks": chunks}
-        if self.receipts_db_path or self.receipts_sql_url_env_var:
+        if self.receipts_db_path or self.receipts_sql_url_env_var or self.receipts_sql_connection:
             writer = _build_receipt_writer(
                 db_path=self.receipts_db_path, sql_url_env_var=self.receipts_sql_url_env_var,
+                sql_connection=self.receipts_sql_connection,
                 sql_schema=self.receipts_sql_schema, sql_table_prefix=self.receipts_sql_table_prefix,
             )
             receipt_id = writer.record_retrieval(
@@ -868,10 +1062,11 @@ class KnowledgeSearchResource(dg.ConfigurableResource):
         receipt_id. `user_id`, when given, becomes the outcome's `outcome_ref`: a later call
         with the SAME user_id for the SAME receipt supersedes the earlier one when scoring, so
         a user changing their mind isn't double-counted."""
-        if not (self.receipts_db_path or self.receipts_sql_url_env_var):
-            raise ValueError("record_feedback: receipts_db_path/receipts_sql_url_env_var is not configured on this server.")
+        if not (self.receipts_db_path or self.receipts_sql_url_env_var or self.receipts_sql_connection):
+            raise ValueError("record_feedback: receipts_db_path/receipts_sql_url_env_var/receipts_sql_connection is not configured on this server.")
         writer = _build_receipt_writer(
             db_path=self.receipts_db_path, sql_url_env_var=self.receipts_sql_url_env_var,
+            sql_connection=self.receipts_sql_connection,
             sql_schema=self.receipts_sql_schema, sql_table_prefix=self.receipts_sql_table_prefix,
         )
         writer.record_outcome(receipt_id, signal=signal, outcome_ref=user_id)
@@ -986,10 +1181,10 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
     collection_name: str = Field(description="Collection/index name the knowledge base was written to (write_vector_store's own collection_name).")
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the vector store's API key (pinecone/qdrant).")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the vector store's API key (pinecone/qdrant).", json_schema_extra={"ui:widget": "env_var"})
     embed_provider: Literal["sentence_transformers", "openai", "cohere", "litellm"] = Field(default="sentence_transformers", description="Must match the embed provider the knowledge base was built with (the embed step's own provider).")
     embed_model: Optional[str] = Field(default=None, description="Must match the embed model the knowledge base was built with (the embed step's own model).")
-    embed_api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the embed provider's API key (openai/cohere/litellm).")
+    embed_api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the embed provider's API key (openai/cohere/litellm).", json_schema_extra={"ui:widget": "env_var"})
     text_metadata_key: str = Field(default="chunk_text", description="Metadata key holding chunk text for non-chromadb stores. Must match write_vector_store's own text_column if it was customized -- and that column must have been included in metadata_columns, since write_vector_store excludes the text column from metadata by default.")
     receipts_db_path: Optional[str] = Field(
         default=None,
@@ -1012,6 +1207,7 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
             "pipeline run in different pods). Configure at most one of receipts_db_path or "
             "receipts_sql_url_env_var. See KnowledgeSearchResource.receipts_sql_url_env_var."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     receipts_sql_schema: str = Field(default="", description="receipts_sql_url_env_var only -- namespace holding the five receipt tables.")
     receipts_sql_table_prefix: str = Field(default="", description="receipts_sql_url_env_var only -- prefix for the five receipt table names.")

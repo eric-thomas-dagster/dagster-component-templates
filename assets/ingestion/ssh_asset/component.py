@@ -199,10 +199,12 @@ class SSHAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
     # --- Connection -----------------------------------------------------------
     host_env_var: str = Field(
-        description="Name of the environment variable containing the hostname or IP address of the remote host."
+        description="Name of the environment variable containing the hostname or IP address of the remote host.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     username_env_var: str = Field(
-        description="Name of the environment variable containing the SSH username."
+        description="Name of the environment variable containing the SSH username.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     private_key_env_var: Optional[str] = Field(
         default=None,
@@ -211,6 +213,7 @@ class SSHAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "content (not a file path). The component writes it to a secure temporary file "
             "with mode 0600 and deletes it after the run."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     private_key_path_env_var: Optional[str] = Field(
         default=None,
@@ -219,6 +222,7 @@ class SSHAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "already present on disk. Takes precedence over ``private_key_env_var`` when both "
             "are set."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     password_env_var: Optional[str] = Field(
         default=None,
@@ -226,6 +230,7 @@ class SSHAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "Name of the environment variable containing the SSH password. Used as a fallback "
             "when no private key option is provided."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     port: int = Field(default=22, description="SSH port on the remote host.")
     known_hosts_check: bool = Field(

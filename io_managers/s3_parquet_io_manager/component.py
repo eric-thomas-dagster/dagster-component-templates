@@ -180,10 +180,12 @@ class S3ParquetIOManagerComponent(dg.Component, dg.Model, dg.Resolvable):
     aws_access_key_env_var: Optional[str] = Field(
         default=None,
         description="Environment variable for the AWS access key. Leave empty to use boto3's default credential chain (IAM role, ~/.aws, etc.).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     aws_secret_key_env_var: Optional[str] = Field(
         default=None,
         description="Environment variable for the AWS secret key.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     endpoint_url: Optional[str] = Field(
         default=None,

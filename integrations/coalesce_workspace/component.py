@@ -128,7 +128,7 @@ class CoalesceResource(dg.ConfigurableResource):
         }
         ```
     """
-    api_token_env_var: str = Field(description="Env var with Coalesce API token")
+    api_token_env_var: str = Field(description="Env var with Coalesce API token", json_schema_extra={"ui:widget": "env_var"})
     environment_id: str = Field(description="Coalesce environment ID")
     api_base_url: str = Field(
         default="https://app.coalescesoftware.io",
@@ -140,6 +140,7 @@ class CoalesceResource(dg.ConfigurableResource):
             "Env var with a Coalesce Catalog (Castor) API token. Catalog is a "
             "separately-licensed product; leave unset to skip catalog enrichment."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     catalog_base_url: str = Field(
         default="https://api.castordoc.com/public/graphql",
@@ -752,7 +753,7 @@ else:
         Upgrade to dagster>=1.8 to get StateBackedComponent caching.
         """
         environment_id: str = Field(description="Coalesce environment ID")
-        api_token_env_var: str = Field(description="Env var with Coalesce API token")
+        api_token_env_var: str = Field(description="Env var with Coalesce API token", json_schema_extra={"ui:widget": "env_var"})
         api_base_url: str = Field(default="https://app.coalescesoftware.io")
         asset_name_prefix: Optional[str] = Field(default=None)
         group_name: Optional[str] = Field(default="coalesce")
@@ -762,7 +763,7 @@ else:
         emit_test_checks: bool = Field(default=True)
         fail_run_on_test_failure: bool = Field(default=False)
         include_catalog_metadata: bool = Field(default=False)
-        catalog_api_token_env_var: Optional[str] = Field(default=None)
+        catalog_api_token_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
         catalog_base_url: str = Field(default="https://api.castordoc.com/public/graphql")
 
         @classmethod

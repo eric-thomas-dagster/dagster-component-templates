@@ -47,7 +47,8 @@
       "type": "string",
       "label": "API Key Env Var",
       "required": false,
-      "default": "MISTRAL_API_KEY"
+      "default": "MISTRAL_API_KEY",
+      "ui:widget": "env_var"
     },
     "model": {
       "description": "Mistral OCR model id. '-latest' resolves to Mistral's current OCR release.",

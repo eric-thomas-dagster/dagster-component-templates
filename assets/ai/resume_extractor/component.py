@@ -324,6 +324,7 @@ class ResumeExtractorComponent(Component, Model, Resolvable):
     api_key_env_var: str = Field(
         default="OPENAI_API_KEY",
         description="Env var name for API key",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     output_fields: List[str] = Field(
         default=[

@@ -21,7 +21,8 @@
       "label": "Url Env Var",
       "description": "Environment variable containing the CouchDB URL (e.g. http://admin:password@localhost:5984)",
       "required": false,
-      "default": "COUCHDB_URL"
+      "default": "COUCHDB_URL",
+      "ui:widget": "env_var"
     },
     "database": {
       "type": "string",

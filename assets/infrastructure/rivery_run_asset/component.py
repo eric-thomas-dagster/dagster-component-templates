@@ -122,7 +122,7 @@ class RiveryRunAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
     asset_key: str = Field(description="Dagster asset key (e.g. 'rivery/ingest/salesforce_accounts')")
     river_id: str = Field(description="Rivery river (pipeline) ID. Find in Rivery UI: River → Settings → River ID.")
-    api_token_env_var: Optional[str] = Field(default=None, description="Env var with Rivery API token")
+    api_token_env_var: Optional[str] = Field(default=None, description="Env var with Rivery API token", json_schema_extra={"ui:widget": "env_var"})
     region: str = Field(default="us2", description="Rivery region (e.g. us2, eu1, ap1)")
     resource_key: Optional[str] = Field(default=None, description="Key of a RiveryResource")
     poll_interval_seconds: float = Field(default=10.0, description="Seconds between status polls")

@@ -56,13 +56,15 @@
       "type": "string",
       "label": "Username Env Var",
       "required": false,
-      "description": "Env var with SMTP username."
+      "description": "Env var with SMTP username.",
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "type": "string",
       "label": "Password Env Var",
       "required": false,
-      "description": "Env var with SMTP password (Gmail: app password)."
+      "description": "Env var with SMTP password (Gmail: app password).",
+      "ui:widget": "env_var"
     },
     "sender": {
       "type": "string",

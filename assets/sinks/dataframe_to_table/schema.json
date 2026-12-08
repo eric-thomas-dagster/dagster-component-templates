@@ -32,7 +32,8 @@
       "label": "Database Url Env Var",
       "description": "Environment variable containing the database connection URL",
       "required": false,
-      "default": "DATABASE_URL"
+      "default": "DATABASE_URL",
+      "ui:widget": "env_var"
     },
     "if_exists": {
       "type": "string",

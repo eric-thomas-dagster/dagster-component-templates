@@ -29,7 +29,8 @@
       "label": "Token Env Var",
       "required": false,
       "description": "Env var with API token.",
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "org": {
       "type": "string",

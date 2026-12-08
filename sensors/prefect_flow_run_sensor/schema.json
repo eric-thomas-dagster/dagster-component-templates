@@ -57,7 +57,8 @@
       "type": "string",
       "label": "API Key Env Var",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "ui_url": {
       "type": "string",

@@ -34,13 +34,15 @@
       "description": "Env var with Snowflake account. Required unless resource_key is set.",
       "type": "string",
       "label": "Account Env Var",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "user_env_var": {
       "description": "Env var with Snowflake username. Required unless resource_key is set.",
       "type": "string",
       "label": "User Env Var",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "sql_file": {
       "type": "string",
@@ -82,37 +84,43 @@
       "type": "string",
       "label": "Password Env Var",
       "description": "Env var with Snowflake password.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "pat_env_var": {
       "type": "string",
       "label": "Pat Env Var",
       "description": "Env var with Snowflake PAT.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "private_key_path_env_var": {
       "type": "string",
       "label": "Private Key Path Env Var",
       "description": "Env var with RSA private key path.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "private_key_passphrase_env_var": {
       "type": "string",
       "label": "Private Key Passphrase Env Var",
       "description": "Env var with private-key passphrase.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "warehouse_env_var": {
       "type": "string",
       "label": "Warehouse Env Var",
       "description": "Env var with Snowflake warehouse (used when first connecting).",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "role_env_var": {
       "type": "string",
       "label": "Role Env Var",
       "description": "Env var with Snowflake role (used when first connecting).",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "resource_key": {
       "type": "string",

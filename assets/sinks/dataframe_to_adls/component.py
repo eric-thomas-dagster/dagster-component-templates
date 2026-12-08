@@ -259,6 +259,7 @@ class DataframeToAdlsComponent(Component, Model, Resolvable):
     account_name_env_var: str = Field(
         default="AZURE_STORAGE_ACCOUNT",
         description="Env var containing the Azure storage account name",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     container: str = Field(description="ADLS container / filesystem name")
     blob_path: str = Field(description="Path within container e.g. processed/results.parquet")
@@ -266,10 +267,12 @@ class DataframeToAdlsComponent(Component, Model, Resolvable):
     account_key_env_var: Optional[str] = Field(
         default=None,
         description="Env var with storage account key (None = use Azure AD / managed identity)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     connection_string_env_var: Optional[str] = Field(
         default=None,
         description="Env var with full Azure connection string (alternative to account_key_env_var)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     compression: Optional[str] = Field(
         default=None,

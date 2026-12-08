@@ -17,7 +17,8 @@ class DriftResource(dg.ConfigurableResource):
     """Drift REST API client wrapper (OAuth2 Bearer token)."""
 
     access_token_env_var: str = Field(
-        description="Env var holding a Drift API access token (private-app token or OAuth2 access token)"
+        description="Env var holding a Drift API access token (private-app token or OAuth2 access token)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     base_url: str = Field(
         default="https://driftapi.com",
@@ -46,7 +47,8 @@ class DriftResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Key used to register this resource. Other components reference it via resource_key.",
     )
     access_token_env_var: str = Field(
-        description="Env var holding a Drift API access token"
+        description="Env var holding a Drift API access token",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     base_url: str = Field(
         default="https://driftapi.com",

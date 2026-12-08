@@ -17,7 +17,7 @@ from pydantic import Field
 class NewRelicResource(dg.ConfigurableResource):
     """New Relic API client wrapper."""
 
-    api_key_env_var: str = Field(description="Env var holding the New Relic User API key")
+    api_key_env_var: str = Field(description="Env var holding the New Relic User API key", json_schema_extra={"ui:widget": "env_var"})
     account_id: str = Field(description="New Relic Account ID")
     region: str = Field(
         default="US",
@@ -70,7 +70,7 @@ class NewRelicResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """Register a New Relic resource."""
 
     resource_key: str = Field(default="newrelic", description="Dagster resource key")
-    api_key_env_var: str = Field(description="Env var holding the User API key")
+    api_key_env_var: str = Field(description="Env var holding the User API key", json_schema_extra={"ui:widget": "env_var"})
     account_id: str = Field(description="New Relic Account ID")
     region: str = Field(default="US", description="'US' or 'EU'")
 

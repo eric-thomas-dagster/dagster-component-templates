@@ -15,21 +15,24 @@
       "label": "Engine URL Env Var",
       "description": "Env var holding the SDC engine's base URL, e.g. http://localhost:18630 (no Control Hub involved).",
       "required": false,
-      "default": "STREAMSETS_ENGINE_URL"
+      "default": "STREAMSETS_ENGINE_URL",
+      "ui:widget": "env_var"
     },
     "username_env_var": {
       "type": "string",
       "label": "Username Env Var",
       "description": "Env var with the engine login username (HTTP Basic -- confirmed live against this engine's own OpenAPI spec).",
       "required": false,
-      "default": "STREAMSETS_USERNAME"
+      "default": "STREAMSETS_USERNAME",
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "type": "string",
       "label": "Password Env Var",
       "description": "Env var with the engine login password.",
       "required": false,
-      "default": "STREAMSETS_PASSWORD"
+      "default": "STREAMSETS_PASSWORD",
+      "ui:widget": "env_var"
     },
     "pipelines": {
       "type": "array",

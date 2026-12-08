@@ -32,7 +32,8 @@
       "label": "Bucket Env Var",
       "description": "Env var containing the GCS bucket name",
       "required": false,
-      "default": "GCS_BUCKET"
+      "default": "GCS_BUCKET",
+      "ui:widget": "env_var"
     },
     "blob_path": {
       "type": "string",
@@ -58,7 +59,8 @@
       "label": "Credentials Env Var",
       "description": "Env var with path to service account JSON. None = application default credentials.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "compression": {
       "type": "string",
@@ -72,7 +74,8 @@
       "label": "Project Env Var",
       "description": "Env var containing the GCP project ID",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "group_name": {
       "type": "string",

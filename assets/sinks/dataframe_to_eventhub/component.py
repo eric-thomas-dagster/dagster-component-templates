@@ -155,7 +155,8 @@ class DataframeToEventHubComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Dagster asset name")
     upstream_asset_key: Union[str, List[str]] = Field(description="Asset key of upstream DataFrame")
     connection_string_env_var: str = Field(
-        description="Env var holding the Event Hubs namespace or hub-scoped connection string"
+        description="Env var holding the Event Hubs namespace or hub-scoped connection string",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     eventhub_name: str = Field(description="Event Hub name (the entity inside the namespace)")
     partition_key_column: Optional[Union[str, int]] = Field(

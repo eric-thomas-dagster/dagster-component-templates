@@ -87,10 +87,12 @@ class VictoriaMetricsCardinalitySensorComponent(dg.Component, dg.Model, dg.Resol
     base_url_env_var: str = Field(
         default="VM_BASE_URL",
         description="Env var with VictoriaMetrics base URL (e.g. http://localhost:8428).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     bearer_token_env_var: Optional[str] = Field(
         default=None,
         description="Env var with bearer token (for vmauth-fronted clusters).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     threshold_series: int = Field(

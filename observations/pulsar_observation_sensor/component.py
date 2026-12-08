@@ -12,7 +12,7 @@ class PulsarObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     service_url: str = Field(description="Pulsar service URL")
     topic: str = Field(description="Pulsar topic name")
     admin_url: Optional[str] = Field(default=None, description="Pulsar admin URL (default: HTTP port of service_url)")
-    jwt_token_env_var: Optional[str] = Field(default=None, description="Env var with JWT auth token")
+    jwt_token_env_var: Optional[str] = Field(default=None, description="Env var with JWT auth token", json_schema_extra={"ui:widget": "env_var"})
     check_interval_seconds: int = Field(default=300, description="Seconds between health checks")
     resource_key: Optional[str] = Field(default=None, description="Optional Dagster resource key.")
 

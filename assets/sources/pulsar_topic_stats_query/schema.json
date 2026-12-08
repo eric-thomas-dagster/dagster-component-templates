@@ -53,7 +53,8 @@
       "type": "string",
       "label": "Auth Token Env Var",
       "description": "Env var holding a bearer token, if the broker has token auth enabled.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "request_headers": {
       "type": "object",

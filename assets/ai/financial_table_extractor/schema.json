@@ -122,7 +122,8 @@
       "label": "Api Key Env Var",
       "description": "Environment variable name holding the API key, used when classify_tables=True.",
       "required": false,
-      "default": "OPENAI_API_KEY"
+      "default": "OPENAI_API_KEY",
+      "ui:widget": "env_var"
     },
     "llm_max_retries": {
       "type": "integer",

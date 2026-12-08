@@ -286,6 +286,7 @@ class ImageLlmExtractorComponent(Component, Model, Resolvable):
     api_key_env_var: str = Field(
         default="OPENAI_API_KEY",
         description="Environment variable holding the API key",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     input_type: str = Field(
         default="file",

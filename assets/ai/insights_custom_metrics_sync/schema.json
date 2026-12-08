@@ -26,7 +26,8 @@
       "type": "string",
       "label": "Token Env Var",
       "description": "Env var holding a Dagster+ API token that can manage custom metrics (default DAGSTER_CLOUD_API_TOKEN).",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "presets": {
       "type": "array",

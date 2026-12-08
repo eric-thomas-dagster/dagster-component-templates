@@ -47,7 +47,8 @@
       "type": "string",
       "label": "Python Executable Env Var",
       "description": "mode='external_python' only: env var holding the path to an existing Python interpreter (e.g. a pre-provisioned venv's bin/python). Exactly one of python_executable/python_executable_env_var is required in this mode.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "venv_path": {
       "type": "string",

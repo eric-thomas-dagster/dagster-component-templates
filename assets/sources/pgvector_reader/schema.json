@@ -40,7 +40,8 @@
       "label": "Database Url Env Var",
       "description": "Environment variable containing the PostgreSQL connection URL",
       "required": false,
-      "default": "DATABASE_URL"
+      "default": "DATABASE_URL",
+      "ui:widget": "env_var"
     },
     "table_name": {
       "type": "string",
@@ -88,7 +89,8 @@
       "label": "Api Key Env Var",
       "description": "Environment variable containing OpenAI API key",
       "required": false,
-      "default": "OPENAI_API_KEY"
+      "default": "OPENAI_API_KEY",
+      "ui:widget": "env_var"
     },
     "deps": {
       "type": "array",

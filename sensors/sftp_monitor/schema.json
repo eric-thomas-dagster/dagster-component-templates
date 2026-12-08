@@ -35,7 +35,8 @@
       "label": "Username Env Var",
       "description": "Env var with SFTP username. Required unless resource_key is set.",
       "required": false,
-      "x-dagster-required-unless": "resource_key"
+      "x-dagster-required-unless": "resource_key",
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "type": "string",
@@ -50,7 +51,8 @@
       "label": "Private Key Env Var",
       "description": "Env var with path to SSH private key file. Ignored when resource_key is set.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "remote_path": {
       "type": "string",

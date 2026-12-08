@@ -32,10 +32,10 @@ class ElasticsearchResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     resource_key: str = Field(default="elasticsearch_resource", description="Key used to register this resource. Other components reference it via resource_key.")
     hosts: str = Field(description="Elasticsearch URL, e.g. 'https://localhost:9200'")
     api_key: Optional[str] = Field(default=None, description="Elasticsearch API key (literal). Set this OR api_key_env_var. Mutually exclusive with username/password.")
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the Elasticsearch API key. Set this OR api_key.")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the Elasticsearch API key. Set this OR api_key.", json_schema_extra={"ui:widget": "env_var"})
     username: Optional[str] = Field(default="", description="Elasticsearch username for basic auth")
     password: Optional[str] = Field(default=None, description="Elasticsearch password (literal). Set this OR password_env_var.")
-    password_env_var: Optional[str] = Field(default=None, description="Env var holding the Elasticsearch password. Set this OR password.")
+    password_env_var: Optional[str] = Field(default=None, description="Env var holding the Elasticsearch password. Set this OR password.", json_schema_extra={"ui:widget": "env_var"})
     verify_certs: bool = Field(default=True, description="Verify TLS certificates. Set to False for self-signed dev clusters only.")
 
     @classmethod

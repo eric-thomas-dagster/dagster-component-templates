@@ -343,7 +343,7 @@ class LlmJudgeComponent(Component, Model, Resolvable):
         default="gpt-4o", description="Judge model (use a strong model for reliable evaluation)")
     rubric: Optional[str] = Field(default=None, description="Custom scoring rubric to guide the judge")
     include_reasoning: bool = Field(default=False, description="Reasoning models (Qwen3, DeepSeek-R1, ...) inline <think>...</think>. The thinking is always stripped before the judge JSON is parsed; when true it is also written to an extra '<score_column>_reasoning' column.")
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var name for API key")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var name for API key", json_schema_extra={"ui:widget": "env_var"})
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
         default=None,

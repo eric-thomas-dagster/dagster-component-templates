@@ -54,7 +54,8 @@
       "label": "Username Env Var",
       "description": "Environment variable containing the Cassandra username",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "type": "string",

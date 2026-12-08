@@ -107,13 +107,15 @@
       "description": "Env var containing the provider API key.",
       "type": "string",
       "label": "API Key Env Var",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "api_base_env_var": {
       "description": "Env var containing a custom base URL (for Azure / Ollama / self-hosted).",
       "type": "string",
       "label": "API Base URL Env Var",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "system_message": {
       "description": "Default system message applied to every step. Overridable per step.",

@@ -157,19 +157,22 @@
       "type": "string",
       "label": "Snowflake Account Env Var",
       "description": "Env var name holding the Snowflake account identifier.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "snowflake_user_env_var": {
       "type": "string",
       "label": "Snowflake User Env Var",
       "description": "Env var name holding the Snowflake username.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "snowflake_password_env_var": {
       "type": "string",
       "label": "Snowflake Password Env Var",
       "description": "Env var name holding the Snowflake password. Leave None / empty when using SSO or keypair.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "snowflake_authenticator": {
       "type": "string",
@@ -181,19 +184,22 @@
       "type": "string",
       "label": "Snowflake Private Key File Env Var",
       "description": "Env var holding the path to a PEM RSA private key file (for snowflake_authenticator='SNOWFLAKE_JWT').",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "snowflake_private_key_file_pwd_env_var": {
       "type": "string",
       "label": "Snowflake Private Key File Pwd Env Var",
       "description": "Env var holding the passphrase for an encrypted private key file (optional).",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "snowflake_token_env_var": {
       "type": "string",
       "label": "Snowflake Token Env Var",
       "description": "Env var holding an OAuth / PAT token (with snowflake_authenticator='oauth' or PAT).",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "snowflake_database": {
       "type": "string",

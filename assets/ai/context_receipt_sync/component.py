@@ -665,6 +665,7 @@ class ContextReceiptSyncComponent(dg.Component, dg.Model, dg.Resolvable):
         description="backend: sql (required) -- env var holding a SQLAlchemy URL, e.g. 'snowflake://user:pass@account/database/schema?warehouse=W&role=R', "
                      "'postgresql://...', 'mysql+pymysql://...', 'databricks://...', 'duckdb:///file.duckdb'. Needs that database's SQLAlchemy driver "
                      "installed (snowflake-sqlalchemy, psycopg2-binary, pymysql, databricks-sqlalchemy, duckdb-engine as appropriate).",
+                     json_schema_extra={"ui:widget": "env_var"},
     )
     sql_dialect: Optional[str] = Field(
         default=None,

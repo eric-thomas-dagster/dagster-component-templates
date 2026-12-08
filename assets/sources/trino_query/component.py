@@ -181,6 +181,7 @@ class TrinoQueryComponent(dg.Component, dg.Model, dg.Resolvable):
     password_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding the Trino password (basic auth). Omit for no auth.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     query: str = Field(description="Trino SQL query to execute")
 

@@ -46,7 +46,8 @@
       "label": "Password Env Var",
       "description": "Env var with password.",
       "required": false,
-      "default": "DORIS_PASSWORD"
+      "default": "DORIS_PASSWORD",
+      "ui:widget": "env_var"
     },
     "ssl": {
       "type": "boolean",

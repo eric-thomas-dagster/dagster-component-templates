@@ -142,14 +142,14 @@ class SnowflakeTaskExecuteAssetComponent(Component, Model, Resolvable):
         alias="schema",
     )
 
-    account_env_var: str = Field(description="Env var with Snowflake account identifier.")
-    user_env_var: str = Field(description="Env var with Snowflake username.")
-    password_env_var: Optional[str] = Field(default=None, description="Env var with Snowflake password (or use PAT / key auth).")
-    pat_env_var: Optional[str] = Field(default=None, description="Env var with Snowflake Programmatic Access Token.")
-    private_key_path_env_var: Optional[str] = Field(default=None, description="Env var with path to RSA private key for keypair auth.")
-    private_key_passphrase_env_var: Optional[str] = Field(default=None, description="Env var with private-key passphrase (optional).")
-    warehouse_env_var: Optional[str] = Field(default=None, description="Env var with Snowflake warehouse.")
-    role_env_var: Optional[str] = Field(default=None, description="Env var with Snowflake role.")
+    account_env_var: str = Field(description="Env var with Snowflake account identifier.", json_schema_extra={"ui:widget": "env_var"})
+    user_env_var: str = Field(description="Env var with Snowflake username.", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: Optional[str] = Field(default=None, description="Env var with Snowflake password (or use PAT / key auth).", json_schema_extra={"ui:widget": "env_var"})
+    pat_env_var: Optional[str] = Field(default=None, description="Env var with Snowflake Programmatic Access Token.", json_schema_extra={"ui:widget": "env_var"})
+    private_key_path_env_var: Optional[str] = Field(default=None, description="Env var with path to RSA private key for keypair auth.", json_schema_extra={"ui:widget": "env_var"})
+    private_key_passphrase_env_var: Optional[str] = Field(default=None, description="Env var with private-key passphrase (optional).", json_schema_extra={"ui:widget": "env_var"})
+    warehouse_env_var: Optional[str] = Field(default=None, description="Env var with Snowflake warehouse.", json_schema_extra={"ui:widget": "env_var"})
+    role_env_var: Optional[str] = Field(default=None, description="Env var with Snowflake role.", json_schema_extra={"ui:widget": "env_var"})
 
     resource_key: Optional[str] = Field(
         default=None,

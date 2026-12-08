@@ -103,14 +103,17 @@ class QlikReplicateResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             "'https://qlikem.acme.com'. Do NOT include the '/attunityenterprisemanager/api/v1' "
             "path — the resource appends it."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     username_env_var: Optional[str] = Field(
         default=None,
         description="Env var with Enterprise Manager username (session-based auth). Required unless api_token_env_var is set.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     password_env_var: Optional[str] = Field(
         default=None,
         description="Env var with Enterprise Manager password (session-based auth). Required unless api_token_env_var is set.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_token_env_var: Optional[str] = Field(
         default=None,
@@ -118,6 +121,7 @@ class QlikReplicateResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             "Env var with a Qlik Enterprise Manager API token. Preferred for "
             "production / CI. When set, username/password fields are ignored."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     verify_ssl: bool = Field(
         default=True,

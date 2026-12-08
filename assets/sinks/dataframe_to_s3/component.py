@@ -320,7 +320,7 @@ class DataframeToS3Component(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Output Dagster asset name")
     upstream_asset_key: Union[str, List[str]] = Field(description="Upstream asset key providing a DataFrame")
-    bucket_env_var: str = Field(default="S3_BUCKET", description="Env var containing the S3 bucket name")
+    bucket_env_var: str = Field(default="S3_BUCKET", description="Env var containing the S3 bucket name", json_schema_extra={"ui:widget": "env_var"})
     key: str = Field(
         description=(
             "S3 object key / path within bucket, e.g. "
@@ -338,10 +338,12 @@ class DataframeToS3Component(Component, Model, Resolvable):
     aws_access_key_env_var: Optional[str] = Field(
         default=None,
         description="Env var with AWS access key ID. None = use IAM role or ~/.aws/credentials",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     aws_secret_key_env_var: Optional[str] = Field(
         default=None,
         description="Env var with AWS secret access key",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     aws_region: Optional[str] = Field(default=None, description="AWS region e.g. 'us-east-1'")
     compression: Optional[str] = Field(

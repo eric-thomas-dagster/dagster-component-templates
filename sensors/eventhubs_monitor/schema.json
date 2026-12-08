@@ -40,7 +40,8 @@
       "label": "Connection String Env Var",
       "description": "Name of the environment variable containing the Event Hubs connection string. ",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "consumer_group": {
       "type": "string",

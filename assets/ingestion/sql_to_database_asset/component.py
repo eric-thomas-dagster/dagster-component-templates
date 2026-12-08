@@ -401,8 +401,8 @@ class SQLToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     asset_name: str = Field(description="Dagster asset name")
-    source_url_env_var: Optional[str] = Field(default=None, description="Env var with source SQLAlchemy database URL. Set this OR source_resource_key.")
-    destination_url_env_var: Optional[str] = Field(default=None, description="Env var with destination SQLAlchemy database URL. Set this OR destination_resource_key.")
+    source_url_env_var: Optional[str] = Field(default=None, description="Env var with source SQLAlchemy database URL. Set this OR source_resource_key.", json_schema_extra={"ui:widget": "env_var"})
+    destination_url_env_var: Optional[str] = Field(default=None, description="Env var with destination SQLAlchemy database URL. Set this OR destination_resource_key.", json_schema_extra={"ui:widget": "env_var"})
     source_resource_key: Optional[str] = Field(
         default=None,
         description="Key of a registered SQL resource to use for the source connection instead of source_url_env_var. The resource must expose a connection_string property (e.g. PostgresResource, MongoDBResource); not all resource types do.",
@@ -446,7 +446,7 @@ class SQLToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
     watermark_column: Optional[Union[str, int]] = Field(default=None, description="Incremental watermark column (e.g. updated_at, id)")
-    watermark_env_var: Optional[str] = Field(default=None, description="Env var storing the last watermark value")
+    watermark_env_var: Optional[str] = Field(default=None, description="Env var storing the last watermark value", json_schema_extra={"ui:widget": "env_var"})
     chunksize: int = Field(default=10000, description="Rows to read/write per chunk")
     column_mapping: Optional[dict] = Field(default=None, description="Rename columns: {old: new}")
     column_mapping_mode: Literal["rename_and_keep_all", "mapped_only"] = Field(

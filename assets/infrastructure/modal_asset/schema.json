@@ -56,7 +56,8 @@
       "label": "Modal Token Id Env Var",
       "description": "Name of the environment variable containing the Modal token ID. When set, the component overrides the ``MODAL_TOKEN_ID`` subprocess environment variable or configures the SDK client accordingly.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "modal_token_secret_env_var": {
       "type": "string",

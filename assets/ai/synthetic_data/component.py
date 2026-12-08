@@ -189,7 +189,7 @@ class SyntheticDataComponent(Component, Model, Resolvable):
     schema: Dict[str, Any] = Field(description="Column definitions e.g. {name: 'full name', age: 'integer 18-80'}")
     n_rows: int = Field(default=100, description="Total number of synthetic rows to generate")
     model: str = Field(default="gpt-4o-mini", description="LLM model identifier (passed to litellm)")
-    api_key_env_var: str = Field(default="OPENAI_API_KEY", description="Environment variable name holding the API key")
+    api_key_env_var: str = Field(default="OPENAI_API_KEY", description="Environment variable name holding the API key", json_schema_extra={"ui:widget": "env_var"})
     context: Optional[str] = Field(default=None, description="Business context to guide generation e.g. 'e-commerce customers'")
     batch_size: int = Field(default=25, description="Number of rows per LLM call")
     seed_data_asset_key: Optional[str] = Field(default=None, description="Optional upstream asset key for few-shot seed rows")

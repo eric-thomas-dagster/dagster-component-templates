@@ -129,9 +129,10 @@ class DataframeFromPrometheusComponent(Component, Model, Resolvable):
             "For Azure Managed Prometheus: az account get-access-token "
             "--resource https://prometheus.monitor.azure.com"
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
-    basic_auth_user_env_var: Optional[str] = Field(default=None)
-    basic_auth_pass_env_var: Optional[str] = Field(default=None)
+    basic_auth_user_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
+    basic_auth_pass_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
     extra_headers: Optional[Dict[str, str]] = Field(
         default=None,
         description="Optional headers (e.g. X-Scope-OrgID for Cortex/Mimir tenants)",

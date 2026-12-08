@@ -578,6 +578,7 @@ class FootnoteReferenceLinkerComponent(Component, Model, Resolvable):
     api_key_env_var: str = Field(
         default="OPENAI_API_KEY",
         description="Environment variable holding the LLM provider API key.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     llm_max_retries: int = Field(
         default=2,

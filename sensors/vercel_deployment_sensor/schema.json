@@ -9,7 +9,9 @@
     "project_name": {"label": "Project Name", "type": "string", "required": false, "description": "Vercel project slug (URL name)."},
     "target": {"description": "Deployment target: 'production' (default), 'preview', 'development', or 'any' (no filter).", "label": "Target", "type": "string", "required": false, "default": "production", "enum": ["production", "preview", "development", "any"]},
     "team_id": {"label": "Team ID", "type": "string", "required": false, "description": "Vercel team ID (team_...). Required for team-scoped projects."},
-    "api_token_env_var": {"description": "Env var holding a Vercel API token (create at https://vercel.com/account/tokens).", "label": "API Token Env Var", "type": "string", "required": false, "default": "VERCEL_API_TOKEN"},
+    "api_token_env_var": {"description": "Env var holding a Vercel API token (create at https://vercel.com/account/tokens).", "label": "API Token Env Var", "type": "string", "required": false, "default": "VERCEL_API_TOKEN",
+      "ui:widget": "env_var"
+    },
     "api_base_url": {"description": "Vercel API base URL (override for self-hosted proxies).", "label": "API Base URL", "type": "string", "required": false, "default": "https://api.vercel.com"},
     "job_name": {"description": "Dagster job to trigger on terminal success.", "label": "Job Name", "type": "string", "required": true},
     "asset_key": {"description": "Optional Dagster asset key. When set, emits an AssetMaterialization / AssetObservation. '/'-separated.", "label": "Asset Key", "type": "string", "required": false},

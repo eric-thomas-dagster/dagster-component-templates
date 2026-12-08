@@ -287,14 +287,17 @@ class StreamSetsWorkspaceComponent(dg.Component, dg.Model, dg.Resolvable):
     control_hub_url_env_var: str = Field(
         default="STREAMSETS_CONTROL_HUB_URL",
         description="Env var holding the Control Hub base URL, e.g. https://cloud.streamsets.com (SaaS) or your on-prem Control Hub URL.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     component_id_env_var: str = Field(
         default="STREAMSETS_COMPONENT_ID",
         description="Env var with the API credential's Component ID (Control Hub > Manage > API Credentials).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     auth_token_env_var: str = Field(
         default="STREAMSETS_AUTH_TOKEN",
         description="Env var with the API credential's Auth Token. Shown once at credential creation -- regenerate the credential if lost (keeps the same Component ID, issues a new token).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     jobs: List[StreamSetsJobSpec] = Field(default_factory=list, description="Control Hub Jobs to wrap as Dagster assets, one entry per job.")

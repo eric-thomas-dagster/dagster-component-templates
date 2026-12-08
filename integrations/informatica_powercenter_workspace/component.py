@@ -119,13 +119,15 @@ class PowerCenterWorkspaceConfig(dg.Model):
         default=None, description="PowerCenter username. Prefer `username_env_var` for secrets."
     )
     username_env_var: Optional[str] = Field(
-        default=None, description="Env var holding the PowerCenter username."
+        default=None, description="Env var holding the PowerCenter username.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     password: Optional[str] = Field(
         default=None, description="PowerCenter password. Prefer `password_env_var` for secrets."
     )
     password_env_var: Optional[str] = Field(
-        default=None, description="Env var holding the PowerCenter password."
+        default=None, description="Env var holding the PowerCenter password.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     security_domain: str = Field(
         default="Native",

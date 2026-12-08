@@ -53,7 +53,8 @@
       "type": "string",
       "label": "Api Key Env Var",
       "description": "Env var holding a Comfy Cloud API key (api_key_comfy_org), for workflows using hosted API nodes.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "output_dir": {
       "type": "string",

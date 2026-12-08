@@ -27,8 +27,8 @@ class MinIOResourceComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: str = Field(default="minio_resource", description="Key used to register this resource. Other components reference it via resource_key.")
     endpoint: str = Field(default="localhost:9000", description="MinIO server endpoint, e.g. 'localhost:9000' or 'minio.company.com:9000'")
-    access_key_env_var: str = Field(default="MINIO_ACCESS_KEY", description="Environment variable holding the MinIO access key")
-    secret_key_env_var: str = Field(default="MINIO_SECRET_KEY", description="Environment variable holding the MinIO secret key")
+    access_key_env_var: str = Field(default="MINIO_ACCESS_KEY", description="Environment variable holding the MinIO access key", json_schema_extra={"ui:widget": "env_var"})
+    secret_key_env_var: str = Field(default="MINIO_SECRET_KEY", description="Environment variable holding the MinIO secret key", json_schema_extra={"ui:widget": "env_var"})
     secure: bool = Field(default=False, description="Use HTTPS (TLS) for the connection")
     default_bucket: str = Field(default="lake", description="Default bucket name for object storage operations")
 

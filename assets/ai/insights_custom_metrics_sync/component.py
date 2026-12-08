@@ -713,7 +713,7 @@ class InsightsCustomMetricsSyncComponent(dg.Component, dg.Model, dg.Resolvable):
 
     asset_name: str = Field(default="insights_custom_metrics_sync", description="Dagster asset name")
     deployment_url: str = Field(description="Full Dagster+ deployment URL, e.g. https://acme.dagster.cloud/prod. `auto` derives it at run time from DAGSTER_CLOUD_DEPLOYMENT_NAME + the instance's Dagster+ organization, and errors if it cannot (see README); an explicit value always wins.")
-    token_env_var: str = Field(default="DAGSTER_CLOUD_API_TOKEN", description="Env var holding a Dagster+ API token with permission to manage custom metrics.")
+    token_env_var: str = Field(default="DAGSTER_CLOUD_API_TOKEN", description="Env var holding a Dagster+ API token with permission to manage custom metrics.", json_schema_extra={"ui:widget": "env_var"})
     presets: List[str] = Field(default_factory=list, description=f"Preset names: {', '.join(sorted(PRESETS))}. `auto` (alone or in the list) = at run time, register the presets named by the `{INSIGHTS_TAG_KEY}` tag of the assets in the code location.")
     metrics: List[Dict[str, Any]] = Field(default_factory=list, description="Explicit entries: {metadata_key, unit_type, display_name?, description?}.")
     dry_run: bool = Field(default=True, description="Plan only: reads current definitions, performs NO mutation. Set false to write.")

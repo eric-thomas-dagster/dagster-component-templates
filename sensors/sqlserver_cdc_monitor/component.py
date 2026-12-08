@@ -141,6 +141,7 @@ class SQLServerCDCMonitorSensorComponent(Component, Model, Resolvable):
     password_env_var: Optional[str] = Field(
         default=None,
         description="Environment variable holding the SQL Server password",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     driver: str = Field(
         default="pymssql",

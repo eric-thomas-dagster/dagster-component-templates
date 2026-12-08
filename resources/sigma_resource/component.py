@@ -44,8 +44,8 @@ from pydantic import Field
 class SigmaResource(dg.ConfigurableResource):
     """Sigma REST API client wrapper (OAuth2 client_credentials grant)."""
 
-    client_id_env_var: str = Field(description="Env var holding the Sigma API Client ID")
-    client_secret_env_var: str = Field(description="Env var holding the Sigma API Client Secret")
+    client_id_env_var: str = Field(description="Env var holding the Sigma API Client ID", json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: str = Field(description="Env var holding the Sigma API Client Secret", json_schema_extra={"ui:widget": "env_var"})
     base_url: str = Field(
         default="https://api.sigmacomputing.com",
         description=(
@@ -145,10 +145,12 @@ class SigmaResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     client_id_env_var: str = Field(
         default="SIGMA_CLIENT_ID",
         description="Env var holding the Sigma API Client ID",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     client_secret_env_var: str = Field(
         default="SIGMA_CLIENT_SECRET",
         description="Env var holding the Sigma API Client Secret",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     base_url: str = Field(
         default="https://api.sigmacomputing.com",

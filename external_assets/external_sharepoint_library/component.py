@@ -209,14 +209,17 @@ class ExternalSharePointLibraryAsset(dg.Component, dg.Model, dg.Resolvable):
     tenant_id_env_var: Optional[str] = Field(
         default=None,
         description="Env var with Azure tenant ID. Only used when create_observation_sensor=True and resource_key is unset.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     client_id_env_var: Optional[str] = Field(
         default=None,
         description="Env var with Azure app client ID. Only used when create_observation_sensor=True and resource_key is unset.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     client_secret_env_var: Optional[str] = Field(
         default=None,
         description="Env var with Azure app client secret. Only used when create_observation_sensor=True and resource_key is unset.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     folder_path: str = Field(
         default="",

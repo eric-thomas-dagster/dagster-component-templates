@@ -8,9 +8,9 @@ from pydantic import Field
 class FacebookAdsResource(ConfigurableResource):
     """Dagster resource wrapping the Facebook Business SDK."""
 
-    app_id_env_var: str = Field(description="Env var holding Facebook App ID")
-    app_secret_env_var: str = Field(description="Env var holding Facebook App Secret")
-    access_token_env_var: str = Field(description="Env var holding long-lived access token")
+    app_id_env_var: str = Field(description="Env var holding Facebook App ID", json_schema_extra={"ui:widget": "env_var"})
+    app_secret_env_var: str = Field(description="Env var holding Facebook App Secret", json_schema_extra={"ui:widget": "env_var"})
+    access_token_env_var: str = Field(description="Env var holding long-lived access token", json_schema_extra={"ui:widget": "env_var"})
     ad_account_id: str = Field(description="Facebook Ad Account ID e.g. 'act_123456789'")
 
     def get_api(self):
@@ -34,12 +34,15 @@ class FacebookAdsResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     app_id_env_var: str = Field(
         description="Env var holding Facebook App ID",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     app_secret_env_var: str = Field(
         description="Env var holding Facebook App Secret",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     access_token_env_var: str = Field(
         description="Env var holding long-lived access token",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     ad_account_id: str = Field(
         description="Facebook Ad Account ID e.g. 'act_123456789'",

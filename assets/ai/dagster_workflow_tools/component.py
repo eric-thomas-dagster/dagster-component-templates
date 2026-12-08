@@ -570,6 +570,7 @@ class DagsterWorkflowToolsComponent(dg.Component, dg.Model, dg.Resolvable):
     graphql_api_token_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding a Dagster+ user/API token, sent as the 'Dagster-Cloud-Api-Token' header on the launch_job GraphQL request. Leave unset for a local OSS webserver with no auth configured.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     repository_location_name: Optional[str] = Field(
         default=None,

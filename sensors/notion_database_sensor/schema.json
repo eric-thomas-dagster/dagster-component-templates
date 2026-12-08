@@ -53,7 +53,8 @@
       "description": "Env var with the Notion integration token.",
       "type": "string",
       "label": "Api Key Env Var",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "page_size": {
       "description": "Rows fetched per query.",

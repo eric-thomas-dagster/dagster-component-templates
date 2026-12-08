@@ -42,7 +42,8 @@
       "type": "string",
       "label": "Bootstrap Servers Env Var",
       "description": "Env var holding the Kafka bootstrap servers. Set this OR bootstrap_servers OR resource_key.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "security_protocol": {
       "type": "string",
@@ -60,13 +61,15 @@
       "type": "string",
       "label": "Sasl Username Env Var",
       "description": "Env var holding the SASL username. Ignored when resource_key is set.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "sasl_password_env_var": {
       "type": "string",
       "label": "Sasl Password Env Var",
       "description": "Env var holding the SASL password. Ignored when resource_key is set.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "resource_key": {
       "type": "string",

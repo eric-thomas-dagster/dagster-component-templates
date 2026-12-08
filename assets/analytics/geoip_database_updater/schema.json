@@ -43,14 +43,16 @@
       "label": "Account Id Env Var",
       "description": "Environment variable holding your MaxMind account ID.",
       "required": false,
-      "default": "MAXMIND_ACCOUNT_ID"
+      "default": "MAXMIND_ACCOUNT_ID",
+      "ui:widget": "env_var"
     },
     "license_key_env_var": {
       "type": "string",
       "label": "License Key Env Var",
       "description": "Environment variable holding your MaxMind license key.",
       "required": false,
-      "default": "MAXMIND_LICENSE_KEY"
+      "default": "MAXMIND_LICENSE_KEY",
+      "ui:widget": "env_var"
     },
     "host": {
       "type": "string",

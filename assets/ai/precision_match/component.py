@@ -244,7 +244,7 @@ class PrecisionMatchComponent(Component, Model, Resolvable):
     reference_column: Optional[Union[str, int]] = Field(default=None, description="Column in the reference DataFrame containing canonical values")
     reference_values: Optional[List[str]] = Field(default=None, description="Explicit list of canonical values (alternative to reference_asset_key)")
     model: str = Field(default="gpt-4o-mini", description="LLM model identifier (passed to litellm)")
-    api_key_env_var: str = Field(default="OPENAI_API_KEY", description="Environment variable name holding the API key")
+    api_key_env_var: str = Field(default="OPENAI_API_KEY", description="Environment variable name holding the API key", json_schema_extra={"ui:widget": "env_var"})
     output_column: Union[str, int] = Field(default="matched_value", description="Column name for the matched canonical value")
     confidence_column: Optional[Union[str, int]] = Field(default="match_confidence", description="Column name for match confidence score (None to skip)")
     batch_size: int = Field(default=20, description="Number of unique values to match per LLM call")

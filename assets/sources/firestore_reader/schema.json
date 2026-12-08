@@ -27,14 +27,16 @@
       "label": "Project Id Env Var",
       "description": "Environment variable containing the GCP project ID",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "credentials_env_var": {
       "type": "string",
       "label": "Credentials Env Var",
       "description": "Environment variable containing path to service account JSON file",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "filters": {
       "type": "array",

@@ -277,10 +277,12 @@ class FirestoreReaderComponent(Component, Model, Resolvable):
     project_id_env_var: Optional[str] = Field(
         default=None,
         description="Environment variable containing the GCP project ID",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     credentials_env_var: Optional[str] = Field(
         default=None,
         description="Environment variable containing path to service account JSON file",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     filters: Optional[List[dict]] = Field(
         default=None,

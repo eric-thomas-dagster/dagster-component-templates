@@ -87,7 +87,8 @@
       "type": "string",
       "label": "Graphql Api Token Env Var",
       "description": "Env var holding a Dagster+ user/API token, sent as the 'Dagster-Cloud-Api-Token' header on the launch_job GraphQL request. Leave unset for a local OSS webserver with no auth configured.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "repository_location_name": {
       "type": "string",

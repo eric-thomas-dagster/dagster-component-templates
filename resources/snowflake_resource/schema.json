@@ -66,31 +66,36 @@
       "type": "string",
       "label": "Account Env Var",
       "description": "Environment variable holding the Snowflake account identifier (secret-hygiene alternative to the plain `account` field -- account identifiers differ per environment, so teams often keep this out of checked-in YAML too).",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "user_env_var": {
       "type": "string",
       "label": "User Env Var",
       "description": "Environment variable holding the Snowflake username.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "pat_env_var": {
       "type": "string",
       "label": "Pat Env Var",
       "description": "Environment variable holding a Snowflake Programmatic Access Token (passed as the connector's password field -- same convention as snowflake_stored_procedure_call_asset).",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "private_key_path_env_var": {
       "type": "string",
       "label": "Private Key Path Env Var",
       "description": "Environment variable holding the path to an RSA private key file, for key-pair authentication.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "private_key_passphrase_env_var": {
       "type": "string",
       "label": "Private Key Passphrase Env Var",
       "description": "Environment variable holding the private key file's passphrase, if it's encrypted. Only used with private_key_path_env_var.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     }
   },
   "tags": [

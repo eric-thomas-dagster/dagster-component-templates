@@ -81,14 +81,15 @@ class OAuthTokenResourceComponent(dg.Component, dg.Model, dg.Resolvable):
 
     # --- Credentials (env-var only — headless) -----------------------------
 
-    client_id_env_var: Optional[str] = Field(default=None)
-    client_secret_env_var: Optional[str] = Field(default=None)
+    client_id_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
 
     refresh_token_env_var: Optional[str] = Field(
-        default=None, description="grant_type=refresh_token"
+        default=None, description="grant_type=refresh_token",
+        json_schema_extra={"ui:widget": "env_var"},
     )
-    username_env_var: Optional[str] = Field(default=None, description="grant_type=password")
-    password_env_var: Optional[str] = Field(default=None, description="grant_type=password")
+    username_env_var: Optional[str] = Field(default=None, description="grant_type=password", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: Optional[str] = Field(default=None, description="grant_type=password", json_schema_extra={"ui:widget": "env_var"})
 
     # --- Refresh token rotation writeback (headless) ----------------------
 
@@ -100,6 +101,7 @@ class OAuthTokenResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             "substituted. Use this to persist rotated tokens back to your secret store. "
             "Example value: 'aws secretsmanager update-secret --secret-id myapp/refresh_token --secret-string {token}'."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     refresh_writeback_file: Optional[str] = Field(
         default=None,

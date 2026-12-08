@@ -42,7 +42,8 @@
       "description": "Env var holding the user's password",
       "type": "string",
       "label": "Password Env Var",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "encrypt": {
       "description": "TLS — required for HANA Cloud",

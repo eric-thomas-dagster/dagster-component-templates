@@ -34,7 +34,8 @@
       "description": "Env var with the connection string (else uses DefaultAzureCredential).",
       "type": "string",
       "label": "Connection String Env Var",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     }
   },
   "tags": [

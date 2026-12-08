@@ -25,14 +25,16 @@
       "type": "string",
       "label": "Elasticsearch Url Env Var",
       "description": "Name of the environment variable containing the Elasticsearch URL (e.g. ``http://localhost:9200`` or an Elastic Cloud endpoint).",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "api_key_env_var": {
       "type": "string",
       "label": "Api Key Env Var",
       "description": "Name of the environment variable containing the Elastic Cloud API key. Leave unset for unauthenticated or username/password-based clusters.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "index_name": {
       "type": "string",
@@ -92,7 +94,8 @@
       "label": "Database Url Env Var",
       "description": "Env var containing a SQLAlchemy-compatible database URL. Used as the destination in ``query`` mode.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "table_name": {
       "type": "string",

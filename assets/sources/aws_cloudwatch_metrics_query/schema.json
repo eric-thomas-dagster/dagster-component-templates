@@ -75,13 +75,15 @@
       "label": "AWS Access Key ID Env Var",
       "required": false,
       "description": "If unset, uses default boto3 chain (IAM role / env vars / aws config)",
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "aws_secret_access_key_env_var": {
       "type": "string",
       "label": "AWS Secret Access Key Env Var",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "group_name": {
       "type": "string",

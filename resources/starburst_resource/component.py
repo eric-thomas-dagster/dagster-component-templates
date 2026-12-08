@@ -74,7 +74,7 @@ class _TrinoResourceBase(dg.Component, dg.Model, dg.Resolvable):
     user: str = Field(default="dagster", description="Trino user name")
     catalog: str = Field(default="iceberg", description="Default catalog, e.g. 'iceberg', 'hive', 'delta'")
     schema_name: Optional[str] = Field(default=None, description="Default schema within the catalog")
-    password_env_var: Optional[str] = Field(default=None, description="Environment variable holding the Trino password (for basic auth)")
+    password_env_var: Optional[str] = Field(default=None, description="Environment variable holding the Trino password (for basic auth)", json_schema_extra={"ui:widget": "env_var"})
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         resource = _TrinoResource(

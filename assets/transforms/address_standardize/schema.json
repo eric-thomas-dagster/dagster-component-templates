@@ -59,7 +59,8 @@
       "description": "Env var for the provider's API key (geoapify). Ignored for libpostal / regex.",
       "type": "string",
       "default": "GEOAPIFY_API_KEY",
-      "label": "API Key Env Var (geoapify)"
+      "label": "API Key Env Var (geoapify)",
+      "ui:widget": "env_var"
     },
     "user_agent": {
       "description": "User-Agent header sent to Nominatim. Must be unique per app per ToS.",

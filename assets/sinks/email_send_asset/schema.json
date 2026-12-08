@@ -69,25 +69,29 @@
       "type": "string",
       "label": "To Env Var",
       "description": "Env var holding a comma-separated recipient list -- used when `to` is unset and no run-config override is given.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "cc_env_var": {
       "type": "string",
       "label": "Cc Env Var",
       "description": "Env var holding a comma-separated Cc list -- used when `cc` is unset and no run-config override is given.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "bcc_env_var": {
       "type": "string",
       "label": "Bcc Env Var",
       "description": "Env var holding a comma-separated Bcc list -- used when `bcc` is unset and no run-config override is given.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "subject_env_var": {
       "type": "string",
       "label": "Subject Env Var",
       "description": "Env var holding the subject -- used when `subject` is unset and no run-config override is given.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "body": {
       "type": "string",

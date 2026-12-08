@@ -563,7 +563,8 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
         description=(
             "Env var holding the bot's `xoxb-...` token. Bot needs the "
             "`chat:write` + `reactions:read` + `reactions:write` scopes."
-        )
+        ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     approve_emoji: str = Field(
         default="white_check_mark",

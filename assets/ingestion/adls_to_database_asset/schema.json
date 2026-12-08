@@ -23,28 +23,32 @@
       "label": "Connection String Env Var",
       "description": "Env var with an ADLS connection string. Set this OR BOTH azure_account_name_env_var and azure_account_key_env_var. Takes precedence over the account name/key pair when both are set.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "azure_account_name_env_var": {
       "type": "string",
       "label": "Azure Account Name Env Var",
       "description": "Env var with the storage account name. Only used when connection_string_env_var is not set; must be paired with azure_account_key_env_var.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "azure_account_key_env_var": {
       "type": "string",
       "label": "Azure Account Key Env Var",
       "description": "Env var with the storage account key. Only used when connection_string_env_var is not set; must be paired with azure_account_name_env_var.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "database_url_env_var": {
       "type": "string",
       "label": "Database Url Env Var",
       "description": "Env var with SQLAlchemy database URL. Set this OR database_url OR resource_key.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "table_name": {
       "type": "string",
@@ -452,7 +456,8 @@
       "type": "string",
       "label": "Azure Sas Token Env Var",
       "description": "Env var with a SAS (Shared Access Signature) token. Alternative to azure_account_key_env_var for when the storage account's full key shouldn't be handed out -- set this instead of (not in addition to) azure_account_key_env_var, paired with azure_account_name_env_var. Takes precedence over azure_account_key_env_var when both happen to be set. Used via azure.core.credentials.AzureSasCredential, the same mechanism this repo's adls_ingestion component already uses for SAS-token auth.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "compression": {
       "type": "string",
@@ -464,7 +469,8 @@
       "type": "string",
       "label": "Azure Account Url Env Var",
       "description": "Env var with a full, already-authenticated Azure Blob service account URL -- 'https://<account>.blob.core.windows.net' with a SAS token appended as its query string (e.g. '...core.windows.net/?sv=2023-01-03&sp=rwdlacx&se=...&sig=...', exactly what the Azure Portal's 'Generate SAS' blade hands you, or an account-level SAS URL from az storage account generate-sas). When set, used directly as azure.storage.blob.BlobServiceClient's own account_url with credential=None -- the SDK parses the SAS token straight out of the URL's query string itself, bypassing connection_string_env_var/azure_account_name_env_var/azure_account_key_env_var/azure_sas_token_env_var entirely, and takes precedence over all of them when set. NOT an fsspec/adlfs URI: investigated both -- adlfs's real 'az://'/'abfs://' URIs (confirmed against the installed adlfs package) never carry credentials in the URI itself (account_key/sas_token/connection_string are separate 'storage_options', not part of the URL), and this component doesn't use fsspec/adlfs at all -- it talks to Azure directly via azure-storage-blob's BlobServiceClient, whose own account_url *does* genuinely accept an embedded SAS token this way (confirmed live against the installed azure-storage-blob SDK).",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "row_delimiter": {
       "type": "string",

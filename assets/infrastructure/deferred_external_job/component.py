@@ -1167,8 +1167,8 @@ class DatabricksConfig(dg.Model):
     """Databricks connection and job to trigger with ``run_now``."""
 
     host: Optional[str] = Field(default=None, description="Databricks workspace URL, e.g. 'https://dbc-abc123.cloud.databricks.com'. Set this or host_env_var.")
-    host_env_var: Optional[str] = Field(default=None, description="Env var holding the Databricks workspace URL.")
-    token_env_var: Optional[str] = Field(default=None, description="Env var holding a Databricks access token. Read at run time.")
+    host_env_var: Optional[str] = Field(default=None, description="Env var holding the Databricks workspace URL.", json_schema_extra={"ui:widget": "env_var"})
+    token_env_var: Optional[str] = Field(default=None, description="Env var holding a Databricks access token. Read at run time.", json_schema_extra={"ui:widget": "env_var"})
     job_id: Optional[int] = Field(default=None, description="Databricks job to trigger with run_now.")
     job_parameters: Optional[Dict[str, str]] = Field(default=None, description="Job parameters for run_now. {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled in; partitioned runs also get a partition_key parameter.")
     pipes_volume: Optional[str] = Field(default=None, description="Unity Catalog volume path, e.g. '/Volumes/main/ops/dagster_pipes'. Enables Dagster Pipes: the job receives DAGSTER_PIPES_CONTEXT and DAGSTER_PIPES_MESSAGES job parameters and writes its messages there; the collect run replays them.")
@@ -1184,7 +1184,7 @@ class DbtCloudConfig(dg.Model):
 
     account_id: Optional[int] = Field(default=None, description="dbt Cloud account ID (numeric).")
     job_id: Optional[int] = Field(default=None, description="dbt Cloud job to trigger.")
-    auth_token_env_var: Optional[str] = Field(default=None, description="Env var holding the dbt Cloud API token. Read at run time.")
+    auth_token_env_var: Optional[str] = Field(default=None, description="Env var holding the dbt Cloud API token. Read at run time.", json_schema_extra={"ui:widget": "env_var"})
     base_url: str = Field(default="https://cloud.getdbt.com", description="Your dbt Cloud access URL, e.g. 'https://ab123.us1.dbt.com'.")
     steps_override: Optional[List[str]] = Field(default=None, description="Per-run steps_override. Partition tokens are filled in, e.g. \"dbt build --vars '{day: {partition_date}}'\".")
     fetch_run_results: bool = Field(default=True, description="On success, read run_results.json and record node counts by status.")
@@ -1194,11 +1194,11 @@ class SnowflakeConfig(dg.Model):
     """Snowflake connection and statement to run asynchronously."""
 
     account: Optional[str] = Field(default=None, description="Snowflake account identifier. Set this or account_env_var.")
-    account_env_var: Optional[str] = Field(default=None, description="Env var holding the Snowflake account identifier.")
+    account_env_var: Optional[str] = Field(default=None, description="Env var holding the Snowflake account identifier.", json_schema_extra={"ui:widget": "env_var"})
     user: Optional[str] = Field(default=None, description="Snowflake username. Set this or user_env_var.")
-    user_env_var: Optional[str] = Field(default=None, description="Env var holding the Snowflake username.")
-    password_env_var: Optional[str] = Field(default=None, description="Env var holding the Snowflake password or a programmatic access token.")
-    private_key_path_env_var: Optional[str] = Field(default=None, description="Env var holding the path to an RSA private key file, for key-pair auth.")
+    user_env_var: Optional[str] = Field(default=None, description="Env var holding the Snowflake username.", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: Optional[str] = Field(default=None, description="Env var holding the Snowflake password or a programmatic access token.", json_schema_extra={"ui:widget": "env_var"})
+    private_key_path_env_var: Optional[str] = Field(default=None, description="Env var holding the path to an RSA private key file, for key-pair auth.", json_schema_extra={"ui:widget": "env_var"})
     warehouse: Optional[str] = Field(default=None, description="Warehouse to run the statement on.")
     role: Optional[str] = Field(default=None, description="Role to run the statement as.")
     database: Optional[str] = Field(default=None, description="Default database.")
@@ -1241,10 +1241,10 @@ class StepFunctionsConfig(dg.Model):
     state_machine_arn: Optional[str] = Field(default=None, description="ARN of the Step Functions state machine to start. Required for backend 'step_functions'.")
     input: Optional[Dict[str, Any]] = Field(default=None, description="StartExecution input, rendered to JSON. {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled into string values.")
     aws_region: Optional[str] = Field(default=None, description="AWS region. Set this or aws_region_env_var.")
-    aws_region_env_var: Optional[str] = Field(default=None, description="Env var holding the AWS region.")
-    aws_access_key_id_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain.")
-    aws_secret_access_key_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS secret access key.")
-    aws_session_token_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS session token, for temporary credentials.")
+    aws_region_env_var: Optional[str] = Field(default=None, description="Env var holding the AWS region.", json_schema_extra={"ui:widget": "env_var"})
+    aws_access_key_id_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain.", json_schema_extra={"ui:widget": "env_var"})
+    aws_secret_access_key_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS secret access key.", json_schema_extra={"ui:widget": "env_var"})
+    aws_session_token_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS session token, for temporary credentials.", json_schema_extra={"ui:widget": "env_var"})
 
 
 class GlueJobConfig(dg.Model):
@@ -1253,10 +1253,10 @@ class GlueJobConfig(dg.Model):
     job_name: Optional[str] = Field(default=None, description="AWS Glue job to trigger with StartJobRun. Required for backend 'glue_job'.")
     arguments: Optional[Dict[str, str]] = Field(default=None, description="Glue job Arguments. {partition_key}, {partition_date}, {partition_start} and {partition_end} are filled in.")
     aws_region: Optional[str] = Field(default=None, description="AWS region. Set this or aws_region_env_var.")
-    aws_region_env_var: Optional[str] = Field(default=None, description="Env var holding the AWS region.")
-    aws_access_key_id_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain.")
-    aws_secret_access_key_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS secret access key.")
-    aws_session_token_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS session token, for temporary credentials.")
+    aws_region_env_var: Optional[str] = Field(default=None, description="Env var holding the AWS region.", json_schema_extra={"ui:widget": "env_var"})
+    aws_access_key_id_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain.", json_schema_extra={"ui:widget": "env_var"})
+    aws_secret_access_key_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS secret access key.", json_schema_extra={"ui:widget": "env_var"})
+    aws_session_token_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS session token, for temporary credentials.", json_schema_extra={"ui:widget": "env_var"})
 
     @model_validator(mode="before")
     @classmethod
@@ -1274,10 +1274,10 @@ class AwsBatchConfig(dg.Model):
     command_override: Optional[List[str]] = Field(default=None, description="Override the container command. Partition tokens are filled in.")
     environment_overrides: Optional[Dict[str, str]] = Field(default=None, description="Override/add container environment variables. Partition tokens are filled in.")
     aws_region: Optional[str] = Field(default=None, description="AWS region. Set this or aws_region_env_var.")
-    aws_region_env_var: Optional[str] = Field(default=None, description="Env var holding the AWS region.")
-    aws_access_key_id_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain.")
-    aws_secret_access_key_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS secret access key.")
-    aws_session_token_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS session token, for temporary credentials.")
+    aws_region_env_var: Optional[str] = Field(default=None, description="Env var holding the AWS region.", json_schema_extra={"ui:widget": "env_var"})
+    aws_access_key_id_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain.", json_schema_extra={"ui:widget": "env_var"})
+    aws_secret_access_key_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS secret access key.", json_schema_extra={"ui:widget": "env_var"})
+    aws_session_token_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS session token, for temporary credentials.", json_schema_extra={"ui:widget": "env_var"})
 
     @model_validator(mode="before")
     @classmethod
@@ -1292,7 +1292,7 @@ class BigQueryConfig(dg.Model):
     project: Optional[str] = Field(default=None, description="GCP project to run the query in. Defaults to the credentials' own project.")
     location: Optional[str] = Field(default=None, description="BigQuery location/region, e.g. 'US' or 'EU'. BigQuery jobs are region-scoped; re-fetching a job's status requires the same location it was submitted with.")
     dataset: Optional[str] = Field(default=None, description="Default dataset unqualified table names in sql resolve against.")
-    credentials_path_env_var: Optional[str] = Field(default=None, description="Env var holding the path to a GCP service-account JSON key file. Unset uses Application Default Credentials (gcloud SDK login, or the GCE/Cloud Run/Cloud Function metadata server).")
+    credentials_path_env_var: Optional[str] = Field(default=None, description="Env var holding the path to a GCP service-account JSON key file. Unset uses Application Default Credentials (gcloud SDK login, or the GCE/Cloud Run/Cloud Function metadata server).", json_schema_extra={"ui:widget": "env_var"})
 
 
 class RedshiftDataConfig(dg.Model):
@@ -1305,10 +1305,10 @@ class RedshiftDataConfig(dg.Model):
     database: Optional[str] = Field(default=None, description="Database to run the statement against. Required for backend 'redshift_data'.")
     sql: Optional[str] = Field(default=None, description="Statement to run asynchronously. Bind partition values with :partition_key, :partition_date, :partition_start or :partition_end (Redshift Data API named parameters) -- only bind the ones your SQL actually references. Required for backend 'redshift_data'.")
     aws_region: Optional[str] = Field(default=None, description="AWS region. Set this or aws_region_env_var.")
-    aws_region_env_var: Optional[str] = Field(default=None, description="Env var holding the AWS region.")
-    aws_access_key_id_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain.")
-    aws_secret_access_key_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS secret access key.")
-    aws_session_token_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS session token, for temporary credentials.")
+    aws_region_env_var: Optional[str] = Field(default=None, description="Env var holding the AWS region.", json_schema_extra={"ui:widget": "env_var"})
+    aws_access_key_id_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS access key ID. Leave unset to use the code location's own IAM role / boto3's default credential chain.", json_schema_extra={"ui:widget": "env_var"})
+    aws_secret_access_key_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS secret access key.", json_schema_extra={"ui:widget": "env_var"})
+    aws_session_token_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS session token, for temporary credentials.", json_schema_extra={"ui:widget": "env_var"})
 
 
 class DeferredExternalJobComponent(dg.Component, dg.Model, dg.Resolvable):

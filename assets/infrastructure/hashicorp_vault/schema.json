@@ -14,21 +14,24 @@
       "type": "string",
       "label": "Vault Url Env Var",
       "description": "Name of the environment variable that holds the Vault base URL (e.g. https://vault.company.com).",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "token_env_var": {
       "type": "string",
       "label": "Token Env Var",
       "description": "Name of the environment variable holding a Vault token. Use this for token-based authentication.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "role_id_env_var": {
       "type": "string",
       "label": "Role Id Env Var",
       "description": "Name of the environment variable holding an AppRole role_id. Must be paired with secret_id_env_var.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "secret_id_env_var": {
       "type": "string",

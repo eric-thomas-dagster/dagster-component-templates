@@ -273,7 +273,7 @@ class Db2ResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     username: str = Field(description="Login username (AS/400: user profile name, e.g. QSECOFR or a service profile).")
     password: Optional[str] = Field(default=None, description="Db2 password (literal). Set this OR password_env_var.")
-    password_env_var: Optional[str] = Field(default=None, description="Env var holding the password. Set this OR password.")
+    password_env_var: Optional[str] = Field(default=None, description="Env var holding the password. Set this OR password.", json_schema_extra={"ui:widget": "env_var"})
     ssl: bool = Field(
         default=False,
         description="Enable SSL connection. Required for Db2 on Cloud and almost always required for IBM i 7.x+.",

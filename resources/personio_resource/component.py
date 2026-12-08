@@ -8,8 +8,8 @@ from pydantic import Field
 class PersonioResource(ConfigurableResource):
     """Dagster resource wrapping the personio-py client."""
 
-    client_id_env_var: str = Field(description="Env var holding Personio client ID")
-    client_secret_env_var: str = Field(description="Env var holding Personio client secret")
+    client_id_env_var: str = Field(description="Env var holding Personio client ID", json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: str = Field(description="Env var holding Personio client secret", json_schema_extra={"ui:widget": "env_var"})
 
     def get_client(self):
         import personio_py
@@ -31,9 +31,11 @@ class PersonioResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     client_id_env_var: str = Field(
         description="Env var holding Personio client ID",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     client_secret_env_var: str = Field(
         description="Env var holding Personio client secret",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     @classmethod

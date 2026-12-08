@@ -474,7 +474,7 @@ class LinearTicketToolsComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: str = Field(default="linear_ticket_tools", description="Resource key the toolset is registered under.")
     team_id: str = Field(description="Linear team ID every query/mutation is scoped to -- a prompt cannot point the tools at another team.")
-    api_key_env_var: str = Field(default="LINEAR_API_KEY", description="Env var holding a Linear personal API key or OAuth2 access token (sent RAW, no 'Bearer ' prefix -- Linear's own convention).")
+    api_key_env_var: str = Field(default="LINEAR_API_KEY", description="Env var holding a Linear personal API key or OAuth2 access token (sent RAW, no 'Bearer ' prefix -- Linear's own convention).", json_schema_extra={"ui:widget": "env_var"})
     api_base_url: str = Field(default="https://api.linear.app/graphql", description="Linear GraphQL endpoint.")
     practice_mode_env_var: Optional[str] = Field(
         default=None,
@@ -486,6 +486,7 @@ class LinearTicketToolsComponent(dg.Component, dg.Model, dg.Resolvable):
             "practice_mode_env_var -- scope it to a Dagster+ branch deployment to practice there "
             "and act for real after merge."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     ledger_path: Optional[str] = Field(

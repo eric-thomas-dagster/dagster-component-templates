@@ -395,7 +395,7 @@ def test_receipts_db_path_links_the_posted_reply_to_this_runs_receipts(monkeypat
     assert path == db_path and receipt_ids == ["r2"]  # the LATEST receipt only, not ["r1", "r2"]
     assert kw == {
         "platform": "teams", "channel": "T1|Ch1", "message_ts": "root1|reply1",
-        "sql_url_env_var": None, "sql_schema": "", "sql_table_prefix": "",
+        "sql_url_env_var": None, "sql_connection": None, "sql_schema": "", "sql_table_prefix": "",
     }
 
 

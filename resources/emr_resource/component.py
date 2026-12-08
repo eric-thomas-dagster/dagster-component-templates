@@ -435,9 +435,9 @@ class EmrResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     resource_key: str = Field(default="emr_resource", description="Key used to register this resource. Other components reference it via resource_key.")
     region_name: Optional[str] = Field(default=None, description="AWS region, e.g. 'us-east-1'.")
     profile_name: Optional[str] = Field(default=None, description="Named AWS CLI/SDK profile. Omit to use the default boto3 credential chain (env vars, instance role, etc.).")
-    aws_access_key_id_env_var: Optional[str] = Field(default=None, description="Env var holding the AWS access key ID.")
-    aws_secret_access_key_env_var: Optional[str] = Field(default=None, description="Env var holding the AWS secret access key.")
-    aws_session_token_env_var: Optional[str] = Field(default=None, description="Env var holding a temporary AWS session token, paired with the access key/secret above.")
+    aws_access_key_id_env_var: Optional[str] = Field(default=None, description="Env var holding the AWS access key ID.", json_schema_extra={"ui:widget": "env_var"})
+    aws_secret_access_key_env_var: Optional[str] = Field(default=None, description="Env var holding the AWS secret access key.", json_schema_extra={"ui:widget": "env_var"})
+    aws_session_token_env_var: Optional[str] = Field(default=None, description="Env var holding a temporary AWS session token, paired with the access key/secret above.", json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):

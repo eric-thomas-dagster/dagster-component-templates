@@ -40,13 +40,15 @@
       "description": "Env var containing the mailbox username (typically the email address).",
       "type": "string",
       "label": "Username Env Var",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "description": "Env var containing the password (for Gmail use an app password). Never a literal password field.",
       "type": "string",
       "label": "Password Env Var",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "mailbox": {
       "description": "IMAP folder to monitor. Common: INBOX, '[Gmail]/All Mail', Archive.",

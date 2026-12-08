@@ -172,9 +172,9 @@ class AbInitioRunAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     asset_key: str = Field(description="Dagster asset key (e.g. 'abinitio/etl/load_orders')")
     job_path: str = Field(description="Ab Initio EME job/graph path (e.g. /prod/etl/load_orders)")
     # Connection via env vars
-    eme_url_env_var: Optional[str] = Field(default=None, description="Env var with Ab Initio EME base URL")
-    username_env_var: Optional[str] = Field(default=None, description="Env var with Ab Initio EME username")
-    password_env_var: Optional[str] = Field(default=None, description="Env var with Ab Initio EME password")
+    eme_url_env_var: Optional[str] = Field(default=None, description="Env var with Ab Initio EME base URL", json_schema_extra={"ui:widget": "env_var"})
+    username_env_var: Optional[str] = Field(default=None, description="Env var with Ab Initio EME username", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: Optional[str] = Field(default=None, description="Env var with Ab Initio EME password", json_schema_extra={"ui:widget": "env_var"})
     # Connection via resource
     resource_key: Optional[str] = Field(
         default=None,

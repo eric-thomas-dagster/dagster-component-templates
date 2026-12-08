@@ -89,8 +89,8 @@ class LiteLLMResource(dg.ConfigurableResource):
     model_id: str = Field(
         alias="model",
         description="LiteLLM model string (e.g. gpt-4o, claude-3-5-sonnet, gemini/gemini-pro)")
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var with provider API key")
-    api_base_env_var: Optional[str] = Field(default=None, description="Env var with custom API base URL (for proxies)")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var with provider API key", json_schema_extra={"ui:widget": "env_var"})
+    api_base_env_var: Optional[str] = Field(default=None, description="Env var with custom API base URL (for proxies)", json_schema_extra={"ui:widget": "env_var"})
     temperature: float = Field(default=0.0, description="Sampling temperature")
     max_tokens: int = Field(default=1024, description="Max tokens per completion")
     timeout_seconds: int = Field(default=60, description="Request timeout in seconds")
@@ -420,8 +420,8 @@ class LiteLLMInferenceAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         alias="model",
         default=None, description="LiteLLM model string — overrides resource if set",
     )
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var with provider API key — overrides resource if set")
-    api_base_env_var: Optional[str] = Field(default=None, description="Env var with custom API base URL")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var with provider API key — overrides resource if set", json_schema_extra={"ui:widget": "env_var"})
+    api_base_env_var: Optional[str] = Field(default=None, description="Env var with custom API base URL", json_schema_extra={"ui:widget": "env_var"})
     litellm_resource_key: Optional[str] = Field(default=None, description="Key of a LiteLLMResource in resources dict")
     prompt_template: str = Field(description="Python format string using column names: 'Classify: {text_column}'")
     system_prompt: Optional[str] = Field(default=None, description="System prompt for chat completions")

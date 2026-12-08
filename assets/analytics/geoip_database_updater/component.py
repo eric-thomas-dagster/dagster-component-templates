@@ -261,11 +261,13 @@ class GeoIpDatabaseUpdaterComponent(Component, Model, Resolvable):
     account_id_env_var: str = Field(
         default="MAXMIND_ACCOUNT_ID",
         description="Environment variable holding your MaxMind account ID.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     license_key_env_var: str = Field(
         default="MAXMIND_LICENSE_KEY",
         description="Environment variable holding your MaxMind license key.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     host: str = Field(

@@ -33,7 +33,8 @@
       "type": "string",
       "label": "Connection Uri Env Var",
       "description": "Env var holding a JSON blob ('{\"token\": \"xoxb-...\"}' or '{\"webhook_url\": \"https://...\"}') as an alternative to token_env_var/webhook_url_env_var. A Slack bot token or webhook URL doesn't map onto an Airflow-style connection URI the way other resources' fields do, so this is JSON rather than a URI. Explicit token_env_var/webhook_url_env_var, if also set, win over the blob's corresponding value.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     }
   },
   "tags": [

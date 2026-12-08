@@ -90,6 +90,7 @@ class LaunchDarklyResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     api_token_env_var: str = Field(
         default="LAUNCHDARKLY_API_TOKEN",
         description="Env var holding a LaunchDarkly API access token.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     @classmethod

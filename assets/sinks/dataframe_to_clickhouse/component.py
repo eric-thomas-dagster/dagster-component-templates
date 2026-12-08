@@ -142,10 +142,10 @@ class DataframeToClickHouseComponent(dg.Component, dg.Model, dg.Resolvable):
     table: str = Field(description="Destination ClickHouse table name.")
     database: str = Field(default="default", description="Destination ClickHouse database.")
 
-    host_env_var: str = Field(default="CLICKHOUSE_HOST", description="Env var with ClickHouse hostname.")
+    host_env_var: str = Field(default="CLICKHOUSE_HOST", description="Env var with ClickHouse hostname.", json_schema_extra={"ui:widget": "env_var"})
     port: int = Field(default=8123, description="ClickHouse HTTP port (8123 plain / 8443 TLS).")
-    username_env_var: str = Field(default="CLICKHOUSE_USER", description="Env var with username.")
-    password_env_var: str = Field(default="CLICKHOUSE_PASSWORD", description="Env var with password.")
+    username_env_var: str = Field(default="CLICKHOUSE_USER", description="Env var with username.", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: str = Field(default="CLICKHOUSE_PASSWORD", description="Env var with password.", json_schema_extra={"ui:widget": "env_var"})
     secure: bool = Field(default=False, description="Enable TLS.")
 
     column_names: Optional[List[str]] = Field(

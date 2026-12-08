@@ -161,8 +161,8 @@ class SmtpSendAssetComponent(Component, Model, Resolvable):
         description="Issue STARTTLS upgrade on a plain connection (port 587).",
     )
 
-    username_env_var: str = Field(description="Env var with SMTP username.")
-    password_env_var: str = Field(description="Env var with SMTP password (Gmail: app password).")
+    username_env_var: str = Field(description="Env var with SMTP username.", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: str = Field(description="Env var with SMTP password (Gmail: app password).", json_schema_extra={"ui:widget": "env_var"})
 
     sender: str = Field(
         description=(

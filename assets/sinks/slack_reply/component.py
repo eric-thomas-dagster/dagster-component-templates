@@ -126,7 +126,17 @@ def _ensure_message_links_table(conn) -> None:
 # ── SQL-backed alternative (Hooli feedback item 2: receipts_db_path is lost on every redeploy on
 # Dagster+ Hybrid, same as knowledge_search_server/hybrid_knowledge_search_server's own item 1).
 # Same canonical dialect/engine-creation convention those two components use (copied, not
-# imported, per this repo's self-contained-component convention). ─────────────────────────────────
+# imported, per this repo's self-contained-component convention). receipts_sql_connection (Hooli
+# feedback, 0.10.212 follow-up) is a second alternative to receipts_sql_url_env_var: connects via
+# the vendor's own raw DBAPI connector instead of a SQLAlchemy URL, so Snowflake key-pair auth
+# (private_key_env_var) actually works -- SQLAlchemy's URL-based connect path cannot carry
+# connect_args at all (confirmed: private_key_file is blocked from a URL query string "for safety
+# reasons", and private_key=<DER> hits a real snowflake-sqlalchemy bug, TypeError: typing.Any
+# cannot be used with isinstance()). create_engine(f"{dialect}://", creator=<factory>) sidesteps
+# this: the creator callable supplies an already-built DBAPI connection directly, so the URL is
+# never parsed for connection args at all, while SQLAlchemy's own query-building (sa.text(...))
+# still works unchanged. Same canonical _DBAPI_KINDS/_build_dbapi_connection resources/
+# context_receipt_store's own sql_connection field uses (copied, not imported). ─────────────────
 _SQL_DRIVER_HINTS = {
     "postgresql": "sqlalchemy psycopg2-binary (or psycopg[binary])", "postgres": "sqlalchemy psycopg2-binary (or psycopg[binary])", "mysql": "sqlalchemy pymysql",
     "mariadb": "sqlalchemy pymysql", "snowflake": "sqlalchemy snowflake-sqlalchemy", "databricks": "sqlalchemy databricks-sqlalchemy",
@@ -142,6 +152,29 @@ _REPLY_SQL_TYPES = {
     "snowflake": ("VARCHAR", "TIMESTAMP_TZ"), "databricks": ("STRING", "TIMESTAMP"),
     "postgres": ("TEXT", "TIMESTAMPTZ"), "mysql": ("VARCHAR(255)", "DATETIME(6)"),
     "duckdb": ("VARCHAR", "TIMESTAMPTZ"), "sqlite": ("TEXT", "TEXT"),
+}
+# kind -> dialect, the vendor package to pip install, required keys, other accepted keys -- same
+# table resources/context_receipt_store's own sql_connection field uses (copied, not imported).
+_DBAPI_KINDS: Dict[str, Dict[str, Any]] = {
+    "snowflake": {"dialect": "snowflake", "pip": "snowflake-connector-python", "required": ("account", "user"),
+                  "optional": ("warehouse", "database", "schema", "role", "authenticator", "password_env_var", "private_key_env_var",
+                               "private_key_passphrase_env_var", "connect_args", "account_env_var", "user_env_var")},
+    "databricks": {"dialect": "databricks", "pip": "databricks-sql-connector", "required": ("server_hostname", "http_path", "access_token_env_var"),
+                   "optional": ("catalog", "schema", "connect_args")},
+    "postgres": {"dialect": "postgres", "pip": "psycopg2-binary", "required": ("host", "database", "user"),
+                 "optional": ("port", "password_env_var", "connect_args", "user_env_var")},
+    "mysql": {"dialect": "mysql", "pip": "pymysql", "required": ("host", "database", "user"),
+              "optional": ("port", "password_env_var", "connect_args", "user_env_var")},
+}
+# A required key in `_DBAPI_KINDS` may instead be given via this `*_env_var` alternate, so a value
+# like a Snowflake account or username doesn't have to sit as a literal string in a public repo's
+# YAML. The literal key keeps working unchanged for back-compat.
+_ENV_VAR_ALTERNATES = {"account": "account_env_var", "user": "user_env_var"}
+# This writer's own dialect name -> the SQLAlchemy dialect+driver prefix matching the DBAPI
+# connector _build_dbapi_connection actually uses below (so create_engine(f"{prefix}://",
+# creator=...) picks the right query-building dialect for a connection it never itself opens).
+_DBAPI_SQLALCHEMY_URL_PREFIX = {
+    "snowflake": "snowflake", "databricks": "databricks", "postgres": "postgresql+psycopg2", "mysql": "mysql+pymysql",
 }
 
 
@@ -168,7 +201,120 @@ def _create_receipt_sql_engine(url: str) -> Any:
         raise
 
 
-def _sql_engine_and_dialect(sql_url_env_var: str):
+def _env_secret(env_var: str, what: str) -> str:
+    value = dg.EnvVar(env_var).get_value()
+    if not value:
+        raise ValueError(f"receipts_sql_connection: environment variable {env_var} ({what}) is not set")
+    return value
+
+
+def _resolve_dbapi_value(spec: Dict[str, Any], key: str, *, what: str) -> Any:
+    """``spec[key]`` if given literally, else ``spec[key + "_env_var"]`` resolved from the
+    environment (see ``_ENV_VAR_ALTERNATES``); ``None`` if neither was given (the key was
+    optional after all)."""
+    if spec.get(key):
+        return spec[key]
+    env_key = _ENV_VAR_ALTERNATES.get(key)
+    if env_key and spec.get(env_key):
+        return _env_secret(spec[env_key], what)
+    return None
+
+
+def _build_dbapi_connection(spec: Dict[str, Any]):
+    """``receipts_sql_connection`` -> ``(connection_factory, dialect)``. Copied from resources/
+    context_receipt_store's own sql_connection/_build_dbapi_connection (same validation, same
+    Snowflake PEM->DER key-pair handling), not imported, per this repo's self-contained-component
+    convention. Validates the keys now; imports the vendor connector and reads secrets
+    (``*_env_var`` keys) only when the factory is first called."""
+    kind = spec.get("kind")
+    if kind not in _DBAPI_KINDS:
+        raise ValueError(f"receipts_sql_connection.kind must be one of {sorted(_DBAPI_KINDS)}, got {kind!r}")
+    info = _DBAPI_KINDS[kind]
+    unknown = sorted(set(spec) - {"kind"} - set(info["required"]) - set(info["optional"]))
+    if unknown:
+        raise ValueError(f"receipts_sql_connection (kind: {kind}) has unknown keys {unknown}; accepted: {sorted(set(info['required']) | set(info['optional']))}")
+    missing = [
+        k for k in info["required"]
+        if not spec.get(k) and not spec.get(_ENV_VAR_ALTERNATES.get(k, ""))
+    ]
+    if missing:
+        alt_hint = [f"{k} (or {_ENV_VAR_ALTERNATES[k]})" if k in _ENV_VAR_ALTERNATES else k for k in missing]
+        raise ValueError(f"receipts_sql_connection (kind: {kind}) requires {alt_hint}")
+    if kind == "snowflake" and bool(spec.get("password_env_var")) == bool(spec.get("private_key_env_var")) and spec.get("authenticator") is None:
+        raise ValueError("receipts_sql_connection (kind: snowflake) needs exactly one of password_env_var or private_key_env_var (or an authenticator)")
+    spec = dict(spec)
+
+    def importer(module: str) -> Any:
+        try:
+            import importlib
+
+            return importlib.import_module(module)
+        except ImportError as exc:
+            raise ImportError(f"receipts_sql_connection with kind {kind!r} needs the vendor connector, which is not installed: "
+                              f"pip install {info['pip']}  (underlying error: {exc})") from exc
+
+    def factory() -> Any:
+        extra = dict(spec.get("connect_args") or {})
+        if kind == "snowflake":
+            connector = importer("snowflake.connector")
+            args: Dict[str, Any] = {k: spec[k] for k in ("warehouse", "database", "schema", "role", "authenticator") if spec.get(k)}
+            account = _resolve_dbapi_value(spec, "account", what="Snowflake account")
+            if account:
+                args["account"] = account
+            user = _resolve_dbapi_value(spec, "user", what="Snowflake user")
+            if user:
+                args["user"] = user
+            if spec.get("password_env_var"):
+                args["password"] = _env_secret(spec["password_env_var"], "Snowflake password")
+            if spec.get("private_key_env_var"):
+                from cryptography.hazmat.primitives import serialization
+
+                passphrase = (_env_secret(spec["private_key_passphrase_env_var"], "private key passphrase").encode()
+                              if spec.get("private_key_passphrase_env_var") else None)
+                key = serialization.load_pem_private_key(_env_secret(spec["private_key_env_var"], "PEM private key").encode(), password=passphrase)
+                args["private_key"] = key.private_bytes(serialization.Encoding.DER, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+            return connector.connect(**args, **extra)
+        if kind == "databricks":
+            dbsql = importer("databricks.sql")
+            args = {"server_hostname": spec["server_hostname"], "http_path": spec["http_path"],
+                    "access_token": _env_secret(spec["access_token_env_var"], "Databricks access token")}
+            args.update({k: spec[k] for k in ("catalog", "schema") if spec.get(k)})
+            return dbsql.connect(**args, **extra)
+        args = {"host": spec["host"], "user": _resolve_dbapi_value(spec, "user", what=f"{kind} user")}
+        if spec.get("port"):
+            args["port"] = int(spec["port"])
+        if spec.get("password_env_var"):
+            args["password"] = _env_secret(spec["password_env_var"], f"{kind} password")
+        if kind == "postgres":
+            return importer("psycopg2").connect(dbname=spec["database"], **args, **extra)
+        return importer("pymysql").connect(database=spec["database"], **args, **extra)
+
+    return factory, info["dialect"]
+
+
+def _missing_schema_message(schema: str, exc: Exception) -> Optional[str]:
+    """Heuristic across dialects -- Snowflake/Postgres/MySQL/Databricks all phrase a missing
+    schema/database error differently, but all mention one of these phrases. This writer never
+    issues CREATE SCHEMA (a role that can create tables often cannot create schemas), so a missing
+    schema is an expected, named failure, not a raw driver traceback."""
+    if not schema:
+        return None
+    msg = str(exc).lower()
+    if any(p in msg for p in ("does not exist", "doesn't exist", "unknown database", "not found", "no such schema")):
+        return (f"receipts_sql_schema {schema!r} must already exist -- this writer only ever runs "
+                f"CREATE TABLE IF NOT EXISTS (never CREATE SCHEMA), since a role that can create "
+                f"tables often cannot create schemas. Create the schema yourself, then retry. "
+                f"(underlying error: {exc})")
+    return None
+
+
+def _sql_engine_and_dialect(sql_url_env_var: Optional[str] = None, sql_connection: Optional[Dict[str, Any]] = None):
+    if sql_connection:
+        import sqlalchemy
+
+        factory, dialect = _build_dbapi_connection(sql_connection)
+        engine = sqlalchemy.create_engine(f"{_DBAPI_SQLALCHEMY_URL_PREFIX[dialect]}://", creator=factory, pool_pre_ping=True)
+        return engine, dialect
     url = dg.EnvVar(sql_url_env_var).get_value()
     if not url:
         raise ValueError(f"receipts_sql_url_env_var: environment variable {sql_url_env_var!r} is not set")
@@ -191,23 +337,30 @@ def _qualify_reply_table(name: str, schema: str, prefix: str, dialect: str) -> s
 
 def record_message_links(
     db_path: Optional[str], receipt_ids, *, platform: str, channel: str, message_ts: str,
-    sql_url_env_var: Optional[str] = None, sql_schema: str = "", sql_table_prefix: str = "",
+    sql_url_env_var: Optional[str] = None, sql_connection: Optional[Dict[str, Any]] = None,
+    sql_schema: str = "", sql_table_prefix: str = "",
 ) -> None:
     if not receipt_ids:
         return
-    if sql_url_env_var:
+    if sql_url_env_var or sql_connection:
         import sqlalchemy as sa
 
-        engine, dialect = _sql_engine_and_dialect(sql_url_env_var)
+        engine, dialect = _sql_engine_and_dialect(sql_url_env_var, sql_connection)
         S, T = _REPLY_SQL_TYPES.get(dialect, ("TEXT", "TEXT"))
         table = _qualify_reply_table("context_receipt_message_links", sql_schema, sql_table_prefix, dialect)
         created_at = datetime.now(timezone.utc).isoformat()
         with engine.begin() as conn:
-            conn.execute(sa.text(
-                f"CREATE TABLE IF NOT EXISTS {table} ("
-                f"receipt_id {S} NOT NULL, platform {S} NOT NULL, channel {S} NOT NULL, "
-                f"message_ts {S} NOT NULL, created_at {T} NOT NULL)"
-            ))
+            try:
+                conn.execute(sa.text(
+                    f"CREATE TABLE IF NOT EXISTS {table} ("
+                    f"receipt_id {S} NOT NULL, platform {S} NOT NULL, channel {S} NOT NULL, "
+                    f"message_ts {S} NOT NULL, created_at {T} NOT NULL)"
+                ))
+            except Exception as exc:  # noqa: BLE001 -- only to add missing-schema clarity; re-raised either way
+                msg = _missing_schema_message(sql_schema, exc)
+                if msg:
+                    raise ValueError(msg) from exc
+                raise
             for rid in receipt_ids:
                 conn.execute(sa.text(
                     f"INSERT INTO {table} (receipt_id, platform, channel, message_ts, created_at) "
@@ -230,12 +383,13 @@ def record_message_links(
 
 def receipt_ids_for_message(
     db_path: Optional[str], *, platform: str, channel: str, message_ts: str,
-    sql_url_env_var: Optional[str] = None, sql_schema: str = "", sql_table_prefix: str = "",
+    sql_url_env_var: Optional[str] = None, sql_connection: Optional[Dict[str, Any]] = None,
+    sql_schema: str = "", sql_table_prefix: str = "",
 ) -> List[str]:
-    if sql_url_env_var:
+    if sql_url_env_var or sql_connection:
         import sqlalchemy as sa
 
-        engine, dialect = _sql_engine_and_dialect(sql_url_env_var)
+        engine, dialect = _sql_engine_and_dialect(sql_url_env_var, sql_connection)
         S, T = _REPLY_SQL_TYPES.get(dialect, ("TEXT", "TEXT"))
         table = _qualify_reply_table("context_receipt_message_links", sql_schema, sql_table_prefix, dialect)
         try:
@@ -265,15 +419,16 @@ def receipt_ids_for_message(
 
 def recent_message_links(
     db_path: Optional[str], *, platform: str, limit: int,
-    sql_url_env_var: Optional[str] = None, sql_schema: str = "", sql_table_prefix: str = "",
+    sql_url_env_var: Optional[str] = None, sql_connection: Optional[Dict[str, Any]] = None,
+    sql_schema: str = "", sql_table_prefix: str = "",
 ) -> List[Dict[str, str]]:
     """Distinct (channel, message_ts) pairs this platform has linked, most-recently-linked
     first -- lets a rating sensor discover which bot messages to poll for reactions without a
     separate per-partition sidecar file."""
-    if sql_url_env_var:
+    if sql_url_env_var or sql_connection:
         import sqlalchemy as sa
 
-        engine, dialect = _sql_engine_and_dialect(sql_url_env_var)
+        engine, dialect = _sql_engine_and_dialect(sql_url_env_var, sql_connection)
         S, T = _REPLY_SQL_TYPES.get(dialect, ("TEXT", "TEXT"))
         table = _qualify_reply_table("context_receipt_message_links", sql_schema, sql_table_prefix, dialect)
         try:
@@ -305,7 +460,8 @@ def recent_message_links(
 
 def receipt_ids_for_run(
     db_path: Optional[str], dagster_run_id: str, *,
-    sql_url_env_var: Optional[str] = None, sql_schema: str = "", sql_table_prefix: str = "",
+    sql_url_env_var: Optional[str] = None, sql_connection: Optional[Dict[str, Any]] = None,
+    sql_schema: str = "", sql_table_prefix: str = "",
 ) -> List[str]:
     """Which receipts (from context_receipts, the canonical table knowledge_search_server/
     hybrid_knowledge_search_server write to when configured with a matching run_id_template)
@@ -313,12 +469,12 @@ def receipt_ids_for_run(
     knowledge_search_server's own _new_receipt_id uses -- plain lexicographic sort is chronological),
     so a caller that only wants the ONE receipt an answer is attributable to can take [-1]. Returns
     [] (not an error) if the canonical table doesn't exist yet -- a receipts_db_path/
-    receipts_sql_url_env_var misconfiguration or an agent that made no searches must never fail
-    the reply post itself."""
-    if sql_url_env_var:
+    receipts_sql_url_env_var/receipts_sql_connection misconfiguration or an agent that made no
+    searches must never fail the reply post itself."""
+    if sql_url_env_var or sql_connection:
         import sqlalchemy as sa
 
-        engine, dialect = _sql_engine_and_dialect(sql_url_env_var)
+        engine, dialect = _sql_engine_and_dialect(sql_url_env_var, sql_connection)
         table = _qualify_reply_table("context_receipts", sql_schema, sql_table_prefix, dialect)
         try:
             with engine.begin() as conn:
@@ -351,7 +507,8 @@ OUTCOME_SIGNALS = {
 
 def record_outcome(
     db_path: Optional[str], receipt_id: str, *, signal: str, outcome_ref: Optional[str] = None,
-    sql_url_env_var: Optional[str] = None, sql_schema: str = "", sql_table_prefix: str = "",
+    sql_url_env_var: Optional[str] = None, sql_connection: Optional[Dict[str, Any]] = None,
+    sql_schema: str = "", sql_table_prefix: str = "",
 ) -> None:
     """Same canonical shape as knowledge_search_server's own _ReceiptWriter.record_outcome --
     copied, not imported, per this repo's self-contained-component convention. Assumes
@@ -362,10 +519,10 @@ def record_outcome(
     if value is None:
         raise ValueError(f"unknown signal {signal!r}")
     payload = {"signal": signal, "value": float(value), "source": "slack_reaction", "outcome_ref": outcome_ref}
-    if sql_url_env_var:
+    if sql_url_env_var or sql_connection:
         import sqlalchemy as sa
 
-        engine, dialect = _sql_engine_and_dialect(sql_url_env_var)
+        engine, dialect = _sql_engine_and_dialect(sql_url_env_var, sql_connection)
         receipts_table = _qualify_reply_table("context_receipts", sql_schema, sql_table_prefix, dialect)
         events_table = _qualify_reply_table("context_receipt_events", sql_schema, sql_table_prefix, dialect)
         try:
@@ -607,7 +764,7 @@ class SlackReplyComponent(dg.Component, dg.Model, dg.Resolvable):
     asset_name: str = Field(description="Output asset name.")
     upstream_asset_key: Union[str, List[str]] = Field(description="The chat agent asset to depend on and read the answer from (slash-delimited). Exactly one -- a list of more than one is a validation error.")
 
-    slack_bot_token_env_var: str = Field(default="SLACK_BOT_TOKEN", description="Env var holding the bot's 'xoxb-...' token. Needs chat:write.")
+    slack_bot_token_env_var: str = Field(default="SLACK_BOT_TOKEN", description="Env var holding the bot's 'xoxb-...' token. Needs chat:write.", json_schema_extra={"ui:widget": "env_var"})
     answer_field: Optional[str] = Field(
         default=None,
         description="Which key of the upstream asset's output dict holds the answer text. Defaults to 'final_answer' (the agent components' own documented output shape) when the upstream value is a dict; used verbatim (str()'d) otherwise.",
@@ -660,7 +817,7 @@ class SlackReplyComponent(dg.Component, dg.Model, dg.Resolvable):
             "to record an outcome against, instead of an agent having to end its reply with "
             "'ref: <receipt_id>' and have that parsed back out of the text. Best-effort: a "
             "lookup failure here never fails the reply post itself. Configure at most one of "
-            "receipts_db_path or receipts_sql_url_env_var."
+            "receipts_db_path, receipts_sql_url_env_var, or receipts_sql_connection."
         ),
     )
     receipts_sql_url_env_var: Optional[str] = Field(
@@ -669,13 +826,36 @@ class SlackReplyComponent(dg.Component, dg.Model, dg.Resolvable):
             "Env var holding a SQLAlchemy URL -- an alternative to receipts_db_path for Dagster+ "
             "Hybrid, where this asset/the rating sensor/the search server may run in different "
             "pods and a local sqlite file is lost on every redeploy. Configure at most one of "
-            "receipts_db_path or receipts_sql_url_env_var; must be the SAME backend the "
-            "knowledge_search_server/hybrid_knowledge_search_server this agent calls is configured "
-            "with (same env var, same receipts_sql_schema/receipts_sql_table_prefix)."
+            "receipts_db_path, receipts_sql_url_env_var, or receipts_sql_connection; must be the "
+            "SAME backend the knowledge_search_server/hybrid_knowledge_search_server this agent "
+            "calls is configured with (same connection, same receipts_sql_schema/"
+            "receipts_sql_table_prefix). A SQLAlchemy URL cannot carry a Snowflake key-pair "
+            "private key (connect_args isn't reachable through a URL) -- use "
+            "receipts_sql_connection for that."
+        ),
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    receipts_sql_connection: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Connect with the vendor's own Python connector, no SQLAlchemy URL needed -- a second "
+            "alternative to receipts_db_path, for when receipts_sql_url_env_var can't carry what's "
+            "needed (Snowflake key-pair auth, most notably: connect_args isn't reachable through a "
+            "URL at all). Configure at most one of receipts_db_path, receipts_sql_url_env_var, or "
+            "receipts_sql_connection. Same shape as ContextReceiptStoreComponent's own "
+            "sql_connection field: kind: snowflake {account, user, warehouse, database, schema, "
+            "role, password_env_var or private_key_env_var [+ private_key_passphrase_env_var]} "
+            "(pip install snowflake-connector-python); kind: databricks {server_hostname, "
+            "http_path, access_token_env_var, catalog, schema} (pip install databricks-sql-"
+            "connector); kind: postgres or mysql {host, port, database, user, password_env_var} "
+            "(pip install psycopg2-binary or pymysql). account/user also accept account_env_var/"
+            "user_env_var so an identifier doesn't have to sit as a literal string in a public "
+            "repo's YAML. Secrets are read from the named environment variables. Optional "
+            "connect_args: extra keyword arguments for the connector."
         ),
     )
-    receipts_sql_schema: str = Field(default="", description="receipts_sql_url_env_var only -- namespace holding the receipt tables.")
-    receipts_sql_table_prefix: str = Field(default="", description="receipts_sql_url_env_var only -- prefix for the receipt table names.")
+    receipts_sql_schema: str = Field(default="", description="receipts_sql_url_env_var/receipts_sql_connection only -- namespace holding the receipt tables. Must already exist: this writer only ever runs CREATE TABLE IF NOT EXISTS, never CREATE SCHEMA (a role that can create tables often cannot create schemas) -- a missing schema fails with a clear, named error instead of a raw driver traceback.")
+    receipts_sql_table_prefix: str = Field(default="", description="receipts_sql_url_env_var/receipts_sql_connection only -- prefix for the receipt table names.")
     report_files_dir: Optional[str] = Field(
         default=None,
         description=(
@@ -724,6 +904,17 @@ class SlackReplyComponent(dg.Component, dg.Model, dg.Resolvable):
     def _coerce_upstream_asset_keys(cls, data):
         return coerce_upstream_input(data, component=cls.__name__, mode="single", optional=False)
 
+    @model_validator(mode="after")
+    def _validate_receipts_config(self):
+        set_count = sum(bool(x) for x in (self.receipts_db_path, self.receipts_sql_url_env_var, self.receipts_sql_connection))
+        if set_count > 1:
+            raise ValueError(
+                f"SlackReplyComponent {self.asset_name!r}: configure at most one of receipts_db_path, "
+                "receipts_sql_url_env_var, or receipts_sql_connection -- they are mutually exclusive "
+                "alternatives for the same receipt store."
+            )
+        return self
+
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
@@ -743,6 +934,7 @@ class SlackReplyComponent(dg.Component, dg.Model, dg.Resolvable):
         error_message_template = self.error_message_template
         receipts_db_path = self.receipts_db_path
         receipts_sql_url_env_var = self.receipts_sql_url_env_var
+        receipts_sql_connection = self.receipts_sql_connection
         receipts_sql_schema, receipts_sql_table_prefix = self.receipts_sql_schema, self.receipts_sql_table_prefix
         report_files_dir = self.report_files_dir
         update_reaction_on_completion = self.update_reaction_on_completion
@@ -802,10 +994,11 @@ class SlackReplyComponent(dg.Component, dg.Model, dg.Resolvable):
                     client.reactions_add(channel=channel, timestamp=message_ts, name=done_reaction)
                 except Exception as e:  # noqa: BLE001 -- a cosmetic reaction must never fail an already-posted reply
                     context.log.warning(f"slack_reply: could not add {done_reaction!r} to the original message: {e}")
-            if receipts_db_path or receipts_sql_url_env_var:
+            if receipts_db_path or receipts_sql_url_env_var or receipts_sql_connection:
                 try:
                     receipt_ids = receipt_ids_for_run(
                         receipts_db_path, context.run.run_id, sql_url_env_var=receipts_sql_url_env_var,
+                        sql_connection=receipts_sql_connection,
                         sql_schema=receipts_sql_schema, sql_table_prefix=receipts_sql_table_prefix,
                     )
                     # The real reported bug: a run that searched more than once (common for any
@@ -821,8 +1014,8 @@ class SlackReplyComponent(dg.Component, dg.Model, dg.Resolvable):
                         if ts:
                             record_message_links(
                                 receipts_db_path, latest_receipt_ids, platform="slack", channel=channel, message_ts=ts,
-                                sql_url_env_var=receipts_sql_url_env_var, sql_schema=receipts_sql_schema,
-                                sql_table_prefix=receipts_sql_table_prefix,
+                                sql_url_env_var=receipts_sql_url_env_var, sql_connection=receipts_sql_connection,
+                                sql_schema=receipts_sql_schema, sql_table_prefix=receipts_sql_table_prefix,
                             )
                 except Exception as e:  # noqa: BLE001 -- linking receipts must never fail an already-posted reply
                     context.log.warning(f"slack_reply: could not link receipts to the posted message(s): {e}")
@@ -890,8 +1083,8 @@ class SlackReplyComponent(dg.Component, dg.Model, dg.Resolvable):
             defs = dg.Definitions.merge(defs, dg.Definitions(sensors=[_failure_watcher]))
 
         if self.watch_reactions:
-            if not (receipts_db_path or receipts_sql_url_env_var):
-                raise ValueError(f"SlackReplyComponent {self.asset_name!r}: watch_reactions requires receipts_db_path or receipts_sql_url_env_var.")
+            if not (receipts_db_path or receipts_sql_url_env_var or receipts_sql_connection):
+                raise ValueError(f"SlackReplyComponent {self.asset_name!r}: watch_reactions requires receipts_db_path, receipts_sql_url_env_var, or receipts_sql_connection.")
             rating_sensor_name = f"{self.asset_name.replace('/', '_')}_rating_watcher"
             positive_reaction = self.positive_reaction
             negative_reaction = self.negative_reaction
@@ -912,6 +1105,7 @@ class SlackReplyComponent(dg.Component, dg.Model, dg.Resolvable):
                 try:
                     links = recent_message_links(
                         receipts_db_path, platform="slack", limit=lookback, sql_url_env_var=receipts_sql_url_env_var,
+                        sql_connection=receipts_sql_connection,
                         sql_schema=receipts_sql_schema, sql_table_prefix=receipts_sql_table_prefix,
                     )
                 except Exception as e:  # noqa: BLE001
@@ -948,13 +1142,13 @@ class SlackReplyComponent(dg.Component, dg.Model, dg.Resolvable):
                             try:
                                 for receipt_id in receipt_ids_for_message(
                                     receipts_db_path, platform="slack", channel=link["channel"], message_ts=link["message_ts"],
-                                    sql_url_env_var=receipts_sql_url_env_var, sql_schema=receipts_sql_schema,
-                                    sql_table_prefix=receipts_sql_table_prefix,
+                                    sql_url_env_var=receipts_sql_url_env_var, sql_connection=receipts_sql_connection,
+                                    sql_schema=receipts_sql_schema, sql_table_prefix=receipts_sql_table_prefix,
                                 ):
                                     record_outcome(
                                         receipts_db_path, receipt_id, signal=signal, outcome_ref=rater,
-                                        sql_url_env_var=receipts_sql_url_env_var, sql_schema=receipts_sql_schema,
-                                        sql_table_prefix=receipts_sql_table_prefix,
+                                        sql_url_env_var=receipts_sql_url_env_var, sql_connection=receipts_sql_connection,
+                                        sql_schema=receipts_sql_schema, sql_table_prefix=receipts_sql_table_prefix,
                                     )
                             except Exception as e:  # noqa: BLE001 -- one bad outcome write must never block the others
                                 sensor_context.log.warning(f"rating_watcher: could not record outcome for {key}/{uid}: {e}")

@@ -14,8 +14,8 @@ class ClickhousePolarsIOManagerComponent(dg.Component, dg.Model, dg.Resolvable):
     resource_key: str = Field(default="io_manager", description="Dagster resource key.")
     host: str = Field(description="ClickHouse host.")
     port: int = Field(default=8443, description="ClickHouse port.")
-    username_env_var: str = Field(default="CLICKHOUSE_USER", description="Env var with username.")
-    password_env_var: str = Field(default="CLICKHOUSE_PASSWORD", description="Env var with password.")
+    username_env_var: str = Field(default="CLICKHOUSE_USER", description="Env var with username.", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: str = Field(default="CLICKHOUSE_PASSWORD", description="Env var with password.", json_schema_extra={"ui:widget": "env_var"})
     database: str = Field(default="default", description="ClickHouse database.")
     secure: bool = Field(default=True, description="Use HTTPS.")
 

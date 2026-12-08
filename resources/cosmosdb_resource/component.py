@@ -24,7 +24,7 @@ class CosmosDBResourceComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: str = Field(default="cosmosdb_resource", description="Key used to register this resource. Other components reference it via resource_key.")
     endpoint: str = Field(description="Cosmos DB account endpoint, e.g. 'https://my-account.documents.azure.com:443/'")
-    key_env_var: str = Field(description="Environment variable holding the Cosmos DB account key")
+    key_env_var: str = Field(description="Environment variable holding the Cosmos DB account key", json_schema_extra={"ui:widget": "env_var"})
     database_name: str = Field(default="", description="Default database name (optional — can also be passed per-call)")
 
     @classmethod

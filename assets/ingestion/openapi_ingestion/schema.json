@@ -28,13 +28,15 @@
       "type": "string",
       "label": "API Base URL Env Var",
       "required": false,
-      "default": "API_BASE_URL"
+      "default": "API_BASE_URL",
+      "ui:widget": "env_var"
     },
     "api_key_env_var": {
       "type": "string",
       "label": "API Key Env Var",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "auth_header": {
       "type": "string",
@@ -52,7 +54,8 @@
       "type": "string",
       "label": "Database URL Env Var",
       "required": false,
-      "default": "DATABASE_URL"
+      "default": "DATABASE_URL",
+      "ui:widget": "env_var"
     },
     "schema_name": {
       "type": "string",

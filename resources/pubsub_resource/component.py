@@ -46,6 +46,7 @@ class PubsubResource(dg.ConfigurableResource):
     credentials_env_var: Optional[str] = Field(
         default=None,
         description="Env var pointing to a GCP service account JSON path. If unset, uses Application Default Credentials.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     _client_cache: Dict[str, Any] = PrivateAttr(default_factory=dict)
@@ -238,6 +239,7 @@ class PubsubResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     credentials_env_var: Optional[str] = Field(
         default=None,
         description="Env var pointing to a GCP service account JSON path. If unset, uses Application Default Credentials.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     @classmethod

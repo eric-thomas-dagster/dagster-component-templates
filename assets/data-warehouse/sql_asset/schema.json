@@ -203,7 +203,8 @@
       "type": "string",
       "label": "Connection String Env Var",
       "description": "Env var holding a SQLAlchemy connection URL (e.g. 'postgresql://user:pass@host/db'), read at RUN time and connected via sqlalchemy.create_engine(url).raw_connection() -- a plain DBAPI connection, same shape resource_key's own .get_connection() returns. Unlike resource_key, this never touches Dagster's resource system at all, so this asset's definitions always load cleanly regardless of whether the env var is set yet; a missing/empty env var only fails at materialization time, with a clear message. Set exactly one of resource_key / connection_string_env_var (unless dry_run is True, which needs neither). Named to match sql_monitor's and external_sql_asset's own connection_string_env_var convention. (Accepts the old `connection_env_var` and `connection_env` YAML keys too, for back-compat.)",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     }
   }
 }

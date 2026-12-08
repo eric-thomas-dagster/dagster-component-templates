@@ -49,10 +49,12 @@ class OktaResource(dg.ConfigurableResource):
             "Env var holding the Okta API Service Integration's Client ID. "
             "Grant it ONLY the okta.users.manage scope -- that covers every "
             "operation this resource performs."
-        )
+        ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     client_secret_env_var: str = Field(
-        description="Env var holding the Service Integration's Client Secret."
+        description="Env var holding the Service Integration's Client Secret.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     scope: str = Field(
         default="okta.users.manage",
@@ -215,10 +217,12 @@ class OktaResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     client_id_env_var: str = Field(
         default="OKTA_CLIENT_ID",
         description="Env var holding the Okta API Service Integration's Client ID.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     client_secret_env_var: str = Field(
         default="OKTA_CLIENT_SECRET",
         description="Env var holding the Service Integration's Client Secret.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     scope: str = Field(
         default="okta.users.manage",

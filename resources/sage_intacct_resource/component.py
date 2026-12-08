@@ -81,12 +81,14 @@ class SageIntacctResource(ConfigurableResource):
 
     sender_id: str = Field(description="Web Services sender ID registered with Sage support")
     sender_password_env_var: str = Field(
-        description="Env var holding the Web Services sender password"
+        description="Env var holding the Web Services sender password",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     company_id: str = Field(description="Intacct company ID")
     user_id: str = Field(description="Intacct user ID")
     user_password_env_var: str = Field(
-        description="Env var holding the Intacct user (login) password"
+        description="Env var holding the Intacct user (login) password",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     entity_id: Optional[str] = Field(
         default=None,
@@ -249,12 +251,14 @@ class SageIntacctResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     resource_key: str = Field(default="sage_intacct_resource", description="Dagster resource key")
     sender_id: str = Field(description="Web Services sender ID registered with Sage support")
     sender_password_env_var: str = Field(
-        description="Env var holding the Web Services sender password"
+        description="Env var holding the Web Services sender password",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     company_id: str = Field(description="Intacct company ID")
     user_id: str = Field(description="Intacct user ID")
     user_password_env_var: str = Field(
-        description="Env var holding the Intacct user (login) password"
+        description="Env var holding the Intacct user (login) password",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     entity_id: Optional[str] = Field(
         default=None,

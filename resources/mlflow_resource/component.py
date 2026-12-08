@@ -33,8 +33,8 @@ class MLflowResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     resource_key: str = Field(default="mlflow_resource", description="Key used to register this resource. Other components reference it via resource_key.")
     tracking_uri: str = Field(description="MLflow tracking server URI, e.g. 'http://localhost:5000', 'databricks', or an S3/GCS path")
     experiment_name: Optional[str] = Field(default=None, description="Default experiment name")
-    username_env_var: Optional[str] = Field(default=None, description="Environment variable holding the MLflow server username")
-    password_env_var: Optional[str] = Field(default=None, description="Environment variable holding the MLflow server password")
+    username_env_var: Optional[str] = Field(default=None, description="Environment variable holding the MLflow server username", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: Optional[str] = Field(default=None, description="Environment variable holding the MLflow server password", json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):

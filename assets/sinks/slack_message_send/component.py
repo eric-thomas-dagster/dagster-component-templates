@@ -189,6 +189,7 @@ class SlackMessageSendComponent(Component, Model, Resolvable):
     token_env_var: Optional[str] = Field(
         default=None,
         description="Env var with a Slack bot token (xoxb-...). Used when resource_key is not set.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     mode: str = Field(

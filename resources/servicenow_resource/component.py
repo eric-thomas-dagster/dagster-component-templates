@@ -303,14 +303,17 @@ class ServiceNowResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             "'dev123456'). Do NOT include 'https://' or '.service-now.com' — just "
             "the subdomain."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     username_env_var: Optional[str] = Field(
         default=None,
         description="Env var with ServiceNow username (for basic auth). Required unless bearer_token_env_var is set.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     password_env_var: Optional[str] = Field(
         default=None,
         description="Env var with ServiceNow password (for basic auth). Required unless bearer_token_env_var is set.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     bearer_token_env_var: Optional[str] = Field(
         default=None,
@@ -319,6 +322,7 @@ class ServiceNowResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             "fields are ignored. Pair with `oauth_token_resource` to acquire + "
             "rotate the token."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     verify_ssl: bool = Field(
         default=True,

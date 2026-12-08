@@ -17,10 +17,12 @@ class OpenSearchResource(ConfigurableResource):
     username_env_var: str = Field(
         default="",
         description="Env var holding the basic-auth username. Mutually exclusive with api_key_env_var.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     password_env_var: str = Field(
         default="",
         description="Env var holding the basic-auth password. Required if username_env_var is set.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_key_env_var: str = Field(
         default="",
@@ -28,6 +30,7 @@ class OpenSearchResource(ConfigurableResource):
             "Env var holding an API key for the 'Authorization: ApiKey ...' "
             "header. Mutually exclusive with username_env_var/password_env_var."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     verify_ssl: bool = Field(
         default=True, description="Verify TLS certificates. Set false for self-signed dev clusters only."
@@ -61,13 +64,16 @@ class OpenSearchResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     host: str = Field(description="OpenSearch endpoint, e.g. 'https://my-cluster:9200'")
     username_env_var: Optional[str] = Field(
-        default="", description="Env var holding the basic-auth username (primary auth case)."
+        default="", description="Env var holding the basic-auth username (primary auth case).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     password_env_var: Optional[str] = Field(
-        default="", description="Env var holding the basic-auth password."
+        default="", description="Env var holding the basic-auth password.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_key_env_var: Optional[str] = Field(
-        default="", description="Env var holding an API key (alternative to basic auth)."
+        default="", description="Env var holding an API key (alternative to basic auth).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     verify_ssl: bool = Field(default=True, description="Verify TLS certificates.")
 

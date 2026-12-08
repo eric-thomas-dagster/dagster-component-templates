@@ -130,18 +130,22 @@ class TemporalWorkflowTriggerComponent(dg.Component, dg.Model, dg.Resolvable):
     api_key_env_var: Optional[str] = Field(
         default=None,
         description="Env var with a Temporal Cloud API key. Sets Authorization header via metadata.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     tls_cert_env_var: Optional[str] = Field(
         default=None,
         description="Env var containing a PEM-encoded client cert (mTLS auth). Pair with tls_key_env_var.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     tls_key_env_var: Optional[str] = Field(
         default=None,
         description="Env var containing a PEM-encoded client private key (mTLS auth). Pair with tls_cert_env_var.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     tls_server_root_ca_env_var: Optional[str] = Field(
         default=None,
         description="Env var with a PEM-encoded custom root CA (rarely needed on Temporal Cloud).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     wait_for_result: bool = Field(

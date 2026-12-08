@@ -22,10 +22,12 @@ class GorgiasResource(dg.ConfigurableResource):
         description="Gorgias account subdomain, e.g. 'acme' for https://acme.gorgias.com"
     )
     email_env_var: str = Field(
-        description="Env var holding the Gorgias account email used as the Basic Auth username"
+        description="Env var holding the Gorgias account email used as the Basic Auth username",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_key_env_var: str = Field(
-        description="Env var holding the Gorgias REST API key (Settings > REST API), used as the Basic Auth password"
+        description="Env var holding the Gorgias REST API key (Settings > REST API), used as the Basic Auth password",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     def get(self, path: str, params: Optional[dict] = None) -> dict:
@@ -54,10 +56,12 @@ class GorgiasResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Gorgias account subdomain, e.g. 'acme' for https://acme.gorgias.com"
     )
     email_env_var: str = Field(
-        description="Env var holding the Gorgias account email used as the Basic Auth username"
+        description="Env var holding the Gorgias account email used as the Basic Auth username",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_key_env_var: str = Field(
-        description="Env var holding the Gorgias REST API key"
+        description="Env var holding the Gorgias REST API key",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     @classmethod

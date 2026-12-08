@@ -82,6 +82,7 @@ class DagsterRunsToPrometheusSensorComponent(dg.Component, dg.Model, dg.Resolvab
     sensor_name: str = Field(description="Dagster sensor name.")
     base_url_env_var: str = Field(
         description="Env var with the target base URL (push gateway / VM / Mimir endpoint).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     target_kind: str = Field(
         default="push_gateway",
@@ -102,6 +103,7 @@ class DagsterRunsToPrometheusSensorComponent(dg.Component, dg.Model, dg.Resolvab
     bearer_token_env_var: Optional[str] = Field(
         default=None,
         description="Env var with bearer token (vmauth / Push Gateway behind ingress).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     default_status: str = Field(default="STOPPED", description="STOPPED | RUNNING")
     request_timeout_seconds: int = Field(default=15, ge=1)

@@ -25,7 +25,7 @@ class Neo4jResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     uri: str = Field(description="Neo4j connection URI, e.g. 'neo4j+s://abc123.databases.neo4j.io' or 'bolt://localhost:7687'")
     username: str = Field(default="neo4j", description="Neo4j username")
     password: Optional[str] = Field(default=None, description="Neo4j password (literal). Set this OR password_env_var.")
-    password_env_var: Optional[str] = Field(default=None, description="Env var holding the Neo4j password. Set this OR password.")
+    password_env_var: Optional[str] = Field(default=None, description="Env var holding the Neo4j password. Set this OR password.", json_schema_extra={"ui:widget": "env_var"})
     database: str = Field(default="neo4j", description="Default database name")
 
     @classmethod

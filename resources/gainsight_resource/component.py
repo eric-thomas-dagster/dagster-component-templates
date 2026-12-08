@@ -28,6 +28,7 @@ class GainsightResource(dg.ConfigurableResource):
     access_key_env_var: str = Field(
         default="GAINSIGHT_ACCESS_KEY",
         description="Env var holding the org-wide Gainsight Access Key",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     def post(self, path: str, json: Optional[Dict[str, Any]] = None) -> dict:
@@ -66,6 +67,7 @@ class GainsightResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     access_key_env_var: str = Field(
         default="GAINSIGHT_ACCESS_KEY",
         description="Env var holding the org-wide Gainsight Access Key (Administration -> Connectors 2.0 -> Gainsight API -> Access_Key)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     @classmethod

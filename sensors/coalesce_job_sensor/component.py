@@ -64,7 +64,7 @@ class CoalesceJobSensorComponent(dg.Component, dg.Model, dg.Resolvable):
             " the exact runCounter must already be known."
         ),
     )
-    api_token_env_var: Optional[str] = Field(default=None, description="Env var containing the Coalesce API token. Required unless resource_key is set.")
+    api_token_env_var: Optional[str] = Field(default=None, description="Env var containing the Coalesce API token. Required unless resource_key is set.", json_schema_extra={"ui:widget": "env_var"})
     api_base_url: str = Field(default="https://app.coalescesoftware.io", description="Coalesce API base URL. Ignored when resource_key is set.")
     job_name: str = Field(description="Dagster job to trigger when the Coalesce run completes")
     minimum_interval_seconds: int = Field(default=60, description="Seconds between polls")

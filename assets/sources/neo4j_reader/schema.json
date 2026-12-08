@@ -21,14 +21,16 @@
       "label": "Uri Env Var",
       "description": "Environment variable containing the Neo4j connection URI",
       "required": false,
-      "default": "NEO4J_URI"
+      "default": "NEO4J_URI",
+      "ui:widget": "env_var"
     },
     "username_env_var": {
       "type": "string",
       "label": "Username Env Var",
       "description": "Environment variable containing the Neo4j username",
       "required": false,
-      "default": "NEO4J_USERNAME"
+      "default": "NEO4J_USERNAME",
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "type": "string",

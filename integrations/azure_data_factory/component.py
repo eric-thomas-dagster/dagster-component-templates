@@ -97,14 +97,17 @@ class AzureDataFactoryResource(dg.ConfigurableResource):
     tenant_id_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding the Azure AD tenant ID (optional — uses DefaultAzureCredential if absent)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     client_id_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding the Azure AD client/application ID (optional)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     client_secret_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding the Azure AD client secret (optional)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     def get_client(self):

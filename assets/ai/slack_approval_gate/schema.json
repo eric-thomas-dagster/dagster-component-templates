@@ -38,7 +38,8 @@
       "type": "string",
       "label": "Slack Bot Token Env Var",
       "default": "SLACK_BOT_TOKEN",
-      "description": "Env var with `xoxb-...` bot token (needs chat:write + reactions:read + reactions:write)."
+      "description": "Env var with `xoxb-...` bot token (needs chat:write + reactions:read + reactions:write).",
+      "ui:widget": "env_var"
     },
     "approve_emoji": {
       "description": "Emoji name (no colons) approvers react with. Default `white_check_mark` (✅).",

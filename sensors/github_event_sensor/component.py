@@ -27,7 +27,7 @@ class GithubEventSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     minimum_interval_seconds: int = Field(default=60, description="Minimum seconds between sensor evaluations.")
     default_status: str = Field(default="STOPPED", description="'RUNNING' or 'STOPPED'.")
     repo: str = Field(description="GitHub repo in 'owner/name' form.")
-    token_env_var: str = Field(default="GITHUB_TOKEN", description="Env var with a GitHub PAT (or unset for public repos with rate-limited unauthed access).")
+    token_env_var: str = Field(default="GITHUB_TOKEN", description="Env var with a GitHub PAT (or unset for public repos with rate-limited unauthed access).", json_schema_extra={"ui:widget": "env_var"})
     event_types: List[str] = Field(default=["PullRequestEvent", "PushEvent", "IssuesEvent"], description="GitHub event_type names to listen for.")
 
 

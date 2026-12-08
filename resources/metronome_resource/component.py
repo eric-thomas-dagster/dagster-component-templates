@@ -32,7 +32,7 @@ from pydantic import Field
 class MetronomeResource(ConfigurableResource):
     """Dagster resource wrapping the Metronome REST API (bearer-token auth)."""
 
-    api_key_env_var: str = Field(description="Env var holding the Metronome API key (bearer token).")
+    api_key_env_var: str = Field(description="Env var holding the Metronome API key (bearer token).", json_schema_extra={"ui:widget": "env_var"})
     base_url: str = Field(
         default="https://api.metronome.com/v1",
         description="Metronome API base URL. Override only for a regional/dedicated deployment.",
@@ -75,6 +75,7 @@ class MetronomeResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     api_key_env_var: str = Field(
         description="Env var holding the Metronome API key (bearer token).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     base_url: str = Field(
         default="https://api.metronome.com/v1",

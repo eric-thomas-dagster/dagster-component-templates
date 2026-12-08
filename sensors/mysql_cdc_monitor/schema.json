@@ -40,7 +40,8 @@
       "label": "Password Env Var",
       "description": "Environment variable holding the MySQL password",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "ssl_disabled": {
       "type": "boolean",

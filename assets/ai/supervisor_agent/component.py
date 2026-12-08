@@ -67,6 +67,7 @@ class SupervisorAgentToolSpec(dg.Resolvable, dg.Model):
     api_key_env_var: Optional[str] = Field(
         default=None,
         description="Per-tool API key env var override (defaults to component-level).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_base_env_var: Optional[str] = Field(
         default=None,
@@ -74,6 +75,7 @@ class SupervisorAgentToolSpec(dg.Resolvable, dg.Model):
             "Per-tool base URL env var override — e.g., set to `VERCEL_AI_GATEWAY_URL` "
             "for a search-capable route. Defaults to component-level."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
 
@@ -177,10 +179,12 @@ class SupervisorAgentComponent(dg.Component, dg.Model, dg.Resolvable):
     api_key_env_var: str = Field(
         default="OPENAI_API_KEY",
         description="Env var containing the OpenAI-compatible API key.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_base_env_var: Optional[str] = Field(
         default=None,
         description="Optional env var for a custom base URL — e.g. Vercel AI Gateway.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     temperature: float = Field(default=0.2, description="LLM temperature.")
     planner_max_tokens: int = Field(

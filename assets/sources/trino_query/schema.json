@@ -55,7 +55,8 @@
       "label": "Password Env Var",
       "required": false,
       "description": "Env var holding the Trino password (basic auth). Omit for no auth.",
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "query": {
       "type": "string",

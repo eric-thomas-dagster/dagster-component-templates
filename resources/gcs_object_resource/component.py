@@ -146,6 +146,7 @@ class GcsObjectResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     credentials_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding a path to a GCP service account JSON key file. Unset uses application-default credentials (same convention as gcs_bucket_resource's credentials_env_var).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     @classmethod

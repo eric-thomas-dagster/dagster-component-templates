@@ -16,7 +16,8 @@ class AlgoliaResource(ConfigurableResource):
             "Env var holding an Algolia Admin API Key (needs write access to "
             "the target index -- the Search-only API Key will not work for "
             "batch/delete operations)."
-        )
+        ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_base_url: str = Field(
         default="",
@@ -49,6 +50,7 @@ class AlgoliaResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     app_id: str = Field(description="Algolia Application ID")
     api_key_env_var: str = Field(
         description="Env var holding an Algolia Admin API Key (write access required).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_base_url: Optional[str] = Field(
         default="",

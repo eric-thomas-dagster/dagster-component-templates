@@ -80,10 +80,10 @@ class QlikComposeResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     resource_key: str = Field(default="qlik_compose_resource")
-    base_url_env_var: str = Field(description="Env var with the Compose base URL (no /api path).")
-    username_env_var: Optional[str] = Field(default=None, description="Env var with username (session auth).")
-    password_env_var: Optional[str] = Field(default=None, description="Env var with password (session auth).")
-    api_token_env_var: Optional[str] = Field(default=None, description="Env var with API token (preferred for prod).")
+    base_url_env_var: str = Field(description="Env var with the Compose base URL (no /api path).", json_schema_extra={"ui:widget": "env_var"})
+    username_env_var: Optional[str] = Field(default=None, description="Env var with username (session auth).", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: Optional[str] = Field(default=None, description="Env var with password (session auth).", json_schema_extra={"ui:widget": "env_var"})
+    api_token_env_var: Optional[str] = Field(default=None, description="Env var with API token (preferred for prod).", json_schema_extra={"ui:widget": "env_var"})
     verify_ssl: bool = Field(default=True)
 
     @classmethod

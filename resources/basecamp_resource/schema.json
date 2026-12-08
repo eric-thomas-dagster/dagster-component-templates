@@ -23,7 +23,8 @@
       "label": "Access Token Env Var",
       "required": false,
       "default": "BASECAMP_ACCESS_TOKEN",
-      "description": "Env var holding a Basecamp OAuth2 access token."
+      "description": "Env var holding a Basecamp OAuth2 access token.",
+      "ui:widget": "env_var"
     },
     "user_agent": {
       "type": "string",

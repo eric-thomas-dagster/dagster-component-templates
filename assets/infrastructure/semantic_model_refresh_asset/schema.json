@@ -26,19 +26,22 @@
       "type": "string",
       "label": "Tenant Id Env Var",
       "description": "Env var with the Azure AD tenant ID (service principal auth). Falls back to DefaultAzureCredential when unset.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "client_id_env_var": {
       "type": "string",
       "label": "Client Id Env Var",
       "description": "Env var with the Azure AD app (client) ID.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "client_secret_env_var": {
       "type": "string",
       "label": "Client Secret Env Var",
       "description": "Env var with the Azure AD app client secret.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "notify_option": {
       "type": "string",

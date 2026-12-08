@@ -416,6 +416,7 @@ class DocumentChunkerComponent(Component, Model, Resolvable):
     qa_api_key_env_var: str = Field(
         default="OPENAI_API_KEY",
         description="Only used when strategy='qa' and qa_source='llm': env var holding the LLM API key.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     qa_prompt_prefix: Optional[str] = Field(
         default=None,

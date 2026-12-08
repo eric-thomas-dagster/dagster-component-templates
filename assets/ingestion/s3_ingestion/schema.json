@@ -400,7 +400,8 @@
       "type": "string",
       "label": "Destination Credentials Env Var",
       "description": "Alternative to destination_credentials_url: name of an env var holding the connection string.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "bucket_url": {
       "x-dagster-group": "destination",

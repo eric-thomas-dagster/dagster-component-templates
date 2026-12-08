@@ -11,7 +11,7 @@ class EventHubsObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable)
     asset_key: str = Field(description="Asset key of the ExternalEventHubsAsset to observe")
     namespace: str = Field(description="Azure Event Hubs namespace")
     eventhub_name: str = Field(description="Event Hub name")
-    connection_string_env_var: Optional[str] = Field(default=None, description="Env var with connection string")
+    connection_string_env_var: Optional[str] = Field(default=None, description="Env var with connection string", json_schema_extra={"ui:widget": "env_var"})
     check_interval_seconds: int = Field(default=300, description="Seconds between health checks")
     resource_key: Optional[str] = Field(default=None, description="Optional Dagster resource key.")
 

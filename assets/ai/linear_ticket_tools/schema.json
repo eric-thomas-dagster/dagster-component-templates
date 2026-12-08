@@ -22,7 +22,8 @@
       "default": "LINEAR_API_KEY",
       "label": "Api Key Env Var",
       "description": "Env var holding a Linear personal API key or OAuth2 access token (sent RAW, no 'Bearer ' prefix -- Linear's own convention).",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "api_base_url": {
       "type": "string",
@@ -35,7 +36,8 @@
       "type": "string",
       "label": "Practice Mode Env Var",
       "description": "Env var NAME (not a value templated into this field) whose value, read fresh at call time, switches create_issue into practice mode: returns {'practice_mode': True, 'would_open': 'linear_ticket', ...} instead of actually filing a ticket. Same vocabulary/rationale as github_pr_tools' own practice_mode_env_var -- scope it to a Dagster+ branch deployment to practice there and act for real after merge.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "allow": {
       "type": "array",

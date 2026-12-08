@@ -27,7 +27,8 @@
       "label": "Client Id Env Var",
       "description": "Env var with the Airbyte client_id.",
       "required": false,
-      "default": "AIRBYTE_CLIENT_ID"
+      "default": "AIRBYTE_CLIENT_ID",
+      "ui:widget": "env_var"
     },
     "client_secret_env_var": {
       "type": "string",

@@ -14,13 +14,15 @@
       "type": "string",
       "label": "OTLP Endpoint Env Var",
       "description": "Env var with OTLP/HTTP endpoint base URL. /v1/logs is appended.",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "otlp_headers_env_var": {
       "type": "string",
       "label": "OTLP Headers Env Var",
       "description": "Env var with comma-separated headers (OTel convention).",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "service_name": {
       "type": "string",

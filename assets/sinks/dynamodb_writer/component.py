@@ -285,10 +285,12 @@ class DynamodbWriterComponent(Component, Model, Resolvable):
     aws_access_key_env_var: Optional[str] = Field(
         default=None,
         description="Environment variable containing AWS access key ID (uses instance role if None)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     aws_secret_key_env_var: Optional[str] = Field(
         default=None,
         description="Environment variable containing AWS secret access key",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     include_preview_metadata: bool = Field(
         default=False,

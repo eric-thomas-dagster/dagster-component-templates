@@ -142,7 +142,7 @@ class MSSQLIOManagerComponent(dg.Component, dg.Model, dg.Resolvable):
         default="io_manager",
         description="Dagster resource key. Use 'io_manager' to make this the default.",
     )
-    connection_url_env_var: str = Field(default="MSSQL_URL", description="Env var holding the SQLAlchemy URL.")
+    connection_url_env_var: str = Field(default="MSSQL_URL", description="Env var holding the SQLAlchemy URL.", json_schema_extra={"ui:widget": "env_var"})
     schema_name: str = Field(default="dbo", description="SQL Server schema name.")
     if_exists: str = Field(default="replace", description="'replace', 'append', or 'fail'.")
 

@@ -250,6 +250,7 @@ class GeminiLLMComponent(Component, Model, Resolvable):
     api_key_env_var: str = Field(
         default="GEMINI_API_KEY",
         description="Env var holding the Google AI Studio API key. Falls back to GOOGLE_API_KEY.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     text_model: str = Field(

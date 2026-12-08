@@ -347,7 +347,7 @@ class OllamaInferenceAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     upstream_asset_key: Optional[Union[str, List[str]]] = Field(
         default=None,description="Upstream asset key providing a DataFrame")
-    ollama_host_env_var: Optional[str] = Field(default=None, description="Env var with Ollama server URL (default: http://localhost:11434)")
+    ollama_host_env_var: Optional[str] = Field(default=None, description="Env var with Ollama server URL (default: http://localhost:11434)", json_schema_extra={"ui:widget": "env_var"})
     ollama_resource_key: Optional[str] = Field(default=None, description="Key of an OllamaResource in resources dict")
     model: str = Field(default="llama3.2", description="Ollama model name (e.g. llama3.2, mistral, gemma2, phi3)")
     prompt_template: str = Field(description="Python format string using column names: 'Classify: {text_column}'")

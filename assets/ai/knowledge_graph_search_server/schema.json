@@ -48,14 +48,16 @@
       "label": "Username Env Var",
       "description": "neo4j/falkordb: env var holding the username.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "type": "string",
       "label": "Password Env Var",
       "description": "neo4j/falkordb: env var holding the password.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "database": {
       "type": "string",
@@ -136,19 +138,22 @@
       "type": "string",
       "label": "Snowflake Account Env Var",
       "description": "sql_tables + sql_dialect='snowflake_cortex': env var holding the Snowflake account identifier.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "snowflake_user_env_var": {
       "type": "string",
       "label": "Snowflake User Env Var",
       "description": "sql_tables + sql_dialect='snowflake_cortex': env var holding the Snowflake username.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "snowflake_password_env_var": {
       "type": "string",
       "label": "Snowflake Password Env Var",
       "description": "sql_tables + sql_dialect='snowflake_cortex': env var holding the Snowflake password.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "snowflake_database": {
       "type": "string",
@@ -172,13 +177,15 @@
       "type": "string",
       "label": "Databricks Host Env Var",
       "description": "sql_tables + sql_dialect='databricks': env var holding the workspace URL.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "databricks_token_env_var": {
       "type": "string",
       "label": "Databricks Token Env Var",
       "description": "sql_tables + sql_dialect='databricks': env var holding a personal access token.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "databricks_http_path": {
       "type": "string",

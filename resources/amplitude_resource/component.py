@@ -22,6 +22,7 @@ class AmplitudeResource(dg.ConfigurableResource):
     """Amplitude REST API workhorse — auth + typed batch operations."""
 
     api_key_env_var: str = Field(default="AMPLITUDE_API_KEY",
+    json_schema_extra={"ui:widget": "env_var"},
         description="Env var holding the Amplitude project API key.")
     base_url: str = Field(default="https://api2.amplitude.com",
         description="Amplitude API base URL. Use https://api.eu.amplitude.com for EU projects.")
@@ -105,7 +106,7 @@ class AmplitudeResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """Register an AmplitudeResource under a resource key for downstream Amplitude components."""
 
     resource_key: str = Field(default="amplitude")
-    api_key_env_var: str = Field(default="AMPLITUDE_API_KEY")
+    api_key_env_var: str = Field(default="AMPLITUDE_API_KEY", json_schema_extra={"ui:widget": "env_var"})
     base_url: str = Field(default="https://api2.amplitude.com")
     request_timeout_seconds: int = Field(default=30)
 

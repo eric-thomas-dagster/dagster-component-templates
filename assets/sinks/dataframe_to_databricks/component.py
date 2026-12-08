@@ -310,8 +310,8 @@ class DataframeToDatabricksComponent(Component, Model, Resolvable):
         alias="schema",
         description="Target schema/database name")
     table: str = Field(description="Target table name")
-    host_env_var: str = Field(default="DATABRICKS_HOST", description="Env var containing Databricks workspace URL")
-    token_env_var: str = Field(default="DATABRICKS_TOKEN", description="Env var containing Databricks personal access token")
+    host_env_var: str = Field(default="DATABRICKS_HOST", description="Env var containing Databricks workspace URL", json_schema_extra={"ui:widget": "env_var"})
+    token_env_var: str = Field(default="DATABRICKS_TOKEN", description="Env var containing Databricks personal access token", json_schema_extra={"ui:widget": "env_var"})
     mode: str = Field(default="overwrite", description="Write mode: 'overwrite', 'append', 'ignore', 'error', or 'upsert' (requires upsert_key_columns)")
     upsert_key_columns: Optional[List[str]] = Field(
         default=None,

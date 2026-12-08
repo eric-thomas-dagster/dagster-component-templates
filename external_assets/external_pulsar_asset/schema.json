@@ -69,7 +69,8 @@
       "label": "Jwt Token Env Var",
       "description": "Env var with JWT auth token. Only used when create_observation_sensor=True.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "check_interval_seconds": {
       "type": "integer",

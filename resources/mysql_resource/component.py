@@ -34,7 +34,7 @@ class MySQLResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     port: int = Field(default=3306, description="MySQL port")
     database: str = Field(description="Database name")
     username: str = Field(description="Database username")
-    password_env_var: Optional[str] = Field(default=None, description="Environment variable holding the database password")
+    password_env_var: Optional[str] = Field(default=None, description="Environment variable holding the database password", json_schema_extra={"ui:widget": "env_var"})
     ssl_disabled: bool = Field(default=False, description="Disable TLS. Default False (TLS required); set True only for trusted local networks.")
 
     @classmethod

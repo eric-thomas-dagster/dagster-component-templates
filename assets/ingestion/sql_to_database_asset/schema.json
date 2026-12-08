@@ -23,14 +23,16 @@
       "label": "Source Url Env Var",
       "description": "Env var with source SQLAlchemy database URL. Set this OR source_resource_key.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "destination_url_env_var": {
       "type": "string",
       "label": "Destination Url Env Var",
       "description": "Env var with destination SQLAlchemy database URL. Set this OR destination_resource_key.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "source_table": {
       "type": "string",
@@ -94,7 +96,8 @@
       "label": "Watermark Env Var",
       "description": "Env var storing the last watermark value",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "chunksize": {
       "type": "integer",

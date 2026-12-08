@@ -53,7 +53,8 @@
       "description": "Env var with a GitLab PAT or project token.",
       "type": "string",
       "label": "Token Env Var",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "base_url": {
       "description": "GitLab instance base URL (override for self-hosted).",

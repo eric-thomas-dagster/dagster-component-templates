@@ -20,7 +20,8 @@
       "type": "string",
       "label": "Tracking Uri Env Var",
       "description": "Name of the environment variable that holds the MLflow Tracking URI (e.g., MLFLOW_TRACKING_URI).  The variable must be set at runtime.",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "model_name": {
       "type": "string",

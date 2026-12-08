@@ -93,19 +93,22 @@
       "type": "string",
       "label": "Azure Account Name Env Var",
       "description": "Only used when source_path or sink_path is an abfs://.../abfss://... URI.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "azure_account_key_env_var": {
       "type": "string",
       "label": "Azure Account Key Env Var",
       "description": "Only used when source_path or sink_path is an abfs://.../abfss://... URI (ignored if azure_connection_string_env_var is also set).",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "azure_connection_string_env_var": {
       "type": "string",
       "label": "Azure Connection String Env Var",
       "description": "Only used when source_path or sink_path is an abfs://.../abfss://... URI. Takes precedence over azure_account_key_env_var.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "verify_manifest": {
       "type": "object",

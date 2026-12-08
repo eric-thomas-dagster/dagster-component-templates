@@ -264,6 +264,7 @@ class DataframeToBigqueryComponent(Component, Model, Resolvable):
     credentials_env_var: Optional[str] = Field(
         default=None,
         description="Env var with path to service account JSON. None = use application default credentials.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     location: Optional[str] = Field(default=None, description="BigQuery location e.g. 'US', 'EU'")
     chunksize: Optional[int] = Field(default=None, description="Number of rows per API call")

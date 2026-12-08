@@ -438,7 +438,7 @@ class AnthropicLlmBatchComponent(dg.Component, dg.Model, dg.Resolvable):
     sensor_minimum_interval_seconds: int = Field(default=60, description="Minimum seconds between the auto-created status sensor's evaluations. Only used when wait_for_completion=False.")
     sensor_default_status: str = Field(default="running", description="'running' or 'stopped' -- initial status of the auto-created sensor. Only used when wait_for_completion=False.")
 
-    api_key_env_var: str = Field(default="ANTHROPIC_API_KEY", description="Env var holding the Anthropic API key.")
+    api_key_env_var: str = Field(default="ANTHROPIC_API_KEY", description="Env var holding the Anthropic API key.", json_schema_extra={"ui:widget": "env_var"})
     on_orphaned_intent: str = Field(
         default="raise",
         description=(

@@ -30,6 +30,7 @@ class VitallyResource(dg.ConfigurableResource):
     api_key_env_var: str = Field(
         default="VITALLY_API_KEY",
         description="Env var holding the Vitally REST API key",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     def _base_url(self) -> str:
@@ -77,6 +78,7 @@ class VitallyResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     api_key_env_var: str = Field(
         default="VITALLY_API_KEY",
         description="Env var holding the Vitally REST API key (Settings -> Integrations -> REST API)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     @classmethod

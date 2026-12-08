@@ -19,19 +19,22 @@
       "type": "string",
       "label": "Api Token Env Var",
       "description": "Env var holding a PagerDuty REST API token.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "from_email_env_var": {
       "type": "string",
       "label": "From Email Env Var",
       "description": "Env var holding the email of a valid PagerDuty user (used as `From:` header on writes).",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "events_routing_key_env_var": {
       "type": "string",
       "label": "Events Routing Key Env Var",
       "description": "Optional env var holding a PagerDuty Events API v2 routing key (integration key). Needed only for `send_alert` / `resolve_alert`.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "verify_ssl": {
       "type": "boolean",

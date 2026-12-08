@@ -176,10 +176,12 @@ class QlikCloudWorkspaceComponent(dg.Component, dg.Model, dg.Resolvable):
     tenant_url_env_var: str = Field(
         default="QLIK_CLOUD_TENANT_URL",
         description="Env var holding the tenant base URL, e.g. https://my-tenant.us.qlikcloud.com (Qlik Cloud is tenant-scoped -- there is no shared hostname).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_key_env_var: str = Field(
         default="QLIK_CLOUD_API_KEY",
         description="Env var holding a Qlik Cloud API key (Bearer token -- see qlik.dev's 'generate your first API key').",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     apps: List[QlikCloudAppSpec] = Field(
         default_factory=list,

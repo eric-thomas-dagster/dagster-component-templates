@@ -56,8 +56,8 @@ class NiFiResource(dg.ConfigurableResource):
 
     base_url: str = Field(description="NiFi instance base URL, e.g. 'https://localhost:9443'. No trailing slash.")
     username: Optional[str] = Field(default=None, description="NiFi single-user-auth username. Set this OR username_env_var.")
-    username_env_var: Optional[str] = Field(default=None, description="Env var containing the NiFi username. Set this OR username.")
-    password_env_var: str = Field(description="Env var holding the NiFi single-user-auth password, exchanged for a bearer token via POST /nifi-api/access/token.")
+    username_env_var: Optional[str] = Field(default=None, description="Env var containing the NiFi username. Set this OR username.", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: str = Field(description="Env var holding the NiFi single-user-auth password, exchanged for a bearer token via POST /nifi-api/access/token.", json_schema_extra={"ui:widget": "env_var"})
     verify_ssl: bool = Field(
         default=True,
         description=(
@@ -149,8 +149,8 @@ class NiFiResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     resource_key: str = Field(default="nifi_resource", description="Key used to register this resource. Other components/assets reference it via resource_key.")
     base_url: str = Field(description="NiFi instance base URL, e.g. 'https://localhost:9443'. No trailing slash.")
     username: Optional[str] = Field(default=None, description="NiFi single-user-auth username. Set this OR username_env_var.")
-    username_env_var: Optional[str] = Field(default=None, description="Env var containing the NiFi username. Set this OR username.")
-    password_env_var: str = Field(description="Env var holding the NiFi single-user-auth password, exchanged for a bearer token via POST /nifi-api/access/token.")
+    username_env_var: Optional[str] = Field(default=None, description="Env var containing the NiFi username. Set this OR username.", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: str = Field(description="Env var holding the NiFi single-user-auth password, exchanged for a bearer token via POST /nifi-api/access/token.", json_schema_extra={"ui:widget": "env_var"})
     verify_ssl: bool = Field(
         default=True,
         description=(

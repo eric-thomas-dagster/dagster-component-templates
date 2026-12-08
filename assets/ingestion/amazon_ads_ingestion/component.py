@@ -153,8 +153,8 @@ class AmazonAdsIngestionComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
     client_id: str = Field(description="Login with Amazon (LWA) client ID from your Amazon Advertising API app registration. Also sent as the Amazon-Advertising-API-ClientId header on every call.")
-    client_secret_env_var: str = Field(description="Env var containing the LWA client secret.")
-    refresh_token_env_var: str = Field(description="Env var containing the long-lived LWA refresh token obtained from a one-time interactive consent in Amazon's Advertising Console. This component only refreshes it; it does not perform the initial consent flow.")
+    client_secret_env_var: str = Field(description="Env var containing the LWA client secret.", json_schema_extra={"ui:widget": "env_var"})
+    refresh_token_env_var: str = Field(description="Env var containing the long-lived LWA refresh token obtained from a one-time interactive consent in Amazon's Advertising Console. This component only refreshes it; it does not perform the initial consent flow.", json_schema_extra={"ui:widget": "env_var"})
     profile_id: Optional[str] = Field(
         default=None,
         description=(
@@ -216,7 +216,7 @@ class AmazonAdsIngestionComponent(Component, Model, Resolvable):
         description="If True with destination set: emit a MaterializeResult and skip DataFrame return. If False: query the destination back into a DataFrame (SQL destinations only).",
     )
     destination_credentials_url: Optional[str] = Field(default=None, description="Inline connection string passed to dlt's destination factory. If unset, dlt resolves credentials from env vars -- see ../DESTINATIONS.md.")
-    destination_credentials_env_var: Optional[str] = Field(default=None, description="Alternative to destination_credentials_url: name of an env var holding the connection string.")
+    destination_credentials_env_var: Optional[str] = Field(default=None, description="Alternative to destination_credentials_url: name of an env var holding the connection string.", json_schema_extra={"ui:widget": "env_var"})
     bucket_url: Optional[str] = Field(
         default=None,
         description="Bucket/path URL for filesystem-shaped storage. Required when destination='filesystem'. Also used as the staging area for destination='databricks'/'athena'.",

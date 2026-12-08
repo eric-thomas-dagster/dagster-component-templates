@@ -22,19 +22,22 @@
       "type": "string",
       "label": "Client Id Env Var",
       "description": "Env var holding the Reddit Ads API OAuth2 client_id (registered at ads.reddit.com's developer settings).",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "client_secret_env_var": {
       "type": "string",
       "label": "Client Secret Env Var",
       "description": "Env var holding the Reddit Ads API OAuth2 client_secret.",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "refresh_token_env_var": {
       "type": "string",
       "label": "Refresh Token Env Var",
       "description": "Env var holding a long-lived OAuth2 refresh token (obtained once via the authorization-code flow with adsread/adsedit scope). Access tokens are short-lived (~24h), so this component exchanges the refresh token for a fresh access token on every run rather than caching one.",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "ad_account_ids": {
       "type": "string",
@@ -105,7 +108,8 @@
       "type": "string",
       "label": "Hash Salt Env Var",
       "description": "Alternative to hash_salt: name of an env var holding the salt. Resolved at run-time.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "on_schema_change": {
       "type": "string",
@@ -411,7 +415,8 @@
       "type": "string",
       "label": "Destination Credentials Env Var",
       "description": "Alternative to destination_credentials_url: name of an env var holding the connection string. Resolved at run-time.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "bucket_url": {
       "x-dagster-group": "destination",

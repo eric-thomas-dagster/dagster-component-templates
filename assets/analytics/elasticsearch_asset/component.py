@@ -292,7 +292,8 @@ class ElasticsearchAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         description=(
             "Name of the environment variable containing the Elasticsearch URL "
             "(e.g. ``http://localhost:9200`` or an Elastic Cloud endpoint)."
-        )
+        ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_key_env_var: Optional[str] = Field(
         default=None,
@@ -300,6 +301,7 @@ class ElasticsearchAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "Name of the environment variable containing the Elastic Cloud API key. "
             "Leave unset for unauthenticated or username/password-based clusters."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     # --- Index ----------------------------------------------------------------
@@ -362,6 +364,7 @@ class ElasticsearchAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "Env var containing a SQLAlchemy-compatible database URL. "
             "Used as the destination in ``query`` mode."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     table_name: Optional[str] = Field(
         default=None,

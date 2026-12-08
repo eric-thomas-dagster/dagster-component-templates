@@ -26,14 +26,16 @@
       "label": "Tecton Api Key Env Var",
       "description": "Name of the environment variable holding the Tecton API key.",
       "required": false,
-      "default": "TECTON_API_KEY"
+      "default": "TECTON_API_KEY",
+      "ui:widget": "env_var"
     },
     "tecton_url_env_var": {
       "type": "string",
       "label": "Tecton Url Env Var",
       "description": "Name of the environment variable holding the Tecton cluster URL. Defaults to https://app.tecton.ai when not set.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "feature_views": {
       "type": "array",

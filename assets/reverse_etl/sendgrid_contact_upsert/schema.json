@@ -41,7 +41,8 @@
       "description": "Inline auth fallback.",
       "label": "API Key Env Var",
       "type": "string",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "list_ids": {
       "label": "List Ids",

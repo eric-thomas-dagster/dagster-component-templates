@@ -62,10 +62,12 @@ class GongResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     access_key_env_var: str = Field(
         default="GONG_ACCESS_KEY",
         description="Env var holding the Gong API access key",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     access_key_secret_env_var: str = Field(
         default="GONG_ACCESS_KEY_SECRET",
         description="Env var holding the Gong API access key secret",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     base_url: str = Field(
         default="https://api.gong.io/",

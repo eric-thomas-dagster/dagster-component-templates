@@ -430,10 +430,12 @@ class LiteLLMAgentComponent(Component, Model, Resolvable):
     api_key_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding the provider API key.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_base_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding a custom API base URL (proxies, self-hosted).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     temperature: float = Field(default=0.0, description="Sampling temperature.")
     max_tokens: int = Field(default=2048, description="Max tokens per model call.")

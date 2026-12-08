@@ -57,14 +57,16 @@ class TwilioNotificationSensor(Component, Model, Resolvable):
         description=(
             "Name of the environment variable that holds the Twilio Account SID "
             "(e.g., TWILIO_ACCOUNT_SID)."
-        )
+        ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     auth_token_env_var: str = Field(
         description=(
             "Name of the environment variable that holds the Twilio Auth Token "
             "(e.g., TWILIO_AUTH_TOKEN)."
-        )
+        ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     from_number: str = Field(

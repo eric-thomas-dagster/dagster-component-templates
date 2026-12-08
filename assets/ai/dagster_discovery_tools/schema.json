@@ -23,7 +23,8 @@
       "default": "DAGSTER_CLOUD_API_TOKEN",
       "label": "Token Env Var",
       "description": "Env var holding a Dagster+ API token with read access to this deployment.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "allow": {
       "type": "array",

@@ -65,7 +65,8 @@ class MLflowExperimentSensorComponent(Component, Model, Resolvable):
     sensor_name: str = Field(description="Unique name for this sensor.")
 
     tracking_uri_env_var: str = Field(
-        description="Env var holding the MLflow Tracking URI (e.g. MLFLOW_TRACKING_URI)."
+        description="Env var holding the MLflow Tracking URI (e.g. MLFLOW_TRACKING_URI).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     experiment_name: Optional[str] = Field(
@@ -102,10 +103,12 @@ class MLflowExperimentSensorComponent(Component, Model, Resolvable):
     )
 
     username_env_var: Optional[str] = Field(
-        default=None, description="Env var for HTTP-basic MLflow auth username (optional)."
+        default=None, description="Env var for HTTP-basic MLflow auth username (optional).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     password_env_var: Optional[str] = Field(
-        default=None, description="Env var for HTTP-basic MLflow auth password (optional)."
+        default=None, description="Env var for HTTP-basic MLflow auth password (optional).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     run_config: Optional[dict] = Field(

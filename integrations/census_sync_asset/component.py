@@ -11,7 +11,7 @@ from pydantic import Field
 class CensusSyncAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """Run a Census reverse-ETL sync on materialization via dagster-census."""
 
-    api_key_env_var: str = Field(default="CENSUS_API_KEY", description="Env var with the Census API key.")
+    api_key_env_var: str = Field(default="CENSUS_API_KEY", description="Env var with the Census API key.", json_schema_extra={"ui:widget": "env_var"})
     sync_id: str = Field(description="Census sync ID to run.")
     asset_name: str = Field(description="Dagster asset name.")
     group_name: str = Field(default="census", description="Asset group.")

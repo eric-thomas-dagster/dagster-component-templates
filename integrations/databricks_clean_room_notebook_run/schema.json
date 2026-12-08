@@ -36,14 +36,16 @@
       "type": "string",
       "label": "Workspace URL Env Var",
       "default": "DATABRICKS_HOST",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "token_env_var": {
       "description": "Env var with a Databricks PAT or OAuth bearer token.",
       "type": "string",
       "label": "Token Env Var",
       "default": "DATABRICKS_TOKEN",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "etag": {
       "type": "string",

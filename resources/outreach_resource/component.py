@@ -35,10 +35,11 @@ from pydantic import Field
 class OutreachResource(dg.ConfigurableResource):
     """Outreach REST API client wrapper (OAuth2 refresh_token grant)."""
 
-    client_id_env_var: str = Field(description="Env var holding the Outreach OAuth Client ID")
-    client_secret_env_var: str = Field(description="Env var holding the Outreach OAuth Client Secret")
+    client_id_env_var: str = Field(description="Env var holding the Outreach OAuth Client ID", json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: str = Field(description="Env var holding the Outreach OAuth Client Secret", json_schema_extra={"ui:widget": "env_var"})
     refresh_token_env_var: str = Field(
-        description="Env var holding the initial OAuth refresh token (obtained once via the authorization_code grant)"
+        description="Env var holding the initial OAuth refresh token (obtained once via the authorization_code grant)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     base_url: str = Field(
         default="https://api.outreach.io/api/v2",
@@ -121,14 +122,17 @@ class OutreachResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     client_id_env_var: str = Field(
         default="OUTREACH_CLIENT_ID",
         description="Env var holding the Outreach OAuth Client ID",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     client_secret_env_var: str = Field(
         default="OUTREACH_CLIENT_SECRET",
         description="Env var holding the Outreach OAuth Client Secret",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     refresh_token_env_var: str = Field(
         default="OUTREACH_REFRESH_TOKEN",
         description="Env var holding the initial OAuth refresh token",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     base_url: str = Field(
         default="https://api.outreach.io/api/v2",

@@ -16,7 +16,8 @@
       "description": "Env var holding the MongoDB URI. Set this OR connection_uri.",
       "type": "string",
       "label": "Connection Uri Env Var",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "database": {
       "description": "MongoDB database name.",

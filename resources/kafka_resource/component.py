@@ -66,8 +66,8 @@ class KafkaResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     bootstrap_servers: str = Field(description="Comma-separated Kafka broker addresses, e.g. 'broker1:9092,broker2:9092'")
     security_protocol: Optional[str] = Field(default="PLAINTEXT", description="Security protocol: PLAINTEXT, SSL, SASL_PLAINTEXT, SASL_SSL")
     sasl_mechanism: Optional[str] = Field(default=None, description="SASL mechanism: PLAIN, SCRAM-SHA-256, SCRAM-SHA-512")
-    sasl_username_env_var: Optional[str] = Field(default=None, description="Environment variable holding the SASL username")
-    sasl_password_env_var: Optional[str] = Field(default=None, description="Environment variable holding the SASL password")
+    sasl_username_env_var: Optional[str] = Field(default=None, description="Environment variable holding the SASL username", json_schema_extra={"ui:widget": "env_var"})
+    sasl_password_env_var: Optional[str] = Field(default=None, description="Environment variable holding the SASL password", json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):

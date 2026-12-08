@@ -13,7 +13,7 @@ class ServiceBusObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable
     queue_name: Optional[str] = Field(default=None, description="Queue name (queue_name OR topic_name)")
     topic_name: Optional[str] = Field(default=None, description="Topic name")
     subscription_name: Optional[str] = Field(default=None, description="Subscription name (for topics)")
-    connection_string_env_var: Optional[str] = Field(default=None, description="Env var with connection string")
+    connection_string_env_var: Optional[str] = Field(default=None, description="Env var with connection string", json_schema_extra={"ui:widget": "env_var"})
     check_interval_seconds: int = Field(default=60, description="Seconds between health checks")
     resource_key: Optional[str] = Field(default=None, description="Optional Dagster resource key.")
 

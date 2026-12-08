@@ -35,8 +35,10 @@ class SegmentResource(dg.ConfigurableResource):
     """Segment HTTP API workhorse — auth + typed batch operations."""
 
     write_key_env_var: str = Field(default="SEGMENT_WRITE_KEY",
+    json_schema_extra={"ui:widget": "env_var"},
         description="Env var holding your Segment Source write key (Tracking API, HTTP Basic auth).")
     access_token_env_var: Optional[str] = Field(default=None,
+    json_schema_extra={"ui:widget": "env_var"},
         description="Env var holding a Segment workspace access token (Config API, api.segmentapis.com, Bearer auth) -- a different credential from write_key_env_var. Only needed by components that use the Config API, e.g. segment_ingestion.")
     base_url: str = Field(default="https://api.segment.io",
         description="Segment Tracking API base URL. Use https://events.eu1.segmentapis.com for EU regional workspaces.")
@@ -136,8 +138,9 @@ class SegmentResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """Register a SegmentResource under a resource key for downstream Segment components."""
 
     resource_key: str = Field(default="segment")
-    write_key_env_var: str = Field(default="SEGMENT_WRITE_KEY")
+    write_key_env_var: str = Field(default="SEGMENT_WRITE_KEY", json_schema_extra={"ui:widget": "env_var"})
     access_token_env_var: Optional[str] = Field(default=None,
+    json_schema_extra={"ui:widget": "env_var"},
         description="Env var holding a Segment workspace access token (Config API, Bearer auth) -- separate credential from write_key_env_var. Set this if segment_ingestion (or another Config-API component) will use this resource via resource_key.")
     base_url: str = Field(default="https://api.segment.io")
     request_timeout_seconds: int = Field(default=30)

@@ -33,14 +33,16 @@
       "type": "string",
       "label": "Account URL Env Var",
       "default": "SNOWFLAKE_ACCOUNT_URL",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "auth_token_env_var": {
       "description": "Env var with the Snowflake PAT / OAuth bearer token used in the Authorization header.",
       "type": "string",
       "label": "PAT / OAuth Token Env Var",
       "default": "SNOWFLAKE_PAT",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "temperature": {
       "description": "Sampling temperature.",

@@ -302,6 +302,7 @@ class MongodbReaderComponent(Component, Model, Resolvable):
     connection_string_env_var: Optional[str] = Field(
         default="MONGODB_URI",
         description="Env var with the MongoDB connection string. Set this OR connection_string.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     resource_key: Optional[str] = Field(
         default=None,

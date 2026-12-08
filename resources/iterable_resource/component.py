@@ -25,6 +25,7 @@ class IterableResource(dg.ConfigurableResource):
     """Iterable REST API workhorse — auth + typed batch operations."""
 
     api_key_env_var: str = Field(default="ITERABLE_API_KEY",
+    json_schema_extra={"ui:widget": "env_var"},
         description="Env var holding the Iterable API key.")
     base_url: str = Field(default="https://api.iterable.com",
         description="Iterable API base URL. Use https://api.eu.iterable.com for EU workspaces.")
@@ -125,7 +126,7 @@ class IterableResource(dg.ConfigurableResource):
 
 class IterableResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     resource_key: str = Field(default="iterable")
-    api_key_env_var: str = Field(default="ITERABLE_API_KEY")
+    api_key_env_var: str = Field(default="ITERABLE_API_KEY", json_schema_extra={"ui:widget": "env_var"})
     base_url: str = Field(default="https://api.iterable.com")
     request_timeout_seconds: int = Field(default=30)
 

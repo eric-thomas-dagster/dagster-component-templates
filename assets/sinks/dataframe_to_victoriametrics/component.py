@@ -168,8 +168,8 @@ class DataframeToVictoriaMetricsComponent(dg.Component, dg.Model, dg.Resolvable)
         ),
     )
 
-    base_url_env_var: str = Field(default="VM_BASE_URL", description="Env var with VictoriaMetrics base URL.")
-    bearer_token_env_var: Optional[str] = Field(default=None, description="Env var with bearer token.")
+    base_url_env_var: str = Field(default="VM_BASE_URL", description="Env var with VictoriaMetrics base URL.", json_schema_extra={"ui:widget": "env_var"})
+    bearer_token_env_var: Optional[str] = Field(default=None, description="Env var with bearer token.", json_schema_extra={"ui:widget": "env_var"})
     request_timeout_seconds: int = Field(default=60, ge=1)
 
     group_name: Optional[str] = Field(default="victoriametrics", description="Dagster asset group name.")

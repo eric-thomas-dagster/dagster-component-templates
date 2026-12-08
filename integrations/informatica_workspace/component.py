@@ -99,13 +99,15 @@ class InformaticaWorkspaceConfig(dg.Model):
         default=None, description="IDMC username. Prefer `username_env_var` for secrets."
     )
     username_env_var: Optional[str] = Field(
-        default=None, description="Env var holding the IDMC username."
+        default=None, description="Env var holding the IDMC username.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     password: Optional[str] = Field(
         default=None, description="IDMC password. Prefer `password_env_var` for secrets."
     )
     password_env_var: Optional[str] = Field(
-        default=None, description="Env var holding the IDMC password."
+        default=None, description="Env var holding the IDMC password.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     request_timeout_seconds: int = Field(default=60)
     verify_ssl: bool = Field(default=True)

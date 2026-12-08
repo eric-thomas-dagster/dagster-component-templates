@@ -27,13 +27,15 @@
       "type": "string",
       "label": "Aws Access Key Env Var",
       "description": "Environment variable for AWS access key (S3 storage)",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "aws_secret_key_env_var": {
       "type": "string",
       "label": "Aws Secret Key Env Var",
       "description": "Environment variable for AWS secret key (S3 storage)",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "aws_region": {
       "type": "string",
@@ -45,19 +47,22 @@
       "type": "string",
       "label": "Azure Storage Account Env Var",
       "description": "Environment variable for Azure storage account name (ADLS storage)",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "azure_storage_key_env_var": {
       "type": "string",
       "label": "Azure Storage Key Env Var",
       "description": "Environment variable for Azure storage account key (ADLS storage)",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "gcp_credentials_env_var": {
       "type": "string",
       "label": "Gcp Credentials Env Var",
       "description": "Environment variable holding a GCS service account JSON key",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     }
   },
   "tags": [

@@ -27,7 +27,8 @@
       "label": "Host Env Var",
       "description": "Env var containing the host, as an alternative to the literal host field. Set this OR host.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "port": {
       "type": "integer",
@@ -54,7 +55,8 @@
       "label": "Username Env Var",
       "description": "Env var holding the MQ username, if channel authentication is configured. The dev-mode image's default app user is 'app' with no password unless MQ_APP_PASSWORD is set.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "type": "string",

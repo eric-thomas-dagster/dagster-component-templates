@@ -47,14 +47,16 @@
       "label": "Base URL Env Var",
       "required": false,
       "description": "Env var with VictoriaMetrics base URL.",
-      "default": "VM_BASE_URL"
+      "default": "VM_BASE_URL",
+      "ui:widget": "env_var"
     },
     "bearer_token_env_var": {
       "type": "string",
       "label": "Bearer Token Env Var",
       "required": false,
       "description": "Env var with bearer token.",
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "request_timeout_seconds": {
       "type": "integer",

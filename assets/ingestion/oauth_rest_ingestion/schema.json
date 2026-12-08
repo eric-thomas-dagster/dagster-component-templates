@@ -42,7 +42,8 @@
       "type": "string",
       "label": "Auth Token Env Var",
       "description": "Pre-minted bearer token (use this for non-rotating tokens).",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "extra_headers": {
       "type": "object",

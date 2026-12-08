@@ -140,7 +140,7 @@ class AzureBlobParquetIOManagerComponent(dg.Component, dg.Model, dg.Resolvable):
     account_name: str = Field(description="Azure storage account name.")
     container: str = Field(description="Blob container.")
     prefix: str = Field(default="dagster/assets", description="Blob key prefix.")
-    connection_string_env_var: Optional[str] = Field(default=None, description="Env var with the connection string (else uses DefaultAzureCredential).")
+    connection_string_env_var: Optional[str] = Field(default=None, description="Env var with the connection string (else uses DefaultAzureCredential).", json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):

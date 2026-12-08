@@ -39,7 +39,8 @@
       "type": "string",
       "label": "Api Key Env Var",
       "description": "Env var holding the OpenAI API key.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "max_turns": {
       "type": "integer",

@@ -36,9 +36,9 @@ class ServiceNowSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     sensor_name: str = Field(description="Unique sensor name")
-    instance_env_var: Optional[str] = Field(default=None, description="Env var with ServiceNow instance name (e.g. mycompany). Required unless resource_key is set.")
-    username_env_var: Optional[str] = Field(default=None, description="Env var with ServiceNow username. Required unless resource_key is set.")
-    password_env_var: Optional[str] = Field(default=None, description="Env var with ServiceNow password. Required unless resource_key is set.")
+    instance_env_var: Optional[str] = Field(default=None, description="Env var with ServiceNow instance name (e.g. mycompany). Required unless resource_key is set.", json_schema_extra={"ui:widget": "env_var"})
+    username_env_var: Optional[str] = Field(default=None, description="Env var with ServiceNow username. Required unless resource_key is set.", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: Optional[str] = Field(default=None, description="Env var with ServiceNow password. Required unless resource_key is set.", json_schema_extra={"ui:widget": "env_var"})
     table: str = Field(description="ServiceNow table to query (e.g. change_request, incident)")
     sysparm_query: str = Field(description="ServiceNow encoded query string to filter records")
     job_name: str = Field(description="Job to trigger when matching records are found")

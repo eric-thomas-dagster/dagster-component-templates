@@ -43,14 +43,16 @@
       "label": "API Base URL Env Var",
       "description": "Env var with the API base URL. Only used as a fallback when the spec has no servers[] entry with a URL.",
       "required": false,
-      "default": "API_BASE_URL"
+      "default": "API_BASE_URL",
+      "ui:widget": "env_var"
     },
     "api_key_env_var": {
       "type": "string",
       "label": "API Key Env Var",
       "description": "Env var holding the API key/token for Authorization.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "auth_header": {
       "type": "string",

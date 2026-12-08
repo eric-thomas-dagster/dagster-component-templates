@@ -27,13 +27,15 @@
       "description": "Env var containing the API key.",
       "type": "string",
       "required": false,
-      "default": "OPENAI_API_KEY"
+      "default": "OPENAI_API_KEY",
+      "ui:widget": "env_var"
     },
     "api_base_env_var": {
       "label": "API Base Env Var",
       "type": "string",
       "required": false,
-      "description": "Custom base URL env var — e.g. for Vercel AI Gateway."
+      "description": "Custom base URL env var — e.g. for Vercel AI Gateway.",
+      "ui:widget": "env_var"
     },
     "dimensions": {
       "label": "Dimensions",

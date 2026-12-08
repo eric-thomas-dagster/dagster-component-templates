@@ -330,6 +330,7 @@ class SqlToFileAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     database_url_env_var: Optional[str] = Field(
         default=None,
         description="Env var with a SQLAlchemy database URL, read at run time. Set this OR resource_key (unless dry_run).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     query: str = Field(description="SQL query. Result set becomes the output file's rows.")
 
@@ -344,9 +345,9 @@ class SqlToFileAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     sink_compression: Optional[str] = Field(default=None, description="e.g. 'gzip', 'snappy' (parquet).")
 
-    azure_account_name_env_var: Optional[str] = Field(default=None, description="Only used when sink_path is an abfs://.../abfss://... URI.")
-    azure_account_key_env_var: Optional[str] = Field(default=None, description="Only used when sink_path is an abfs://.../abfss://... URI (ignored if azure_connection_string_env_var is also set).")
-    azure_connection_string_env_var: Optional[str] = Field(default=None, description="Only used when sink_path is an abfs://.../abfss://... URI. Takes precedence over azure_account_key_env_var.")
+    azure_account_name_env_var: Optional[str] = Field(default=None, description="Only used when sink_path is an abfs://.../abfss://... URI.", json_schema_extra={"ui:widget": "env_var"})
+    azure_account_key_env_var: Optional[str] = Field(default=None, description="Only used when sink_path is an abfs://.../abfss://... URI (ignored if azure_connection_string_env_var is also set).", json_schema_extra={"ui:widget": "env_var"})
+    azure_connection_string_env_var: Optional[str] = Field(default=None, description="Only used when sink_path is an abfs://.../abfss://... URI. Takes precedence over azure_account_key_env_var.", json_schema_extra={"ui:widget": "env_var"})
 
     dry_run: bool = Field(
         default=False,

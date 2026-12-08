@@ -81,13 +81,16 @@ class ODataResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         description="'basic' | 'bearer' | 'oauth_resource' | 'none'.",
     )
     auth_username_env_var: Optional[str] = Field(
-        default=None, description="auth_type=basic"
+        default=None, description="auth_type=basic",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     auth_password_env_var: Optional[str] = Field(
-        default=None, description="auth_type=basic"
+        default=None, description="auth_type=basic",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     auth_token_env_var: Optional[str] = Field(
-        default=None, description="auth_type=bearer — env var holding the bearer token"
+        default=None, description="auth_type=bearer — env var holding the bearer token",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     oauth_resource_key: Optional[str] = Field(
         default=None,

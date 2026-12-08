@@ -22,13 +22,15 @@
       "type": "string",
       "label": "Client ID Env Var",
       "required": true,
-      "description": "Env var with Plaid client_id"
+      "description": "Env var with Plaid client_id",
+      "ui:widget": "env_var"
     },
     "secret_env_var": {
       "type": "string",
       "label": "Secret Env Var",
       "required": true,
-      "description": "Env var with Plaid secret"
+      "description": "Env var with Plaid secret",
+      "ui:widget": "env_var"
     }
   }
 }

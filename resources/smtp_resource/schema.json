@@ -53,7 +53,8 @@
       "type": "string",
       "label": "Connection Uri Env Var",
       "description": "Env var holding an Airflow-style connection URI ('smtp://login:password@host:port') as an alternative to setting host/port/username/password_env_var individually. Explicit fields, if also set, win over the URI's corresponding value.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     }
   },
   "tags": [

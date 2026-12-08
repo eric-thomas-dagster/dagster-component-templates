@@ -208,7 +208,7 @@ class HexWorkspaceComponent(StateBackedComponent, dg.Model, dg.Resolvable):
     """
 
     hex_instance_url: str = Field(default="https://app.hex.tech", description="Hex instance base URL (self-hosted/EU instances differ from the default).")
-    api_key_env_var: str = Field(description="Env var holding the Hex API token (from Hex's workspace settings).")
+    api_key_env_var: str = Field(description="Env var holding the Hex API token (from Hex's workspace settings).", json_schema_extra={"ui:widget": "env_var"})
     demo_mode: bool = Field(
         default=False,
         description=(

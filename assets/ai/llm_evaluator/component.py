@@ -308,7 +308,7 @@ class LLMEvaluatorComponent(Component, Model, Resolvable):
         default="gpt-4o-mini",
         description="LiteLLM model used as the judge.",
     )
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var with the judge LLM's API key.")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var with the judge LLM's API key.", json_schema_extra={"ui:widget": "env_var"})
     temperature: float = Field(default=0.0, description="Judge sampling temperature (keep low for consistent scoring).")
     max_tokens: int = Field(default=256, description="Max tokens per judge call.")
 

@@ -281,14 +281,17 @@ class ExternalSftpPathAsset(dg.Component, dg.Model, dg.Resolvable):
     username_env_var: str = Field(
         default="",
         description="Env var with SFTP username. Only used when create_observation_sensor=True.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     password_env_var: Optional[str] = Field(
         default=None,
         description="Env var with SFTP password. Only used when create_observation_sensor=True.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     private_key_env_var: Optional[str] = Field(
         default=None,
         description="Env var with path to SSH private key. Only used when create_observation_sensor=True.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     check_interval_seconds: int = Field(
         default=300,

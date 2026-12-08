@@ -20,8 +20,8 @@ class MarketoResource(dg.ConfigurableResource):
     """Marketo REST API client wrapper."""
 
     rest_url: str = Field(description="Marketo REST URL, e.g. 'https://123-ABC-456.mktorest.com'")
-    client_id_env_var: str = Field(description="Env var with OAuth Client ID")
-    client_secret_env_var: str = Field(description="Env var with OAuth Client Secret")
+    client_id_env_var: str = Field(description="Env var with OAuth Client ID", json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: str = Field(description="Env var with OAuth Client Secret", json_schema_extra={"ui:widget": "env_var"})
 
     _token_cache: dict = {}
 
@@ -75,8 +75,8 @@ class MarketoResourceComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: str = Field(default="marketo", description="Dagster resource key")
     rest_url: str = Field(description="Marketo REST URL")
-    client_id_env_var: str = Field(description="Env var with OAuth Client ID")
-    client_secret_env_var: str = Field(description="Env var with OAuth Client Secret")
+    client_id_env_var: str = Field(description="Env var with OAuth Client ID", json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: str = Field(description="Env var with OAuth Client Secret", json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):

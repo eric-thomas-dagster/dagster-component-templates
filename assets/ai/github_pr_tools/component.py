@@ -1056,7 +1056,7 @@ class GithubPrToolsComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: str = Field(default="github_pr_tools", description="Resource key the toolset is registered under.")
     repo: str = Field(description="GitHub repository the tools are scoped to, 'owner/repo'. Every call is pinned to this repo.")
-    token_env_var: str = Field(default="GITHUB_TOKEN", description="Env var holding the primary GitHub token (reads, COMMENT reviews, propose_fix, merge).")
+    token_env_var: str = Field(default="GITHUB_TOKEN", description="Env var holding the primary GitHub token (reads, COMMENT reviews, propose_fix, merge).", json_schema_extra={"ui:widget": "env_var"})
     reviewer_token_env_var: Optional[str] = Field(
         default=None,
         description=(
@@ -1064,6 +1064,7 @@ class GithubPrToolsComponent(dg.Component, dg.Model, dg.Resolvable):
             "an APPROVE review. GitHub blocks a PR's own author (or a single bot identity that opened it) from "
             "approving it, so APPROVE always needs a genuinely different identity's token."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_base_url: str = Field(default="https://api.github.com", description="API base URL. Change for GitHub Enterprise Server.")
     base_branch: str = Field(default="main", description="Base branch for propose_fix's pull requests.")
@@ -1128,6 +1129,7 @@ class GithubPrToolsComponent(dg.Component, dg.Model, dg.Resolvable):
             "Dagster+ branch deployment (set the env var there, leave it unset in the full "
             "deployment) to practice in a PR's own branch deployment and act for real after merge."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     ledger_path: Optional[str] = Field(

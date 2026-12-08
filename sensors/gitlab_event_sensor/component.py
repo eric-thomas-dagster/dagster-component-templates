@@ -27,7 +27,7 @@ class GitlabEventSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     minimum_interval_seconds: int = Field(default=60, description="Minimum seconds between sensor evaluations.")
     default_status: str = Field(default="STOPPED", description="'RUNNING' or 'STOPPED'.")
     project_id: str = Field(description="GitLab project ID or URL-encoded path (e.g. 'my-org%2Fmy-repo').")
-    token_env_var: str = Field(default="GITLAB_TOKEN", description="Env var with a GitLab PAT or project token.")
+    token_env_var: str = Field(default="GITLAB_TOKEN", description="Env var with a GitLab PAT or project token.", json_schema_extra={"ui:widget": "env_var"})
     base_url: str = Field(default="https://gitlab.com", description="GitLab instance base URL (override for self-hosted).")
     actions: List[str] = Field(default=["pushed", "merged", "opened", "closed"], description="Event 'action_name' values to filter on.")
 

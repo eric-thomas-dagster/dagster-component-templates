@@ -17,7 +17,8 @@
       "label": "Api Key Env Var",
       "required": false,
       "default": "LINEAR_API_KEY",
-      "description": "Env var holding a Linear personal API key or OAuth2 access token."
+      "description": "Env var holding a Linear personal API key or OAuth2 access token.",
+      "ui:widget": "env_var"
     },
     "base_url": {
       "type": "string",

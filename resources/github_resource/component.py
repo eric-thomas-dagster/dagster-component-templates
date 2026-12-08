@@ -427,6 +427,7 @@ class GithubResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     token_env_var: str = Field(
         default="GITHUB_TOKEN",
         description="Env var holding a GitHub personal access token.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_base_url: str = Field(
         default="https://api.github.com",

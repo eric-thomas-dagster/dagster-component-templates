@@ -84,10 +84,12 @@ class DynamicsCrmResource(dg.ConfigurableResource):
     )
     tenant_id: str = Field(description="Azure AD (Entra ID) tenant ID.")
     client_id_env_var: str = Field(
-        description="Env var holding the Azure AD app registration's client ID."
+        description="Env var holding the Azure AD app registration's client ID.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     client_secret_env_var: str = Field(
-        description="Env var holding the Azure AD app registration's client secret."
+        description="Env var holding the Azure AD app registration's client secret.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_version: str = Field(
         default="v9.2",
@@ -410,10 +412,12 @@ class DynamicsCrmResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     client_id_env_var: str = Field(
         default="DYNAMICS_CLIENT_ID",
         description="Env var holding the Azure AD app registration's client ID.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     client_secret_env_var: str = Field(
         default="DYNAMICS_CLIENT_SECRET",
         description="Env var holding the Azure AD app registration's client secret.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_version: str = Field(
         default="v9.2",

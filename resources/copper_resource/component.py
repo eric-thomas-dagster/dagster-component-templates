@@ -58,7 +58,8 @@ class CopperResource(dg.ConfigurableResource):
     """Copper CRM REST API workhorse: header API-key auth + read/write/search."""
 
     api_key_env_var: str = Field(
-        description="Env var holding the Copper API key (sent as X-PW-AccessToken)."
+        description="Env var holding the Copper API key (sent as X-PW-AccessToken).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     user_email: str = Field(
         description=(
@@ -226,7 +227,8 @@ class CopperResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Key used to register this resource. Other components reference it via resource_key.",
     )
     api_key_env_var: str = Field(
-        description="Env var holding the Copper API key (sent as X-PW-AccessToken)."
+        description="Env var holding the Copper API key (sent as X-PW-AccessToken).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     user_email: str = Field(
         description=(

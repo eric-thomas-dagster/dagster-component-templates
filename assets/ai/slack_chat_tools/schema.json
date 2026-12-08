@@ -15,7 +15,8 @@
       "type": "string",
       "label": "Slack Bot Token Env Var",
       "description": "Env var holding the bot's 'xoxb-...' token. Needs channels:history (or groups:history).",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "channel_template": {
       "type": "string",

@@ -33,7 +33,8 @@
       "required": false,
       "label": "URL Env Var",
       "description": "Environment variable containing the CouchDB URL with credentials",
-      "default": "COUCHDB_URL"
+      "default": "COUCHDB_URL",
+      "ui:widget": "env_var"
     },
     "database": {
       "type": "string",

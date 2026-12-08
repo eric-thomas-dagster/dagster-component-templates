@@ -83,10 +83,10 @@ class DorisRoutineLoadSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     )
 
     # Connection.
-    host_env_var: str = Field(default="DORIS_FE_HOST", description="Env var with Doris FE host.")
+    host_env_var: str = Field(default="DORIS_FE_HOST", description="Env var with Doris FE host.", json_schema_extra={"ui:widget": "env_var"})
     query_port: int = Field(default=9030, description="Doris MySQL-protocol query port.")
-    username_env_var: str = Field(default="DORIS_USER", description="Env var with username.")
-    password_env_var: str = Field(default="DORIS_PASSWORD", description="Env var with password.")
+    username_env_var: str = Field(default="DORIS_USER", description="Env var with username.", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: str = Field(default="DORIS_PASSWORD", description="Env var with password.", json_schema_extra={"ui:widget": "env_var"})
 
     resource_key: Optional[str] = Field(
         default=None,

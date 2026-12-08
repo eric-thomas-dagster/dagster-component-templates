@@ -89,9 +89,9 @@ class DataframeFromKustoComponent(Component, Model, Resolvable):
     database: str = Field(description="ADX database name")
     query: str = Field(description="KQL query to execute On a partitioned run {partition_key}, {partition_date}, {partition_start} and {partition_end} (and {partition_<dimension>} for multi-partitions) are substituted.")
 
-    tenant_id_env_var: Optional[str] = Field(default=None)
-    client_id_env_var: Optional[str] = Field(default=None)
-    client_secret_env_var: Optional[str] = Field(default=None)
+    tenant_id_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
+    client_id_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
 
     group_name: Optional[str] = Field(default=None)
     description: Optional[str] = Field(default=None)

@@ -274,6 +274,7 @@ class CouchdbReaderComponent(Component, Model, Resolvable):
     url_env_var: str = Field(
         default="COUCHDB_URL",
         description="Environment variable containing the CouchDB URL (e.g. http://admin:password@localhost:5984)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     database: str = Field(description="CouchDB database name")
     selector: Optional[dict] = Field(

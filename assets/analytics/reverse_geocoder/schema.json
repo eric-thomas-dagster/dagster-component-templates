@@ -61,7 +61,8 @@
       "label": "Api Key Env Var",
       "description": "Environment variable name containing the API key (for paid providers)",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "user_agent": {
       "type": "string",

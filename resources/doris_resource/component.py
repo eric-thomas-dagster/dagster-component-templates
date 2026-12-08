@@ -109,7 +109,7 @@ class DorisResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     database: str = Field(description="Database name (Doris's term for catalog).")
     username: str = Field(description="Doris username.")
     password: Optional[str] = Field(default=None, description="Doris password (literal). Set this OR password_env_var.")
-    password_env_var: Optional[str] = Field(default=None, description="Env var holding the password.")
+    password_env_var: Optional[str] = Field(default=None, description="Env var holding the password.", json_schema_extra={"ui:widget": "env_var"})
     ssl: bool = Field(
         default=False,
         description="Enable TLS for query + HTTP endpoints (Doris 2.0+).",

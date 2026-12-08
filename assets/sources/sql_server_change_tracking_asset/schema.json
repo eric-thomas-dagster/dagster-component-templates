@@ -23,7 +23,8 @@
       "description": "Env var holding a SQLAlchemy connection URL, e.g. 'mssql+pyodbc://user:pass@dsn'.",
       "type": "string",
       "label": "Connection URL Env Var",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "schema_name": {
       "description": "SQL Server schema the table lives in, e.g. 'dbo'.",

@@ -37,7 +37,8 @@
       "description": "Env var holding the API token (events.ingest scope)",
       "type": "string",
       "label": "Api Token Env Var",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "event_type": {
       "description": "Dynatrace event type: 'CUSTOM_INFO' \\| 'CUSTOM_DEPLOYMENT' \\| 'CUSTOM_ANNOTATION' \\| 'AVAILABILITY_EVENT' \\| 'ERROR_EVENT' \\| 'PERFORMANCE_EVENT' \\| 'RESOURCE_CONTENTION_EVENT'",

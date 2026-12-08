@@ -259,9 +259,9 @@ class DataframeToODataComponent(Component, Model, Resolvable):
     # --- Auth (mirror ingestion shape) ---------------------------------------
 
     auth_type: str = Field(default="basic", description="'basic' | 'bearer' | 'none'")
-    auth_username_env_var: Optional[str] = Field(default=None)
-    auth_password_env_var: Optional[str] = Field(default=None)
-    auth_token_env_var: Optional[str] = Field(default=None)
+    auth_username_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
+    auth_password_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
+    auth_token_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
     extra_headers: Optional[Dict[str, str]] = Field(
         default=None,
         description="Extra HTTP headers (sap-client, sap-language, ...).",

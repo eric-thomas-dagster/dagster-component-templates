@@ -242,7 +242,7 @@ class KinesisToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     asset_name: str = Field(description="Dagster asset name")
     stream_name: str = Field(description="Kinesis stream name")
     database_url: Optional[str] = Field(default=None, description="SQLAlchemy database URL. Set this OR database_url_env_var OR resource_key.")
-    database_url_env_var: Optional[str] = Field(default=None, description="Env var with SQLAlchemy database URL. Set this OR database_url OR resource_key.")
+    database_url_env_var: Optional[str] = Field(default=None, description="Env var with SQLAlchemy database URL. Set this OR database_url OR resource_key.", json_schema_extra={"ui:widget": "env_var"})
     resource_key: Optional[str] = Field(
         default=None,
         description="Key of a registered SQL resource (e.g. postgres_resource) to use for the destination connection instead of database_url/database_url_env_var. The resource must expose a connection_string property (e.g. PostgresResource, MongoDBResource); not all resource types do.",
@@ -253,8 +253,8 @@ class KinesisToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     max_records: int = Field(default=10000, description="Max records to consume per run")
     shard_iterator_type: str = Field(default="TRIM_HORIZON", description="TRIM_HORIZON, LATEST, AT_SEQUENCE_NUMBER, AFTER_SEQUENCE_NUMBER")
     region_name: str = Field(default="us-east-1", description="AWS region")
-    aws_access_key_env_var: Optional[str] = Field(default=None, description="Env var with AWS access key ID")
-    aws_secret_key_env_var: Optional[str] = Field(default=None, description="Env var with AWS secret access key")
+    aws_access_key_env_var: Optional[str] = Field(default=None, description="Env var with AWS access key ID", json_schema_extra={"ui:widget": "env_var"})
+    aws_secret_key_env_var: Optional[str] = Field(default=None, description="Env var with AWS secret access key", json_schema_extra={"ui:widget": "env_var"})
     column_mapping: Optional[dict] = Field(default=None, description="Rename columns: {old: new}")
     group_name: Optional[str] = Field(default="ingestion", description="Asset group name")
     description: Optional[str] = Field(default=None)

@@ -33,21 +33,24 @@
       "required": false,
       "label": "URI Env Var",
       "description": "Environment variable containing the Neo4j connection URI",
-      "default": "NEO4J_URI"
+      "default": "NEO4J_URI",
+      "ui:widget": "env_var"
     },
     "username_env_var": {
       "type": "string",
       "required": false,
       "label": "Username Env Var",
       "description": "Environment variable containing the Neo4j username",
-      "default": "NEO4J_USERNAME"
+      "default": "NEO4J_USERNAME",
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "type": "string",
       "required": false,
       "label": "Password Env Var",
       "description": "Environment variable containing the Neo4j password",
-      "default": "NEO4J_PASSWORD"
+      "default": "NEO4J_PASSWORD",
+      "ui:widget": "env_var"
     },
     "node_label": {
       "type": "string",

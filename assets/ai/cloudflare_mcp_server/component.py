@@ -243,6 +243,7 @@ class CloudflareMcpServerComponent(dg.Component, dg.Model, dg.Resolvable):
     api_token_env_var: str = Field(
         default="CLOUDFLARE_API_TOKEN",
         description="Env var holding a Cloudflare API token (My Profile > API Tokens), scoped to the permissions this run needs.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     allow: Optional[List[str]] = Field(default=None, description="Optional hard allow-list of Cloudflare MCP tool names (e.g. search/execute). Default: every tool Cloudflare's hosted server exposes.")
     max_requests_per_second: float = Field(default=5.0, description="Shared by every tool call this server process makes.")

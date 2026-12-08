@@ -104,7 +104,7 @@ class SapRFCResourceComponent(dg.Component, dg.Model, dg.Resolvable):
 
     client: str = Field(description="SAP client number, three-digit string (e.g. '100')")
     user: str = Field(description="RFC user name")
-    passwd_env_var: str = Field(description="Env var holding the user's password")
+    passwd_env_var: str = Field(description="Env var holding the user's password", json_schema_extra={"ui:widget": "env_var"})
     lang: str = Field(default="EN", description="Logon language code (e.g. 'EN', 'DE')")
 
     @model_validator(mode="before")

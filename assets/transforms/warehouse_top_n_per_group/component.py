@@ -147,7 +147,7 @@ class WarehouseTopNPerGroupComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Output Dagster asset name")
     database_url: Optional[str] = Field(default=None, description="SQLAlchemy URL. Set this OR database_url_env_var.")
-    database_url_env_var: Optional[str] = Field(default=None, description="Env var with the URL. Set this OR database_url.")
+    database_url_env_var: Optional[str] = Field(default=None, description="Env var with the URL. Set this OR database_url.", json_schema_extra={"ui:widget": "env_var"})
     dialect: str = Field(description=f"SQL dialect: one of {sorted(_SUPPORTED_DIALECTS)}.")
     upstream_table: str = Field(description="Source table name")
     output_table: str = Field(description="Destination table name")

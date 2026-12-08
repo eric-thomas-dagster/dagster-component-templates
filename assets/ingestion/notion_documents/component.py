@@ -594,6 +594,7 @@ class NotionDocumentsComponent(Component, Model, Resolvable):
     api_key_env_var: str = Field(
         default="NOTION_API_KEY",
         description="Env var holding your Notion integration token, sent as 'Authorization: Bearer <key>'.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     database_id: Optional[str] = Field(
@@ -656,6 +657,7 @@ class NotionDocumentsComponent(Component, Model, Resolvable):
     hash_salt_env_var: Optional[str] = Field(
         default=None,
         description="Alternative to hash_salt: name of an env var holding the salt. Resolved at run-time.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     on_schema_change: Literal["allow_all", "allow_new_columns", "block_all"] = Field(
@@ -741,6 +743,7 @@ class NotionDocumentsComponent(Component, Model, Resolvable):
             "Alternative to destination_credentials_url: name of an env var holding the "
             "connection string. Resolved at run-time."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     bucket_url: Optional[str] = Field(
         default=None,

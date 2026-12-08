@@ -24,10 +24,10 @@ def _require_env(name: str) -> str:
 class GoogleAdsResource(ConfigurableResource):
     """Dagster resource wrapping the official `google-ads` Python client."""
 
-    developer_token_env_var: str = Field(description="Env var holding your Google Ads developer token")
-    client_id_env_var: str = Field(description="Env var holding the OAuth2 client ID")
-    client_secret_env_var: str = Field(description="Env var holding the OAuth2 client secret")
-    refresh_token_env_var: str = Field(description="Env var holding the OAuth2 refresh token")
+    developer_token_env_var: str = Field(description="Env var holding your Google Ads developer token", json_schema_extra={"ui:widget": "env_var"})
+    client_id_env_var: str = Field(description="Env var holding the OAuth2 client ID", json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: str = Field(description="Env var holding the OAuth2 client secret", json_schema_extra={"ui:widget": "env_var"})
+    refresh_token_env_var: str = Field(description="Env var holding the OAuth2 refresh token", json_schema_extra={"ui:widget": "env_var"})
     customer_id: str = Field(
         description="Target Google Ads account ID, 10 digits, no dashes (e.g. '1234567890')"
     )
@@ -64,15 +64,19 @@ class GoogleAdsResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     developer_token_env_var: str = Field(
         description="Env var holding your Google Ads developer token",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     client_id_env_var: str = Field(
         description="Env var holding the OAuth2 client ID",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     client_secret_env_var: str = Field(
         description="Env var holding the OAuth2 client secret",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     refresh_token_env_var: str = Field(
         description="Env var holding the OAuth2 refresh token",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     customer_id: str = Field(
         description="Target Google Ads account ID, 10 digits, no dashes",

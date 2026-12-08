@@ -52,19 +52,22 @@
       "type": "string",
       "label": "Tenant Id Env Var",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "client_id_env_var": {
       "type": "string",
       "label": "Client Id Env Var",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "client_secret_env_var": {
       "type": "string",
       "label": "Client Secret Env Var",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "wait_for_completion": {
       "description": "Poll the Azure Resource Manager async operation (Azure-AsyncOperation header, falling back to Location) until it reports Succeeded/Failed/Canceled, instead of returning as soon as the request is accepted (202). Without this, 'suspend' completing successfully in Dagster doesn't mean the capacity has actually stopped billing yet.",

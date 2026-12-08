@@ -164,10 +164,12 @@ class DatabricksGenieQueryComponent(Component, Model, Resolvable):
     host_env_var: str = Field(
         default="DATABRICKS_HOST",
         description="Env var with the workspace URL (`https://<workspace>.cloud.databricks.com`).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     token_env_var: str = Field(
         default="DATABRICKS_TOKEN",
         description="Env var with a Databricks PAT or OAuth bearer token.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     space_id: str = Field(description="Genie space id (the UUID).")
 

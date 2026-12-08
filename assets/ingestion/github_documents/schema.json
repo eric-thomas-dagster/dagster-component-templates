@@ -34,7 +34,8 @@
       "type": "string",
       "label": "Access Token Env Var",
       "description": "Env var with a GitHub personal access token or GitHub App installation token. Sent as 'Authorization: Bearer <token>' (GitHub's current documented scheme) on every request. Optional for a public repo -- GitHub rate-limits unauthenticated requests much more aggressively, and a private repo requires it.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "api_base_url": {
       "type": "string",
@@ -136,7 +137,8 @@
       "type": "string",
       "label": "Hash Salt Env Var",
       "description": "Alternative to hash_salt: name of an env var holding the salt. Resolved at run-time.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "on_schema_change": {
       "type": "string",
@@ -442,7 +444,8 @@
       "type": "string",
       "label": "Destination Credentials Env Var",
       "description": "Alternative to destination_credentials_url: name of an env var holding the connection string. Resolved at run-time.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "bucket_url": {
       "x-dagster-group": "destination",

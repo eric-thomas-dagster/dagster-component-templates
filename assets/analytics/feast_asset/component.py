@@ -206,6 +206,7 @@ class FeastAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "string used as ``start_date`` for non-incremental materialization. "
             "Required when ``incremental`` is False."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     end_date_offset_days: int = Field(
         default=0,

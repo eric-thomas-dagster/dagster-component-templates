@@ -131,10 +131,12 @@ class PayscaleResource(dg.ConfigurableResource):
     client_id_env_var: str = Field(
         default="PAYSCALE_CLIENT_ID",
         description="Env var holding the OAuth2 client_credentials client ID.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     client_secret_env_var: str = Field(
         default="PAYSCALE_CLIENT_SECRET",
         description="Env var holding the OAuth2 client_credentials client secret.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     token_url: str = Field(
         default=DEFAULT_TOKEN_URL,
@@ -327,10 +329,12 @@ class PayscaleResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     client_id_env_var: str = Field(
         default="PAYSCALE_CLIENT_ID",
         description="Env var holding the OAuth2 client_credentials client ID.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     client_secret_env_var: str = Field(
         default="PAYSCALE_CLIENT_SECRET",
         description="Env var holding the OAuth2 client_credentials client secret.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     token_url: str = Field(
         default=DEFAULT_TOKEN_URL,

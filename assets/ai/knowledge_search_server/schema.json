@@ -170,7 +170,8 @@
       "label": "Receipts Sql Url Env Var",
       "description": "Env var holding a SQLAlchemy URL -- an alternative to receipts_db_path for Dagster+ Hybrid (a local sqlite file is lost on every redeploy, since agent runs/sensors/the pipeline run in different pods). Configure at most one of receipts_db_path or receipts_sql_url_env_var. See KnowledgeSearchResource.receipts_sql_url_env_var.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "receipts_sql_schema": {
       "type": "string",

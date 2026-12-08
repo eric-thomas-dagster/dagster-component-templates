@@ -709,14 +709,17 @@ class TeamsApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
     teams_tenant_id_env_var: str = Field(
         default="TEAMS_TENANT_ID",
         description="Env var holding the Azure AD tenant id.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     teams_client_id_env_var: str = Field(
         default="TEAMS_CLIENT_ID",
         description="Env var holding the Azure AD app registration client id.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     teams_client_secret_env_var: str = Field(
         default="TEAMS_CLIENT_SECRET",
         description="Env var holding the Azure AD app registration client secret.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     teams_refresh_token_env_var: str = Field(
         default="TEAMS_REFRESH_TOKEN",
@@ -726,6 +729,7 @@ class TeamsApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
             "Microsoft ever rotates it, the rotated token is persisted to `<approval_dir>/.teams_oauth_state.json` "
             "and preferred over this env var from then on."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     teams_team_id: str = Field(
         description="Teams team id (from Teams client → team → three-dot menu → Get link).",

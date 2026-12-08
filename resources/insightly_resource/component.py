@@ -84,7 +84,7 @@ def _derive_id_field(object_type: str) -> str:
 class InsightlyResource(dg.ConfigurableResource):
     """Insightly CRM REST API v3.1 client wrapper (HTTP Basic auth, pod-based host)."""
 
-    api_key_env_var: str = Field(description="Env var holding the Insightly API key (used as HTTP Basic username).")
+    api_key_env_var: str = Field(description="Env var holding the Insightly API key (used as HTTP Basic username).", json_schema_extra={"ui:widget": "env_var"})
     pod: str = Field(
         default="na1",
         description=(
@@ -282,6 +282,7 @@ class InsightlyResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     api_key_env_var: str = Field(
         description="Env var holding the Insightly API key (used as HTTP Basic username, blank password).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     pod: str = Field(
         default="na1",

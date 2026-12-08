@@ -11,12 +11,12 @@ class DeltaLakeIOManagerComponent(dg.Component, dg.Model, dg.Resolvable):
     resource_key: str = Field(default="io_manager", description="Dagster resource key for this IO manager. Use 'io_manager' to make it the default.")
     root_uri: str = Field(description="Root path for Delta tables, e.g. '/data/delta', 's3://bucket/delta', 'az://container/delta'")
     schema_name: Optional[str] = Field(default=None, description="Default schema (subdirectory) under root_uri")
-    aws_access_key_env_var: Optional[str] = Field(default=None, description="Environment variable for AWS access key (S3 storage)")
-    aws_secret_key_env_var: Optional[str] = Field(default=None, description="Environment variable for AWS secret key (S3 storage)")
+    aws_access_key_env_var: Optional[str] = Field(default=None, description="Environment variable for AWS access key (S3 storage)", json_schema_extra={"ui:widget": "env_var"})
+    aws_secret_key_env_var: Optional[str] = Field(default=None, description="Environment variable for AWS secret key (S3 storage)", json_schema_extra={"ui:widget": "env_var"})
     aws_region: Optional[str] = Field(default=None, description="AWS region for S3 storage, e.g. 'us-east-1'")
-    azure_storage_account_env_var: Optional[str] = Field(default=None, description="Environment variable for Azure storage account name (ADLS storage)")
-    azure_storage_key_env_var: Optional[str] = Field(default=None, description="Environment variable for Azure storage account key (ADLS storage)")
-    gcp_credentials_env_var: Optional[str] = Field(default=None, description="Environment variable holding a GCS service account JSON key")
+    azure_storage_account_env_var: Optional[str] = Field(default=None, description="Environment variable for Azure storage account name (ADLS storage)", json_schema_extra={"ui:widget": "env_var"})
+    azure_storage_key_env_var: Optional[str] = Field(default=None, description="Environment variable for Azure storage account key (ADLS storage)", json_schema_extra={"ui:widget": "env_var"})
+    gcp_credentials_env_var: Optional[str] = Field(default=None, description="Environment variable holding a GCS service account JSON key", json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):

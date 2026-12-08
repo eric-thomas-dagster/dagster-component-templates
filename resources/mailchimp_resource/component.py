@@ -106,6 +106,7 @@ class MailchimpResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     api_key_env_var: str = Field(
         default="MAILCHIMP_API_KEY",
         description="Env var holding a Mailchimp API key.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     @classmethod

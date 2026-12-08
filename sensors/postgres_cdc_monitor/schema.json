@@ -38,7 +38,8 @@
       "type": "string",
       "label": "Password Env Var",
       "description": "Environment variable holding the PostgreSQL password",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "database": {
       "type": "string",

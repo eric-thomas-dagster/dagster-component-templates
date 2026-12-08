@@ -28,9 +28,9 @@ class SftpPathObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     host: str = Field(description="SFTP host")
     port: int = Field(default=22, description="SFTP port")
     remote_path: str = Field(description="Remote directory path")
-    username_env_var: str = Field(default="", description="Env var with SFTP username")
-    password_env_var: Optional[str] = Field(default=None, description="Env var with SFTP password")
-    private_key_env_var: Optional[str] = Field(default=None, description="Env var with path to SSH private key")
+    username_env_var: str = Field(default="", description="Env var with SFTP username", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: Optional[str] = Field(default=None, description="Env var with SFTP password", json_schema_extra={"ui:widget": "env_var"})
+    private_key_env_var: Optional[str] = Field(default=None, description="Env var with path to SSH private key", json_schema_extra={"ui:widget": "env_var"})
     check_interval_seconds: int = Field(default=300, description="Seconds between health checks")
     resource_key: Optional[str] = Field(
         default=None,

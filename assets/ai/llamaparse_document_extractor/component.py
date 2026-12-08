@@ -465,6 +465,7 @@ class LlamaParseDocumentExtractorComponent(Component, Model, Resolvable):
     api_key_env_var: str = Field(
         default="LLAMA_CLOUD_API_KEY",
         description="Env var holding the LlamaParse (llama-cloud) API key.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     tier: Literal["fast", "cost_effective", "agentic", "agentic_plus"] = Field(
         default="fast",

@@ -74,11 +74,11 @@ class VerticaResourceComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: str = Field(default="vertica_resource", description="Key used to register this resource. Other components reference it via resource_key.")
     host: str = Field(default="localhost", description="Vertica host.")
-    host_env_var: Optional[str] = Field(default=None, description="Env var containing the Vertica host, as an alternative to the literal host field.")
+    host_env_var: Optional[str] = Field(default=None, description="Env var containing the Vertica host, as an alternative to the literal host field.", json_schema_extra={"ui:widget": "env_var"})
     port: int = Field(default=5433, description="Vertica port.")
     database: str = Field(default="VMart", description="Vertica database name.")
     user: str = Field(default="dbadmin", description="Vertica user name. Vertica Community Edition's default superuser is 'dbadmin' with no password unless one was configured.")
-    password_env_var: Optional[str] = Field(default=None, description="Environment variable holding the Vertica password. Leave unset for a Community Edition instance with no password configured.")
+    password_env_var: Optional[str] = Field(default=None, description="Environment variable holding the Vertica password. Leave unset for a Community Edition instance with no password configured.", json_schema_extra={"ui:widget": "env_var"})
     autocommit: bool = Field(default=True, description="Auto-commit each statement. vertica-python itself defaults this to False; True here so execute_query's DDL/DML 'just works' without a separate commit call.")
     connection_timeout_seconds: Optional[int] = Field(default=None, description="Socket connection timeout in seconds.")
 

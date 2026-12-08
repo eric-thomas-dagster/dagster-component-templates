@@ -29,7 +29,7 @@ class AdlsObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     account_name: str = Field(description="Azure storage account name")
     container_name: str = Field(description="ADLS container / filesystem name")
     path_prefix: str = Field(default="", description="Path prefix within the container")
-    connection_string_env_var: Optional[str] = Field(default=None, description="Env var with connection string (alternative to DefaultAzureCredential)")
+    connection_string_env_var: Optional[str] = Field(default=None, description="Env var with connection string (alternative to DefaultAzureCredential)", json_schema_extra={"ui:widget": "env_var"})
     check_interval_seconds: int = Field(default=300, description="Seconds between health checks")
     resource_key: Optional[str] = Field(
         default=None,

@@ -7,8 +7,8 @@ class TwilioResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """Register a dagster-twilio TwilioResource for use by other components."""
 
     resource_key: str = Field(default="twilio_resource", description="Key used to register this resource. Other components reference it via resource_key.")
-    account_sid_env_var: str = Field(description="Environment variable holding the Twilio Account SID")
-    auth_token_env_var: str = Field(description="Environment variable holding the Twilio Auth Token")
+    account_sid_env_var: str = Field(description="Environment variable holding the Twilio Account SID", json_schema_extra={"ui:widget": "env_var"})
+    auth_token_env_var: str = Field(description="Environment variable holding the Twilio Auth Token", json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):

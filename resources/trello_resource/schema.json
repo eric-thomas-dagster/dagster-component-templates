@@ -17,14 +17,16 @@
       "label": "Api Key Env Var",
       "required": false,
       "default": "TRELLO_API_KEY",
-      "description": "Env var holding the Trello API key."
+      "description": "Env var holding the Trello API key.",
+      "ui:widget": "env_var"
     },
     "api_token_env_var": {
       "type": "string",
       "label": "Api Token Env Var",
       "required": false,
       "default": "TRELLO_API_TOKEN",
-      "description": "Env var holding the Trello API token."
+      "description": "Env var holding the Trello API token.",
+      "ui:widget": "env_var"
     },
     "base_url": {
       "type": "string",

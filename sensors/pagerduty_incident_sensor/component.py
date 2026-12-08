@@ -26,7 +26,7 @@ class PagerDutyIncidentSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     asset_keys: List[str] = Field(description="Slash-separated asset keys to materialize when an event matches.")
     minimum_interval_seconds: int = Field(default=60, description="Minimum seconds between sensor evaluations.")
     default_status: str = Field(default="STOPPED", description="'RUNNING' or 'STOPPED'.")
-    api_key_env_var: str = Field(default="PAGERDUTY_API_KEY", description="Env var with the PagerDuty REST API key.")
+    api_key_env_var: str = Field(default="PAGERDUTY_API_KEY", description="Env var with the PagerDuty REST API key.", json_schema_extra={"ui:widget": "env_var"})
     statuses: List[str] = Field(default=["triggered", "acknowledged"], description="Incident statuses to listen for.")
     urgencies: List[str] = Field(default=["high"], description="Incident urgencies to listen for.")
 

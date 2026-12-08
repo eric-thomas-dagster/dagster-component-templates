@@ -25,8 +25,8 @@ class AirbyteResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Key used to register this resource. Other components reference it via resource_key.",
     )
     workspace_id: str = Field(description="Airbyte Cloud workspace ID.")
-    client_id_env_var: str = Field(default="AIRBYTE_CLIENT_ID", description="Env var with the Airbyte client_id.")
-    client_secret_env_var: str = Field(default="AIRBYTE_CLIENT_SECRET", description="Env var with the Airbyte client_secret.")
+    client_id_env_var: str = Field(default="AIRBYTE_CLIENT_ID", description="Env var with the Airbyte client_id.", json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: str = Field(default="AIRBYTE_CLIENT_SECRET", description="Env var with the Airbyte client_secret.", json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):

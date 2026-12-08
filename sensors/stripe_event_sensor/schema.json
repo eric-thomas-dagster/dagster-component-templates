@@ -47,7 +47,8 @@
       "description": "Env var with the Stripe secret key.",
       "type": "string",
       "label": "Api Key Env Var",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "event_types": {
       "description": "Stripe event types to listen for.",

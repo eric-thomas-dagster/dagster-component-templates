@@ -19,8 +19,8 @@ class FivetranResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Key used to register this resource. Other components reference it via resource_key.",
     )
     account_id: str = Field(description="Fivetran account ID.")
-    api_key_env_var: str = Field(default="FIVETRAN_API_KEY", description="Env var with the Fivetran API key.")
-    api_secret_env_var: str = Field(default="FIVETRAN_API_SECRET", description="Env var with the Fivetran API secret.")
+    api_key_env_var: str = Field(default="FIVETRAN_API_KEY", description="Env var with the Fivetran API key.", json_schema_extra={"ui:widget": "env_var"})
+    api_secret_env_var: str = Field(default="FIVETRAN_API_SECRET", description="Env var with the Fivetran API secret.", json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):

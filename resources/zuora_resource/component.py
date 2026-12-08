@@ -40,8 +40,8 @@ class ZuoraResource(dg.ConfigurableResource):
     base_url: str = Field(
         description="Zuora REST endpoint (region/environment-specific, e.g. rest.na.zuora.com, rest.eu.zuora.com, or a sandbox host)."
     )
-    client_id_env_var: str = Field(description="Env var with the Zuora OAuth2 Client ID.")
-    client_secret_env_var: str = Field(description="Env var with the Zuora OAuth2 Client Secret.")
+    client_id_env_var: str = Field(description="Env var with the Zuora OAuth2 Client ID.", json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: str = Field(description="Env var with the Zuora OAuth2 Client Secret.", json_schema_extra={"ui:widget": "env_var"})
 
     _token_cache: dict = {}
 
@@ -124,8 +124,8 @@ class ZuoraResourceComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: str = Field(default="zuora", description="Dagster resource key")
     base_url: str = Field(description="Zuora REST endpoint (e.g. rest.na.zuora.com).")
-    client_id_env_var: str = Field(description="Env var with the Zuora OAuth2 Client ID.")
-    client_secret_env_var: str = Field(description="Env var with the Zuora OAuth2 Client Secret.")
+    client_id_env_var: str = Field(description="Env var with the Zuora OAuth2 Client ID.", json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: str = Field(description="Env var with the Zuora OAuth2 Client Secret.", json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):

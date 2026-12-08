@@ -38,7 +38,8 @@
       "label": "API Key Env Var",
       "type": "string",
       "required": false,
-      "default": "VERCEL_API_TOKEN"
+      "default": "VERCEL_API_TOKEN",
+      "ui:widget": "env_var"
     },
     "api_base_url": {
       "description": "Vercel AI Gateway base URL (rarely overridden).",

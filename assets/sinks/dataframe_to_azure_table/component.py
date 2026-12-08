@@ -147,10 +147,12 @@ class DataframeToAzureTableComponent(Component, Model, Resolvable):
     account_name_env_var: str = Field(
         default="AZURE_STORAGE_ACCOUNT",
         description="Env var holding the storage account name",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     account_key_env_var: Optional[str] = Field(
         default="AZURE_STORAGE_ACCOUNT_KEY",
         description="Env var holding the account key. Omit to use DefaultAzureCredential (Entra OAuth).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     table: str = Field(
         description="Table name (created if it doesn't exist)",

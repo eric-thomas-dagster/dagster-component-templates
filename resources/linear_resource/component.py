@@ -20,7 +20,8 @@ class LinearResource(dg.ConfigurableResource):
     """Linear GraphQL API client wrapper (raw-token Authorization header)."""
 
     api_key_env_var: str = Field(
-        description="Env var holding a Linear personal API key or OAuth2 access token."
+        description="Env var holding a Linear personal API key or OAuth2 access token.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     base_url: str = Field(
         default="https://api.linear.app/graphql",
@@ -70,6 +71,7 @@ class LinearResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     api_key_env_var: str = Field(
         default="LINEAR_API_KEY",
         description="Env var holding a Linear personal API key or OAuth2 access token.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     base_url: str = Field(
         default="https://api.linear.app/graphql",

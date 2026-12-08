@@ -342,7 +342,7 @@ class LitellmStructuredOutputComponent(Component, Model, Resolvable):
     output_prefix: str = Field(default="", description="Prefix for extracted column names")
     on_error: str = Field(default="null", description='Error handling strategy: "skip" (drop row), "null" (fill with nulls), "raise" (raise exception)')
     include_reasoning: bool = Field(default=False, description="Reasoning models (Qwen3, DeepSeek-R1, ...) inline <think>...</think>. The thinking is always stripped before JSON parsing; when true it is also written to an extra '<output_prefix>_reasoning' column (underscore-separated so it cannot collide with an extracted field).")
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var name for API key")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var name for API key", json_schema_extra={"ui:widget": "env_var"})
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
         default=None,

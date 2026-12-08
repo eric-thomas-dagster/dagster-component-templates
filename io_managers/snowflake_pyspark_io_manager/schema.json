@@ -21,13 +21,15 @@
       "description": "Env var with username.",
       "type": "string",
       "label": "User Env Var",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "description": "Env var with password.",
       "type": "string",
       "label": "Password Env Var",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "database": {
       "description": "Snowflake database.",

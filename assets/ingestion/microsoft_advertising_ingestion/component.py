@@ -167,7 +167,7 @@ class MicrosoftAdvertisingIngestionComponent(Component, Model, Resolvable):
         ),
     )
     client_id: str = Field(description="OAuth 2.0 client (application) ID from your Microsoft Entra ID (Azure AD) app registration.")
-    client_secret_env_var: str = Field(description="Env var holding the OAuth 2.0 client secret from your app registration.")
+    client_secret_env_var: str = Field(description="Env var holding the OAuth 2.0 client secret from your app registration.", json_schema_extra={"ui:widget": "env_var"})
     refresh_token_env_var: str = Field(
         description=(
             "Env var holding a user-consented OAuth refresh token (obtained once via the "
@@ -177,13 +177,14 @@ class MicrosoftAdvertisingIngestionComponent(Component, Model, Resolvable):
             "expire after 90 days of inactivity (confirmed against Microsoft's own token-"
             "refresh docs) -- re-run the consent flow if calls start failing with "
             "AADSTS700082/invalid_grant."
-        )
+        ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     oauth_scope: str = Field(
         default="https://ads.microsoft.com/msads.manage offline_access",
         description="OAuth scope requested on refresh. Microsoft's docs are inconsistent about 'msads.manage' vs 'ads.manage' across different guide pages -- confirm the exact scope your app registration was granted before changing this default.",
     )
-    developer_token_env_var: str = Field(description="Env var holding your Microsoft Advertising developer token (one universal token per application, issued instantly via the Microsoft Advertising Developer Portal).")
+    developer_token_env_var: str = Field(description="Env var holding your Microsoft Advertising developer token (one universal token per application, issued instantly via the Microsoft Advertising Developer Portal).", json_schema_extra={"ui:widget": "env_var"})
     customer_id: str = Field(description="Microsoft Advertising CustomerId (the manager/customer account identifier) that owns account_id.")
     account_id: str = Field(description="Microsoft Advertising AccountId to extract campaign data from.")
 
@@ -237,7 +238,7 @@ class MicrosoftAdvertisingIngestionComponent(Component, Model, Resolvable):
         description="If True with destination set: emit a MaterializeResult and skip DataFrame return. If False: query the destination back into a DataFrame (SQL destinations only).",
     )
     destination_credentials_url: Optional[str] = Field(default=None, description="Inline connection string passed to dlt's destination factory. If unset, dlt resolves credentials from env vars -- see ../DESTINATIONS.md.")
-    destination_credentials_env_var: Optional[str] = Field(default=None, description="Alternative to destination_credentials_url: name of an env var holding the connection string.")
+    destination_credentials_env_var: Optional[str] = Field(default=None, description="Alternative to destination_credentials_url: name of an env var holding the connection string.", json_schema_extra={"ui:widget": "env_var"})
     bucket_url: Optional[str] = Field(
         default=None,
         description="Bucket/path URL for filesystem-shaped storage. Required when destination='filesystem'. Also used as the staging area for destination='databricks'/'athena'.",

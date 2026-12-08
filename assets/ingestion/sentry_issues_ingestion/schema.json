@@ -42,7 +42,8 @@
       "label": "API Token Env Var",
       "type": "string",
       "required": false,
-      "default": "SENTRY_AUTH_TOKEN"
+      "default": "SENTRY_AUTH_TOKEN",
+      "ui:widget": "env_var"
     },
     "query": {
       "description": "Sentry search query. Examples: 'is:unresolved', 'is:resolved age:-24h', 'level:error'. See https://docs.sentry.io/product/sentry-basics/search/ On a partitioned run {partition_key}, {partition_date}, {partition_start} and {partition_end} (and {partition_<dimension>} for multi-partitions) are substituted.",

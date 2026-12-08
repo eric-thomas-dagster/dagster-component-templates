@@ -125,8 +125,8 @@ class CriteoIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    client_id_env_var: str = Field(description="Env var holding the Criteo app's client ID (Criteo Partners Portal, grant type 'Client Credentials').")
-    client_secret_env_var: str = Field(description="Env var holding the Criteo app's client secret.")
+    client_id_env_var: str = Field(description="Env var holding the Criteo app's client ID (Criteo Partners Portal, grant type 'Client Credentials').", json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: str = Field(description="Env var holding the Criteo app's client secret.", json_schema_extra={"ui:widget": "env_var"})
     base_url: str = Field(default="https://api.criteo.com", description="Criteo Marketing Solutions API base URL.")
     api_version: str = Field(default="2026-07", description="Dated API version path segment, e.g. '2026-07'. Criteo's docs did not name a 'current stable' version explicitly at the time this was built -- 2026-07 was the newest non-RC/non-preview version in the live reference index. Override if your account is pinned to an older dated version.")
 
@@ -178,7 +178,7 @@ class CriteoIngestionComponent(Component, Model, Resolvable):
         description="If True with destination set: emit a MaterializeResult and skip DataFrame return. If False: query the destination back into a DataFrame (SQL destinations only).",
     )
     destination_credentials_url: Optional[str] = Field(default=None, description="Inline connection string passed to dlt's destination factory. If unset, dlt resolves credentials from env vars -- see ../DESTINATIONS.md.")
-    destination_credentials_env_var: Optional[str] = Field(default=None, description="Alternative to destination_credentials_url: name of an env var holding the connection string.")
+    destination_credentials_env_var: Optional[str] = Field(default=None, description="Alternative to destination_credentials_url: name of an env var holding the connection string.", json_schema_extra={"ui:widget": "env_var"})
     bucket_url: Optional[str] = Field(
         default=None,
         description="Bucket/path URL for filesystem-shaped storage. Required when destination='filesystem'. Also used as the staging area for destination='databricks'/'athena'.",

@@ -28,7 +28,7 @@ class JiraIssueSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     default_status: str = Field(default="STOPPED", description="'RUNNING' or 'STOPPED'.")
     base_url: str = Field(description="Jira base URL (e.g. https://mycompany.atlassian.net).")
     email: str = Field(description="Atlassian email.")
-    api_token_env_var: str = Field(default="JIRA_API_TOKEN", description="Env var with the Atlassian API token.")
+    api_token_env_var: str = Field(default="JIRA_API_TOKEN", description="Env var with the Atlassian API token.", json_schema_extra={"ui:widget": "env_var"})
     jql: str = Field(description="Base JQL query (e.g. 'project = OPS AND status != Done').")
     fields: List[str] = Field(default=["summary", "status", "priority", "assignee"], description="Fields to fetch per issue.")
 

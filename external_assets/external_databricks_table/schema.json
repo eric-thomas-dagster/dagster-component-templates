@@ -89,7 +89,8 @@
       "label": "Token Env Var",
       "description": "Env var with Databricks personal access token. Only used when create_observation_sensor=True (native path, no resource_key).",
       "required": false,
-      "default": ""
+      "default": "",
+      "ui:widget": "env_var"
     },
     "http_path": {
       "type": "string",

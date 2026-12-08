@@ -199,10 +199,12 @@ class ExternalRabbitmqAsset(dg.Component, dg.Model, dg.Resolvable):
     username_env_var: Optional[str] = Field(
         default=None,
         description="Env var with username. Only used when create_observation_sensor=True.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     password_env_var: Optional[str] = Field(
         default=None,
         description="Env var with password. Only used when create_observation_sensor=True.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     check_interval_seconds: int = Field(
         default=60,

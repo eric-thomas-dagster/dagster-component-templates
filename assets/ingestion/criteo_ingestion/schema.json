@@ -22,13 +22,15 @@
       "type": "string",
       "label": "Client Id Env Var",
       "description": "Env var holding the Criteo app's client ID (Criteo Partners Portal, grant type 'Client Credentials').",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "client_secret_env_var": {
       "type": "string",
       "label": "Client Secret Env Var",
       "description": "Env var holding the Criteo app's client secret.",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "base_url": {
       "type": "string",
@@ -370,7 +372,8 @@
     "destination_credentials_env_var": {
       "type": "string",
       "label": "Destination Credentials Env Var",
-      "description": "Alternative to destination_credentials_url: name of an env var holding the connection string."
+      "description": "Alternative to destination_credentials_url: name of an env var holding the connection string.",
+      "ui:widget": "env_var"
     },
     "bucket_url": {
       "x-dagster-group": "destination",

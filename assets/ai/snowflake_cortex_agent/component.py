@@ -167,10 +167,12 @@ class SnowflakeCortexAgentComponent(Component, Model, Resolvable):
     account_url_env_var: str = Field(
         default="SNOWFLAKE_ACCOUNT_URL",
         description="Env var with `https://<account>.snowflakecomputing.com`.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     auth_token_env_var: str = Field(
         default="SNOWFLAKE_PAT",
         description="Env var with the Snowflake PAT / OAuth bearer token used in the Authorization header.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     temperature: float = Field(default=0.0, description="Sampling temperature.")
     max_tokens: int = Field(default=2048, description="Max tokens per model call.")

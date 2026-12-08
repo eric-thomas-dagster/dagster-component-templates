@@ -182,6 +182,7 @@ class TectonAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     tecton_api_key_env_var: str = Field(
         default="TECTON_API_KEY",
         description="Name of the environment variable holding the Tecton API key.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     tecton_url_env_var: Optional[str] = Field(
         default=None,
@@ -189,6 +190,7 @@ class TectonAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "Name of the environment variable holding the Tecton cluster URL. "
             "Defaults to https://app.tecton.ai when not set."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     # --- Feature view selection -----------------------------------------------

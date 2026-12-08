@@ -205,6 +205,7 @@ class OAuthRestIngestionComponent(Component, Model, Resolvable):
     auth_token_env_var: Optional[str] = Field(
         default=None,
         description="Env var with a pre-minted bearer token. Use when you don't need rotation.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     extra_headers: Optional[Dict[str, str]] = Field(default=None)

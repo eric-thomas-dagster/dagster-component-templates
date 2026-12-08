@@ -48,19 +48,22 @@
       "description": "Env var with the PAT (auth_type=pat).",
       "type": "string",
       "label": "Auth Token Env Var",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "auth_username_env_var": {
       "description": "Env var with username (auth_type=password).",
       "type": "string",
       "label": "Auth Username Env Var",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "auth_password_env_var": {
       "description": "Env var with password (auth_type=password).",
       "type": "string",
       "label": "Auth Password Env Var",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "transport": {
       "type": "string",

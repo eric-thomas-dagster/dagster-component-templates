@@ -67,7 +67,7 @@ class InfluxDBResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     resource_key: str = Field(default="influxdb_resource", description="Resource key.")
     url: str = Field(description="InfluxDB base URL.")
     token: Optional[str] = Field(default=None, description="API token. Set this OR token_env_var.")
-    token_env_var: Optional[str] = Field(default=None, description="Env var with API token.")
+    token_env_var: Optional[str] = Field(default=None, description="Env var with API token.", json_schema_extra={"ui:widget": "env_var"})
     org: Optional[str] = Field(default=None, description="InfluxDB organization (required for v2).")
     bucket: Optional[str] = Field(default=None, description="Default destination bucket.")
     timeout_ms: int = Field(default=30000, ge=100)

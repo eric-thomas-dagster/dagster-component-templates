@@ -198,6 +198,7 @@ class ExternalPulsarAsset(dg.Component, dg.Model, dg.Resolvable):
     jwt_token_env_var: Optional[str] = Field(
         default=None,
         description="Env var with JWT auth token. Only used when create_observation_sensor=True.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     check_interval_seconds: int = Field(
         default=300,

@@ -1345,7 +1345,7 @@ class JudgeVerifierSpec(dg.Model, dg.Resolvable):
     criterion: str = Field(description="Free-text criterion the judge model scores the answer against, e.g. 'the answer directly addresses the question asked and draws no unsupported conclusions'.")
     minimum_score: float = Field(default=0.7, description="Minimum score (0.0-1.0) for this verifier to pass.")
     model_id: str = Field(alias="model", default="gpt-4o-mini", description="litellm model string (e.g. gpt-4o, claude-haiku-4-5-20251001).")
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the provider API key.")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the provider API key.", json_schema_extra={"ui:widget": "env_var"})
     severity: Literal["blocking", "warning"] = Field(
         default="blocking",
         description=(

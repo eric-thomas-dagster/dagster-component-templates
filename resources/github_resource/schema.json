@@ -19,7 +19,8 @@
       "type": "string",
       "label": "Token Env Var",
       "description": "Env var holding a GitHub personal access token.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "api_base_url": {
       "type": "string",

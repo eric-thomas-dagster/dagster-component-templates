@@ -35,9 +35,10 @@ class SiffletCheckComponent(dg.Component, dg.Model, dg.Resolvable):
 
     asset_key: str = Field(description="Asset key to attach this check to")
     sifflet_tenant_env_var: str = Field(
-        description="Env var with Sifflet tenant name (e.g. 'mycompany' from mycompany.siffletdata.com)"
+        description="Env var with Sifflet tenant name (e.g. 'mycompany' from mycompany.siffletdata.com)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
-    api_token_env_var: str = Field(description="Env var with Sifflet API token")
+    api_token_env_var: str = Field(description="Env var with Sifflet API token", json_schema_extra={"ui:widget": "env_var"})
     monitor_id: str = Field(
         description="UUID of the Sifflet monitor to run. Find in Sifflet UI: Monitor → Details → ID."
     )

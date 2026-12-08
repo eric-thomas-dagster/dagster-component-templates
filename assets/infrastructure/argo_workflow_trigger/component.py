@@ -430,10 +430,12 @@ class ArgoWorkflowTriggerComponent(dg.Component, dg.Model, dg.Resolvable):
     host_env_var: str = Field(
         default="ARGO_SERVER_URL",
         description="Env var with the Argo Server URL (used when demo_mode=false).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     token_env_var: Optional[str] = Field(
         default="ARGO_TOKEN",
         description="Env var with the bearer token. Leave empty for anonymous-read clusters.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     verify_ssl: bool = Field(default=True, description="Verify TLS certs.")
     request_timeout_seconds: int = Field(default=60, ge=1)

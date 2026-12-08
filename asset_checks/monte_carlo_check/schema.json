@@ -20,13 +20,15 @@
       "type": "string",
       "label": "Mcd Id Env Var",
       "description": "Env var with Monte Carlo API key ID",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "mcd_token_env_var": {
       "type": "string",
       "label": "Mcd Token Env Var",
       "description": "Env var with Monte Carlo API token",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "rule_uuid": {
       "type": "string",

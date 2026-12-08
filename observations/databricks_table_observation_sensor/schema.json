@@ -51,7 +51,8 @@
       "type": "string",
       "label": "Token Env Var",
       "description": "Env var with Databricks personal access token",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "http_path": {
       "type": "string",

@@ -204,6 +204,7 @@ class SapHanaIngestionComponent(Component, Model, Resolvable):
             "(e.g. `hana://user:pwd@host:443?encrypt=true`). "
             "If unset, uses the individual host/port/user fields."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     host: Optional[str] = Field(
@@ -221,6 +222,7 @@ class SapHanaIngestionComponent(Component, Model, Resolvable):
     password_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding the user's password. Required if connection_url_env_var unset.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     encrypt: bool = Field(default=True, description="TLS — required for HANA Cloud")
     validate_certificate: bool = Field(default=True, description="Verify the server certificate")

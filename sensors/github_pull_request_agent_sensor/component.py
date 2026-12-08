@@ -676,7 +676,7 @@ class GithubPullRequestAgentSensorComponent(dg.Component, dg.Model, dg.Resolvabl
     sensor_name: str = Field(default="github_pull_request_agent_sensor", description="Unique sensor name.")
     asset_keys: List[str] = Field(description="Agent asset(s) to launch for each new/updated pull request (e.g. a PR-reviewer asset + its Slack-reply asset).")
     repo: str = Field(description="GitHub repository to watch, 'owner/repo'.")
-    token_env_var: str = Field(default="GITHUB_TOKEN", description="Env var holding a GitHub token with read access to pull requests.")
+    token_env_var: str = Field(default="GITHUB_TOKEN", description="Env var holding a GitHub token with read access to pull requests.", json_schema_extra={"ui:widget": "env_var"})
     api_base_url: str = Field(default="https://api.github.com", description="API base URL. Change for GitHub Enterprise Server.")
     branch_prefix: str = Field(
         default="agent/",
@@ -717,7 +717,7 @@ class GithubPullRequestAgentSensorComponent(dg.Component, dg.Model, dg.Resolvabl
         ),
     )
     slack_channel: Optional[str] = Field(default=None, description="platform='slack' (required then). Channel to announce new/updated pull requests in (either `C123ABC456` id or `#channel-name`).")
-    slack_bot_token_env_var: str = Field(default="SLACK_BOT_TOKEN", description="platform='slack'. Env var holding the bot's `xoxb-...` token. Needs `chat:write` + `reactions:read` + `reactions:write` + `channels:history`/`groups:history`.")
+    slack_bot_token_env_var: str = Field(default="SLACK_BOT_TOKEN", description="platform='slack'. Env var holding the bot's `xoxb-...` token. Needs `chat:write` + `reactions:read` + `reactions:write` + `channels:history`/`groups:history`.", json_schema_extra={"ui:widget": "env_var"})
     approve_emoji: str = Field(default="white_check_mark", description="platform='slack'. Emoji name (no colons) a reaction-based approval uses.")
     reject_emoji: str = Field(default="x", description="platform='slack'. Emoji name (no colons) a reaction-based rejection uses.")
     approver_allowlist: Optional[List[str]] = Field(
@@ -726,10 +726,10 @@ class GithubPullRequestAgentSensorComponent(dg.Component, dg.Model, dg.Resolvabl
     )
     teams_team_id: Optional[str] = Field(default=None, description="platform='teams' (required then). Teams team id (Teams client -> team -> ... -> Get link).")
     teams_channel_id: Optional[str] = Field(default=None, description="platform='teams' (required then). Teams channel id inside the team (e.g. '19:xxx@thread.tacv2').")
-    teams_tenant_id_env_var: str = Field(default="TEAMS_TENANT_ID", description="platform='teams'. Env var holding the Azure AD tenant id.")
-    teams_client_id_env_var: str = Field(default="TEAMS_CLIENT_ID", description="platform='teams'. Env var holding the Azure AD app registration client id.")
-    teams_client_secret_env_var: str = Field(default="TEAMS_CLIENT_SECRET", description="platform='teams'. Env var holding the Azure AD app registration client secret.")
-    teams_refresh_token_env_var: str = Field(default="TEAMS_REFRESH_TOKEN", description="platform='teams'. Env var holding the OAuth refresh token.")
+    teams_tenant_id_env_var: str = Field(default="TEAMS_TENANT_ID", description="platform='teams'. Env var holding the Azure AD tenant id.", json_schema_extra={"ui:widget": "env_var"})
+    teams_client_id_env_var: str = Field(default="TEAMS_CLIENT_ID", description="platform='teams'. Env var holding the Azure AD app registration client id.", json_schema_extra={"ui:widget": "env_var"})
+    teams_client_secret_env_var: str = Field(default="TEAMS_CLIENT_SECRET", description="platform='teams'. Env var holding the Azure AD app registration client secret.", json_schema_extra={"ui:widget": "env_var"})
+    teams_refresh_token_env_var: str = Field(default="TEAMS_REFRESH_TOKEN", description="platform='teams'. Env var holding the OAuth refresh token.", json_schema_extra={"ui:widget": "env_var"})
     teams_approve_reaction: str = Field(default="like", description="platform='teams'. Reaction type for a reaction-based approval. One of: like, heart, laugh, surprised, sad, angry (Graph's full reaction set).")
     teams_reject_reaction: str = Field(default="angry", description="platform='teams'. Reaction type for a reaction-based rejection.")
     teams_approver_allowlist: Optional[List[str]] = Field(

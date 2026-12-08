@@ -54,7 +54,8 @@
       "description": "Env var with the judge LLM's API key.",
       "type": "string",
       "label": "Judge API Key Env Var",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "temperature": {
       "description": "Judge sampling temperature (keep low for consistent scoring).",

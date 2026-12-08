@@ -15,13 +15,15 @@
       "type": "string",
       "label": "OTLP Endpoint Env Var",
       "description": "Env var with OTLP/HTTP base URL — /v1/metrics is appended.",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "otlp_headers_env_var": {
       "type": "string",
       "label": "OTLP Headers Env Var",
       "description": "Env var with comma-separated k=v,k=v headers.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "service_name": {
       "description": "OTLP resource attribute `service.name`.",

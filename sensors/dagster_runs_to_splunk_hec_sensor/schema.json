@@ -14,13 +14,15 @@
       "type": "string",
       "label": "HEC URL Env Var",
       "description": "Env var with Splunk HEC endpoint.",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "hec_token_env_var": {
       "type": "string",
       "label": "HEC Token Env Var",
       "description": "Env var with Splunk HEC token.",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "index": {
       "type": "string",

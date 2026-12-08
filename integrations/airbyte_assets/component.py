@@ -12,8 +12,8 @@ class AirbyteAssetsComponent(dg.Component, dg.Model, dg.Resolvable):
     """Import each Airbyte connection as a Dagster external asset via dagster-airbyte."""
 
     workspace_id: str = Field(description="Airbyte Cloud workspace ID.")
-    client_id_env_var: str = Field(default="AIRBYTE_CLIENT_ID", description="Env var with the Airbyte client_id.")
-    client_secret_env_var: str = Field(default="AIRBYTE_CLIENT_SECRET", description="Env var with the Airbyte client_secret.")
+    client_id_env_var: str = Field(default="AIRBYTE_CLIENT_ID", description="Env var with the Airbyte client_id.", json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: str = Field(default="AIRBYTE_CLIENT_SECRET", description="Env var with the Airbyte client_secret.", json_schema_extra={"ui:widget": "env_var"})
     connection_filter: Optional[List[str]] = Field(default=None, description="Optional list of connection_ids to include.")
     group_name: str = Field(default="airbyte", description="Asset group for the imported connections.")
 

@@ -123,7 +123,7 @@ class WarehouseUnionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Output Dagster asset name")
     database_url: Optional[str] = Field(default=None)
-    database_url_env_var: Optional[str] = Field(default=None)
+    database_url_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
     dialect: str = Field(description=f"SQL dialect: one of {sorted(_SUPPORTED_DIALECTS)}.")
     upstream_tables: List[str] = Field(description="List of table names to union (≥ 2).")
     output_table: str = Field(description="Destination table name")

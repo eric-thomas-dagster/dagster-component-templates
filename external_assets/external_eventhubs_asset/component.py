@@ -196,6 +196,7 @@ class ExternalEventHubsAsset(dg.Component, dg.Model, dg.Resolvable):
     connection_string_env_var: Optional[str] = Field(
         default=None,
         description="Env var with connection string. Only used when create_observation_sensor=True.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     check_interval_seconds: int = Field(
         default=300,

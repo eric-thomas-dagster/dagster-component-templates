@@ -635,6 +635,7 @@ class SalesforceResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     password_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding the Salesforce password. Required when auth_mode='password'.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     security_token_env_var: Optional[str] = Field(
         default=None,
@@ -643,6 +644,7 @@ class SalesforceResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             "Appended to the password at auth time. Required for IP-restricted "
             "orgs; leave unset for orgs with IP-relaxed access."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     consumer_secret_env_var: Optional[str] = Field(
         default=None,
@@ -650,6 +652,7 @@ class SalesforceResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             "Env var holding the Connected App Consumer Secret. Required when "
             "auth_mode='password'. Not used for JWT Bearer."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     # Shared
@@ -658,6 +661,7 @@ class SalesforceResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             "Env var holding the Connected App Consumer Key (from Setup → App Manager). "
             "Required for both auth modes."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     # JWT Bearer fields
@@ -669,6 +673,7 @@ class SalesforceResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             "matching cert has been uploaded to the Connected App under Digital "
             "Certificates. Required when auth_mode='jwt_bearer'."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     jwt_subject: Optional[str] = Field(
         default=None,

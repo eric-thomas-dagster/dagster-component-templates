@@ -46,13 +46,15 @@
       "description": "Per-tool API key env var override (defaults to component-level).",
       "type": "string",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "api_base_env_var": {
       "label": "API Base Env Var",
       "description": "Per-tool base URL env var override — e.g., set to `VERCEL_AI_GATEWAY_URL` for a search-capable route. Defaults to component-level.",
       "type": "string",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "temperature": {
       "description": "LLM temperature.",

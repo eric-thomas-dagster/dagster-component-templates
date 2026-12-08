@@ -288,11 +288,11 @@ class DataframeToRedshiftComponent(Component, Model, Resolvable):
     schema_name: str = Field(
         alias="schema",
         default="public", description="Redshift schema")
-    host_env_var: str = Field(default="REDSHIFT_HOST", description="Env var containing Redshift host")
+    host_env_var: str = Field(default="REDSHIFT_HOST", description="Env var containing Redshift host", json_schema_extra={"ui:widget": "env_var"})
     port: int = Field(default=5439, description="Redshift port")
-    database_env_var: str = Field(default="REDSHIFT_DATABASE", description="Env var containing Redshift database name")
-    user_env_var: str = Field(default="REDSHIFT_USER", description="Env var containing Redshift user")
-    password_env_var: str = Field(default="REDSHIFT_PASSWORD", description="Env var containing Redshift password")
+    database_env_var: str = Field(default="REDSHIFT_DATABASE", description="Env var containing Redshift database name", json_schema_extra={"ui:widget": "env_var"})
+    user_env_var: str = Field(default="REDSHIFT_USER", description="Env var containing Redshift user", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: str = Field(default="REDSHIFT_PASSWORD", description="Env var containing Redshift password", json_schema_extra={"ui:widget": "env_var"})
     if_exists: str = Field(default="replace", description="Behavior if table exists: 'replace', 'append', 'fail', or 'upsert' (requires upsert_key_columns)")
     upsert_key_columns: Optional[List[str]] = Field(
         default=None,

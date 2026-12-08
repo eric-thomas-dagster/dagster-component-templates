@@ -20,13 +20,15 @@
       "description": "Env var with the Airbyte client_id.",
       "type": "string",
       "label": "Client Id Env Var",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "client_secret_env_var": {
       "description": "Env var with the Airbyte client_secret.",
       "type": "string",
       "label": "Client Secret Env Var",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "connection_filter": {
       "description": "Optional list of connection_ids to include.",

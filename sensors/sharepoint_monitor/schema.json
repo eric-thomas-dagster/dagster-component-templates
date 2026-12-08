@@ -33,14 +33,16 @@
       "label": "Tenant Id Env Var",
       "description": "Env var with Azure tenant ID. Required unless resource_key is set.",
       "required": false,
-      "x-dagster-required-unless": "resource_key"
+      "x-dagster-required-unless": "resource_key",
+      "ui:widget": "env_var"
     },
     "client_id_env_var": {
       "type": "string",
       "label": "Client Id Env Var",
       "description": "Env var with Azure app client ID. Required unless resource_key is set.",
       "required": false,
-      "x-dagster-required-unless": "resource_key"
+      "x-dagster-required-unless": "resource_key",
+      "ui:widget": "env_var"
     },
     "client_secret_env_var": {
       "type": "string",

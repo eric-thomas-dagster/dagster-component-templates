@@ -20,13 +20,15 @@
       "description": "Env var with the Fivetran API key.",
       "type": "string",
       "label": "Api Key Env Var",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "api_secret_env_var": {
       "description": "Env var with the Fivetran API secret.",
       "type": "string",
       "label": "Api Secret Env Var",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "connector_filter": {
       "description": "Optional list of connector_ids to include.",

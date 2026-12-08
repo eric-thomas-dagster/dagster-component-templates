@@ -598,7 +598,8 @@ else:
         """
 
         api_token_env_var: str = dg.Field(
-            description="Env var containing the HCP Terraform API token"
+            description="Env var containing the HCP Terraform API token",
+            json_schema_extra={"ui:widget": "env_var"},
         )
         organization: str = dg.Field(
             description="HCP Terraform organization name"

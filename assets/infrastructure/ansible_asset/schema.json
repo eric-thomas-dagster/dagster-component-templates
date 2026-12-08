@@ -109,7 +109,8 @@
       "label": "Ssh Private Key Env Var",
       "description": "Name of an environment variable containing an SSH private key (PEM). The component writes it to a temp file with 0600 permissions and sets ANSIBLE_PRIVATE_KEY_FILE for the subprocess.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "check_mode": {
       "type": "boolean",

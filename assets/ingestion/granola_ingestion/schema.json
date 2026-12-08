@@ -22,7 +22,8 @@
       "type": "string",
       "label": "Api Key Env Var",
       "description": "Env var holding the Granola Personal API key (prefixed 'grn_'). Create one under Settings > Connectors > API keys in the Granola app -- a workspace admin must first enable 'Allow personal API keys' org-wide; requires a Business/Enterprise plan.",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "folder_id": {
       "type": "string",
@@ -335,7 +336,8 @@
       "type": "string",
       "label": "Destination Credentials Env Var",
       "description": "Alternative to destination_credentials_url: name of an env var holding the connection string.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "bucket_url": {
       "x-dagster-group": "destination",

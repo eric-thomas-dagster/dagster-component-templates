@@ -148,6 +148,7 @@ class HuggingfacePipelineComponent(Component, Model, Resolvable):
             "Env var holding the HuggingFace token. Required for "
             "mode=inference_api or for gated models in local mode."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     pipeline_kwargs: Optional[Dict[str, Any]] = Field(
         default=None,

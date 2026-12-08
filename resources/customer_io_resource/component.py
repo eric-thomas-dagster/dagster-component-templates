@@ -26,8 +26,10 @@ class CustomerIoResource(dg.ConfigurableResource):
     """Customer.io Track API workhorse — auth + typed batch operations."""
 
     site_id_env_var: str = Field(default="CUSTOMER_IO_SITE_ID",
+    json_schema_extra={"ui:widget": "env_var"},
         description="Env var holding your Customer.io Site ID.")
     api_key_env_var: str = Field(default="CUSTOMER_IO_API_KEY",
+    json_schema_extra={"ui:widget": "env_var"},
         description="Env var holding your Customer.io Track API key.")
     base_url: str = Field(default="https://track.customer.io",
         description="Customer.io Track API base URL. Use https://track-eu.customer.io for EU workspaces.")
@@ -121,8 +123,8 @@ class CustomerIoResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """Register a CustomerIoResource under a resource key for downstream Customer.io components."""
 
     resource_key: str = Field(default="customer_io")
-    site_id_env_var: str = Field(default="CUSTOMER_IO_SITE_ID")
-    api_key_env_var: str = Field(default="CUSTOMER_IO_API_KEY")
+    site_id_env_var: str = Field(default="CUSTOMER_IO_SITE_ID", json_schema_extra={"ui:widget": "env_var"})
+    api_key_env_var: str = Field(default="CUSTOMER_IO_API_KEY", json_schema_extra={"ui:widget": "env_var"})
     base_url: str = Field(default="https://track.customer.io")
     request_timeout_seconds: int = Field(default=30)
 

@@ -699,7 +699,7 @@ class ContextSqlToolServerComponent(dg.Component, dg.Model, dg.Resolvable):
     context_repo: Optional[str] = Field(default=None, description="GitHub repository the context definitions live in, 'owner/repo'. Set exactly one of context_repo / context_local_dir.")
     context_ref: str = Field(default="main", description="Branch (or tag/SHA) context_repo's definitions are read from.")
     context_path: str = Field(default="context", description="Path, within context_repo, to the directory containing tables/*.yaml and metrics/*.yaml.")
-    context_github_token_env_var: Optional[str] = Field(default=None, description="Env var holding a GitHub token for reading context_repo. Unset: unauthenticated (fine for a public repo, rate-limited).")
+    context_github_token_env_var: Optional[str] = Field(default=None, description="Env var holding a GitHub token for reading context_repo. Unset: unauthenticated (fine for a public repo, rate-limited).", json_schema_extra={"ui:widget": "env_var"})
     context_local_dir: Optional[str] = Field(
         default=None,
         description=(

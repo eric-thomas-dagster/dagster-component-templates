@@ -33,7 +33,7 @@ class FirestoreResourceComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: str = Field(default="firestore_resource", description="Key used to register this resource. Other components reference it via resource_key.")
     project: str = Field(description="GCP project ID")
-    gcp_credentials_env_var: Optional[str] = Field(default=None, description="Environment variable holding service account JSON. Leave empty to use Application Default Credentials.")
+    gcp_credentials_env_var: Optional[str] = Field(default=None, description="Environment variable holding service account JSON. Leave empty to use Application Default Credentials.", json_schema_extra={"ui:widget": "env_var"})
     database: str = Field(default="(default)", description="Firestore database ID. '(default)' targets the default database.")
 
     @classmethod

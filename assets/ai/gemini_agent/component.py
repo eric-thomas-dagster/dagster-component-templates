@@ -310,7 +310,7 @@ class GeminiAgentComponent(Component, Model, Resolvable):
         default="gemini-2.5-flash",
         description="Gemini model id (e.g. gemini-2.5-pro, gemini-2.5-flash, gemini-2.5-flash-lite).",
     )
-    api_key_env_var: str = Field(default="GEMINI_API_KEY", description="Env var with the Gemini API key.")
+    api_key_env_var: str = Field(default="GEMINI_API_KEY", description="Env var with the Gemini API key.", json_schema_extra={"ui:widget": "env_var"})
     temperature: float = Field(default=0.0, description="Sampling temperature.")
     max_output_tokens: int = Field(default=2048, description="Max output tokens per model call.")
     thinking_budget: Optional[int] = Field(

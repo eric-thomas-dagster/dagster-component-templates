@@ -78,19 +78,22 @@
       "type": "string",
       "label": "Auth Username Env Var",
       "description": "Required for auth_type='basic'.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "auth_password_env_var": {
       "type": "string",
       "label": "Auth Password Env Var",
       "description": "Required for auth_type='basic'.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "auth_token_env_var": {
       "type": "string",
       "label": "Auth Token Env Var",
       "description": "Required for auth_type='bearer'.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "oauth2_token_url": {
       "type": "string",
@@ -102,13 +105,15 @@
       "type": "string",
       "label": "Oauth2 Client Id Env Var",
       "description": "Env var holding the OAuth2 client ID. Required for auth_type='oauth2_client_credentials'.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "oauth2_client_secret_env_var": {
       "type": "string",
       "label": "Oauth2 Client Secret Env Var",
       "description": "Env var holding the OAuth2 client secret. Required for auth_type='oauth2_client_credentials'.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "oauth2_scope": {
       "type": "string",

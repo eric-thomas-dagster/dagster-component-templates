@@ -59,14 +59,16 @@
       "label": "Account Env Var",
       "description": "Env var containing Snowflake account identifier",
       "required": false,
-      "default": "SNOWFLAKE_ACCOUNT"
+      "default": "SNOWFLAKE_ACCOUNT",
+      "ui:widget": "env_var"
     },
     "user_env_var": {
       "type": "string",
       "label": "User Env Var",
       "description": "Env var containing Snowflake user",
       "required": false,
-      "default": "SNOWFLAKE_USER"
+      "default": "SNOWFLAKE_USER",
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "type": "string",
@@ -286,19 +288,22 @@
       "type": "string",
       "label": "Private Key File Env Var",
       "description": "Env var holding the path to a PEM RSA private key file (for authenticator='SNOWFLAKE_JWT').",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "private_key_file_pwd_env_var": {
       "type": "string",
       "label": "Private Key File Pwd Env Var",
       "description": "Env var holding the passphrase for an encrypted private key file (optional).",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "token_env_var": {
       "type": "string",
       "label": "Token Env Var",
       "description": "Env var holding an OAuth / PAT token (with authenticator='oauth' or PAT).",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "backfill_policy": {
       "type": "string",

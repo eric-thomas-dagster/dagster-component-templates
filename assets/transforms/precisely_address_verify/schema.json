@@ -65,14 +65,16 @@
       "label": "Client ID Env Var",
       "required": false,
       "description": "Env var with Precisely OAuth2 client_id.",
-      "default": "PRECISELY_CLIENT_ID"
+      "default": "PRECISELY_CLIENT_ID",
+      "ui:widget": "env_var"
     },
     "client_secret_env_var": {
       "type": "string",
       "label": "Client Secret Env Var",
       "required": false,
       "description": "Env var with Precisely OAuth2 client_secret.",
-      "default": "PRECISELY_CLIENT_SECRET"
+      "default": "PRECISELY_CLIENT_SECRET",
+      "ui:widget": "env_var"
     },
     "token_url": {
       "type": "string",

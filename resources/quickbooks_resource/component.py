@@ -35,9 +35,9 @@ class QuickBooksResource(dg.ConfigurableResource):
     refresh-token flow; every request is scoped to `realm_id`."""
 
     realm_id: str = Field(description="QuickBooks company/tenant id (realmId).")
-    client_id_env_var: str = Field(description="Env var with OAuth2 Client ID")
-    client_secret_env_var: str = Field(description="Env var with OAuth2 Client Secret")
-    refresh_token_env_var: str = Field(description="Env var with OAuth2 Refresh Token")
+    client_id_env_var: str = Field(description="Env var with OAuth2 Client ID", json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: str = Field(description="Env var with OAuth2 Client Secret", json_schema_extra={"ui:widget": "env_var"})
+    refresh_token_env_var: str = Field(description="Env var with OAuth2 Refresh Token", json_schema_extra={"ui:widget": "env_var"})
     minor_version: int = Field(
         default=75,
         description="QuickBooks API minor version (appended to every request).",
@@ -113,9 +113,9 @@ class QuickBooksResourceComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: str = Field(default="quickbooks", description="Dagster resource key")
     realm_id: str = Field(description="QuickBooks company/tenant id (realmId).")
-    client_id_env_var: str = Field(description="Env var with OAuth2 Client ID")
-    client_secret_env_var: str = Field(description="Env var with OAuth2 Client Secret")
-    refresh_token_env_var: str = Field(description="Env var with OAuth2 Refresh Token")
+    client_id_env_var: str = Field(description="Env var with OAuth2 Client ID", json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: str = Field(description="Env var with OAuth2 Client Secret", json_schema_extra={"ui:widget": "env_var"})
+    refresh_token_env_var: str = Field(description="Env var with OAuth2 Refresh Token", json_schema_extra={"ui:widget": "env_var"})
     minor_version: int = Field(default=75, description="QuickBooks API minor version.")
 
     @classmethod

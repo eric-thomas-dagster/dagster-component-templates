@@ -32,14 +32,16 @@
       "type": "string",
       "label": "Account Name Env Var",
       "required": false,
-      "default": "AZURE_STORAGE_ACCOUNT"
+      "default": "AZURE_STORAGE_ACCOUNT",
+      "ui:widget": "env_var"
     },
     "account_key_env_var": {
       "description": "Env var holding the account key. Omit to use DefaultAzureCredential (Entra OAuth).",
       "type": "string",
       "label": "Account Key Env Var",
       "required": false,
-      "default": "AZURE_STORAGE_ACCOUNT_KEY"
+      "default": "AZURE_STORAGE_ACCOUNT_KEY",
+      "ui:widget": "env_var"
     },
     "partition_key_column": {
       "description": "DataFrame column that maps to PartitionKey on each entity",

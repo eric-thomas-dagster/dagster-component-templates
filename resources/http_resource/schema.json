@@ -138,7 +138,8 @@
       "type": "string",
       "label": "Connection Uri Env Var",
       "description": "Env var holding an Airflow-style connection URI ('https://login:password@host:port/path?...') as an alternative to setting base_url/auth_* individually. base_url, if also set, wins; otherwise base_url is derived from the URI's scheme+host+port+path, and a login/password in the URI is used for basic auth unless auth_type/auth_header_env_var is explicitly set to something else.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     }
   },
   "tags": [

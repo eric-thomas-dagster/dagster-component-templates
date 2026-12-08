@@ -59,7 +59,8 @@
       "description": "Env var with the Zendesk API token.",
       "type": "string",
       "label": "Api Token Env Var",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "statuses": {
       "description": "Optional ticket statuses to filter on (e.g. ['new', 'open']).",

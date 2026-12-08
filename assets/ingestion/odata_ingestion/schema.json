@@ -104,19 +104,22 @@
       "description": "Env var with username (auth_type=basic).",
       "type": "string",
       "label": "Auth Username Env Var",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "auth_password_env_var": {
       "description": "Env var with password (auth_type=basic).",
       "type": "string",
       "label": "Auth Password Env Var",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "auth_token_env_var": {
       "description": "Env var with bearer token (auth_type=bearer).",
       "type": "string",
       "label": "Auth Token Env Var",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "extra_headers": {
       "description": "Extra HTTP headers. Useful for SAP CSRF tokens, sap-client routing (`sap-client: 100`), or Datasphere `x-sap-cf-token`.",

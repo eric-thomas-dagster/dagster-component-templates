@@ -465,9 +465,9 @@ class SnapLogicProjectComponent(dg.Component, dg.Model, dg.Resolvable):
         default="basic",
         description="'basic' (email+password) or 'jwt' (bearer token) -- both confirmed in SnapLogic's public API docs.",
     )
-    email_env_var: Optional[str] = Field(default=None, description="Env var holding the SnapLogic account email (auth_mode=basic).")
-    password_env_var: Optional[str] = Field(default=None, description="Env var holding the SnapLogic account password (auth_mode=basic).")
-    jwt_token_env_var: Optional[str] = Field(default=None, description="Env var holding a SnapLogic JWT bearer token (auth_mode=jwt).")
+    email_env_var: Optional[str] = Field(default=None, description="Env var holding the SnapLogic account email (auth_mode=basic).", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: Optional[str] = Field(default=None, description="Env var holding the SnapLogic account password (auth_mode=basic).", json_schema_extra={"ui:widget": "env_var"})
+    jwt_token_env_var: Optional[str] = Field(default=None, description="Env var holding a SnapLogic JWT bearer token (auth_mode=jwt).", json_schema_extra={"ui:widget": "env_var"})
 
     tasks: List[SnapLogicTriggeredTask] = Field(
         description=(

@@ -41,6 +41,7 @@ class GoogleSheetsResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     gcp_credentials_env_var: str = Field(
         description="Env var holding GCP service account JSON string",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     scopes: Optional[str] = Field(
         default="https://www.googleapis.com/auth/spreadsheets",

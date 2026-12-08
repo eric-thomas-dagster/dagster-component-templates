@@ -14,13 +14,15 @@
       "type": "string",
       "label": "Base URL Env Var",
       "description": "Env var with InfluxDB base URL.",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "token_env_var": {
       "type": "string",
       "label": "Token Env Var",
       "description": "Env var with the InfluxDB write token.",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "org": {
       "type": "string",

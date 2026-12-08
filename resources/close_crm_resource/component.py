@@ -334,6 +334,7 @@ class CloseCrmResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             "Env var holding the Close API key. Sent as the HTTP Basic "
             "username with a blank password (Close's standard REST auth)."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     base_url: str = Field(
         default="https://api.close.com/api/v1",

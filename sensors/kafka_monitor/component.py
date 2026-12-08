@@ -92,12 +92,14 @@ class KafkaMonitorSensorComponent(Component, Model, Resolvable):
 
     sasl_username_env_var: Optional[str] = Field(
         default=None,
-        description="Name of the environment variable containing the SASL username"
+        description="Name of the environment variable containing the SASL username",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     sasl_password_env_var: Optional[str] = Field(
         default=None,
-        description="Name of the environment variable containing the SASL password"
+        description="Name of the environment variable containing the SASL password",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     resource_key: Optional[str] = Field(

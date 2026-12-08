@@ -54,7 +54,8 @@
       "label": "Password Env Var",
       "description": "Environment variable holding the Oracle password",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "schema_name": {
       "type": "string",

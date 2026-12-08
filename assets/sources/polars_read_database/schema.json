@@ -30,7 +30,8 @@
     "connection_uri_env_var": {
       "type": "string",
       "label": "Connection URI Env Var",
-      "description": "Set this OR connection_uri."
+      "description": "Set this OR connection_uri.",
+      "ui:widget": "env_var"
     },
     "output_type": {
       "description": "'polars' (default) or 'pandas'. Auto-converts at boundary if pandas.",

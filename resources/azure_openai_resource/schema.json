@@ -35,25 +35,29 @@
       "type": "string",
       "label": "Api Key Env Var",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "tenant_id_env_var": {
       "type": "string",
       "label": "Tenant Id Env Var",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "client_id_env_var": {
       "type": "string",
       "label": "Client Id Env Var",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "client_secret_env_var": {
       "type": "string",
       "label": "Client Secret Env Var",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     }
   }
 }

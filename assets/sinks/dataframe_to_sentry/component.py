@@ -96,6 +96,7 @@ class DataframeToSentryComponent(Component, Model, Resolvable):
     dsn_env_var: str = Field(
         default="SENTRY_DSN",
         description="Env var holding the Sentry DSN. Format: 'https://<key>@sentry.io/<project_id>'.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     environment: Optional[str] = Field(
         default=None,

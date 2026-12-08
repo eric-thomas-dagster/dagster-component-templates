@@ -539,9 +539,9 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
 
-    azure_account_name_env_var: Optional[str] = Field(default=None, description="Only used when source_path or sink_path is an abfs://.../abfss://... URI.")
-    azure_account_key_env_var: Optional[str] = Field(default=None, description="Only used when source_path or sink_path is an abfs://.../abfss://... URI (ignored if azure_connection_string_env_var is also set).")
-    azure_connection_string_env_var: Optional[str] = Field(default=None, description="Only used when source_path or sink_path is an abfs://.../abfss://... URI. Takes precedence over azure_account_key_env_var.")
+    azure_account_name_env_var: Optional[str] = Field(default=None, description="Only used when source_path or sink_path is an abfs://.../abfss://... URI.", json_schema_extra={"ui:widget": "env_var"})
+    azure_account_key_env_var: Optional[str] = Field(default=None, description="Only used when source_path or sink_path is an abfs://.../abfss://... URI (ignored if azure_connection_string_env_var is also set).", json_schema_extra={"ui:widget": "env_var"})
+    azure_connection_string_env_var: Optional[str] = Field(default=None, description="Only used when source_path or sink_path is an abfs://.../abfss://... URI. Takes precedence over azure_account_key_env_var.", json_schema_extra={"ui:widget": "env_var"})
 
     verify_manifest: Optional[Dict[str, Any]] = Field(
         default=None,

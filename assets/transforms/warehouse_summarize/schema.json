@@ -29,7 +29,8 @@
     "database_url_env_var": {
       "type": "string",
       "label": "Database URL Env Var",
-      "description": "Env var with the warehouse SQLAlchemy URL. Set this OR database_url."
+      "description": "Env var with the warehouse SQLAlchemy URL. Set this OR database_url.",
+      "ui:widget": "env_var"
     },
     "dialect": {
       "type": "string",

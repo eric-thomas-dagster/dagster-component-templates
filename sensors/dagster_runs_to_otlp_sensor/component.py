@@ -90,10 +90,12 @@ class DagsterRunsToOtlpSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     sensor_name: str = Field(description="Dagster sensor name.")
     otlp_endpoint_env_var: str = Field(
         description="Env var with OTLP/HTTP endpoint base URL (e.g. https://api.honeycomb.io). The /v1/logs path is appended.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     otlp_headers_env_var: Optional[str] = Field(
         default=None,
         description="Env var with comma-separated HTTP headers (OTel convention: `x-honeycomb-team=<key>,x-honeycomb-dataset=dagster`).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     service_name: str = Field(
         default="dagster",

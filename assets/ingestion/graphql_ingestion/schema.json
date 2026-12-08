@@ -219,7 +219,8 @@
       "label": "Database Url Env Var",
       "description": "Env var name holding the SQLAlchemy database connection URL. Set this OR resource_key.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "resource_key": {
       "type": "string",
@@ -232,13 +233,15 @@
       "type": "string",
       "label": "Endpoint Env Var",
       "description": "Env var name holding the GraphQL endpoint URL.",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "api_key_env_var": {
       "type": "string",
       "label": "Api Key Env Var",
       "description": "Env var name holding the API key / token. Omit to disable auth.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "auth_header": {
       "type": "string",

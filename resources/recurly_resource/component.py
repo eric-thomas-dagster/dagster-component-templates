@@ -28,7 +28,7 @@ class RecurlyResource(dg.ConfigurableResource):
     blank password); every request pins a dated API version via the
     Accept header."""
 
-    api_key_env_var: str = Field(description="Env var with the Recurly PRIVATE API key.")
+    api_key_env_var: str = Field(description="Env var with the Recurly PRIVATE API key.", json_schema_extra={"ui:widget": "env_var"})
     api_version: str = Field(
         default="2021-02-25",
         description="Recurly dated API version (sent as 'application/vnd.recurly.v<version>+json').",
@@ -77,7 +77,7 @@ class RecurlyResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """Register a RecurlyResource for use by other components."""
 
     resource_key: str = Field(default="recurly", description="Dagster resource key")
-    api_key_env_var: str = Field(description="Env var with the Recurly PRIVATE API key.")
+    api_key_env_var: str = Field(description="Env var with the Recurly PRIVATE API key.", json_schema_extra={"ui:widget": "env_var"})
     api_version: str = Field(default="2021-02-25", description="Recurly dated API version.")
 
     @classmethod

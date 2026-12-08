@@ -169,6 +169,7 @@ class SqlTransformComponent(dg.Component, dg.Model, dg.Resolvable):
             "BIGQUERY_URL, REDSHIFT_URL, POSTGRES_URL, or DATABASE_URL (default) "
             "pointed at a local file for a zero-setup demo, e.g. 'duckdb:///demo.db'."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     destination_table: Optional[str] = Field(
         default=None,

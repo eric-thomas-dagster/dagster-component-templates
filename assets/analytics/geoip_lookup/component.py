@@ -407,11 +407,13 @@ class GeoIpLookupComponent(Component, Model, Resolvable):
     account_id_env_var: str = Field(
         default="MAXMIND_ACCOUNT_ID",
         description="Environment variable holding your MaxMind account ID. Only used in 'web_service' mode.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     license_key_env_var: str = Field(
         default="MAXMIND_LICENSE_KEY",
         description="Environment variable holding your MaxMind license key. Only used in 'web_service' mode.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     web_service_host: str = Field(

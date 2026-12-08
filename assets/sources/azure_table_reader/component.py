@@ -81,8 +81,8 @@ class AzureTableReaderComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Output Dagster asset name")
 
-    account_name_env_var: str = Field(default="AZURE_STORAGE_ACCOUNT")
-    account_key_env_var: Optional[str] = Field(default="AZURE_STORAGE_ACCOUNT_KEY")
+    account_name_env_var: str = Field(default="AZURE_STORAGE_ACCOUNT", json_schema_extra={"ui:widget": "env_var"})
+    account_key_env_var: Optional[str] = Field(default="AZURE_STORAGE_ACCOUNT_KEY", json_schema_extra={"ui:widget": "env_var"})
     table_name: str = Field(description="Table to read")
 
     filter_query: Optional[str] = Field(

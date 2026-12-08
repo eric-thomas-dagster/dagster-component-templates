@@ -115,10 +115,10 @@ class SMTPResourceComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: str = Field(default="smtp_resource", description="Key used to register this resource. Other components reference it via resource_key.")
     host: Optional[str] = Field(default=None, description="SMTP server host, e.g. 'smtp.gmail.com'. Set this OR connection_uri_env_var.")
-    connection_uri_env_var: Optional[str] = Field(default=None, description="Env var holding an Airflow-style connection URI ('smtp://login:password@host:port') as an alternative to setting host/port/username/password_env_var individually. Explicit fields, if also set, win over the URI's corresponding value.")
+    connection_uri_env_var: Optional[str] = Field(default=None, description="Env var holding an Airflow-style connection URI ('smtp://login:password@host:port') as an alternative to setting host/port/username/password_env_var individually. Explicit fields, if also set, win over the URI's corresponding value.", json_schema_extra={"ui:widget": "env_var"})
     port: int = Field(default=587, description="SMTP port (587 for STARTTLS, 465 for SSL, 25 for plain)")
     username: Optional[str] = Field(default=None, description="SMTP username / sender email address. Omit along with password_env_var to connect without a login.")
-    password_env_var: Optional[str] = Field(default=None, description="Environment variable holding the SMTP password. Omit along with username to connect without a login.")
+    password_env_var: Optional[str] = Field(default=None, description="Environment variable holding the SMTP password. Omit along with username to connect without a login.", json_schema_extra={"ui:widget": "env_var"})
     use_tls: bool = Field(default=True, description="Enable STARTTLS encryption")
 
     @classmethod

@@ -49,7 +49,8 @@
       "type": "string",
       "default": "OPENROUTESERVICE_API_KEY",
       "label": "API Key Env Var",
-      "description": "Env var holding the routing provider's API key. Not needed for `provider=osrm`."
+      "description": "Env var holding the routing provider's API key. Not needed for `provider=osrm`.",
+      "ui:widget": "env_var"
     },
     "osrm_base_url": {
       "type": "string",

@@ -50,6 +50,7 @@ class PostHogEventsIngestionComponent(Component, Model, Resolvable):
     api_key_env_var: str = Field(
         default="POSTHOG_API_KEY",
         description="Env var holding a PostHog personal API key with `query:read` scope.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     event: Optional[str] = Field(

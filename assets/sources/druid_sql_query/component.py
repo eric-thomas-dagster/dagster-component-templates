@@ -261,7 +261,7 @@ class DruidSqlQueryComponent(dg.Component, dg.Model, dg.Resolvable):
     broker_url: str = Field(description="Base URL of the Druid broker, e.g. 'http://druid-broker:8082'.")
     query: str = Field(description="Druid SQL query to execute. {partition_key}/{partition_date}/{partition_start}/{partition_end} tokens are substituted on a partitioned run.")
     username: Optional[str] = Field(default=None, description="Basic auth username, if the broker requires it.")
-    password_env_var: Optional[str] = Field(default=None, description="Env var holding the basic auth password.")
+    password_env_var: Optional[str] = Field(default=None, description="Env var holding the basic auth password.", json_schema_extra={"ui:widget": "env_var"})
     request_headers: Optional[Dict[str, str]] = Field(default=None, description="Extra HTTP headers, e.g. a bearer token if Druid sits behind an authenticating proxy.")
     request_timeout_seconds: int = Field(default=120, description="HTTP request timeout.")
 

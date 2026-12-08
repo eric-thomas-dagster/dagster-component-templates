@@ -388,9 +388,9 @@ class SftpIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
     # --- SFTP connection ----------------------------------------------------
     host: Optional[str] = Field(default=None, description="SFTP host. Required unless resource_key is set.")
     port: int = Field(default=22, description="SFTP port. Ignored when resource_key is set.")
-    username_env_var: Optional[str] = Field(default=None, description="Env var with SFTP username. Required unless resource_key is set.")
-    password_env_var: Optional[str] = Field(default=None, description="Env var with SFTP password. Ignored when resource_key is set.")
-    private_key_env_var: Optional[str] = Field(default=None, description="Env var with path to SSH private key file. Ignored when resource_key is set.")
+    username_env_var: Optional[str] = Field(default=None, description="Env var with SFTP username. Required unless resource_key is set.", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: Optional[str] = Field(default=None, description="Env var with SFTP password. Ignored when resource_key is set.", json_schema_extra={"ui:widget": "env_var"})
+    private_key_env_var: Optional[str] = Field(default=None, description="Env var with path to SSH private key file. Ignored when resource_key is set.", json_schema_extra={"ui:widget": "env_var"})
     resource_key: Optional[str] = Field(
         default=None,
         description=(
@@ -496,6 +496,7 @@ class SftpIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
     destination_credentials_env_var: Optional[str] = Field(
         default=None,
         description="Alternative to destination_credentials_url: name of an env var holding the connection string.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     bucket_url: Optional[str] = Field(
         default=None,

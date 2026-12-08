@@ -115,7 +115,7 @@ class TimescaleDBResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     database: str = Field(description="Database name.")
     username: str = Field(description="Postgres username.")
     password: Optional[str] = Field(default=None, description="Password. Set this OR password_env_var.")
-    password_env_var: Optional[str] = Field(default=None, description="Env var with password.")
+    password_env_var: Optional[str] = Field(default=None, description="Env var with password.", json_schema_extra={"ui:widget": "env_var"})
     ssl: bool = Field(default=False, description="Use sslmode=require.")
 
     @classmethod

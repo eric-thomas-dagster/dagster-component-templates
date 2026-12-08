@@ -34,7 +34,8 @@
       "type": "string",
       "label": "Connection String Env Var",
       "required": true,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "destination_name": {
       "description": "Queue or topic name (the SB entity to send to)",

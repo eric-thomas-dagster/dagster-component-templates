@@ -278,7 +278,7 @@ class LitellmEmbeddingBatchComponent(Component, Model, Resolvable):
     batch_size: int = Field(default=100, description="Rows per API call")
     dimensions: Optional[int] = Field(default=None, description="Embedding dimensions (for models that support it)")
     fallback_models: Optional[List[str]] = Field(default=None, description="Models to try if primary fails")
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var name for API key")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var name for API key", json_schema_extra={"ui:widget": "env_var"})
     api_base_env_var: Optional[str] = Field(
         default=None,
         description=(
@@ -286,6 +286,7 @@ class LitellmEmbeddingBatchComponent(Component, Model, Resolvable):
             "providers like Ollama (e.g. http://localhost:11434) or Azure OpenAI. "
             "Forwarded to LiteLLM as api_base."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(

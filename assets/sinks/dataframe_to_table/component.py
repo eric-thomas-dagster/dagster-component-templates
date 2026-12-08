@@ -271,6 +271,7 @@ class DataframeToTableComponent(Component, Model, Resolvable):
         default="DATABASE_URL",
         description="Env var containing the SQLAlchemy database URL. "
                     "Defaults to DATABASE_URL. Set this OR database_url.",
+                    json_schema_extra={"ui:widget": "env_var"},
     )
     if_exists: str = Field(
         default="replace",

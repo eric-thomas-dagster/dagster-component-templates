@@ -68,7 +68,8 @@
       "label": "Jwt Token Env Var",
       "description": "Name of the environment variable containing a JWT auth token",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "minimum_interval_seconds": {
       "type": "integer",

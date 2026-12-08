@@ -28,7 +28,7 @@ class ChargebeeResource(dg.ConfigurableResource):
     determined by whether the path includes a resource id)."""
 
     site: str = Field(description="Chargebee site name (for <site>.chargebee.com).")
-    api_key_env_var: str = Field(description="Env var with the Chargebee API key.")
+    api_key_env_var: str = Field(description="Env var with the Chargebee API key.", json_schema_extra={"ui:widget": "env_var"})
 
     def _base_url(self) -> str:
         return f"https://{self.site}.chargebee.com/api/v2"
@@ -67,7 +67,7 @@ class ChargebeeResourceComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: str = Field(default="chargebee", description="Dagster resource key")
     site: str = Field(description="Chargebee site name (for <site>.chargebee.com).")
-    api_key_env_var: str = Field(description="Env var with the Chargebee API key.")
+    api_key_env_var: str = Field(description="Env var with the Chargebee API key.", json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):

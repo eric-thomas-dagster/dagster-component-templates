@@ -135,7 +135,7 @@ class MySQLIOManagerComponent(dg.Component, dg.Model, dg.Resolvable):
         default="io_manager",
         description="Dagster resource key. Use 'io_manager' to make this the default.",
     )
-    connection_url_env_var: str = Field(default="MYSQL_URL", description="Env var holding the SQLAlchemy URL.")
+    connection_url_env_var: str = Field(default="MYSQL_URL", description="Env var holding the SQLAlchemy URL.", json_schema_extra={"ui:widget": "env_var"})
     schema_name: Optional[str] = Field(default=None, description="MySQL schema name.")
     if_exists: str = Field(default="replace", description="'replace', 'append', or 'fail'.")
 

@@ -109,6 +109,7 @@ class OracleCDCMonitorSensorComponent(Component, Model, Resolvable):
     )
     password_env_var: Optional[str] = Field(
         default=None, description="Environment variable holding the Oracle password",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     schema_name: str = Field(

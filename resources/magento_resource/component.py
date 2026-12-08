@@ -238,6 +238,7 @@ class MagentoResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             "Env var holding the pre-generated Magento admin/integration access "
             "token (Admin > System > Integrations, or POST /V1/integration/admin/token)."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     request_timeout_seconds: int = Field(
         default=60,

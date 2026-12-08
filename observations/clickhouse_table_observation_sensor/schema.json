@@ -52,7 +52,8 @@
       "label": "Host Env Var",
       "description": "Env var with ClickHouse host",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "port": {
       "type": "integer",
@@ -66,7 +67,8 @@
       "label": "Username Env Var",
       "description": "Env var with ClickHouse username",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "type": "string",

@@ -463,7 +463,7 @@ def test_receipts_db_path_links_the_posted_message_to_this_runs_receipts(monkeyp
     assert path == db_path and receipt_ids == ["r2"]  # the LATEST receipt only, not ["r1", "r2"]
     assert kw == {
         "platform": "slack", "channel": "C1", "message_ts": "999.0001",
-        "sql_url_env_var": None, "sql_schema": "", "sql_table_prefix": "",
+        "sql_url_env_var": None, "sql_connection": None, "sql_schema": "", "sql_table_prefix": "",
     }
 
 

@@ -41,10 +41,10 @@ class ArangoDBResourceComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: str = Field(default="arangodb_resource", description="Key used to register this resource. Other components reference it via resource_key.")
     hosts: str = Field(default="http://localhost:8529", description="ArangoDB coordinator URL(s), e.g. 'http://localhost:8529'. Comma-separate multiple coordinator URLs for a cluster.")
-    hosts_env_var: Optional[str] = Field(default=None, description="Env var holding the hosts value instead of a literal. Set this OR hosts.")
+    hosts_env_var: Optional[str] = Field(default=None, description="Env var holding the hosts value instead of a literal. Set this OR hosts.", json_schema_extra={"ui:widget": "env_var"})
     database: str = Field(default="_system", description="Database name to connect to.")
     username: str = Field(default="root", description="ArangoDB username.")
-    password_env_var: Optional[str] = Field(default=None, description="Env var holding the ArangoDB password. Leave unset for a no-auth instance (e.g. ARANGO_NO_AUTH=1 dev containers).")
+    password_env_var: Optional[str] = Field(default=None, description="Env var holding the ArangoDB password. Leave unset for a no-auth instance (e.g. ARANGO_NO_AUTH=1 dev containers).", json_schema_extra={"ui:widget": "env_var"})
     timeout_seconds: int = Field(default=60, description="HTTP request timeout in seconds for every AQL call this resource makes.")
 
     @classmethod

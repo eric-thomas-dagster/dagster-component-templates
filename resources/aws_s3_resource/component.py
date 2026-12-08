@@ -10,9 +10,9 @@ class S3ResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     resource_key: str = Field(default="s3_resource", description="Key used to register this resource. Other components reference it via resource_key.")
     region_name: Optional[str] = Field(default=None, description="AWS region, e.g. 'us-east-1'")
     profile_name: Optional[str] = Field(default=None, description="Named AWS CLI/SDK profile (from ~/.aws/credentials) to source credentials from. Mutually exclusive in practice with the access-key-id/secret env vars and role_arn -- whichever credential source is set, boto3's own resolution order applies.")
-    aws_access_key_id_env_var: Optional[str] = Field(default=None, description="Environment variable holding the AWS access key ID")
-    aws_secret_access_key_env_var: Optional[str] = Field(default=None, description="Environment variable holding the AWS secret access key")
-    aws_session_token_env_var: Optional[str] = Field(default=None, description="Environment variable holding a temporary AWS session token (paired with the access key/secret above for STS-issued temporary credentials you already have -- for assuming a role yourself, use role_arn instead).")
+    aws_access_key_id_env_var: Optional[str] = Field(default=None, description="Environment variable holding the AWS access key ID", json_schema_extra={"ui:widget": "env_var"})
+    aws_secret_access_key_env_var: Optional[str] = Field(default=None, description="Environment variable holding the AWS secret access key", json_schema_extra={"ui:widget": "env_var"})
+    aws_session_token_env_var: Optional[str] = Field(default=None, description="Environment variable holding a temporary AWS session token (paired with the access key/secret above for STS-issued temporary credentials you already have -- for assuming a role yourself, use role_arn instead).", json_schema_extra={"ui:widget": "env_var"})
     role_arn: Optional[str] = Field(
         default=None,
         description=(

@@ -20,7 +20,8 @@
       "type": "string",
       "label": "Account Sid Env Var",
       "description": "Name of the environment variable that holds the Twilio Account SID (e.g., TWILIO_ACCOUNT_SID).",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "auth_token_env_var": {
       "type": "string",

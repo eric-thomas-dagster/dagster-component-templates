@@ -66,21 +66,24 @@
       "label": "Credentials Env Var",
       "description": "Name of the environment variable containing the path to a NATS .creds file",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "jwt_env_var": {
       "type": "string",
       "label": "Jwt Env Var",
       "description": "Name of the environment variable containing a NATS JWT token",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "nkey_env_var": {
       "type": "string",
       "label": "Nkey Env Var",
       "description": "Name of the environment variable containing a NATS NKey seed",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "minimum_interval_seconds": {
       "type": "integer",

@@ -62,7 +62,8 @@
       "label": "API Key Env Var",
       "description": "Env var holding the LlamaParse (llama-cloud) API key.",
       "required": false,
-      "default": "LLAMA_CLOUD_API_KEY"
+      "default": "LLAMA_CLOUD_API_KEY",
+      "ui:widget": "env_var"
     },
     "tier": {
       "type": "string",

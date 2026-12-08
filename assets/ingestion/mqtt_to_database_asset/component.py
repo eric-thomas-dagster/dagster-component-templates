@@ -242,14 +242,14 @@ class MQTTToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
     asset_name: str = Field(description="Dagster asset name")
     broker_host: Optional[str] = Field(default=None, description="MQTT broker hostname. Set this OR broker_host_env_var.")
-    broker_host_env_var: Optional[str] = Field(default=None, description="Env var with MQTT broker hostname. Set this OR broker_host.")
+    broker_host_env_var: Optional[str] = Field(default=None, description="Env var with MQTT broker hostname. Set this OR broker_host.", json_schema_extra={"ui:widget": "env_var"})
     broker_port: int = Field(default=1883, description="MQTT broker port (1883 or 8883 for TLS)")
     topic: str = Field(description="MQTT topic to subscribe to (supports wildcards # and +)")
-    username_env_var: Optional[str] = Field(default=None, description="Env var with MQTT username")
-    password_env_var: Optional[str] = Field(default=None, description="Env var with MQTT password")
+    username_env_var: Optional[str] = Field(default=None, description="Env var with MQTT username", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: Optional[str] = Field(default=None, description="Env var with MQTT password", json_schema_extra={"ui:widget": "env_var"})
     use_tls: bool = Field(default=False, description="Enable TLS/SSL connection")
     database_url: Optional[str] = Field(default=None, description="SQLAlchemy database URL. Set this OR database_url_env_var.")
-    database_url_env_var: Optional[str] = Field(default=None, description="Env var with SQLAlchemy database URL. Set this OR database_url.")
+    database_url_env_var: Optional[str] = Field(default=None, description="Env var with SQLAlchemy database URL. Set this OR database_url.", json_schema_extra={"ui:widget": "env_var"})
     resource_key: Optional[str] = Field(
         default=None,
         description="Key of a registered SQL resource (e.g. postgres_resource) to use for the destination connection instead of database_url/database_url_env_var. The resource must expose a connection_string property (e.g. PostgresResource, MongoDBResource); not all resource types do.",

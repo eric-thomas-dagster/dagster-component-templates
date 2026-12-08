@@ -174,6 +174,7 @@ class VectorIndexSnapshotComponent(dg.Component, dg.Model, dg.Resolvable):
     api_key_env_var: Optional[str] = Field(
         default=None,
         description="For openai provider: env var holding the API key (e.g. OPENAI_API_KEY)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     collection_name: str = Field(

@@ -93,14 +93,15 @@ def _accounts_host(accounts_domain: str) -> str:
 class ZohoCrmResource(dg.ConfigurableResource):
     """Zoho CRM REST API client wrapper (OAuth2 refresh-token grant)."""
 
-    client_id_env_var: str = Field(description="Env var holding the Zoho OAuth Client ID.")
-    client_secret_env_var: str = Field(description="Env var holding the Zoho OAuth Client Secret.")
+    client_id_env_var: str = Field(description="Env var holding the Zoho OAuth Client ID.", json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: str = Field(description="Env var holding the Zoho OAuth Client Secret.", json_schema_extra={"ui:widget": "env_var"})
     refresh_token_env_var: str = Field(
         description=(
             "Env var holding the long-lived OAuth refresh token (obtained once "
             "via the authorization_code grant through Zoho's API Console). "
             "Zoho refresh tokens do not rotate and do not expire on their own."
-        )
+        ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     accounts_domain: str = Field(
         default="com",
@@ -322,14 +323,17 @@ class ZohoCrmResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     client_id_env_var: str = Field(
         default="ZOHO_CLIENT_ID",
         description="Env var holding the Zoho OAuth Client ID.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     client_secret_env_var: str = Field(
         default="ZOHO_CLIENT_SECRET",
         description="Env var holding the Zoho OAuth Client Secret.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     refresh_token_env_var: str = Field(
         default="ZOHO_REFRESH_TOKEN",
         description="Env var holding the long-lived OAuth refresh token.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     accounts_domain: str = Field(
         default="com",

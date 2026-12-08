@@ -35,8 +35,8 @@ class MonteCarloCheckComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     asset_key: str = Field(description="Asset key to attach this check to")
-    mcd_id_env_var: str = Field(description="Env var with Monte Carlo API key ID")
-    mcd_token_env_var: str = Field(description="Env var with Monte Carlo API token")
+    mcd_id_env_var: str = Field(description="Env var with Monte Carlo API key ID", json_schema_extra={"ui:widget": "env_var"})
+    mcd_token_env_var: str = Field(description="Env var with Monte Carlo API token", json_schema_extra={"ui:widget": "env_var"})
     rule_uuid: str = Field(
         description="UUID of the Monte Carlo Custom SQL Rule to execute. "
                     "Find in Monte Carlo UI: Monitors → Custom SQL Rule → Settings."

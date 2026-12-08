@@ -27,14 +27,16 @@
       "label": "Api Key Env Var",
       "description": "Env var with provider API key",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "api_base_env_var": {
       "type": "string",
       "label": "Api Base Env Var",
       "description": "Env var with custom API base URL",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "temperature": {
       "type": "number",

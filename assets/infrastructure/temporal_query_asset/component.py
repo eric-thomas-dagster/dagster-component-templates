@@ -99,10 +99,10 @@ class TemporalQueryAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
     target_host: str = Field(default="localhost:7233", description="Temporal frontend host:port.")
     namespace: str = Field(default="default", description="Temporal namespace.")
-    api_key_env_var: Optional[str] = Field(default=None, description="Temporal Cloud API key env var.")
-    tls_cert_env_var: Optional[str] = Field(default=None, description="mTLS client cert env var.")
-    tls_key_env_var: Optional[str] = Field(default=None, description="mTLS private key env var.")
-    tls_server_root_ca_env_var: Optional[str] = Field(default=None, description="Custom root CA env var.")
+    api_key_env_var: Optional[str] = Field(default=None, description="Temporal Cloud API key env var.", json_schema_extra={"ui:widget": "env_var"})
+    tls_cert_env_var: Optional[str] = Field(default=None, description="mTLS client cert env var.", json_schema_extra={"ui:widget": "env_var"})
+    tls_key_env_var: Optional[str] = Field(default=None, description="mTLS private key env var.", json_schema_extra={"ui:widget": "env_var"})
+    tls_server_root_ca_env_var: Optional[str] = Field(default=None, description="Custom root CA env var.", json_schema_extra={"ui:widget": "env_var"})
 
     group_name: Optional[str] = Field(default="temporal", description="Dagster asset group name.")
     description: Optional[str] = Field(default=None, description="Asset description.")

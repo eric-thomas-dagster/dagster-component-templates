@@ -203,7 +203,7 @@ class SkillResource(dg.ConfigurableResource):
     git_url: Optional[str] = Field(default=None, description="Git remote URL the skill was fetched from.")
     git_path: str = Field(default="", description="Path within the git repo to the skill directory containing SKILL.md.")
     git_ref: str = Field(default="main", description="Git branch or tag checked out.")
-    git_token_env_var: Optional[str] = Field(default=None, description="Env var holding a token for private-repo git auth, if the checkout needs to be re-fetched.")
+    git_token_env_var: Optional[str] = Field(default=None, description="Env var holding a token for private-repo git auth, if the checkout needs to be re-fetched.", json_schema_extra={"ui:widget": "env_var"})
     local_path: Optional[str] = Field(default=None, description="Local filesystem directory containing SKILL.md.")
     url: Optional[str] = Field(default=None, description="URL the skill was downloaded from (a raw SKILL.md file or a .zip archive).")
     url_headers_env: Optional[str] = Field(default=None, description="Env var holding a JSON object of HTTP headers, if the download needs to be re-fetched.")
@@ -520,7 +520,7 @@ class SkillResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     git_url: Optional[str] = Field(default=None, description="Git remote URL to fetch the skill(s) from (e.g. https://github.com/org/repo.git). Exactly one of git_url / local_path / url is required.")
     git_path: str = Field(default="", description="Path within the git repo to the skill directory (mode='single') or the directory of skill subfolders (mode='collection'). Defaults to the repo root.")
     git_ref: str = Field(default="main", description="Git branch or tag to check out. An arbitrary commit SHA isn't guaranteed to work (depends on whether the remote allows fetching by SHA).")
-    git_token_env_var: Optional[str] = Field(default=None, description="Env var holding a token for private-repo git auth (sent as an Authorization: Bearer header during clone).")
+    git_token_env_var: Optional[str] = Field(default=None, description="Env var holding a token for private-repo git auth (sent as an Authorization: Bearer header during clone).", json_schema_extra={"ui:widget": "env_var"})
     local_path: Optional[str] = Field(default=None, description="Local filesystem directory containing SKILL.md (mode='single') or a directory of skill subfolders (mode='collection'). Exactly one of git_url / local_path / url is required.")
     url: Optional[str] = Field(default=None, description="mode='single' only. URL to download the skill from -- either a raw SKILL.md file, or a .zip archive containing a skill folder (SKILL.md + any bundled files). Exactly one of git_url / local_path / url is required.")
     url_headers_env: Optional[str] = Field(default=None, description="Env var holding a JSON object of HTTP headers to send with the download request (e.g. '{\"Authorization\": \"Bearer ...\"}'), for authenticated downloads.")
@@ -557,7 +557,7 @@ class SkillResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             "otherwise, naming exactly what's wrong."
         ),
     )
-    custom_skill_api_key_env_var: str = Field(default="ANTHROPIC_API_KEY", description="publish_as_custom_skill only. Env var holding the Anthropic API key used to upload.")
+    custom_skill_api_key_env_var: str = Field(default="ANTHROPIC_API_KEY", description="publish_as_custom_skill only. Env var holding the Anthropic API key used to upload.", json_schema_extra={"ui:widget": "env_var"})
     skill_kind: Optional[Literal["markdown", "code_execution"]] = Field(
         default=None,
         description=(

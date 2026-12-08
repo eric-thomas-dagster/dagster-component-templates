@@ -14,7 +14,8 @@
       "description": "Env var with the Hex API key.",
       "type": "string",
       "label": "Api Key Env Var",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "project_id": {
       "description": "Hex project UUID to run on materialization.",

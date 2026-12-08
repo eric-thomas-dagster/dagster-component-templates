@@ -44,7 +44,8 @@
       "label": "Host Env Var",
       "required": false,
       "description": "Env var with ClickHouse hostname.",
-      "default": "CLICKHOUSE_HOST"
+      "default": "CLICKHOUSE_HOST",
+      "ui:widget": "env_var"
     },
     "port": {
       "type": "integer",
@@ -58,14 +59,16 @@
       "label": "Username Env Var",
       "required": false,
       "description": "Env var with username.",
-      "default": "CLICKHOUSE_USER"
+      "default": "CLICKHOUSE_USER",
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "type": "string",
       "label": "Password Env Var",
       "required": false,
       "description": "Env var with password.",
-      "default": "CLICKHOUSE_PASSWORD"
+      "default": "CLICKHOUSE_PASSWORD",
+      "ui:widget": "env_var"
     },
     "secure": {
       "type": "boolean",

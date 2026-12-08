@@ -31,7 +31,7 @@ class PostgresResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     port: int = Field(default=5432, description="PostgreSQL port")
     database: str = Field(description="Database name")
     username: str = Field(description="Database username")
-    password_env_var: str = Field(description="Environment variable holding the database password")
+    password_env_var: str = Field(description="Environment variable holding the database password", json_schema_extra={"ui:widget": "env_var"})
     sslmode: Optional[str] = Field(default="prefer", description="SSL mode: disable, allow, prefer, require, verify-ca, verify-full")
 
     @classmethod

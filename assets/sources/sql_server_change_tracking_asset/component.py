@@ -201,7 +201,7 @@ class SqlServerChangeTrackingAssetComponent(dg.Component, dg.Model, dg.Resolvabl
     """
 
     asset_name: str = Field(description="Dagster asset key.")
-    connection_url_env_var: str = Field(description="Env var holding a SQLAlchemy connection URL, e.g. 'mssql+pyodbc://user:pass@dsn'.")
+    connection_url_env_var: str = Field(description="Env var holding a SQLAlchemy connection URL, e.g. 'mssql+pyodbc://user:pass@dsn'.", json_schema_extra={"ui:widget": "env_var"})
     schema_name: str = Field(description="SQL Server schema the table lives in, e.g. 'dbo'.")
     table_name: str = Field(description="Table name (without schema).")
     primary_key_columns: List[str] = Field(description="The table's primary key column(s), in order. Required -- CHANGETABLE only carries these plus change metadata; other columns are joined back from the base table.")

@@ -255,9 +255,11 @@ class LakeFSIOManagerComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     lakefs_access_key_env_var: str = Field(
         description="Environment variable holding the lakeFS access key",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     lakefs_secret_key_env_var: str = Field(
         description="Environment variable holding the lakeFS secret key",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     commit_per_materialization: bool = Field(
         default=False,

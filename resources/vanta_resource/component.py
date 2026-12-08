@@ -132,10 +132,12 @@ class VantaResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     client_id_env_var: str = Field(
         default="VANTA_CLIENT_ID",
         description="Env var holding Vanta OAuth client_id",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     client_secret_env_var: str = Field(
         default="VANTA_CLIENT_SECRET",
         description="Env var holding Vanta OAuth client_secret",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_base_url: str = Field(
         default="https://api.vanta.com",

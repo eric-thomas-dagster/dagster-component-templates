@@ -75,10 +75,12 @@ class RampResource(dg.ConfigurableResource):
     client_id_env_var: str = Field(
         default="RAMP_CLIENT_ID",
         description="Env var holding your Ramp Developer App's Client ID.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     client_secret_env_var: str = Field(
         default="RAMP_CLIENT_SECRET",
         description="Env var holding your Ramp Developer App's Client Secret.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     base_url: str = Field(
         default="https://api.ramp.com",
@@ -387,10 +389,12 @@ class RampResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     client_id_env_var: str = Field(
         default="RAMP_CLIENT_ID",
         description="Env var holding your Ramp Developer App's Client ID.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     client_secret_env_var: str = Field(
         default="RAMP_CLIENT_SECRET",
         description="Env var holding your Ramp Developer App's Client Secret.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     base_url: str = Field(
         default="https://api.ramp.com",

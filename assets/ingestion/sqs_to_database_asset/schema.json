@@ -22,14 +22,16 @@
       "type": "string",
       "label": "Queue Url Env Var",
       "description": "Env var with SQS queue URL",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "database_url_env_var": {
       "type": "string",
       "label": "Database Url Env Var",
       "description": "Env var with SQLAlchemy database URL. Set this OR database_url OR resource_key.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "table_name": {
       "type": "string",
@@ -90,7 +92,8 @@
       "label": "Aws Access Key Env Var",
       "description": "Env var with AWS access key ID",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "aws_secret_key_env_var": {
       "type": "string",

@@ -315,6 +315,7 @@ class VoyageEmbeddingBatchComponent(Component, Model, Resolvable):
     api_key_env_var: str = Field(
         default="VOYAGE_API_KEY",
         description="Env var name holding the Voyage API key. Get one at https://dash.voyageai.com/api-keys.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(

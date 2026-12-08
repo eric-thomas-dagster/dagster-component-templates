@@ -7,7 +7,7 @@ class DbtCloudResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """Register a dagster-dbt DbtCloudClientResource for use by other components."""
 
     resource_key: str = Field(default="dbt_cloud_resource", description="Key used to register this resource. Other components reference it via resource_key.")
-    auth_token_env_var: str = Field(description="Environment variable holding the dbt Cloud API token. Read lazily at run time, not at code-location load.")
+    auth_token_env_var: str = Field(description="Environment variable holding the dbt Cloud API token. Read lazily at run time, not at code-location load.", json_schema_extra={"ui:widget": "env_var"})
     account_id: int = Field(description="dbt Cloud account ID (numeric)")
     dbt_cloud_host: str = Field(
         default="https://cloud.getdbt.com/",

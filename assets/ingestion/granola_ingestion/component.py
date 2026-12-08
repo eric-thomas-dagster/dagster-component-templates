@@ -132,7 +132,8 @@ class GranolaIngestionComponent(Component, Model, Resolvable):
             "Env var holding the Granola Personal API key (prefixed 'grn_'). Create one under "
             "Settings > Connectors > API keys in the Granola app -- a workspace admin must first "
             "enable 'Allow personal API keys' org-wide; requires a Business/Enterprise plan."
-        )
+        ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     folder_id: Optional[str] = Field(
         default=None,
@@ -180,7 +181,7 @@ class GranolaIngestionComponent(Component, Model, Resolvable):
         description="If True with destination set: emit a MaterializeResult and skip DataFrame return. If False: query the destination back into a DataFrame (SQL destinations only).",
     )
     destination_credentials_url: Optional[str] = Field(default=None, description="Inline connection string passed to dlt's destination factory. If unset, dlt resolves credentials from env vars -- see ../DESTINATIONS.md.")
-    destination_credentials_env_var: Optional[str] = Field(default=None, description="Alternative to destination_credentials_url: name of an env var holding the connection string.")
+    destination_credentials_env_var: Optional[str] = Field(default=None, description="Alternative to destination_credentials_url: name of an env var holding the connection string.", json_schema_extra={"ui:widget": "env_var"})
     bucket_url: Optional[str] = Field(
         default=None,
         description="Bucket/path URL for filesystem-shaped storage. Required when destination='filesystem'. Also used as the staging area for destination='databricks'/'athena'.",

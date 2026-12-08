@@ -96,9 +96,9 @@ class SharePointResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         default="sharepoint_resource",
         description="Key used to register this resource. Other components reference it via resource_key.",
     )
-    tenant_id_env_var: str = Field(description="Env var with Azure tenant ID.")
-    client_id_env_var: str = Field(description="Env var with Azure app client ID.")
-    client_secret_env_var: str = Field(description="Env var with Azure app client secret.")
+    tenant_id_env_var: str = Field(description="Env var with Azure tenant ID.", json_schema_extra={"ui:widget": "env_var"})
+    client_id_env_var: str = Field(description="Env var with Azure app client ID.", json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: str = Field(description="Env var with Azure app client secret.", json_schema_extra={"ui:widget": "env_var"})
     request_timeout_seconds: int = Field(default=30, description="Per-request timeout in seconds.")
 
     @classmethod

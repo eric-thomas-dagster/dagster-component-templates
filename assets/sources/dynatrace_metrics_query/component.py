@@ -68,7 +68,7 @@ class DynatraceMetricsQueryComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Output Dagster asset name")
     environment_url: str = Field(description="Dynatrace environment URL")
-    api_token_env_var: str = Field(description="Env var holding the API token (metrics.read scope)")
+    api_token_env_var: str = Field(description="Env var holding the API token (metrics.read scope)", json_schema_extra={"ui:widget": "env_var"})
 
     metric_selector: str = Field(
         description=(

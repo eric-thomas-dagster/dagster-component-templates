@@ -43,7 +43,8 @@
       "label": "Host Env Var",
       "required": false,
       "description": "Env var with StarRocks FE host.",
-      "default": "STARROCKS_FE_HOST"
+      "default": "STARROCKS_FE_HOST",
+      "ui:widget": "env_var"
     },
     "http_port": {
       "type": "integer",
@@ -57,14 +58,16 @@
       "label": "Username Env Var",
       "required": false,
       "description": "Env var with StarRocks username.",
-      "default": "STARROCKS_USER"
+      "default": "STARROCKS_USER",
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "type": "string",
       "label": "Password Env Var",
       "required": false,
       "description": "Env var with StarRocks password.",
-      "default": "STARROCKS_PASSWORD"
+      "default": "STARROCKS_PASSWORD",
+      "ui:widget": "env_var"
     },
     "ssl": {
       "type": "boolean",

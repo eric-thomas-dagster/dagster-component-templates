@@ -198,7 +198,8 @@ class TalendCloudWorkspaceConfig(dg.Model):
     )
     auth_token_env_var: str = Field(
         description="Env var containing the Talend Cloud personal access token "
-        "(or service account token). Sent as `Authorization: Bearer <token>`."
+        "(or service account token). Sent as `Authorization: Bearer <token>`.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     environment_id: Optional[str] = Field(
         default=None,

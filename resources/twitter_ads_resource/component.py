@@ -21,10 +21,10 @@ from pydantic import Field
 class TwitterAdsResource(ConfigurableResource):
     """Dagster resource for the X (Twitter) Ads API (OAuth 1.0a)."""
 
-    consumer_key_env_var: str = Field(description="Env var holding the X Ads API Consumer Key (API Key)")
-    consumer_secret_env_var: str = Field(description="Env var holding the X Ads API Consumer Secret (API Secret)")
-    access_token_env_var: str = Field(description="Env var holding the X Ads API Access Token")
-    access_token_secret_env_var: str = Field(description="Env var holding the X Ads API Access Token Secret")
+    consumer_key_env_var: str = Field(description="Env var holding the X Ads API Consumer Key (API Key)", json_schema_extra={"ui:widget": "env_var"})
+    consumer_secret_env_var: str = Field(description="Env var holding the X Ads API Consumer Secret (API Secret)", json_schema_extra={"ui:widget": "env_var"})
+    access_token_env_var: str = Field(description="Env var holding the X Ads API Access Token", json_schema_extra={"ui:widget": "env_var"})
+    access_token_secret_env_var: str = Field(description="Env var holding the X Ads API Access Token Secret", json_schema_extra={"ui:widget": "env_var"})
     account_id: str = Field(description="X Ads Account ID (not the numeric X/Twitter user ID)")
     api_base_url: str = Field(
         default="https://ads-api.x.com/12",
@@ -104,15 +104,19 @@ class TwitterAdsResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     consumer_key_env_var: str = Field(
         description="Env var holding the X Ads API Consumer Key (API Key)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     consumer_secret_env_var: str = Field(
         description="Env var holding the X Ads API Consumer Secret (API Secret)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     access_token_env_var: str = Field(
         description="Env var holding the X Ads API Access Token",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     access_token_secret_env_var: str = Field(
         description="Env var holding the X Ads API Access Token Secret",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     account_id: str = Field(
         description="X Ads Account ID (not the numeric X/Twitter user ID)",

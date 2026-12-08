@@ -8,8 +8,8 @@ class DatadogResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """Register a dagster-datadog DatadogResource for use by other components."""
 
     resource_key: str = Field(default="datadog_resource", description="Key used to register this resource. Other components reference it via resource_key.")
-    api_key_env_var: str = Field(description="Environment variable holding the Datadog API key")
-    app_key_env_var: Optional[str] = Field(default=None, description="Environment variable holding the Datadog application key")
+    api_key_env_var: str = Field(description="Environment variable holding the Datadog API key", json_schema_extra={"ui:widget": "env_var"})
+    app_key_env_var: Optional[str] = Field(default=None, description="Environment variable holding the Datadog application key", json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):

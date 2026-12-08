@@ -22,13 +22,15 @@
       "type": "string",
       "label": "Client ID Env Var",
       "required": true,
-      "description": "Env var with OAuth Client ID"
+      "description": "Env var with OAuth Client ID",
+      "ui:widget": "env_var"
     },
     "client_secret_env_var": {
       "type": "string",
       "label": "Client Secret Env Var",
       "required": true,
-      "description": "Env var with OAuth Client Secret"
+      "description": "Env var with OAuth Client Secret",
+      "ui:widget": "env_var"
     }
   }
 }

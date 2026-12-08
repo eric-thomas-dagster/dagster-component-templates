@@ -240,12 +240,12 @@ class RedisStreamsToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable
     """
 
     asset_name: str = Field(description="Dagster asset name")
-    redis_url_env_var: str = Field(description="Env var with Redis URL (redis://host:6379/0)")
+    redis_url_env_var: str = Field(description="Env var with Redis URL (redis://host:6379/0)", json_schema_extra={"ui:widget": "env_var"})
     stream_name: str = Field(description="Redis stream name (key)")
     consumer_group: Optional[str] = Field(default=None, description="Consumer group name (if using XREADGROUP)")
     consumer_name: Optional[str] = Field(default="dagster-worker", description="Consumer name for XREADGROUP")
     database_url: Optional[str] = Field(default=None, description="SQLAlchemy database URL. Set this OR database_url_env_var OR resource_key.")
-    database_url_env_var: Optional[str] = Field(default=None, description="Env var with SQLAlchemy database URL. Set this OR database_url OR resource_key.")
+    database_url_env_var: Optional[str] = Field(default=None, description="Env var with SQLAlchemy database URL. Set this OR database_url OR resource_key.", json_schema_extra={"ui:widget": "env_var"})
     resource_key: Optional[str] = Field(
         default=None,
         description="Key of a registered SQL resource (e.g. postgres_resource) to use for the destination connection instead of database_url/database_url_env_var. The resource must expose a connection_string property (e.g. PostgresResource, MongoDBResource); not all resource types do.",

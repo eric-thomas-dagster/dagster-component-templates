@@ -840,9 +840,9 @@ class DatabaseConstraintsMigrationComponent(dg.Component, dg.Model, dg.Resolvabl
 
     asset_name: str = Field(description="Output Dagster asset name")
     source_connection: Optional[str] = Field(default=None, description="SQLAlchemy URL for source DB. Set this OR source_connection_env_var.")
-    source_connection_env_var: Optional[str] = Field(default=None, description="Env var with source SQLAlchemy URL. Set this OR source_connection.")
+    source_connection_env_var: Optional[str] = Field(default=None, description="Env var with source SQLAlchemy URL. Set this OR source_connection.", json_schema_extra={"ui:widget": "env_var"})
     target_connection: Optional[str] = Field(default=None, description="SQLAlchemy URL for target DB. Set this OR target_connection_env_var.")
-    target_connection_env_var: Optional[str] = Field(default=None, description="Env var with target SQLAlchemy URL. Set this OR target_connection.")
+    target_connection_env_var: Optional[str] = Field(default=None, description="Env var with target SQLAlchemy URL. Set this OR target_connection.", json_schema_extra={"ui:widget": "env_var"})
     source_type: str = Field(description="Source DB dialect")
     target_type: str = Field(description="Target DB dialect")
 

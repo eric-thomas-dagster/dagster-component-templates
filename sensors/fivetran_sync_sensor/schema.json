@@ -27,7 +27,8 @@
       "label": "Api Key Env Var",
       "description": "Env var containing the Fivetran API key. Required unless resource_key is set.",
       "required": false,
-      "x-dagster-required-unless": "resource_key"
+      "x-dagster-required-unless": "resource_key",
+      "ui:widget": "env_var"
     },
     "api_secret_env_var": {
       "type": "string",

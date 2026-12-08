@@ -22,7 +22,8 @@
       "description": "Env var holding the API token",
       "type": "string",
       "label": "Api Token Env Var",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     }
   }
 }

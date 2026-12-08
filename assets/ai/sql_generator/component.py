@@ -420,6 +420,7 @@ class SqlGeneratorComponent(Component, Model, Resolvable):
     api_key_env_var: Optional[str] = Field(
         default=None,
         description="Environment variable name containing the API key",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     backfill_policy: Optional[Literal["single_run", "multi_run"]] = Field(

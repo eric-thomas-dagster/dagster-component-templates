@@ -58,7 +58,8 @@ class ServiceBusMonitorSensorComponent(Component, Model, Resolvable):
     connection_string_env_var: Optional[str] = Field(
         default=None,
         description="Name of the environment variable containing the Service Bus connection string. "
-                    "If not provided, DefaultAzureCredential is used with fully_qualified_namespace."
+                    "If not provided, DefaultAzureCredential is used with fully_qualified_namespace.",
+                    json_schema_extra={"ui:widget": "env_var"},
     )
 
     queue_name: Optional[str] = Field(

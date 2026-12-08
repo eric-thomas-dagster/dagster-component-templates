@@ -42,7 +42,8 @@
       "type": "string",
       "label": "Password Env Var",
       "description": "Env var holding the HTTP basic auth password.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "request_headers": {
       "type": "object",

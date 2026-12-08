@@ -292,9 +292,9 @@ class DataframeToSnowflakeComponent(Component, Model, Resolvable):
     schema_name: Optional[str] = Field(default=None, alias="schema", description="Snowflake schema")
     warehouse: Optional[str] = Field(default=None, description="Snowflake warehouse to use")
     role: Optional[str] = Field(default=None, description="Snowflake role")
-    account_env_var: str = Field(default="SNOWFLAKE_ACCOUNT", description="Env var containing Snowflake account identifier")
-    user_env_var: str = Field(default="SNOWFLAKE_USER", description="Env var containing Snowflake user")
-    password_env_var: Optional[str] = Field(default="SNOWFLAKE_PASSWORD", description="Env var containing Snowflake password. Leave None / empty when using SSO or keypair.")
+    account_env_var: str = Field(default="SNOWFLAKE_ACCOUNT", description="Env var containing Snowflake account identifier", json_schema_extra={"ui:widget": "env_var"})
+    user_env_var: str = Field(default="SNOWFLAKE_USER", description="Env var containing Snowflake user", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: Optional[str] = Field(default="SNOWFLAKE_PASSWORD", description="Env var containing Snowflake password. Leave None / empty when using SSO or keypair.", json_schema_extra={"ui:widget": "env_var"})
     # SSO / keypair / PAT alternatives — for accounts where password auth
     # is disabled. Leave password_env_var unset and use one of these.
     authenticator: Optional[str] = Field(
@@ -304,14 +304,17 @@ class DataframeToSnowflakeComponent(Component, Model, Resolvable):
     private_key_file_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding the path to a PEM RSA private key file (for authenticator='SNOWFLAKE_JWT').",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     private_key_file_pwd_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding the passphrase for an encrypted private key file (optional).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     token_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding an OAuth / PAT token (with authenticator='oauth' or PAT).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     if_exists: str = Field(default="replace", description="Behavior if table exists: 'replace', 'append', 'fail', or 'upsert' (requires upsert_key_columns)")
     upsert_key_columns: Optional[List[str]] = Field(

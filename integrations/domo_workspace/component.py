@@ -126,7 +126,8 @@ class DomoSourceConfig(dg.Model):
     client `aws_redshift` already uses)."""
 
     sqlalchemy_url_env_var: Optional[str] = Field(
-        default=None, description="Env var holding a SQLAlchemy connection URL."
+        default=None, description="Env var holding a SQLAlchemy connection URL.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     redshift_cluster_identifier: Optional[str] = Field(
         default=None, description="Provisioned Redshift cluster identifier. Set this OR redshift_workgroup_name."
@@ -139,7 +140,8 @@ class DomoSourceConfig(dg.Model):
         default=None, description="Database user for temporary IAM credentials. Supply this OR redshift_secret_arn_env_var."
     )
     redshift_secret_arn_env_var: Optional[str] = Field(
-        default=None, description="Env var holding a Secrets Manager secret ARN with DB credentials."
+        default=None, description="Env var holding a Secrets Manager secret ARN with DB credentials.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     redshift_region: Optional[str] = Field(default=None, description="AWS region for the Redshift Data API client.")
 
@@ -303,8 +305,8 @@ class DomoWorkspaceComponent(StateBackedComponent, dg.Model, dg.Resolvable):
     """
 
     domo_instance: str = Field(description="Domo instance subdomain (e.g. 'mycompany' for mycompany.domo.com). Used only for building clickable dashboard links -- all API calls go to api.domo.com.")
-    client_id_env_var: str = Field(description="Env var holding the Domo OAuth2 client ID (from developer.domo.com).")
-    client_secret_env_var: str = Field(description="Env var holding the Domo OAuth2 client secret.")
+    client_id_env_var: str = Field(description="Env var holding the Domo OAuth2 client ID (from developer.domo.com).", json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: str = Field(description="Env var holding the Domo OAuth2 client secret.", json_schema_extra={"ui:widget": "env_var"})
     demo_mode: bool = Field(
         default=False,
         description=(

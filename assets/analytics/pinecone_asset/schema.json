@@ -25,7 +25,8 @@
       "type": "string",
       "label": "Api Key Env Var",
       "description": "Name of the environment variable containing the Pinecone API key.",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "index_name": {
       "type": "string",

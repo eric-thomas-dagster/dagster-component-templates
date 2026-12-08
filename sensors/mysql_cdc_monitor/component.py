@@ -103,6 +103,7 @@ class MySQLCDCMonitorSensorComponent(Component, Model, Resolvable):
     password_env_var: Optional[str] = Field(
         default=None,
         description="Environment variable holding the MySQL password",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     ssl_disabled: bool = Field(default=False, description="Disable TLS for the binlog connection. Default False (TLS required); set True only for trusted local networks.")
 

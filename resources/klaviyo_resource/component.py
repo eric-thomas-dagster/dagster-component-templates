@@ -29,6 +29,7 @@ class KlaviyoResource(dg.ConfigurableResource):
     api_key_env_var: str = Field(
         default="KLAVIYO_API_KEY",
         description="Env var holding the Klaviyo private API key (starts with `pk_`).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_revision: str = Field(
         default=_DEFAULT_REVISION,
@@ -151,7 +152,7 @@ class KlaviyoResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """Register a KlaviyoResource under a resource key for downstream Klaviyo components."""
 
     resource_key: str = Field(default="klaviyo")
-    api_key_env_var: str = Field(default="KLAVIYO_API_KEY")
+    api_key_env_var: str = Field(default="KLAVIYO_API_KEY", json_schema_extra={"ui:widget": "env_var"})
     api_revision: str = Field(default=_DEFAULT_REVISION)
     base_url: str = Field(default="https://a.klaviyo.com")
     request_timeout_seconds: int = Field(default=30)

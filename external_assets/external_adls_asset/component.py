@@ -212,6 +212,7 @@ class ExternalAdlsAsset(dg.Component, dg.Model, dg.Resolvable):
             "Env var with connection string (alternative to DefaultAzureCredential). "
             "Only used when create_observation_sensor=True and resource_key is unset."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     emit_materialization: bool = Field(
         default=True,

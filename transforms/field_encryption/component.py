@@ -358,6 +358,7 @@ class FieldEncryptionComponent(dg.Component, dg.Model, dg.Resolvable):
             "Required when key_source='raw_key'. Generate one with: "
             "python3 -c \"import os,base64; print(base64.b64encode(os.urandom(32)).decode())\""
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     kms_key_ids: Optional[Union[str, List[str]]] = Field(
         default=None,

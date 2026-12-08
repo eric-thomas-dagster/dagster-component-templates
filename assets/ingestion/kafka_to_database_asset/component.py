@@ -247,6 +247,7 @@ class KafkaToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     bootstrap_servers_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding the Kafka bootstrap servers. Set this OR bootstrap_servers.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     database_url: Optional[str] = Field(
         default=None,
@@ -255,6 +256,7 @@ class KafkaToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     database_url_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding the SQLAlchemy database URL. Set this OR database_url.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     topic: str = Field(description="Kafka topic to consume from")
     consumer_group: str = Field(default="dagster-ingestion", description="Kafka consumer group ID")
@@ -269,8 +271,8 @@ class KafkaToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     poll_timeout_seconds: float = Field(default=5.0, description="Seconds to wait for messages before stopping")
     security_protocol: str = Field(default="PLAINTEXT", description="PLAINTEXT, SSL, SASL_PLAINTEXT, SASL_SSL")
     sasl_mechanism: Optional[str] = Field(default=None, description="PLAIN, SCRAM-SHA-256, SCRAM-SHA-512")
-    sasl_username_env_var: Optional[str] = Field(default=None, description="Env var with SASL username")
-    sasl_password_env_var: Optional[str] = Field(default=None, description="Env var with SASL password")
+    sasl_username_env_var: Optional[str] = Field(default=None, description="Env var with SASL username", json_schema_extra={"ui:widget": "env_var"})
+    sasl_password_env_var: Optional[str] = Field(default=None, description="Env var with SASL password", json_schema_extra={"ui:widget": "env_var"})
     column_mapping: Optional[dict] = Field(default=None, description="Rename columns: {old: new}")
     group_name: Optional[str] = Field(default="ingestion", description="Asset group name")
     description: Optional[str] = Field(default=None)

@@ -7,7 +7,7 @@ class AnthropicResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """Register a dagster-anthropic AnthropicResource for use by other components."""
 
     resource_key: str = Field(default="anthropic_resource", description="Key used to register this resource. Other components reference it via resource_key.")
-    api_key_env_var: str = Field(default="ANTHROPIC_API_KEY", description="Environment variable holding the Anthropic API key")
+    api_key_env_var: str = Field(default="ANTHROPIC_API_KEY", description="Environment variable holding the Anthropic API key", json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):

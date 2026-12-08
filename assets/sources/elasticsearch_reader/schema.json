@@ -27,14 +27,16 @@
       "label": "Host Env Var",
       "description": "Env var with Elasticsearch URL. Defaults to ELASTICSEARCH_URL. Set this OR host.",
       "required": false,
-      "default": "ELASTICSEARCH_URL"
+      "default": "ELASTICSEARCH_URL",
+      "ui:widget": "env_var"
     },
     "api_key_env_var": {
       "type": "string",
       "label": "Api Key Env Var",
       "description": "Environment variable containing Elasticsearch API key (optional)",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "query": {
       "type": "object",

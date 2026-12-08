@@ -212,6 +212,7 @@ class ExternalDatabricksTableAsset(dg.Component, dg.Model, dg.Resolvable):
     token_env_var: str = Field(
         default="",
         description="Env var with Databricks personal access token. Only used when create_observation_sensor=True (native path, no resource_key).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     http_path: str = Field(
         default="",

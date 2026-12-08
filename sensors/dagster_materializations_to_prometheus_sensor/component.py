@@ -67,7 +67,7 @@ class DagsterMaterializationsToPrometheusSensorComponent(dg.Component, dg.Model,
     """
 
     sensor_name: str = Field(description="Dagster sensor name.")
-    base_url_env_var: str = Field(description="Env var with target base URL.")
+    base_url_env_var: str = Field(description="Env var with target base URL.", json_schema_extra={"ui:widget": "env_var"})
     target_kind: str = Field(
         default="push_gateway",
         description="One of: push_gateway | vm_import. Mimir support via Push Gateway pattern.",
@@ -78,7 +78,7 @@ class DagsterMaterializationsToPrometheusSensorComponent(dg.Component, dg.Model,
         default=None,
         description="Slash-joined asset keys to watch. None = watch all assets in the workspace.",
     )
-    bearer_token_env_var: Optional[str] = Field(default=None, description="Env var with bearer token.")
+    bearer_token_env_var: Optional[str] = Field(default=None, description="Env var with bearer token.", json_schema_extra={"ui:widget": "env_var"})
     default_status: str = Field(default="STOPPED", description="STOPPED | RUNNING")
     interval_seconds: int = Field(default=60, ge=10, description="Sensor poll interval.")
     request_timeout_seconds: int = Field(default=15, ge=1)

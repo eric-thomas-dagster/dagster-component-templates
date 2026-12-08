@@ -16,8 +16,8 @@ from pydantic import Field
 class TrelloResource(dg.ConfigurableResource):
     """Trello REST API client wrapper (key+token query-param auth)."""
 
-    api_key_env_var: str = Field(description="Env var holding the Trello API key.")
-    api_token_env_var: str = Field(description="Env var holding the Trello API token.")
+    api_key_env_var: str = Field(description="Env var holding the Trello API key.", json_schema_extra={"ui:widget": "env_var"})
+    api_token_env_var: str = Field(description="Env var holding the Trello API token.", json_schema_extra={"ui:widget": "env_var"})
     base_url: str = Field(
         default="https://api.trello.com/1",
         description="Trello API base URL.",
@@ -66,10 +66,12 @@ class TrelloResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     api_key_env_var: str = Field(
         default="TRELLO_API_KEY",
         description="Env var holding the Trello API key.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_token_env_var: str = Field(
         default="TRELLO_API_TOKEN",
         description="Env var holding the Trello API token.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     base_url: str = Field(
         default="https://api.trello.com/1",

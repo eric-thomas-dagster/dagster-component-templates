@@ -768,6 +768,7 @@ class VectorStoreQueryComponent(Component, Model, Resolvable):
     rerank_api_key_env_var: str = Field(
         default="COHERE_API_KEY",
         description="Only used when rerank_model is set: env var holding the rerank provider's API key.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     text_metadata_key: str = Field(
         default="text",
@@ -1010,6 +1011,7 @@ class VectorStoreQueryComponent(Component, Model, Resolvable):
     embed_api_key_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding embed_provider's API key (openai/cohere/litellm only; sentence_transformers needs none).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     knowledge_asset_key: Optional[str] = Field(
         default=None,

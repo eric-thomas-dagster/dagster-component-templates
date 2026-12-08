@@ -74,17 +74,20 @@ class NATSMonitorSensorComponent(Component, Model, Resolvable):
 
     credentials_env_var: Optional[str] = Field(
         default=None,
-        description="Name of the environment variable containing the path to a NATS .creds file"
+        description="Name of the environment variable containing the path to a NATS .creds file",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     jwt_env_var: Optional[str] = Field(
         default=None,
-        description="Name of the environment variable containing a NATS JWT token"
+        description="Name of the environment variable containing a NATS JWT token",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     nkey_env_var: Optional[str] = Field(
         default=None,
-        description="Name of the environment variable containing a NATS NKey seed"
+        description="Name of the environment variable containing a NATS NKey seed",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     minimum_interval_seconds: int = Field(

@@ -294,10 +294,12 @@ class CassandraWriterComponent(Component, Model, Resolvable):
     username_env_var: Optional[str] = Field(
         default=None,
         description="Environment variable containing the Cassandra username",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     password_env_var: Optional[str] = Field(
         default=None,
         description="Environment variable containing the Cassandra password",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     resource_key: Optional[str] = Field(
         default=None,

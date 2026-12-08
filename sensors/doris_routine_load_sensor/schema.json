@@ -41,7 +41,8 @@
       "label": "Host Env Var",
       "required": false,
       "description": "Env var with Doris FE host.",
-      "default": "DORIS_FE_HOST"
+      "default": "DORIS_FE_HOST",
+      "ui:widget": "env_var"
     },
     "query_port": {
       "type": "integer",
@@ -55,14 +56,16 @@
       "label": "Username Env Var",
       "required": false,
       "description": "Env var with username.",
-      "default": "DORIS_USER"
+      "default": "DORIS_USER",
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "type": "string",
       "label": "Password Env Var",
       "required": false,
       "description": "Env var with password.",
-      "default": "DORIS_PASSWORD"
+      "default": "DORIS_PASSWORD",
+      "ui:widget": "env_var"
     },
     "minimum_interval_seconds": {
       "type": "integer",

@@ -41,9 +41,9 @@ class XeroResource(dg.ConfigurableResource):
     """Xero Accounting API client wrapper. OAuth2 refresh-token flow;
     every request is scoped to an `Xero-tenant-id` header."""
 
-    client_id_env_var: str = Field(description="Env var with OAuth2 Client ID")
-    client_secret_env_var: str = Field(description="Env var with OAuth2 Client Secret")
-    refresh_token_env_var: str = Field(description="Env var with OAuth2 Refresh Token")
+    client_id_env_var: str = Field(description="Env var with OAuth2 Client ID", json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: str = Field(description="Env var with OAuth2 Client Secret", json_schema_extra={"ui:widget": "env_var"})
+    refresh_token_env_var: str = Field(description="Env var with OAuth2 Refresh Token", json_schema_extra={"ui:widget": "env_var"})
     tenant_id: Optional[str] = Field(
         default=None,
         description=(
@@ -151,9 +151,9 @@ class XeroResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """Register a XeroResource for use by other components."""
 
     resource_key: str = Field(default="xero", description="Dagster resource key")
-    client_id_env_var: str = Field(description="Env var with OAuth2 Client ID")
-    client_secret_env_var: str = Field(description="Env var with OAuth2 Client Secret")
-    refresh_token_env_var: str = Field(description="Env var with OAuth2 Refresh Token")
+    client_id_env_var: str = Field(description="Env var with OAuth2 Client ID", json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: str = Field(description="Env var with OAuth2 Client Secret", json_schema_extra={"ui:widget": "env_var"})
+    refresh_token_env_var: str = Field(description="Env var with OAuth2 Refresh Token", json_schema_extra={"ui:widget": "env_var"})
     tenant_id: Optional[str] = Field(
         default=None,
         description="Xero tenant (org) id. If unset, auto-discovered via GET /connections.",

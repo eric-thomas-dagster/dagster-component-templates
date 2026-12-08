@@ -22,7 +22,8 @@
       "type": "string"
     },
     "database_url_env_var": {"label": "Database URL Env Var", 
-      "type": "string"
+      "type": "string",
+      "ui:widget": "env_var"
     },
     "dialect": {"label": "Dialect", 
       "description": "`f'SQL dialect: one of {sorted(_SUPPORTED_DIALECTS)}.'`",

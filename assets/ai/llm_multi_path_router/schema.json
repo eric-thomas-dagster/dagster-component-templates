@@ -65,14 +65,16 @@
       "label": "API Key Env Var",
       "required": false,
       "description": "Env var holding the LLM API key.",
-      "default": "OPENAI_API_KEY"
+      "default": "OPENAI_API_KEY",
+      "ui:widget": "env_var"
     },
     "api_base_env_var": {
       "type": "string",
       "label": "API Base Env Var",
       "required": false,
       "description": "Env var holding an OpenAI-compatible base URL (Vercel AI Gateway, local Ollama, etc.).",
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "temperature": {
       "type": "number",

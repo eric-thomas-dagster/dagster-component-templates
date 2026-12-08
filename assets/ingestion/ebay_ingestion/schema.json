@@ -22,19 +22,22 @@
       "type": "string",
       "label": "Client Id Env Var",
       "description": "Env var holding the eBay application's client_id (App ID).",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "client_secret_env_var": {
       "type": "string",
       "label": "Client Secret Env Var",
       "description": "Env var holding the eBay application's client_secret (Cert ID).",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "refresh_token_env_var": {
       "type": "string",
       "label": "Refresh Token Env Var",
       "description": "Env var holding a previously-issued eBay OAuth refresh_token. Getting the FIRST refresh_token requires one manual, interactive user-consent authorization in a browser -- this component only performs the ongoing server-to-server refresh, not that initial authorization.",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "marketplace_id": {
       "type": "string",
@@ -355,7 +358,8 @@
       "label": "Destination Credentials Env Var",
       "description": "Alternative to destination_credentials_url: name of an env var holding the connection string.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "bucket_url": {
       "x-dagster-group": "destination",

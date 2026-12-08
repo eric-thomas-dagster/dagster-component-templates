@@ -52,7 +52,8 @@ class MLflowModelSensor(Component, Model, Resolvable):
         description=(
             "Name of the environment variable that holds the MLflow Tracking URI "
             "(e.g., MLFLOW_TRACKING_URI).  The variable must be set at runtime."
-        )
+        ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     model_name: str = Field(

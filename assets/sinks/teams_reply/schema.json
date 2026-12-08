@@ -20,25 +20,29 @@
       "type": "string",
       "label": "Teams Tenant Id Env Var",
       "description": "Env var holding the Azure AD tenant id.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "teams_client_id_env_var": {
       "type": "string",
       "label": "Teams Client Id Env Var",
       "description": "Env var holding the Azure AD app registration client id.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "teams_client_secret_env_var": {
       "type": "string",
       "label": "Teams Client Secret Env Var",
       "description": "Env var holding the Azure AD app registration client secret.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "teams_refresh_token_env_var": {
       "type": "string",
       "label": "Teams Refresh Token Env Var",
       "description": "Env var holding the INITIAL OAuth refresh token (see teams_run_request_sensor's README, 'Auth').",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "oauth_state_dir": {
       "type": "string",
@@ -227,7 +231,8 @@
       "label": "Receipts Sql Url Env Var",
       "description": "Env var holding a SQLAlchemy URL -- an alternative to receipts_db_path for Dagster+ Hybrid, where this asset/the rating sensor/the search server may run in different pods and a local sqlite file is lost on every redeploy. Configure at most one of receipts_db_path or receipts_sql_url_env_var; must be the SAME backend the knowledge_search_server/hybrid_knowledge_search_server this agent calls is configured with (same env var, same receipts_sql_schema/receipts_sql_table_prefix).",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "receipts_sql_schema": {
       "type": "string",

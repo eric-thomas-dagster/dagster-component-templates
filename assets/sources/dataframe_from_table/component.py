@@ -278,6 +278,7 @@ class DataframeFromTableComponent(Component, Model, Resolvable):
     database_url_env_var: str = Field(
         default="DATABASE_URL",
         description="Environment variable containing the database connection URL",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     schema_name: Optional[str] = Field(
         alias="schema",

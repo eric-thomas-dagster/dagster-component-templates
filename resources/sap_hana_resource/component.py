@@ -51,7 +51,7 @@ class SapHanaResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Tenant DB name (multi-tenant systems). For HANA Cloud, leave empty.",
     )
     user: str = Field(description="HANA user")
-    password_env_var: str = Field(description="Env var holding the user's password")
+    password_env_var: str = Field(description="Env var holding the user's password", json_schema_extra={"ui:widget": "env_var"})
     encrypt: bool = Field(default=True, description="TLS — required for HANA Cloud")
     validate_certificate: bool = Field(default=True, description="Verify the server certificate")
 

@@ -41,7 +41,8 @@
       "type": "string",
       "label": "Context Github Token Env Var",
       "description": "Env var holding a GitHub token for reading context_repo. Unset: unauthenticated (fine for a public repo, rate-limited).",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "context_local_dir": {
       "type": "string",

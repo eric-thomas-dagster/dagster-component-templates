@@ -539,10 +539,12 @@ class SyntheticPromptGeneratorComponent(Component, Model, Resolvable):
     api_key_env_var: Optional[str] = Field(
         default=None,
         description="Mode E: env var holding the LLM provider's API key.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_base_env_var: Optional[str] = Field(
         default=None,
         description="Mode E: env var holding a custom API base URL (self-hosted / proxies).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     system_prompt: Optional[str] = Field(
         default=None,

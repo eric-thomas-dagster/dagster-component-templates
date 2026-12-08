@@ -19,7 +19,8 @@
       "description": "Env var with SQLAlchemy database URL",
       "type": "string",
       "label": "Database URL Env Var",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "schema_names": {
       "type": "string",

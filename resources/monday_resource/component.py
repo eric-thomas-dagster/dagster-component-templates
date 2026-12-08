@@ -26,7 +26,7 @@ class MondayGraphQLError(RuntimeError):
 class MondayResource(ConfigurableResource):
     """Dagster resource wrapping the monday.com GraphQL API."""
 
-    api_token_env_var: str = Field(description="Env var holding the monday.com API token")
+    api_token_env_var: str = Field(description="Env var holding the monday.com API token", json_schema_extra={"ui:widget": "env_var"})
     api_url: str = Field(default="https://api.monday.com/v2", description="monday.com GraphQL endpoint")
     api_version: str = Field(
         default="2026-07",
@@ -74,7 +74,7 @@ class MondayResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """Register a MondayResource wrapping the monday.com GraphQL API."""
 
     resource_key: str = Field(default="monday_resource", description="Dagster resource key")
-    api_token_env_var: str = Field(description="Env var holding the monday.com API token")
+    api_token_env_var: str = Field(description="Env var holding the monday.com API token", json_schema_extra={"ui:widget": "env_var"})
     api_url: str = Field(default="https://api.monday.com/v2", description="monday.com GraphQL endpoint")
     api_version: str = Field(
         default="2026-07",

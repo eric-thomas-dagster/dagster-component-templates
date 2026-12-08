@@ -260,9 +260,10 @@ class StreamSetsEngineComponent(dg.Component, dg.Model, dg.Resolvable):
     base_url_env_var: str = Field(
         default="STREAMSETS_ENGINE_URL",
         description="Env var holding the SDC engine's base URL, e.g. http://localhost:18630 (no Control Hub involved).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
-    username_env_var: str = Field(default="STREAMSETS_USERNAME", description="Env var with the engine login username (HTTP Basic -- confirmed live against this engine's own OpenAPI spec).")
-    password_env_var: str = Field(default="STREAMSETS_PASSWORD", description="Env var with the engine login password.")
+    username_env_var: str = Field(default="STREAMSETS_USERNAME", description="Env var with the engine login username (HTTP Basic -- confirmed live against this engine's own OpenAPI spec).", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: str = Field(default="STREAMSETS_PASSWORD", description="Env var with the engine login password.", json_schema_extra={"ui:widget": "env_var"})
 
     pipelines: List[StreamSetsPipelineSpec] = Field(default_factory=list, description="SDC pipelines to wrap as Dagster assets, one entry per pipeline. Find pipeline_id via the engine's Pipelines list UI or GET /rest/v1/pipelines (a real, working discovery endpoint on this engine -- unlike Control Hub's Job Runner API).")
     assets_by_pipeline: Optional[Dict[str, Dict[str, Any]]] = Field(

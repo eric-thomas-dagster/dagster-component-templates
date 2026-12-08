@@ -167,7 +167,7 @@ class DorisWorkspaceComponent(Component, Model, Resolvable):
     database: str = Field(description="Database to discover (single DB per workspace).")
     username: str = Field(description="Doris user with read access to information_schema + target tables.")
     password: Optional[str] = Field(default=None, description="Password (literal). Set this OR password_env_var.")
-    password_env_var: Optional[str] = Field(default="DORIS_PASSWORD", description="Env var with password. Defaults to DORIS_PASSWORD.")
+    password_env_var: Optional[str] = Field(default="DORIS_PASSWORD", description="Env var with password. Defaults to DORIS_PASSWORD.", json_schema_extra={"ui:widget": "env_var"})
     ssl: bool = Field(default=False, description="Use SSL for the MySQL connection.")
 
     # Discovery scope.

@@ -20,13 +20,15 @@
       "description": "Env var with Airflow username.",
       "type": "string",
       "label": "Auth User Env Var",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "auth_pass_env_var": {
       "description": "Env var with Airflow password.",
       "type": "string",
       "label": "Auth Pass Env Var",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "dag_id": {
       "description": "Airflow DAG ID to mirror.",

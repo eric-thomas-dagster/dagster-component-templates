@@ -15,21 +15,24 @@
       "label": "Base URL Env Var",
       "description": "Env var holding the Administrator REST API base URL, e.g. https://mirth-host:8443/api. The /api suffix is required.",
       "required": false,
-      "default": "MIRTH_BASE_URL"
+      "default": "MIRTH_BASE_URL",
+      "ui:widget": "env_var"
     },
     "username_env_var": {
       "type": "string",
       "label": "Username Env Var",
       "description": "Env var with the Mirth username (Basic auth).",
       "required": false,
-      "default": "MIRTH_USERNAME"
+      "default": "MIRTH_USERNAME",
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "type": "string",
       "label": "Password Env Var",
       "description": "Env var with the Mirth password (Basic auth).",
       "required": false,
-      "default": "MIRTH_PASSWORD"
+      "default": "MIRTH_PASSWORD",
+      "ui:widget": "env_var"
     },
     "verify_ssl": {
       "type": "boolean",

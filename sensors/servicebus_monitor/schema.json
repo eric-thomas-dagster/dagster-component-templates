@@ -34,7 +34,8 @@
       "label": "Connection String Env Var",
       "description": "Name of the environment variable containing the Service Bus connection string. ",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "queue_name": {
       "type": "string",

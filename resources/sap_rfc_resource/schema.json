@@ -13,7 +13,9 @@
     "group": {"description": "Logon group, e.g. 'PUBLIC'", "type": "string", "label": "Logon Group", "required": false},
     "client": {"description": "SAP client number, three-digit string (e.g. '100')", "type": "string", "label": "Client", "required": true},
     "user": {"description": "RFC user name", "type": "string", "label": "User", "required": true},
-    "passwd_env_var": {"description": "Env var holding the user's password", "type": "string", "label": "Password Env Var", "required": true},
+    "passwd_env_var": {"description": "Env var holding the user's password", "type": "string", "label": "Password Env Var", "required": true,
+      "ui:widget": "env_var"
+    },
     "lang": {"description": "Logon language code (e.g. 'EN', 'DE')", "type": "string", "label": "Language", "required": false, "default": "EN"},
     "snc_qop": {"description": "SNC quality of protection: '1' (auth only) / '2' (integrity) / '3' (privacy) / '9' (max).", "type": "string", "label": "SNC QoP", "required": false},
     "snc_myname": {"description": "SNC partner name (client side)", "type": "string", "label": "SNC My Name", "required": false},

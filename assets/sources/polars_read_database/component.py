@@ -102,6 +102,7 @@ class PolarsReadDatabaseComponent(Component, Model, Resolvable):
     connection_uri_env_var: Optional[str] = Field(
         default=None,
         description="Env var with the database connection URI. Set this OR connection_uri.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     output_type: str = Field(
         default="polars",

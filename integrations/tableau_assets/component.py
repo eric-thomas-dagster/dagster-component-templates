@@ -13,8 +13,8 @@ class TableauAssetsComponent(dg.Component, dg.Model, dg.Resolvable):
 
     server_url: str = Field(description="Tableau server URL (e.g. 'https://10ay.online.tableau.com').")
     site_name: str = Field(description="Tableau site name.")
-    token_name_env_var: str = Field(default="TABLEAU_TOKEN_NAME", description="Env var with PAT name.")
-    token_value_env_var: str = Field(default="TABLEAU_TOKEN_VALUE", description="Env var with PAT value.")
+    token_name_env_var: str = Field(default="TABLEAU_TOKEN_NAME", description="Env var with PAT name.", json_schema_extra={"ui:widget": "env_var"})
+    token_value_env_var: str = Field(default="TABLEAU_TOKEN_VALUE", description="Env var with PAT value.", json_schema_extra={"ui:widget": "env_var"})
     online: bool = Field(default=True, description="Tableau Online (vs Server).")
 
     @classmethod

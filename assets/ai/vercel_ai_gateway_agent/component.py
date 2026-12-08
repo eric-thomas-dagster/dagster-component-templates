@@ -196,6 +196,7 @@ class VercelAIGatewayAgentComponent(Component, Model, Resolvable):
     api_key_env_var: str = Field(
         default="VERCEL_API_TOKEN",
         description="Env var with the Vercel API token (create at https://vercel.com/account/tokens).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_base_url: str = Field(
         default="https://ai-gateway.vercel.sh/v1",

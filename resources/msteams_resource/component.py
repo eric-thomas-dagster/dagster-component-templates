@@ -11,7 +11,7 @@ from pydantic import Field
 class MSTeamsResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """Microsoft Teams notification resource via dagster-msteams."""
 
-    webhook_url_env_var: str = Field(default="MSTEAMS_WEBHOOK_URL", description="Env var with the incoming-webhook URL.")
+    webhook_url_env_var: str = Field(default="MSTEAMS_WEBHOOK_URL", description="Env var with the incoming-webhook URL.", json_schema_extra={"ui:widget": "env_var"})
     timeout_seconds: int = Field(default=60, description="HTTP timeout.")
     resource_key: str = Field(default="msteams", description="Dagster resource key.")
 

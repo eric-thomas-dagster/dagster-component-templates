@@ -26,7 +26,8 @@
       "description": "Env var holding the API token (metrics.read scope)",
       "type": "string",
       "label": "Api Token Env Var",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "metric_selector": {
       "description": "Dynatrace metric selector. Example: 'builtin:host.cpu.usage:splitBy(dt.entity.host):avg' or 'builtin:tech.generic.cpu.usage:filter(eq(dt.entity.host,HOST-XXXX))'",

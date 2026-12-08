@@ -126,10 +126,10 @@ class ClickHouseTableObservationSensorComponent(dg.Component, dg.Model, dg.Resol
         ),
     )
     # Connection via env vars (used when resource_key is not set)
-    host_env_var: Optional[str] = Field(default=None, description="Env var with ClickHouse host")
+    host_env_var: Optional[str] = Field(default=None, description="Env var with ClickHouse host", json_schema_extra={"ui:widget": "env_var"})
     port: int = Field(default=8443, description="ClickHouse port")
-    username_env_var: Optional[str] = Field(default=None, description="Env var with ClickHouse username")
-    password_env_var: Optional[str] = Field(default=None, description="Env var with ClickHouse password")
+    username_env_var: Optional[str] = Field(default=None, description="Env var with ClickHouse username", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: Optional[str] = Field(default=None, description="Env var with ClickHouse password", json_schema_extra={"ui:widget": "env_var"})
     # Connection via resource
     resource_key: Optional[str] = Field(
         default=None,

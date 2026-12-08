@@ -48,8 +48,8 @@ class DagsterRunsToInfluxdbSensorComponent(dg.Component, dg.Model, dg.Resolvable
     """
 
     sensor_name: str = Field(description="Dagster sensor name.")
-    base_url_env_var: str = Field(description="Env var with InfluxDB base URL (e.g. http://localhost:8086).")
-    token_env_var: str = Field(description="Env var with the InfluxDB write token.")
+    base_url_env_var: str = Field(description="Env var with InfluxDB base URL (e.g. http://localhost:8086).", json_schema_extra={"ui:widget": "env_var"})
+    token_env_var: str = Field(description="Env var with the InfluxDB write token.", json_schema_extra={"ui:widget": "env_var"})
     org: str = Field(description="InfluxDB org name (URL query param).")
     bucket: str = Field(description="Destination bucket for the metrics.")
     measurement: str = Field(default="dagster_run", description="InfluxDB measurement name.")

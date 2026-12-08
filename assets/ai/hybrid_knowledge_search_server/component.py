@@ -958,6 +958,7 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
             "reads, using the same schema/table_prefix convention (receipts_sql_schema / "
             "receipts_sql_table_prefix below). Needs that database's SQLAlchemy driver installed."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     receipts_sql_schema: str = Field(
         default="",
@@ -1590,6 +1591,7 @@ class HybridKnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable
             "pipeline run in different pods). Configure at most one of receipts_db_path or "
             "receipts_sql_url_env_var. See HybridKnowledgeSearchResource.receipts_sql_url_env_var."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     receipts_sql_schema: str = Field(default="", description="receipts_sql_url_env_var only -- namespace holding the five receipt tables.")
     receipts_sql_table_prefix: str = Field(default="", description="receipts_sql_url_env_var only -- prefix for the five receipt table names.")

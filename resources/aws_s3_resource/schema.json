@@ -27,7 +27,8 @@
       "label": "AWS Access Key ID Env Var",
       "description": "Environment variable holding the AWS access key ID",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "aws_secret_access_key_env_var": {
       "type": "string",
@@ -54,7 +55,8 @@
       "type": "string",
       "label": "Aws Session Token Env Var",
       "description": "Environment variable holding a temporary AWS session token (paired with the access key/secret above for STS-issued temporary credentials you already have -- for assuming a role yourself, use role_arn instead).",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "role_arn": {
       "type": "string",

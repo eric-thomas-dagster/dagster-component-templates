@@ -53,7 +53,8 @@
       "label": "SASL Username Env Var",
       "description": "Environment variable holding the SASL username",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "sasl_password_env_var": {
       "type": "string",

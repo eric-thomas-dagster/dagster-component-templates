@@ -50,7 +50,8 @@
       "label": "Credentials Env Var",
       "description": "Env var containing the service-account JSON as a string (same convention as bigquery_ddl_resource's/dataproc_resource's credentials_env_var). Checked after credentials and credentials_path; if none of the three are set, the client falls back to Application Default Credentials (GOOGLE_APPLICATION_CREDENTIALS, gcloud auth, or the metadata server).",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     }
   },
   "tags": [

@@ -241,10 +241,10 @@ class RabbitMQToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
     asset_name: str = Field(description="Dagster asset name")
     amqp_url: Optional[str] = Field(default=None, description="AMQP URL (amqp://user:pass@host/vhost). Set this OR amqp_url_env_var.")
-    amqp_url_env_var: Optional[str] = Field(default=None, description="Env var with AMQP URL. Set this OR amqp_url.")
+    amqp_url_env_var: Optional[str] = Field(default=None, description="Env var with AMQP URL. Set this OR amqp_url.", json_schema_extra={"ui:widget": "env_var"})
     queue_name: str = Field(description="RabbitMQ queue name")
     database_url: Optional[str] = Field(default=None, description="SQLAlchemy database URL. Set this OR database_url_env_var.")
-    database_url_env_var: Optional[str] = Field(default=None, description="Env var with SQLAlchemy database URL. Set this OR database_url.")
+    database_url_env_var: Optional[str] = Field(default=None, description="Env var with SQLAlchemy database URL. Set this OR database_url.", json_schema_extra={"ui:widget": "env_var"})
     resource_key: Optional[str] = Field(
         default=None,
         description="Key of a registered SQL resource (e.g. postgres_resource) to use for the destination connection instead of database_url/database_url_env_var. The resource must expose a connection_string property (e.g. PostgresResource, MongoDBResource); not all resource types do.",

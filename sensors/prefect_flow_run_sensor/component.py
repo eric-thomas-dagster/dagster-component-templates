@@ -78,7 +78,7 @@ class PrefectFlowRunSensorComponent(dg.Component, dg.Model, dg.Resolvable):
 
     # Connection
     api_url: str = Field(default="http://127.0.0.1:4200/api")
-    api_key_env_var: Optional[str] = Field(default=None)
+    api_key_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
     ui_url: Optional[str] = Field(
         default=None,
         description=(

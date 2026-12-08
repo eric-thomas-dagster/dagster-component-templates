@@ -33,14 +33,16 @@
       "required": false,
       "label": "Endpoint Env Var",
       "description": "Environment variable containing the Cosmos DB endpoint URL",
-      "default": "COSMOS_ENDPOINT"
+      "default": "COSMOS_ENDPOINT",
+      "ui:widget": "env_var"
     },
     "key_env_var": {
       "type": "string",
       "required": false,
       "label": "Key Env Var",
       "description": "Environment variable containing the Cosmos DB primary key",
-      "default": "COSMOS_KEY"
+      "default": "COSMOS_KEY",
+      "ui:widget": "env_var"
     },
     "database": {
       "type": "string",

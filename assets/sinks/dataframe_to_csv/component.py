@@ -387,6 +387,7 @@ class DataframeToCsvComponent(Component, Model, Resolvable):
     connection_url_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding a SQLAlchemy URL. Required (and only used) when `source_table` is set.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     partition_filter_column: Optional[str] = Field(
         default=None,

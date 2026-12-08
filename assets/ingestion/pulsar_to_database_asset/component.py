@@ -241,13 +241,13 @@ class PulsarToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
     asset_name: str = Field(description="Dagster asset name")
     service_url: Optional[str] = Field(default=None, description="Pulsar service URL (pulsar://host:6650). Set this OR service_url_env_var.")
-    service_url_env_var: Optional[str] = Field(default=None, description="Env var with Pulsar service URL. Set this OR service_url.")
+    service_url_env_var: Optional[str] = Field(default=None, description="Env var with Pulsar service URL. Set this OR service_url.", json_schema_extra={"ui:widget": "env_var"})
     topic: str = Field(description="Pulsar topic (e.g. persistent://public/default/events)")
     subscription_name: str = Field(default="dagster-ingest", description="Pulsar subscription name")
     subscription_type: str = Field(default="Shared", description="Exclusive, Shared, Failover, or KeyShared")
-    token_env_var: Optional[str] = Field(default=None, description="Env var with Pulsar JWT auth token")
+    token_env_var: Optional[str] = Field(default=None, description="Env var with Pulsar JWT auth token", json_schema_extra={"ui:widget": "env_var"})
     database_url: Optional[str] = Field(default=None, description="SQLAlchemy database URL. Set this OR database_url_env_var.")
-    database_url_env_var: Optional[str] = Field(default=None, description="Env var with SQLAlchemy database URL. Set this OR database_url.")
+    database_url_env_var: Optional[str] = Field(default=None, description="Env var with SQLAlchemy database URL. Set this OR database_url.", json_schema_extra={"ui:widget": "env_var"})
     resource_key: Optional[str] = Field(
         default=None,
         description="Key of a registered SQL resource (e.g. postgres_resource) to use for the destination connection instead of database_url/database_url_env_var. The resource must expose a connection_string property (e.g. PostgresResource, MongoDBResource); not all resource types do.",

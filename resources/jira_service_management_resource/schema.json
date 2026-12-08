@@ -16,14 +16,16 @@
       "label": "Email Env Var",
       "required": false,
       "default": "JSM_EMAIL",
-      "description": "Env var holding the Atlassian account email (Basic auth username)."
+      "description": "Env var holding the Atlassian account email (Basic auth username).",
+      "ui:widget": "env_var"
     },
     "api_token_env_var": {
       "type": "string",
       "label": "Api Token Env Var",
       "required": false,
       "default": "JSM_API_TOKEN",
-      "description": "Env var holding an Atlassian API token."
+      "description": "Env var holding an Atlassian API token.",
+      "ui:widget": "env_var"
     },
     "site_domain": {
       "type": "string",

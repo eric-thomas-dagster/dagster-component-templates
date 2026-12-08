@@ -34,10 +34,12 @@ class ChurnZeroResource(dg.ConfigurableResource):
     username_env_var: str = Field(
         default="CHURNZERO_USERNAME",
         description="Env var holding your ChurnZero login email (Basic auth username)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_key_env_var: str = Field(
         default="CHURNZERO_API_KEY",
         description="Env var holding the ChurnZero API key (Basic auth password)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     def _auth_header(self) -> str:
@@ -85,10 +87,12 @@ class ChurnZeroResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     username_env_var: str = Field(
         default="CHURNZERO_USERNAME",
         description="Env var holding your ChurnZero login email",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_key_env_var: str = Field(
         default="CHURNZERO_API_KEY",
         description="Env var holding the ChurnZero API key",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     @classmethod

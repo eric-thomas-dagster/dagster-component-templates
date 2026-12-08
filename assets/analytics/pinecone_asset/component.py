@@ -242,7 +242,8 @@ class PineconeAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
     # --- Pinecone connection --------------------------------------------------
     api_key_env_var: str = Field(
-        description="Name of the environment variable containing the Pinecone API key."
+        description="Name of the environment variable containing the Pinecone API key.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     index_name: str = Field(description="Name of the Pinecone index to operate on.")
 

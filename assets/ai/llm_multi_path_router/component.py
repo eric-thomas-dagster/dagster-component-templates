@@ -472,8 +472,8 @@ class LlmMultiPathRouterComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Max ReAct steps (= number of plan_step ops in the graph).",
     )
     model: str = Field(default="gpt-4o-mini")
-    api_key_env_var: str = Field(default="OPENAI_API_KEY")
-    api_base_env_var: Optional[str] = Field(default=None)
+    api_key_env_var: str = Field(default="OPENAI_API_KEY", json_schema_extra={"ui:widget": "env_var"})
+    api_base_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
     temperature: float = Field(default=0.0)
     planner_max_tokens: int = Field(default=400)
     tool_max_tokens: int = Field(default=500)

@@ -38,8 +38,8 @@ class HelpScoutResource(ConfigurableResource):
     `.get_client()` to get an authenticated `requests.Session`.
     """
 
-    client_id_env_var: str = Field(description="Env var holding the Help Scout OAuth2 Client ID.")
-    client_secret_env_var: str = Field(description="Env var holding the Help Scout OAuth2 Client Secret.")
+    client_id_env_var: str = Field(description="Env var holding the Help Scout OAuth2 Client ID.", json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: str = Field(description="Env var holding the Help Scout OAuth2 Client Secret.", json_schema_extra={"ui:widget": "env_var"})
     base_url: str = Field(default="https://api.helpscout.net/v2", description="Help Scout API base URL.")
     token_url: str = Field(
         default="https://api.helpscout.net/v2/oauth2/token",
@@ -215,10 +215,12 @@ class HelpScoutResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     client_id_env_var: str = Field(
         default="HELPSCOUT_CLIENT_ID",
         description="Env var holding the Help Scout OAuth2 Client ID.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     client_secret_env_var: str = Field(
         default="HELPSCOUT_CLIENT_SECRET",
         description="Env var holding the Help Scout OAuth2 Client Secret.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     base_url: str = Field(default="https://api.helpscout.net/v2", description="Help Scout API base URL.")
     token_url: str = Field(

@@ -88,7 +88,7 @@ class CoalesceResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Key used to register this resource. Other components reference it via resource_key.",
     )
     environment_id: str = Field(description="Coalesce environment ID.")
-    api_token_env_var: str = Field(description="Env var with the Coalesce API token.")
+    api_token_env_var: str = Field(description="Env var with the Coalesce API token.", json_schema_extra={"ui:widget": "env_var"})
     api_base_url: str = Field(default="https://app.coalescesoftware.io", description="Coalesce API base URL (regional deployments may differ).")
     request_timeout_seconds: int = Field(default=30, description="Per-request timeout in seconds.")
 

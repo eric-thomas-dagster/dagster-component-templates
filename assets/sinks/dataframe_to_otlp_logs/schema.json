@@ -74,7 +74,8 @@
       "type": "string",
       "label": "Bearer Token Env Var",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "extra_headers": {
       "type": "object",

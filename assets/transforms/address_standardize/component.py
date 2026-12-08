@@ -237,6 +237,7 @@ class AddressStandardizeComponent(Component, Model, Resolvable):
     api_key_env_var: str = Field(
         default="GEOAPIFY_API_KEY",
         description="Env var for the provider's API key (geoapify). Ignored for libpostal / regex.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     user_agent: str = Field(
         default="dagster-address-standardize",

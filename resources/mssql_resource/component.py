@@ -79,7 +79,7 @@ class MssqlResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     port: int = Field(default=1433, description="SQL Server port")
     database: str = Field(description="Database name")
     username: str = Field(description="Login username")
-    password_env_var: str = Field(description="Env var holding the password")
+    password_env_var: str = Field(description="Env var holding the password", json_schema_extra={"ui:widget": "env_var"})
     driver: str = Field(
         default="pymssql",
         description="'pymssql' (pure Python, default) or 'pyodbc' (requires ODBC Driver 18 installed)",

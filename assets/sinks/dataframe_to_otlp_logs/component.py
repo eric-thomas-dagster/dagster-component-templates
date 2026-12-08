@@ -153,7 +153,7 @@ class DataframeToOtlpLogsComponent(Component, Model, Resolvable):
         default=None,
         description="Columns whose values become OTel log attributes",
     )
-    bearer_token_env_var: Optional[str] = Field(default=None)
+    bearer_token_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
     extra_headers: Optional[Dict[str, str]] = Field(default=None)
 
     group_name: Optional[str] = Field(default=None)

@@ -28,10 +28,13 @@ class MixpanelResource(dg.ConfigurableResource):
 
     project_id: str = Field(description="Mixpanel project ID (required for /import).")
     project_token_env_var: str = Field(default="MIXPANEL_PROJECT_TOKEN",
+    json_schema_extra={"ui:widget": "env_var"},
         description="Env var holding the Mixpanel project token (used for /engage profile ops and event fallback).")
     service_account_username_env_var: str = Field(default="MIXPANEL_SERVICE_ACCOUNT_USERNAME",
+    json_schema_extra={"ui:widget": "env_var"},
         description="Env var holding the Mixpanel service account username (needed for /import).")
     service_account_secret_env_var: str = Field(default="MIXPANEL_SERVICE_ACCOUNT_SECRET",
+    json_schema_extra={"ui:widget": "env_var"},
         description="Env var holding the Mixpanel service account secret (needed for /import).")
     base_url: str = Field(default="https://api.mixpanel.com",
         description="Mixpanel API base URL. Use https://api-eu.mixpanel.com for EU residency projects.")
@@ -173,9 +176,9 @@ class MixpanelResourceComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: str = Field(default="mixpanel")
     project_id: str = Field(description="Mixpanel project ID (required for /import).")
-    project_token_env_var: str = Field(default="MIXPANEL_PROJECT_TOKEN")
-    service_account_username_env_var: str = Field(default="MIXPANEL_SERVICE_ACCOUNT_USERNAME")
-    service_account_secret_env_var: str = Field(default="MIXPANEL_SERVICE_ACCOUNT_SECRET")
+    project_token_env_var: str = Field(default="MIXPANEL_PROJECT_TOKEN", json_schema_extra={"ui:widget": "env_var"})
+    service_account_username_env_var: str = Field(default="MIXPANEL_SERVICE_ACCOUNT_USERNAME", json_schema_extra={"ui:widget": "env_var"})
+    service_account_secret_env_var: str = Field(default="MIXPANEL_SERVICE_ACCOUNT_SECRET", json_schema_extra={"ui:widget": "env_var"})
     base_url: str = Field(default="https://api.mixpanel.com")
     request_timeout_seconds: int = Field(default=30)
 

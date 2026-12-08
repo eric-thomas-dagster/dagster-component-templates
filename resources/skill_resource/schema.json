@@ -58,7 +58,8 @@
       "type": "string",
       "label": "Git Token Env Var",
       "description": "Env var holding a token for private-repo git auth (sent as an Authorization: Bearer header during clone).",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "url": {
       "type": "string",
@@ -118,7 +119,8 @@
       "type": "string",
       "label": "Custom Skill Api Key Env Var",
       "description": "publish_as_custom_skill only. Env var holding the Anthropic API key used to upload.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "skill_kind": {
       "type": "string",

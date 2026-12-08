@@ -203,10 +203,12 @@ class LanceIOManagerComponent(dg.Component, dg.Model, dg.Resolvable):
     s3_access_key_env_var: Optional[str] = Field(
         default=None,
         description="Environment variable for AWS access key when using S3-based storage",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     s3_secret_key_env_var: Optional[str] = Field(
         default=None,
         description="Environment variable for AWS secret key when using S3-based storage",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     s3_endpoint_url: Optional[str] = Field(
         default=None,

@@ -553,14 +553,17 @@ class FileIngestionComponent(Component, Model, Resolvable):
     azure_account_name_env_var: Optional[str] = Field(
         default=None,
         description="Only used when file_path (or the resolved from_upstream/from_run_config URI) is an abfs://.../abfss://... URI.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     azure_account_key_env_var: Optional[str] = Field(
         default=None,
         description="Only used when the resolved URI is an abfs://.../abfss://... URI (ignored if azure_connection_string_env_var is also set).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     azure_connection_string_env_var: Optional[str] = Field(
         default=None,
         description="Only used when the resolved URI is an abfs://.../abfss://... URI. Takes precedence over azure_account_key_env_var.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     http_auth_type: Literal["none", "basic", "bearer"] = Field(
         default="none",
@@ -573,9 +576,9 @@ class FileIngestionComponent(Component, Model, Resolvable):
             "request, same as before this field existed."
         ),
     )
-    http_auth_username_env_var: Optional[str] = Field(default=None, description="Required for http_auth_type='basic'.")
-    http_auth_password_env_var: Optional[str] = Field(default=None, description="Required for http_auth_type='basic'.")
-    http_auth_token_env_var: Optional[str] = Field(default=None, description="Required for http_auth_type='bearer'.")
+    http_auth_username_env_var: Optional[str] = Field(default=None, description="Required for http_auth_type='basic'.", json_schema_extra={"ui:widget": "env_var"})
+    http_auth_password_env_var: Optional[str] = Field(default=None, description="Required for http_auth_type='basic'.", json_schema_extra={"ui:widget": "env_var"})
+    http_auth_token_env_var: Optional[str] = Field(default=None, description="Required for http_auth_type='bearer'.", json_schema_extra={"ui:widget": "env_var"})
     description: Optional[str] = Field(
         default="",
         description="Description of the asset"

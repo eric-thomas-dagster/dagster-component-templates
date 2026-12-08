@@ -33,13 +33,15 @@
       "type": "string",
       "label": "Client Secret Env Var",
       "description": "Env var holding the OAuth 2.0 client secret from your app registration.",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "refresh_token_env_var": {
       "type": "string",
       "label": "Refresh Token Env Var",
       "description": "Env var holding a user-consented OAuth refresh token (obtained once via the Microsoft identity platform's authorization-code flow with scope 'https://ads.microsoft.com/msads.manage offline_access' -- this one-time interactive consent step is not performed by this component). Refresh tokens expire after 90 days of inactivity (confirmed against Microsoft's own token-refresh docs) -- re-run the consent flow if calls start failing with AADSTS700082/invalid_grant.",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "oauth_scope": {
       "type": "string",
@@ -51,7 +53,8 @@
       "type": "string",
       "label": "Developer Token Env Var",
       "description": "Env var holding your Microsoft Advertising developer token (one universal token per application, issued instantly via the Microsoft Advertising Developer Portal).",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "customer_id": {
       "type": "string",
@@ -376,7 +379,8 @@
       "type": "string",
       "label": "Destination Credentials Env Var",
       "description": "Alternative to destination_credentials_url: name of an env var holding the connection string.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "bucket_url": {
       "x-dagster-group": "destination",

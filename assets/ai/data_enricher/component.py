@@ -424,6 +424,7 @@ class DataEnricherComponent(Component, Model, Resolvable):
     api_key_env_var: Optional[str] = Field(
         default=None,
         description="Environment variable name containing the API key",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     retry_policy_max_retries: Optional[int] = Field(

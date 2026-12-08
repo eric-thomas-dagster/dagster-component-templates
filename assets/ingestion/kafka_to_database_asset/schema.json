@@ -22,13 +22,15 @@
       "type": "string",
       "label": "Bootstrap Servers Env Var",
       "description": "Env var holding the Kafka bootstrap servers. Set this OR bootstrap_servers.",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "database_url_env_var": {
       "type": "string",
       "label": "Database Url Env Var",
       "description": "Env var with SQLAlchemy database URL",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "topic": {
       "type": "string",
@@ -115,7 +117,8 @@
       "label": "Sasl Username Env Var",
       "description": "Env var with SASL username",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "sasl_password_env_var": {
       "type": "string",

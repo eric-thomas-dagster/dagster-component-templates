@@ -50,14 +50,16 @@
       "label": "AWS Access Key ID Env Var",
       "required": false,
       "default": null,
-      "description": "Env var holding the AWS access key ID. Leave unset to use the default AWS credential chain."
+      "description": "Env var holding the AWS access key ID. Leave unset to use the default AWS credential chain.",
+      "ui:widget": "env_var"
     },
     "aws_secret_access_key_env_var": {
       "type": "string",
       "label": "AWS Secret Access Key Env Var",
       "required": false,
       "default": null,
-      "description": "Env var holding the AWS secret access key. Leave unset to use the default AWS credential chain."
+      "description": "Env var holding the AWS secret access key. Leave unset to use the default AWS credential chain.",
+      "ui:widget": "env_var"
     },
     "max_wait_seconds": {
       "type": "integer",

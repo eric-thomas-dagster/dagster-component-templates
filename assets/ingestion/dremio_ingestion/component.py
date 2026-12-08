@@ -172,13 +172,16 @@ class DremioIngestionComponent(Component, Model, Resolvable):
         description="'pat' (Bearer token, Dremio 24.0+) or 'password' (legacy login flow).",
     )
     auth_token_env_var: Optional[str] = Field(
-        default=None, description="Env var with the PAT (auth_type=pat)."
+        default=None, description="Env var with the PAT (auth_type=pat).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     auth_username_env_var: Optional[str] = Field(
-        default=None, description="Env var with username (auth_type=password)."
+        default=None, description="Env var with username (auth_type=password).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     auth_password_env_var: Optional[str] = Field(
-        default=None, description="Env var with password (auth_type=password)."
+        default=None, description="Env var with password (auth_type=password).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     # --- Transport ----------------------------------------------------------

@@ -46,10 +46,12 @@ class Auth0Resource(dg.ConfigurableResource):
             "That M2M app must be authorized for the Management API with scopes "
             "read:users, create:users, update:users (NOT delete:users -- this "
             "resource never uses it)."
-        )
+        ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     client_secret_env_var: str = Field(
-        description="Env var holding the M2M application's Client Secret."
+        description="Env var holding the M2M application's Client Secret.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     _token_cache: dict = {}
@@ -191,10 +193,12 @@ class Auth0ResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     client_id_env_var: str = Field(
         default="AUTH0_CLIENT_ID",
         description="Env var holding the Auth0 M2M application's Client ID.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     client_secret_env_var: str = Field(
         default="AUTH0_CLIENT_SECRET",
         description="Env var holding the M2M application's Client Secret.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     @classmethod

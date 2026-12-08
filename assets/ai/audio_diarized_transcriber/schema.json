@@ -144,7 +144,8 @@
       "label": "HF Token Env Var",
       "required": false,
       "default": "HF_TOKEN",
-      "description": "pyannote backend: env var holding a HuggingFace access token with access to pyannote_pipeline."
+      "description": "pyannote backend: env var holding a HuggingFace access token with access to pyannote_pipeline.",
+      "ui:widget": "env_var"
     },
     "whisper_model_size": {
       "type": "string",

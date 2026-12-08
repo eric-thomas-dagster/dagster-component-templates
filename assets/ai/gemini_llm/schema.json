@@ -27,7 +27,8 @@
       "label": "API Key Env Var",
       "required": false,
       "default": "GEMINI_API_KEY",
-      "description": "Env var holding the API key (falls back to GOOGLE_API_KEY)"
+      "description": "Env var holding the API key (falls back to GOOGLE_API_KEY)",
+      "ui:widget": "env_var"
     },
     "text_model": {
       "type": "string",

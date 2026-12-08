@@ -40,7 +40,8 @@
       "label": "Chroma Api Key Env Var",
       "description": "Env var containing the Chroma Cloud API key. When set, an authenticated ``chromadb.HttpClient`` is used; otherwise the client connects unauthenticated.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "collection_name": {
       "type": "string",
@@ -99,7 +100,8 @@
       "label": "Openai Api Key Env Var",
       "description": "Env var containing the OpenAI API key.",
       "required": false,
-      "default": "OPENAI_API_KEY"
+      "default": "OPENAI_API_KEY",
+      "ui:widget": "env_var"
     },
     "batch_size": {
       "type": "integer",

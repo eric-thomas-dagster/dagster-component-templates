@@ -222,7 +222,7 @@ class OpenRouterLLMComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Output asset name.")
     upstream_asset_key: Union[str, List[str]] = Field(description="Upstream DataFrame asset key.")
 
-    api_key_env_var: str = Field(default="OPENROUTER_API_KEY")
+    api_key_env_var: str = Field(default="OPENROUTER_API_KEY", json_schema_extra={"ui:widget": "env_var"})
     base_url: str = Field(default="https://openrouter.ai/api/v1")
 
     text_model: str = Field(

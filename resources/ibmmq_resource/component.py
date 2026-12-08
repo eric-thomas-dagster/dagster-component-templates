@@ -98,12 +98,12 @@ class IbmMqResourceComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: str = Field(default="ibmmq_resource", description="Key used to register this resource. Other components reference it via resource_key.")
     host: Optional[str] = Field(default=None, description="IBM MQ queue manager host/IP, as a literal value. Set this OR host_env_var.")
-    host_env_var: Optional[str] = Field(default=None, description="Env var containing the host, as an alternative to the literal `host` field. Set this OR host.")
+    host_env_var: Optional[str] = Field(default=None, description="Env var containing the host, as an alternative to the literal `host` field. Set this OR host.", json_schema_extra={"ui:widget": "env_var"})
     port: int = Field(default=1414, description="IBM MQ listener port (1414 is the standard default).")
     queue_manager: str = Field(description="Queue manager name, e.g. 'QM1' (the dev-mode Docker image's default).")
     channel: str = Field(default="DEV.APP.SVRCONN", description="Server-connection channel name. 'DEV.APP.SVRCONN' is the IBM MQ developer-mode image's default app channel.")
-    username_env_var: Optional[str] = Field(default=None, description="Env var holding the MQ username, if channel authentication is configured. The dev-mode image's default app user is 'app' with no password unless MQ_APP_PASSWORD is set.")
-    password_env_var: Optional[str] = Field(default=None, description="Env var holding the MQ password, if channel authentication is configured.")
+    username_env_var: Optional[str] = Field(default=None, description="Env var holding the MQ username, if channel authentication is configured. The dev-mode image's default app user is 'app' with no password unless MQ_APP_PASSWORD is set.", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: Optional[str] = Field(default=None, description="Env var holding the MQ password, if channel authentication is configured.", json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):

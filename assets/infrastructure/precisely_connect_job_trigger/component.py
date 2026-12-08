@@ -115,10 +115,12 @@ class PreciselyConnectJobTriggerComponent(dg.Component, dg.Model, dg.Resolvable)
     host_env_var: str = Field(
         default="PRECISELY_HOST",
         description="Env var with Precisely Connect ETL host URL.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_token_env_var: str = Field(
         default="PRECISELY_API_TOKEN",
         description="Env var with Precisely API bearer token.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     parameters: Optional[Dict[str, str]] = Field(
         default=None,

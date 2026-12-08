@@ -11,16 +11,19 @@ class PinterestAdsResource(ConfigurableResource):
     """Dagster resource for the Pinterest Ads API (OAuth 2.0 bearer token)."""
 
     access_token_env_var: str = Field(
-        description="Env var holding the Pinterest OAuth 2.0 access token (needs ads:read + ads:write scopes for activation)"
+        description="Env var holding the Pinterest OAuth 2.0 access token (needs ads:read + ads:write scopes for activation)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     ad_account_id: str = Field(description="Pinterest Ad Account ID")
     app_id_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding the Pinterest App ID (optional, only needed for token refresh)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     app_secret_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding the Pinterest App Secret (optional, only needed for token refresh)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_base_url: str = Field(
         default="https://api.pinterest.com/v5",
@@ -44,6 +47,7 @@ class PinterestAdsResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     access_token_env_var: str = Field(
         description="Env var holding the Pinterest OAuth 2.0 access token (needs ads:read + ads:write scopes for activation)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     ad_account_id: str = Field(
         description="Pinterest Ad Account ID",
@@ -51,10 +55,12 @@ class PinterestAdsResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     app_id_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding the Pinterest App ID (optional, only needed for token refresh)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     app_secret_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding the Pinterest App Secret (optional, only needed for token refresh)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_base_url: str = Field(
         default="https://api.pinterest.com/v5",

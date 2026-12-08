@@ -363,8 +363,8 @@ class SQLUrlResourceComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: str = Field(default="sql_url_resource", description="Key used to register this resource. Other components reference it via resource_key.")
     connection_url: Optional[str] = Field(default=None, description="Full SQLAlchemy connection URL (literal), e.g. 'postgresql://user:pass@host:5432/dbname'. Set this OR connection_url_env_var OR connection_uri_env_var.")
-    connection_url_env_var: Optional[str] = Field(default=None, description="Env var holding the full connection URL. Set this OR connection_url.")
-    connection_uri_env_var: Optional[str] = Field(default=None, description="Alias for connection_url_env_var, named to match this repo's other resources' Airflow-style 'connection_uri_env_var' field -- a SQLAlchemy connection URL already IS the native 'connection URI' shape for this resource, so this is a plain alias, not a separate parsing path. Set this OR connection_url OR connection_url_env_var.")
+    connection_url_env_var: Optional[str] = Field(default=None, description="Env var holding the full connection URL. Set this OR connection_url.", json_schema_extra={"ui:widget": "env_var"})
+    connection_uri_env_var: Optional[str] = Field(default=None, description="Alias for connection_url_env_var, named to match this repo's other resources' Airflow-style 'connection_uri_env_var' field -- a SQLAlchemy connection URL already IS the native 'connection URI' shape for this resource, so this is a plain alias, not a separate parsing path. Set this OR connection_url OR connection_url_env_var.", json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):

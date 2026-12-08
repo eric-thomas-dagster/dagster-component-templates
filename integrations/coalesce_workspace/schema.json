@@ -20,7 +20,8 @@
       "description": "Env var with Coalesce API token",
       "type": "string",
       "label": "API Token Env Var",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "api_base_url": {
       "type": "string",
@@ -86,7 +87,8 @@
       "label": "Catalog API Token Env Var",
       "required": false,
       "default": null,
-      "description": "Env var with a Coalesce Catalog (Castor) API token. Required only when include_catalog_metadata is true."
+      "description": "Env var with a Coalesce Catalog (Castor) API token. Required only when include_catalog_metadata is true.",
+      "ui:widget": "env_var"
     },
     "catalog_base_url": {
       "type": "string",

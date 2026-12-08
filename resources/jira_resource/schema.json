@@ -26,7 +26,8 @@
       "type": "string",
       "label": "Email Env Var",
       "description": "Env var holding the Atlassian account email (Basic auth username).",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "base_url": {
       "type": "string",

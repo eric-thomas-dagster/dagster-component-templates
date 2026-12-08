@@ -46,7 +46,8 @@
       "label": "Connection String Env Var",
       "description": "Env var with connection string (alternative to DefaultAzureCredential)",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "check_interval_seconds": {
       "type": "integer",

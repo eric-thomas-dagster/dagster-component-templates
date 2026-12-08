@@ -19,7 +19,8 @@ class ClickUpResource(dg.ConfigurableResource):
     """ClickUp REST API v2 client wrapper (raw-token Authorization header)."""
 
     api_token_env_var: str = Field(
-        description="Env var holding a ClickUp personal API token or OAuth2 access token."
+        description="Env var holding a ClickUp personal API token or OAuth2 access token.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     base_url: str = Field(
         default="https://api.clickup.com/api/v2",
@@ -68,6 +69,7 @@ class ClickUpResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     api_token_env_var: str = Field(
         default="CLICKUP_API_TOKEN",
         description="Env var holding a ClickUp personal API token or OAuth2 access token.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     base_url: str = Field(
         default="https://api.clickup.com/api/v2",

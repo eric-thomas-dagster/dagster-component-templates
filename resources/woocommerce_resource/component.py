@@ -238,12 +238,14 @@ class WooCommerceResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             "Settings -> Advanced -> REST API -> Add key). Used as the HTTP "
             "Basic-auth username."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     consumer_secret_env_var: str = Field(
         description=(
             "Env var holding the WooCommerce REST API consumer secret. Used "
             "as the HTTP Basic-auth password."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     request_timeout_seconds: int = Field(
         default=60,

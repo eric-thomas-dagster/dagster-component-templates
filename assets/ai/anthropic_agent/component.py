@@ -414,8 +414,8 @@ class AnthropicAgentComponent(Component, Model, Resolvable):
         default="claude-haiku-4-5-20251001",
         description="Anthropic model id (e.g. claude-opus-4-7, claude-sonnet-4-6, claude-haiku-4-5-20251001).",
     )
-    api_key_env_var: str = Field(default="ANTHROPIC_API_KEY", description="Env var with the Anthropic API key.")
-    base_url_env_var: Optional[str] = Field(default=None, description="Optional env var with a custom base_url.")
+    api_key_env_var: str = Field(default="ANTHROPIC_API_KEY", description="Env var with the Anthropic API key.", json_schema_extra={"ui:widget": "env_var"})
+    base_url_env_var: Optional[str] = Field(default=None, description="Optional env var with a custom base_url.", json_schema_extra={"ui:widget": "env_var"})
     temperature: float = Field(default=0.0, description="Sampling temperature.")
     max_tokens: int = Field(default=2048, description="Max tokens per model call.")
     thinking_budget: Optional[int] = Field(

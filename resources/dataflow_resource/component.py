@@ -268,6 +268,7 @@ class DataflowResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             "back to Application Default Credentials (GOOGLE_APPLICATION_CREDENTIALS, gcloud "
             "auth, or the metadata server)."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     @classmethod

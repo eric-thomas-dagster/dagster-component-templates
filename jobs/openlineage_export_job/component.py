@@ -415,10 +415,12 @@ class OpenLineageExportJobComponent(dg.Component, dg.Model, dg.Resolvable):
     endpoint_env_var: str = Field(
         default="OPENLINEAGE_URL",
         description="Env var holding the collector base URL (e.g. http://marquez:5000). The job appends /api/v1/lineage if no path is set.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_key_env_var: Optional[str] = Field(
         default=None,
         description="Env var with a bearer token, if the collector requires auth.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     # OpenLineage event payload

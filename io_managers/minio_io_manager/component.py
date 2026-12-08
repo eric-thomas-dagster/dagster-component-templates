@@ -244,10 +244,12 @@ class MinIOIOManagerComponent(dg.Component, dg.Model, dg.Resolvable):
     access_key_env_var: str = Field(
         default="MINIO_ACCESS_KEY",
         description="Environment variable holding the MinIO access key",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     secret_key_env_var: str = Field(
         default="MINIO_SECRET_KEY",
         description="Environment variable holding the MinIO secret key",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     partition_column: Union[str, int] = Field(
         default="partition_key",

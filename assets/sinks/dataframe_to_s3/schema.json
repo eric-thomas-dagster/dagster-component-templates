@@ -32,7 +32,8 @@
       "label": "Bucket Env Var",
       "description": "Env var containing the S3 bucket name",
       "required": false,
-      "default": "S3_BUCKET"
+      "default": "S3_BUCKET",
+      "ui:widget": "env_var"
     },
     "key": {
       "type": "string",
@@ -59,7 +60,8 @@
       "label": "Aws Access Key Env Var",
       "description": "Env var with AWS access key ID. None = use IAM role or ~/.aws/credentials",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "aws_secret_key_env_var": {
       "type": "string",

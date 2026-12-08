@@ -62,6 +62,7 @@ class HeapResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     app_id_env_var: str = Field(
         default="HEAP_APP_ID",
         description="Env var holding your Heap environment ID (App ID).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     @classmethod

@@ -274,7 +274,7 @@ class PostgresIOManagerComponent(dg.Component, dg.Model, dg.Resolvable):
     port: int = Field(default=5432, description="PostgreSQL port")
     database: str = Field(description="PostgreSQL database name")
     user: str = Field(description="PostgreSQL username")
-    password_env_var: str = Field(description="Environment variable holding the PostgreSQL password")
+    password_env_var: str = Field(description="Environment variable holding the PostgreSQL password", json_schema_extra={"ui:widget": "env_var"})
     default_schema: str = Field(
         default="public",
         description="Schema used when asset key has only one component",

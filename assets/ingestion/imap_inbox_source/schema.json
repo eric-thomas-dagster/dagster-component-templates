@@ -42,13 +42,15 @@
       "type": "string",
       "label": "Username Env Var",
       "required": false,
-      "description": "Env var containing the mailbox username (typically the email address)."
+      "description": "Env var containing the mailbox username (typically the email address).",
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "type": "string",
       "label": "Password Env Var",
       "required": false,
-      "description": "Env var containing the password (for Gmail use an app password)."
+      "description": "Env var containing the password (for Gmail use an app password).",
+      "ui:widget": "env_var"
     },
     "mailbox": {
       "type": "string",

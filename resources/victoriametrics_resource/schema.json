@@ -29,7 +29,8 @@
       "label": "Bearer Token Env Var",
       "required": false,
       "description": "Env var with bearer token.",
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "basic_user": {
       "type": "string",
@@ -43,7 +44,8 @@
       "label": "Basic Password Env Var",
       "required": false,
       "description": "Env var with HTTP basic password.",
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "timeout_seconds": {
       "type": "integer",

@@ -306,10 +306,12 @@ class LangGraphAgentComponent(Component, Model, Resolvable):
     api_key_env_var: Optional[str] = Field(
         default=None,
         description="Env var containing the provider API key.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_base_env_var: Optional[str] = Field(
         default=None,
         description="Env var containing a custom base URL (for Azure / Ollama / self-hosted).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     system_message: Optional[str] = Field(
         default=None,

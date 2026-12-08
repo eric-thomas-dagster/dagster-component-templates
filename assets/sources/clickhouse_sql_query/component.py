@@ -271,7 +271,7 @@ class ClickhouseSqlQueryComponent(dg.Component, dg.Model, dg.Resolvable):
     host_url: str = Field(description="Base URL of the ClickHouse HTTP interface, e.g. 'http://clickhouse:8123'.")
     query: str = Field(description="ClickHouse SQL query to execute. 'FORMAT JSON' is appended automatically if not already present. {partition_key}/{partition_date}/{partition_start}/{partition_end} tokens are substituted on a partitioned run.")
     username: Optional[str] = Field(default=None, description="HTTP basic auth username (ClickHouse user), e.g. 'default'.")
-    password_env_var: Optional[str] = Field(default=None, description="Env var holding the HTTP basic auth password.")
+    password_env_var: Optional[str] = Field(default=None, description="Env var holding the HTTP basic auth password.", json_schema_extra={"ui:widget": "env_var"})
     request_headers: Optional[Dict[str, str]] = Field(default=None, description="Extra HTTP headers, e.g. a bearer token if ClickHouse sits behind an authenticating proxy.")
     request_timeout_seconds: int = Field(default=120, description="HTTP request timeout.")
 

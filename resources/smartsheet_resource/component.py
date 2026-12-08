@@ -288,6 +288,7 @@ class SmartsheetResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             "Env var holding the Smartsheet API access token (a personal "
             "access token, or an OAuth2 app's access token)."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     request_timeout_seconds: int = Field(
         default=60,

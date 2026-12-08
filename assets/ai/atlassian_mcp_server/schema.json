@@ -30,21 +30,24 @@
       "label": "Atlassian Email Env Var",
       "description": "auth_mode='personal_api_token': env var holding the token owner's Atlassian account email.",
       "required": false,
-      "default": "ATLASSIAN_EMAIL"
+      "default": "ATLASSIAN_EMAIL",
+      "ui:widget": "env_var"
     },
     "atlassian_api_token_env_var": {
       "type": "string",
       "label": "Atlassian Api Token Env Var",
       "description": "auth_mode='personal_api_token': env var holding the personal API token (id.atlassian.com/manage-profile/security/api-tokens).",
       "required": false,
-      "default": "ATLASSIAN_API_TOKEN"
+      "default": "ATLASSIAN_API_TOKEN",
+      "ui:widget": "env_var"
     },
     "atlassian_service_account_key_env_var": {
       "type": "string",
       "label": "Atlassian Service Account Key Env Var",
       "description": "auth_mode='service_account': env var holding the service-account API key.",
       "required": false,
-      "default": "ATLASSIAN_SERVICE_ACCOUNT_KEY"
+      "default": "ATLASSIAN_SERVICE_ACCOUNT_KEY",
+      "ui:widget": "env_var"
     },
     "allow": {
       "type": "array",

@@ -127,6 +127,7 @@ class ArgoWorkflowSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     host_env_var: str = Field(
         default="ARGO_SERVER_URL",
         description="Env var with Argo Server base URL (e.g. https://argo.mycompany.com).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     token_env_var: Optional[str] = Field(
         default="ARGO_TOKEN",
@@ -134,6 +135,7 @@ class ArgoWorkflowSensorComponent(dg.Component, dg.Model, dg.Resolvable):
             "Env var with the bearer token for the Argo Server. Leave "
             "empty for clusters with anonymous read enabled."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     verify_ssl: bool = Field(default=True, description="Verify TLS certs (set False only for dev clusters).")
 

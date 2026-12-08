@@ -147,7 +147,7 @@ class PipesPythonAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     venv_path: Optional[str] = Field(default=None, description="mode='virtualenv' only: where to build/cache the venv. Defaults to './.pipes_venvs/{asset_name}'.")
     reuse_venv: bool = Field(default=True, description="mode='virtualenv' only: reuse the existing venv at venv_path if its installed requirements already match (tracked via a hash file). False always rebuilds.")
     python_executable: Optional[str] = Field(default=None, description="mode='external_python' only: path to an existing Python interpreter to run the script with (literal). Exactly one of python_executable/python_executable_env_var is required in this mode.")
-    python_executable_env_var: Optional[str] = Field(default=None, description="mode='external_python' only: env var holding the path to an existing Python interpreter (e.g. a pre-provisioned venv's bin/python). Exactly one of python_executable/python_executable_env_var is required in this mode.")
+    python_executable_env_var: Optional[str] = Field(default=None, description="mode='external_python' only: env var holding the path to an existing Python interpreter (e.g. a pre-provisioned venv's bin/python). Exactly one of python_executable/python_executable_env_var is required in this mode.", json_schema_extra={"ui:widget": "env_var"})
 
     args: Optional[List[str]] = Field(default=None, description="Extra command-line arguments appended after the script path.")
     env_vars: Optional[Dict[str, str]] = Field(default=None, description="Additional env vars for the script's process (merged with the parent process's own environment).")

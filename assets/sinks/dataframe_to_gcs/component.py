@@ -256,12 +256,13 @@ class DataframeToGcsComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Output Dagster asset name")
     upstream_asset_key: Union[str, List[str]] = Field(description="Upstream asset key providing a DataFrame")
-    bucket_env_var: str = Field(default="GCS_BUCKET", description="Env var containing the GCS bucket name")
+    bucket_env_var: str = Field(default="GCS_BUCKET", description="Env var containing the GCS bucket name", json_schema_extra={"ui:widget": "env_var"})
     blob_path: str = Field(description="Path within bucket e.g. data/output/results.parquet")
     format: str = Field(default="parquet", description="Output format: 'parquet', 'csv', or 'json'")
     credentials_env_var: Optional[str] = Field(
         default=None,
         description="Env var with path to service account JSON. None = application default credentials.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     compression: Optional[str] = Field(
         default=None,
@@ -270,6 +271,7 @@ class DataframeToGcsComponent(Component, Model, Resolvable):
     project_env_var: Optional[str] = Field(
         default=None,
         description="Env var containing the GCP project ID",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     include_preview_metadata: bool = Field(
         default=False,

@@ -123,6 +123,7 @@ class IterableSinkComponent(Component, Model, Resolvable):
     resource_key: Optional[str] = Field(default=None,
         description="IterableResourceComponent key (preferred).")
     api_key_env_var: Optional[str] = Field(default=None,
+    json_schema_extra={"ui:widget": "env_var"},
         description="Inline auth fallback.")
     base_url: Optional[str] = Field(default=None,
         description="Inline auth: Iterable API base URL (default https://api.iterable.com; use https://api.eu.iterable.com for EU).")
@@ -325,6 +326,7 @@ class IterableResource(dg.ConfigurableResource):
     """Iterable REST API workhorse — auth + typed batch operations."""
 
     api_key_env_var: str = Field(default="ITERABLE_API_KEY",
+    json_schema_extra={"ui:widget": "env_var"},
         description="Env var holding the Iterable API key.")
     base_url: str = Field(default="https://api.iterable.com",
         description="Iterable API base URL. Use https://api.eu.iterable.com for EU workspaces.")

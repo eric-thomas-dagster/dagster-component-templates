@@ -1206,6 +1206,7 @@ class PandasPipelineComponent(Component, Model, Resolvable):
             "key_source='raw_key' and an encrypted_file source/sink is used. Generate one with: "
             "python3 -c \"import os,base64; print(base64.b64encode(os.urandom(32)).decode())\""
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     kms_key_ids: Optional[Union[str, List[str]]] = Field(
         default=None,

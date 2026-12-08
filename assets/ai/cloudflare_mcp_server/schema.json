@@ -22,7 +22,8 @@
       "label": "Api Token Env Var",
       "description": "Env var holding a Cloudflare API token (My Profile > API Tokens), scoped to the permissions this run needs.",
       "required": false,
-      "default": "CLOUDFLARE_API_TOKEN"
+      "default": "CLOUDFLARE_API_TOKEN",
+      "ui:widget": "env_var"
     },
     "allow": {
       "type": "array",

@@ -36,7 +36,8 @@
       "label": "API Key Env Var",
       "type": "string",
       "required": false,
-      "default": "POSTHOG_API_KEY"
+      "default": "POSTHOG_API_KEY",
+      "ui:widget": "env_var"
     },
     "event": {
       "label": "Event",

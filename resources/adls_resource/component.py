@@ -104,21 +104,25 @@ class AdlsResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     connection_string_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding the storage account connection string. Tried first. If unset, falls through account_key_env_var / sas_token_env_var / service-principal fields / DefaultAzureCredential, in that order.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     account_key_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding the storage account access key, used with storage_account_name via AzureNamedKeyCredential. Tried after connection_string_env_var.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     sas_token_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding a SAS token, used via AzureSasCredential. Tried after account_key_env_var.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     tenant_id_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding the Entra tenant ID for service-principal auth (with client_id_env_var + client_secret_env_var, via ClientSecretCredential). Tried after sas_token_env_var; falls back to DefaultAzureCredential if any of the three service-principal fields is unset.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
-    client_id_env_var: Optional[str] = Field(default=None, description="Env var holding the Entra application (service principal) client ID. See tenant_id_env_var.")
-    client_secret_env_var: Optional[str] = Field(default=None, description="Env var holding the Entra application (service principal) client secret. See tenant_id_env_var.")
+    client_id_env_var: Optional[str] = Field(default=None, description="Env var holding the Entra application (service principal) client ID. See tenant_id_env_var.", json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: Optional[str] = Field(default=None, description="Env var holding the Entra application (service principal) client secret. See tenant_id_env_var.", json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):

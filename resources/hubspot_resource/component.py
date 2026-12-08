@@ -310,6 +310,7 @@ class HubSpotResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             "Env var holding the HubSpot Private App access token (from "
             "Settings → Integrations → Private Apps)."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     base_url: str = Field(
         default="https://api.hubapi.com",

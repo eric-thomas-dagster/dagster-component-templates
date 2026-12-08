@@ -277,11 +277,13 @@ class GraphQLIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     endpoint_env_var: str = Field(
-        description="Env var name holding the GraphQL endpoint URL."
+        description="Env var name holding the GraphQL endpoint URL.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_key_env_var: Optional[str] = Field(
         default=None,
         description="Env var name holding the API key / token. Omit to disable auth.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     auth_header: str = Field(
         default="Authorization",
@@ -301,6 +303,7 @@ class GraphQLIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
     database_url_env_var: Optional[str] = Field(
         default=None,
         description="Env var name holding the SQLAlchemy database connection URL. Set this OR resource_key.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     resource_key: Optional[str] = Field(
         default=None,

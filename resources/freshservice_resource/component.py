@@ -16,7 +16,7 @@ class FreshserviceResource(ConfigurableResource):
     """Dagster resource for the Freshservice REST API (v2)."""
 
     domain: str = Field(description="Freshservice domain e.g. 'mycompany.freshservice.com' (full host)")
-    api_key_env_var: str = Field(description="Env var holding Freshservice API key")
+    api_key_env_var: str = Field(description="Env var holding Freshservice API key", json_schema_extra={"ui:widget": "env_var"})
 
     def get_session(self):
         import requests
@@ -84,6 +84,7 @@ class FreshserviceResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     api_key_env_var: str = Field(
         description="Env var holding Freshservice API key",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     @classmethod

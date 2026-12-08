@@ -56,7 +56,8 @@
       "type": "string",
       "label": "Slack Bot Token Env Var",
       "description": "Env var holding the bot's 'xoxb-...' token. Needs channels:history (or groups:history) + chat:write + users:read.email scopes -- see this file's module docstring, 'Auth'.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "require_owner_authorization": {
       "type": "boolean",

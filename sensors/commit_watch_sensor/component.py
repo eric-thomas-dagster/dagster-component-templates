@@ -53,7 +53,7 @@ class CommitWatchSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     asset_keys: List[str] = Field(description="Slash-separated asset keys to materialize when the HEAD SHA moves.")
     github_repo: str = Field(description="GitHub repo in 'owner/name' form.")
     github_ref: str = Field(default="main", description="Branch, tag, or commit SHA to watch.")
-    github_token_env_var: Optional[str] = Field(default="GITHUB_TOKEN", description="Env var with a GitHub PAT (or unset for public repos with rate-limited unauthed access).")
+    github_token_env_var: Optional[str] = Field(default="GITHUB_TOKEN", description="Env var with a GitHub PAT (or unset for public repos with rate-limited unauthed access).", json_schema_extra={"ui:widget": "env_var"})
     minimum_interval_seconds: int = Field(default=60, description="Minimum seconds between sensor evaluations.")
     default_status: str = Field(default="STOPPED", description="'RUNNING' or 'STOPPED'.")
     path_filter: Optional[str] = Field(

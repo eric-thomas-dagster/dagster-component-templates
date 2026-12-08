@@ -21,7 +21,8 @@
       "label": "Connection String Env Var",
       "description": "Name of the environment variable containing the SQLAlchemy connection string (e.g., 'postgresql://user:pass@host:5432/db'). Set this OR resource_key, not both.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "table_name": {
       "type": "string",

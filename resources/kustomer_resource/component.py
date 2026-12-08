@@ -23,7 +23,8 @@ class KustomerResource(dg.ConfigurableResource):
         description="Kustomer org subdomain, e.g. 'acme' for https://acme.api.kustomerapp.com"
     )
     api_key_env_var: str = Field(
-        description="Env var holding the Kustomer API key (Settings > Security > API Keys)"
+        description="Env var holding the Kustomer API key (Settings > Security > API Keys)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     def _headers(self) -> dict:
@@ -66,7 +67,8 @@ class KustomerResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Kustomer org subdomain, e.g. 'acme' for https://acme.api.kustomerapp.com"
     )
     api_key_env_var: str = Field(
-        description="Env var holding the Kustomer API key"
+        description="Env var holding the Kustomer API key",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     @classmethod

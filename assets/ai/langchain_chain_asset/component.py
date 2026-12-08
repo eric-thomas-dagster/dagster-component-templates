@@ -335,8 +335,8 @@ class LangChainChainAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     # LLM configuration
     llm_provider: str = Field(default="openai", description="LLM provider: openai, anthropic, azure_openai, google, ollama")
     model: str = Field(default="gpt-4o-mini", description="Model name (provider-specific)")
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var with provider API key")
-    api_base_env_var: Optional[str] = Field(default=None, description="Env var with custom API base URL")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var with provider API key", json_schema_extra={"ui:widget": "env_var"})
+    api_base_env_var: Optional[str] = Field(default=None, description="Env var with custom API base URL", json_schema_extra={"ui:widget": "env_var"})
     temperature: float = Field(default=0.0, description="Sampling temperature")
     max_tokens: int = Field(default=1024, description="Max tokens per completion")
 

@@ -277,7 +277,7 @@ class LitellmAudioTranscriptionComponent(Component, Model, Resolvable):
         alias="model",
         default="whisper-1", description="Transcription model (e.g. whisper-1)")
     language: Optional[str] = Field(default=None, description="ISO 639-1 language code hint (e.g. en, es, fr)")
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var name for API key")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var name for API key", json_schema_extra={"ui:widget": "env_var"})
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
         default=None,

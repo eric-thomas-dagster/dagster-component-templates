@@ -23,7 +23,8 @@
       "type": "string",
       "label": "Connection URL Env Var",
       "description": "Env var holding a full SQLAlchemy HANA URL (e.g. 'hana://user:pwd@host:443?encrypt=true'). If unset, uses host/port/user/password_env_var.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "host": {
       "type": "string",
@@ -54,7 +55,8 @@
       "type": "string",
       "label": "Password Env Var",
       "description": "Env var holding the HANA user's password.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "encrypt": {
       "type": "boolean",

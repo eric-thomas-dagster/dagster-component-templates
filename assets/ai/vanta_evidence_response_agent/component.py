@@ -165,6 +165,7 @@ class VantaEvidenceResponseAgentComponent(dg.Component, dg.Model, dg.Resolvable)
     api_key_env_var: str = Field(
         default="OPENAI_API_KEY",
         description="Env var containing the LLM provider API key",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     temperature: float = Field(default=0.2, description="Sampling temperature (low = more deterministic)")

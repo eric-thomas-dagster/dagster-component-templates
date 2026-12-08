@@ -145,18 +145,22 @@ class TemporalWorkflowSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     api_key_env_var: Optional[str] = Field(
         default=None,
         description="Env var with Temporal Cloud API key.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     tls_cert_env_var: Optional[str] = Field(
         default=None,
         description="mTLS client cert env var (pair with tls_key_env_var).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     tls_key_env_var: Optional[str] = Field(
         default=None,
         description="mTLS client private key env var.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     tls_server_root_ca_env_var: Optional[str] = Field(
         default=None,
         description="Env var with a PEM-encoded custom root CA.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     minimum_interval_seconds: int = Field(default=60, description="Seconds between polls.")

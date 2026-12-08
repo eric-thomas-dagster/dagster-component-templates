@@ -48,14 +48,16 @@
       "label": "Host Env Var",
       "required": false,
       "description": "Env var with the Argo Server URL.",
-      "default": "ARGO_SERVER_URL"
+      "default": "ARGO_SERVER_URL",
+      "ui:widget": "env_var"
     },
     "token_env_var": {
       "type": "string",
       "label": "Token Env Var",
       "required": false,
       "description": "Env var with the bearer token. Leave empty for anonymous-read clusters.",
-      "default": "ARGO_TOKEN"
+      "default": "ARGO_TOKEN",
+      "ui:widget": "env_var"
     },
     "verify_ssl": {
       "type": "boolean",

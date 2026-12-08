@@ -76,10 +76,10 @@ class CognosResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     resource_key: str = Field(default="cognos_resource")
-    base_url_env_var: str = Field(description="Env var with Cognos Analytics base URL (no /api path).")
-    username_env_var: str = Field(description="Env var with Cognos username.")
-    password_env_var: str = Field(description="Env var with Cognos password.")
-    namespace_env_var: str = Field(description="Env var with the Cognos security namespace (e.g. LDAP, CognosEx).")
+    base_url_env_var: str = Field(description="Env var with Cognos Analytics base URL (no /api path).", json_schema_extra={"ui:widget": "env_var"})
+    username_env_var: str = Field(description="Env var with Cognos username.", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: str = Field(description="Env var with Cognos password.", json_schema_extra={"ui:widget": "env_var"})
+    namespace_env_var: str = Field(description="Env var with the Cognos security namespace (e.g. LDAP, CognosEx).", json_schema_extra={"ui:widget": "env_var"})
     verify_ssl: bool = Field(default=True)
 
     @classmethod

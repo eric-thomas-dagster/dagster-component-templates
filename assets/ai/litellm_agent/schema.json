@@ -39,13 +39,15 @@
       "description": "Env var holding the provider API key.",
       "type": "string",
       "label": "API Key Env Var",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "api_base_env_var": {
       "description": "Env var holding a custom API base URL (proxies, self-hosted).",
       "type": "string",
       "label": "API Base Env Var",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "temperature": {
       "description": "Sampling temperature.",

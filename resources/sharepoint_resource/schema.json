@@ -20,13 +20,15 @@
       "type": "string",
       "label": "Tenant Id Env Var",
       "description": "Env var with Azure tenant ID.",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "client_id_env_var": {
       "type": "string",
       "label": "Client Id Env Var",
       "description": "Env var with Azure app client ID.",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "client_secret_env_var": {
       "type": "string",

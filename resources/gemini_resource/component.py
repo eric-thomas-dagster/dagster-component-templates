@@ -7,7 +7,7 @@ class GeminiResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """Register a dagster-gemini GeminiResource for use by other components."""
 
     resource_key: str = Field(default="gemini_resource", description="Key used to register this resource. Other components reference it via resource_key.")
-    api_key_env_var: str = Field(default="GEMINI_API_KEY", description="Environment variable holding the Google Gemini API key")
+    api_key_env_var: str = Field(default="GEMINI_API_KEY", description="Environment variable holding the Google Gemini API key", json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):

@@ -38,7 +38,8 @@
       "label": "Host Env Var",
       "description": "Env var containing Redshift host",
       "required": false,
-      "default": "REDSHIFT_HOST"
+      "default": "REDSHIFT_HOST",
+      "ui:widget": "env_var"
     },
     "port": {
       "type": "integer",
@@ -52,14 +53,16 @@
       "label": "Database Env Var",
       "description": "Env var containing Redshift database name",
       "required": false,
-      "default": "REDSHIFT_DATABASE"
+      "default": "REDSHIFT_DATABASE",
+      "ui:widget": "env_var"
     },
     "user_env_var": {
       "type": "string",
       "label": "User Env Var",
       "description": "Env var containing Redshift user",
       "required": false,
-      "default": "REDSHIFT_USER"
+      "default": "REDSHIFT_USER",
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "type": "string",

@@ -124,14 +124,17 @@ class VictoriaMetricsSnapshotJobComponent(dg.Component, dg.Model, dg.Resolvable)
     base_url_env_var: str = Field(
         default="VM_BASE_URL",
         description="Env var with VictoriaMetrics base URL (e.g. http://localhost:8428).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     snapshot_auth_key_env_var: Optional[str] = Field(
         default=None,
         description="Env var with VM `-snapshotAuthKey` value (sent as ?authKey=…). Required when the VM server is started with -snapshotAuthKey.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     bearer_token_env_var: Optional[str] = Field(
         default=None,
         description="Env var with bearer token (for vmauth-fronted clusters).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     retention_hours: Optional[int] = Field(

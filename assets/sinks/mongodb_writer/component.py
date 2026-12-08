@@ -282,6 +282,7 @@ class MongodbWriterComponent(Component, Model, Resolvable):
     connection_string_env_var: Optional[str] = Field(
         default="MONGODB_URI",
         description="Env var with the MongoDB connection string. Set this OR connection_string.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     database: str = Field(description="MongoDB database name")
     collection: str = Field(description="MongoDB collection name")

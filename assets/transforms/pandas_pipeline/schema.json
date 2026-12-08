@@ -72,7 +72,8 @@
       "type": "string",
       "label": "Raw Key Env Var",
       "description": "Env var holding a base64-encoded 256-bit (32-byte) symmetric key. Required when key_source='raw_key' and an encrypted_file source/sink is used.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "kms_key_ids": {
       "type": "array",

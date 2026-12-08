@@ -82,25 +82,29 @@
       "label": "API Key Env Var",
       "type": "string",
       "required": false,
-      "description": "Temporal Cloud API key env var."
+      "description": "Temporal Cloud API key env var.",
+      "ui:widget": "env_var"
     },
     "tls_cert_env_var": {
       "label": "Tls Cert Env Var",
       "type": "string",
       "required": false,
-      "description": "mTLS client cert env var (pair with tls_key_env_var)."
+      "description": "mTLS client cert env var (pair with tls_key_env_var).",
+      "ui:widget": "env_var"
     },
     "tls_key_env_var": {
       "label": "Tls Key Env Var",
       "type": "string",
       "required": false,
-      "description": "mTLS client private key env var."
+      "description": "mTLS client private key env var.",
+      "ui:widget": "env_var"
     },
     "tls_server_root_ca_env_var": {
       "description": "Env var with a PEM-encoded custom root CA (rarely needed on Temporal Cloud).",
       "label": "Tls Server Root Ca Env Var",
       "type": "string",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "wait_for_result": {
       "description": "When true (default), block until the workflow completes and capture its result. When false, start-fire-and-forget: the run_id lands in metadata; use temporal_workflow_sensor to observe completion.",

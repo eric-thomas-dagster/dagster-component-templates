@@ -22,14 +22,16 @@
       "label": "Api Key Env Var",
       "description": "Env var holding an 'Agent'-badged Stripe API key (Dashboard > Developers > API keys, identified by the Agent badge). Plain secret/restricted keys are rejected by Stripe's hosted MCP server.",
       "required": false,
-      "default": "STRIPE_AGENT_API_KEY"
+      "default": "STRIPE_AGENT_API_KEY",
+      "ui:widget": "env_var"
     },
     "stripe_account_env_var": {
       "type": "string",
       "label": "Stripe Account Env Var",
       "description": "Optional env var holding a connected account id (acct_...) sent as the Stripe-Account header, for acting on behalf of a connected account.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "allow": {
       "type": "array",

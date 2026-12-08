@@ -27,14 +27,16 @@
       "label": "Api Key Env Var",
       "description": "Environment variable containing Pinecone API key",
       "required": false,
-      "default": "PINECONE_API_KEY"
+      "default": "PINECONE_API_KEY",
+      "ui:widget": "env_var"
     },
     "environment_env_var": {
       "type": "string",
       "label": "Environment Env Var",
       "description": "Environment variable containing Pinecone environment",
       "required": false,
-      "default": "PINECONE_ENVIRONMENT"
+      "default": "PINECONE_ENVIRONMENT",
+      "ui:widget": "env_var"
     },
     "query_vector": {
       "type": "array",
@@ -67,7 +69,8 @@
       "label": "Openai Api Key Env Var",
       "description": "Environment variable containing OpenAI API key",
       "required": false,
-      "default": "OPENAI_API_KEY"
+      "default": "OPENAI_API_KEY",
+      "ui:widget": "env_var"
     },
     "n_results": {
       "type": "integer",

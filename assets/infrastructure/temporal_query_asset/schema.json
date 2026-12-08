@@ -17,10 +17,18 @@
     "query_timeout_seconds": {"description": "Cap on how long to wait for the query to complete.", "label": "Query Timeout Seconds", "type": "integer", "required": false, "default": 30},
     "target_host": {"description": "Temporal frontend host:port.", "label": "Target Host", "type": "string", "required": false, "default": "localhost:7233"},
     "namespace": {"description": "Temporal namespace.", "label": "Namespace", "type": "string", "required": false, "default": "default"},
-    "api_key_env_var": {"description": "Temporal Cloud API key env var.", "label": "API Key Env Var", "type": "string", "required": false},
-    "tls_cert_env_var": {"description": "mTLS client cert env var.", "label": "Tls Cert Env Var", "type": "string", "required": false},
-    "tls_key_env_var": {"description": "mTLS private key env var.", "label": "Tls Key Env Var", "type": "string", "required": false},
-    "tls_server_root_ca_env_var": {"description": "Custom root CA env var.", "label": "Tls Server Root Ca Env Var", "type": "string", "required": false},
+    "api_key_env_var": {"description": "Temporal Cloud API key env var.", "label": "API Key Env Var", "type": "string", "required": false,
+      "ui:widget": "env_var"
+    },
+    "tls_cert_env_var": {"description": "mTLS client cert env var.", "label": "Tls Cert Env Var", "type": "string", "required": false,
+      "ui:widget": "env_var"
+    },
+    "tls_key_env_var": {"description": "mTLS private key env var.", "label": "Tls Key Env Var", "type": "string", "required": false,
+      "ui:widget": "env_var"
+    },
+    "tls_server_root_ca_env_var": {"description": "Custom root CA env var.", "label": "Tls Server Root Ca Env Var", "type": "string", "required": false,
+      "ui:widget": "env_var"
+    },
     "group_name": {"description": "Dagster asset group name.", "label": "Group Name", "type": "string", "required": false, "default": "temporal"},
     "description": {"description": "Asset description.", "label": "Description", "type": "string", "required": false},
     "owners": {"description": "Asset owners.", "label": "Owners", "type": "array", "required": false},

@@ -234,9 +234,9 @@ class SemanticModelRefreshAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     workspace_id: str = Field(description="Power BI / Fabric workspace ID (GUID) -- the 'groupId' path segment.")
     dataset_id: str = Field(description="Power BI / Fabric semantic model (dataset) ID (GUID).")
 
-    tenant_id_env_var: Optional[str] = Field(default=None, description="Env var with the Azure AD tenant ID (service principal auth). Falls back to DefaultAzureCredential when unset.")
-    client_id_env_var: Optional[str] = Field(default=None, description="Env var with the Azure AD app (client) ID.")
-    client_secret_env_var: Optional[str] = Field(default=None, description="Env var with the Azure AD app client secret.")
+    tenant_id_env_var: Optional[str] = Field(default=None, description="Env var with the Azure AD tenant ID (service principal auth). Falls back to DefaultAzureCredential when unset.", json_schema_extra={"ui:widget": "env_var"})
+    client_id_env_var: Optional[str] = Field(default=None, description="Env var with the Azure AD app (client) ID.", json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: Optional[str] = Field(default=None, description="Env var with the Azure AD app client secret.", json_schema_extra={"ui:widget": "env_var"})
 
     notify_option: Optional[Literal["NoNotification", "MailOnFailure", "MailOnCompletion"]] = Field(
         default=None,

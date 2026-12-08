@@ -82,7 +82,8 @@
       "label": "Username Env Var",
       "description": "Env var with Snowflake username. Only used when create_observation_sensor=True.",
       "required": false,
-      "default": ""
+      "default": "",
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "type": "string",
@@ -104,21 +105,24 @@
       "label": "Private Key File Env Var",
       "description": "Env var holding the path to a PEM RSA private key file (for authenticator='SNOWFLAKE_JWT'). Only used when create_observation_sensor=True.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "private_key_file_pwd_env_var": {
       "type": "string",
       "label": "Private Key File Pwd Env Var",
       "description": "Env var holding the passphrase for an encrypted private key file (optional). Only used when create_observation_sensor=True.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "token_env_var": {
       "type": "string",
       "label": "Token Env Var",
       "description": "Env var holding an OAuth / PAT token (with authenticator='oauth' or PAT). Only used when create_observation_sensor=True.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "warehouse": {
       "type": "string",

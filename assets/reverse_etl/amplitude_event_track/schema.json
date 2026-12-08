@@ -41,7 +41,8 @@
       "description": "Inline auth fallback.",
       "label": "API Key Env Var",
       "type": "string",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "base_url": {
       "description": "Inline auth: Amplitude API base URL (default https://api2.amplitude.com; use https://api.eu.amplitude.com for EU).",

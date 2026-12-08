@@ -141,7 +141,7 @@ class LitellmTextToSpeechComponent(Component, Model, Resolvable):
             "`elevenlabs/eleven_multilingual_v2`, `azure/<deployment>`."
         ),
     )
-    api_key_env_var: str = Field(description="Env var holding the API key for the selected provider.")
+    api_key_env_var: str = Field(description="Env var holding the API key for the selected provider.", json_schema_extra={"ui:widget": "env_var"})
 
     text_column: Union[str, int] = Field(description="Column containing text to speak.")
     output_dir: str = Field(default="/tmp/litellm_tts_audio")

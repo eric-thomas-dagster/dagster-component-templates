@@ -161,10 +161,12 @@ class ModalPipesAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "for the subprocess. Omit if the process env already has valid "
             "Modal credentials (Modal CLI stores them in ~/.modal after `modal setup`)."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     modal_token_secret_env_var: Optional[str] = Field(
         default=None,
         description="Env var containing the Modal token secret. Overrides `MODAL_TOKEN_SECRET` for the subprocess.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     modal_env: Optional[str] = Field(

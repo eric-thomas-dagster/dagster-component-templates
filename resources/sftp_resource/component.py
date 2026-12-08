@@ -45,8 +45,8 @@ class SFTPResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     host: str = Field(description="SFTP server hostname or IP")
     port: int = Field(default=22, description="SFTP port")
     username: str = Field(description="SSH username")
-    password_env_var: Optional[str] = Field(default=None, description="Environment variable holding the SSH password")
-    private_key_env_var: Optional[str] = Field(default=None, description="Environment variable holding the SSH private key PEM string")
+    password_env_var: Optional[str] = Field(default=None, description="Environment variable holding the SSH password", json_schema_extra={"ui:widget": "env_var"})
+    private_key_env_var: Optional[str] = Field(default=None, description="Environment variable holding the SSH private key PEM string", json_schema_extra={"ui:widget": "env_var"})
     private_key_path: Optional[str] = Field(default=None, description="Path to SSH private key file on disk")
     known_hosts_path: Optional[str] = Field(
         default=None,

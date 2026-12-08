@@ -29,7 +29,8 @@
       "type": "string",
       "label": "Api Key Env Var",
       "required": false,
-      "description": "Env var holding the API key for the selected provider."
+      "description": "Env var holding the API key for the selected provider.",
+      "ui:widget": "env_var"
     },
     "text_column": {
       "type": "string",

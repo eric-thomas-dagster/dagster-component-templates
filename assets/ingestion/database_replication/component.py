@@ -152,6 +152,7 @@ class DatabaseReplicationComponent(dg.Component, dg.Model, dg.Resolvable):
     source_connection_env_var: Optional[str] = Field(
         default=None,
         description="Env var with the source connection URL, read when the asset runs. Set this OR source_connection.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     target_connection: Optional[str] = Field(
         default=None,
@@ -162,6 +163,7 @@ class DatabaseReplicationComponent(dg.Component, dg.Model, dg.Resolvable):
     target_connection_env_var: Optional[str] = Field(
         default=None,
         description="Env var with the target connection URL, read when the asset runs. Set this OR target_connection.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     source_type: str = Field(
         description="Source database type: postgres, mysql, mssql, oracle, db2, snowflake, bigquery, redshift, databricks, duckdb, clickhouse, mariadb, sqlite"

@@ -35,9 +35,10 @@ class AcceldataCheckComponent(dg.Component, dg.Model, dg.Resolvable):
 
     asset_key: str = Field(description="Asset key to attach this check to")
     api_url_env_var: str = Field(
-        description="Env var with Acceldata API base URL (e.g. https://mycompany.acceldata.io)"
+        description="Env var with Acceldata API base URL (e.g. https://mycompany.acceldata.io)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
-    api_token_env_var: str = Field(description="Env var with Acceldata API token")
+    api_token_env_var: str = Field(description="Env var with Acceldata API token", json_schema_extra={"ui:widget": "env_var"})
     rule_id: str = Field(
         description="ID of the Acceldata DQ rule to execute. Find in Acceldata UI: Rules → Rule Details → ID."
     )

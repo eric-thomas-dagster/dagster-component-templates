@@ -63,6 +63,7 @@ class SlackAction(_ActionBase):
     type: Literal["slack"] = "slack"
     webhook_url_env_var: str = Field(
         description="Env var holding the Slack incoming-webhook URL (https://hooks.slack.com/services/...).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     channel: Optional[str] = Field(default=None, description="Override channel (advanced Slack webhooks only).")
     message: str = Field(
@@ -77,6 +78,7 @@ class PagerDutyAction(_ActionBase):
     type: Literal["pagerduty"] = "pagerduty"
     routing_key_env_var: str = Field(
         description="Env var holding the PagerDuty Events API v2 routing key.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     severity: str = Field(default="error", description="critical | error | warning | info")
     summary_template: str = Field(
@@ -95,7 +97,7 @@ class PagerDutyAction(_ActionBase):
 
 class DiscordAction(_ActionBase):
     type: Literal["discord"] = "discord"
-    webhook_url_env_var: str = Field(description="Env var with the Discord webhook URL.")
+    webhook_url_env_var: str = Field(description="Env var with the Discord webhook URL.", json_schema_extra={"ui:widget": "env_var"})
     message: str = Field(
         default="Dagster automation fired: {event_type} {job_name} {status}",
         description="Message content. Supports the standard template tokens.",
@@ -136,10 +138,10 @@ class RetryRunAction(_ActionBase):
 
 class EmailAction(_ActionBase):
     type: Literal["email"] = "email"
-    smtp_host_env_var: str = Field(description="Env var holding SMTP host (e.g. smtp.gmail.com).")
-    smtp_port_env_var: Optional[str] = Field(default=None, description="Env var for SMTP port. Default 587.")
-    smtp_user_env_var: str = Field(description="Env var for SMTP username / login.")
-    smtp_password_env_var: str = Field(description="Env var for SMTP password / app-password.")
+    smtp_host_env_var: str = Field(description="Env var holding SMTP host (e.g. smtp.gmail.com).", json_schema_extra={"ui:widget": "env_var"})
+    smtp_port_env_var: Optional[str] = Field(default=None, description="Env var for SMTP port. Default 587.", json_schema_extra={"ui:widget": "env_var"})
+    smtp_user_env_var: str = Field(description="Env var for SMTP username / login.", json_schema_extra={"ui:widget": "env_var"})
+    smtp_password_env_var: str = Field(description="Env var for SMTP password / app-password.", json_schema_extra={"ui:widget": "env_var"})
     from_addr: str = Field(description="From address.")
     to: List[str] = Field(description="Recipient email addresses.")
     subject_template: str = Field(
@@ -155,7 +157,7 @@ class EmailAction(_ActionBase):
 
 class TeamsAction(_ActionBase):
     type: Literal["teams"] = "teams"
-    webhook_url_env_var: str = Field(description="Env var with the Microsoft Teams incoming-webhook URL.")
+    webhook_url_env_var: str = Field(description="Env var with the Microsoft Teams incoming-webhook URL.", json_schema_extra={"ui:widget": "env_var"})
     message: str = Field(
         default="Dagster automation fired: {event_type} {job_name} {status}",
         description="Message text. Supports standard template tokens.",
@@ -165,7 +167,7 @@ class TeamsAction(_ActionBase):
 
 class OpsgenieAction(_ActionBase):
     type: Literal["opsgenie"] = "opsgenie"
-    api_key_env_var: str = Field(description="Env var with the OpsGenie API integration key.")
+    api_key_env_var: str = Field(description="Env var with the OpsGenie API integration key.", json_schema_extra={"ui:widget": "env_var"})
     priority: str = Field(default="P3", description="P1 | P2 | P3 | P4 | P5")
     message_template: str = Field(
         default="Dagster: {event_type} on {job_name} — {status}",
@@ -179,7 +181,7 @@ class OpsgenieAction(_ActionBase):
 
 class MattermostAction(_ActionBase):
     type: Literal["mattermost"] = "mattermost"
-    webhook_url_env_var: str = Field(description="Env var with the Mattermost incoming-webhook URL.")
+    webhook_url_env_var: str = Field(description="Env var with the Mattermost incoming-webhook URL.", json_schema_extra={"ui:widget": "env_var"})
     message: str = Field(
         default="Dagster automation fired: {event_type} {job_name} {status}",
         description="Message text. Supports standard template tokens.",
@@ -257,8 +259,8 @@ class ReloadCodeLocationAction(_ActionBase):
             "trigger tokens). If unset, reloads the whole workspace."
         ),
     )
-    org_env_var: str = Field(default="DAGSTER_CLOUD_ORGANIZATION")
-    token_env_var: str = Field(default="DAGSTER_CLOUD_API_TOKEN")
+    org_env_var: str = Field(default="DAGSTER_CLOUD_ORGANIZATION", json_schema_extra={"ui:widget": "env_var"})
+    token_env_var: str = Field(default="DAGSTER_CLOUD_API_TOKEN", json_schema_extra={"ui:widget": "env_var"})
     deployment: Optional[str] = Field(
         default=None,
         description="Deployment name. Unset = auto-detect from DAGSTER_CLOUD_DEPLOYMENT_NAME (auto-injected by Dagster+); falls back to 'prod' if neither is set.",
@@ -281,8 +283,8 @@ class RefreshDefsStateAction(_ActionBase):
             "if unset, calls `refreshDefsState` (refresh everything in the location)."
         ),
     )
-    org_env_var: str = Field(default="DAGSTER_CLOUD_ORGANIZATION")
-    token_env_var: str = Field(default="DAGSTER_CLOUD_API_TOKEN")
+    org_env_var: str = Field(default="DAGSTER_CLOUD_ORGANIZATION", json_schema_extra={"ui:widget": "env_var"})
+    token_env_var: str = Field(default="DAGSTER_CLOUD_API_TOKEN", json_schema_extra={"ui:widget": "env_var"})
     deployment: Optional[str] = Field(
         default=None,
         description="Deployment name. Unset = auto-detect from DAGSTER_CLOUD_DEPLOYMENT_NAME (auto-injected by Dagster+); falls back to 'prod' if neither is set.",
@@ -326,8 +328,8 @@ class SetAutoMaterializePausedAction(_ActionBase):
     """
     type: Literal["set_auto_materialize_paused"] = "set_auto_materialize_paused"
     paused: bool = Field(description="True = pause, False = unpause.")
-    org_env_var: str = Field(default="DAGSTER_CLOUD_ORGANIZATION")
-    token_env_var: str = Field(default="DAGSTER_CLOUD_API_TOKEN")
+    org_env_var: str = Field(default="DAGSTER_CLOUD_ORGANIZATION", json_schema_extra={"ui:widget": "env_var"})
+    token_env_var: str = Field(default="DAGSTER_CLOUD_API_TOKEN", json_schema_extra={"ui:widget": "env_var"})
     deployment: Optional[str] = Field(
         default=None,
         description="Deployment name. Unset = auto-detect from DAGSTER_CLOUD_DEPLOYMENT_NAME (auto-injected by Dagster+); falls back to 'prod' if neither is set.",
@@ -344,8 +346,8 @@ class MuteAlertPolicyAction(_ActionBase):
     type: Literal["mute_alert_policy"] = "mute_alert_policy"
     alert_policy_id: str = Field(description="Dagster+ alert policy ID.")
     mute_for_seconds: int = Field(description="Duration to mute (seconds).")
-    org_env_var: str = Field(default="DAGSTER_CLOUD_ORGANIZATION")
-    token_env_var: str = Field(default="DAGSTER_CLOUD_API_TOKEN")
+    org_env_var: str = Field(default="DAGSTER_CLOUD_ORGANIZATION", json_schema_extra={"ui:widget": "env_var"})
+    token_env_var: str = Field(default="DAGSTER_CLOUD_API_TOKEN", json_schema_extra={"ui:widget": "env_var"})
     deployment: Optional[str] = Field(
         default=None,
         description="Deployment name. Unset = auto-detect from DAGSTER_CLOUD_DEPLOYMENT_NAME (auto-injected by Dagster+); falls back to 'prod' if neither is set.",
@@ -359,8 +361,8 @@ class ResumeBackfillAction(_ActionBase):
     """
     type: Literal["resume_backfill"] = "resume_backfill"
     backfill_id: str = Field(description="Backfill ID. Templated (use '{run_id}' — backfill_status trigger emits the backfill id there).")
-    org_env_var: str = Field(default="DAGSTER_CLOUD_ORGANIZATION")
-    token_env_var: str = Field(default="DAGSTER_CLOUD_API_TOKEN")
+    org_env_var: str = Field(default="DAGSTER_CLOUD_ORGANIZATION", json_schema_extra={"ui:widget": "env_var"})
+    token_env_var: str = Field(default="DAGSTER_CLOUD_API_TOKEN", json_schema_extra={"ui:widget": "env_var"})
     deployment: Optional[str] = Field(
         default=None,
         description="Deployment name. Unset = auto-detect from DAGSTER_CLOUD_DEPLOYMENT_NAME (auto-injected by Dagster+); falls back to 'prod' if neither is set.",
@@ -371,8 +373,8 @@ class CancelBackfillAction(_ActionBase):
     """Cancel a partition backfill in progress."""
     type: Literal["cancel_backfill"] = "cancel_backfill"
     backfill_id: str = Field(description="Backfill ID. Templated.")
-    org_env_var: str = Field(default="DAGSTER_CLOUD_ORGANIZATION")
-    token_env_var: str = Field(default="DAGSTER_CLOUD_API_TOKEN")
+    org_env_var: str = Field(default="DAGSTER_CLOUD_ORGANIZATION", json_schema_extra={"ui:widget": "env_var"})
+    token_env_var: str = Field(default="DAGSTER_CLOUD_API_TOKEN", json_schema_extra={"ui:widget": "env_var"})
     deployment: Optional[str] = Field(
         default=None,
         description="Deployment name. Unset = auto-detect from DAGSTER_CLOUD_DEPLOYMENT_NAME (auto-injected by Dagster+); falls back to 'prod' if neither is set.",
@@ -387,8 +389,8 @@ class ReexecuteBackfillAction(_ActionBase):
         default=True,
         description="True = re-run only failed partitions; False = re-run everything.",
     )
-    org_env_var: str = Field(default="DAGSTER_CLOUD_ORGANIZATION")
-    token_env_var: str = Field(default="DAGSTER_CLOUD_API_TOKEN")
+    org_env_var: str = Field(default="DAGSTER_CLOUD_ORGANIZATION", json_schema_extra={"ui:widget": "env_var"})
+    token_env_var: str = Field(default="DAGSTER_CLOUD_API_TOKEN", json_schema_extra={"ui:widget": "env_var"})
     deployment: Optional[str] = Field(
         default=None,
         description="Deployment name. Unset = auto-detect from DAGSTER_CLOUD_DEPLOYMENT_NAME (auto-injected by Dagster+); falls back to 'prod' if neither is set.",
@@ -555,7 +557,7 @@ class ThrottleConfig(dg.Model):
     # LLM strategy fields (only used when strategy=llm)
     llm_provider: str = Field(default="openai", description="openai | anthropic")
     llm_model: str = Field(default="gpt-4o-mini")
-    llm_api_key_env_var: str = Field(default="OPENAI_API_KEY")
+    llm_api_key_env_var: str = Field(default="OPENAI_API_KEY", json_schema_extra={"ui:widget": "env_var"})
     llm_prompt_template: str = Field(
         default=(
             "You are an on-call paging engineer. Given this incoming alert and "
@@ -1168,8 +1170,8 @@ class InsightsMetricThresholdTrigger(_TriggerBase):
         default=None,
         description="Deployment name. Unset = auto-detect from DAGSTER_CLOUD_DEPLOYMENT_NAME (auto-injected by Dagster+); falls back to 'prod' if neither is set.",
     )
-    org_env_var: str = Field(default="DAGSTER_CLOUD_ORGANIZATION")
-    token_env_var: str = Field(default="DAGSTER_CLOUD_API_TOKEN")
+    org_env_var: str = Field(default="DAGSTER_CLOUD_ORGANIZATION", json_schema_extra={"ui:widget": "env_var"})
+    token_env_var: str = Field(default="DAGSTER_CLOUD_API_TOKEN", json_schema_extra={"ui:widget": "env_var"})
     minimum_interval_seconds: int = Field(default=300)
 
 
@@ -1245,8 +1247,8 @@ class DagsterPlusAuditTrigger(_TriggerBase):
         default=None,
         description="Deployment name. Unset = auto-detect from DAGSTER_CLOUD_DEPLOYMENT_NAME (auto-injected by Dagster+); falls back to 'prod' if neither is set.",
     )
-    org_env_var: str = Field(default="DAGSTER_CLOUD_ORGANIZATION")
-    token_env_var: str = Field(default="DAGSTER_CLOUD_API_TOKEN")
+    org_env_var: str = Field(default="DAGSTER_CLOUD_ORGANIZATION", json_schema_extra={"ui:widget": "env_var"})
+    token_env_var: str = Field(default="DAGSTER_CLOUD_API_TOKEN", json_schema_extra={"ui:widget": "env_var"})
     minimum_interval_seconds: int = Field(default=300)
 
 

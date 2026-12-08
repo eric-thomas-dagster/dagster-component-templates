@@ -168,10 +168,10 @@ class DataframeToStarRocksComponent(dg.Component, dg.Model, dg.Resolvable):
     table: str = Field(description="Destination StarRocks table name.")
     database: str = Field(description="Destination StarRocks database.")
 
-    host_env_var: str = Field(default="STARROCKS_FE_HOST", description="Env var with StarRocks FE host.")
+    host_env_var: str = Field(default="STARROCKS_FE_HOST", description="Env var with StarRocks FE host.", json_schema_extra={"ui:widget": "env_var"})
     http_port: int = Field(default=8030, description="StarRocks FE HTTP port.")
-    username_env_var: str = Field(default="STARROCKS_USER", description="Env var with StarRocks username.")
-    password_env_var: str = Field(default="STARROCKS_PASSWORD", description="Env var with StarRocks password.")
+    username_env_var: str = Field(default="STARROCKS_USER", description="Env var with StarRocks username.", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: str = Field(default="STARROCKS_PASSWORD", description="Env var with StarRocks password.", json_schema_extra={"ui:widget": "env_var"})
     ssl: bool = Field(default=False, description="Use https for the Stream Load endpoint.")
 
     format: str = Field(default="csv", description="'csv' or 'json'.")

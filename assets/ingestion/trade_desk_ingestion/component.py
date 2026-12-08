@@ -126,9 +126,10 @@ class TradeDeskIngestionComponent(Component, Model, Resolvable):
             "long-lived API token directly (Token Management in the TTD UI) instead of a "
             "login/password pair. Set this OR login_env_var+password_env_var."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
-    login_env_var: Optional[str] = Field(default=None, description="Env var holding the TTD API login/username. Set this OR api_token_env_var.")
-    password_env_var: Optional[str] = Field(default=None, description="Env var holding the TTD API password. Required when login_env_var is set.")
+    login_env_var: Optional[str] = Field(default=None, description="Env var holding the TTD API login/username. Set this OR api_token_env_var.", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: Optional[str] = Field(default=None, description="Env var holding the TTD API password. Required when login_env_var is set.", json_schema_extra={"ui:widget": "env_var"})
     base_url: str = Field(default="https://api.thetradedesk.com/v3", description="The Trade Desk Platform API base URL.")
 
     resources: str = Field(
@@ -173,7 +174,7 @@ class TradeDeskIngestionComponent(Component, Model, Resolvable):
         description="If True with destination set: emit a MaterializeResult and skip DataFrame return. If False: query the destination back into a DataFrame (SQL destinations only).",
     )
     destination_credentials_url: Optional[str] = Field(default=None, description="Inline connection string passed to dlt's destination factory. If unset, dlt resolves credentials from env vars -- see ../DESTINATIONS.md.")
-    destination_credentials_env_var: Optional[str] = Field(default=None, description="Alternative to destination_credentials_url: name of an env var holding the connection string.")
+    destination_credentials_env_var: Optional[str] = Field(default=None, description="Alternative to destination_credentials_url: name of an env var holding the connection string.", json_schema_extra={"ui:widget": "env_var"})
     bucket_url: Optional[str] = Field(
         default=None,
         description="Bucket/path URL for filesystem-shaped storage. Required when destination='filesystem'. Also used as the staging area for destination='databricks'/'athena'.",

@@ -72,21 +72,24 @@
       "label": "URL Env Var",
       "required": false,
       "description": "Env var with InfluxDB base URL.",
-      "default": "INFLUXDB_URL"
+      "default": "INFLUXDB_URL",
+      "ui:widget": "env_var"
     },
     "token_env_var": {
       "type": "string",
       "label": "Token Env Var",
       "required": false,
       "description": "Env var with API token.",
-      "default": "INFLUXDB_TOKEN"
+      "default": "INFLUXDB_TOKEN",
+      "ui:widget": "env_var"
     },
     "org_env_var": {
       "type": "string",
       "label": "Org Env Var",
       "required": false,
       "description": "Env var with organization name.",
-      "default": "INFLUXDB_ORG"
+      "default": "INFLUXDB_ORG",
+      "ui:widget": "env_var"
     },
     "batch_size": {
       "type": "integer",

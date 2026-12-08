@@ -104,11 +104,11 @@ class DorisQueryAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     query: str = Field(description="SQL query to execute. Returns the full result set as a DataFrame. On a partitioned run {partition_key}, {partition_date}, {partition_start} and {partition_end} (and {partition_<dimension>} for multi-partitions) are substituted.")
 
     # Connection — either explicit env vars OR a connection_string_env_var.
-    host_env_var: Optional[str] = Field(default="DORIS_FE_HOST", description="Env var with Doris FE host.")
+    host_env_var: Optional[str] = Field(default="DORIS_FE_HOST", description="Env var with Doris FE host.", json_schema_extra={"ui:widget": "env_var"})
     query_port: int = Field(default=9030, description="Doris MySQL-protocol query port.")
     database: Optional[str] = Field(default=None, description="Doris database (catalog).")
-    username_env_var: Optional[str] = Field(default="DORIS_USER", description="Env var with username.")
-    password_env_var: Optional[str] = Field(default="DORIS_PASSWORD", description="Env var with password.")
+    username_env_var: Optional[str] = Field(default="DORIS_USER", description="Env var with username.", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: Optional[str] = Field(default="DORIS_PASSWORD", description="Env var with password.", json_schema_extra={"ui:widget": "env_var"})
     ssl: bool = Field(default=False, description="Connect via TLS.")
     connection_string_env_var: Optional[str] = Field(
         default=None,
@@ -117,6 +117,7 @@ class DorisQueryAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "(mysql+pymysql://user:pw@host:9030/db). Overrides the field-by-field "
             "host/port/database/username/password configuration."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     connection_string_by_partition: Optional[Dict[str, Any]] = Field(
         default=None,

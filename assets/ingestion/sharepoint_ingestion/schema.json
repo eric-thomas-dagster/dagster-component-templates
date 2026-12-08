@@ -22,19 +22,22 @@
       "type": "string",
       "label": "Tenant Id Env Var",
       "description": "Env var holding the Azure AD (Entra ID) tenant ID.",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "client_id_env_var": {
       "type": "string",
       "label": "Client Id Env Var",
       "description": "Env var holding the Azure AD app registration client ID, granted Sites.Read.All (and Files.Read.All if only 'files' is used) application permission, admin-consented.",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "client_secret_env_var": {
       "type": "string",
       "label": "Client Secret Env Var",
       "description": "Env var holding the Azure AD app registration client secret.",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "site_hostname": {
       "type": "string",
@@ -85,7 +88,8 @@
       "type": "string",
       "label": "Hash Salt Env Var",
       "description": "Alternative to hash_salt: name of an env var holding the salt. Resolved at run-time.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "on_schema_change": {
       "type": "string",
@@ -398,7 +402,8 @@
       "label": "Destination Credentials Env Var",
       "description": "Env var holding the destination connection string.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "bucket_url": {
       "x-dagster-group": "destination",

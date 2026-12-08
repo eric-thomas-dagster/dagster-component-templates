@@ -134,8 +134,8 @@ class S3CsvIOManagerComponent(dg.Component, dg.Model, dg.Resolvable):
     bucket: str = Field(description="S3 bucket.")
     prefix: str = Field(default="dagster/assets", description="Key prefix.")
     region_name: Optional[str] = Field(default=None, description="AWS region.")
-    aws_access_key_env_var: Optional[str] = Field(default=None, description="Env var for access key.")
-    aws_secret_key_env_var: Optional[str] = Field(default=None, description="Env var for secret key.")
+    aws_access_key_env_var: Optional[str] = Field(default=None, description="Env var for access key.", json_schema_extra={"ui:widget": "env_var"})
+    aws_secret_key_env_var: Optional[str] = Field(default=None, description="Env var for secret key.", json_schema_extra={"ui:widget": "env_var"})
     endpoint_url: Optional[str] = Field(default=None, description="Custom S3 endpoint.")
 
     @classmethod

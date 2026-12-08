@@ -23,7 +23,8 @@ class OneSignalResource(ConfigurableResource):
 
     app_id: str = Field(description="OneSignal App ID.")
     rest_api_key_env_var: str = Field(
-        description="Env var holding the OneSignal REST API Key (Settings -> Keys & IDs)."
+        description="Env var holding the OneSignal REST API Key (Settings -> Keys & IDs).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_base_url: str = Field(
         default="https://api.onesignal.com",
@@ -49,6 +50,7 @@ class OneSignalResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     app_id: str = Field(description="OneSignal App ID.")
     rest_api_key_env_var: str = Field(
         description="Env var holding the OneSignal REST API Key (Settings -> Keys & IDs).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_base_url: str = Field(
         default="https://api.onesignal.com",

@@ -33,7 +33,8 @@
       "type": "string",
       "label": "Api Key Env Var",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "search_text": {
       "description": "Search text (default '*' returns all docs subject to filter/top)",

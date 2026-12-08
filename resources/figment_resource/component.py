@@ -35,7 +35,7 @@ class FigmentResource(ConfigurableResource):
     """Dagster resource wrapping Figment's institutional staking REST API
     (static `x-api-key` auth)."""
 
-    api_key_env_var: str = Field(description="Env var holding the Figment API key.")
+    api_key_env_var: str = Field(description="Env var holding the Figment API key.", json_schema_extra={"ui:widget": "env_var"})
     base_url: str = Field(
         default="https://api.figment.io",
         description="Figment API base URL.",
@@ -78,6 +78,7 @@ class FigmentResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     api_key_env_var: str = Field(
         description="Env var holding the Figment API key.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     base_url: str = Field(
         default="https://api.figment.io",

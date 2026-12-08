@@ -341,6 +341,7 @@ class GoogleSheetsIngestionComponent(Component, Model, Resolvable):
             "Alternative to destination_credentials_url: name of an env var holding the "
             "connection string. Resolved at run-time."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     bucket_url: Optional[str] = Field(
         default=None,

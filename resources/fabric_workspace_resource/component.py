@@ -89,9 +89,9 @@ class FabricWorkspaceResource(dg.ConfigurableResource):
     """Reusable Fabric REST API client. Cached token, simple GET/POST helpers."""
 
     workspace_id: str = Field(description="Fabric workspace ID (GUID)")
-    tenant_id_env_var: Optional[str] = Field(default=None)
-    client_id_env_var: Optional[str] = Field(default=None)
-    client_secret_env_var: Optional[str] = Field(default=None)
+    tenant_id_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
+    client_id_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
 
     def _credential(self):
         from azure.identity import DefaultAzureCredential, ClientSecretCredential
@@ -214,9 +214,9 @@ class FabricWorkspaceResourceComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: str = Field(default="fabric", description="Dagster resource key")
     workspace_id: str = Field(description="Fabric workspace ID (GUID)")
-    tenant_id_env_var: Optional[str] = Field(default=None)
-    client_id_env_var: Optional[str] = Field(default=None)
-    client_secret_env_var: Optional[str] = Field(default=None)
+    tenant_id_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
+    client_id_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):

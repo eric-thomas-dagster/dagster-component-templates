@@ -92,7 +92,7 @@ class QuestdbResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     host_url: str = Field(description="Base URL of the QuestDB HTTP REST API, e.g. 'http://questdb:9000'.")
     username: Optional[str] = Field(default=None, description="HTTP basic auth username, if QuestDB's built-in auth is enabled.")
-    password_env_var: Optional[str] = Field(default=None, description="Env var holding the basic auth password.")
+    password_env_var: Optional[str] = Field(default=None, description="Env var holding the basic auth password.", json_schema_extra={"ui:widget": "env_var"})
     request_headers: Optional[Dict[str, str]] = Field(
         default=None,
         description="Extra HTTP headers, e.g. a bearer token if QuestDB sits behind an authenticating proxy.",

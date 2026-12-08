@@ -14,7 +14,8 @@
       "type": "string",
       "label": "Tracking Uri Env Var",
       "description": "Env var holding the MLflow Tracking URI (e.g. MLFLOW_TRACKING_URI).",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "experiment_name": {
       "type": "string",
@@ -62,14 +63,16 @@
       "label": "Username Env Var",
       "description": "Env var for HTTP-basic MLflow auth username (optional).",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "type": "string",
       "label": "Password Env Var",
       "description": "Env var for HTTP-basic MLflow auth password (optional).",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "run_config": {
       "type": "object",

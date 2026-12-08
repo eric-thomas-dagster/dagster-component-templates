@@ -134,6 +134,7 @@ class KlaviyoProfileUpsertComponent(Component, Model, Resolvable):
     resource_key: Optional[str] = Field(default=None,
         description="KlaviyoResourceComponent key (preferred).")
     api_key_env_var: Optional[str] = Field(default=None,
+    json_schema_extra={"ui:widget": "env_var"},
         description="Inline auth fallback.")
     api_revision: Optional[str] = Field(default=None,
         description="Inline auth: API revision date (Klaviyo pins behavior per date).")
@@ -341,6 +342,7 @@ class KlaviyoResource(dg.ConfigurableResource):
     api_key_env_var: str = Field(
         default="KLAVIYO_API_KEY",
         description="Env var holding the Klaviyo private API key (starts with `pk_`).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_revision: str = Field(
         default=_DEFAULT_REVISION,

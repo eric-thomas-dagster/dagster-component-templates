@@ -21,7 +21,8 @@
       "label": "Host Env Var",
       "description": "Environment variable containing the Redis host address",
       "required": false,
-      "default": "REDIS_HOST"
+      "default": "REDIS_HOST",
+      "ui:widget": "env_var"
     },
     "port": {
       "type": "integer",

@@ -259,9 +259,11 @@ class StripeMcpServerComponent(dg.Component, dg.Model, dg.Resolvable):
             "identified by the Agent badge). Plain secret/restricted keys are rejected by Stripe's "
             "hosted MCP server."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     stripe_account_env_var: Optional[str] = Field(
-        default=None, description="Optional env var holding a connected account id (acct_...) sent as the Stripe-Account header, for acting on behalf of a connected account."
+        default=None, description="Optional env var holding a connected account id (acct_...) sent as the Stripe-Account header, for acting on behalf of a connected account.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     allow: Optional[List[str]] = Field(default=None, description="Optional hard allow-list of Stripe MCP tool names. Default: every tool Stripe's hosted server exposes.")
     max_requests_per_second: float = Field(default=5.0, description="Shared by every tool call this server process makes.")

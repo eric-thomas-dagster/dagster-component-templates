@@ -35,7 +35,7 @@ class DbtCloudJobSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     sensor_name: str = Field(description="Unique sensor name")
     account_id: Optional[int] = Field(default=None, description="dbt Cloud account ID. Required unless resource_key is set.")
     job_id: int = Field(description="dbt Cloud job ID to monitor")
-    api_token_env_var: Optional[str] = Field(default=None, description="Env var containing the dbt Cloud API token. Required unless resource_key is set.")
+    api_token_env_var: Optional[str] = Field(default=None, description="Env var containing the dbt Cloud API token. Required unless resource_key is set.", json_schema_extra={"ui:widget": "env_var"})
     job_name: str = Field(description="Dagster job to trigger when dbt run completes")
     minimum_interval_seconds: int = Field(default=60, description="Seconds between polls")
     default_status: str = Field(default="running", description="running or stopped")

@@ -25,7 +25,7 @@ class CouchDBResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     resource_key: str = Field(default="couchdb_resource", description="Key used to register this resource. Other components reference it via resource_key.")
     url: str = Field(description="CouchDB server URL, e.g. 'http://localhost:5984'")
     username: Optional[str] = Field(default="", description="CouchDB username (leave empty for anonymous access)")
-    password_env_var: Optional[str] = Field(default=None, description="Environment variable holding the CouchDB password")
+    password_env_var: Optional[str] = Field(default=None, description="Environment variable holding the CouchDB password", json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):

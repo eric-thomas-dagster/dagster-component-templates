@@ -76,10 +76,12 @@ class LakeFSAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     access_key_env_var: str = Field(
         default="LAKEFS_ACCESS_KEY_ID",
         description="Environment variable holding the lakeFS access key ID.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     secret_key_env_var: str = Field(
         default="LAKEFS_SECRET_ACCESS_KEY",
         description="Environment variable holding the lakeFS secret access key.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     # --- Repository and operation config -------------------------------------

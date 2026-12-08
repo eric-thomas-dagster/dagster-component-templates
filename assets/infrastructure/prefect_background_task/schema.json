@@ -61,7 +61,8 @@
       "label": "API Key Env Var",
       "required": false,
       "description": "Env var holding a Prefect Cloud API key.",
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "ui_url": {
       "type": "string",

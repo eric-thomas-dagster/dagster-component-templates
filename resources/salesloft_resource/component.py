@@ -21,7 +21,7 @@ from pydantic import Field
 class SalesloftResource(dg.ConfigurableResource):
     """Salesloft REST API client wrapper (Bearer API key auth)."""
 
-    api_key_env_var: str = Field(description="Env var holding the Salesloft API key (Bearer token)")
+    api_key_env_var: str = Field(description="Env var holding the Salesloft API key (Bearer token)", json_schema_extra={"ui:widget": "env_var"})
     base_url: str = Field(
         default="https://api.salesloft.com/v2",
         description="Salesloft API base URL",
@@ -56,6 +56,7 @@ class SalesloftResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     api_key_env_var: str = Field(
         default="SALESLOFT_API_KEY",
         description="Env var holding the Salesloft API key (Bearer token)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     base_url: str = Field(
         default="https://api.salesloft.com/v2",

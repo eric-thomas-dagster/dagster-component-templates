@@ -84,7 +84,8 @@
       "type": "string",
       "label": "Connection Uri Env Var",
       "description": "Env var holding an Airflow-style connection URI ('ssh://login:password@host:port?key_path=/path/to/key') as an alternative to setting host/username/password_env_var individually. Explicit fields, if also set, win over the URI's corresponding value.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "username": {
       "type": "string",

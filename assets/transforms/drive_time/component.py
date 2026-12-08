@@ -158,6 +158,7 @@ class DriveTimeComponent(Component, Model, Resolvable):
             "OPENROUTESERVICE_API_KEY. Not needed for `provider=osrm` "
             "(self-hosted, no auth)."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     osrm_base_url: Optional[str] = Field(
         default=None,

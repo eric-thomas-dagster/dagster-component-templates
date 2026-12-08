@@ -83,7 +83,8 @@
       "label": "Connection String Env Var",
       "description": "Env var with connection string (alternative to DefaultAzureCredential). Only used when create_observation_sensor=True and resource_key is unset.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "emit_materialization": {
       "type": "boolean",

@@ -240,10 +240,11 @@ class GCSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     asset_name: str = Field(description="Dagster asset name")
     credentials_env_var: Optional[str] = Field(
         default=None,
-        description="Env var pointing to GCP service account JSON path. If unset, uses Application Default Credentials."
+        description="Env var pointing to GCP service account JSON path. If unset, uses Application Default Credentials.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     database_url: Optional[str] = Field(default=None, description="SQLAlchemy database URL. Set this OR database_url_env_var OR resource_key.")
-    database_url_env_var: Optional[str] = Field(default=None, description="Env var with SQLAlchemy database URL. Set this OR database_url OR resource_key.")
+    database_url_env_var: Optional[str] = Field(default=None, description="Env var with SQLAlchemy database URL. Set this OR database_url OR resource_key.", json_schema_extra={"ui:widget": "env_var"})
     resource_key: Optional[str] = Field(
         default=None,
         description="Key of a registered SQL resource (e.g. postgres_resource) to use for the destination connection instead of database_url/database_url_env_var. The resource must expose a connection_string property (e.g. PostgresResource, MongoDBResource); not all resource types do.",

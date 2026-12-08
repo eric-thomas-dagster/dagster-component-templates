@@ -119,6 +119,7 @@ class PrefectWorkspaceResource(dg.ConfigurableResource):
     api_key_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding a Prefect Cloud API key. Leave unset for local server.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     ui_url: Optional[str] = Field(
         default=None,

@@ -26,7 +26,7 @@ class LinearIssueSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     asset_keys: List[str] = Field(description="Slash-separated asset keys to materialize when an event matches.")
     minimum_interval_seconds: int = Field(default=60, description="Minimum seconds between sensor evaluations.")
     default_status: str = Field(default="STOPPED", description="'RUNNING' or 'STOPPED'.")
-    api_key_env_var: str = Field(default="LINEAR_API_KEY", description="Env var with the Linear API key.")
+    api_key_env_var: str = Field(default="LINEAR_API_KEY", description="Env var with the Linear API key.", json_schema_extra={"ui:widget": "env_var"})
     team_id: Optional[str] = Field(default=None, description="Optional Linear team UUID; omit for all teams.")
     state_types: List[str] = Field(default=["unstarted", "started"], description="Workflow state types to listen for.")
 

@@ -723,7 +723,7 @@ class NotionMcpDocumentsComponent(dg.Component, dg.Model, dg.Resolvable):
     dataset_name: Optional[str] = Field(default=None, description="Target dataset/schema in the destination. Defaults to the asset name.")
     persist_only: bool = Field(default=False, description="If True with destination set: emit a MaterializeResult and skip the DataFrame return.")
     destination_credentials_url: Optional[str] = Field(default=None, description="Inline destination connection string. If unset, dlt resolves credentials from env vars.")
-    destination_credentials_env_var: Optional[str] = Field(default=None, description="Alternative to destination_credentials_url: env var holding the connection string.")
+    destination_credentials_env_var: Optional[str] = Field(default=None, description="Alternative to destination_credentials_url: env var holding the connection string.", json_schema_extra={"ui:widget": "env_var"})
     bucket_url: Optional[str] = Field(default=None, description="Bucket/path URL for filesystem-shaped storage, or the staging area for destination='databricks'/'athena'.")
 
     group_name: Optional[str] = Field(default="notion_mcp_documents", description="Asset group for organization")

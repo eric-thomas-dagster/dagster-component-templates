@@ -323,7 +323,8 @@
       "label": "Destination Credentials Env Var",
       "description": "Env var holding the destination connection string.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "bucket_url": {
       "x-dagster-group": "destination",
@@ -605,7 +606,8 @@
       "type": "string",
       "label": "Hash Salt Env Var",
       "description": "Alternative to hash_salt: name of an env var holding the salt. Resolved at run-time.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "on_schema_change": {
       "type": "string",

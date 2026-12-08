@@ -312,7 +312,7 @@ class MistralOcrComponent(Component, Model, Resolvable):
         ),
     )
 
-    api_key_env_var: str = Field(default="MISTRAL_API_KEY", description="Env var holding the Mistral API key.")
+    api_key_env_var: str = Field(default="MISTRAL_API_KEY", description="Env var holding the Mistral API key.", json_schema_extra={"ui:widget": "env_var"})
     model: str = Field(
         default="mistral-ocr-latest",
         description="Mistral OCR model id. '-latest' resolves to Mistral's current OCR release.",

@@ -13,8 +13,8 @@ class SnowflakePolarsIOManagerComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: str = Field(default="io_manager", description="Dagster resource key.")
     account: str = Field(description="Snowflake account.")
-    user_env_var: str = Field(default="SNOWFLAKE_USER", description="Env var with username.")
-    password_env_var: str = Field(default="SNOWFLAKE_PASSWORD", description="Env var with password.")
+    user_env_var: str = Field(default="SNOWFLAKE_USER", description="Env var with username.", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: str = Field(default="SNOWFLAKE_PASSWORD", description="Env var with password.", json_schema_extra={"ui:widget": "env_var"})
     database: str = Field(description="Snowflake database.")
     schema_name: str = Field(default="PUBLIC", description="Snowflake schema.")
     warehouse: Optional[str] = Field(default=None, description="Snowflake warehouse.")

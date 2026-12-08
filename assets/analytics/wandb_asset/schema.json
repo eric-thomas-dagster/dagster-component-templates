@@ -38,7 +38,8 @@
       "label": "Wandb Api Key Env Var",
       "description": "Environment variable name holding the W&B API key.",
       "required": false,
-      "default": "WANDB_API_KEY"
+      "default": "WANDB_API_KEY",
+      "ui:widget": "env_var"
     },
     "project": {
       "type": "string",

@@ -20,7 +20,8 @@
       "type": "string",
       "label": "Sifflet Tenant Env Var",
       "description": "Env var with Sifflet tenant name (e.g. 'mycompany' from mycompany.siffletdata.com)",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "api_token_env_var": {
       "type": "string",

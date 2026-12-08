@@ -22,7 +22,8 @@
       "type": "string",
       "label": "Broker Host Env Var",
       "description": "Env var with MQTT broker hostname",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "broker_port": {
       "type": "integer",
@@ -42,7 +43,8 @@
       "label": "Username Env Var",
       "description": "Env var with MQTT username",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "type": "string",
@@ -64,7 +66,8 @@
       "type": "string",
       "label": "Database Url Env Var",
       "description": "Env var with SQLAlchemy database URL",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "table_name": {
       "type": "string",

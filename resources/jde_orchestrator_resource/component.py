@@ -72,9 +72,9 @@ class JDEOrchestratorResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     resource_key: str = Field(default="jde_orchestrator_resource")
-    base_url_env_var: str = Field(description="Env var with the AIS server base URL (no /jderest path).")
-    username_env_var: str = Field(description="Env var with JDE username.")
-    password_env_var: str = Field(description="Env var with JDE password.")
+    base_url_env_var: str = Field(description="Env var with the AIS server base URL (no /jderest path).", json_schema_extra={"ui:widget": "env_var"})
+    username_env_var: str = Field(description="Env var with JDE username.", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: str = Field(description="Env var with JDE password.", json_schema_extra={"ui:widget": "env_var"})
     api_path_prefix: str = Field(default="/jderest/v3/orchestrator", description="Orchestrator API path. v3 for JDE Tools 9.2.7+, v2 for older.")
     verify_ssl: bool = Field(default=True)
 

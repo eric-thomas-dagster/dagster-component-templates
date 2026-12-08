@@ -296,10 +296,10 @@ class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "fails clearly at run time."
         ),
     )
-    to_env_var: Optional[str] = Field(default=None, description="Env var holding a comma-separated recipient list -- used when `to` is unset and no run-config override is given.")
-    cc_env_var: Optional[str] = Field(default=None, description="Env var holding a comma-separated Cc list -- used when `cc` is unset and no run-config override is given.")
-    bcc_env_var: Optional[str] = Field(default=None, description="Env var holding a comma-separated Bcc list -- used when `bcc` is unset and no run-config override is given.")
-    subject_env_var: Optional[str] = Field(default=None, description="Env var holding the subject -- used when `subject` is unset and no run-config override is given.")
+    to_env_var: Optional[str] = Field(default=None, description="Env var holding a comma-separated recipient list -- used when `to` is unset and no run-config override is given.", json_schema_extra={"ui:widget": "env_var"})
+    cc_env_var: Optional[str] = Field(default=None, description="Env var holding a comma-separated Cc list -- used when `cc` is unset and no run-config override is given.", json_schema_extra={"ui:widget": "env_var"})
+    bcc_env_var: Optional[str] = Field(default=None, description="Env var holding a comma-separated Bcc list -- used when `bcc` is unset and no run-config override is given.", json_schema_extra={"ui:widget": "env_var"})
+    subject_env_var: Optional[str] = Field(default=None, description="Env var holding the subject -- used when `subject` is unset and no run-config override is given.", json_schema_extra={"ui:widget": "env_var"})
     body: Optional[str] = Field(
         default=None,
         description=(

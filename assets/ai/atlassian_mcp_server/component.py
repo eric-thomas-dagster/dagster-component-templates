@@ -281,9 +281,9 @@ class AtlassianMcpServerComponent(dg.Component, dg.Model, dg.Resolvable):
             "Both require an org admin to have enabled token-based MCP auth."
         ),
     )
-    atlassian_email_env_var: str = Field(default="ATLASSIAN_EMAIL", description="auth_mode='personal_api_token': env var holding the token owner's Atlassian account email.")
-    atlassian_api_token_env_var: str = Field(default="ATLASSIAN_API_TOKEN", description="auth_mode='personal_api_token': env var holding the personal API token (id.atlassian.com/manage-profile/security/api-tokens).")
-    atlassian_service_account_key_env_var: str = Field(default="ATLASSIAN_SERVICE_ACCOUNT_KEY", description="auth_mode='service_account': env var holding the service-account API key.")
+    atlassian_email_env_var: str = Field(default="ATLASSIAN_EMAIL", description="auth_mode='personal_api_token': env var holding the token owner's Atlassian account email.", json_schema_extra={"ui:widget": "env_var"})
+    atlassian_api_token_env_var: str = Field(default="ATLASSIAN_API_TOKEN", description="auth_mode='personal_api_token': env var holding the personal API token (id.atlassian.com/manage-profile/security/api-tokens).", json_schema_extra={"ui:widget": "env_var"})
+    atlassian_service_account_key_env_var: str = Field(default="ATLASSIAN_SERVICE_ACCOUNT_KEY", description="auth_mode='service_account': env var holding the service-account API key.", json_schema_extra={"ui:widget": "env_var"})
     allow: Optional[List[str]] = Field(default=None, description="Optional hard allow-list of Atlassian MCP tool names. Default: every tool your granted apps/scopes expose.")
     max_requests_per_second: float = Field(default=5.0, description="Shared by every tool call this server process makes.")
     max_retries: int = Field(default=3, description="Retries on a transient error before returning {'error': ...} to the agent.")

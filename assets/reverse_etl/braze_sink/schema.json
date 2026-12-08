@@ -42,7 +42,8 @@
       "type": "string",
       "required": false,
       "label": "API Key Env Var",
-      "description": "Inline fallback: env var holding the Braze REST API key. Only used when resource_key is unset."
+      "description": "Inline fallback: env var holding the Braze REST API key. Only used when resource_key is unset.",
+      "ui:widget": "env_var"
     },
     "rest_endpoint": {
       "type": "string",

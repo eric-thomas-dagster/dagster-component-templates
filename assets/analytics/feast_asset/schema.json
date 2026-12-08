@@ -46,7 +46,8 @@
       "label": "Start Date Env Var",
       "description": "Name of an environment variable whose value is an ISO-8601 date/datetime string used as ``start_date`` for non-incremental materialization. Required when ``incremental`` is False.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "end_date_offset_days": {
       "type": "integer",

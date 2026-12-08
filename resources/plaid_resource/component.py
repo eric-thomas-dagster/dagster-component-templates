@@ -14,8 +14,8 @@ class PlaidResource(dg.ConfigurableResource):
     """Plaid REST API client."""
 
     environment: str = Field(default="sandbox", description="'sandbox' | 'development' | 'production'")
-    client_id_env_var: str = Field(description="Env var with Plaid client_id")
-    secret_env_var: str = Field(description="Env var with Plaid secret")
+    client_id_env_var: str = Field(description="Env var with Plaid client_id", json_schema_extra={"ui:widget": "env_var"})
+    secret_env_var: str = Field(description="Env var with Plaid secret", json_schema_extra={"ui:widget": "env_var"})
 
     @property
     def base_url(self) -> str:
@@ -45,8 +45,8 @@ class PlaidResourceComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: str = Field(default="plaid", description="Dagster resource key")
     environment: str = Field(default="sandbox")
-    client_id_env_var: str = Field(description="Env var with Plaid client_id")
-    secret_env_var: str = Field(description="Env var with Plaid secret")
+    client_id_env_var: str = Field(description="Env var with Plaid client_id", json_schema_extra={"ui:widget": "env_var"})
+    secret_env_var: str = Field(description="Env var with Plaid secret", json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):

@@ -104,6 +104,7 @@ class ModalAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "When set, the component overrides the ``MODAL_TOKEN_ID`` subprocess "
             "environment variable or configures the SDK client accordingly."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     modal_token_secret_env_var: Optional[str] = Field(
         default=None,
@@ -111,6 +112,7 @@ class ModalAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "Name of the environment variable containing the Modal token secret. "
             "Paired with ``modal_token_id_env_var`` for non-default credential injection."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     # --- Run behaviour --------------------------------------------------------

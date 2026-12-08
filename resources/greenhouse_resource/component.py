@@ -82,6 +82,7 @@ class GreenhouseResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     api_key_env_var: str = Field(
         default="GREENHOUSE_API_KEY",
         description="Env var holding a Greenhouse Harvest API key.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     on_behalf_of_user_id: str = Field(
         description="Greenhouse user ID to attribute write operations to (required by the Harvest API's On-Behalf-Of header).",

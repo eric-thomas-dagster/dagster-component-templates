@@ -17,7 +17,8 @@ class WrikeResource(dg.ConfigurableResource):
     """Wrike REST API v4 client wrapper (Bearer token auth)."""
 
     access_token_env_var: str = Field(
-        description="Env var holding a Wrike permanent access token."
+        description="Env var holding a Wrike permanent access token.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     base_url: str = Field(
         default="https://www.wrike.com/api/v4",
@@ -66,6 +67,7 @@ class WrikeResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     access_token_env_var: str = Field(
         default="WRIKE_ACCESS_TOKEN",
         description="Env var holding a Wrike permanent access token.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     base_url: str = Field(
         default="https://www.wrike.com/api/v4",

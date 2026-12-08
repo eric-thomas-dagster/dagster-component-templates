@@ -206,6 +206,7 @@ class DataframeToKafkaComponent(Component, Model, Resolvable):
     bootstrap_servers_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding the Kafka bootstrap servers. Set this OR bootstrap_servers OR resource_key.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     security_protocol: str = Field(
         default="PLAINTEXT",
@@ -218,10 +219,12 @@ class DataframeToKafkaComponent(Component, Model, Resolvable):
     sasl_username_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding the SASL username. Ignored when resource_key is set.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     sasl_password_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding the SASL password. Ignored when resource_key is set.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     resource_key: Optional[str] = Field(
         default=None,

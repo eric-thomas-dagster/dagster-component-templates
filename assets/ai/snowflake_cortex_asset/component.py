@@ -104,14 +104,17 @@ class SnowflakeCortexAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     snowflake_account_env_var: str = Field(
         default="SNOWFLAKE_ACCOUNT",
         description="Env var name holding the Snowflake account identifier.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     snowflake_user_env_var: str = Field(
         default="SNOWFLAKE_USER",
         description="Env var name holding the Snowflake username.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     snowflake_password_env_var: Optional[str] = Field(
         default="SNOWFLAKE_PASSWORD",
         description="Env var name holding the Snowflake password. Leave None / empty when using SSO or keypair.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     # SSO / keypair / PAT alternatives — for accounts where password auth
     # is disabled. Leave snowflake_password_env_var unset and use one of these.
@@ -122,14 +125,17 @@ class SnowflakeCortexAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     snowflake_private_key_file_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding the path to a PEM RSA private key file (for snowflake_authenticator='SNOWFLAKE_JWT').",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     snowflake_private_key_file_pwd_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding the passphrase for an encrypted private key file (optional).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     snowflake_token_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding an OAuth / PAT token (with snowflake_authenticator='oauth' or PAT).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     snowflake_database: str = Field(description="Snowflake database name.")
     snowflake_schema: str = Field(

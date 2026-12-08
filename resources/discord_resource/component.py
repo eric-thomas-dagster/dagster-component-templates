@@ -87,7 +87,7 @@ class DiscordResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     resource_key: str = Field(default="discord_resource", description="Key used to register this resource. Other components reference it via resource_key.")
-    webhook_url_env_var: Optional[str] = Field(default=None, description="Environment variable holding a Discord incoming-webhook URL (https://discord.com/api/webhooks/{id}/{token}).")
+    webhook_url_env_var: Optional[str] = Field(default=None, description="Environment variable holding a Discord incoming-webhook URL (https://discord.com/api/webhooks/{id}/{token}).", json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):

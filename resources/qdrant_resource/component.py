@@ -11,7 +11,7 @@ class QdrantResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     url: Optional[str] = Field(default=None, description="Qdrant URL, e.g. 'https://xyz.qdrant.io' or 'http://localhost:6333'")
     host: Optional[str] = Field(default=None, description="Qdrant host (alternative to url)")
     port: int = Field(default=6333, description="Qdrant REST port")
-    api_key_env_var: Optional[str] = Field(default=None, description="Environment variable holding the Qdrant API key (for Qdrant Cloud)")
+    api_key_env_var: Optional[str] = Field(default=None, description="Environment variable holding the Qdrant API key (for Qdrant Cloud)", json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):

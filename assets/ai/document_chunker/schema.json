@@ -396,7 +396,8 @@
       "type": "string",
       "label": "Qa Api Key Env Var",
       "description": "Only used when strategy='qa' and qa_source='llm': env var holding the LLM API key.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "qa_prompt_prefix": {
       "type": "string",

@@ -277,6 +277,7 @@ class TrinoIOManagerComponent(dg.Component, dg.Model, dg.Resolvable):
     password_env_var: Optional[str] = Field(
         default=None,
         description="Environment variable holding the Trino password (omit for no auth)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     partition_column: Union[str, int] = Field(
         default="partition_key",

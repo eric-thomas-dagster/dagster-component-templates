@@ -47,7 +47,8 @@
       "description": "Env var with the Linear API key.",
       "type": "string",
       "label": "Api Key Env Var",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "team_id": {
       "description": "Optional Linear team UUID; omit for all teams.",

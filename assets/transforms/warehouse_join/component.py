@@ -236,7 +236,7 @@ class WarehouseJoinComponent(Component, Model, Resolvable):
         ),
     )
     database_url: Optional[str] = Field(default=None)
-    database_url_env_var: Optional[str] = Field(default=None)
+    database_url_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
     dialect: str = Field(description=f"SQL dialect: one of {sorted(_SUPPORTED_DIALECTS)}.")
     left_table: str = Field(description="Left-side table name (aliased as _l in select_cols)")
     right_table: str = Field(description="Right-side table name (aliased as _r in select_cols)")

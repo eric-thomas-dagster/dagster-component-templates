@@ -254,22 +254,26 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     "the URL), and this component doesn't use fsspec/adlfs at all -- it talks to Azure directly "
                     "via azure-storage-blob's BlobServiceClient, whose own account_url *does* genuinely accept an "
                     "embedded SAS token this way (confirmed live against the installed azure-storage-blob SDK).",
+                    json_schema_extra={"ui:widget": "env_var"},
     )
     connection_string_env_var: Optional[str] = Field(
         default=None,
         description="Env var with an ADLS connection string. Set this OR azure_account_name_env_var paired with "
                     "EITHER azure_account_key_env_var OR azure_sas_token_env_var. Ignored when "
                     "azure_account_url_env_var is set; takes precedence over both of those pairs otherwise.",
+                    json_schema_extra={"ui:widget": "env_var"},
     )
     azure_account_name_env_var: Optional[str] = Field(
         default=None,
         description="Env var with the storage account name. Only used when connection_string_env_var is not set; "
                     "must be paired with EITHER azure_account_key_env_var OR azure_sas_token_env_var.",
+                    json_schema_extra={"ui:widget": "env_var"},
     )
     azure_account_key_env_var: Optional[str] = Field(
         default=None,
         description="Env var with the storage account key. Only used when connection_string_env_var and "
                     "azure_sas_token_env_var are both not set; must be paired with azure_account_name_env_var.",
+                    json_schema_extra={"ui:widget": "env_var"},
     )
     azure_sas_token_env_var: Optional[str] = Field(
         default=None,
@@ -279,6 +283,7 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     "precedence over azure_account_key_env_var when both happen to be set. Used via "
                     "azure.core.credentials.AzureSasCredential, the same mechanism this repo's adls_ingestion "
                     "component already uses for SAS-token auth.",
+                    json_schema_extra={"ui:widget": "env_var"},
     )
     container_name: Optional[str] = Field(
         default=None,
@@ -313,7 +318,7 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         description="wildcard only. Match blobs in 'subdirectories' (blob names containing '/') under blob_name too.",
     )
     database_url: Optional[str] = Field(default=None, description="SQLAlchemy database URL. Set this OR database_url_env_var OR resource_key.")
-    database_url_env_var: Optional[str] = Field(default=None, description="Env var with SQLAlchemy database URL. Set this OR database_url OR resource_key.")
+    database_url_env_var: Optional[str] = Field(default=None, description="Env var with SQLAlchemy database URL. Set this OR database_url OR resource_key.", json_schema_extra={"ui:widget": "env_var"})
     resource_key: Optional[str] = Field(
         default=None,
         description="Key of a registered SQL resource (e.g. postgres_resource) to use for the destination connection instead of database_url/database_url_env_var. The resource must expose a connection_string property (e.g. PostgresResource, MongoDBResource); not all resource types do.",

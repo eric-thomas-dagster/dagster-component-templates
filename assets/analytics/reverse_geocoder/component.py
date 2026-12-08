@@ -361,7 +361,8 @@ class ReverseGeocoderComponent(Component, Model, Resolvable):
     )
     api_key_env_var: Optional[str] = Field(
         default=None,
-        description="Environment variable name containing the API key (for paid providers)"
+        description="Environment variable name containing the API key (for paid providers)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     user_agent: str = Field(
         default="dagster_reverse_geocoder",

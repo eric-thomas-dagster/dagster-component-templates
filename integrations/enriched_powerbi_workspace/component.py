@@ -253,15 +253,19 @@ class EnrichedPowerBIWorkspaceComponent(dg.Component, dg.Model, dg.Resolvable):
     token_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding a direct Power BI API access token. Mutually exclusive with the service-principal fields below.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     client_id_env_var: Optional[str] = Field(
         default=None, description="Env var holding the Entra service-principal client ID.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     client_secret_env_var: Optional[str] = Field(
         default=None, description="Env var holding the Entra service-principal client secret.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     tenant_id_env_var: Optional[str] = Field(
         default=None, description="Env var holding the Entra tenant ID.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     use_workspace_scan: bool = Field(
         default=True,

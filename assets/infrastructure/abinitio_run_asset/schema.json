@@ -27,14 +27,16 @@
       "label": "Eme Url Env Var",
       "description": "Env var with Ab Initio EME base URL",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "username_env_var": {
       "type": "string",
       "label": "Username Env Var",
       "description": "Env var with Ab Initio EME username",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "type": "string",

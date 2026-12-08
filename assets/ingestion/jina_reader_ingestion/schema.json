@@ -29,7 +29,8 @@
       "label": "Api Key Env Var",
       "description": "Name of the env var holding your Jina API key, sent as 'Authorization: Bearer <key>'. Jina Reader works anonymously (no key) at a lower rate limit (20 requests/minute per Jina's docs vs. 500+ with a free key) -- leave this unset, or point it at an env var that happens to be unset, to fetch without a key.",
       "required": false,
-      "default": "JINA_API_KEY"
+      "default": "JINA_API_KEY",
+      "ui:widget": "env_var"
     },
     "target_selector": {
       "type": "string",
@@ -76,7 +77,8 @@
       "type": "string",
       "label": "Hash Salt Env Var",
       "description": "Alternative to hash_salt: name of an env var holding the salt. Resolved at run-time.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "on_schema_change": {
       "type": "string",
@@ -382,7 +384,8 @@
       "type": "string",
       "label": "Destination Credentials Env Var",
       "description": "Alternative to destination_credentials_url: name of an env var holding the connection string. Resolved at run-time.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "bucket_url": {
       "x-dagster-group": "destination",

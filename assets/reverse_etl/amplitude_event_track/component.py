@@ -127,6 +127,7 @@ class AmplitudeEventTrackComponent(Component, Model, Resolvable):
     resource_key: Optional[str] = Field(default=None,
         description="AmplitudeResourceComponent key (preferred).")
     api_key_env_var: Optional[str] = Field(default=None,
+    json_schema_extra={"ui:widget": "env_var"},
         description="Inline auth fallback.")
     base_url: Optional[str] = Field(default=None,
         description="Inline auth: Amplitude API base URL (default https://api2.amplitude.com; use https://api.eu.amplitude.com for EU).")
@@ -324,6 +325,7 @@ class AmplitudeResource(dg.ConfigurableResource):
     """Amplitude REST API workhorse — auth + typed batch operations."""
 
     api_key_env_var: str = Field(default="AMPLITUDE_API_KEY",
+    json_schema_extra={"ui:widget": "env_var"},
         description="Env var holding the Amplitude project API key.")
     base_url: str = Field(default="https://api2.amplitude.com",
         description="Amplitude API base URL. Use https://api.eu.amplitude.com for EU projects.")

@@ -12,8 +12,8 @@ class AirliftDagAssetsComponent(dg.Component, dg.Model, dg.Resolvable):
     """Mirror an Airflow DAG as Dagster assets via dagster-airlift."""
 
     airflow_url: str = Field(description="Airflow webserver URL.")
-    auth_user_env_var: str = Field(default="AIRFLOW_USERNAME", description="Env var with Airflow username.")
-    auth_pass_env_var: str = Field(default="AIRFLOW_PASSWORD", description="Env var with Airflow password.")
+    auth_user_env_var: str = Field(default="AIRFLOW_USERNAME", description="Env var with Airflow username.", json_schema_extra={"ui:widget": "env_var"})
+    auth_pass_env_var: str = Field(default="AIRFLOW_PASSWORD", description="Env var with Airflow password.", json_schema_extra={"ui:widget": "env_var"})
     dag_id: str = Field(description="Airflow DAG ID to mirror.")
 
     @classmethod

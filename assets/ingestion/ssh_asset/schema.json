@@ -23,27 +23,31 @@
       "type": "string",
       "label": "Host Env Var",
       "description": "Name of the environment variable containing the hostname or IP address of the remote host.",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "username_env_var": {
       "type": "string",
       "label": "Username Env Var",
       "description": "Name of the environment variable containing the SSH username.",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "private_key_env_var": {
       "type": "string",
       "label": "Private Key Env Var",
       "description": "Name of the environment variable containing the PEM-encoded SSH private key content (not a file path). The component writes it to a secure temporary file with mode 0600 and deletes it after the run.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "private_key_path_env_var": {
       "type": "string",
       "label": "Private Key Path Env Var",
       "description": "Name of the environment variable containing the path to an SSH private key file already present on disk. Takes precedence over ``private_key_env_var`` when both are set.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "type": "string",

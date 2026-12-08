@@ -285,7 +285,8 @@
       "label": "Api Key Env Var",
       "description": "Environment variable holding the LLM provider API key.",
       "required": false,
-      "default": "OPENAI_API_KEY"
+      "default": "OPENAI_API_KEY",
+      "ui:widget": "env_var"
     },
     "llm_max_retries": {
       "type": "integer",

@@ -281,7 +281,7 @@ class InstructorExtractorComponent(Component, Model, Resolvable):
     extraction_schema: Dict[str, Any] = Field(description='Dict describing fields to extract: {"field_name": {"type": "str|int|float|bool|list", "description": "..."}}')
     output_prefix: str = Field(default="", description="Prefix for extracted column names")
     max_retries: int = Field(default=3, description="Max retries for structured extraction")
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var name for API key")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var name for API key", json_schema_extra={"ui:widget": "env_var"})
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
         default=None,

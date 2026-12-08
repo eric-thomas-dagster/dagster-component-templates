@@ -190,6 +190,7 @@ class WarehouseSummarizeComponent(Component, Model, Resolvable):
     database_url_env_var: Optional[str] = Field(
         default=None,
         description="Env var with the warehouse SQLAlchemy URL. Set this OR database_url.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     dialect: str = Field(
         description=f"SQL dialect: one of {sorted(_SUPPORTED_DIALECTS)}.",

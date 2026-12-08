@@ -133,6 +133,7 @@ class PostgresCDCMonitorSensorComponent(Component, Model, Resolvable):
     password_env_var: Optional[str] = Field(
         default=None,
         description="Environment variable holding the PostgreSQL password",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     database: str = Field(description="PostgreSQL database to connect to")
     schema_name: str = Field(

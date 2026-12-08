@@ -14,7 +14,8 @@
       "type": "string",
       "label": "Base URL Env Var",
       "description": "Env var with target base URL.",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "target_kind": {
       "type": "string",
@@ -52,7 +53,8 @@
       "type": "string",
       "label": "Bearer Token Env Var",
       "description": "Env var with bearer token.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "default_status": {
       "type": "string",

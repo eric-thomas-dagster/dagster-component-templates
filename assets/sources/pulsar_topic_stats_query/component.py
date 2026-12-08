@@ -297,7 +297,7 @@ class PulsarTopicStatsQueryComponent(dg.Component, dg.Model, dg.Resolvable):
     namespace: str = Field(description="Pulsar namespace within the tenant.")
     topic: str = Field(description="Topic name (without the persistent://tenant/namespace/ prefix).")
     persistent: bool = Field(default=True, description="True for a persistent topic (the common case), False for non-persistent.")
-    auth_token_env_var: Optional[str] = Field(default=None, description="Env var holding a bearer token, if the broker has token auth enabled.")
+    auth_token_env_var: Optional[str] = Field(default=None, description="Env var holding a bearer token, if the broker has token auth enabled.", json_schema_extra={"ui:widget": "env_var"})
     request_headers: Optional[Dict[str, str]] = Field(default=None, description="Extra HTTP headers.")
     request_timeout_seconds: int = Field(default=30, description="HTTP request timeout.")
 

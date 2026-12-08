@@ -164,6 +164,7 @@ class DataframeToOtlpMetricsComponent(Component, Model, Resolvable):
     bearer_token_env_var: Optional[str] = Field(
         default=None,
         description="Env var with Bearer token for Authorization header (most SaaS backends require this)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     extra_headers: Optional[Dict[str, str]] = Field(
         default=None,

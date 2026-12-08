@@ -607,7 +607,7 @@ class DagsterDiscoveryToolsComponent(dg.Component, dg.Model, dg.Resolvable):
                      "(that spawns a separate subprocess with no DagsterInstance at all): set deployment_url "
                      "explicitly whenever mcp_server_resource_key is also set. An explicit value always wins.",
     )
-    token_env_var: str = Field(default="DAGSTER_CLOUD_API_TOKEN", description="Env var holding a Dagster+ API token with read access to this deployment.")
+    token_env_var: str = Field(default="DAGSTER_CLOUD_API_TOKEN", description="Env var holding a Dagster+ API token with read access to this deployment.", json_schema_extra={"ui:widget": "env_var"})
     include_locations: Optional[List[str]] = Field(
         default=None,
         description=(

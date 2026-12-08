@@ -273,6 +273,7 @@ class RedisReaderComponent(Component, Model, Resolvable):
     host_env_var: str = Field(
         default="REDIS_HOST",
         description="Environment variable containing the Redis host address",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     port: int = Field(
         default=6379,
@@ -281,6 +282,7 @@ class RedisReaderComponent(Component, Model, Resolvable):
     password_env_var: Optional[str] = Field(
         default=None,
         description="Environment variable containing the Redis password",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     db: int = Field(
         default=0,

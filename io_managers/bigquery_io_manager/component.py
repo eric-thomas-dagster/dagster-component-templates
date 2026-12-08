@@ -12,7 +12,7 @@ class BigQueryIOManagerComponent(dg.Component, dg.Model, dg.Resolvable):
     project: str = Field(description="GCP project ID")
     dataset: str = Field(description="BigQuery dataset to store assets in")
     location: Optional[str] = Field(default=None, description="GCP region, e.g. 'US', 'EU', 'us-central1'")
-    gcp_credentials_env_var: Optional[str] = Field(default=None, description="Environment variable holding a JSON service account key (optional; uses ADC if not set)")
+    gcp_credentials_env_var: Optional[str] = Field(default=None, description="Environment variable holding a JSON service account key (optional; uses ADC if not set)", json_schema_extra={"ui:widget": "env_var"})
     temporary_gcs_bucket: Optional[str] = Field(default=None, description="GCS bucket for temporary files during load jobs")
 
     @classmethod

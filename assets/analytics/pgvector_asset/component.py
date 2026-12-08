@@ -328,7 +328,8 @@ class PgvectorAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "Env var containing a PostgreSQL connection string compatible with "
             "psycopg2 and the pgvector extension "
             "(e.g. ``postgresql://user:pass@host:5432/db``)."
-        )
+        ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     # --- Target ---------------------------------------------------------------
@@ -388,6 +389,7 @@ class PgvectorAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "using `precomputed_embedding_column`. Historical alias "
             "`openai_api_key_env_var` still resolves for backwards compatibility."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_base_env_var: Optional[str] = Field(
         default=None,
@@ -397,6 +399,7 @@ class PgvectorAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "(e.g. `http://localhost:11434`) or Azure OpenAI. Forwarded to "
             "LiteLLM as `api_base`."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     dimensions: int = Field(
         default=1536,

@@ -56,6 +56,7 @@ class SentryIssuesIngestionComponent(Component, Model, Resolvable):
     api_token_env_var: str = Field(
         default="SENTRY_AUTH_TOKEN",
         description="Env var holding the Sentry auth token (needs `project:read` scope).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     query: str = Field(

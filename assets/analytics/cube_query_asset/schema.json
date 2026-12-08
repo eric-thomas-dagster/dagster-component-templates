@@ -27,13 +27,15 @@
       "label": "API URL Env Var",
       "type": "string",
       "required": false,
-      "default": "CUBE_URL"
+      "default": "CUBE_URL",
+      "ui:widget": "env_var"
     },
     "api_token_env_var": {
       "label": "API Token Env Var",
       "type": "string",
       "required": false,
-      "description": "JWT env var for Cube Cloud / production. Omit for local dev."
+      "description": "JWT env var for Cube Cloud / production. Omit for local dev.",
+      "ui:widget": "env_var"
     },
     "request_timeout_seconds": {
       "description": "Timeout per Cube API call.",

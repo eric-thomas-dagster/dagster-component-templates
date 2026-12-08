@@ -77,6 +77,7 @@ class SentryAlertJobComponent(dg.Component, dg.Model, dg.Resolvable):
     dsn_env_var: str = Field(
         default="SENTRY_DSN",
         description="Env var holding the Sentry DSN.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     message: str = Field(
         description=(

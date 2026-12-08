@@ -285,7 +285,8 @@ class PgvectorReaderComponent(Component, Model, Resolvable):
 
     database_url_env_var: str = Field(
         default="DATABASE_URL",
-        description="Environment variable containing the PostgreSQL connection URL"
+        description="Environment variable containing the PostgreSQL connection URL",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     table_name: str = Field(
@@ -314,7 +315,8 @@ class PgvectorReaderComponent(Component, Model, Resolvable):
 
     api_key_env_var: str = Field(
         default="OPENAI_API_KEY",
-        description="Environment variable containing OpenAI API key"
+        description="Environment variable containing OpenAI API key",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     deps: Optional[List[str]] = Field(

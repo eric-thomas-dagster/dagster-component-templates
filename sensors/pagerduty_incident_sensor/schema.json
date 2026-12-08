@@ -47,7 +47,8 @@
       "description": "Env var with the PagerDuty REST API key.",
       "type": "string",
       "label": "Api Key Env Var",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "statuses": {
       "description": "Incident statuses to listen for.",

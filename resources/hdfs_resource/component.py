@@ -120,7 +120,7 @@ class HDFSResourceComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: str = Field(default="hdfs_resource", description="Key used to register this resource. Other components reference it via resource_key.")
     webhdfs_url: Optional[str] = Field(default=None, description="Base URL of the HDFS NameNode's WebHDFS endpoint, e.g. 'http://namenode:9870'. Set this OR webhdfs_url_env_var.")
-    webhdfs_url_env_var: Optional[str] = Field(default=None, description="Env var holding the WebHDFS base URL. Set this OR webhdfs_url.")
+    webhdfs_url_env_var: Optional[str] = Field(default=None, description="Env var holding the WebHDFS base URL. Set this OR webhdfs_url.", json_schema_extra={"ui:widget": "env_var"})
     username: Optional[str] = Field(
         default=None,
         description="HDFS user to act as, sent as the 'user.name' query parameter (WebHDFS's own simple-auth mechanism -- NOT a real password-checked login; any string is accepted when the cluster has security/Kerberos off, which is the common case for a dev/test cluster). Leave unset to use WebHDFS's default web user.",

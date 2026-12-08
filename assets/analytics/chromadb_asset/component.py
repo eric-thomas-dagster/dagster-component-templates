@@ -306,6 +306,7 @@ class ChromadbAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "When set, an authenticated ``chromadb.HttpClient`` is used; "
             "otherwise the client connects unauthenticated."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     collection_name: str = Field(
         description="ChromaDB collection to get-or-create and upsert documents into."
@@ -360,6 +361,7 @@ class ChromadbAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     openai_api_key_env_var: str = Field(
         default="OPENAI_API_KEY",
         description="Env var containing the OpenAI API key.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     batch_size: int = Field(
         default=100,

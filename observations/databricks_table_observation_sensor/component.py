@@ -23,7 +23,7 @@ class DatabricksTableObservationSensorComponent(dg.Component, dg.Model, dg.Resol
     catalog: Optional[str] = Field(default=None, description="Unity Catalog name")
     schema_name: str = Field(description="Schema/database name")
     table_name: str = Field(description="Table name")
-    token_env_var: str = Field(default="", description="Env var with Databricks personal access token")
+    token_env_var: str = Field(default="", description="Env var with Databricks personal access token", json_schema_extra={"ui:widget": "env_var"})
     http_path: str = Field(default="", description="SQL warehouse HTTP path (from connection details)")
     check_interval_seconds: int = Field(default=300, description="Seconds between health checks")
     resource_key: Optional[str] = Field(

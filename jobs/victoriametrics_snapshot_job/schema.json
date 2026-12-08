@@ -40,19 +40,22 @@
       "label": "Base URL Env Var",
       "description": "Env var with VictoriaMetrics base URL (e.g. http://localhost:8428).",
       "required": false,
-      "default": "VM_BASE_URL"
+      "default": "VM_BASE_URL",
+      "ui:widget": "env_var"
     },
     "snapshot_auth_key_env_var": {
       "type": "string",
       "label": "Snapshot Auth Key Env Var",
       "description": "Env var with VM -snapshotAuthKey value (sent as ?authKey=\u2026). Required when VM is started with -snapshotAuthKey.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "bearer_token_env_var": {
       "type": "string",
       "label": "Bearer Token Env Var",
       "description": "Env var with bearer token (for vmauth-fronted clusters).",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "retention_hours": {
       "type": "integer",

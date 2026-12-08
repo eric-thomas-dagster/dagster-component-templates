@@ -47,19 +47,22 @@
       "description": "auth_type=basic",
       "type": "string",
       "label": "Auth Username Env Var",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "auth_password_env_var": {
       "description": "auth_type=basic",
       "type": "string",
       "label": "Auth Password Env Var",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "auth_token_env_var": {
       "description": "auth_type=bearer — env var holding the bearer token",
       "type": "string",
       "label": "Auth Token Env Var",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "oauth_resource_key": {
       "description": "auth_type=oauth_resource — name of an `oauth_token_resource` registered in the project that provides fresh access tokens. The session() method will read from that resource on each call.",

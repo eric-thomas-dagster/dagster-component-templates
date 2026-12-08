@@ -769,6 +769,7 @@ class PartitionLockAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "`pg_try_advisory_lock` / `pg_advisory_unlock` keyed on a signed int64 derived from "
             "sha256(asset_key + partition_key). Lock auto-released on session end."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     group_name: Optional[str] = Field(default=None)

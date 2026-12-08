@@ -270,10 +270,12 @@ class AthenaIOManagerComponent(dg.Component, dg.Model, dg.Resolvable):
     aws_access_key_env_var: Optional[str] = Field(
         default=None,
         description="Environment variable for AWS access key (uses instance role if not set)",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     aws_secret_key_env_var: Optional[str] = Field(
         default=None,
         description="Environment variable for AWS secret key",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     partition_column: Union[str, int] = Field(
         default="partition_key",

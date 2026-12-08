@@ -28,7 +28,7 @@ class ZendeskTicketSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     default_status: str = Field(default="STOPPED", description="'RUNNING' or 'STOPPED'.")
     subdomain: str = Field(description="Zendesk subdomain (e.g. 'mycompany' for mycompany.zendesk.com).")
     email: str = Field(description="Zendesk user email used with the API token.")
-    api_token_env_var: str = Field(default="ZENDESK_API_TOKEN", description="Env var with the Zendesk API token.")
+    api_token_env_var: str = Field(default="ZENDESK_API_TOKEN", description="Env var with the Zendesk API token.", json_schema_extra={"ui:widget": "env_var"})
     statuses: Optional[List[str]] = Field(default=None, description="Optional ticket statuses to filter on (e.g. ['new', 'open']).")
 
 

@@ -277,7 +277,7 @@ class DatabricksIOManagerComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     server_hostname: str = Field(description="Databricks workspace hostname, e.g. 'adb-1234567890.12.azuredatabricks.net'")
     http_path: str = Field(description="HTTP path to the SQL warehouse or cluster, e.g. '/sql/1.0/warehouses/abc123'")
-    access_token_env_var: str = Field(description="Environment variable holding the Databricks personal access token")
+    access_token_env_var: str = Field(description="Environment variable holding the Databricks personal access token", json_schema_extra={"ui:widget": "env_var"})
     catalog: str = Field(default="main", description="Unity Catalog catalog name")
     default_schema: str = Field(default="default", description="Schema used when asset key has only one component")
     staging_location: Optional[str] = Field(

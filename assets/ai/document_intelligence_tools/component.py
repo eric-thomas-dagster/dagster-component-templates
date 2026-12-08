@@ -908,6 +908,7 @@ class DocumentIntelligenceToolsComponent(dg.Component, dg.Model, dg.Resolvable):
     api_key_env_var: str = Field(
         default="OPENAI_API_KEY",
         description="Environment variable name holding the API key.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_base_env_var: Optional[str] = Field(
         default=None,
@@ -916,6 +917,7 @@ class DocumentIntelligenceToolsComponent(dg.Component, dg.Model, dg.Resolvable):
             "model (Ollama, LM Studio, vLLM...), e.g. OLLAMA_API_BASE=http://localhost:11434 with model "
             "'ollama/llava'. Unset = the provider's default endpoint."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     llm_max_retries: int = Field(
         default=2,

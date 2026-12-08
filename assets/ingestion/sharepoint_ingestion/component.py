@@ -397,14 +397,15 @@ class SharepointIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    tenant_id_env_var: str = Field(description="Env var holding the Azure AD (Entra ID) tenant ID.")
+    tenant_id_env_var: str = Field(description="Env var holding the Azure AD (Entra ID) tenant ID.", json_schema_extra={"ui:widget": "env_var"})
     client_id_env_var: str = Field(
         description=(
             "Env var holding the Azure AD app registration client ID, granted Sites.Read.All "
             "(and Files.Read.All if only 'files' is used) application permission, admin-consented."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
-    client_secret_env_var: str = Field(description="Env var holding the Azure AD app registration client secret.")
+    client_secret_env_var: str = Field(description="Env var holding the Azure AD app registration client secret.", json_schema_extra={"ui:widget": "env_var"})
 
     site_hostname: str = Field(
         description="SharePoint site collection hostname, e.g. 'contoso.sharepoint.com'."
@@ -467,6 +468,7 @@ class SharepointIngestionComponent(Component, Model, Resolvable):
     hash_salt_env_var: Optional[str] = Field(
         default=None,
         description="Alternative to hash_salt: name of an env var holding the salt. Resolved at run-time.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     on_schema_change: Literal["allow_all", "allow_new_columns", "block_all"] = Field(
         default="allow_all",
@@ -537,6 +539,7 @@ class SharepointIngestionComponent(Component, Model, Resolvable):
             "Alternative to destination_credentials_url: name of an env var holding the "
             "connection string. Resolved at run-time."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     bucket_url: Optional[str] = Field(
         default=None,

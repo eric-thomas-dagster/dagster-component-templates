@@ -63,6 +63,7 @@ class ZendeskResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     api_token_env_var: str = Field(
         description="Env var holding Zendesk API token",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     @classmethod

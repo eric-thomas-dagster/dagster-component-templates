@@ -93,7 +93,7 @@ class PinotResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     broker_url: str = Field(description="Base URL of the Pinot broker, e.g. 'http://pinot-broker:8099'.")
     username: Optional[str] = Field(default=None, description="Basic auth username, if the broker requires it.")
-    password_env_var: Optional[str] = Field(default=None, description="Env var holding the basic auth password.")
+    password_env_var: Optional[str] = Field(default=None, description="Env var holding the basic auth password.", json_schema_extra={"ui:widget": "env_var"})
     request_headers: Optional[Dict[str, str]] = Field(
         default=None,
         description="Extra HTTP headers, e.g. a bearer token if Pinot sits behind an authenticating proxy.",

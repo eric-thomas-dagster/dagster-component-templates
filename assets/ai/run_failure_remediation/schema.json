@@ -230,13 +230,15 @@
       "type": "string",
       "label": "Webhook Url Env Var",
       "description": "Name of the environment variable holding the webhook URL used by `notify` (never logged or written).",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "ticket_webhook_url_env_var": {
       "type": "string",
       "label": "Ticket Webhook Url Env Var",
       "description": "Name of the environment variable holding a webhook URL that also receives each `open_ticket` ticket (never logged or written).",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "webhook_timeout_seconds": {
       "type": "number",

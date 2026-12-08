@@ -33,7 +33,8 @@
       "required": false,
       "label": "Host Env Var",
       "description": "Environment variable containing the Redis host address",
-      "default": "REDIS_HOST"
+      "default": "REDIS_HOST",
+      "ui:widget": "env_var"
     },
     "port": {
       "type": "integer",
@@ -46,7 +47,8 @@
       "type": "string",
       "required": false,
       "label": "Password Env Var",
-      "description": "Environment variable containing the Redis password"
+      "description": "Environment variable containing the Redis password",
+      "ui:widget": "env_var"
     },
     "db": {
       "type": "integer",

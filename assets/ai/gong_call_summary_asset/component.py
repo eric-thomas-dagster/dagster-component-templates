@@ -167,6 +167,7 @@ class GongCallSummaryAssetComponent(Component, Model, Resolvable):
     api_key_env_var: str = Field(
         default="OPENAI_API_KEY",
         description="Env var holding the LLM provider API key",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     base_url: Optional[str] = Field(

@@ -269,11 +269,11 @@ class Neo4jReaderComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset to create")
     uri: Optional[str] = Field(default=None, description="Neo4j connection URI. Set this OR uri_env_var.")
-    uri_env_var: Optional[str] = Field(default="NEO4J_URI", description="Env var with Neo4j URI. Set this OR uri.")
+    uri_env_var: Optional[str] = Field(default="NEO4J_URI", description="Env var with Neo4j URI. Set this OR uri.", json_schema_extra={"ui:widget": "env_var"})
     username: Optional[str] = Field(default=None, description="Neo4j username. Set this OR username_env_var.")
-    username_env_var: Optional[str] = Field(default="NEO4J_USERNAME", description="Env var with Neo4j username. Set this OR username.")
+    username_env_var: Optional[str] = Field(default="NEO4J_USERNAME", description="Env var with Neo4j username. Set this OR username.", json_schema_extra={"ui:widget": "env_var"})
     password: Optional[str] = Field(default=None, description="Neo4j password. Set this OR password_env_var.")
-    password_env_var: Optional[str] = Field(default="NEO4J_PASSWORD", description="Env var with Neo4j password. Set this OR password.")
+    password_env_var: Optional[str] = Field(default="NEO4J_PASSWORD", description="Env var with Neo4j password. Set this OR password.", json_schema_extra={"ui:widget": "env_var"})
     query: str = Field(
         description="Cypher query to execute (e.g. 'MATCH (n:Person) RETURN n.name, n.age LIMIT 100')"
     )

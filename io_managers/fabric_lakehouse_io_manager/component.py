@@ -65,9 +65,9 @@ class FabricLakehouseIOManager(dg.ConfigurableIOManager):
     if_exists: str = Field(default="overwrite", description="'overwrite' | 'append'")
     table_prefix: str = Field(default="", description="Optional prefix prepended to all table names")
 
-    tenant_id_env_var: Optional[str] = Field(default=None)
-    client_id_env_var: Optional[str] = Field(default=None)
-    client_secret_env_var: Optional[str] = Field(default=None)
+    tenant_id_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
+    client_id_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
     use_azure_cli: bool = Field(
         default=False,
         description="Force Azure CLI auth when no service principal is set (local dev only -- needs an interactive `az login` session). Leave false in production/CI to let delta-rs/object_store's own default credential resolution run instead (can include managed identity).",
@@ -167,9 +167,9 @@ class FabricLakehouseIOManagerComponent(dg.Component, dg.Model, dg.Resolvable):
     lakehouse_name: str = Field(description="Lakehouse item display name")
     if_exists: str = Field(default="overwrite", description="'overwrite' | 'append'")
     table_prefix: str = Field(default="", description="Optional prefix prepended to all table names")
-    tenant_id_env_var: Optional[str] = Field(default=None)
-    client_id_env_var: Optional[str] = Field(default=None)
-    client_secret_env_var: Optional[str] = Field(default=None)
+    tenant_id_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
+    client_id_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
     use_azure_cli: bool = Field(
         default=False,
         description="Force Azure CLI auth when no service principal is set (local dev only -- needs an interactive `az login` session). Leave false in production/CI to let delta-rs/object_store's own default credential resolution run instead.",

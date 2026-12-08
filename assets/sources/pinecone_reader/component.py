@@ -277,12 +277,14 @@ class PineconeReaderComponent(Component, Model, Resolvable):
 
     api_key_env_var: str = Field(
         default="PINECONE_API_KEY",
-        description="Environment variable containing Pinecone API key"
+        description="Environment variable containing Pinecone API key",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     environment_env_var: str = Field(
         default="PINECONE_ENVIRONMENT",
-        description="Environment variable containing Pinecone environment"
+        description="Environment variable containing Pinecone environment",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     query_vector: Optional[List[float]] = Field(
@@ -302,7 +304,8 @@ class PineconeReaderComponent(Component, Model, Resolvable):
 
     openai_api_key_env_var: str = Field(
         default="OPENAI_API_KEY",
-        description="Environment variable containing OpenAI API key"
+        description="Environment variable containing OpenAI API key",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     n_results: int = Field(

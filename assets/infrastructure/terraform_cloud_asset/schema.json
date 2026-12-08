@@ -14,7 +14,8 @@
       "description": "Env var containing the HCP Terraform API token",
       "type": "string",
       "label": "API Token Env Var",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "organization": {
       "description": "HCP Terraform organization name",

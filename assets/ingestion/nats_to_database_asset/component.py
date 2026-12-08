@@ -244,14 +244,14 @@ class NATSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
     asset_name: str = Field(description="Dagster asset name")
     nats_url: Optional[str] = Field(default=None, description="NATS server URL (nats://host:4222). Set this OR nats_url_env_var.")
-    nats_url_env_var: Optional[str] = Field(default=None, description="Env var with NATS server URL. Set this OR nats_url.")
+    nats_url_env_var: Optional[str] = Field(default=None, description="Env var with NATS server URL. Set this OR nats_url.", json_schema_extra={"ui:widget": "env_var"})
     subject: str = Field(description="NATS subject to subscribe to (supports wildcards)")
     use_jetstream: bool = Field(default=False, description="Use JetStream for durable consumption")
     stream_name: Optional[str] = Field(default=None, description="JetStream stream name (required if use_jetstream=true)")
     consumer_name: Optional[str] = Field(default="dagster-ingest", description="JetStream durable consumer name")
-    credentials_env_var: Optional[str] = Field(default=None, description="Env var with path to NATS credentials file")
+    credentials_env_var: Optional[str] = Field(default=None, description="Env var with path to NATS credentials file", json_schema_extra={"ui:widget": "env_var"})
     database_url: Optional[str] = Field(default=None, description="SQLAlchemy database URL. Set this OR database_url_env_var.")
-    database_url_env_var: Optional[str] = Field(default=None, description="Env var with SQLAlchemy database URL. Set this OR database_url.")
+    database_url_env_var: Optional[str] = Field(default=None, description="Env var with SQLAlchemy database URL. Set this OR database_url.", json_schema_extra={"ui:widget": "env_var"})
     resource_key: Optional[str] = Field(
         default=None,
         description="Key of a registered SQL resource (e.g. postgres_resource) to use for the destination connection instead of database_url/database_url_env_var. The resource must expose a connection_string property (e.g. PostgresResource, MongoDBResource); not all resource types do.",

@@ -1129,8 +1129,8 @@ class DatabaseMigrationAssessmentComponent(dg.Component, dg.Model, dg.Resolvable
     """
 
     asset_name: str = Field(description="Output Dagster asset name")
-    source_connection_env_var: str = Field(description="Env var with source SQLAlchemy URL")
-    target_connection_env_var: str = Field(description="Env var with target SQLAlchemy URL")
+    source_connection_env_var: str = Field(description="Env var with source SQLAlchemy URL", json_schema_extra={"ui:widget": "env_var"})
+    target_connection_env_var: str = Field(description="Env var with target SQLAlchemy URL", json_schema_extra={"ui:widget": "env_var"})
     source_type: str = Field(description="Source DB dialect: postgres / mysql / mssql / oracle / db2 / snowflake / redshift")
     target_type: str = Field(description="Target DB dialect (same options)")
 

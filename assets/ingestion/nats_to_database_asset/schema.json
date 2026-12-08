@@ -22,7 +22,8 @@
       "type": "string",
       "label": "Nats Url Env Var",
       "description": "Env var with NATS server URL. Set this OR nats_url.",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "subject": {
       "type": "string",
@@ -57,13 +58,15 @@
       "label": "Credentials Env Var",
       "description": "Env var with path to NATS credentials file",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "database_url_env_var": {
       "type": "string",
       "label": "Database Url Env Var",
       "description": "Env var with SQLAlchemy database URL",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "table_name": {
       "type": "string",

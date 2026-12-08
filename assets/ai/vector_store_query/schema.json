@@ -375,7 +375,8 @@
       "type": "string",
       "label": "Rerank Api Key Env Var",
       "description": "Only used when rerank_model is set: env var holding the rerank provider's API key.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "text_metadata_key": {
       "type": "string",
@@ -417,7 +418,8 @@
       "type": "string",
       "label": "Embed Api Key Env Var",
       "description": "Env var holding embed_provider's API key (openai/cohere/litellm only; sentence_transformers needs none).",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "knowledge_asset_key": {
       "type": "string",

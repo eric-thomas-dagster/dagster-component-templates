@@ -27,7 +27,8 @@
       "label": "API Key Env Var",
       "required": false,
       "default": "GEMINI_API_KEY",
-      "description": "Env var holding the Google AI Studio API key (also accepts GOOGLE_API_KEY as fallback)"
+      "description": "Env var holding the Google AI Studio API key (also accepts GOOGLE_API_KEY as fallback)",
+      "ui:widget": "env_var"
     },
     "image_model": {
       "type": "string",

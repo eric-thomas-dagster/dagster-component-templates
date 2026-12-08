@@ -587,6 +587,7 @@ class GitlabDocumentsComponent(Component, Model, Resolvable):
             "a public project's read endpoints can be reached without one, but GitLab "
             "rate-limits unauthenticated requests much more aggressively."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     base_url: str = Field(
         default="https://gitlab.com/api/v4",
@@ -708,6 +709,7 @@ class GitlabDocumentsComponent(Component, Model, Resolvable):
     hash_salt_env_var: Optional[str] = Field(
         default=None,
         description="Alternative to hash_salt: name of an env var holding the salt. Resolved at run-time.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     on_schema_change: Literal["allow_all", "allow_new_columns", "block_all"] = Field(
         default="allow_all",
@@ -793,6 +795,7 @@ class GitlabDocumentsComponent(Component, Model, Resolvable):
             "Alternative to destination_credentials_url: name of an env var holding the "
             "connection string. Resolved at run-time."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     bucket_url: Optional[str] = Field(
         default=None,

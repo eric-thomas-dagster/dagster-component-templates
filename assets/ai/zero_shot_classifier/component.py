@@ -451,6 +451,7 @@ class ZeroShotClassifierComponent(Component, Model, Resolvable):
     llm_api_key_env_var: str = Field(
         default="OPENAI_API_KEY",
         description="Environment variable holding the API key for mode='llm'.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     llm_max_retries: int = Field(
         default=2,

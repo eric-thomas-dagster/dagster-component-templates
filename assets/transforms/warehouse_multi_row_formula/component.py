@@ -196,7 +196,7 @@ class WarehouseMultiRowFormulaComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Output Dagster asset name")
     database_url: Optional[str] = Field(default=None)
-    database_url_env_var: Optional[str] = Field(default=None)
+    database_url_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
     dialect: str = Field(description=f"SQL dialect: one of {sorted(_SUPPORTED_DIALECTS)}.")
     upstream_table: str = Field(description="Source table name")
     output_table: str = Field(description="Destination table name")

@@ -278,7 +278,7 @@ class LitellmImageGenerationComponent(Component, Model, Resolvable):
     size: str = Field(default="1024x1024", description="Image size: 256x256, 512x512, 1024x1024, 1792x1024, or 1024x1792")
     quality: str = Field(default="standard", description="Image quality: standard or hd")
     response_format: str = Field(default="url", description="Response format: url or b64_json")
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var name for API key")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var name for API key", json_schema_extra={"ui:widget": "env_var"})
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
         default=None,

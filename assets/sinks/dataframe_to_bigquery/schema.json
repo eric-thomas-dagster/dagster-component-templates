@@ -51,7 +51,8 @@
       "label": "Credentials Env Var",
       "description": "Env var with path to service account JSON. None = use application default credentials.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "location": {
       "type": "string",

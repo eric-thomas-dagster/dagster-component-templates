@@ -22,13 +22,15 @@
       "type": "string",
       "label": "Host Env Var",
       "description": "Env var with SFTP host",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "username_env_var": {
       "type": "string",
       "label": "Username Env Var",
       "description": "Env var with SFTP username",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "type": "string",
@@ -43,7 +45,8 @@
       "label": "Private Key Env Var",
       "description": "Env var with path to SSH private key file",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "port": {
       "type": "integer",
@@ -57,7 +60,8 @@
       "label": "Database Url Env Var",
       "description": "Env var with SQLAlchemy database URL. Set this OR database_url OR resource_key.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "table_name": {
       "type": "string",

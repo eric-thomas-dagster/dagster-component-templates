@@ -15,7 +15,7 @@ class TypesenseResource(ConfigurableResource):
             "(Typesense Cloud) or 'http://localhost:8108' (self-hosted)."
         )
     )
-    api_key_env_var: str = Field(description="Env var holding the Typesense API key.")
+    api_key_env_var: str = Field(description="Env var holding the Typesense API key.", json_schema_extra={"ui:widget": "env_var"})
 
     def get_base_url(self) -> str:
         return self.host.rstrip("/")
@@ -35,7 +35,7 @@ class TypesenseResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     host: str = Field(
         description="Typesense node URL, e.g. 'https://xxx.a1.typesense.net:443' or 'http://localhost:8108'."
     )
-    api_key_env_var: str = Field(description="Env var holding the Typesense API key.")
+    api_key_env_var: str = Field(description="Env var holding the Typesense API key.", json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):

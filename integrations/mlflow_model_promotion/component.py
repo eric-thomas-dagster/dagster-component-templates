@@ -66,7 +66,8 @@ class MLflowModelPromotionComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Dagster asset name (single key).")
 
     tracking_uri_env_var: str = Field(
-        description="Env var holding the MLflow Tracking URI."
+        description="Env var holding the MLflow Tracking URI.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     model_name: str = Field(description="Registered model name to promote.")
@@ -115,10 +116,12 @@ class MLflowModelPromotionComponent(Component, Model, Resolvable):
     )
 
     username_env_var: Optional[str] = Field(
-        default=None, description="Env var for HTTP-basic MLflow auth username (optional)."
+        default=None, description="Env var for HTTP-basic MLflow auth username (optional).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     password_env_var: Optional[str] = Field(
-        default=None, description="Env var for HTTP-basic MLflow auth password (optional)."
+        default=None, description="Env var for HTTP-basic MLflow auth password (optional).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     @classmethod

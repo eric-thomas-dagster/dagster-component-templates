@@ -31,7 +31,8 @@
       "description": "Env var holding the License Key or User API Key",
       "type": "string",
       "label": "Api Key Env Var",
-      "required": true
+      "required": true,
+      "ui:widget": "env_var"
     },
     "region": {
       "description": "'US' or 'EU'",

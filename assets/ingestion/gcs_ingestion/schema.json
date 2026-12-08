@@ -43,7 +43,8 @@
       "type": "string",
       "label": "Credentials Env Var",
       "description": "Env var holding a path to a GCP service account JSON key file. Unset uses application-default credentials. Ignored when resource_key is set.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "resource_key": {
       "type": "string",
@@ -407,7 +408,8 @@
       "type": "string",
       "label": "Destination Credentials Env Var",
       "description": "Alternative to destination_credentials_url: name of an env var holding the connection string.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "bucket_url": {
       "x-dagster-group": "destination",

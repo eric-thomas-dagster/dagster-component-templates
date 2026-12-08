@@ -82,7 +82,8 @@
       "label": "Username Env Var",
       "description": "Name of the environment variable containing the MQTT username",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "type": "string",

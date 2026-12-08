@@ -9,7 +9,7 @@ from pydantic import Field
 class PipedriveResource(ConfigurableResource):
     """Dagster resource for the Pipedrive API."""
 
-    api_token_env_var: str = Field(description="Env var holding Pipedrive API token")
+    api_token_env_var: str = Field(description="Env var holding Pipedrive API token", json_schema_extra={"ui:widget": "env_var"})
     company_domain: Optional[str] = Field(
         default=None,
         description="Company domain e.g. 'mycompany'",
@@ -61,6 +61,7 @@ class PipedriveResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     api_token_env_var: str = Field(
         description="Env var holding Pipedrive API token",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     company_domain: Optional[str] = Field(
         default=None,

@@ -9,7 +9,7 @@ class GCSResourceComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: str = Field(default="gcs_resource", description="Key used to register this resource. Other components reference it via resource_key.")
     project: str = Field(description="GCP project ID")
-    gcp_credentials_env_var: Optional[str] = Field(default=None, description="Env var containing GCP service account JSON string")
+    gcp_credentials_env_var: Optional[str] = Field(default=None, description="Env var containing GCP service account JSON string", json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):

@@ -415,14 +415,17 @@ class OpenAIAgentComponent(Component, Model, Resolvable):
     api_key_env_var: str = Field(
         default="OPENAI_API_KEY",
         description="Env var holding the OpenAI API key.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     base_url_env_var: Optional[str] = Field(
         default=None,
         description="Optional env var holding a custom base_url (Azure OpenAI / proxies / OpenAI-compatible endpoints).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     organization_env_var: Optional[str] = Field(
         default=None,
         description="Optional env var holding the OpenAI organization id.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     temperature: float = Field(default=0.0, description="Sampling temperature.")
     max_tokens: int = Field(default=2048, description="Max tokens per model call.")

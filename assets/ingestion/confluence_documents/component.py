@@ -555,9 +555,11 @@ class ConfluenceDocumentsComponent(Component, Model, Resolvable):
             "Env var holding the Atlassian account email for Basic auth "
             "(Confluence Cloud: base64(email:api_token), NOT a bearer token)."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_token_env_var: str = Field(
         description="Env var holding the Confluence Cloud API token (paired with email_env_var for Basic auth).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     space_key: Optional[str] = Field(
@@ -619,6 +621,7 @@ class ConfluenceDocumentsComponent(Component, Model, Resolvable):
     hash_salt_env_var: Optional[str] = Field(
         default=None,
         description="Alternative to hash_salt: name of an env var holding the salt. Resolved at run-time.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     on_schema_change: Literal["allow_all", "allow_new_columns", "block_all"] = Field(
@@ -706,6 +709,7 @@ class ConfluenceDocumentsComponent(Component, Model, Resolvable):
             "Alternative to destination_credentials_url: name of an env var holding the "
             "connection string. Resolved at run-time."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     bucket_url: Optional[str] = Field(
         default=None,

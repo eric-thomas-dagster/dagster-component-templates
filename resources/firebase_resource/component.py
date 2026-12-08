@@ -130,25 +130,30 @@ class FirebaseResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     project_id_env_var: str = Field(
         default="FIREBASE_PROJECT_ID",
         description="Environment variable holding the Firebase project id.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     credentials_path_env_var: Optional[str] = Field(
         default="FIREBASE_CREDENTIALS_PATH",
         description="Environment variable holding a path to the service account JSON file. "
                     "Mutually exclusive with credentials_json_env_var.",
+                    json_schema_extra={"ui:widget": "env_var"},
     )
     credentials_json_env_var: Optional[str] = Field(
         default=None,
         description="Environment variable holding the raw service account JSON. "
                     "Mutually exclusive with credentials_path_env_var.",
+                    json_schema_extra={"ui:widget": "env_var"},
     )
     storage_bucket_env_var: Optional[str] = Field(
         default=None,
         description="Optional env var holding the default Cloud Storage bucket name "
                     "(e.g. '<project>.appspot.com'). If unset, defaults to <project_id>.appspot.com.",
+                    json_schema_extra={"ui:widget": "env_var"},
     )
     database_url_env_var: Optional[str] = Field(
         default=None,
         description="Optional env var holding the Realtime Database URL.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     @classmethod

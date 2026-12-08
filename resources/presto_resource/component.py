@@ -80,7 +80,7 @@ class PrestoResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     user: str = Field(default="dagster", description="Presto user name")
     catalog: str = Field(default="system", description="Default catalog, e.g. 'system', 'hive', 'tpch' -- PrestoDB's own built-in catalogs (jmx/memory/system/tpcds/tpch) differ from a typical Trino deployment's, which commonly defaults to 'iceberg'.")
     schema_name: Optional[str] = Field(default=None, description="Default schema within the catalog")
-    password_env_var: Optional[str] = Field(default=None, description="Environment variable holding the Presto password (for basic auth). PrestoDB runs with no auth by default for local/dev deployments.")
+    password_env_var: Optional[str] = Field(default=None, description="Environment variable holding the Presto password (for basic auth). PrestoDB runs with no auth by default for local/dev deployments.", json_schema_extra={"ui:widget": "env_var"})
     source: str = Field(default="dagster-community-components", description="Presto's own query-attribution tag, visible in the coordinator's query history/UI as the query's 'source'. A Presto-specific concept with no Trino equivalent field name.")
 
     @classmethod

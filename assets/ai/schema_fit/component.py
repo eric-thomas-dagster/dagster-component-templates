@@ -271,6 +271,7 @@ class SchemaFitComponent(Component, Model, Resolvable):
     api_key_env_var: str = Field(
         default="OPENAI_API_KEY",
         description="Environment variable name holding the API key",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     sample_rows: int = Field(
         default=3, description="Number of sample rows to send as LLM context"

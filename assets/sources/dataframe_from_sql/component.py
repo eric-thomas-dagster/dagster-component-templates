@@ -258,6 +258,7 @@ class DataframeFromSqlComponent(Component, Model, Resolvable):
     database_url_env_var: str = Field(
         default="DATABASE_URL",
         description="Environment variable containing the database connection URL",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     parse_dates: Optional[List[str]] = Field(
         default=None, description="Columns to parse as dates"

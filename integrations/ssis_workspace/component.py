@@ -221,6 +221,7 @@ class SsisWorkspaceConfig(dg.Model):
             "the flat fields. Example value: "
             "`mssql+pyodbc://svc:pw@sql-01/SSISDB?driver=ODBC+Driver+18+for+SQL+Server`."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     connection_string_by_partition: Optional[Dict[str, Any]] = Field(
         default=None,

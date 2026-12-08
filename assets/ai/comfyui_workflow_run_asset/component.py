@@ -329,7 +329,7 @@ class ComfyUIWorkflowRunAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
     client_id: Optional[str] = Field(default=None, description="ComfyUI client id. Defaults to a fresh UUID per materialization.")
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding a Comfy Cloud API key (api_key_comfy_org), for workflows using hosted API nodes.")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding a Comfy Cloud API key (api_key_comfy_org), for workflows using hosted API nodes.", json_schema_extra={"ui:widget": "env_var"})
     output_dir: str = Field(default="comfyui_output", description="Local directory generated images are saved to.")
 
     poll_interval_seconds: float = Field(default=2.0, gt=0.0, description="Seconds between history polls.")

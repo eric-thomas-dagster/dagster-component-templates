@@ -148,9 +148,9 @@ class DataframeToInfluxDBComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Columns to use as fields (values, numeric). Auto-derived if unset.",
     )
 
-    url_env_var: str = Field(default="INFLUXDB_URL", description="Env var with InfluxDB base URL.")
-    token_env_var: str = Field(default="INFLUXDB_TOKEN", description="Env var with API token.")
-    org_env_var: str = Field(default="INFLUXDB_ORG", description="Env var with organization name.")
+    url_env_var: str = Field(default="INFLUXDB_URL", description="Env var with InfluxDB base URL.", json_schema_extra={"ui:widget": "env_var"})
+    token_env_var: str = Field(default="INFLUXDB_TOKEN", description="Env var with API token.", json_schema_extra={"ui:widget": "env_var"})
+    org_env_var: str = Field(default="INFLUXDB_ORG", description="Env var with organization name.", json_schema_extra={"ui:widget": "env_var"})
 
     batch_size: int = Field(default=5000, ge=1, description="Rows per write batch.")
     request_timeout_ms: int = Field(default=30000, ge=100)

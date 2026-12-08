@@ -149,9 +149,9 @@ class DataframeToSnowflakeBulkComponent(Component, Model, Resolvable):
     schema_: Optional[str] = Field(default=None, alias="schema", description="Snowflake schema")
     warehouse: Optional[str] = Field(default=None, description="Snowflake warehouse to use")
     role: Optional[str] = Field(default=None, description="Snowflake role")
-    account_env_var: str = Field(default="SNOWFLAKE_ACCOUNT", description="Env var containing Snowflake account identifier")
-    user_env_var: str = Field(default="SNOWFLAKE_USER", description="Env var containing Snowflake user")
-    password_env_var: str = Field(default="SNOWFLAKE_PASSWORD", description="Env var containing Snowflake password")
+    account_env_var: str = Field(default="SNOWFLAKE_ACCOUNT", description="Env var containing Snowflake account identifier", json_schema_extra={"ui:widget": "env_var"})
+    user_env_var: str = Field(default="SNOWFLAKE_USER", description="Env var containing Snowflake user", json_schema_extra={"ui:widget": "env_var"})
+    password_env_var: str = Field(default="SNOWFLAKE_PASSWORD", description="Env var containing Snowflake password", json_schema_extra={"ui:widget": "env_var"})
 
     mode: str = Field(
         default="replace",

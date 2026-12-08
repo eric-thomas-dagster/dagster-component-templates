@@ -56,10 +56,12 @@ class IterativeSupervisorAgentToolSpec(dg.Resolvable, dg.Model):
     api_key_env_var: Optional[str] = Field(
         default=None,
         description="Per-tool API key env var (falls back to component-level).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_base_env_var: Optional[str] = Field(
         default=None,
         description="Per-tool base URL env var (e.g., VERCEL_AI_GATEWAY_URL).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
 
@@ -148,8 +150,8 @@ class IterativeSupervisorAgentComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Max steps before forced termination. Also the number of step assets declared.",
     )
     model: str = Field(default="gpt-4o-mini")
-    api_key_env_var: str = Field(default="OPENAI_API_KEY")
-    api_base_env_var: Optional[str] = Field(default=None)
+    api_key_env_var: str = Field(default="OPENAI_API_KEY", json_schema_extra={"ui:widget": "env_var"})
+    api_base_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
     temperature: float = Field(default=0.1, description="Lower is better for tool-picking discipline.")
     planner_max_tokens: int = Field(default=400)
     tool_max_tokens: int = Field(default=500)

@@ -19,7 +19,8 @@
     },
     "hosts_env_var": {
       "type": "string",
-      "description": "Env var holding the hosts value instead of a literal. Set this OR hosts."
+      "description": "Env var holding the hosts value instead of a literal. Set this OR hosts.",
+      "ui:widget": "env_var"
     },
     "database": {
       "type": "string",

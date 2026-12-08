@@ -17,9 +17,9 @@ class WorkdayResource(dg.ConfigurableResource):
     """Workday REST API client wrapper."""
 
     tenant_url: str = Field(description="Tenant base URL, e.g. 'https://wd5-impl-services1.workday.com/ccx/api/v1/<tenant>'")
-    client_id_env_var: str = Field(description="Env var with OAuth Client ID")
-    client_secret_env_var: str = Field(description="Env var with OAuth Client Secret")
-    refresh_token_env_var: str = Field(description="Env var with Refresh Token (long-lived)")
+    client_id_env_var: str = Field(description="Env var with OAuth Client ID", json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: str = Field(description="Env var with OAuth Client Secret", json_schema_extra={"ui:widget": "env_var"})
+    refresh_token_env_var: str = Field(description="Env var with Refresh Token (long-lived)", json_schema_extra={"ui:widget": "env_var"})
     token_url: Optional[str] = Field(default=None, description="OAuth token endpoint URL (default: <tenant_url>/token)")
 
     def _get_access_token(self) -> str:
@@ -57,9 +57,9 @@ class WorkdayResourceComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: str = Field(default="workday", description="Dagster resource key")
     tenant_url: str = Field(description="Tenant base URL")
-    client_id_env_var: str = Field(description="Env var with OAuth Client ID")
-    client_secret_env_var: str = Field(description="Env var with OAuth Client Secret")
-    refresh_token_env_var: str = Field(description="Env var with Refresh Token")
+    client_id_env_var: str = Field(description="Env var with OAuth Client ID", json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: str = Field(description="Env var with OAuth Client Secret", json_schema_extra={"ui:widget": "env_var"})
+    refresh_token_env_var: str = Field(description="Env var with Refresh Token", json_schema_extra={"ui:widget": "env_var"})
     token_url: Optional[str] = Field(default=None)
 
     @classmethod

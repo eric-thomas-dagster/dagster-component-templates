@@ -256,13 +256,16 @@ class ODataIngestionComponent(Component, Model, Resolvable):
         description="'basic' | 'bearer' | 'none'. Basic auth is the SAP default; bearer for OAuth-token flows.",
     )
     auth_username_env_var: Optional[str] = Field(
-        default=None, description="Env var with username (auth_type=basic)."
+        default=None, description="Env var with username (auth_type=basic).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     auth_password_env_var: Optional[str] = Field(
-        default=None, description="Env var with password (auth_type=basic)."
+        default=None, description="Env var with password (auth_type=basic).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     auth_token_env_var: Optional[str] = Field(
-        default=None, description="Env var with bearer token (auth_type=bearer)."
+        default=None, description="Env var with bearer token (auth_type=bearer).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     extra_headers: Optional[Dict[str, str]] = Field(
         default=None,

@@ -36,8 +36,8 @@ class FivetranSyncSensorComponent(dg.Component, dg.Model, dg.Resolvable):
 
     sensor_name: str = Field(description="Unique sensor name")
     connector_id: str = Field(description="Fivetran connector ID")
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var containing the Fivetran API key. Required unless resource_key is set.")
-    api_secret_env_var: Optional[str] = Field(default=None, description="Env var containing the Fivetran API secret. Required unless resource_key is set.")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var containing the Fivetran API key. Required unless resource_key is set.", json_schema_extra={"ui:widget": "env_var"})
+    api_secret_env_var: Optional[str] = Field(default=None, description="Env var containing the Fivetran API secret. Required unless resource_key is set.", json_schema_extra={"ui:widget": "env_var"})
     job_name: str = Field(description="Job to trigger when sync completes")
     minimum_interval_seconds: int = Field(default=60, description="Seconds between polls")
     default_status: str = Field(default="running", description="running or stopped")

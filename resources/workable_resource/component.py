@@ -21,7 +21,7 @@ from pydantic import Field
 class WorkableResource(ConfigurableResource):
     """Dagster resource wrapping the Workable SPI v3 REST API."""
 
-    api_token_env_var: str = Field(description="Env var holding the Workable API token.")
+    api_token_env_var: str = Field(description="Env var holding the Workable API token.", json_schema_extra={"ui:widget": "env_var"})
     subdomain: str = Field(description="Workable subdomain (e.g. 'your-company' from your-company.workable.com).")
 
     @property
@@ -97,6 +97,7 @@ class WorkableResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     api_token_env_var: str = Field(
         description="Env var holding the Workable API token.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     subdomain: str = Field(
         description="Workable subdomain (e.g. 'your-company' from your-company.workable.com).",

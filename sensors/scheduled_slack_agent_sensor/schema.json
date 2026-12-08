@@ -47,7 +47,8 @@
       "label": "Slack Bot Token Env Var",
       "description": "Env var holding the bot's 'xoxb-...' token (needs chat:write; invite the bot to the channel).",
       "required": false,
-      "default": "SLACK_BOT_TOKEN"
+      "default": "SLACK_BOT_TOKEN",
+      "ui:widget": "env_var"
     },
     "extra_tags": {
       "type": "object",
@@ -109,25 +110,29 @@
       "type": "string",
       "label": "Teams Tenant Id Env Var",
       "description": "platform='teams'. Env var holding the Azure AD tenant id.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "teams_client_id_env_var": {
       "type": "string",
       "label": "Teams Client Id Env Var",
       "description": "platform='teams'. Env var holding the Azure AD app registration client id.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "teams_client_secret_env_var": {
       "type": "string",
       "label": "Teams Client Secret Env Var",
       "description": "platform='teams'. Env var holding the Azure AD app registration client secret.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "teams_refresh_token_env_var": {
       "type": "string",
       "label": "Teams Refresh Token Env Var",
       "description": "platform='teams'. Env var holding the OAuth refresh token.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     }
   }
 }

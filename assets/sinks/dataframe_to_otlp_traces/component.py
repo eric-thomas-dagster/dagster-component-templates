@@ -155,7 +155,7 @@ class DataframeToOtlpTracesComponent(Component, Model, Resolvable):
         description="Column with parent span IDs to build the span tree",
     )
     attribute_columns: Optional[List[str]] = Field(default=None)
-    bearer_token_env_var: Optional[str] = Field(default=None)
+    bearer_token_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
     extra_headers: Optional[Dict[str, str]] = Field(default=None)
 
     group_name: Optional[str] = Field(default=None)

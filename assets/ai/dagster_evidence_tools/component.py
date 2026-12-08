@@ -1081,7 +1081,7 @@ class DagsterEvidenceToolsComponent(dg.Component, dg.Model, dg.Resolvable):
                      "(that spawns a separate subprocess with no DagsterInstance at all): set deployment_url "
                      "explicitly whenever mcp_server_resource_key is also set. An explicit value always wins.",
     )
-    token_env_var: str = Field(default="DAGSTER_CLOUD_API_TOKEN", description="Env var holding a Dagster+ API token with read access to this deployment.")
+    token_env_var: str = Field(default="DAGSTER_CLOUD_API_TOKEN", description="Env var holding a Dagster+ API token with read access to this deployment.", json_schema_extra={"ui:widget": "env_var"})
     repo: Optional[str] = Field(
         default=None,
         description="GitHub repository 'owner/repo' this deployment's code lives in -- required for "
@@ -1089,7 +1089,7 @@ class DagsterEvidenceToolsComponent(dg.Component, dg.Model, dg.Resolvable):
                      "lock files). Without it, deprecation_report refuses with a clear error and project_overview's "
                      "dependency section is skipped with a note, rather than guessing.",
     )
-    github_token_env_var: str = Field(default="GITHUB_TOKEN", description="Env var holding a GitHub token with read access to `repo`.")
+    github_token_env_var: str = Field(default="GITHUB_TOKEN", description="Env var holding a GitHub token with read access to `repo`.", json_schema_extra={"ui:widget": "env_var"})
     github_api_base_url: str = Field(default="https://api.github.com", description="GitHub API base URL. Change for GitHub Enterprise Server.")
     base_branch: str = Field(default="main", description="Branch deprecation_report/the dependency scan read `repo` from.")
     exclude_paths: Optional[List[str]] = Field(

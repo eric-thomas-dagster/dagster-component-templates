@@ -81,7 +81,8 @@
       "label": "Username Env Var",
       "description": "Env var with SFTP username. Only used when create_observation_sensor=True.",
       "required": false,
-      "default": ""
+      "default": "",
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "type": "string",
@@ -96,7 +97,8 @@
       "label": "Private Key Env Var",
       "description": "Env var with path to SSH private key. Only used when create_observation_sensor=True.",
       "required": false,
-      "default": null
+      "default": null,
+      "ui:widget": "env_var"
     },
     "check_interval_seconds": {
       "type": "integer",

@@ -16,7 +16,8 @@
       "type": "string",
       "label": "API Token Env Var",
       "required": true,
-      "description": "Env var with Intercom API token"
+      "description": "Env var with Intercom API token",
+      "ui:widget": "env_var"
     },
     "base_url": {
       "type": "string",

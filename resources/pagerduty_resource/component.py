@@ -366,10 +366,12 @@ class PagerDutyResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     api_token_env_var: str = Field(
         default="PAGERDUTY_API_TOKEN",
         description="Env var holding a PagerDuty REST API token.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     from_email_env_var: str = Field(
         default="PAGERDUTY_FROM_EMAIL",
         description="Env var holding the email of a valid PagerDuty user (used as `From:` header on writes).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     events_routing_key_env_var: Optional[str] = Field(
         default=None,
@@ -377,6 +379,7 @@ class PagerDutyResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             "Optional env var holding a PagerDuty Events API v2 routing key "
             "(integration key). Needed only for `send_alert` / `resolve_alert`."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     verify_ssl: bool = Field(default=True, description="TLS cert verification.")
 

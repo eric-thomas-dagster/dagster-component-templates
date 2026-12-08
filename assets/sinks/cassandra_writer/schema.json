@@ -74,13 +74,15 @@
       "type": "string",
       "required": false,
       "label": "Username Env Var",
-      "description": "Environment variable containing the Cassandra username"
+      "description": "Environment variable containing the Cassandra username",
+      "ui:widget": "env_var"
     },
     "password_env_var": {
       "type": "string",
       "required": false,
       "label": "Password Env Var",
-      "description": "Environment variable containing the Cassandra password"
+      "description": "Environment variable containing the Cassandra password",
+      "ui:widget": "env_var"
     },
     "group_name": {
       "type": "string",

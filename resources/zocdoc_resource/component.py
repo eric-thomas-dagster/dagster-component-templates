@@ -90,10 +90,12 @@ class ZocdocResource(dg.ConfigurableResource):
     client_id_env_var: str = Field(
         default="ZOCDOC_CLIENT_ID",
         description="Env var holding the Zocdoc OAuth2 Client ID for your partner-gated application.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     client_secret_env_var: str = Field(
         default="ZOCDOC_CLIENT_SECRET",
         description="Env var holding the Zocdoc OAuth2 Client Secret.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     scope: Optional[str] = Field(
         default=None,
@@ -194,10 +196,12 @@ class ZocdocResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     client_id_env_var: str = Field(
         default="ZOCDOC_CLIENT_ID",
         description="Env var holding the Zocdoc OAuth2 Client ID.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     client_secret_env_var: str = Field(
         default="ZOCDOC_CLIENT_SECRET",
         description="Env var holding the Zocdoc OAuth2 Client Secret.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     scope: Optional[str] = Field(
         default=None,

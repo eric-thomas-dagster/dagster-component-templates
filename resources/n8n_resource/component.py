@@ -164,7 +164,7 @@ class N8nResourceComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: str = Field(default="n8n_resource", description="Key used to register this resource. Other components reference it via resource_key.")
     base_url: str = Field(description="Base URL of the n8n instance, e.g. 'https://my-n8n.example.com' or 'http://localhost:5678' for a self-hosted instance. No trailing slash needed.")
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding an n8n API key (Settings > n8n API in the UI, or the 'Create an API key' REST call). Required for get_execution/list_executions/activate_workflow/deactivate_workflow; NOT required for trigger_webhook, which calls the workflow's own public webhook URL unauthenticated (n8n webhooks have no built-in API-key auth -- secure them with a Header Auth / Basic Auth node inside the workflow if needed).")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding an n8n API key (Settings > n8n API in the UI, or the 'Create an API key' REST call). Required for get_execution/list_executions/activate_workflow/deactivate_workflow; NOT required for trigger_webhook, which calls the workflow's own public webhook URL unauthenticated (n8n webhooks have no built-in API-key auth -- secure them with a Header Auth / Basic Auth node inside the workflow if needed).", json_schema_extra={"ui:widget": "env_var"})
     timeout_seconds: int = Field(default=30, description="HTTP request timeout in seconds for every call this resource makes.")
 
     @classmethod

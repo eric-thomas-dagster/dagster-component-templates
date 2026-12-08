@@ -4466,6 +4466,7 @@ class ContextReceiptStoreComponent(dg.Component, dg.Model, dg.Resolvable):
     sql_url_env_var: Optional[str] = Field(
         default=None,
         description="backend: sql -- env var holding a SQLAlchemy URL (postgresql://..., mysql+pymysql://..., snowflake://..., databricks://..., duckdb:///file.duckdb). Needs that database's SQLAlchemy driver installed.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     sql_connection: Optional[dict[str, Any]] = Field(
         default=None,
@@ -4496,6 +4497,7 @@ class ContextReceiptStoreComponent(dg.Component, dg.Model, dg.Resolvable):
     gcp_credentials_env_var: Optional[str] = Field(
         default=None,
         description="backend: bigquery -- env var holding the service-account JSON (base64-encoded, as dagster-gcp expects). Omit to use Application Default Credentials.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     async_writes: bool = Field(
         default=True,
@@ -4582,6 +4584,7 @@ class ContextReceiptStoreComponent(dg.Component, dg.Model, dg.Resolvable):
     pseudonym_salt_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding the secret salt for pseudonymize_callers (required when it is true). Changing it breaks continuity with earlier receipts.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     selftest_asset: bool = Field(
         default=False,

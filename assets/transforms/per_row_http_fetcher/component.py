@@ -249,17 +249,19 @@ class PerRowHttpFetcherComponent(Component, Model, Resolvable):
         default="none",
         description="'none' | 'basic' | 'bearer' | 'oauth2_client_credentials'.",
     )
-    auth_username_env_var: Optional[str] = Field(default=None, description="Required for auth_type='basic'.")
-    auth_password_env_var: Optional[str] = Field(default=None, description="Required for auth_type='basic'.")
-    auth_token_env_var: Optional[str] = Field(default=None, description="Required for auth_type='bearer'.")
+    auth_username_env_var: Optional[str] = Field(default=None, description="Required for auth_type='basic'.", json_schema_extra={"ui:widget": "env_var"})
+    auth_password_env_var: Optional[str] = Field(default=None, description="Required for auth_type='basic'.", json_schema_extra={"ui:widget": "env_var"})
+    auth_token_env_var: Optional[str] = Field(default=None, description="Required for auth_type='bearer'.", json_schema_extra={"ui:widget": "env_var"})
     oauth2_token_url: Optional[str] = Field(
         default=None, description="Token endpoint. Required for auth_type='oauth2_client_credentials'."
     )
     oauth2_client_id_env_var: Optional[str] = Field(
-        default=None, description="Env var holding the OAuth2 client ID. Required for auth_type='oauth2_client_credentials'."
+        default=None, description="Env var holding the OAuth2 client ID. Required for auth_type='oauth2_client_credentials'.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     oauth2_client_secret_env_var: Optional[str] = Field(
-        default=None, description="Env var holding the OAuth2 client secret. Required for auth_type='oauth2_client_credentials'."
+        default=None, description="Env var holding the OAuth2 client secret. Required for auth_type='oauth2_client_credentials'.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     oauth2_scope: Optional[str] = Field(default=None, description="Optional OAuth2 scope to request.")
     oauth2_audience: Optional[str] = Field(default=None, description="Optional OAuth2 audience parameter.")

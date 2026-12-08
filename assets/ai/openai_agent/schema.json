@@ -33,19 +33,22 @@
       "type": "string",
       "label": "API Key Env Var",
       "required": false,
-      "default": "OPENAI_API_KEY"
+      "default": "OPENAI_API_KEY",
+      "ui:widget": "env_var"
     },
     "base_url_env_var": {
       "type": "string",
       "label": "Base URL Env Var",
       "description": "Optional — for Azure OpenAI, proxies, OpenAI-compatible endpoints.",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "organization_env_var": {
       "description": "Optional env var holding the OpenAI organization id.",
       "type": "string",
       "label": "Organization Env Var",
-      "required": false
+      "required": false,
+      "ui:widget": "env_var"
     },
     "temperature": {
       "description": "Sampling temperature.",

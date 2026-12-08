@@ -278,10 +278,12 @@ class CosmosdbWriterComponent(Component, Model, Resolvable):
     endpoint_env_var: str = Field(
         default="COSMOS_ENDPOINT",
         description="Environment variable containing the Cosmos DB endpoint URL",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     key_env_var: str = Field(
         default="COSMOS_KEY",
         description="Environment variable containing the Cosmos DB primary key",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     database: str = Field(description="Cosmos DB database name")
     container: str = Field(description="Cosmos DB container name")

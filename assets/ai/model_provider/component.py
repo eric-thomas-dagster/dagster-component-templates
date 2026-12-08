@@ -174,10 +174,12 @@ class ModelProviderComponent(Component, Model, Resolvable):
             "read fresh from the environment at check time, never templated into a typed "
             "field or logged."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
     api_base_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding a custom API base URL (proxies, self-hosted gateways, Azure endpoints).",
+        json_schema_extra={"ui:widget": "env_var"},
     )
     models: Optional[List[str]] = Field(
         default=None,

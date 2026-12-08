@@ -70,6 +70,27 @@ def test_stdio_server_requires_collection_name():
     assert p.returncode != 0 and "HYBRID_KG_SEARCH_VECTOR_COLLECTION_NAME" in p.stderr
 
 
+def test_stdio_server_registers_record_feedback_when_only_sql_connection_is_set(paths):
+    """Real reported bug (Hooli, 0.10.213/214): build_mcp_server's own registration guard checked
+    only receipts_db_path/receipts_sql_url_env_var, so a server configured with ONLY
+    receipts_sql_connection (the Snowflake key-pair auth path, Hooli's actual setup) never
+    registered record_feedback on the stdio server at all -- "Unknown tool: record_feedback".
+    Doesn't need a working Snowflake connection: the guard is checked at registration time
+    (list_tools), before the tool is ever invoked."""
+    chroma_path, graph_path = paths
+
+    async def body(s):
+        return sorted(t.name for t in (await s.list_tools()).tools)
+
+    names = _run(body, {
+        "HYBRID_KG_SEARCH_VECTOR_PROVIDER": "chromadb", "HYBRID_KG_SEARCH_VECTOR_CONNECTION_STRING": chroma_path,
+        "HYBRID_KG_SEARCH_VECTOR_COLLECTION_NAME": "support_kb",
+        "HYBRID_KG_SEARCH_GRAPH_PROVIDER": "networkx", "HYBRID_KG_SEARCH_GRAPH_PATH": graph_path,
+        "HYBRID_KG_SEARCH_RECEIPTS_SQL_CONNECTION_JSON": json.dumps({"kind": "snowflake", "account": "a", "user": "u", "password_env_var": "X"}),
+    })
+    assert "record_feedback" in names
+
+
 def test_stdio_server_unknown_entity_is_a_real_isError_result_with_the_original_message(paths):
     """A tool-level failure (unknown entity name) must come back as a REAL isError result, not a
     quiet non-error {"error": ...} dict an agent loop's failed-call accounting would miss -- see

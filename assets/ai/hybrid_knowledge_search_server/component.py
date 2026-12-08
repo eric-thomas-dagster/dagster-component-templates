@@ -49,6 +49,7 @@ import sqlite3
 import sys
 import time
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional, Tuple
 
@@ -535,10 +536,17 @@ def _create_receipt_sql_engine(url: str) -> Any:
 # SQLAlchemy's URL-based connect path cannot carry connect_args at all (confirmed: private_key_file
 # is blocked from a URL query string "for safety reasons", and private_key=<DER> hits a real
 # snowflake-sqlalchemy bug, TypeError: typing.Any cannot be used with isinstance()).
-# create_engine(f"{dialect}://", creator=<factory>) sidesteps this entirely: the creator callable
-# supplies an already-built DBAPI connection directly, so the URL is never parsed for connection
-# args at all, while SQLAlchemy's own query-building (sa.text(...)) still works unchanged. Same
-# canonical _DBAPI_KINDS/_build_dbapi_connection resources/context_receipt_store's own
+#
+# NOTE (0.10.214 follow-up, real Hooli repro): this used to go through
+# create_engine(f"{dialect}://", creator=<factory>), on the theory that the creator callable
+# would sidestep needing a SQLAlchemy dialect package installed. It does not --
+# sqlalchemy.create_engine ALWAYS resolves a dialect class via `sqlalchemy.dialects` entry points
+# from the URL scheme BEFORE it ever calls `creator`; the creator only replaces the low-level
+# connect() made AFTER dialect resolution succeeds. With only snowflake-connector-python installed
+# (no snowflake-sqlalchemy), every call failed: "NoSuchModuleError: Can't load plugin:
+# sqlalchemy.dialects:snowflake". Fixed below (_SqlReceiptWriter._begin) by running this path
+# through a plain PEP-249 DBAPI connection instead -- no SQLAlchemy Engine/dialect involved at
+# all. Same canonical _DBAPI_KINDS/_build_dbapi_connection resources/context_receipt_store's own
 # sql_connection field uses (copied, not imported, per this repo's self-contained-component
 # convention). ──────────────────────────────────────────────────────────────────────────────────
 _DBAPI_KINDS: Dict[str, Dict[str, Any]] = {
@@ -553,9 +561,6 @@ _DBAPI_KINDS: Dict[str, Dict[str, Any]] = {
               "optional": ("port", "password_env_var", "connect_args", "user_env_var")},
 }
 _ENV_VAR_ALTERNATES = {"account": "account_env_var", "user": "user_env_var"}
-_DBAPI_SQLALCHEMY_URL_PREFIX = {
-    "snowflake": "snowflake", "databricks": "databricks", "postgres": "postgresql+psycopg2", "mysql": "mysql+pymysql",
-}
 
 
 def _env_secret(env_var: str, what: str) -> str:
@@ -652,6 +657,146 @@ def _build_dbapi_connection(spec: Dict[str, Any]):
     return factory, info["dialect"]
 
 
+_PARAMSTYLES = ("qmark", "numeric", "named", "format", "pyformat")
+_NAME_START = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_")
+_NAME_CHARS = _NAME_START | set("0123456789")
+_DBAPI_TX_MODES = {"snowflake": "sql", "postgres": "dbapi", "mysql": "dbapi", "databricks": "none"}
+
+
+def _convert_sql_params(sql: str, params: Optional[Dict[str, Any]], paramstyle: str) -> Tuple[str, Any]:
+    """Rewrite this writer's ``:name`` binds into a PEP-249 ``paramstyle`` and return ``(sql, params)``
+    (a list for qmark/numeric/format, a dict for named/pyformat). Left untouched: single/double-quoted
+    strings, ``--``/``/* */`` comments, ``::`` casts. For format/pyformat a literal ``%`` is doubled.
+    Identical to resources/context_receipt_store's own helper of the same name."""
+    if paramstyle not in _PARAMSTYLES:
+        raise ValueError(f"unsupported paramstyle {paramstyle!r}; supported: {list(_PARAMSTYLES)}")
+    params = dict(params or {})
+    escape = paramstyle in ("format", "pyformat")
+    out: List[str] = []
+    ordered: List[Any] = []
+    named: Dict[str, Any] = {}
+
+    def place(key: str, value: Any) -> str:
+        if paramstyle == "qmark":
+            ordered.append(value)
+            return "?"
+        if paramstyle == "numeric":
+            ordered.append(value)
+            return f":{len(ordered)}"
+        if paramstyle == "format":
+            ordered.append(value)
+            return "%s"
+        named[key] = value
+        return f":{key}" if paramstyle == "named" else f"%({key})s"
+
+    def lit(text: str) -> str:
+        return text.replace("%", "%%") if escape else text
+
+    i, n = 0, len(sql)
+    while i < n:
+        c = sql[i]
+        if c in "'\"`":
+            j = i + 1
+            while j < n:
+                if sql[j] == c:
+                    if j + 1 < n and sql[j + 1] == c:
+                        j += 2
+                        continue
+                    break
+                j += 1
+            out.append(lit(sql[i:j + 1]))
+            i = j + 1
+        elif sql.startswith("--", i):
+            j = sql.find("\n", i)
+            j = n if j < 0 else j
+            out.append(lit(sql[i:j]))
+            i = j
+        elif sql.startswith("/*", i):
+            j = sql.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            out.append(lit(sql[i:j]))
+            i = j
+        elif c == ":":
+            if sql.startswith("::", i):
+                out.append("::")
+                i += 2
+                continue
+            j = i + 1
+            while j < n and sql[j] in _NAME_CHARS:
+                j += 1
+            prev_is_word = i > 0 and sql[i - 1] in _NAME_CHARS
+            if j == i + 1 or sql[i + 1] not in _NAME_START or prev_is_word:
+                out.append(":")
+                i += 1
+                continue
+            name = sql[i + 1:j]
+            if name not in params:
+                raise ValueError(f"SQL parameter :{name} has no value (given: {sorted(params)})")
+            value = params[name]
+            if isinstance(value, (list, tuple, set, frozenset)):
+                values = list(value)
+                if not values:
+                    out.append("(NULL)")
+                else:
+                    keys = [f"{name}_{k}" for k in range(len(values))]
+                    out.append("(" + ", ".join(place(k, v) for k, v in zip(keys, values)) + ")")
+            else:
+                out.append(place(name, value))
+            i = j
+        else:
+            j = i + 1
+            while j < n and sql[j] not in "'\"`-/:":
+                j += 1
+            out.append(lit(sql[i:j]))
+            i = j
+    return "".join(out), (named if paramstyle in ("named", "pyformat") else ordered)
+
+
+def _driver_paramstyle(conn: Any) -> Optional[str]:
+    """``paramstyle`` of the driver module that produced ``conn`` (PEP 249 requires it at module
+    level): try the connection class's module and each parent package. Identical to
+    resources/context_receipt_store's own helper of the same name."""
+    parts = type(conn).__module__.split(".")
+    for end in range(len(parts), 0, -1):
+        dotted = ".".join(parts[:end])
+        for name in (dotted, dotted.lstrip("_")):
+            style = getattr(sys.modules.get(name), "paramstyle", None)
+            if style in _PARAMSTYLES:
+                return style
+    return None
+
+
+class _SaConnAdapter:
+    """Wraps a real SQLAlchemy Connection so call sites can use the exact same plain SQL text +
+    dict params as the DBAPI adapter below -- just applies sa.text() and forwards to .execute()."""
+
+    def __init__(self, conn: Any, sa: Any):
+        self._conn, self._sa = conn, sa
+
+    def execute(self, sql: str, params: Optional[Dict[str, Any]] = None) -> Any:
+        return self._conn.execute(self._sa.text(sql), params or {})
+
+
+class _DbapiConnAdapter:
+    """Wraps a raw PEP-249 cursor so call sites can use the exact same plain SQL text + dict params
+    as the SQLAlchemy engine path below -- rewrites ``:name`` binds to this driver's own paramstyle."""
+
+    def __init__(self, cursor: Any, paramstyle: str):
+        self._cur, self._style = cursor, paramstyle
+
+    def execute(self, sql: str, params: Optional[Dict[str, Any]] = None) -> "_DbapiConnAdapter":
+        sql2, bound = _convert_sql_params(sql, params, self._style)
+        self._cur.execute(sql2, bound)
+        return self
+
+    def scalar(self) -> Any:
+        row = self._cur.fetchone()
+        return row[0] if row else None
+
+    def fetchone(self) -> Any:
+        return self._cur.fetchone()
+
+
 def _missing_schema_message(schema: str, exc: Exception) -> Optional[str]:
     """Heuristic across dialects -- Snowflake/Postgres/MySQL/Databricks all phrase a missing
     schema/database error differently, but all mention one of these phrases. This writer never
@@ -669,15 +814,16 @@ def _missing_schema_message(schema: str, exc: Exception) -> Optional[str]:
 
 
 class _SqlReceiptWriter:
-    """Same public interface as `_ReceiptWriter` (record_retrieval/record_outcome/counts), writing
-    through a SQLAlchemy engine instead of sqlite3. Uses the SAME canonical receipt_table_ddl()/
-    receipt_table() this module already uses for the sqlite path, so there is exactly one schema
-    regardless of backend; SQLAlchemy's own `:name` bind-parameter style works unchanged across
-    every dialect it supports, so no per-dialect paramstyle conversion is needed here. Accepts
-    EITHER a SQLAlchemy URL (url_env_var) OR a raw DBAPI connection spec (connection_spec) --
-    never both; connection_spec builds its engine via create_engine(creator=...) (see the
-    receipts_sql_connection comment block above) so the same execute()-based code below works
-    unchanged for both."""
+    """Same public interface as `_ReceiptWriter` (record_retrieval/record_outcome/counts). Accepts
+    EITHER a SQLAlchemy URL (url_env_var, through a real SQLAlchemy engine -- needs that dialect's
+    own driver installed, e.g. snowflake-sqlalchemy) OR a raw DBAPI connection spec
+    (connection_spec, through a plain PEP-249 connection -- needs only the vendor's own DBAPI
+    driver, e.g. snowflake-connector-python, no SQLAlchemy dialect package at all; see the
+    receipts_sql_connection comment block above for why) -- never both. Uses the SAME canonical
+    receipt_table_ddl()/receipt_table() this module already uses for the sqlite path, so there is
+    exactly one schema regardless of backend. `_begin()` returns a thin adapter
+    (_SaConnAdapter/_DbapiConnAdapter) so every method below uses the exact same plain-SQL-text +
+    dict-params call shape regardless of which backend is active."""
 
     def __init__(
         self, url_env_var: Optional[str] = None, connection_spec: Optional[Dict[str, Any]] = None,
@@ -686,9 +832,20 @@ class _SqlReceiptWriter:
         import sqlalchemy as sa
 
         self._sa = sa
+        self._engine = None
+        self._dbapi_conn = None
+        self._dbapi_style = None
+        self._dbapi_tx_mode = None
         if connection_spec is not None:
             factory, dialect = _build_dbapi_connection(connection_spec)
-            self._engine = sa.create_engine(f"{_DBAPI_SQLALCHEMY_URL_PREFIX[dialect]}://", creator=factory, pool_pre_ping=True)
+            self._dbapi_conn = factory()
+            self._dbapi_style = _driver_paramstyle(self._dbapi_conn)
+            if self._dbapi_style is None:
+                raise ValueError(
+                    f"receipts_sql_connection: cannot tell the paramstyle of {type(self._dbapi_conn).__module__!r} "
+                    "(PEP 249 requires every DBAPI driver module to declare one at module level)."
+                )
+            self._dbapi_tx_mode = _DBAPI_TX_MODES.get(dialect, "dbapi")
             self._dialect = dialect
         else:
             url = dg.EnvVar(url_env_var).get_value()
@@ -705,6 +862,46 @@ class _SqlReceiptWriter:
     def _t(self, name: str) -> str:
         return receipt_table(self._schema, name, self._prefix, self._dialect)
 
+    @contextmanager
+    def _begin(self):
+        """One connection, one adapter exposing execute(sql, params) -> result (with .scalar()/
+        .fetchone()) regardless of backend. The SQLAlchemy engine path (receipts_sql_url_env_var)
+        is unchanged; the DBAPI path (receipts_sql_connection) commits/rolls back the way each
+        dialect's own connection actually behaves (_DBAPI_TX_MODES), mirroring
+        resources/context_receipt_store's own _DbapiExecutor.transaction -- a DBAPI connection is
+        NOT a SQLAlchemy Connection, so `.begin()`/implicit-commit-on-exit don't apply uniformly
+        across dialects (Snowflake's connector defaults to autocommit=True, needing explicit
+        BEGIN/COMMIT SQL; Databricks SQL warehouses support no multi-statement transactions at all)."""
+        if self._engine is not None:
+            with self._engine.begin() as conn:
+                yield _SaConnAdapter(conn, self._sa)
+            return
+        cur = self._dbapi_conn.cursor()
+        use_sql_tx = self._dbapi_tx_mode == "sql"
+        try:
+            if use_sql_tx:
+                cur.execute("BEGIN")
+            yield _DbapiConnAdapter(cur, self._dbapi_style)
+            if use_sql_tx:
+                cur.execute("COMMIT")
+            elif self._dbapi_tx_mode == "dbapi":
+                self._dbapi_conn.commit()
+            # transaction_mode == "none" (Databricks): every statement already stood alone.
+        except BaseException:
+            try:
+                if use_sql_tx:
+                    cur.execute("ROLLBACK")
+                elif self._dbapi_tx_mode == "dbapi":
+                    self._dbapi_conn.rollback()
+            except Exception:  # noqa: BLE001 -- state unknown; the original exception is what matters
+                pass
+            raise
+        finally:
+            try:
+                cur.close()
+            except Exception:  # noqa: BLE001
+                pass
+
     def _ensure_tables(self) -> None:
         # A sqlite target (``sqlite:///...``) goes through the SAME PRIMARY KEY/UNIQUE-constrained
         # DDL _ReceiptWriter uses -- not the generic multi-dialect receipt_table_ddl(), which
@@ -714,18 +911,18 @@ class _SqlReceiptWriter:
         # receipts_db_path, the moment a real ContextReceiptStoreComponent(backend='sqlite') also
         # points at that same file.
         try:
-            with self._engine.begin() as conn:
+            with self._begin() as conn:
                 if self._dialect == "sqlite" and not self._schema and not self._prefix:
                     for stmt in _sqlite_receipt_table_ddl_with_keys():
-                        conn.execute(self._sa.text(stmt))
+                        conn.execute(stmt)
                     return
                 for stmt in receipt_table_ddl(self._schema, self._prefix, self._dialect):
-                    conn.execute(self._sa.text(stmt))
+                    conn.execute(stmt)
                 for probe, alter in receipt_column_upgrades(self._schema, self._prefix, self._dialect):
                     try:
-                        conn.execute(self._sa.text(probe))
+                        conn.execute(probe)
                     except Exception:  # noqa: BLE001 -- column missing is the expected, handled case
-                        conn.execute(self._sa.text(alter))
+                        conn.execute(alter)
         except Exception as exc:  # noqa: BLE001 -- only to add missing-schema clarity; re-raised either way
             msg = _missing_schema_message(self._schema, exc)
             if msg:
@@ -739,31 +936,33 @@ class _SqlReceiptWriter:
     ) -> str:
         receipt_id = _new_receipt_id()
         created_at = datetime.now(timezone.utc).isoformat()
-        with self._engine.begin() as conn:
-            conn.execute(self._sa.text(
+        with self._begin() as conn:
+            conn.execute(
                 f"""INSERT INTO {self._t('context_receipts')} (
                     receipt_id, created_at, context_name, context_version, policy_version,
                     caller_id, purpose, query_hash, eligible_count, excluded_count,
                     dagster_asset_key, dagster_run_id, trace_id, mcp_session_id, mcp_request_id, dagster_partition_key
                 ) VALUES (:receipt_id, :created_at, :context_name, NULL, NULL, NULL, :purpose, :query_hash, :eligible_count,
-                          0, NULL, :dagster_run_id, NULL, NULL, NULL, NULL)"""
-            ), {
-                "receipt_id": receipt_id, "created_at": created_at, "context_name": context_name,
-                "purpose": purpose, "query_hash": query_hash, "eligible_count": eligible_count,
-                "dagster_run_id": dagster_run_id,
-            })
+                          0, NULL, :dagster_run_id, NULL, NULL, NULL, NULL)""",
+                {
+                    "receipt_id": receipt_id, "created_at": created_at, "context_name": context_name,
+                    "purpose": purpose, "query_hash": query_hash, "eligible_count": eligible_count,
+                    "dagster_run_id": dagster_run_id,
+                },
+            )
             for item in items:
-                conn.execute(self._sa.text(
+                conn.execute(
                     f"""INSERT INTO {self._t('context_receipt_items')} (
                         receipt_id, item_id, source_asset_key, source_version, source_partition,
                         source_code_version, rank, score, selection
                     ) VALUES (:receipt_id, :item_id, :source_asset_key, :source_version, NULL,
-                              :source_code_version, :rank, :score, 'ranked')"""
-                ), {
-                    "receipt_id": receipt_id, "item_id": item["item_id"],
-                    "source_asset_key": item.get("source_asset_key"), "source_version": item.get("source_version"),
-                    "source_code_version": item.get("source_code_version"), "rank": item.get("rank"), "score": item.get("score"),
-                })
+                              :source_code_version, :rank, :score, 'ranked')""",
+                    {
+                        "receipt_id": receipt_id, "item_id": item["item_id"],
+                        "source_asset_key": item.get("source_asset_key"), "source_version": item.get("source_version"),
+                        "source_code_version": item.get("source_code_version"), "rank": item.get("rank"), "score": item.get("score"),
+                    },
+                )
         return receipt_id
 
     def record_outcome(
@@ -775,22 +974,23 @@ class _SqlReceiptWriter:
                 raise ValueError(f"unknown signal {signal!r} requires an explicit value")
             value = OUTCOME_SIGNALS[signal]
         payload = {"signal": signal, "value": float(value), "source": source, "outcome_ref": outcome_ref}
-        with self._engine.begin() as conn:
-            exists = conn.execute(self._sa.text(f"SELECT 1 FROM {self._t('context_receipts')} WHERE receipt_id = :rid"), {"rid": receipt_id}).fetchone()
+        with self._begin() as conn:
+            exists = conn.execute(f"SELECT 1 FROM {self._t('context_receipts')} WHERE receipt_id = :rid", {"rid": receipt_id}).fetchone()
             if exists is None:
                 raise KeyError(f"unknown context receipt: {receipt_id}")
-            conn.execute(self._sa.text(
+            conn.execute(
                 f"INSERT INTO {self._t('context_receipt_events')} (event_id, receipt_id, event_type, occurred_at, payload_json) "
-                "VALUES (:eid, :rid, 'outcome', :occurred_at, :payload)"
-            ), {
-                "eid": str(uuid.uuid4()), "rid": receipt_id, "occurred_at": datetime.now(timezone.utc).isoformat(),
-                "payload": json.dumps(payload, sort_keys=True, separators=(",", ":")),
-            })
+                "VALUES (:eid, :rid, 'outcome', :occurred_at, :payload)",
+                {
+                    "eid": str(uuid.uuid4()), "rid": receipt_id, "occurred_at": datetime.now(timezone.utc).isoformat(),
+                    "payload": json.dumps(payload, sort_keys=True, separators=(",", ":")),
+                },
+            )
 
     def counts(self) -> Dict[str, int]:
-        with self._engine.begin() as conn:
-            retrievals = conn.execute(self._sa.text(f"SELECT COUNT(*) FROM {self._t('context_receipts')}")).scalar()
-            outcomes = conn.execute(self._sa.text(f"SELECT COUNT(*) FROM {self._t('context_receipt_events')} WHERE event_type = 'outcome'")).scalar()
+        with self._begin() as conn:
+            retrievals = conn.execute(f"SELECT COUNT(*) FROM {self._t('context_receipts')}").scalar()
+            outcomes = conn.execute(f"SELECT COUNT(*) FROM {self._t('context_receipt_events')} WHERE event_type = 'outcome'").scalar()
         return {"retrievals": int(retrievals or 0), "outcomes": int(outcomes or 0)}
 
 
@@ -1116,17 +1316,24 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
             "one of receipts_db_path, receipts_sql_url_env_var, or receipts_sql_connection. "
             "Writes the same five receipt tables ContextReceiptStoreComponent(backend='sql', "
             "sql_url_env_var=<same env var>) reads, using the same schema/table_prefix convention "
-            "(receipts_sql_schema / receipts_sql_table_prefix below). Needs that database's "
-            "SQLAlchemy driver installed. A SQLAlchemy URL cannot carry a Snowflake key-pair "
-            "private key (connect_args isn't reachable through a URL) -- use "
-            "receipts_sql_connection for that."
+            "(receipts_sql_schema / receipts_sql_table_prefix below). Needs that database's own "
+            "SQLAlchemy DIALECT package installed, on top of its DBAPI driver -- "
+            "pip install snowflake-sqlalchemy (snowflake://), databricks-sqlalchemy "
+            "(databricks://), psycopg2-binary (postgresql+psycopg2://), or PyMySQL "
+            "(mysql+pymysql://) -- NOT just the vendor's own connector; use receipts_sql_connection "
+            "instead if you only have the vendor's own DBAPI driver installed (e.g. "
+            "snowflake-connector-python alone, with no snowflake-sqlalchemy). A SQLAlchemy URL also "
+            "cannot carry a Snowflake key-pair private key (connect_args isn't reachable through a "
+            "URL) -- receipts_sql_connection is required for that regardless of what's installed."
         ),
         json_schema_extra={"ui:widget": "env_var"},
     )
     receipts_sql_connection: Optional[Dict[str, Any]] = Field(
         default=None,
         description=(
-            "Connect with the vendor's own Python connector, no SQLAlchemy URL needed -- a second "
+            "Connect with the vendor's own Python connector directly (snowflake-connector-python, "
+            "databricks-sql-connector, psycopg2-binary, pymysql) -- no SQLAlchemy dialect package "
+            "needed at all, unlike receipts_sql_url_env_var above. A second "
             "alternative to receipts_db_path, for when receipts_sql_url_env_var can't carry what's "
             "needed (Snowflake key-pair auth, most notably). Configure at most one of "
             "receipts_db_path, receipts_sql_url_env_var, or receipts_sql_connection. Same shape as "
@@ -1889,6 +2096,13 @@ class HybridKnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable
                 v = self.vector_store.get(field)
                 if v is not None:
                     mcp_env[env_key] = str(v)
+            if self.vector_store.get("lancedb_storage_options"):
+                # Not in _VECTOR_ENV_KEYS (whose str(v) serialization can't carry a dict) -- its
+                # own JSON env var, same convention as receipts_sql_connection above. Real
+                # reported gap (Hooli, 0.10.214): on Dagster+ Hybrid this server always runs as
+                # this stdio subprocess, so without this, S3/GCS/Azure credentials or region for a
+                # remote LanceDB URI could never be set there.
+                mcp_env["HYBRID_KG_SEARCH_LANCEDB_STORAGE_OPTIONS_JSON"] = json.dumps(self.vector_store["lancedb_storage_options"], sort_keys=True)
             for field, env_key in _GRAPH_ENV_KEYS.items():
                 v = self.graph.get(field)
                 if v is not None:
@@ -2025,7 +2239,10 @@ def build_mcp_server(resource: HybridKnowledgeSearchResource, server_name: str =
         """Entities + triples associated with a given chunk_id."""
         return _safe(resource.get_graph_context, chunk_id)
 
-    if resource.receipts_db_path or resource.receipts_sql_url_env_var:
+    # Real reported bug (Hooli, 0.10.213/214): this guard omitted receipts_sql_connection, so a
+    # server configured ONLY with receipts_sql_connection (the Snowflake key-pair auth path) never
+    # registered record_feedback on the stdio server at all -- "Unknown tool: record_feedback".
+    if resource.receipts_db_path or resource.receipts_sql_url_env_var or resource.receipts_sql_connection:
         @mcp.tool()
         def record_feedback(receipt_id: str, signal: str, user_id: Optional[str] = None) -> dict:
             """Record an outcome against a prior search() call's receipt_id: signal is one of
@@ -2111,6 +2328,10 @@ def main(argv: Optional[List[str]] = None) -> None:
         "vector_bucket_name": os.environ.get("HYBRID_KG_SEARCH_VECTOR_BUCKET_NAME"),
         "aws_region": os.environ.get("HYBRID_KG_SEARCH_AWS_REGION"),
         "demo_mode": os.environ.get("HYBRID_KG_SEARCH_DEMO_MODE", "1") != "0",
+        "lancedb_storage_options": (
+            json.loads(os.environ["HYBRID_KG_SEARCH_LANCEDB_STORAGE_OPTIONS_JSON"])
+            if os.environ.get("HYBRID_KG_SEARCH_LANCEDB_STORAGE_OPTIONS_JSON") else None
+        ),
     }
     graph = {
         "provider": os.environ.get("HYBRID_KG_SEARCH_GRAPH_PROVIDER", "networkx"),

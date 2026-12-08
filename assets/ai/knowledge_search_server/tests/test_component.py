@@ -89,6 +89,26 @@ def test_mcp_server_resource_key_env_includes_optional_settings_when_set(mod):
     assert env["KNOWLEDGE_SEARCH_EMBED_API_KEY_ENV_VAR"] == "OPENAI_KEY"
 
 
+def test_lancedb_storage_options_forwarded_into_mcp_env_as_json(mod):
+    """Real reported gap (Hooli, 0.10.214): lancedb_storage_options wasn't forwarded to the
+    stdio subprocess at all -- on Dagster+ Hybrid this server always runs as that subprocess, so
+    S3/GCS/Azure credentials or region for a remote LanceDB URI could never be set there."""
+    import json
+
+    component = _component(
+        mod, resource_key="ks", mcp_server_resource_key="ks_mcp", provider="lancedb",
+        lancedb_storage_options={"aws_access_key_id": "AKIA...", "region": "us-east-1"},
+    )
+    env = component.build_defs(None).resources["ks_mcp"].model_dump()["env"]
+    assert json.loads(env["KNOWLEDGE_SEARCH_LANCEDB_STORAGE_OPTIONS_JSON"]) == {"aws_access_key_id": "AKIA...", "region": "us-east-1"}
+
+
+def test_lancedb_storage_options_omitted_from_mcp_env_when_unset(mod):
+    component = _component(mod, resource_key="ks", mcp_server_resource_key="ks_mcp", provider="lancedb")
+    env = component.build_defs(None).resources["ks_mcp"].model_dump()["env"]
+    assert "KNOWLEDGE_SEARCH_LANCEDB_STORAGE_OPTIONS_JSON" not in env
+
+
 def test_run_id_template_defaults_into_mcp_env(mod):
     component = _component(mod, resource_key="ks", mcp_server_resource_key="ks_mcp")
     env = component.build_defs(None).resources["ks_mcp"].model_dump()["env"]

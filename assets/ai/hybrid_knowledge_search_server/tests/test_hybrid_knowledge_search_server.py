@@ -286,6 +286,33 @@ def test_build_defs_registers_mcp_server_resource(mod, tmp_path):
     assert mcp_resource.env["HYBRID_KG_SEARCH_RUN_ID"] == "{run_id}"
 
 
+def test_build_defs_forwards_lancedb_storage_options_into_mcp_env_as_json(mod, tmp_path):
+    """Real reported gap (Hooli, 0.10.214): lancedb_storage_options wasn't forwarded to the
+    stdio subprocess at all -- on Dagster+ Hybrid this server always runs as that subprocess, so
+    S3/GCS/Azure credentials or region for a remote LanceDB URI could never be set there."""
+    import json
+
+    cls = getattr(mod, CLS)
+    comp = cls(
+        vector_store={"collection_name": "x", "provider": "lancedb", "lancedb_storage_options": {"region": "us-east-1"}},
+        graph={"provider": "networkx", "path": str(tmp_path / "kg.json")},
+        mcp_server_resource_key="hybrid_mcp",
+    )
+    env = comp.build_defs(None).resources["hybrid_mcp"].env
+    assert json.loads(env["HYBRID_KG_SEARCH_LANCEDB_STORAGE_OPTIONS_JSON"]) == {"region": "us-east-1"}
+
+
+def test_build_defs_omits_lancedb_storage_options_json_when_unset(mod, tmp_path):
+    cls = getattr(mod, CLS)
+    comp = cls(
+        vector_store={"collection_name": "x"},
+        graph={"provider": "networkx", "path": str(tmp_path / "kg.json")},
+        mcp_server_resource_key="hybrid_mcp",
+    )
+    env = comp.build_defs(None).resources["hybrid_mcp"].env
+    assert "HYBRID_KG_SEARCH_LANCEDB_STORAGE_OPTIONS_JSON" not in env
+
+
 def test_build_defs_run_id_template_can_be_disabled(mod, tmp_path):
     cls = getattr(mod, CLS)
     comp = cls(

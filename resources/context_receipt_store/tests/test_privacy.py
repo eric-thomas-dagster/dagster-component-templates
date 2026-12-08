@@ -168,8 +168,6 @@ def test_sensor_applies_default_retention(mod, tmp_path):
 
 def test_component_wires_pseudonymization_and_requires_a_salt_env_var(mod, tmp_path, monkeypatch):
     C = mod.ContextReceiptStoreComponent
-    with pytest.raises(ValueError, match="pseudonym_salt_env_var"):
-        C(database_path=str(tmp_path / "x.db"), pseudonymize_callers=True).build_defs(None)
     with pytest.raises(ValueError, match="default_retention_days"):
         C(database_path=str(tmp_path / "x.db"), default_retention_days=-3).build_defs(None)
     comp = C(database_path=str(tmp_path / "x.db"), pseudonymize_callers=True, pseudonym_salt_env_var="RCPT_SALT_TEST")
@@ -182,6 +180,39 @@ def test_component_wires_pseudonymization_and_requires_a_salt_env_var(mod, tmp_p
     monkeypatch.setenv("RCPT_SALT_TEST", "pepper")
     s.record_retrieval(context_name="kb", receipt_id="n1", items=[item("a")], caller_id=RAW_CALLER)
     assert s.get_receipt("n1")["caller_id"].startswith("h:")
+
+
+def test_pseudonym_salt_falls_back_to_the_conventional_default_env_var(mod, tmp_path, monkeypatch):
+    """pseudonymize_callers=True with NO pseudonym_salt_env_var set no longer fails at build_defs time
+    (the real reported friction: a brand-new per-component salt field was required even when an operator
+    already reasons about the tradeoff project-wide) -- it falls back to the one conventional env var name,
+    shared across every context_receipt_store instance in a project."""
+    C = mod.ContextReceiptStoreComponent
+    assert mod._DEFAULT_PSEUDONYM_SALT_ENV_VAR == "CONTEXT_RECEIPTS_PSEUDONYMIZATION_SALT"
+    comp = C(database_path=str(tmp_path / "x.db"), pseudonymize_callers=True)  # no pseudonym_salt_env_var at all
+    defs = comp.build_defs(None)  # must NOT raise -- the default name covers it
+    held = defs.resources["context_receipts"]
+    s = held.resource_fn(None) if callable(getattr(held, "resource_fn", None)) else held
+
+    monkeypatch.delenv(mod._DEFAULT_PSEUDONYM_SALT_ENV_VAR, raising=False)
+    with pytest.raises(ValueError, match=mod._DEFAULT_PSEUDONYM_SALT_ENV_VAR):
+        s.record_retrieval(context_name="kb", receipt_id="d1", items=[item("a")], caller_id=RAW_CALLER)
+
+    monkeypatch.setenv(mod._DEFAULT_PSEUDONYM_SALT_ENV_VAR, "pepper-default")
+    s.record_retrieval(context_name="kb", receipt_id="d1", items=[item("a")], caller_id=RAW_CALLER)
+    assert s.get_receipt("d1")["caller_id"].startswith("h:")
+
+
+def test_explicit_pseudonym_salt_env_var_still_wins_over_the_default(mod, tmp_path, monkeypatch):
+    C = mod.ContextReceiptStoreComponent
+    comp = C(database_path=str(tmp_path / "y.db"), pseudonymize_callers=True, pseudonym_salt_env_var="RCPT_SALT_EXPLICIT")
+    defs = comp.build_defs(None)
+    held = defs.resources["context_receipts"]
+    s = held.resource_fn(None) if callable(getattr(held, "resource_fn", None)) else held
+    monkeypatch.setenv(mod._DEFAULT_PSEUDONYM_SALT_ENV_VAR, "should-not-be-used")
+    monkeypatch.delenv("RCPT_SALT_EXPLICIT", raising=False)
+    with pytest.raises(ValueError, match="RCPT_SALT_EXPLICIT"):
+        s.record_retrieval(context_name="kb", receipt_id="e1", items=[item("a")], caller_id=RAW_CALLER)
 
 
 def test_load_time_warning_for_shared_warehouse_without_retention_or_pseudonyms(mod, tmp_path, monkeypatch, caplog):
@@ -205,3 +236,18 @@ def test_load_time_warning_for_shared_warehouse_without_retention_or_pseudonyms(
     with caplog.at_level(logging.WARNING, logger=mod.logger.name):
         C(database_path=str(tmp_path / "l2.db"), default_retention_days=30).build_defs(None)
     assert any("nothing will be deleted" in r.message for r in caplog.records)
+
+
+def test_both_warning_conditions_at_once_produce_exactly_one_combined_warning(mod, tmp_path, monkeypatch, caplog):
+    """The real reported friction: a deployment that set default_retention_days without ALSO setting
+    enforce_retention+usage_sensor_enabled, and had neither pseudonymize_callers nor retention active, saw
+    TWO separate log.warning calls on every single load. Must now be exactly one, combined, line."""
+    C = mod.ContextReceiptStoreComponent
+    pytest.importorskip("sqlalchemy")
+    monkeypatch.setenv("RCPT_SQL_URL_COMBINED", f"sqlite:///{tmp_path / 'combined.sqlite3'}")
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger=mod.logger.name):
+        C(backend="sql", sql_url_env_var="RCPT_SQL_URL_COMBINED", async_writes=False, default_retention_days=30).build_defs(None)
+    warnings = [r for r in caplog.records if "nothing will be deleted" in r.message or "caller ids" in r.message]
+    assert len(warnings) == 1, warnings
+    assert "nothing will be deleted" in warnings[0].message and "caller ids" in warnings[0].message

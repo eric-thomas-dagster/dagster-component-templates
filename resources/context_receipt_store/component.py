@@ -29,6 +29,12 @@ from pydantic import Field
 
 logger = logging.getLogger(__name__)
 
+# Conventional fallback env var name for pseudonymize_callers' salt, read when pseudonym_salt_env_var
+# is left unset -- lets an operator set ONE env var once across every context_receipt_store instance
+# in a project instead of wiring a dedicated *_env_var field per component instance. Still a real,
+# per-deployment secret (never a baked-in default value) -- just a conventional name to reach for.
+_DEFAULT_PSEUDONYM_SALT_ENV_VAR = "CONTEXT_RECEIPTS_PSEUDONYMIZATION_SALT"
+
 _ITEM_FIELDS = {
     "item_id",
     "source_asset_key",
@@ -4583,12 +4589,24 @@ class ContextReceiptStoreComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     pseudonym_salt_env_var: Optional[str] = Field(
         default=None,
-        description="Env var holding the secret salt for pseudonymize_callers (required when it is true). Changing it breaks continuity with earlier receipts.",
+        description=(
+            "Env var holding the secret salt for pseudonymize_callers. Changing it breaks continuity with earlier "
+            f"receipts. Optional: when pseudonymize_callers is true and this is unset, {_DEFAULT_PSEUDONYM_SALT_ENV_VAR!r} "
+            "is used as a conventional fallback -- set that one env var once across every context_receipt_store "
+            "deployment in a project instead of wiring a dedicated salt var per component instance. Still requires "
+            "the chosen env var to actually be set at runtime; neither name has a baked-in value."
+        ),
         json_schema_extra={"ui:widget": "env_var"},
     )
     selftest_asset: bool = Field(
         default=False,
-        description="Add an asset '<resource_key>_selftest' that exercises the configured backend with synthetic receipts (then deletes them) and fails if any step fails.",
+        description=(
+            "Off by default -- set to true to add an asset '<resource_key>_selftest' that exercises the "
+            "CONFIGURED backend with synthetic receipts (then deletes them) and fails if any step fails. Works "
+            "identically regardless of which backend/connection shape is configured (sqlite, bigquery, "
+            "backend='sql' via sql_url_env_var, or backend='sql' via sql_connection) -- there is no separate "
+            "flag or extra step needed per shape; materialize '<resource_key>_selftest' after setting this true."
+        ),
     )
     maintenance_check_asset_keys: list[str] = Field(
         default_factory=list,
@@ -4668,24 +4686,39 @@ class ContextReceiptStoreComponent(dg.Component, dg.Model, dg.Resolvable):
         else:
             raise ValueError(f"backend must be 'sqlite', 'bigquery' or 'sql', got {self.backend!r}")
         if self.pseudonymize_callers:
-            if not self.pseudonym_salt_env_var:
-                raise ValueError("pseudonymize_callers requires pseudonym_salt_env_var (the env var holding the secret salt)")
-            salt_env = self.pseudonym_salt_env_var
+            salt_env = self.pseudonym_salt_env_var or _DEFAULT_PSEUDONYM_SALT_ENV_VAR
 
             def salt() -> str:
                 value = dg.EnvVar(salt_env).get_value()
                 if not value:
-                    raise ValueError(f"pseudonymize_callers is on but env var {salt_env} is not set")
+                    raise ValueError(
+                        f"pseudonymize_callers is on but its salt env var ({salt_env!r}, "
+                        f"{'from pseudonym_salt_env_var' if self.pseudonym_salt_env_var else 'the conventional default'}) "
+                        "is not set"
+                    )
                 return value
 
             store.enable_pseudonymization(salt)
-        if self.default_retention_days is not None:
-            if self.default_retention_days <= 0:
-                raise ValueError("default_retention_days must be positive")
-            if not (self.enforce_retention and self.usage_sensor_enabled):
-                logger.warning("default_retention_days is set but nothing will be deleted: it needs enforce_retention: true and usage_sensor_enabled: true")
+        retention_misconfigured = (
+            self.default_retention_days is not None
+            and self.default_retention_days > 0
+            and not (self.enforce_retention and self.usage_sensor_enabled)
+        )
+        if self.default_retention_days is not None and self.default_retention_days <= 0:
+            raise ValueError("default_retention_days must be positive")
         retention_active = self.enforce_retention and self.usage_sensor_enabled
-        if self.backend in ("bigquery", "sql") and not retention_active and not self.pseudonymize_callers:
+        no_privacy_controls = self.backend in ("bigquery", "sql") and not retention_active and not self.pseudonymize_callers
+        # Combined into one warning (never two) regardless of which condition(s) actually apply --
+        # a deployment that trips both used to see two separate log.warning calls back to back.
+        if retention_misconfigured and no_privacy_controls:
+            logger.warning(
+                "context_receipt_store (%s): default_retention_days is set but nothing will be deleted (needs "
+                "enforce_retention: true and usage_sensor_enabled: true), and receipts in a shared warehouse contain "
+                "caller ids and session ids with neither retention nor pseudonymize_callers active; consider "
+                "enforce_retention/usage_sensor_enabled and/or pseudonymize_callers: true.", self.backend)
+        elif retention_misconfigured:
+            logger.warning("default_retention_days is set but nothing will be deleted: it needs enforce_retention: true and usage_sensor_enabled: true")
+        elif no_privacy_controls:
             logger.warning(
                 "context_receipt_store (%s): receipts in a shared warehouse contain caller ids and session ids, and neither "
                 "retention (enforce_retention with usage_sensor_enabled) nor pseudonymize_callers is configured; consider "

@@ -194,14 +194,14 @@
     "pseudonym_salt_env_var": {
       "type": "string",
       "label": "Pseudonym Salt Env Var",
-      "description": "Env var holding the secret salt for pseudonymize_callers (required when it is true). Changing it breaks continuity with earlier receipts.",
+      "description": "Env var holding the secret salt for pseudonymize_callers. Changing it breaks continuity with earlier receipts. Optional: when pseudonymize_callers is true and this is unset, 'CONTEXT_RECEIPTS_PSEUDONYMIZATION_SALT' is used as a conventional fallback -- set that one env var once across every context_receipt_store deployment in a project instead of wiring a dedicated salt var per component instance. Still requires the chosen env var to actually be set at runtime; neither name has a baked-in value.",
       "required": false,
       "ui:widget": "env_var"
     },
     "selftest_asset": {
       "type": "boolean",
       "label": "Selftest Asset",
-      "description": "Add an asset '<resource_key>_selftest' that exercises the configured backend with synthetic receipts (then deletes them) and fails if any step fails.",
+      "description": "Off by default -- set to true to add an asset '<resource_key>_selftest' that exercises the CONFIGURED backend with synthetic receipts (then deletes them) and fails if any step fails. Works identically regardless of which backend/connection shape is configured (sqlite, bigquery, backend='sql' via sql_url_env_var, or backend='sql' via sql_connection) -- there is no separate flag or extra step needed per shape; materialize '<resource_key>_selftest' after setting this true.",
       "required": false
     },
     "maintenance_check_asset_keys": {

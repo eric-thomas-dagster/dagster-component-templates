@@ -146,6 +146,31 @@ def test_selftest_asset_materializes_and_fails_loudly(mod, tmp_path):
     assert not list(mod.ContextReceiptStoreComponent(database_path=str(tmp_path / "d.sqlite3")).build_defs(None).assets or [])
 
 
+def test_selftest_asset_is_registered_for_backend_sql_via_sql_connection(mod, tmp_path):
+    """Real reported friction: the reporter could not find context_receipts_selftest in defs.assets when
+    using backend='sql' with sql_connection (as opposed to sql_url_env_var). The gating (`if
+    self.selftest_asset`) was always backend-agnostic -- confirmed here against a real local sqlite-backed
+    DBAPI connection_factory (same shape sql_connection ultimately builds, no real vendor DB needed) that
+    the asset is present AND materializes successfully, not just structurally included."""
+    comp = mod.ContextReceiptStoreComponent(
+        backend="sql",
+        sql_connection={"kind": "postgres", "host": "unused", "database": "unused", "user": "unused"},
+        selftest_asset=True,
+    )
+    defs = comp.build_defs(None)
+    assert [a.key for a in defs.assets] == [dg.AssetKey("context_receipts_selftest")]
+
+    # And it actually runs end to end on a real connection built the same way sql_connection's
+    # connection_factory path works (dbapi, no SQLAlchemy) -- a real sqlite3 connection stands in for the
+    # vendor connector, same convention test_dbapi_executor.py already uses for this shape.
+    import sqlite3
+    db_path = str(tmp_path / "selftest_sql_connection.sqlite3")
+    store = mod.SqlContextReceiptStore(connection_factory=lambda: sqlite3.connect(db_path), dialect="sqlite")
+    asset = mod.build_selftest_asset(store, "context_receipts")
+    result = dg.materialize([asset])
+    assert result.success
+
+
 def test_selftest_asset_raises_failure_with_step_table_when_a_step_fails(mod, tmp_path):
     store = mod.ContextReceiptStore(str(tmp_path / "f.sqlite3"))
     store.get_item_scores = lambda ids: {}

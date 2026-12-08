@@ -6,14 +6,14 @@
   "x-dagster-io": {
     "outputs": {
       "type": "resource",
-      "description": "Receipt asset + accepted asset (DynamicPartitionsDefinition), a sensor, a blocking asset check on gated_asset_key, and (optionally) a stdio MCP server resource exposing submit_artifact."
+      "description": "Receipt asset + accepted asset (DynamicPartitionsDefinition), a sensor, a blocking asset check per gated asset in gated_asset_keys, and (optionally) a stdio MCP server resource exposing submit_artifact."
     }
   },
   "attributes": {
     "asset_name": {
       "type": "string",
       "label": "Asset Name",
-      "description": "Base name; produces '{asset_name}_receipt' and '{asset_name}_accepted' assets sharing one DynamicPartitionsDefinition, plus a sensor and a blocking check on gated_asset_key.",
+      "description": "Base name; produces '{asset_name}_receipt' and '{asset_name}_accepted' assets sharing one DynamicPartitionsDefinition, plus a sensor and a blocking check on every gated asset in gated_asset_keys.",
       "required": true
     },
     "upstream_asset_key": {
@@ -25,8 +25,8 @@
     "gated_asset_key": {
       "type": "string",
       "label": "Gated Asset Key",
-      "description": "The agent asset the blocking checkpoint-gate check attaches to. Its LATEST materialization's 'tool_calls' metadata (litellm_agent's exact shape) is inspected.",
-      "required": true
+      "description": "Deprecated singular alias for one entry in gated_asset_keys -- still accepted, merged in automatically; prefer gated_asset_keys for new configs.",
+      "required": false
     },
     "gated_tool_patterns": {
       "type": "array",
@@ -38,7 +38,7 @@
         "run_metric"
       ],
       "label": "Gated Tool Patterns",
-      "description": "Substrings matched via str.endswith(...) against each tool_calls entry's namespaced 'tool' value (e.g. 'context_analyst_sql_tools__run_query' matches 'run_query'). A match means this run needed a receipt.",
+      "description": "'tool_calls'-mode gated assets only. Substrings matched via str.endswith(...) against each tool_calls entry's namespaced 'tool' value (e.g. 'context_analyst_sql_tools__run_query' matches 'run_query'). A match means this run needed a receipt.",
       "required": false,
       "ui:widget": "list"
     },
@@ -58,14 +58,14 @@
     "metric_definitions": {
       "type": "object",
       "label": "Metric Definitions",
-      "description": "metric name -> the definition_from value a receipt citing that metric must match. Unset: definition_file_matches only checks that definition_from was supplied.",
+      "description": "metric name -> the definition_from value a receipt citing that metric must match. Unset: definition_file_matches only checks that definition_from was supplied. Merged with metric_definitions_source (below) when both are set -- the context-repo-derived entry wins for a metric both define.",
       "required": false,
       "ui:widget": "key-value"
     },
     "reproduction_source": {
       "type": "object",
       "label": "Reproduction Source",
-      "description": "{database_url_env_var, sql}. sql is .format()-ed with the receipt's metric/context_commit/question plus group_by_filters; every numeric cell of the result is compared against numbers_cited (tolerance 0.01). Unset: numbers_reproduce is skipped (passes).",
+      "description": "{kind: sql|context_sql_tool_server, ...}. kind='sql' (default, back-compat -- the `kind` key can be omitted entirely): {database_url_env_var, sql}. sql is .format()-ed with the receipt's metric/context_commit/question plus group_by_filters; every numeric cell of the result is compared against numbers_cited (tolerance 0.01). kind='context_sql_tool_server': {duckdb_path, context_repo|context_local_dir, context_ref?, context_path?, context_github_token_env_var?, metric, group_by?, filters?, limit?, command? (override), timeout_seconds? (default 60)} -- spawns the SAME context_sql_tool_server module as its own standalone stdio MCP server and calls its real run_metric tool, so the metric's SQL lives in exactly one place (the context repo) instead of being copied into this YAML and drifting. duckdb_path is required (same restriction as context_sql_tool_server's own mcp_server_resource_key -- a standalone subprocess can't resolve a sql_resource_key). Unset: numbers_reproduce is skipped (passes).",
       "required": false
     },
     "context_sha_source": {
@@ -201,7 +201,7 @@
     "metric_definitions_source": {
       "type": "object",
       "label": "Metric Definitions Source",
-      "description": "Derive metric_definitions straight from the context repo instead of (or alongside) a static map -- so a new metric added upstream doesn't also need a separate change here. {context_repo ('owner/name'), context_ref? (default main), context_path? (default 'context'), context_github_token_env_var?} to read a GitHub repo's metrics/*.yaml files, OR {context_local_dir, context_path?} for a local dev-mode directory (same shape context_sql_tool_server itself accepts). Re-fetched fresh on EVERY verify (same live-not-snapshot philosophy as context_sha_source) -- any fetch/parse failure is best-effort and falls back to the static metric_definitions map.",
+      "description": "Derive metric_definitions straight from the context repo instead of (or alongside) a static map -- so a new metric added upstream doesn't also need a separate change here. {context_repo ('owner/name'), context_ref? (default main), context_path? (default 'context'), context_github_token_env_var?} to read a GitHub repo's metrics/*.yaml files, OR {context_local_dir} for a local dev-mode directory ALREADY at the context root -- containing metrics/*.yaml directly, context_path is not applied here, same as context_sql_tool_server's own context_local_dir semantics. Re-fetched fresh on EVERY verify (same live-not-snapshot philosophy as context_sha_source) -- any fetch/parse failure is best-effort and falls back to the static metric_definitions map.",
       "required": false
     }
   },

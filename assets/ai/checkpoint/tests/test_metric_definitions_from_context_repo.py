@@ -1,0 +1,104 @@
+"""metric_definitions_source (new-feedback item 5): derive {metric_name: source_path} straight
+from a real context-repo local directory's metrics/*.yaml files, falling back to the static
+metric_definitions map for anything the derived source doesn't cover."""
+from .conftest import load_component_module
+
+mod = load_component_module()
+
+
+def _write_metric(context_dir, filename, name, sql="select 1"):
+    metrics_dir = context_dir / "metrics"
+    metrics_dir.mkdir(parents=True, exist_ok=True)
+    (metrics_dir / filename).write_text(f"name: {name}\nsql: \"{sql}\"\n")
+
+
+def test_fetch_from_local_dir_returns_name_to_source_path(tmp_path):
+    context_dir = tmp_path / "context"
+    _write_metric(context_dir, "wau.yaml", "weekly_active_users")
+    _write_metric(context_dir, "mau.yaml", "monthly_active_users")
+
+    out = mod._fetch_context_repo_metric_definitions({"context_local_dir": str(context_dir)})
+    assert out == {"weekly_active_users": "metrics/wau.yaml", "monthly_active_users": "metrics/mau.yaml"}
+
+
+def test_context_path_is_not_applied_for_local_dir_mode(tmp_path):
+    """Confirmed against ContextSqlToolServerComponent's own _load_local, which ignores
+    context_path entirely for local-dir mode (it's documented as already being AT the context
+    root) -- metrics live directly under {context_local_dir}/metrics/, never under
+    {context_local_dir}/{context_path}/metrics/."""
+    context_dir = tmp_path / "context"
+    _write_metric(context_dir, "wau.yaml", "weekly_active_users")
+
+    out = mod._fetch_context_repo_metric_definitions({
+        "context_local_dir": str(context_dir), "context_path": "some/other/prefix",
+    })
+    assert out == {"weekly_active_users": "metrics/wau.yaml"}
+
+
+def test_missing_metrics_dir_returns_empty_not_an_error(tmp_path):
+    out = mod._fetch_context_repo_metric_definitions({"context_local_dir": str(tmp_path / "nope")})
+    assert out == {}
+
+
+def test_malformed_metric_yaml_is_skipped_not_raised(tmp_path):
+    context_dir = tmp_path / "context"
+    metrics_dir = context_dir / "metrics"
+    metrics_dir.mkdir(parents=True)
+    (metrics_dir / "bad.yaml").write_text("name: [unterminated\n")
+    (metrics_dir / "good.yaml").write_text("name: ok_metric\nsql: \"select 1\"\n")
+
+    out = mod._fetch_context_repo_metric_definitions({"context_local_dir": str(context_dir)})
+    assert out == {"ok_metric": "metrics/good.yaml"}
+
+
+def test_no_config_at_all_returns_empty():
+    assert mod._fetch_context_repo_metric_definitions({}) == {}
+
+
+def test_verify_all_merges_derived_over_static_and_falls_back_for_uncovered_metric(tmp_path):
+    """derived wins when both define the same metric; the static map is the fallback for a metric
+    the derived source doesn't cover at all (including when the whole fetch is empty/fails)."""
+    context_dir = tmp_path / "context"
+    _write_metric(context_dir, "wau.yaml", "weekly_active_users")
+
+    static_map = {
+        "weekly_active_users": "stale/static/path.sql",  # should be OVERRIDDEN by the derived entry
+        "monthly_active_users": "static/mau.sql",  # only in the static map -- should still apply
+    }
+    source_cfg = {"context_local_dir": str(context_dir)}
+
+    # derived entry wins for a metric both define
+    receipt_wau = {"metric": "weekly_active_users", "definition_from": "metrics/wau.yaml"}
+    verdicts, _ = mod._verify_all(receipt_wau, metric_definitions=static_map, metric_definitions_source=source_cfg)
+    assert verdicts["definition_file_matches"]["passed"] is True
+
+    receipt_wau_stale = {"metric": "weekly_active_users", "definition_from": "stale/static/path.sql"}
+    verdicts, _ = mod._verify_all(receipt_wau_stale, metric_definitions=static_map, metric_definitions_source=source_cfg)
+    assert verdicts["definition_file_matches"]["passed"] is False  # the stale static value no longer matches
+
+    # static map is the fallback for a metric the derived source doesn't cover
+    receipt_mau = {"metric": "monthly_active_users", "definition_from": "static/mau.sql"}
+    verdicts, _ = mod._verify_all(receipt_mau, metric_definitions=static_map, metric_definitions_source=source_cfg)
+    assert verdicts["definition_file_matches"]["passed"] is True
+
+
+def test_verify_all_falls_back_to_static_map_entirely_when_source_fetch_fails(tmp_path):
+    static_map = {"weekly_active_users": "static/wau.sql"}
+    bad_source_cfg = {"context_local_dir": str(tmp_path / "does_not_exist")}
+
+    receipt = {"metric": "weekly_active_users", "definition_from": "static/wau.sql"}
+    verdicts, _ = mod._verify_all(receipt, metric_definitions=static_map, metric_definitions_source=bad_source_cfg)
+    assert verdicts["definition_file_matches"]["passed"] is True
+
+
+def test_verify_all_with_no_metric_definitions_source_behaves_exactly_as_before():
+    """Back-compat: omitting metric_definitions_source entirely must not change any existing
+    behavior -- only the static map applies."""
+    static_map = {"weekly_active_users": "metrics/wau.sql"}
+    receipt_good = {"metric": "weekly_active_users", "definition_from": "metrics/wau.sql"}
+    receipt_bad = {"metric": "weekly_active_users", "definition_from": "wrong.sql"}
+
+    verdicts, _ = mod._verify_all(receipt_good, metric_definitions=static_map)
+    assert verdicts["definition_file_matches"]["passed"] is True
+    verdicts, _ = mod._verify_all(receipt_bad, metric_definitions=static_map)
+    assert verdicts["definition_file_matches"]["passed"] is False

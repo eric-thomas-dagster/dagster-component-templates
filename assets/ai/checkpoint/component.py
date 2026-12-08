@@ -376,7 +376,11 @@ def _fetch_context_repo_metric_definitions(cfg: Dict[str, Any]) -> Dict[str, str
     try:
         context_local_dir = cfg.get("context_local_dir")
         if context_local_dir:
-            metrics_dir = os.path.join(context_local_dir, context_path, "metrics") if context_path else os.path.join(context_local_dir, "metrics")
+            # context_path is NOT applied for local-dir mode -- confirmed against
+            # ContextSqlToolServerComponent's own _load_local, which ignores context_path entirely
+            # and walks context_local_dir directly (it's documented as already being AT the context
+            # root, unlike context_repo's own context_path prefix).
+            metrics_dir = os.path.join(context_local_dir, "metrics")
             if not os.path.isdir(metrics_dir):
                 return {}
             for fn in sorted(os.listdir(metrics_dir)):
@@ -384,8 +388,11 @@ def _fetch_context_repo_metric_definitions(cfg: Dict[str, Any]) -> Dict[str, str
                     continue
                 full = os.path.join(metrics_dir, fn)
                 rel = os.path.relpath(full, context_local_dir).replace(os.sep, "/")
-                with open(full, "r", encoding="utf-8") as f:
-                    data = yaml.safe_load(f.read())
+                try:
+                    with open(full, "r", encoding="utf-8") as f:
+                        data = yaml.safe_load(f.read())
+                except Exception:  # noqa: BLE001 -- one malformed file never drops every other metric
+                    continue
                 if isinstance(data, dict) and data.get("name"):
                     out[data["name"]] = rel
             return out
@@ -414,13 +421,16 @@ def _fetch_context_repo_metric_definitions(cfg: Dict[str, Any]) -> Dict[str, str
             path = entry.get("path", "")
             if entry.get("type") != "blob" or not path.startswith(prefix) or not path.endswith((".yaml", ".yml")):
                 continue
-            file_resp = requests.get(
-                f"https://api.github.com/repos/{repo}/contents/{path}", headers=headers,
-                params={"ref": sha}, timeout=30,
-            )
-            file_resp.raise_for_status()
-            text = base64.b64decode(file_resp.json()["content"]).decode("utf-8")
-            data = yaml.safe_load(text)
+            try:
+                file_resp = requests.get(
+                    f"https://api.github.com/repos/{repo}/contents/{path}", headers=headers,
+                    params={"ref": sha}, timeout=30,
+                )
+                file_resp.raise_for_status()
+                text = base64.b64decode(file_resp.json()["content"]).decode("utf-8")
+                data = yaml.safe_load(text)
+            except Exception:  # noqa: BLE001 -- one bad/unreachable metric file never drops every other one
+                continue
             if isinstance(data, dict) and data.get("name"):
                 out[data["name"]] = path
         return out
@@ -514,10 +524,15 @@ def _run_context_sql_tool_server_metric(source_cfg: Dict[str, Any]) -> Tuple[Lis
     env["CONTEXT_SQL_TOOL_SERVER_ALLOW"] = "run_metric"
 
     command = list(source_cfg.get("command") or _default_context_sql_tool_server_command())
-    tool_args = {
-        "metric": metric, "group_by": source_cfg.get("group_by"),
-        "filters": source_cfg.get("filters"), "limit": source_cfg.get("limit", 50),
-    }
+    # group_by/filters must be OMITTED entirely rather than passed as an explicit null -- the MCP
+    # SDK's generated tool-call schema for run_metric's own `list = None` parameters rejects a
+    # literal None (confirmed live: "Input should be a valid list [type=list_type,
+    # input_value=None]"), unlike a Python-level default which tolerates it fine.
+    tool_args: Dict[str, Any] = {"metric": metric, "limit": source_cfg.get("limit", 50)}
+    if source_cfg.get("group_by") is not None:
+        tool_args["group_by"] = source_cfg["group_by"]
+    if source_cfg.get("filters") is not None:
+        tool_args["filters"] = source_cfg["filters"]
 
     async def _go():
         params = StdioServerParameters(command=command[0], args=list(command[1:]), env=env)
@@ -1254,8 +1269,9 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
             "static map -- so a new metric added upstream doesn't also need a separate change here. "
             "{context_repo ('owner/name'), context_ref? (default main), context_path? (default "
             "'context'), context_github_token_env_var?} to read a GitHub repo's metrics/*.yaml files, "
-            "OR {context_local_dir, context_path?} for a local dev-mode directory (same shape "
-            "context_sql_tool_server itself accepts). Re-fetched fresh on EVERY verify (same "
+            "OR {context_local_dir} for a local dev-mode directory ALREADY at the context root -- "
+            "containing metrics/*.yaml directly, context_path is not applied here, same as "
+            "context_sql_tool_server's own context_local_dir semantics. Re-fetched fresh on EVERY verify (same "
             "live-not-snapshot philosophy as context_sha_source) -- any fetch/parse failure is "
             "best-effort and falls back to the static metric_definitions map."
         ),

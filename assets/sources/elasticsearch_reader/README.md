@@ -37,6 +37,7 @@ The `ElasticsearchReaderComponent` connects to an Elasticsearch cluster and exec
 |---|---|---|---|
 | `deps` | `List[str]` | — | Upstream asset keys for lineage |
 | `group_name` | `str` | — | Asset group for organization |
+| `backfill_policy` | `Literal['single_run', 'multi_run']` | — | Backfill execution strategy for a partitioned asset. 'single_run' fires ONE query/call covering the whole backfill range (partition tokens reflect the full range, comma-joined for partition_key) rather than one call per… _(full docs in schema.json + component README)_ |
 | `owners` | `List[str]` | — | Asset owners — list of team names or email addresses, e.g. ['team:analytics', 'user@company.com'] |
 | `asset_tags` | `Union[Dict[str, Any], List[str]]` | — | Additional key-value tags to apply to the asset, e.g. {'domain': 'finance', 'tier': 'gold'} |
 | `kinds` | `List[str]` | — | Asset kinds for the Dagster catalog, e.g. ['snowflake', 'python']. Auto-inferred from component name if not set. |
@@ -72,7 +73,7 @@ The `ElasticsearchReaderComponent` connects to an Elasticsearch cluster and exec
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -91,6 +92,7 @@ The `ElasticsearchReaderComponent` connects to an Elasticsearch cluster and exec
 | `offset_field` | `str` | — | Field to track as an incremental offset/high-water-mark for resumable, repeat-until-empty incremental reads (the StreamSets-origin pattern: read everything new since last run, across as many pages as it takes). When set… _(full docs in schema.json + component README)_ |
 | `initial_offset` | `str` | — | Starting value for offset_field on the FIRST run (or a manual backfill) when no prior materialization has recorded a high-water-mark yet. Ignored once a prior run has stored one. Only used when offset_field is set. The s… _(full docs in schema.json + component README)_ |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
+| `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the output data in metadata (first 5 rows as a markdown table). Used by builder UIs to render asset shape without warehouse access. |
 | `preview_rows` | `int` | `25` | Rows to include in the preview metadata when `include_preview_metadata` is True. For long DataFrames (>10x preview_rows), a random sample is used so the preview reflects the data distribution; otherwise head() is used. |
 

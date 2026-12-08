@@ -5,13 +5,14 @@ Supports pagination, filtering, and GSI queries.
 """
 
 import os
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Literal, Optional, Union
 import pandas as pd
 from dagster import (
     AssetExecutionContext,
     AssetKey,
     AssetObservation,
     AssetSelection,
+    BackfillPolicy,
     Component,
     ComponentLoadContext,
     Definitions,
@@ -261,6 +262,48 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+
+# BEGIN partition-vars helper (inlined per component; keep copies identical, see tests/test_partition_vars.py)
+def _partition_vars(context):
+    """Tokens a partitioned run can use in its variables: {partition_key}, and for time partitions {partition_date}
+    (YYYY-MM-DD), {partition_start} and {partition_end} (ISO datetimes); for a multi-partition also
+    {partition_<dimension>}. Empty for an unpartitioned run."""
+    import re as _re
+
+    if not (context.has_partition_key or context.has_partition_key_range):
+        return {}
+    keys = list(context.partition_keys)
+    tokens = {"partition_key": ",".join(str(k) for k in keys)}
+    try:
+        window = context.partition_time_window
+        tokens["partition_start"] = window.start.strftime("%Y-%m-%dT%H:%M:%S")
+        tokens["partition_end"] = window.end.strftime("%Y-%m-%dT%H:%M:%S")
+        tokens["partition_date"] = window.start.strftime("%Y-%m-%d")
+    except Exception:
+        pass  # static / dynamic partitions have no time window
+    if len(keys) == 1 and hasattr(keys[0], "keys_by_dimension"):
+        for dimension, value in keys[0].keys_by_dimension.items():
+            tokens["partition_" + _re.sub(r"\W", "_", str(dimension))] = str(value)
+    return tokens
+
+
+def _substitute_partition(value, tokens):
+    """Replace {partition_*} tokens inside strings, recursively through dicts and lists. Only known tokens are
+    replaced, so other braces (JSON, shell, templates) are left alone. A no-op for an unpartitioned run."""
+    import re as _re
+
+    if not tokens:
+        return value
+    if isinstance(value, str):
+        return _re.sub(r"\{(partition_\w+)\}", lambda m: tokens.get(m.group(1), m.group(0)), value)
+    if isinstance(value, dict):
+        return {k: _substitute_partition(v, tokens) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_substitute_partition(v, tokens) for v in value]
+    return value
+# END partition-vars helper
+
+
 class DynamodbReaderComponent(Component, Model, Resolvable):
     """Component for reading items from an AWS DynamoDB table.
 
@@ -395,6 +438,24 @@ class DynamodbReaderComponent(Component, Model, Resolvable):
         default=None,
         description="Column used to filter upstream DataFrame to the current static partition dimension (e.g. 'customer_id').",
     )
+    backfill_policy: Optional[Literal["single_run", "multi_run"]] = Field(
+        default=None,
+        description=(
+            "Backfill execution strategy for a partitioned asset. 'single_run' "
+            "fires ONE query/call covering the whole backfill range (partition "
+            "tokens reflect the full range, comma-joined for partition_key) "
+            "rather than one call per partition. 'multi_run' launches one run "
+            "per partition (optionally capped via "
+            "backfill_policy_max_partitions_per_run). Leave unset for Dagster's "
+            "default (one run per partition, uncapped). Ignored when no "
+            "partitioning is configured."
+        ),
+    )
+    backfill_policy_max_partitions_per_run: Optional[int] = Field(
+        default=None,
+        description="For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run).",
+    )
+
     owners: Optional[List[str]] = Field(
         default=None,
         description="Asset owners — list of team names or email addresses, e.g. ['team:analytics', 'user@company.com']",
@@ -494,6 +555,7 @@ class DynamodbReaderComponent(Component, Model, Resolvable):
         endpoint_url = self.endpoint_url
         limit = self.limit
         index_name = self.index_name
+        filter_expression = self.filter_expression
         deps = self.deps
         group_name = self.group_name
 
@@ -581,7 +643,15 @@ class DynamodbReaderComponent(Component, Model, Resolvable):
 
 
 
-        @asset(retry_policy=_retry_policy,
+        _backfill_policy_obj = None
+        if partitions_def is not None and self.backfill_policy == "single_run":
+            _backfill_policy_obj = BackfillPolicy.single_run()
+        elif partitions_def is not None and self.backfill_policy == "multi_run":
+            _backfill_policy_obj = BackfillPolicy.multi_run(
+                max_partitions_per_run=self.backfill_policy_max_partitions_per_run or 1
+            )
+
+        @asset(retry_policy=_retry_policy, backfill_policy=_backfill_policy_obj,
             key=AssetKey.from_user_string(asset_name),
             description=self.description or (f"DynamoDB scan of table {table_name}"),
             partitions_def=partitions_def,
@@ -593,9 +663,9 @@ group_name=group_name,
             deps=[AssetKey.from_user_string(d) for d in (deps or [])],
         )
         def dynamodb_reader_asset(context: AssetExecutionContext) -> pd.DataFrame:
-            # Log partition key for source components
-            if context.has_partition_key:
-                context.log.info(f"Running for partition: {context.partition_key}")
+            tokens = _partition_vars(context)
+            if tokens:
+                context.log.info(f"Running for partition: {tokens['partition_key']}")
             """Scan DynamoDB table and return items as DataFrame."""
             try:
                 import boto3
@@ -617,6 +687,20 @@ group_name=group_name,
                 scan_kwargs["Limit"] = limit
             if index_name:
                 scan_kwargs["IndexName"] = index_name
+            if filter_expression:
+                # filter_expression is a boto3 conditions DSL expression string (e.g.
+                # 'Attr("status").eq("active")"), not a raw DynamoDB FilterExpression
+                # string -- previously declared but never evaluated/used at all (a
+                # silently-dead field on every scan). Evaluated here against only
+                # Attr/Key so a partition-token-substituted expression (e.g.
+                # 'Attr("event_date").eq("{partition_date}")') builds a real
+                # boto3.dynamodb.conditions.ConditionBase.
+                from boto3.dynamodb.conditions import Attr, Key
+
+                scan_kwargs["FilterExpression"] = eval(
+                    _substitute_partition(filter_expression, tokens),
+                    {"__builtins__": {}, "Attr": Attr, "Key": Key},
+                )
 
             context.log.info(f"Scanning DynamoDB table {table_name}")
 

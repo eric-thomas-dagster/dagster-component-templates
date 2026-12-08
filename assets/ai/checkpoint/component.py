@@ -22,8 +22,9 @@ request `_meta` (`session.call_tool(name, args, meta={"dagster_run_id": run_id})
 ## Store
 
 `ledger` is any fsspec URL (`s3://bucket/prefix`, a local path, `memory://...`); `ledger_options` are
-extra fsspec storage_options (region, endpoint_url, key/secret -- e.g. a MinIO-style S3-compatible
-override). One JSON file per receipt at `{root}/{receipt_id}.json`:
+extra fsspec storage_options (endpoint_url, key/secret, nested `client_kwargs` -- e.g. a MinIO-style
+S3-compatible override; a bare `region_name` is mapped into `client_kwargs.region_name`, since s3fs
+itself ignores a top-level `region_name`). One JSON file per receipt at `{root}/{receipt_id}.json`:
 
     {"receipt_id": "...", "run_id": "...", "attempt": 1, "submitted_at": "...",
      "receipt": {...the submitted fields...}, "verdict": {<verifier name>: {"passed", "detail"}, ...}}
@@ -55,8 +56,9 @@ verify() logic runs both inside a Dagster asset (materialization-time re-check) 
 stdio MCP server subprocess (submission-time check), which has no `context.resources` at all.
 `reproduction_source: {database_url_env_var, sql}` opens its own SQLAlchemy engine from an env var
 (same fallback shape `rag_grounding_check` already uses); `context_sha_source` reads a file (fsspec
-URL, optionally one JSON key), an env var, or a shell command's stdout -- whichever already carries
-your pipeline's current context identifier.
+URL, optionally one JSON key), an env var, a shell command's stdout, or (kind: github) the GitHub
+REST API's current commit sha for a repo/ref -- whichever already carries your pipeline's current
+context identifier.
 
 ## Three-part structure, one ledger
 
@@ -73,16 +75,37 @@ your pipeline's current context identifier.
      `instance.get_dynamic_partitions(...)`, and for each new id issues BOTH an
      `AddDynamicPartitionsRequest` and a `RunRequest(partition_key=i)` in the same `SensorResult`.
 
-## Blocking gate on the agent's own asset
+## Blocking gate on the agent's own asset(s)
 
-`gated_asset_key` names the agent asset (e.g. a `litellm_agent` asset) this gate protects. The check
-reads that asset's LATEST materialization's `tool_calls` metadata -- confirmed live against
-`assets/ai/litellm_agent/component.py` (`MetadataValue.json(result["tool_call_details"])`, each entry
-`{"iteration", "tool", "args", "result_preview", "is_error"}`, `"tool"` namespaced
-`{server}__{tool}` with a DOUBLE UNDERSCORE). `gated_tool_patterns` are matched via `.endswith(...)`
-so a namespaced name like `context_analyst_sql_tools__run_query` matches a configured `"run_query"`.
-If any matching call happened, the check fails unless the ledger holds a receipt for that SAME run_id
-whose live re-verification (right now, not at submission time) has every verifier passing.
+`gated_asset_keys` names the agent asset(s) (e.g. a `litellm_agent` asset) this gate protects -- ONE
+shared ledger/metric registry can gate several assets at once (e.g. two front ends to the same
+answering agent, such as an analyst UI and a Slack router, no longer need two separate
+`CheckpointComponent` instances; the legacy singular `gated_asset_key: <str>` spelling is still
+accepted). One `AssetCheckSpec` is built per gated asset. Each asset's own gate mode (default
+`"tool_calls"`, overridable per-asset via `gate_mode_overrides`) decides how it's checked:
+
+  - `"tool_calls"` (default): reads that asset's LATEST materialization's `tool_calls` metadata --
+    confirmed live against `assets/ai/litellm_agent/component.py`
+    (`MetadataValue.json(result["tool_call_details"])`, each entry `{"iteration", "tool", "args",
+    "result_preview", "is_error"}`, `"tool"` namespaced `{server}__{tool}` with a DOUBLE UNDERSCORE).
+    `gated_tool_patterns` are matched via `.endswith(...)` so a namespaced name like
+    `context_analyst_sql_tools__run_query` matches a configured `"run_query"`. If any matching call
+    happened, the check fails unless the ledger holds a receipt for that SAME run_id whose live
+    re-verification (right now, not at submission time) has every verifier passing.
+  - `"always_require_receipt"`: for a gated asset with no `tool_calls` metadata at all (e.g. a
+    pipeline step's asset) -- always requires an accepted receipt for that asset's latest
+    materialization's run, with no metadata inspection.
+
+## Reproducing numbers from the context repo's own metric registry
+
+`reproduction_source`'s `kind: context_sql_tool_server` spawns the SAME `context_sql_tool_server`
+module as its own standalone stdio MCP server and calls its real `run_metric` tool, instead of
+copying a metric's SQL into checkpoint's own YAML (which would drift from the canonical definition).
+`metric_definitions_source` similarly derives `metric_definitions` straight from the context repo's
+`metrics/*.yaml` files (falling back to the static `metric_definitions` map) so a new metric added
+upstream doesn't also need a separate change here. Both are re-fetched/re-run fresh on every verify,
+never cached from submission time -- same live-not-snapshot philosophy as `context_sha_source` and
+`numbers_reproduce`'s own SQL path.
 """
 import hashlib
 import json
@@ -187,14 +210,32 @@ def coerce_upstream_input(data, *, component: str, mode: str, optional: bool = T
 # END upstream-asset-key normalization
 
 
+def _fsspec_storage_options(ledger_options: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """`ledger_options` is `Dict[str, Any]` (widened from `Dict[str, str]`) so a nested dict like
+    `client_kwargs: {region_name: ...}` validates at all. Separately: a bare top-level `region_name`
+    was previously forwarded as-is to `fsspec.core.url_to_fs(**options)` -> `S3FileSystem(...)`,
+    which silently accepts and discards it (s3fs has no top-level `region_name` constructor kwarg --
+    it only honors one nested inside `client_kwargs`, which is what botocore's S3 client itself
+    takes) -- a real dead field, not just a type-strictness issue. This maps a bare `region_name`
+    into `client_kwargs.region_name` so it actually reaches the S3 client, without overwriting an
+    explicitly-provided `client_kwargs.region_name`."""
+    options = dict(ledger_options or {})
+    region_name = options.pop("region_name", None)
+    if region_name is not None:
+        client_kwargs = dict(options.get("client_kwargs") or {})
+        client_kwargs.setdefault("region_name", region_name)
+        options["client_kwargs"] = client_kwargs
+    return options
+
+
 # ── fsspec-backed receipt ledger ────────────────────────────────────────────────────────────────
 class _CheckpointLedger:
     """One JSON file per receipt at `{root}/{receipt_id}.json`, over any fsspec URL (confirmed
     against the hand-rolled reference: `fsspec.core.url_to_fs(ledger_url, **ledger_options)`)."""
 
-    def __init__(self, ledger: str, ledger_options: Optional[Dict[str, str]] = None):
+    def __init__(self, ledger: str, ledger_options: Optional[Dict[str, Any]] = None):
         import fsspec
-        self.fs, self.root = fsspec.core.url_to_fs(ledger, **(ledger_options or {}))
+        self.fs, self.root = fsspec.core.url_to_fs(ledger, **_fsspec_storage_options(ledger_options))
         self.root = self.root.rstrip("/") or "/"
 
     def _path(self, receipt_id: str) -> str:
@@ -318,11 +359,82 @@ def _verify_definition_file_matches(receipt: Dict[str, Any], metric_definitions:
     return {"passed": passed, "detail": f"definition_from={definition_from!r}, expected={expected!r}"}
 
 
+def _fetch_context_repo_metric_definitions(cfg: Dict[str, Any]) -> Dict[str, str]:
+    """metric_definitions_source (item 5): derive {metric_name: source_path} straight from the
+    context repo's own metrics/*.yaml files -- the SAME source ContextSqlToolServerComponent reads
+    (confirmed: its `_ctx_classify_doc` records `data["_source"]` = each metric's own relative file
+    path) -- instead of a static map hand-written into checkpoint's own YAML that drifts the moment
+    a metric is added/renamed upstream. cfg: {context_repo, context_ref?, context_path?,
+    context_github_token_env_var?} (GitHub) OR {context_local_dir, context_path?} (dev-mode local
+    dir, same shape context_sql_tool_server itself accepts). Best-effort: ANY fetch/parse problem
+    (bad token, repo renamed, network down, malformed YAML) returns {} rather than raising, so the
+    component's own static `metric_definitions` fallback still applies -- this is a drift-reduction
+    convenience, not a hard dependency a transient GitHub hiccup should be allowed to break."""
+    import yaml
+    context_path = (cfg.get("context_path") or "context").strip("/")
+    out: Dict[str, str] = {}
+    try:
+        context_local_dir = cfg.get("context_local_dir")
+        if context_local_dir:
+            metrics_dir = os.path.join(context_local_dir, context_path, "metrics") if context_path else os.path.join(context_local_dir, "metrics")
+            if not os.path.isdir(metrics_dir):
+                return {}
+            for fn in sorted(os.listdir(metrics_dir)):
+                if not fn.endswith((".yaml", ".yml")):
+                    continue
+                full = os.path.join(metrics_dir, fn)
+                rel = os.path.relpath(full, context_local_dir).replace(os.sep, "/")
+                with open(full, "r", encoding="utf-8") as f:
+                    data = yaml.safe_load(f.read())
+                if isinstance(data, dict) and data.get("name"):
+                    out[data["name"]] = rel
+            return out
+
+        repo = cfg.get("context_repo")
+        if not repo:
+            return {}
+        import base64
+        import requests
+        token_env_var = cfg.get("context_github_token_env_var")
+        token = os.environ.get(token_env_var) if token_env_var else None
+        headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        ref = cfg.get("context_ref", "main")
+        sha_resp = requests.get(f"https://api.github.com/repos/{repo}/commits/{ref}", headers=headers, timeout=30)
+        sha_resp.raise_for_status()
+        sha = sha_resp.json()["sha"]
+        tree_resp = requests.get(
+            f"https://api.github.com/repos/{repo}/git/trees/{sha}", headers=headers,
+            params={"recursive": "1"}, timeout=30,
+        )
+        tree_resp.raise_for_status()
+        prefix = f"{context_path}/metrics/" if context_path else "metrics/"
+        for entry in tree_resp.json().get("tree") or []:
+            path = entry.get("path", "")
+            if entry.get("type") != "blob" or not path.startswith(prefix) or not path.endswith((".yaml", ".yml")):
+                continue
+            file_resp = requests.get(
+                f"https://api.github.com/repos/{repo}/contents/{path}", headers=headers,
+                params={"ref": sha}, timeout=30,
+            )
+            file_resp.raise_for_status()
+            text = base64.b64decode(file_resp.json()["content"]).decode("utf-8")
+            data = yaml.safe_load(text)
+            if isinstance(data, dict) and data.get("name"):
+                out[data["name"]] = path
+        return out
+    except Exception:  # noqa: BLE001 -- best-effort; the static metric_definitions fallback still applies
+        return {}
+
+
 def _run_reproduction_query(source_cfg: Dict[str, Any], receipt: Dict[str, Any]) -> Tuple[List[float], List[str]]:
-    """Returns (numeric cell values, the result set's own column names). The column names are a
-    byproduct the judge verifier reuses (see `_verify_judge`/item 2): when `reproduction_source` is
-    configured, this is the SAME query already run for `numbers_reproduce`, not a second query --
-    its result set's actual columns are real evidence of what fields the underlying data has."""
+    """kind='sql' (the default, for back-compat with every existing {database_url_env_var, sql}
+    config that has no `kind` key at all). Returns (numeric cell values, the result set's own
+    column names). The column names are a byproduct the judge verifier reuses (see
+    `_verify_judge`/item 2): when `reproduction_source` is configured, this is the SAME query
+    already run for `numbers_reproduce`, not a second query -- its result set's actual columns are
+    real evidence of what fields the underlying data has."""
     import pandas as pd
     from sqlalchemy import create_engine
     env_var = source_cfg["database_url_env_var"]
@@ -343,6 +455,105 @@ def _run_reproduction_query(source_cfg: Dict[str, Any], receipt: Dict[str, Any])
     return numbers, list(df.columns)
 
 
+def _default_context_sql_tool_server_command() -> List[str]:
+    # The real installed dotted path (confirmed against pyproject.toml's wheel force-include:
+    # "assets" -> "dagster_community_components/assets") -- same module context_sql_tool_server's
+    # own mcp_server_resource_key spawns via `python -m <dotted.path.to.this.module>`.
+    return [sys.executable, "-m", "dagster_community_components.assets.ai.context_sql_tool_server.component"]
+
+
+def _run_context_sql_tool_server_metric(source_cfg: Dict[str, Any]) -> Tuple[List[float], List[str]]:
+    """kind='context_sql_tool_server' (item 3): instead of copying a metric's SQL into checkpoint's
+    own YAML (which drifts from the canonical definition the moment the context repo changes),
+    spawn the SAME context_sql_tool_server module (same repo, same commit sha this process is
+    running) as its own standalone stdio MCP server and call its real `run_metric` tool -- the
+    identical guardrail/execution code path context_sql_tool_server's own asset/resource uses,
+    zero duplicated SQL.
+
+    Deliberately still takes NO Dagster resource_key, same as reproduction_source's 'sql' kind and
+    context_sha_source already do -- this is a plain subprocess spawn (stdio MCP client), so
+    verify() keeps working identically whether it runs inside a Dagster asset at materialization
+    time or inside checkpoint's own bare stdio MCP subprocess at submission time, neither of which
+    can rely on `context.resources` existing. The ONLY requirement this inherits from
+    context_sql_tool_server is duckdb_path (not sql_resource_key) -- the exact same restriction
+    its own mcp_server_resource_key already documents, since a standalone subprocess has no
+    Dagster resource system to resolve a sql_resource_key against."""
+    import asyncio
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    metric = source_cfg.get("metric")
+    if not metric:
+        raise ValueError("reproduction_source.metric is required for kind='context_sql_tool_server'")
+    duckdb_path = source_cfg.get("duckdb_path")
+    if not duckdb_path:
+        raise ValueError(
+            "reproduction_source.duckdb_path is required for kind='context_sql_tool_server' -- a "
+            "standalone subprocess has no Dagster resource system to resolve sql_resource_key "
+            "against (same restriction as context_sql_tool_server's own mcp_server_resource_key)."
+        )
+    context_repo = source_cfg.get("context_repo")
+    context_local_dir = source_cfg.get("context_local_dir")
+    if bool(context_repo) == bool(context_local_dir):
+        raise ValueError(
+            "reproduction_source: set exactly one of context_repo or context_local_dir for "
+            "kind='context_sql_tool_server'."
+        )
+
+    env = dict(os.environ)
+    env["CONTEXT_SQL_TOOL_SERVER_DUCKDB_PATH"] = duckdb_path
+    env["CONTEXT_SQL_TOOL_SERVER_CONTEXT_REF"] = source_cfg.get("context_ref", "main")
+    env["CONTEXT_SQL_TOOL_SERVER_CONTEXT_PATH"] = source_cfg.get("context_path", "context")
+    if context_repo:
+        env["CONTEXT_SQL_TOOL_SERVER_CONTEXT_REPO"] = context_repo
+    if context_local_dir:
+        env["CONTEXT_SQL_TOOL_SERVER_CONTEXT_LOCAL_DIR"] = context_local_dir
+    token_env_var = source_cfg.get("context_github_token_env_var")
+    if token_env_var:
+        env["CONTEXT_SQL_TOOL_SERVER_CONTEXT_GITHUB_TOKEN_ENV_VAR"] = token_env_var
+    env["CONTEXT_SQL_TOOL_SERVER_ALLOW"] = "run_metric"
+
+    command = list(source_cfg.get("command") or _default_context_sql_tool_server_command())
+    tool_args = {
+        "metric": metric, "group_by": source_cfg.get("group_by"),
+        "filters": source_cfg.get("filters"), "limit": source_cfg.get("limit", 50),
+    }
+
+    async def _go():
+        params = StdioServerParameters(command=command[0], args=list(command[1:]), env=env)
+        async with stdio_client(params) as (r, w):
+            async with ClientSession(r, w) as s:
+                await s.initialize()
+                return await s.call_tool("run_metric", tool_args)
+
+    result = asyncio.run(asyncio.wait_for(_go(), float(source_cfg.get("timeout_seconds", 60))))
+    is_error = getattr(result, "is_error", None) or getattr(result, "isError", None)
+    if is_error:
+        text = result.content[0].text if getattr(result, "content", None) else "unknown error"
+        raise RuntimeError(f"context_sql_tool_server run_metric failed: {text}")
+    payload = json.loads(result.content[0].text)
+    columns = list(payload.get("columns") or [])
+    numbers: List[float] = []
+    for row in payload.get("rows") or []:
+        for v in row:
+            try:
+                numbers.append(float(v))
+            except (TypeError, ValueError):
+                continue
+    return numbers, columns
+
+
+def _run_reproduction(source_cfg: Dict[str, Any], receipt: Dict[str, Any]) -> Tuple[List[float], List[str]]:
+    """Dispatches on reproduction_source['kind'] -- 'sql' (default, back-compat) or
+    'context_sql_tool_server' (item 3)."""
+    kind = source_cfg.get("kind", "sql")
+    if kind == "sql":
+        return _run_reproduction_query(source_cfg, receipt)
+    if kind == "context_sql_tool_server":
+        return _run_context_sql_tool_server_metric(source_cfg)
+    raise ValueError(f"unknown reproduction_source kind: {kind!r}; must be 'sql' or 'context_sql_tool_server'")
+
+
 def _verify_numbers_reproduce(
     receipt: Dict[str, Any], reproduction_source: Optional[Dict[str, Any]], log=None,
 ) -> Tuple[Dict[str, Any], Optional[List[str]]]:
@@ -357,7 +568,7 @@ def _verify_numbers_reproduce(
     if not reproduction_source:
         return {"passed": True, "detail": "reproduction_source not configured; skipped"}, None
     try:
-        reproduced, columns = _run_reproduction_query(reproduction_source, receipt)
+        reproduced, columns = _run_reproduction(reproduction_source, receipt)
     except Exception as e:  # noqa: BLE001 -- surfaced as a failing check, not a crash
         if log:
             log(f"checkpoint: reproduction_source query failed: {e}")
@@ -374,8 +585,22 @@ def _verify_numbers_reproduce(
     return {"passed": True, "detail": "every cited number reproduced within tolerance"}, columns
 
 
+def _normalize_answer_for_number_match(answer: str) -> str:
+    """Strip thousands-separator commas and a currency '$' prefix so a plain-digit number variant
+    (e.g. '25050.50', from `_format_variants`) can match an answer that writes the same number with
+    human formatting (e.g. '$25,050.50') -- agents routinely write commas/currency symbols even
+    though `_format_variants` only ever generates plain digits. Conservative: a comma is stripped
+    only when it sits between two digits (so an ordinary sentence comma is untouched), and '$' is
+    stripped only immediately before a digit."""
+    import re
+    text = re.sub(r"(?<=\d),(?=\d)", "", answer)
+    text = re.sub(r"\$(?=\d)", "", text)
+    return text
+
+
 def _verify_answer_states_the_numbers(receipt: Dict[str, Any]) -> Dict[str, Any]:
     answer = str(receipt.get("answer") or "")
+    normalized_answer = _normalize_answer_for_number_match(answer)
     missing = []
     for raw in (receipt.get("numbers_cited") or []):
         try:
@@ -383,7 +608,7 @@ def _verify_answer_states_the_numbers(receipt: Dict[str, Any]) -> Dict[str, Any]
         except (TypeError, ValueError):
             missing.append(raw)
             continue
-        if not any(v in answer for v in _format_variants(n)):
+        if not any(v in normalized_answer for v in _format_variants(n)):
             missing.append(raw)
     if missing:
         return {"passed": False, "detail": f"answer text does not state: {missing}"}
@@ -409,6 +634,28 @@ def _resolve_context_sha(source_cfg: Dict[str, Any]) -> Optional[str]:
             capture_output=True, text=True, timeout=30,
         )
         return out.stdout.strip() if out.returncode == 0 else None
+    if kind == "github":
+        # GitHub's "Get a commit" endpoint (GET /repos/{owner}/{repo}/commits/{ref}) resolves `ref`
+        # -- a branch name, tag, or SHA -- to that commit's own full `sha`, which is exactly "the
+        # branch head sha" when `ref` names a branch. Chosen over the git-refs endpoint
+        # (GET /repos/{owner}/{repo}/git/ref/heads/{ref}) because it also accepts a tag or SHA as
+        # `ref`, not only a branch name. stdlib `urllib` only -- no new dependency for one GET.
+        import urllib.request
+        repo = source_cfg["repo"]
+        ref = source_cfg.get("ref", "HEAD")
+        token_env_var = source_cfg.get("token_env_var")
+        token = os.environ.get(token_env_var) if token_env_var else None
+        url = f"https://api.github.com/repos/{repo}/commits/{ref}"
+        headers = {"Accept": "application/vnd.github+json", "User-Agent": "dagster-community-components-checkpoint"}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        sha = data.get("sha")
+        if not sha:
+            raise ValueError(f"GitHub commits API response for {repo}@{ref} has no 'sha' field")
+        return sha
     raise ValueError(f"unknown context_sha_source kind: {kind!r}")
 
 
@@ -488,7 +735,7 @@ def _judge_cache_key(model: str, prompt: str) -> str:
 
 def _verify_judge(
     receipt: Dict[str, Any], spec: Dict[str, Any], *, columns: Optional[List[str]] = None,
-    ledger: Optional[str] = None, ledger_options: Optional[Dict[str, str]] = None,
+    ledger: Optional[str] = None, ledger_options: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     criterion = spec["criterion"]
     minimum_score = float(spec.get("minimum_score", 0.7))
@@ -561,9 +808,10 @@ _BUILT_IN_VERIFIER_NAMES = (
 
 def _verify_all(
     receipt: Dict[str, Any], *, metric_definitions: Optional[Dict[str, str]] = None,
+    metric_definitions_source: Optional[Dict[str, Any]] = None,
     reproduction_source: Optional[Dict[str, Any]] = None, context_sha_source: Optional[Dict[str, Any]] = None,
     judge_verifiers: Optional[List[Dict[str, Any]]] = None, verifier_severity: Optional[Dict[str, str]] = None,
-    judge_enabled: bool = True, ledger: Optional[str] = None, ledger_options: Optional[Dict[str, str]] = None,
+    judge_enabled: bool = True, ledger: Optional[str] = None, ledger_options: Optional[Dict[str, Any]] = None,
     log=None,
 ) -> Tuple[Dict[str, Dict[str, Any]], Optional[str]]:
     """Every built-in + configured judge verifier, run fresh against the LIVE current context --
@@ -573,10 +821,19 @@ def _verify_all(
 
     Item 3: a judge verifier is only actually invoked once every BLOCKING-severity deterministic
     verifier has passed -- not run unconditionally/in parallel. If any has already failed, every
-    judge verifier is skipped entirely (no litellm call, no cost) and reported as such."""
+    judge verifier is skipped entirely (no litellm call, no cost) and reported as such.
+
+    metric_definitions_source (new-feedback item 5): when set, fetched FRESH on every call (same
+    live-not-snapshot philosophy as context_sha_source/numbers_reproduce) and merged OVER the
+    static `metric_definitions` map -- a context-repo-derived entry wins when both define the same
+    metric name; the static map is only consulted as a fallback for a metric the context-repo
+    fetch doesn't cover (including a total fetch failure, which resolves to an empty derived map)."""
+    effective_metric_definitions = dict(metric_definitions or {})
+    if metric_definitions_source:
+        effective_metric_definitions.update(_fetch_context_repo_metric_definitions(metric_definitions_source))
     results: Dict[str, Dict[str, Any]] = {
         "uses_a_defined_metric": _verify_uses_a_defined_metric(receipt),
-        "definition_file_matches": _verify_definition_file_matches(receipt, metric_definitions or {}),
+        "definition_file_matches": _verify_definition_file_matches(receipt, effective_metric_definitions),
     }
     results["numbers_reproduce"], reproduction_columns = _verify_numbers_reproduce(receipt, reproduction_source, log=log)
     results["answer_states_the_numbers"] = _verify_answer_states_the_numbers(receipt)
@@ -699,14 +956,17 @@ class CheckpointTools:
     below) -- never a model-supplied argument, which a prompt could spoof."""
 
     def __init__(
-        self, *, ledger: str, ledger_options: Optional[Dict[str, str]] = None,
-        metric_definitions: Optional[Dict[str, str]] = None, reproduction_source: Optional[Dict[str, Any]] = None,
+        self, *, ledger: str, ledger_options: Optional[Dict[str, Any]] = None,
+        metric_definitions: Optional[Dict[str, str]] = None,
+        metric_definitions_source: Optional[Dict[str, Any]] = None,
+        reproduction_source: Optional[Dict[str, Any]] = None,
         context_sha_source: Optional[Dict[str, Any]] = None, judge_verifiers: Optional[List[Dict[str, Any]]] = None,
         verifier_severity: Optional[Dict[str, str]] = None, judge_enabled: bool = True,
     ):
         self.ledger_url = ledger
         self.ledger_options = ledger_options or {}
         self.metric_definitions = metric_definitions or {}
+        self.metric_definitions_source = metric_definitions_source
         self.reproduction_source = reproduction_source
         self.context_sha_source = context_sha_source
         self.judge_verifiers = judge_verifiers or []
@@ -718,7 +978,9 @@ class CheckpointTools:
 
     def verify(self, receipt: Dict[str, Any]) -> Tuple[Dict[str, Dict[str, Any]], Optional[str]]:
         return _verify_all(
-            receipt, metric_definitions=self.metric_definitions, reproduction_source=self.reproduction_source,
+            receipt, metric_definitions=self.metric_definitions,
+            metric_definitions_source=self.metric_definitions_source,
+            reproduction_source=self.reproduction_source,
             context_sha_source=self.context_sha_source, judge_verifiers=self.judge_verifiers,
             verifier_severity=self.verifier_severity, judge_enabled=self.judge_enabled,
             ledger=self.ledger_url, ledger_options=self.ledger_options,
@@ -747,11 +1009,15 @@ class CheckpointTools:
         flavor = _compute_flavor(verdicts, severities)
         accepted = flavor != "failure"
         entry = self._store().submit(receipt, run_id, verdicts, flavor)
-        feedback = (
-            "Accepted."
-            if accepted
-            else "Rejected: failing checks: " + ", ".join(n for n, v in verdicts.items() if not v["passed"])
-        )
+        if accepted:
+            feedback = "Accepted."
+        else:
+            # Each failing check's own `detail` tells the calling agent WHAT to fix (e.g.
+            # "numbers_reproduce: expected 25050.5, got 25000.0"), not just which checks failed.
+            failed_details = [
+                f"{n}: {v.get('detail') or 'failed'}" for n, v in verdicts.items() if not v["passed"]
+            ]
+            feedback = "Rejected: " + ("; ".join(failed_details) if failed_details else "a blocking verifier failed")
         question_hint = _mixed_question_hint(question)
         if question_hint:
             feedback = f"{feedback} ({question_hint})"
@@ -832,7 +1098,14 @@ def build_mcp_server(tools: CheckpointTools):
 
         IMPORTANT -- `question`: if your turn mixed conversational chatter with the actual data
         question (e.g. "thanks, and what was Q3 revenue by region?"), set `question` to ONLY the
-        data-relevant part ("what was Q3 revenue by region?"), never the whole mixed utterance."""
+        data-relevant part ("what was Q3 revenue by region?"), never the whole mixed utterance.
+
+        IMPORTANT -- `answer`: any configured judge verifier reads `answer` as the thing being
+        judged against its criterion -- it needs a full sentence that NAMES the metric and where
+        the number came from, not a bare number. BAD: answer="25050.5". GOOD: answer="Weekly
+        active users for the week of 2024-01-01 was 25,050.5, from the wau metric." A bare number
+        with no metric/source named routinely fails a judge verifier even when every deterministic
+        check (numbers_reproduce, etc.) passes on the number itself."""
         result = tools.call(
             "submit_artifact",
             {
@@ -851,10 +1124,11 @@ def build_mcp_server(tools: CheckpointTools):
 
 def main(argv: Optional[List[str]] = None) -> None:
     """Env: CHECKPOINT_LEDGER (required), CHECKPOINT_LEDGER_OPTIONS / CHECKPOINT_METRIC_DEFINITIONS /
-    CHECKPOINT_REPRODUCTION_SOURCE / CHECKPOINT_CONTEXT_SHA_SOURCE / CHECKPOINT_JUDGE_VERIFIERS /
-    CHECKPOINT_VERIFIER_SEVERITY (each a JSON-encoded blob) / CHECKPOINT_JUDGE_ENABLED (item 6
-    off-switch: 'false'/'off'/'0'/'no' disables judge_verifiers entirely; unset or anything else
-    leaves them enabled -- deterministic verifiers always run regardless)."""
+    CHECKPOINT_METRIC_DEFINITIONS_SOURCE / CHECKPOINT_REPRODUCTION_SOURCE / CHECKPOINT_CONTEXT_SHA_SOURCE /
+    CHECKPOINT_JUDGE_VERIFIERS / CHECKPOINT_VERIFIER_SEVERITY (each a JSON-encoded blob) /
+    CHECKPOINT_JUDGE_ENABLED (item 6 off-switch: 'false'/'off'/'0'/'no' disables judge_verifiers
+    entirely; unset or anything else leaves them enabled -- deterministic verifiers always run
+    regardless)."""
     import logging
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(message)s")  # stdout is the MCP channel
     ledger = os.environ.get("CHECKPOINT_LEDGER")
@@ -868,6 +1142,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     tools = CheckpointTools(
         ledger=ledger, ledger_options=_json_env("CHECKPOINT_LEDGER_OPTIONS"),
         metric_definitions=_json_env("CHECKPOINT_METRIC_DEFINITIONS"),
+        metric_definitions_source=_json_env("CHECKPOINT_METRIC_DEFINITIONS_SOURCE"),
         reproduction_source=_json_env("CHECKPOINT_REPRODUCTION_SOURCE"),
         context_sha_source=_json_env("CHECKPOINT_CONTEXT_SHA_SOURCE"),
         judge_verifiers=_json_env("CHECKPOINT_JUDGE_VERIFIERS"),
@@ -918,7 +1193,9 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
         attributes:
           asset_name: metric_answer
           upstream_asset_key: context_analyst_corpus
-          gated_asset_key: context_analyst_agent
+          gated_asset_keys: [context_analyst_agent, slack_router_agent]
+          gate_mode_overrides:
+            slack_router_agent: always_require_receipt
           gated_tool_patterns: [run_query, run_metric]
           ledger: s3://my-bucket/checkpoints
           metric_definitions:
@@ -931,25 +1208,79 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
         ```
     """
 
-    asset_name: str = Field(description="Base name; produces '{asset_name}_receipt' and '{asset_name}_accepted' assets sharing one DynamicPartitionsDefinition, plus a sensor and a blocking check on gated_asset_key.")
+    asset_name: str = Field(description="Base name; produces '{asset_name}_receipt' and '{asset_name}_accepted' assets sharing one DynamicPartitionsDefinition, plus a sensor and a blocking check on every gated asset in gated_asset_keys.")
     upstream_asset_key: Union[str, List[str]] = Field(description="The corpus/upstream asset this answer is gated on -- a lineage-only dep of the receipt asset. String (not AssetKey); slash notation for multi-part keys.")
-    gated_asset_key: str = Field(description="The agent asset the blocking checkpoint-gate check attaches to. Its LATEST materialization's 'tool_calls' metadata (litellm_agent's exact shape) is inspected.")
+    gated_asset_key: Optional[str] = Field(
+        default=None,
+        description="Deprecated singular alias for one entry in gated_asset_keys -- still accepted, merged in automatically; prefer gated_asset_keys for new configs.",
+    )
+    gated_asset_keys: List[str] = Field(
+        default_factory=list,
+        description=(
+            "The agent asset(s) the blocking checkpoint-gate check attaches to -- one shared "
+            "ledger/metric registry gates every asset listed here (e.g. two front ends to the same "
+            "answering agent, such as an analyst UI and a Slack router, no longer need two separate "
+            "CheckpointComponent instances). The legacy singular `gated_asset_key: <str>` spelling is "
+            "still accepted and merged in. See gate_mode_overrides for how each asset is actually "
+            "checked."
+        ),
+    )
+    gate_mode_overrides: Optional[Dict[str, Literal["tool_calls", "always_require_receipt"]]] = Field(
+        default=None,
+        description=(
+            "{gated asset key: mode}, overriding the default 'tool_calls' mode for that one asset. "
+            "'tool_calls' (default for every asset not listed here): the gate only requires an "
+            "accepted receipt if that asset's LATEST materialization's 'tool_calls' metadata "
+            "(litellm_agent's exact shape) contains a call matching gated_tool_patterns -- today's "
+            "original behavior. 'always_require_receipt': the gate ALWAYS requires an accepted "
+            "receipt for that asset's latest materialization's run, with no tool_calls inspection at "
+            "all -- for a gated asset (e.g. a pipeline step's asset) that has no 'tool_calls' "
+            "metadata to inspect in the first place."
+        ),
+    )
     gated_tool_patterns: List[str] = Field(
         default_factory=lambda: ["run_query", "run_metric"],
-        description="Substrings matched via str.endswith(...) against each tool_calls entry's namespaced 'tool' value (e.g. 'context_analyst_sql_tools__run_query' matches 'run_query'). A match means this run needed a receipt.",
+        description="'tool_calls'-mode gated assets only. Substrings matched via str.endswith(...) against each tool_calls entry's namespaced 'tool' value (e.g. 'context_analyst_sql_tools__run_query' matches 'run_query'). A match means this run needed a receipt.",
     )
 
     ledger: str = Field(description="fsspec URL for the receipt ledger root (e.g. 's3://bucket/prefix', or a local path).")
-    ledger_options: Optional[Dict[str, str]] = Field(default=None, description="Extra fsspec storage_options (region, endpoint_url, key/secret -- e.g. a MinIO-style S3-compatible override).")
+    ledger_options: Optional[Dict[str, Any]] = Field(default=None, description="Extra fsspec storage_options (endpoint_url, key/secret, nested client_kwargs -- e.g. a MinIO-style S3-compatible override). A bare region_name is mapped into client_kwargs.region_name automatically (s3fs itself ignores a top-level region_name).")
 
-    metric_definitions: Optional[Dict[str, str]] = Field(default=None, description="metric name -> the definition_from value a receipt citing that metric must match. Unset: definition_file_matches only checks that definition_from was supplied.")
+    metric_definitions: Optional[Dict[str, str]] = Field(default=None, description="metric name -> the definition_from value a receipt citing that metric must match. Unset: definition_file_matches only checks that definition_from was supplied. Merged with metric_definitions_source (below) when both are set -- the context-repo-derived entry wins for a metric both define.")
+    metric_definitions_source: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Derive metric_definitions straight from the context repo instead of (or alongside) a "
+            "static map -- so a new metric added upstream doesn't also need a separate change here. "
+            "{context_repo ('owner/name'), context_ref? (default main), context_path? (default "
+            "'context'), context_github_token_env_var?} to read a GitHub repo's metrics/*.yaml files, "
+            "OR {context_local_dir, context_path?} for a local dev-mode directory (same shape "
+            "context_sql_tool_server itself accepts). Re-fetched fresh on EVERY verify (same "
+            "live-not-snapshot philosophy as context_sha_source) -- any fetch/parse failure is "
+            "best-effort and falls back to the static metric_definitions map."
+        ),
+    )
     reproduction_source: Optional[Dict[str, Any]] = Field(
         default=None,
-        description="{database_url_env_var, sql}. sql is .format()-ed with the receipt's metric/context_commit/question plus group_by_filters; every numeric cell of the result is compared against numbers_cited (tolerance 0.01). Unset: numbers_reproduce is skipped (passes).",
+        description=(
+            "{kind: sql|context_sql_tool_server, ...}. kind='sql' (default, back-compat -- the "
+            "`kind` key can be omitted entirely): {database_url_env_var, sql}. sql is .format()-ed "
+            "with the receipt's metric/context_commit/question plus group_by_filters; every numeric "
+            "cell of the result is compared against numbers_cited (tolerance 0.01). "
+            "kind='context_sql_tool_server': {duckdb_path, context_repo|context_local_dir, "
+            "context_ref?, context_path?, context_github_token_env_var?, metric, group_by?, "
+            "filters?, limit?, command? (override), timeout_seconds? (default 60)} -- spawns the "
+            "SAME context_sql_tool_server module as its own standalone stdio MCP server and calls "
+            "its real run_metric tool, so the metric's SQL lives in exactly one place (the context "
+            "repo) instead of being copied into this YAML and drifting. duckdb_path is required "
+            "(same restriction as context_sql_tool_server's own mcp_server_resource_key -- a "
+            "standalone subprocess can't resolve a sql_resource_key). Unset: numbers_reproduce is "
+            "skipped (passes)."
+        ),
     )
     context_sha_source: Optional[Dict[str, Any]] = Field(
         default=None,
-        description="{kind: file|env|command, ...}. file: {path (fsspec URL), json_key?}. env: {env_var}. command: {command (list or str), cwd?} -- stdout is the current context sha. Unset: context_is_current is skipped (passes).",
+        description="{kind: file|env|command|github, ...}. file: {path (fsspec URL), json_key?}. env: {env_var}. command: {command (list or str), cwd?} -- stdout is the current context sha. github: {repo ('owner/name'), ref? (branch/tag/sha, default HEAD), token_env_var?} -- resolves ref's current commit sha via the GitHub REST API (GET /repos/{repo}/commits/{ref}). Unset: context_is_current is skipped (passes).",
     )
     judge_verifiers: Optional[List[JudgeVerifierSpec]] = Field(default=None, description="Extra pluggable judge verifiers alongside the 5 built-in deterministic ones.")
     judge_enabled: bool = Field(
@@ -1002,6 +1333,21 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
     def _coerce_upstream_asset_keys(cls, data):
         return coerce_upstream_input(data, component=cls.__name__, mode="single", optional=False)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_gated_asset_keys(cls, data):
+        """Accepts the legacy singular `gated_asset_key: <str>` spelling and/or the new plural
+        `gated_asset_keys: [...]`, merging both into one clean deduplicated list on the plural
+        field -- same normalize_upstream_keys helper already used for upstream_asset_key above."""
+        if not isinstance(data, dict):
+            return data
+        if "gated_asset_key" not in data and "gated_asset_keys" not in data:
+            return data
+        keys = normalize_upstream_keys(data.get("gated_asset_key"), data.get("gated_asset_keys"))
+        out = {k: v for k, v in data.items() if k not in ("gated_asset_key", "gated_asset_keys")}
+        out["gated_asset_keys"] = keys
+        return out
+
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
@@ -1011,12 +1357,19 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
         asset_name = self.asset_name
         if not self.ledger:
             raise ValueError("CheckpointComponent: ledger is required.")
+        if not self.gated_asset_keys:
+            raise ValueError("CheckpointComponent: gated_asset_keys (or the legacy gated_asset_key) needs at least one asset.")
         if not self.gated_tool_patterns:
             raise ValueError("CheckpointComponent: gated_tool_patterns needs at least one pattern.")
+        gate_mode_overrides = self.gate_mode_overrides or {}
+        bad_modes = sorted(set(gate_mode_overrides) - set(self.gated_asset_keys))
+        if bad_modes:
+            raise ValueError(f"CheckpointComponent: gate_mode_overrides names asset(s) not in gated_asset_keys: {bad_modes}")
 
         receipt_key = dg.AssetKey.from_user_string(f"{asset_name}_receipt")
         accepted_key = dg.AssetKey.from_user_string(f"{asset_name}_accepted")
-        gated_key = dg.AssetKey.from_user_string(self.gated_asset_key)
+        gated_keys = [dg.AssetKey.from_user_string(k) for k in self.gated_asset_keys]
+        gated_modes = {k: gate_mode_overrides.get(k, "tool_calls") for k in self.gated_asset_keys}
         upstream_key = dg.AssetKey.from_user_string(self.upstream_asset_key)
         partitions_name = f"{asset_name}_receipts"
         partitions_def = dg.DynamicPartitionsDefinition(name=partitions_name)
@@ -1024,6 +1377,7 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
         ledger_url = self.ledger
         ledger_options = self.ledger_options
         metric_definitions = self.metric_definitions or {}
+        metric_definitions_source = self.metric_definitions_source
         reproduction_source = self.reproduction_source
         context_sha_source = self.context_sha_source
         judge_specs = [j.model_dump(by_alias=True) for j in (self.judge_verifiers or [])]
@@ -1061,7 +1415,8 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
             entry = store.get(receipt_id)
             receipt = entry["receipt"]
             verdicts, current_sha = _verify_all(
-                receipt, metric_definitions=metric_definitions, reproduction_source=reproduction_source,
+                receipt, metric_definitions=metric_definitions, metric_definitions_source=metric_definitions_source,
+                reproduction_source=reproduction_source,
                 context_sha_source=context_sha_source, judge_verifiers=judge_specs,
                 verifier_severity=verifier_severity, judge_enabled=judge_enabled,
                 ledger=ledger_url, ledger_options=ledger_options, log=context.log.warning,
@@ -1139,26 +1494,7 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
                 return None
             return getattr(mat.metadata[key], "value", None)
 
-        @dg.asset_check(
-            asset=gated_key, name=f"{asset_name}_checkpoint_gate", blocking=True,
-            description="Fails unless this run has an accepted checkpoint receipt whenever a gated data tool was used.",
-        )
-        def _checkpoint_gate(context: dg.AssetCheckExecutionContext) -> dg.AssetCheckResult:
-            records = context.instance.get_event_records(
-                event_records_filter=dg.EventRecordsFilter(event_type=dg.DagsterEventType.ASSET_MATERIALIZATION, asset_key=gated_key),
-                limit=1, ascending=False,
-            )
-            if not records:
-                return dg.AssetCheckResult(passed=True, description="no materialization of the gated asset yet")
-            rec = records[0]
-            run_id = rec.run_id
-            tool_calls = _extract_metadata_value(rec.asset_materialization, "tool_calls") or []
-            matched = [tc for tc in tool_calls if _tool_requires_receipt(tc.get("tool", ""))]
-            if not matched:
-                return dg.AssetCheckResult(
-                    passed=True, description="no gated tool call in this run; no receipt required",
-                    metadata={"run_id": run_id, "gated_calls": 0},
-                )
+        def _accepted_receipt_ids_for_run(run_id: str, log) -> List[str]:
             store = _CheckpointLedger(ledger_url, ledger_options)
             accepted_ids: List[str] = []
             for rid in store.list_ids():
@@ -1169,26 +1505,79 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
                 if entry.get("run_id") != run_id:
                     continue
                 verdicts, _ = _verify_all(
-                    entry["receipt"], metric_definitions=metric_definitions, reproduction_source=reproduction_source,
+                    entry["receipt"], metric_definitions=metric_definitions, metric_definitions_source=metric_definitions_source,
+                    reproduction_source=reproduction_source,
                     context_sha_source=context_sha_source, judge_verifiers=judge_specs,
                     verifier_severity=verifier_severity, judge_enabled=judge_enabled,
-                    ledger=ledger_url, ledger_options=ledger_options, log=context.log.warning,
+                    ledger=ledger_url, ledger_options=ledger_options, log=log,
                 )
                 # A receipt counts as accepted for gate purposes the same way it would materialize:
                 # flavor != 'failure' -- a warning-severity verifier failing (e.g. the judge) never
                 # blocks the gate by itself, only a blocking-severity failure does.
                 if _compute_flavor(verdicts, severities) != "failure":
                     accepted_ids.append(rid)
-            passed = bool(accepted_ids)
-            description = (
-                f"{len(matched)} gated tool call(s) in run {run_id}; "
-                + (f"accepted receipt(s): {accepted_ids}" if passed else "no accepted checkpoint receipt for this run")
+            return accepted_ids
+
+        def _make_checkpoint_gate(gated_key: dg.AssetKey, mode: str):
+            """One AssetCheckSpec per gated asset -- same shared ledger/metric registry gates every
+            asset in gated_asset_keys (new-feedback item 6). 'tool_calls' mode (default) is exactly
+            today's original behavior; 'always_require_receipt' mode is for a gated asset (e.g. a
+            pipeline step's asset) that has no 'tool_calls' metadata to inspect at all, and so
+            always requires an accepted receipt for its latest materialization's run."""
+
+            @dg.asset_check(
+                asset=gated_key, name=f"{asset_name}_checkpoint_gate", blocking=True,
+                description=(
+                    "Fails unless this run has an accepted checkpoint receipt."
+                    if mode == "always_require_receipt"
+                    else "Fails unless this run has an accepted checkpoint receipt whenever a gated data tool was used."
+                ),
             )
-            return dg.AssetCheckResult(
-                passed=passed, severity=dg.AssetCheckSeverity.ERROR if not passed else dg.AssetCheckSeverity.WARN,
-                description=description,
-                metadata={"run_id": run_id, "gated_calls": len(matched), "accepted_receipt_ids": dg.MetadataValue.json(accepted_ids)},
-            )
+            def _checkpoint_gate(context: dg.AssetCheckExecutionContext) -> dg.AssetCheckResult:
+                records = context.instance.get_event_records(
+                    event_records_filter=dg.EventRecordsFilter(event_type=dg.DagsterEventType.ASSET_MATERIALIZATION, asset_key=gated_key),
+                    limit=1, ascending=False,
+                )
+                if not records:
+                    return dg.AssetCheckResult(passed=True, description="no materialization of the gated asset yet")
+                rec = records[0]
+                run_id = rec.run_id
+
+                if mode == "always_require_receipt":
+                    accepted_ids = _accepted_receipt_ids_for_run(run_id, context.log.warning)
+                    passed = bool(accepted_ids)
+                    description = (
+                        f"accepted receipt(s) for run {run_id}: {accepted_ids}" if passed
+                        else f"no accepted checkpoint receipt for run {run_id}"
+                    )
+                    return dg.AssetCheckResult(
+                        passed=passed, severity=dg.AssetCheckSeverity.ERROR if not passed else dg.AssetCheckSeverity.WARN,
+                        description=description,
+                        metadata={"run_id": run_id, "accepted_receipt_ids": dg.MetadataValue.json(accepted_ids)},
+                    )
+
+                tool_calls = _extract_metadata_value(rec.asset_materialization, "tool_calls") or []
+                matched = [tc for tc in tool_calls if _tool_requires_receipt(tc.get("tool", ""))]
+                if not matched:
+                    return dg.AssetCheckResult(
+                        passed=True, description="no gated tool call in this run; no receipt required",
+                        metadata={"run_id": run_id, "gated_calls": 0},
+                    )
+                accepted_ids = _accepted_receipt_ids_for_run(run_id, context.log.warning)
+                passed = bool(accepted_ids)
+                description = (
+                    f"{len(matched)} gated tool call(s) in run {run_id}; "
+                    + (f"accepted receipt(s): {accepted_ids}" if passed else "no accepted checkpoint receipt for this run")
+                )
+                return dg.AssetCheckResult(
+                    passed=passed, severity=dg.AssetCheckSeverity.ERROR if not passed else dg.AssetCheckSeverity.WARN,
+                    description=description,
+                    metadata={"run_id": run_id, "gated_calls": len(matched), "accepted_receipt_ids": dg.MetadataValue.json(accepted_ids)},
+                )
+
+            return _checkpoint_gate
+
+        checkpoint_gates = [_make_checkpoint_gate(gated_key, gated_modes[asset_str]) for gated_key, asset_str in zip(gated_keys, self.gated_asset_keys)]
 
         resources: Dict[str, Any] = {}
         if self.mcp_server_resource_key:
@@ -1199,6 +1588,8 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
                 mcp_env["CHECKPOINT_LEDGER_OPTIONS"] = json.dumps(ledger_options)
             if metric_definitions:
                 mcp_env["CHECKPOINT_METRIC_DEFINITIONS"] = json.dumps(metric_definitions)
+            if metric_definitions_source:
+                mcp_env["CHECKPOINT_METRIC_DEFINITIONS_SOURCE"] = json.dumps(metric_definitions_source)
             if reproduction_source:
                 mcp_env["CHECKPOINT_REPRODUCTION_SOURCE"] = json.dumps(reproduction_source)
             if context_sha_source:
@@ -1214,6 +1605,6 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
             )
 
         return dg.Definitions(
-            assets=[_receipt_asset, _accepted_asset], asset_checks=[_checkpoint_gate],
+            assets=[_receipt_asset, _accepted_asset], asset_checks=checkpoint_gates,
             sensors=[_checkpoint_sensor], resources=resources or None,
         )

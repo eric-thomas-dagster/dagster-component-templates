@@ -51,7 +51,7 @@
     "ledger_options": {
       "type": "object",
       "label": "Ledger Options",
-      "description": "Extra fsspec storage_options (region, endpoint_url, key/secret -- e.g. a MinIO-style S3-compatible override).",
+      "description": "Extra fsspec storage_options (endpoint_url, key/secret, nested client_kwargs -- e.g. a MinIO-style S3-compatible override). A bare region_name is mapped into client_kwargs.region_name automatically (s3fs itself ignores a top-level region_name).",
       "required": false,
       "ui:widget": "key-value"
     },
@@ -182,6 +182,27 @@
       "description": "Extra asset tags.",
       "required": false,
       "ui:widget": "key-value"
+    },
+    "gated_asset_keys": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Gated Asset Keys",
+      "description": "The agent asset(s) the blocking checkpoint-gate check attaches to -- one shared ledger/metric registry gates every asset listed here (e.g. two front ends to the same answering agent, such as an analyst UI and a Slack router, no longer need two separate CheckpointComponent instances). The legacy singular `gated_asset_key: <str>` spelling is still accepted and merged in. See gate_mode_overrides for how each asset is actually checked.",
+      "required": false
+    },
+    "gate_mode_overrides": {
+      "type": "object",
+      "label": "Gate Mode Overrides",
+      "description": "{gated asset key: mode}, overriding the default 'tool_calls' mode for that one asset. 'tool_calls' (default for every asset not listed here): the gate only requires an accepted receipt if that asset's LATEST materialization's 'tool_calls' metadata (litellm_agent's exact shape) contains a call matching gated_tool_patterns -- today's original behavior. 'always_require_receipt': the gate ALWAYS requires an accepted receipt for that asset's latest materialization's run, with no tool_calls inspection at all -- for a gated asset (e.g. a pipeline step's asset) that has no 'tool_calls' metadata to inspect in the first place.",
+      "required": false
+    },
+    "metric_definitions_source": {
+      "type": "object",
+      "label": "Metric Definitions Source",
+      "description": "Derive metric_definitions straight from the context repo instead of (or alongside) a static map -- so a new metric added upstream doesn't also need a separate change here. {context_repo ('owner/name'), context_ref? (default main), context_path? (default 'context'), context_github_token_env_var?} to read a GitHub repo's metrics/*.yaml files, OR {context_local_dir, context_path?} for a local dev-mode directory (same shape context_sql_tool_server itself accepts). Re-fetched fresh on EVERY verify (same live-not-snapshot philosophy as context_sha_source) -- any fetch/parse failure is best-effort and falls back to the static metric_definitions map.",
+      "required": false
     }
   },
   "tags": [

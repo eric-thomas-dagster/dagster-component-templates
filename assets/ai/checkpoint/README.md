@@ -124,9 +124,8 @@ still starts with conversational lead-in text; it never affects `accepted`, `fla
 
 | Field | Type | Description |
 |---|---|---|
-| `asset_name` | `str` | Base name; produces '{asset_name}_receipt' and '{asset_name}_accepted' assets sharing one DynamicPartitionsDefinition, plus a sensor and a blocking check on gated_asset_key. |
+| `asset_name` | `str` | Base name; produces '{asset_name}_receipt' and '{asset_name}_accepted' assets sharing one DynamicPartitionsDefinition, plus a sensor and a blocking check on every gated asset in gated_asset_keys. |
 | `upstream_asset_key` | `Union[str, List[str]]` | The corpus/upstream asset this answer is gated on -- a lineage-only dep of the receipt asset. String (not AssetKey); slash notation for multi-part keys. |
-| `gated_asset_key` | `str` | The agent asset the blocking checkpoint-gate check attaches to. Its LATEST materialization's 'tool_calls' metadata (litellm_agent's exact shape) is inspected. |
 | `ledger` | `str` | fsspec URL for the receipt ledger root (e.g. 's3://bucket/prefix', or a local path). |
 
 ### Catalog metadata
@@ -143,11 +142,15 @@ still starts with conversational lead-in text; it never affects `accepted`, `fla
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `gated_tool_patterns` | `List[str]` | `lambda: ['run_query', 'run_metric']()` | Substrings matched via str.endswith(...) against each tool_calls entry's namespaced 'tool' value (e.g. 'context_analyst_sql_tools__run_query' matches 'run_query'). A match means this run needed a receipt. |
-| `ledger_options` | `Dict[str, str]` | — | Extra fsspec storage_options (region, endpoint_url, key/secret -- e.g. a MinIO-style S3-compatible override). |
-| `metric_definitions` | `Dict[str, str]` | — | metric name -> the definition_from value a receipt citing that metric must match. Unset: definition_file_matches only checks that definition_from was supplied. |
-| `reproduction_source` | `Dict[str, Any]` | — | {database_url_env_var, sql}. sql is .format()-ed with the receipt's metric/context_commit/question plus group_by_filters; every numeric cell of the result is compared against numbers_cited (tolerance 0.01). Unset: number… _(full docs in schema.json + component README)_ |
-| `context_sha_source` | `Dict[str, Any]` | — | {kind: file\|env\|command, ...}. file: {path (fsspec URL), json_key?}. env: {env_var}. command: {command (list or str), cwd?} -- stdout is the current context sha. Unset: context_is_current is skipped (passes). |
+| `gated_asset_key` | `str` | — | Deprecated singular alias for one entry in gated_asset_keys -- still accepted, merged in automatically; prefer gated_asset_keys for new configs. |
+| `gated_asset_keys` | `List[str]` | `list()` | The agent asset(s) the blocking checkpoint-gate check attaches to -- one shared ledger/metric registry gates every asset listed here (e.g. two front ends to the same answering agent, such as an analyst UI and a Slack rou… _(full docs in schema.json + component README)_ |
+| `gate_mode_overrides` | `Dict[str, Literal['tool_calls', 'always_require_receipt']]` | — | {gated asset key: mode}, overriding the default 'tool_calls' mode for that one asset. 'tool_calls' (default for every asset not listed here): the gate only requires an accepted receipt if that asset's LATEST materializat… _(full docs in schema.json + component README)_ |
+| `gated_tool_patterns` | `List[str]` | `lambda: ['run_query', 'run_metric']()` | 'tool_calls'-mode gated assets only. Substrings matched via str.endswith(...) against each tool_calls entry's namespaced 'tool' value (e.g. 'context_analyst_sql_tools__run_query' matches 'run_query'). A match means this… _(full docs in schema.json + component README)_ |
+| `ledger_options` | `Dict[str, Any]` | — | Extra fsspec storage_options (endpoint_url, key/secret, nested client_kwargs -- e.g. a MinIO-style S3-compatible override). A bare region_name is mapped into client_kwargs.region_name automatically (s3fs itself ignores a… _(full docs in schema.json + component README)_ |
+| `metric_definitions` | `Dict[str, str]` | — | metric name -> the definition_from value a receipt citing that metric must match. Unset: definition_file_matches only checks that definition_from was supplied. Merged with metric_definitions_source (below) when both are… _(full docs in schema.json + component README)_ |
+| `metric_definitions_source` | `Dict[str, Any]` | — | Derive metric_definitions straight from the context repo instead of (or alongside) a static map -- so a new metric added upstream doesn't also need a separate change here. {context_repo ('owner/name'), context_ref? (defa… _(full docs in schema.json + component README)_ |
+| `reproduction_source` | `Dict[str, Any]` | — | {kind: sql\|context_sql_tool_server, ...}. kind='sql' (default, back-compat -- the `kind` key can be omitted entirely): {database_url_env_var, sql}. sql is .format()-ed with the receipt's metric/context_commit/question p… _(full docs in schema.json + component README)_ |
+| `context_sha_source` | `Dict[str, Any]` | — | {kind: file\|env\|command\|github, ...}. file: {path (fsspec URL), json_key?}. env: {env_var}. command: {command (list or str), cwd?} -- stdout is the current context sha. github: {repo ('owner/name'), ref? (branch/tag/s… _(full docs in schema.json + component README)_ |
 | `judge_verifiers` | `List[JudgeVerifierSpec]` | — | Extra pluggable judge verifiers alongside the 5 built-in deterministic ones. |
 | `judge_enabled` | `bool` | `true` | Off-switch for ALL judge_verifiers (deterministic verifiers always still run). false: every judge verifier's own check passes trivially (detail notes it was disabled) and no litellm call is ever made -- useful for debugg… _(full docs in schema.json + component README)_ |
 | `verifier_severity` | `Dict[str, str]` | — | {built-in verifier name: 'blocking' \| 'warning'} -- overrides a built-in verifier's default severity ('blocking' for all 5 unless listed here; a judge verifier sets its own `severity` field directly on its own entry in… _(full docs in schema.json + component README)_ |

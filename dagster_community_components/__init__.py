@@ -17,14 +17,31 @@ Hand-maintained `_CLASS_PATHS` dict below. After adding a new component,
 run `python3 tools/check_component_registry.py --fix` to append its entry
 automatically (additive-only — it never touches anything else in this
 file). Run without `--fix` in CI to catch a forgotten entry before merge.
+
+Mapping a `type:` string (e.g. from a `defs.yaml`) to a component id (or vice
+versa) programmatically? Don't parse this hand-maintained dict — read
+`manifest.json`'s own `component_type` field instead (shipped in the wheel
+alongside this package; every entry has had `component_type` populated since
+0.10.210). `_CLASS_PATHS` exists only to serve this module's own lazy
+`__getattr__` import machinery, not as a public lookup table.
+
 Source: https://github.com/eric-thomas-dagster/dagster-component-templates
 """
 from __future__ import annotations
 
 import importlib.util
+from importlib.metadata import PackageNotFoundError, version as _pkg_version
 from pathlib import Path
 
-__version__ = "0.10.208"
+try:
+    # Single source of truth is pyproject.toml's [project] version; read it back
+    # via installed package metadata so this constant can't drift out of sync on
+    # a release bump the way a hand-duplicated string literal has before.
+    __version__ = _pkg_version("dagster-community-components")
+except PackageNotFoundError:
+    # Not installed (e.g. running straight out of a git checkout with no editable
+    # install) -- fall back to a literal, kept roughly in sync by each version bump.
+    __version__ = "0.10.210"
 
 _PACKAGE_ROOT = Path(__file__).resolve().parent
 

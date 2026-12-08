@@ -224,7 +224,7 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "mysql_resource, duckdb_resource, databricks_sql_resource, mssql_resource, "
             "oracle_resource, db2_resource, doris_resource, starburst_resource, "
             "starrocks_resource, timescaledb_resource, trino_resource. For Snowflake, use "
-            "snowflake_sql_asset instead. Set exactly one of resource_key / connection_env_var "
+            "snowflake_sql_asset instead. Set exactly one of resource_key / connection_string_env_var "
             "(unless dry_run is True, which needs neither). NOTE: using resource_key means this "
             "asset's required_resource_keys names it, which is Dagster's own hard requirement "
             "for reading a resource dynamically by name -- a project that hasn't registered this "
@@ -233,14 +233,14 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "Dagster's own execution model: an unrequired resource is never bound into "
             "context.resources at run time, and a fallback resource registered under the same "
             "key here would instead conflict with the project's real one once configured). Use "
-            "connection_env_var (bypasses Dagster's resource system entirely) or dry_run (never "
+            "connection_string_env_var (bypasses Dagster's resource system entirely) or dry_run (never "
             "connects at all) if you need this asset's definitions to load before the resource "
             "is wired up."
         ),
     )
-    connection_env_var: Optional[str] = Field(
+    connection_string_env_var: Optional[str] = Field(
         default=None,
-        validation_alias=AliasChoices("connection_env_var", "connection_env"),
+        validation_alias=AliasChoices("connection_string_env_var", "connection_env_var", "connection_env"),
         description=(
             "Env var holding a SQLAlchemy connection URL (e.g. "
             "'postgresql://user:pass@host/db'), read at RUN time and connected via "
@@ -249,8 +249,10 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "never touches Dagster's resource system at all, so this asset's definitions always "
             "load cleanly regardless of whether the env var is set yet; a missing/empty env var "
             "only fails at materialization time, with a clear message. Set exactly one of "
-            "resource_key / connection_env_var (unless dry_run is True, which needs neither). "
-            "(Accepts the old `connection_env` YAML key too, for back-compat.)"
+            "resource_key / connection_string_env_var (unless dry_run is True, which needs "
+            "neither). Named to match sql_monitor's and external_sql_asset's own "
+            "connection_string_env_var convention. (Accepts the old `connection_env_var` and "
+            "`connection_env` YAML keys too, for back-compat.)"
         ),
         json_schema_extra={"ui:widget": "env_var"},
     )
@@ -396,11 +398,11 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     @model_validator(mode="after")
     def _validate_connection_source(self):
         if self.dry_run:
-            if self.resource_key and self.connection_env_var:
-                raise ValueError("SqlAssetComponent: set at most one of `resource_key` or `connection_env_var` -- not both.")
+            if self.resource_key and self.connection_string_env_var:
+                raise ValueError("SqlAssetComponent: set at most one of `resource_key` or `connection_string_env_var` -- not both.")
             return self  # dry_run never opens a connection -- neither is required
-        if bool(self.resource_key) == bool(self.connection_env_var):
-            raise ValueError("SqlAssetComponent: set exactly one of `resource_key` or `connection_env_var` -- not both, not neither.")
+        if bool(self.resource_key) == bool(self.connection_string_env_var):
+            raise ValueError("SqlAssetComponent: set exactly one of `resource_key` or `connection_string_env_var` -- not both, not neither.")
         return self
 
     @classmethod
@@ -412,7 +414,7 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         component = self
         kinds = set(component.kinds) if component.kinds else {"sql"}
         resource_key = component.resource_key
-        connection_env = component.connection_env_var
+        connection_env = component.connection_string_env_var
         dry_run = component.dry_run
         deps_keys = [dg.AssetKey.from_user_string(k) for k in (component.deps or [])]
         timeout_seconds = component.timeout_seconds
@@ -454,9 +456,9 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         # fallback resource registered here under the same key would instead COLLIDE with the
         # project's real one once configured -- both confirmed live, not assumed). So this is
         # only ever declared when resource_key is actually the active path (not dry_run, which
-        # never touches a connection -- connection_env_var also never needs it, since it builds a
+        # never touches a connection -- connection_string_env_var also never needs it, since it builds a
         # SQLAlchemy connection directly, bypassing Dagster's resource system entirely). Prefer
-        # dry_run or connection_env_var over resource_key if you need this asset's definitions to
+        # dry_run or connection_string_env_var over resource_key if you need this asset's definitions to
         # load before a shared resource is wired up project-wide.
         @dg.multi_asset(
             name=dg.AssetKey(component.asset_key.split("/")).to_python_identifier(),
@@ -511,8 +513,8 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
         def _resolve_connection(context: dg.AssetExecutionContext):
             """Returns a context manager yielding a raw DBAPI connection (.cursor()/.commit()/
-            .close()) from whichever of resource_key / connection_env_var is configured.
-            connection_env_var is resolved here, at RUN time, with a clear dg.Failure if the env
+            .close()) from whichever of resource_key / connection_string_env_var is configured.
+            connection_string_env_var is resolved here, at RUN time, with a clear dg.Failure if the env
             var turns out to be unset -- it never touches Dagster's resource system at all.
             resource_key, when active, is guaranteed bound by this point: the decorator above
             only declares required_resource_keys for this path, so a missing resource is caught
@@ -525,7 +527,7 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 if not url:
                     raise dg.Failure(
                         description=(
-                            f"SqlAssetComponent: connection_env_var={connection_env!r} is set but that "
+                            f"SqlAssetComponent: connection_string_env_var={connection_env!r} is set but that "
                             "environment variable is empty/unset. Set it to a SQLAlchemy connection "
                             "URL (e.g. 'postgresql://user:pass@host/db')."
                         ),
@@ -594,7 +596,7 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
             metadata: Dict[str, Any] = {
                 "resource_key": dg.MetadataValue.text(resource_key) if resource_key else dg.MetadataValue.null(),
-                "connection_env_var": dg.MetadataValue.text(connection_env) if connection_env else dg.MetadataValue.null(),
+                "connection_string_env_var": dg.MetadataValue.text(connection_env) if connection_env else dg.MetadataValue.null(),
                 "dry_run": dg.MetadataValue.bool(False),
                 "statement_count": dg.MetadataValue.int(len(results)),
                 "results": dg.MetadataValue.json(results),

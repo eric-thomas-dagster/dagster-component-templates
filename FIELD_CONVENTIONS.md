@@ -296,7 +296,7 @@ For non-DataFrame producers, return `MaterializeResult(metadata={...})`.
 Mark every `<thing>_env_var` field with `json_schema_extra={"ui:widget": "env_var"}` so a builder UI can render an env-var picker (not a plain text box) instead of a field that could be typed into directly with a literal secret. This marker already exists and is used by the `huggingface_*` components (e.g. `huggingface_model_asset`, `huggingface_inference_endpoint`) — reuse it, don't invent a new key:
 
 ```python
-connection_env_var: Optional[str] = Field(
+connection_string_env_var: Optional[str] = Field(
     default=None,
     description="Env var holding a SQLAlchemy connection URL.",
     json_schema_extra={"ui:widget": "env_var"},
@@ -305,7 +305,7 @@ connection_env_var: Optional[str] = Field(
 
 (Separately, `"ui:widget": "secret"` / `"ui:widget": "password"` already mark the opposite case — a field that *does* accept a literal secret value directly, e.g. `aws_batch_workspace`'s `aws_secret_access_key`. Don't conflate the two: an `_env_var` field is always `"ui:widget": "env_var"`.)
 
-**Avoid:** `<thing>_env` (ambiguous — looks like it could hold the value itself rather than an env var *name*). `sql_asset`/`task_chain_asset` used `connection_env` historically; renamed to `connection_env_var` with a `validation_alias`/old-key fallback for back-compat.
+**Avoid:** `<thing>_env` (ambiguous — looks like it could hold the value itself rather than an env var *name*). `sql_asset`/`task_chain_asset` used `connection_env` historically; renamed to `connection_env_var`, then to `connection_string_env_var` (both old spellings kept as `validation_alias` fallbacks) — this specific concept (an env var holding a full SQLAlchemy/DBAPI connection URL, as opposed to e.g. a single API key or username) is canonically `connection_string_env_var` everywhere, matching `sql_monitor` and `external_sql_asset`. Don't shorten it to bare `connection_env_var` on a new component.
 
 **Out of scope for this marker:** fields that hold a *dict* of env-var names rather than a single one (`headers_env: Dict[str, str]`, `mcp_env: Dict[str, str]` — widely used across the `assets/ai/*` MCP-server/agent components to pass several named headers/env vars through to a subprocess or HTTP call). These are a different shape than a single secret reference and aren't part of this convention; don't rename or re-mark them as part of a credential-naming pass.
 

@@ -135,6 +135,7 @@ live-tested against a running `dg` project in this environment.)
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `resource_key` | `str` | — | Key of a registered resource that exposes .get_connection() returning a DBAPI connection (directly, or via its own @contextmanager). Matches postgres_resource, mysql_resource, duckdb_resource, databricks_sql_resource, ms… _(full docs in schema.json + component README)_ |
+| `connection_string_env_var` | `str` | — | Env var holding a SQLAlchemy connection URL (e.g. 'postgresql://user:pass@host/db'), read at RUN time and connected via sqlalchemy.create_engine(url).raw_connection() -- a plain DBAPI connection, same shape resource_key'… _(full docs in schema.json + component README)_ |
 
 ### Execution
 
@@ -166,7 +167,6 @@ live-tested against a running `dg` project in this environment.)
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `connection_env_var` | `str` | — | Env var holding a SQLAlchemy connection URL (e.g. 'postgresql://user:pass@host/db'), read at RUN time and connected via sqlalchemy.create_engine(url).raw_connection() -- a plain DBAPI connection, same shape resource_key'… _(full docs in schema.json + component README)_ |
 | `dry_run` | `bool` | `false` | Log the fully-resolved SQL (pre_sql + the main statement(s)) and skip actually running it -- no resource is looked up, no SQLAlchemy engine is created, no connection is opened at all. Output metadata always includes dry_… _(full docs in schema.json + component README)_ |
 | `sql` | `str` | — | SQL text, run in a single cursor.execute() call unless split_statements is set. Whether multiple ;-separated statements run in one call is otherwise driver-dependent (works for psycopg2/duckdb; most other drivers run onl… _(full docs in schema.json + component README)_ |
 | `sql_file` | `str` | — | Path (relative to the Dagster process working directory) to a .sql file, read and treated the same as `sql`. Set exactly one of sql / sql_file / sql_statements. |

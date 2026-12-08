@@ -432,13 +432,14 @@ def test_connection_env_runs_real_sql_via_sqlalchemy(mod, monkeypatch):
     result = dg.materialize([asset_def])  # no `resources=` at all -- connection_env bypasses Dagster's resource system
     assert result.success
     md = result.asset_materializations_for_node(asset_def.op.name)[0].metadata
-    assert md["connection_env_var"].value == "SQL_ASSET_TEST_DB_URL"
+    assert md["connection_string_env_var"].value == "SQL_ASSET_TEST_DB_URL"
     assert md["statement_count"].value == 2
 
 
 def test_connection_env_old_field_name_still_works_as_alias(mod, monkeypatch):
-    """Back-compat: `connection_env` was the field's name before it was renamed to
-    `connection_env_var` for the repo's <thing>_env_var credential-naming convention."""
+    """Back-compat: `connection_env` then `connection_env_var` were the field's name before it
+    was renamed to `connection_string_env_var` to match sql_monitor's/external_sql_asset's own
+    <thing>_env_var credential-naming convention."""
     monkeypatch.setenv("SQL_ASSET_TEST_DB_URL_ALIAS", "sqlite:///:memory:")
     asset_def = _comp(
         mod, sql="SELECT 1", resource_key=None, connection_env="SQL_ASSET_TEST_DB_URL_ALIAS",
@@ -446,7 +447,21 @@ def test_connection_env_old_field_name_still_works_as_alias(mod, monkeypatch):
     result = dg.materialize([asset_def])
     assert result.success
     md = result.asset_materializations_for_node(asset_def.op.name)[0].metadata
-    assert md["connection_env_var"].value == "SQL_ASSET_TEST_DB_URL_ALIAS"
+    assert md["connection_string_env_var"].value == "SQL_ASSET_TEST_DB_URL_ALIAS"
+
+
+def test_connection_string_env_var_canonical_name_also_works(mod, monkeypatch):
+    """The current canonical name (matches sql_monitor/external_sql_asset) works directly,
+    not just via the back-compat aliases exercised above."""
+    monkeypatch.setenv("SQL_ASSET_TEST_DB_URL_CANONICAL", "sqlite:///:memory:")
+    asset_def = _comp(
+        mod, sql="SELECT 1", resource_key=None,
+        connection_string_env_var="SQL_ASSET_TEST_DB_URL_CANONICAL",
+    ).build_defs(None).assets[0]
+    result = dg.materialize([asset_def])
+    assert result.success
+    md = result.asset_materializations_for_node(asset_def.op.name)[0].metadata
+    assert md["connection_string_env_var"].value == "SQL_ASSET_TEST_DB_URL_CANONICAL"
 
 
 def test_connection_env_missing_env_var_fails_at_run_time_not_load_time(mod, monkeypatch):

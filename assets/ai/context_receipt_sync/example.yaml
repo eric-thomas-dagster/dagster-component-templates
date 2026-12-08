@@ -1,6 +1,6 @@
-type: dagster_community_components.ContextReceiptBigQuerySyncComponent
+type: dagster_community_components.ContextReceiptSyncComponent
 attributes:
-  asset_name: context_receipt_bigquery_sync
+  asset_name: context_receipt_sync
   store_resource_key: context_receipts      # the registered ContextReceiptStoreComponent resource
   bigquery_resource_key: bigquery           # a dagster_gcp BigQueryResource
   dataset: my-project.context_receipts      # created tables: context_receipts, context_receipt_items, ...

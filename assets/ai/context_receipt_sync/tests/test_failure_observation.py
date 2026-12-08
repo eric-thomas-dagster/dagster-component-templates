@@ -1,4 +1,4 @@
-"""Failure observation contract on context_receipt_bigquery_sync: real Dagster, real ContextReceiptStore, DuckDB-backed fake BigQuery."""
+"""Failure observation contract on context_receipt_sync: real Dagster, real ContextReceiptStore, DuckDB-backed fake BigQuery."""
 import dagster as dg
 import pytest
 
@@ -55,8 +55,8 @@ def test_failed_sync_logs_observation_and_reraises_original(comp, store, bq, mon
     cls, msg = chain(r)[1]
     assert cls == "Boom" and "cursor write failed" in msg
     o = obs(r, inst)
-    assert list(o) == ["context_receipt_bigquery_sync"] and len(o["context_receipt_bigquery_sync"]) == 1
-    md = o["context_receipt_bigquery_sync"][0][1]
+    assert list(o) == ["context_receipt_sync"] and len(o["context_receipt_sync"]) == 1
+    md = o["context_receipt_sync"][0][1]
     assert set(md) == KEYS
     assert md["failure_status"] == "failed" and md["failure_reason"] == "FAILED_TO_MATERIALIZE" and md["error_class"] == "Boom"
     assert md["failed_step"] == "sync_receipts" and md["run_id"] == r.run_id and md["receipts_sync_failures"] == 1
@@ -88,7 +88,7 @@ def test_will_retry_from_op_retry_policy(comp, store, bq, monkeypatch):
     seed(store, 1)
     crash_state(comp, monkeypatch, "x")
     r, inst = run(comp, store, client, retry_policy_max_retries=1, retry_policy_delay_seconds=0)
-    assert [m["will_retry"] for _, m in obs(r, inst)["context_receipt_bigquery_sync"]] == ["true", "false"]
+    assert [m["will_retry"] for _, m in obs(r, inst)["context_receipt_sync"]] == ["true", "false"]
 
 
 def test_insights_counter_is_a_real_numeric_metadata_value(comp):

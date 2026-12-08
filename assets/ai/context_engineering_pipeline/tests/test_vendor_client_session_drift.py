@@ -2,7 +2,7 @@
 from pathlib import Path
 
 AI = Path(__file__).resolve().parents[2]
-FILES = [AI / "context_engineering_pipeline" / "component.py", AI / "context_receipt_bigquery_sync" / "component.py",
+FILES = [AI / "context_engineering_pipeline" / "component.py", AI / "context_receipt_sync" / "component.py",
          AI / "receipt_outcome_ingestion" / "component.py"]
 BEGIN, END = "# --- _vendor_client_session: begin", "# --- _vendor_client_session: end ---"
 

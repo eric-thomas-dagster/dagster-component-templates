@@ -3,7 +3,7 @@ TAG, PRESET = "insights/metrics", "receipts_sync"
 
 
 def _tags(comp, **kw):
-    c = comp.ContextReceiptBigQuerySyncComponent(store_resource_key="receipts", bigquery_resource_key="bigquery", dataset="proj.ctx", **kw)
+    c = comp.ContextReceiptSyncComponent(store_resource_key="receipts", bigquery_resource_key="bigquery", dataset="proj.ctx", **kw)
     return [dict(a.tags_by_key[k]) for a in c.build_defs(None).assets for k in a.keys]
 
 

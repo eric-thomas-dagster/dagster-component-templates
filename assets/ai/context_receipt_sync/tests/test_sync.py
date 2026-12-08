@@ -1,4 +1,4 @@
-"""ContextReceiptBigQuerySyncComponent against the REAL ContextReceiptStore and a DuckDB-backed fake BigQuery that executes the real SQL
+"""ContextReceiptSyncComponent against the REAL ContextReceiptStore and a DuckDB-backed fake BigQuery that executes the real SQL
 (parsed as BigQuery by sqlglot, so invalid BigQuery SQL fails here). Only BigQuery itself is faked."""
 import sqlite3
 from datetime import datetime, timezone
@@ -20,7 +20,7 @@ def component(comp, **kw):
     kw.setdefault("store_resource_key", "receipts")
     kw.setdefault("bigquery_resource_key", "bigquery")
     kw.setdefault("dataset", DS)
-    return comp.ContextReceiptBigQuerySyncComponent(**kw)
+    return comp.ContextReceiptSyncComponent(**kw)
 
 
 def run_asset(comp, store, client, **kw):
@@ -28,7 +28,7 @@ def run_asset(comp, store, client, **kw):
     defs = component(comp, **kw).build_defs(None)
     r = dg.materialize(list(defs.assets), resources={"receipts": store, "bigquery": FakeBigQueryResource(client)}, raise_on_error=False)
     assert r.success, [e.event_specific_data for e in r.all_events if e.is_failure]
-    return r.asset_materializations_for_node("context_receipt_bigquery_sync")[0].metadata
+    return r.asset_materializations_for_node("context_receipt_sync")[0].metadata
 
 
 def seed(store, n=3, prefix="r"):

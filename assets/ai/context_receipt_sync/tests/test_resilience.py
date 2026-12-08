@@ -272,7 +272,7 @@ def test_asset_metadata_has_load_jobs_and_retries_and_validates_knobs(comp, stor
     seed(store, 2)
     defs = component(comp).build_defs(None)
     r = dg.materialize(list(defs.assets), resources={"receipts": store, "bigquery": FakeBigQueryResource(client)})
-    m = r.asset_materializations_for_node("context_receipt_bigquery_sync")[0].metadata
+    m = r.asset_materializations_for_node("context_receipt_sync")[0].metadata
     assert m["load_jobs"].value == 4 and m["retries"].value == 0      # receipts, items, excluded + state (no events in this seed)
     for kw in ({"retry_max_attempts": 0}, {"retry_max_attempts": 99}, {"retry_max_backoff_seconds": 0}, {"retry_max_backoff_seconds": 1e9}):
         with pytest.raises(ValueError):
@@ -337,7 +337,7 @@ def test_crash_replay_matrix_can_fail(comp, store, monkeypatch):
     real_sync_batch, real_write = comp._sync_batch, comp._write_state
 
     def cursor_first(rt, dataset, prefix, batch):
-        real_write(rt, dataset, prefix, "context_receipt_bigquery_sync", int(batch["receipt_cursor"]), int(batch["event_cursor"]))
+        real_write(rt, dataset, prefix, "context_receipt_sync", int(batch["receipt_cursor"]), int(batch["event_cursor"]))
         return real_sync_batch(rt, dataset, prefix, batch)
     monkeypatch.setattr(comp, "_sync_batch", cursor_first)
     monkeypatch.setattr(comp, "_write_state", lambda *a, **k: None)

@@ -1,4 +1,4 @@
-"""ContextReceiptBigQuerySyncComponent -- ship context receipts from the local SQLite ContextReceiptStore into a warehouse.
+"""ContextReceiptSyncComponent -- ship context receipts from the local SQLite ContextReceiptStore into a warehouse.
 
 The receipt store is a single-host SQLite file. A warehouse shop wants the same receipts there (to join retrievals and outcomes
 with the rest of its data, and to compute item feedback by SQL). This asset tails the store and loads the five canonical receipt tables
@@ -176,7 +176,7 @@ _QUOTA_REASONS = {"rateLimitExceeded", "quotaExceeded"}
 _BACKOFF_BASE_SECONDS = 1.0
 _sleep = time.sleep          # tests replace these two for deterministic, instant backoff
 _rng = random.Random()
-log = logging.getLogger("context_receipt_bigquery_sync")
+log = logging.getLogger("context_receipt_sync")
 
 
 def _class_names(exc: BaseException) -> set:
@@ -228,7 +228,7 @@ class _Runtime:
                 if n + 1 >= self.max_attempts:
                     exc.retry_attempts = n + 1
                     if hasattr(exc, "add_note"):
-                        exc.add_note(f"context_receipt_bigquery_sync: gave up after {n + 1} attempt(s)")
+                        exc.add_note(f"context_receipt_sync: gave up after {n + 1} attempt(s)")
                     raise
                 self.retries += 1
                 _sleep(_rng.uniform(0.0, min(self.max_backoff, _BACKOFF_BASE_SECONDS * (2 ** n))))
@@ -380,7 +380,7 @@ def _vendor_client_session(obj):
 
 
 def sync_receipts(
-    store: Any, client: Any, bq: Any, *, dataset: str, table_prefix: str = "", component_name: str = "context_receipt_bigquery_sync",
+    store: Any, client: Any, bq: Any, *, dataset: str, table_prefix: str = "", component_name: str = "context_receipt_sync",
     batch_size: int = 1000, max_batches: int = 50, retry_max_attempts: int = 4, retry_max_backoff_seconds: float = 30.0, logger: Any = None,
 ) -> Dict[str, Any]:
     """Tail `store` into BigQuery until drained or `max_batches`; cursors persist in BigQuery after every batch.
@@ -505,7 +505,7 @@ def _run_with_retry(fn, *, is_transient, max_attempts: int = 4, max_backoff: flo
             if n + 1 >= max_attempts:
                 exc.retry_attempts = n + 1
                 if hasattr(exc, "add_note"):
-                    exc.add_note(f"context_receipt_bigquery_sync: gave up after {n + 1} attempt(s)")
+                    exc.add_note(f"context_receipt_sync: gave up after {n + 1} attempt(s)")
                 raise
             if retries is not None:
                 retries[0] += 1
@@ -641,12 +641,12 @@ def sync_receipts_sql(
             "batches": batches, "drained": drained, "lag_seconds": lag, "load_jobs": 0, "retries": retries[0]}
 
 
-class ContextReceiptBigQuerySyncComponent(dg.Component, dg.Model, dg.Resolvable):
+class ContextReceiptSyncComponent(dg.Component, dg.Model, dg.Resolvable):
     """Ship context receipts (retrievals, items, exclusions, outcome/evidence/output events) from a ContextReceiptStore into a warehouse --
     BigQuery (backend: bigquery) or any SQLAlchemy-reachable SQL database (backend: sql; Snowflake, Postgres, MySQL, Databricks, DuckDB).
     Incremental with cursors stored in the destination; safe to re-run after a crash."""
 
-    asset_name: str = Field(default="context_receipt_bigquery_sync", description="Dagster asset name")
+    asset_name: str = Field(default="context_receipt_sync", description="Dagster asset name")
     store_resource_key: str = Field(
         description="Resource key of the registered ContextReceiptStoreComponent resource (an object with read_since, returning receipts and all events).",
     )

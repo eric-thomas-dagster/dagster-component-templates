@@ -28,7 +28,7 @@ def load(path, name):
 
 AI = {str(AI)!r}
 cep = load(AI + "/context_engineering_pipeline/component.py", "auto_it_cep")
-bq = load(AI + "/context_receipt_bigquery_sync/component.py", "auto_it_bq")
+bq = load(AI + "/context_receipt_sync/component.py", "auto_it_bq")
 roi = load(AI + "/receipt_outcome_ingestion/component.py", "auto_it_roi")
 rag = load(AI + "/rag_pipeline/component.py", "auto_it_rag")
 ics = load(AI + "/insights_custom_metrics_sync/component.py", "auto_it_ics")
@@ -36,7 +36,7 @@ ics = load(AI + "/insights_custom_metrics_sync/component.py", "auto_it_ics")
 parts = [
     cep.ContextEngineeringPipelineComponent(asset_name="kb", upstream_asset_key="raw", id_column="id", text_column="body",
                                             steps=[{{"id": "chunks", "op": "chunk", "chunk_size": 200}}]),
-    bq.ContextReceiptBigQuerySyncComponent(store_resource_key="receipts", bigquery_resource_key="bigquery", dataset="proj.ctx"),
+    bq.ContextReceiptSyncComponent(store_resource_key="receipts", bigquery_resource_key="bigquery", dataset="proj.ctx"),
     roi.ReceiptOutcomeIngestionComponent(source={{"kind": "file", "path": "/nonexistent/*.csv"}}, mapping={{"receipt_id": "rid", "value": "score"}}),
     rag.RAGPipelineComponent(asset_name="answers", upstream_asset_key="questions",
                              retrievers={{"kb": {{"kind": "chromadb", "path": "/nonexistent", "collection_name": "c"}}}},

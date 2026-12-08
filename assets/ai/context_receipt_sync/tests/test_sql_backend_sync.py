@@ -1,4 +1,4 @@
-"""ContextReceiptBigQuerySyncComponent's backend: 'sql' path (item 7: generalize the BigQuery-only sync to any SQL backend) against the
+"""ContextReceiptSyncComponent's backend: 'sql' path (item 7: generalize the BigQuery-only sync to any SQL backend) against the
 REAL ContextReceiptStore (source) and a REAL SQLite database reached through SQLAlchemy (destination) -- the same sync_receipts_sql()
 code path a Snowflake/Postgres/MySQL/Databricks destination runs, only the SQLAlchemy URL differs. Nothing here mocks the DB layer."""
 import sqlite3
@@ -16,7 +16,7 @@ def component(comp, **kw):
     kw.setdefault("backend", "sql")
     kw.setdefault("sql_url_env_var", "CTX_SYNC_TEST_DB_URL")
     kw.setdefault("dataset", DS)
-    return comp.ContextReceiptBigQuerySyncComponent(**kw)
+    return comp.ContextReceiptSyncComponent(**kw)
 
 
 def run_asset(comp, store, db_url, monkeypatch, **kw):
@@ -24,7 +24,7 @@ def run_asset(comp, store, db_url, monkeypatch, **kw):
     defs = component(comp, **kw).build_defs(None)
     r = dg.materialize(list(defs.assets), resources={"receipts": store}, raise_on_error=False)
     assert r.success, [e.event_specific_data for e in r.all_events if e.is_failure]
-    return r.asset_materializations_for_node(kw.get("asset_name", "context_receipt_bigquery_sync"))[0].metadata
+    return r.asset_materializations_for_node(kw.get("asset_name", "context_receipt_sync"))[0].metadata
 
 
 def seed(store, n=3, prefix="r"):
@@ -130,19 +130,19 @@ def test_sql_dialect_is_inferred_from_the_url_scheme_when_omitted(comp):
 
 
 def test_build_defs_requires_sql_url_env_var_for_backend_sql(comp):
-    bad = comp.ContextReceiptBigQuerySyncComponent(store_resource_key="receipts", backend="sql", dataset=DS)
+    bad = comp.ContextReceiptSyncComponent(store_resource_key="receipts", backend="sql", dataset=DS)
     with pytest.raises(ValueError, match="sql_url_env_var"):
         bad.build_defs(None)
 
 
 def test_build_defs_requires_bigquery_resource_key_for_backend_bigquery(comp):
-    bad = comp.ContextReceiptBigQuerySyncComponent(store_resource_key="receipts", backend="bigquery", dataset=DS)
+    bad = comp.ContextReceiptSyncComponent(store_resource_key="receipts", backend="bigquery", dataset=DS)
     with pytest.raises(ValueError, match="bigquery_resource_key"):
         bad.build_defs(None)
 
 
 def test_build_defs_rejects_unknown_backend(comp):
-    bad = comp.ContextReceiptBigQuerySyncComponent(store_resource_key="receipts", backend="mongodb", dataset=DS)
+    bad = comp.ContextReceiptSyncComponent(store_resource_key="receipts", backend="mongodb", dataset=DS)
     with pytest.raises(ValueError, match="backend must be"):
         bad.build_defs(None)
 

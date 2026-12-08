@@ -15635,14 +15635,14 @@
       }
     },
     {
-      "id": "context_receipt_bigquery_sync",
-      "component_type": "dagster_community_components.ContextReceiptBigQuerySyncComponent",
-      "name": "context_receipt_bigquery_sync",
+      "id": "context_receipt_sync",
+      "component_type": "dagster_community_components.ContextReceiptSyncComponent",
+      "name": "context_receipt_sync",
       "category": "ai",
-      "description": "Ships context receipts (retrievals, items, exclusions, and outcome/evidence/output events) from the local SQLite ContextReceiptStore into BigQuery tables. Incremental with cursors stored in BigQuery, idempotent on replay, so receipts can be joined with warehouse data and item feedback computed in SQL.",
+      "description": "Ships context receipts (retrievals, items, exclusions, and outcome/evidence/output events) from the local SQLite ContextReceiptStore into a warehouse -- BigQuery (default) or any SQLAlchemy-reachable SQL backend (Snowflake, Postgres, MySQL, Databricks, DuckDB) via backend: 'sql'. Incremental with cursors stored in the destination, idempotent on replay, so receipts can be joined with warehouse data and item feedback computed in SQL.",
       "version": "1.0.0",
       "author": "Eric Thomas",
-      "path": "assets/ai/context_receipt_bigquery_sync",
+      "path": "assets/ai/context_receipt_sync",
       "tags": [],
       "dependencies": {
         "pip": [
@@ -15651,11 +15651,11 @@
           "google-cloud-bigquery"
         ]
       },
-      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/context_receipt_bigquery_sync/README.md",
-      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/context_receipt_bigquery_sync/component.py",
-      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/context_receipt_bigquery_sync/schema.json",
-      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/context_receipt_bigquery_sync/example.yaml",
-      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/context_receipt_bigquery_sync/requirements.txt",
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/context_receipt_sync/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/context_receipt_sync/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/context_receipt_sync/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/context_receipt_sync/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/context_receipt_sync/requirements.txt",
       "icon": "si:googlebigquery",
       "validation": {
         "level": "code",

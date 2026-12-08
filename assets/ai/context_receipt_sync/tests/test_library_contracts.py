@@ -100,7 +100,7 @@ def test_component_with_the_real_dagster_gcp_resource_via_resource_key(comp, sto
     backend.create_dataset("proj.ctx", exists_ok=True)
     resource = _gcp_resource(monkeypatch, backend)
     seed(store, 2)
-    defs = comp.ContextReceiptBigQuerySyncComponent(store_resource_key="receipts", bigquery_resource_key="bigquery", dataset=DS).build_defs(None)
+    defs = comp.ContextReceiptSyncComponent(store_resource_key="receipts", bigquery_resource_key="bigquery", dataset=DS).build_defs(None)
     result = dg.materialize(list(defs.assets), resources={"receipts": store, "bigquery": resource}, raise_on_error=False)
     failures = " ".join(str(e.event_specific_data) for e in result.all_events if e.is_failure)
     assert result.success, failures

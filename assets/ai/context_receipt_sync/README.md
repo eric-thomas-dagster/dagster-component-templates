@@ -1,10 +1,12 @@
-# context_receipt_bigquery_sync
+# context_receipt_sync
 
-Ships **context receipts** from the local SQLite `ContextReceiptStore` into **BigQuery**, so a BigQuery shop can join retrievals, exclusions
-and outcomes with the rest of its warehouse and compute item feedback with SQL.
+Ships **context receipts** from the local SQLite `ContextReceiptStore` into a warehouse, so a warehouse shop can join retrievals, exclusions
+and outcomes with the rest of its data and compute item feedback with SQL. Two destinations, selected by `backend`: `bigquery` (default,
+original behavior, via `dagster_gcp`'s `BigQueryResource`) or `sql` (any SQLAlchemy-reachable database -- Snowflake, Postgres, MySQL,
+Databricks, DuckDB -- via a `sql_url_env_var` connection URL, no Dagster resource required).
 
 ```yaml
-type: dagster_community_components.ContextReceiptBigQuerySyncComponent
+type: dagster_community_components.ContextReceiptSyncComponent
 attributes:
   store_resource_key: context_receipts     # ContextReceiptStoreComponent resource
   bigquery_resource_key: bigquery          # dagster_gcp BigQueryResource
@@ -12,12 +14,22 @@ attributes:
   cron_schedule: "*/10 * * * *"
 ```
 
-## What lands in BigQuery
+```yaml
+type: dagster_community_components.ContextReceiptSyncComponent
+attributes:
+  store_resource_key: context_receipts
+  backend: sql
+  sql_url_env_var: CONTEXT_RECEIPTS_SQL_URL  # e.g. snowflake://user:pass@account/database/schema?warehouse=W&role=R
+  dataset: my_db.my_schema
+  cron_schedule: "*/10 * * * *"
+```
+
+## What lands in the destination
 
 The five canonical receipt tables (DDL created with `IF NOT EXISTS`, identical columns to the store): `context_receipts`,
-`context_receipt_items`, `context_receipt_excluded`, `context_receipt_events` (all event types, `payload_json` as text -- read with `JSON_VALUE`),
-and `context_item_scores` (created, **not** populated: compute feedback/priors in SQL). Plus `context_sync_state(component_name, receipt_cursor, event_cursor, updated_at)`.
-Timestamps are `TIMESTAMP`. Use `table_prefix` to namespace.
+`context_receipt_items`, `context_receipt_excluded`, `context_receipt_events` (all event types, `payload_json` as text -- read with `JSON_VALUE`
+on BigQuery or the destination's own JSON accessor on `sql`), and `context_item_scores` (created, **not** populated: compute feedback/priors in
+SQL). Plus `context_sync_state(component_name, receipt_cursor, event_cursor, updated_at)`. Timestamps are `TIMESTAMP`. Use `table_prefix` to namespace.
 
 ## How it works
 
@@ -82,7 +94,7 @@ Opt-in Insights metrics: add insights_custom_metrics_sync with presets: auto (th
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `asset_name` | `str` | `"context_receipt_bigquery_sync"` | Dagster asset name |
+| `asset_name` | `str` | `"context_receipt_sync"` | Dagster asset name |
 | `group_name` | `str` | `"context"` | Asset group |
 | `description` | `str` | — | Asset description |
 | `owners` | `List[str]` | — | Asset owners (team:name or emails) |

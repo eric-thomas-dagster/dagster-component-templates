@@ -19,7 +19,7 @@ def _load(path: pathlib.Path, name: str) -> ModuleType:
 
 
 def load_component_module() -> ModuleType:
-    return _load(HERE.parent / "component.py", "context_receipt_bigquery_sync_under_test")
+    return _load(HERE.parent / "component.py", "context_receipt_sync_under_test")
 
 
 def load_store_module() -> ModuleType:

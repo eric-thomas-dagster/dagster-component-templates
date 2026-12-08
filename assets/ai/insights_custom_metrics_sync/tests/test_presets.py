@@ -9,7 +9,7 @@ from .conftest import load_component_module
 
 M = load_component_module()
 AI = pathlib.Path(__file__).resolve().parents[2]
-SOURCE = {"agentic_pipeline": "agentic_pipeline", "context_engineering_pipeline": "context_engineering_pipeline", "receipts_sync": "context_receipt_bigquery_sync",
+SOURCE = {"agentic_pipeline": "agentic_pipeline", "context_engineering_pipeline": "context_engineering_pipeline", "receipts_sync": "context_receipt_sync",
           "receipt_outcome_ingestion": "receipt_outcome_ingestion", "rag_pipeline": "rag_pipeline"}
 
 
@@ -68,7 +68,7 @@ def test_checker_rejects_a_key_that_is_not_emitted():
     pats, consts = emitted_numeric_keys(AI / "rag_pipeline" / "component.py")
     assert not _emitted("agentic_cost_usd", pats, consts)
     assert not _emitted("n_steps_typo", pats, consts)
-    assert not _emitted("rows_not_a_table", *emitted_numeric_keys(AI / "context_receipt_bigquery_sync" / "component.py"))
+    assert not _emitted("rows_not_a_table", *emitted_numeric_keys(AI / "context_receipt_sync" / "component.py"))
 
 
 def test_unit_types_match_value_kind():

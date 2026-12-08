@@ -4,7 +4,7 @@
 asset step writes `ASSET_MATERIALIZATION_PLANNED` and `STEP_FAILURE` only, the event log drops the event unless the storage sets `can_store_asset_failure_events`
 (the base class returns `False`), and `report_runless_asset_event` rejects it. A failed asset is visible only as a failed *run*.
 
-**Contract.** When an asset step of agentic_pipeline, context_engineering_pipeline, rag_pipeline, context_receipt_bigquery_sync or receipt_outcome_ingestion
+**Contract.** When an asset step of agentic_pipeline, context_engineering_pipeline, rag_pipeline, context_receipt_sync or receipt_outcome_ingestion
 raises, it first logs an `AssetObservation` (`context.log_event`, partition included) for each asset the step was producing, then re-raises the original
 exception (bare `raise`; emission has its own try/except and can only warn). Metadata, exactly: `failure_status`=`failed`, `failure_reason` (`FAILED_TO_MATERIALIZE`
 `POLICY_VIOLATION` `BUDGET_EXCEEDED` `APPROVAL_REJECTED` `UPSTREAM_ERROR` `UNKNOWN`), `error_class`, `error_message` (redacted, 500 chars), `will_retry`

@@ -1,3 +1,3 @@
-from .component import ContextReceiptBigQuerySyncComponent
+from .component import ContextReceiptSyncComponent
 
-__all__ = ["ContextReceiptBigQuerySyncComponent"]
+__all__ = ["ContextReceiptSyncComponent"]

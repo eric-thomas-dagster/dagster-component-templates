@@ -16,7 +16,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 _BEGIN, _END = "# BEGIN failure-observation contract", "# END failure-observation contract"
 PREFIX = {"agentic_pipeline": "agentic_failures", "context_engineering_pipeline": "context_pipeline_failures", "rag_pipeline": "rag_failures",
-          "context_receipt_bigquery_sync": "receipts_sync_failures", "receipt_outcome_ingestion": "outcome_ingestion_failures"}
+          "context_receipt_sync": "receipts_sync_failures", "receipt_outcome_ingestion": "outcome_ingestion_failures"}
 
 
 def _block(p: Path) -> str:

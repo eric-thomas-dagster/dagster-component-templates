@@ -193,6 +193,12 @@
       "description": "Connect with the vendor's own Python connector, no SQLAlchemy URL needed -- a second alternative to receipts_db_path, needed for Snowflake key-pair auth (a SQLAlchemy URL cannot carry connect_args). Configure at most one of receipts_db_path, receipts_sql_url_env_var, or receipts_sql_connection. See KnowledgeSearchResource.receipts_sql_connection for the full shape.",
       "required": false,
       "default": null
+    },
+    "lancedb_storage_options": {
+      "type": "object",
+      "label": "Lancedb Storage Options",
+      "description": "provider='lancedb' only -- passed through unmodified to lancedb.connect(storage_options=...) (e.g. S3/GCS/Azure credentials for a remote URI). Ignored by every other provider. Not forwarded to the stdio MCP server spawned via mcp_server_resource_key (a dict value has no single-env-var round trip in this component's current env-passthrough shape) -- use the in-process resource_key resource directly, or a local filesystem URI, when running as a stdio server.",
+      "required": false
     }
   }
 }

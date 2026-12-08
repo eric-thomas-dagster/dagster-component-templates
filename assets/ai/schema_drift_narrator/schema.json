@@ -1,0 +1,144 @@
+{
+  "component_type": "dagster_community_components.SchemaDriftNarratorComponent",
+  "description": "Introspects a source and target database schema (e.g. staging vs. prod) and has an LLM narrate what changed in plain English -- tables/columns added or removed, type/nullability/primary-key changes. Also runnable as a stdio MCP tool server so an agent can compare schemas on demand.",
+  "category": "ai",
+  "icon": "GitCompare",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "dict",
+      "description": "{diff, narrative, tables_added, tables_removed, tables_changed} -- also attached as asset materialization metadata"
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Output Dagster asset name.",
+      "required": true
+    },
+    "resource_key": {
+      "type": "string",
+      "default": "schema_drift_narrator",
+      "label": "Resource Key",
+      "description": "Dagster resource key the in-process SchemaDriftNarratorResource is registered under.",
+      "required": false
+    },
+    "mcp_server_resource_key": {
+      "type": "string",
+      "label": "Mcp Server Resource Key",
+      "description": "If set, ALSO registers a stdio MCP-server-shaped resource under this key, built from this component's own settings -- python -m this module, with SCHEMA_DRIFT_* env vars set from source/target connection/dialect/schema/model/api_key_env_var/include_patterns/exclude_patterns. Any mcp_servers-aware component (mcp_tool_call, mcp_tool_picker, the agent components, agentic_pipeline) can then reference it via server_resource_key.",
+      "required": false
+    },
+    "source_connection_string_env_var": {
+      "type": "string",
+      "label": "Source Connection String Env Var",
+      "description": "Env var holding the source database's SQLAlchemy connection URL.",
+      "required": true,
+      "ui:widget": "env_var"
+    },
+    "source_dialect": {
+      "type": "string",
+      "enum": [
+        "postgres",
+        "mysql",
+        "mssql",
+        "oracle",
+        "db2",
+        "snowflake",
+        "redshift",
+        "duckdb"
+      ],
+      "label": "Source Dialect",
+      "description": "Source database dialect.",
+      "required": true
+    },
+    "source_schema": {
+      "type": "string",
+      "label": "Source Schema",
+      "description": "Source schema/namespace to scope introspection to. Omit to introspect every non-system schema the connection can see.",
+      "required": false
+    },
+    "target_connection_string_env_var": {
+      "type": "string",
+      "label": "Target Connection String Env Var",
+      "description": "Env var holding the target database's SQLAlchemy connection URL.",
+      "required": true,
+      "ui:widget": "env_var"
+    },
+    "target_dialect": {
+      "type": "string",
+      "enum": [
+        "postgres",
+        "mysql",
+        "mssql",
+        "oracle",
+        "db2",
+        "snowflake",
+        "redshift",
+        "duckdb"
+      ],
+      "label": "Target Dialect",
+      "description": "Target database dialect.",
+      "required": true
+    },
+    "target_schema": {
+      "type": "string",
+      "label": "Target Schema",
+      "description": "Target schema/namespace to scope introspection to. Omit to introspect every non-system schema the connection can see.",
+      "required": false
+    },
+    "include_patterns": {
+      "type": "array",
+      "label": "Include Patterns",
+      "description": "fnmatch glob patterns against 'schema.table' (case-insensitive) -- only matching tables are compared. Applied before exclude_patterns.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "exclude_patterns": {
+      "type": "array",
+      "label": "Exclude Patterns",
+      "description": "fnmatch glob patterns against 'schema.table' (case-insensitive) -- matching tables are dropped from the comparison.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "model": {
+      "type": "string",
+      "default": "gpt-4o",
+      "label": "Model",
+      "description": "LLM model used to narrate the diff (litellm model string).",
+      "required": false
+    },
+    "api_key_env_var": {
+      "type": "string",
+      "label": "Api Key Env Var",
+      "description": "Env var holding the LLM provider's API key.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Dagster asset group name.",
+      "required": false
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description override.",
+      "required": false
+    },
+    "owners": {
+      "type": "array",
+      "label": "Owners",
+      "description": "Asset owners.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "asset_tags": {
+      "type": "object",
+      "label": "Asset Tags",
+      "description": "Extra asset tags.",
+      "required": false
+    }
+  }
+}

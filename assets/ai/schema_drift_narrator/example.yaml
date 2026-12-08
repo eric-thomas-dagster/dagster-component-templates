@@ -1,0 +1,9 @@
+type: dagster_community_components.SchemaDriftNarratorComponent
+attributes:
+  asset_name: prod_schema_drift
+  source_connection_string_env_var: STAGING_DATABASE_URL
+  source_dialect: postgres
+  target_connection_string_env_var: PROD_DATABASE_URL
+  target_dialect: postgres
+  model: gpt-4o
+  api_key_env_var: OPENAI_API_KEY

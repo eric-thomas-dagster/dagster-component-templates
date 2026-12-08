@@ -215,8 +215,9 @@ plays.
 | `text_metadata_key` | `str` | `"chunk_text"` | Metadata key holding chunk text for non-chromadb stores. Must match write_vector_store's own text_column if it was customized -- and that column must have been included in metadata_columns, since write_vector_store exclu… _(full docs in schema.json + component README)_ |
 | `receipts_db_path` | `str` | — | SQLite file path. When set, search_knowledge records a retrieval receipt per search (chunk ids and scores only, never the query or chunk text) and a new record_feedback(receipt_id, signal, user_id?) tool is exposed so an… _(full docs in schema.json + component README)_ |
 | `receipts_sql_url_env_var` | `str` | — | Env var holding a SQLAlchemy URL -- an alternative to receipts_db_path for Dagster+ Hybrid (a local sqlite file is lost on every redeploy, since agent runs/sensors/the pipeline run in different pods). Configure at most o… _(full docs in schema.json + component README)_ |
-| `receipts_sql_schema` | `str` | — | receipts_sql_url_env_var only -- namespace holding the five receipt tables. |
-| `receipts_sql_table_prefix` | `str` | — | receipts_sql_url_env_var only -- prefix for the five receipt table names. |
+| `receipts_sql_connection` | `Dict[str, Any]` | — | Connect with the vendor's own Python connector, no SQLAlchemy URL needed -- a second alternative to receipts_db_path, needed for Snowflake key-pair auth (a SQLAlchemy URL cannot carry connect_args). Configure at most one… _(full docs in schema.json + component README)_ |
+| `receipts_sql_schema` | `str` | — | receipts_sql_url_env_var/receipts_sql_connection only -- namespace holding the five receipt tables. Must already exist (this writer never issues CREATE SCHEMA). |
+| `receipts_sql_table_prefix` | `str` | — | receipts_sql_url_env_var/receipts_sql_connection only -- prefix for the five receipt table names. |
 | `run_id_template` | `str` | `"{run_id}"` | Template for the KNOWLEDGE_SEARCH_RUN_ID env var set on the stdio MCP server (only when mcp_server_resource_key is also set) -- the calling agent component's own generic {run_id}/{tag.*} substitution resolves it to the r… _(full docs in schema.json + component README)_ |
 | `inspection_asset_name` | `str` | `"knowledge_search_tools"` | Asset key for the inspection asset reporting this server's configured settings. |
 

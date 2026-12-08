@@ -1204,13 +1204,24 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
         description=(
             "Env var holding a SQLAlchemy URL -- an alternative to receipts_db_path for Dagster+ "
             "Hybrid (a local sqlite file is lost on every redeploy, since agent runs/sensors/the "
-            "pipeline run in different pods). Configure at most one of receipts_db_path or "
-            "receipts_sql_url_env_var. See KnowledgeSearchResource.receipts_sql_url_env_var."
+            "pipeline run in different pods). Configure at most one of receipts_db_path, "
+            "receipts_sql_url_env_var, or receipts_sql_connection. See "
+            "KnowledgeSearchResource.receipts_sql_url_env_var."
         ),
         json_schema_extra={"ui:widget": "env_var"},
     )
-    receipts_sql_schema: str = Field(default="", description="receipts_sql_url_env_var only -- namespace holding the five receipt tables.")
-    receipts_sql_table_prefix: str = Field(default="", description="receipts_sql_url_env_var only -- prefix for the five receipt table names.")
+    receipts_sql_connection: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Connect with the vendor's own Python connector, no SQLAlchemy URL needed -- a second "
+            "alternative to receipts_db_path, needed for Snowflake key-pair auth (a SQLAlchemy URL "
+            "cannot carry connect_args). Configure at most one of receipts_db_path, "
+            "receipts_sql_url_env_var, or receipts_sql_connection. See "
+            "KnowledgeSearchResource.receipts_sql_connection for the full shape."
+        ),
+    )
+    receipts_sql_schema: str = Field(default="", description="receipts_sql_url_env_var/receipts_sql_connection only -- namespace holding the five receipt tables. Must already exist (this writer never issues CREATE SCHEMA).")
+    receipts_sql_table_prefix: str = Field(default="", description="receipts_sql_url_env_var/receipts_sql_connection only -- prefix for the five receipt table names.")
     run_id_template: Optional[str] = Field(
         default="{run_id}",
         description=(
@@ -1232,6 +1243,17 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
     @classmethod
     def _coerce_field_shapes(cls, data):
         return coerce_field_shapes(data, lists=("owners",), csv=(), tags=("asset_tags",))
+
+    @model_validator(mode="after")
+    def _validate_receipts_config(self):
+        set_count = sum(bool(x) for x in (self.receipts_db_path, self.receipts_sql_url_env_var, self.receipts_sql_connection))
+        if set_count > 1:
+            raise ValueError(
+                "KnowledgeSearchServerComponent: configure at most one of receipts_db_path, "
+                "receipts_sql_url_env_var, or receipts_sql_connection -- they are mutually "
+                "exclusive alternatives for the same receipt store."
+            )
+        return self
 
     @classmethod
     def get_form_config(cls):
@@ -1260,6 +1282,7 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
             lancedb_storage_options=self.lancedb_storage_options,
             receipts_db_path=self.receipts_db_path,
             receipts_sql_url_env_var=self.receipts_sql_url_env_var,
+            receipts_sql_connection=self.receipts_sql_connection,
             receipts_sql_schema=self.receipts_sql_schema,
             receipts_sql_table_prefix=self.receipts_sql_table_prefix,
         )
@@ -1293,6 +1316,18 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
                     mcp_env["KNOWLEDGE_SEARCH_RECEIPTS_SQL_SCHEMA"] = self.receipts_sql_schema
                 if self.receipts_sql_table_prefix:
                     mcp_env["KNOWLEDGE_SEARCH_RECEIPTS_SQL_TABLE_PREFIX"] = self.receipts_sql_table_prefix
+            sql_connection_env_names: List[str] = []
+            if self.receipts_sql_connection:
+                # The dict itself only ever carries *_env_var NAMES, never secret values, so it's
+                # safe to JSON-encode directly into mcp_env -- but every referenced name (e.g.
+                # private_key_env_var) must ALSO be added to live_env_passthrough below, or the
+                # real secret never reaches the subprocess's actual environment.
+                mcp_env["KNOWLEDGE_SEARCH_RECEIPTS_SQL_CONNECTION_JSON"] = json.dumps(self.receipts_sql_connection, sort_keys=True)
+                sql_connection_env_names = sql_connection_env_var_names(self.receipts_sql_connection)
+                if self.receipts_sql_schema:
+                    mcp_env["KNOWLEDGE_SEARCH_RECEIPTS_SQL_SCHEMA"] = self.receipts_sql_schema
+                if self.receipts_sql_table_prefix:
+                    mcp_env["KNOWLEDGE_SEARCH_RECEIPTS_SQL_TABLE_PREFIX"] = self.receipts_sql_table_prefix
             if self.embed_api_key_env_var:
                 mcp_env["KNOWLEDGE_SEARCH_EMBED_API_KEY_ENV_VAR"] = self.embed_api_key_env_var
             if self.run_id_template:
@@ -1309,7 +1344,7 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
                 # search time no matter how the component itself is configured. The SAME applies
                 # to receipts_sql_url_env_var: mcp_env above carries only its NAME (not a secret),
                 # so the actual URL value must also be passed through here.
-                live_env_passthrough=[v for v in (self.api_key_env_var, self.embed_api_key_env_var, self.receipts_sql_url_env_var) if v],
+                live_env_passthrough=[v for v in (self.api_key_env_var, self.embed_api_key_env_var, self.receipts_sql_url_env_var) if v] + sql_connection_env_names,
             )
 
         tags = dict(self.asset_tags or {})
@@ -1322,6 +1357,7 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
         knowledge_base = self.knowledge_base
         receipts_db_path = self.receipts_db_path
         receipts_sql_url_env_var = self.receipts_sql_url_env_var
+        receipts_sql_connection = self.receipts_sql_connection
         receipts_sql_schema, receipts_sql_table_prefix = self.receipts_sql_schema, self.receipts_sql_table_prefix
 
         @asset(
@@ -1338,7 +1374,7 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
                                     "{chunks: [{chunk_id, text, score, source, doc_id}, ...]} on success, or "
                                     "{error: ...} naming exactly what's misconfigured.",
             }
-            if receipts_db_path or receipts_sql_url_env_var:
+            if receipts_db_path or receipts_sql_url_env_var or receipts_sql_connection:
                 tool_names.append("record_feedback")
                 tool_descriptions["record_feedback"] = (
                     "Record an outcome (thumbs_up/thumbs_down/accepted/edited/escalated/reopened/"
@@ -1364,11 +1400,14 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
                 else:
                     md["retrievals_recorded"] = MetadataValue.int(0)
                     md["outcomes_recorded"] = MetadataValue.int(0)
-            elif receipts_sql_url_env_var:
-                md["receipts_sql_url_env_var"] = MetadataValue.text(receipts_sql_url_env_var)
+            elif receipts_sql_url_env_var or receipts_sql_connection:
+                if receipts_sql_url_env_var:
+                    md["receipts_sql_url_env_var"] = MetadataValue.text(receipts_sql_url_env_var)
+                else:
+                    md["receipts_sql_connection_kind"] = MetadataValue.text(str(receipts_sql_connection.get("kind")))
                 counts = _build_receipt_writer(
-                    sql_url_env_var=receipts_sql_url_env_var, sql_schema=receipts_sql_schema,
-                    sql_table_prefix=receipts_sql_table_prefix,
+                    sql_url_env_var=receipts_sql_url_env_var, sql_connection=receipts_sql_connection,
+                    sql_schema=receipts_sql_schema, sql_table_prefix=receipts_sql_table_prefix,
                 ).counts()
                 md["retrievals_recorded"] = MetadataValue.int(counts["retrievals"])
                 md["outcomes_recorded"] = MetadataValue.int(counts["outcomes"])
@@ -1457,7 +1496,12 @@ def main(argv: Optional[List[str]] = None) -> None:
     KNOWLEDGE_SEARCH_DEMO_MODE (default 0; provider=s3vectors only),
     KNOWLEDGE_SEARCH_RECEIPTS_DB_PATH (optional -- enables receipt recording + record_feedback),
     KNOWLEDGE_SEARCH_RECEIPTS_SQL_URL_ENV_VAR / _SQL_SCHEMA / _SQL_TABLE_PREFIX (optional --
-    alternative to KNOWLEDGE_SEARCH_RECEIPTS_DB_PATH for Dagster+ Hybrid; at most one of the two),
+    alternative to KNOWLEDGE_SEARCH_RECEIPTS_DB_PATH for Dagster+ Hybrid; at most one of this,
+    receipts_db_path, or receipts_sql_connection), KNOWLEDGE_SEARCH_RECEIPTS_SQL_CONNECTION_JSON
+    (optional -- a JSON-encoded receipts_sql_connection dict, a second alternative needed for
+    Snowflake key-pair auth, which a SQLAlchemy URL cannot carry; every *_env_var name it
+    references, e.g. private_key_env_var, must be in this subprocess's own live_env_passthrough or
+    the real secret never reaches it),
     KNOWLEDGE_SEARCH_RUN_ID (optional -- stamped onto each receipt's dagster_run_id column),
     KNOWLEDGE_SEARCH_KNOWLEDGE_BASE (optional -- the knowledge base's own identifying asset key;
     falls back to KNOWLEDGE_SEARCH_COLLECTION_NAME when unset)."""
@@ -1480,6 +1524,10 @@ def main(argv: Optional[List[str]] = None) -> None:
         demo_mode=os.environ.get("KNOWLEDGE_SEARCH_DEMO_MODE", "0") != "0",
         receipts_db_path=os.environ.get("KNOWLEDGE_SEARCH_RECEIPTS_DB_PATH"),
         receipts_sql_url_env_var=os.environ.get("KNOWLEDGE_SEARCH_RECEIPTS_SQL_URL_ENV_VAR"),
+        receipts_sql_connection=(
+            json.loads(os.environ["KNOWLEDGE_SEARCH_RECEIPTS_SQL_CONNECTION_JSON"])
+            if os.environ.get("KNOWLEDGE_SEARCH_RECEIPTS_SQL_CONNECTION_JSON") else None
+        ),
         receipts_sql_schema=os.environ.get("KNOWLEDGE_SEARCH_RECEIPTS_SQL_SCHEMA", ""),
         receipts_sql_table_prefix=os.environ.get("KNOWLEDGE_SEARCH_RECEIPTS_SQL_TABLE_PREFIX", ""),
         run_id=os.environ.get("KNOWLEDGE_SEARCH_RUN_ID"),

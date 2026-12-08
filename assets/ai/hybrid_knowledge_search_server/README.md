@@ -185,8 +185,9 @@ id counts the overlap fraction was computed from.
 | `max_results` | `int` | `50` | Cap on rows returned by any list-returning method. |
 | `receipts_db_path` | `str` | — | SQLite file path. When set, search() records a retrieval receipt per call with a vector component (mode='vector' or 'hybrid') and a new record_feedback(receipt_id, signal, user_id?) tool is exposed. Quarantined chunks ar… _(full docs in schema.json + component README)_ |
 | `receipts_sql_url_env_var` | `str` | — | Env var holding a SQLAlchemy URL -- an alternative to receipts_db_path for Dagster+ Hybrid (a local sqlite file is lost on every redeploy, since agent runs/sensors/the pipeline run in different pods). Configure at most o… _(full docs in schema.json + component README)_ |
-| `receipts_sql_schema` | `str` | — | receipts_sql_url_env_var only -- namespace holding the five receipt tables. |
-| `receipts_sql_table_prefix` | `str` | — | receipts_sql_url_env_var only -- prefix for the five receipt table names. |
+| `receipts_sql_connection` | `Dict[str, Any]` | — | Connect with the vendor's own Python connector, no SQLAlchemy URL needed -- a second alternative to receipts_db_path, needed for Snowflake key-pair auth (a SQLAlchemy URL cannot carry connect_args). Configure at most one… _(full docs in schema.json + component README)_ |
+| `receipts_sql_schema` | `str` | — | receipts_sql_url_env_var/receipts_sql_connection only -- namespace holding the five receipt tables. Must already exist (this writer never issues CREATE SCHEMA). |
+| `receipts_sql_table_prefix` | `str` | — | receipts_sql_url_env_var/receipts_sql_connection only -- prefix for the five receipt table names. |
 | `run_id_template` | `str` | `"{run_id}"` | Template for the HYBRID_KG_SEARCH_RUN_ID env var set on the stdio MCP server (only when mcp_server_resource_key is also set) -- the calling agent component's own generic {run_id}/{tag.*} substitution resolves it to the r… _(full docs in schema.json + component README)_ |
 | `inspection_asset_name` | `str` | `"hybrid_knowledge_search_tools"` | Asset key for the inspection asset reporting this server's configured settings and the corpus-overlap check. |
 

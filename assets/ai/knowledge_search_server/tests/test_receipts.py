@@ -196,7 +196,7 @@ def test_record_feedback_unknown_signal_without_value_raises(mod, monkeypatch, t
 
 def test_record_feedback_without_receipts_db_path_raises(mod):
     resource = mod.KnowledgeSearchResource(provider="chromadb", collection_name="kb")
-    with pytest.raises(ValueError, match="receipts_db_path/receipts_sql_url_env_var is not configured"):
+    with pytest.raises(ValueError, match="receipts_db_path/receipts_sql_url_env_var/receipts_sql_connection is not configured"):
         resource.record_feedback("some-receipt-id", "thumbs_up")
 
 

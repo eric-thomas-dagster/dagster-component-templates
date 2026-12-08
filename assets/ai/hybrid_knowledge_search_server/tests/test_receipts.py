@@ -235,7 +235,7 @@ def test_record_feedback_records_an_outcome(mod, monkeypatch, tmp_path):
 
 def test_record_feedback_without_receipts_db_path_raises(mod):
     resource = _resource(mod)
-    with pytest.raises(ValueError, match="receipts_db_path/receipts_sql_url_env_var is not configured"):
+    with pytest.raises(ValueError, match="receipts_db_path/receipts_sql_url_env_var/receipts_sql_connection is not configured"):
         resource.record_feedback("some-id", "thumbs_up")
 
 

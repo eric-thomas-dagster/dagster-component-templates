@@ -463,3 +463,93 @@ def test_run_explicit_statement_list(mod, db_url):
     result = resource.run(["SELECT id FROM users ORDER BY id"])
 
     assert result == [{"id": 1}, {"id": 2}]
+
+
+def test_run_handler_fetchall_returns_tuples_not_dicts(mod, db_url):
+    """handler=lambda cur: cur.fetchall() matches Airflow's DbApiHook.run(handler=
+    fetch_all_handler) -- a raw DBAPI cursor's fetchall() returns tuples."""
+    resource = mod.SQLUrlResource(connection_url=db_url)
+    _seed(resource, mod)
+
+    rows = resource.run(
+        "SELECT id, name FROM users ORDER BY id",
+        handler=lambda cur: cur.fetchall(),
+    )
+
+    assert rows == [(1, "Ada"), (2, "Bea")]
+    assert all(isinstance(r, tuple) for r in rows)
+
+
+def test_run_handler_fetchone(mod, db_url):
+    resource = mod.SQLUrlResource(connection_url=db_url)
+    _seed(resource, mod)
+
+    row = resource.run(
+        "SELECT id, name FROM users ORDER BY id",
+        handler=lambda cur: cur.fetchone(),
+    )
+
+    assert row == (1, "Ada")
+
+
+def test_run_handler_multi_statement_return_last_false(mod, db_url):
+    resource = mod.SQLUrlResource(connection_url=db_url)
+    _seed(resource, mod)
+
+    results = resource.run(
+        [
+            "SELECT id FROM users WHERE id = 1",
+            "SELECT id FROM users WHERE id = 2",
+        ],
+        handler=lambda cur: cur.fetchall(),
+        return_last=False,
+    )
+
+    assert results == [[(1,)], [(2,)]]
+
+
+def test_run_handler_with_positional_params(mod, db_url):
+    resource = mod.SQLUrlResource(connection_url=db_url)
+    _seed(resource, mod)
+
+    row = resource.run(
+        "SELECT id, name FROM users WHERE id = ?",
+        parameters=(2,),
+        handler=lambda cur: cur.fetchone(),
+    )
+
+    assert row == (2, "Bea")
+
+
+def test_run_handler_ddl_commits_by_default(mod, db_url):
+    resource = mod.SQLUrlResource(connection_url=db_url)
+
+    resource.run("CREATE TABLE t9 (id INTEGER)", handler=lambda cur: None)
+    resource.execute("INSERT INTO t9 (id) VALUES (1)")
+    rows = resource.execute("SELECT id FROM t9")
+
+    assert rows == [{"id": 1}]
+
+
+def test_run_handler_autocommit_false_does_not_persist(mod, db_url):
+    resource = mod.SQLUrlResource(connection_url=db_url)
+    resource.execute("CREATE TABLE t10 (id INTEGER)")
+
+    resource.run(
+        "INSERT INTO t10 (id) VALUES (1)",
+        handler=lambda cur: None,
+        autocommit=False,
+    )
+
+    rows = resource.execute("SELECT id FROM t10")
+    assert rows == []
+
+
+def test_run_no_handler_is_unchanged_dict_rows(mod, db_url):
+    """handler=None (the default) must stay byte-identical to pre-existing behavior."""
+    resource = mod.SQLUrlResource(connection_url=db_url)
+    _seed(resource, mod)
+
+    rows = resource.run("SELECT id, name FROM users ORDER BY id")
+
+    assert rows == [{"id": 1, "name": "Ada"}, {"id": 2, "name": "Bea"}]

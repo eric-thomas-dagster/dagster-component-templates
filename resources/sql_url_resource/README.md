@@ -24,8 +24,9 @@ connection string from separate host/database/user/password fields.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `connection_url` | `str` | — | Full SQLAlchemy connection URL (literal), e.g. 'postgresql://user:pass@host:5432/dbname'. Set this OR connection_url_env_var. |
+| `connection_url` | `str` | — | Full SQLAlchemy connection URL (literal), e.g. 'postgresql://user:pass@host:5432/dbname'. Set this OR connection_url_env_var OR connection_uri_env_var. |
 | `connection_url_env_var` | `str` | — | Env var holding the full connection URL. Set this OR connection_url. |
+| `connection_uri_env_var` | `str` | — | Alias for connection_url_env_var, named to match this repo's other resources' Airflow-style 'connection_uri_env_var' field -- a SQLAlchemy connection URL already IS the native 'connection URI' shape for this resource, so… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 

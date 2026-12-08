@@ -1,6 +1,6 @@
 """SQL URL Resource component."""
 import re
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Callable, Dict, List, Optional, Union
 
 import dagster as dg
 from pydantic import Field
@@ -282,6 +282,7 @@ class SQLUrlResource(dg.ConfigurableResource):
         parameters: Optional[Union[Dict[str, Any], List[Any], tuple]] = None,
         autocommit: Optional[bool] = None,
         return_last: bool = True,
+        handler: Optional[Callable[[Any], Any]] = None,
     ):
         """Run a single statement, or a `;`-separated multi-statement string (or an
         explicit list of statements) -- matching Airflow's `DbApiHook.run()`.
@@ -292,6 +293,25 @@ class SQLUrlResource(dg.ConfigurableResource):
         (possibly empty) list of rows if it did -- same `None`-vs-`[]` distinction as
         `execute()`. The same `parameters` are applied to every statement when given
         (accepts `:name` or `%(name)s`-style dicts, same as `execute()`).
+
+        `handler`, if given, receives the raw DBAPI cursor right after each
+        statement executes -- matching Airflow's `DbApiHook.run(..., handler=...)`,
+        whose own built-in handlers are plain `lambda cur: cur.fetchall()` /
+        `lambda cur: cur.fetchone()`. Its return value replaces this resource's own
+        dict-row result for that statement, so pass e.g. `lambda cur: cur.fetchall()`
+        for Airflow-identical tuple rows (a DBAPI cursor's `fetchall()` returns
+        plain tuples, not dicts), or any other cursor-consuming callable. This path
+        bypasses `execute()`/`execute_many()` entirely and runs each statement
+        directly against the raw DBAPI cursor (`engine.raw_connection()`), so
+        `%(name)s`-style named params are NOT auto-translated to `:name` here --
+        pass `parameters` in whatever paramstyle your driver's DBAPI module expects
+        (same requirement Airflow's own `handler=` path has). `autocommit` defaults
+        to `True` here too (not Airflow's own `False` default), to stay consistent
+        with every other method on this resource rather than silently flipping
+        behavior depending on whether `handler` is set.
+
+        `handler=None` (the default) is unchanged: dict rows via this resource's
+        own `execute()`/`execute_many()`, exactly as before this parameter existed.
 
         Splitting a string on `;` is a plain text split, not a SQL parser -- a
         statement containing a literal `;` inside a quoted string literal will split
@@ -304,6 +324,28 @@ class SQLUrlResource(dg.ConfigurableResource):
             statements = list(sql)
         if not statements:
             return None if return_last else []
+
+        if handler is not None:
+            engine = self.get_engine()
+            raw_conn = engine.raw_connection()
+            try:
+                cursor = raw_conn.cursor()
+                try:
+                    results = []
+                    for stmt in statements:
+                        if parameters is not None:
+                            cursor.execute(stmt, parameters)
+                        else:
+                            cursor.execute(stmt)
+                        results.append(handler(cursor))
+                    if autocommit if autocommit is not None else True:
+                        raw_conn.commit()
+                finally:
+                    cursor.close()
+            finally:
+                raw_conn.close()
+            return results[-1] if return_last else results
+
         if len(statements) == 1:
             rows = self.execute(statements[0], params=parameters, autocommit=autocommit if autocommit is not None else True)
             return rows if return_last else [rows]

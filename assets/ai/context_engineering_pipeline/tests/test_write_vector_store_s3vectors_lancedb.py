@@ -97,6 +97,111 @@ def test_lancedb_replace_sources_deletes_orphaned_chunks(mod, tmp_path):
     assert set(tbl.to_pandas()["chunk_id"]) == {"d1_0"}
 
 
+# ── Hooli feedback: vector dtype, feedback-column schema evolution, quarantine exclude ──────
+
+@requires_lancedb
+def test_lancedb_vector_column_is_always_a_fixed_size_list_never_a_variable_list(mod, tmp_path):
+    """The real reported bug (reuse_from + LanceDB): without an explicit cast, LanceDB's own
+    create_table()/merge_insert() INFER the vector column's shape from a modal-list-length heuristic
+    over a peeked sample (lancedb.table._infer_target_schema) -- a heuristic that only runs on a
+    brand-new table and silently leaves the column as a plain variable-length list<double> whenever
+    it doesn't land cleanly. A variable list can never be searched ("There is no vector column in the
+    data"). A tiny single-row batch is the simplest case that can trip an inference heuristic, so it's
+    exercised here directly against the real schema this op produces -- not a mock."""
+    import lancedb
+    import pyarrow as pa
+
+    step = {"op": "write_vector_store", "provider": "lancedb",
+            "connection_string": str(tmp_path / "lance"), "collection_name": "kb"}
+    mod._do_write_vector_store(_df(["c1"], ["only one row"], [[0.1, 0.2, 0.3]]), step, "source_id", Ctx)
+
+    db = lancedb.connect(str(tmp_path / "lance"))
+    tbl = db.open_table("kb")
+    assert pa.types.is_fixed_size_list(tbl.schema.field("vector").type)
+    assert tbl.schema.field("vector").type.list_size == 3
+    # And it must actually be searchable, not just correctly typed.
+    hits = tbl.search([0.1, 0.2, 0.3]).limit(1).to_pandas()
+    assert hits.iloc[0]["chunk_id"] == "c1"
+
+
+@requires_lancedb
+def test_lancedb_reuse_from_roundtrip_keeps_a_searchable_fixed_size_vector(mod, tmp_path):
+    """End-to-end: embed with reuse_from pointed at a real lancedb table, write the (partially
+    reused) result back -- the exact reuse_from + LanceDB path Hooli reported broken. Must stay
+    searchable after the second write, not degrade into a variable-length list."""
+    import lancedb
+
+    conn = str(tmp_path / "lance")
+    write_step = {"op": "write_vector_store", "provider": "lancedb", "connection_string": conn, "collection_name": "kb"}
+    d1 = _df(["c1", "c2"], ["alpha", "beta"], [[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]])
+    d1["embedding_model"] = "all-MiniLM-L6-v2"
+    mod._do_write_vector_store(d1, write_step, "source_id", Ctx)
+
+    embed_step = {"op": "embed", "provider": "sentence_transformers",
+                  "reuse_from": {"provider": "lancedb", "connection_string": conn, "collection_name": "kb"}}
+    d2 = pd.DataFrame({
+        "chunk_id": ["c1", "c2"], "chunk_text": ["alpha", "beta"],
+        "content_hash": [hashlib.sha256(t.encode()).hexdigest() for t in ["alpha", "beta"]],
+        "source_id": ["c1", "c2"],
+    })
+    out_embed = mod._do_embed(d2, embed_step, Ctx)
+    assert out_embed.attrs["stats"]["embeddings_reused"] == 2  # both chunks were already indexed, nothing re-embedded
+    mod._do_write_vector_store(out_embed, write_step, "source_id", Ctx)
+
+    db = lancedb.connect(conn)
+    tbl = db.open_table("kb")
+    import pyarrow as pa
+    assert pa.types.is_fixed_size_list(tbl.schema.field("vector").type)
+    hits = tbl.search([0.1, 0.2, 0.3]).limit(2).to_pandas()
+    assert set(hits["chunk_id"]) == {"c1", "c2"}
+
+
+@requires_lancedb
+def test_lancedb_gains_feedback_columns_on_a_table_built_before_receipts_was_enabled(mod, tmp_path):
+    """Item 4: a table first built WITHOUT receipts: (no feedback_* columns) must not crash on the
+    next rebuild once receipts: gets enabled -- previously: ValueError: Field 'feedback_retrievals'
+    not found in target schema, because merge_insert refuses a write whose data has a field the
+    target table's schema doesn't have yet."""
+    step = {"op": "write_vector_store", "provider": "lancedb",
+            "connection_string": str(tmp_path / "lance"), "collection_name": "kb"}
+    mod._do_write_vector_store(_df(["c1", "c2"], ["a", "b"], [[1.0, 0.0], [0.0, 1.0]]), step, "source_id", Ctx)
+
+    df_with_feedback = _df(["c1", "c2"], ["a", "b"], [[1.0, 0.0], [0.0, 1.0]])
+    df_with_feedback["feedback_retrievals"] = [5, 0]
+    df_with_feedback["feedback_rated"] = [2, 0]
+    df_with_feedback["feedback_mean_outcome"] = [0.5, 0.0]
+    out = mod._do_write_vector_store(df_with_feedback, step, "source_id", Ctx)
+    assert out.attrs["stats"]["upserted"] == 2
+
+    import lancedb
+    db = lancedb.connect(str(tmp_path / "lance"))
+    tbl = db.open_table("kb")
+    assert "feedback_retrievals" in tbl.schema.names
+    rows = tbl.to_pandas().set_index("chunk_id")
+    assert rows.loc["c1", "feedback_retrievals"] == 5
+
+
+@requires_lancedb
+def test_lancedb_quarantine_exclude_deletes_the_purged_chunk_ids(mod, tmp_path):
+    """Item 6: receipts.quarantine.mode='exclude' is no longer chromadb-only -- the write step
+    deletes chunks named in step['_purge_chunk_ids'] (the same mechanism the pipeline's receipts
+    logic already uses for chromadb) from a real lancedb table."""
+    step = {"op": "write_vector_store", "provider": "lancedb",
+            "connection_string": str(tmp_path / "lance"), "collection_name": "kb"}
+    mod._do_write_vector_store(_df(["c1", "c2", "c3"], ["a", "b", "c"], [[1.0, 0.0], [0.0, 1.0], [1.0, 1.0]]), step, "source_id", Ctx)
+
+    step_with_purge = dict(step, _purge_chunk_ids=["c2"])
+    out = mod._do_write_vector_store(
+        _df(["c1", "c3"], ["a", "c"], [[1.0, 0.0], [1.0, 1.0]]), step_with_purge, "source_id", Ctx,
+    )
+    assert out.attrs["stats"]["quarantined_deleted"] == 1
+
+    import lancedb
+    db = lancedb.connect(str(tmp_path / "lance"))
+    tbl = db.open_table("kb")
+    assert set(tbl.to_pandas()["chunk_id"]) == {"c1", "c3"}
+
+
 # ── s3vectors: boto3 mocked (needs a real AWS account otherwise) ────────────
 
 def _fake_s3vectors_client():

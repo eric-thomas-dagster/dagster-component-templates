@@ -1747,8 +1747,12 @@ def _do_write_vector_store(df: pd.DataFrame, step: dict, id_column: str, context
     upsert with a warning when sync_mode isn't already 'upsert'. provider='s3vectors' requires
     `vector_bucket_name` and `aws_region` (real AWS S3 Vectors API: CreateVectorBucket/CreateIndex/
     PutVectors). provider='lancedb' (embedded, local/on-disk -- no account or API key needed) stores
-    the embedding under a fixed 'vector' column and supports real sync (merge_insert for upsert,
-    SQL-predicate delete for orphan cleanup), same as chromadb."""
+    the embedding under a fixed-size float32 'vector' column (explicitly typed, never left to
+    LanceDB's own best-effort inference) and supports real sync (merge_insert for upsert,
+    SQL-predicate delete for orphan cleanup), same as chromadb; it also supports
+    receipts.quarantine.mode='exclude' (deletes the quarantined chunks by id) and evolves its schema
+    automatically the first time a new metadata column (most commonly a feedback_* column) appears on
+    a table built before it existed."""
     provider = step.get("provider", "chromadb")
     text_column = step.get("text_column", "chunk_text")
     embedding_column = step.get("embedding_column", "embedding")
@@ -1940,6 +1944,7 @@ def _do_write_vector_store(df: pd.DataFrame, step: dict, id_column: str, context
     elif provider == "lancedb":
         try:
             import lancedb
+            import pyarrow as pa
         except ImportError:
             raise ImportError("write_vector_store op provider='lancedb' requires: pip install lancedb")
         connection_string = step.get("connection_string") or "./lancedb_data"
@@ -1947,12 +1952,37 @@ def _do_write_vector_store(df: pd.DataFrame, step: dict, id_column: str, context
         db_conn = lancedb.connect(connection_string)
         write_df = pd.DataFrame(metadatas)
         write_df[text_column] = df[text_column].astype(str).values
-        write_df["vector"] = [[float(x) for x in v] for v in df[embedding_column]]
-        try:
+        vectors = [[float(x) for x in v] for v in df[embedding_column]]
+        # Build an explicit pyarrow Table with the vector column cast to a fixed-size float32 list,
+        # instead of handing LanceDB a plain pandas DataFrame and letting it GUESS the column's shape.
+        # LanceDB's own guess (lancedb.table._infer_target_schema) picks the modal list length across
+        # a peeked sample and only applies to a brand-new table; when that heuristic doesn't land
+        # cleanly (a small or uneven batch, an all-null sample, ...) it silently leaves "vector" as a
+        # plain variable-length list<double> -- a shape that can never be searched ("There is no
+        # vector column in the data") -- and every later merge_insert then keeps casting back into
+        # that same broken shape forever, since the target schema is now permanently wrong. Being
+        # explicit here removes the guessing (and the bug) entirely, regardless of batch shape.
+        meta_table = pa.Table.from_pandas(write_df[[c for c in write_df.columns if c != "vector"]], preserve_index=False)
+        vector_dim = len(vectors[0]) if vectors else 0
+        if vector_dim:
+            flat = [x for row in vectors for x in row]
+            vector_arr = pa.FixedSizeListArray.from_arrays(pa.array(flat, type=pa.float32()), vector_dim)
+        else:
+            vector_arr = pa.array(vectors, type=pa.list_(pa.float32()))
+        write_table = meta_table.append_column(pa.field("vector", vector_arr.type), vector_arr)
+
+        if table_name in list(db_conn.list_tables()):
             tbl = db_conn.open_table(table_name)
-            tbl.merge_insert("chunk_id").when_matched_update_all().when_not_matched_insert_all().execute(write_df)
-        except ValueError:
-            tbl = db_conn.create_table(table_name, write_df)
+            # Schema evolution: a column in THIS write that predates the existing table (most commonly
+            # a feedback_* column, the first time receipts: is enabled on a table built before that)
+            # makes merge_insert fail outright with "Field '<name>' not found in target schema" --
+            # add it to the target first (LanceDB null-initializes it for every existing row).
+            missing = [f for f in write_table.schema if f.name not in tbl.schema.names]
+            if missing:
+                tbl.add_columns(pa.schema(missing))
+            tbl.merge_insert("chunk_id").when_matched_update_all().when_not_matched_insert_all().execute(write_table)
+        else:
+            tbl = db_conn.create_table(table_name, write_table)
         orphans_deleted = 0
         if sync_mode in ("replace_sources", "replace_all"):
             before = len(tbl)
@@ -1965,6 +1995,16 @@ def _do_write_vector_store(df: pd.DataFrame, step: dict, id_column: str, context
             tbl.delete(predicate)
             orphans_deleted = before - len(tbl)
         stats["orphans_deleted"] = orphans_deleted
+        # Chunks the receipts feedback quarantined (mode: exclude) are deleted by id, mirroring chromadb's
+        # own _purge_chunk_ids handling above -- LanceDB supports delete-by-predicate the same way.
+        purge = [i for i in (step.get("_purge_chunk_ids") or []) if i not in new_ids]
+        if purge:
+            before_purge = len(tbl)
+            quoted_purge = ",".join("'" + i.replace("'", "''") + "'" for i in purge) or "''"
+            tbl.delete(f"chunk_id IN ({quoted_purge})")
+            stats["quarantined_deleted"] = before_purge - len(tbl)
+        else:
+            stats["quarantined_deleted"] = 0
         context.log.info(
             f"write_vector_store: upserted {len(df)} chunks into lancedb table {table_name!r} at "
             f"{connection_string!r} ({sync_mode}); removed {orphans_deleted} stale chunk(s)"
@@ -3289,9 +3329,9 @@ def _validate_receipts(cfg: Dict[str, Any], steps_cfg: List[dict], execution_mod
             raise ValueError("receipts.quarantine.mean_outcome_below must be in [-1, 1]")
         if q["mode"] not in ("flag", "exclude"):
             raise ValueError("receipts.quarantine.mode must be 'flag' or 'exclude'")
-        if q["mode"] == "exclude" and not sql_mode and any(w.get("provider", "chromadb") != "chromadb" for w in writes):
-            raise ValueError("receipts.quarantine.mode=exclude is supported for the chromadb provider only (it deletes the chunks by id); "
-                             "use mode: flag with other providers")
+        if q["mode"] == "exclude" and not sql_mode and any(w.get("provider", "chromadb") not in ("chromadb", "lancedb") for w in writes):
+            raise ValueError("receipts.quarantine.mode=exclude is supported for the chromadb and lancedb providers only (both can delete "
+                             "chunks by id); use mode: flag with other providers")
         out["quarantine"] = q
     if not -1 <= float(out.setdefault("rewrite_below", -0.3)) <= 1:
         raise ValueError("receipts.rewrite_below must be in [-1, 1]")

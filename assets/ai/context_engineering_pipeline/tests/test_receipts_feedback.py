@@ -233,7 +233,7 @@ def test_exclude_needs_a_provider_that_can_delete_by_id_and_sql_mode_receipts_ne
     steps = [{"id": "chunks", "op": "chunk"}, {"id": "embedded", "op": "embed", "provider": "litellm", "model": "m"},
              {"id": "indexed", "op": "write_vector_store", "provider": "qdrant", "collection_name": "c"}]
     comp = _component(mod, tmp_path, steps=steps, receipts={"resource_key": KEY, "quarantine": {"mode": "exclude"}})
-    with pytest.raises(ValueError, match="chromadb provider only"):
+    with pytest.raises(ValueError, match="chromadb and lancedb providers only"):
         comp.build_defs(None)
     _component(mod, tmp_path, steps=steps, receipts={"resource_key": KEY, "quarantine": {"mode": "flag"}}).build_defs(None)  # flag is fine anywhere
     comp = mod.ContextEngineeringPipelineComponent(

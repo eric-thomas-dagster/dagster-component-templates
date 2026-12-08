@@ -79,7 +79,7 @@ def test_missing_gated_asset_keys_raises_a_clear_error(tmp_path):
 def test_gate_mode_overrides_naming_an_unknown_asset_raises(tmp_path):
     import pytest
     with pytest.raises(ValueError, match="gate_mode_overrides"):
-        _build(tmp_path, gated_asset_keys=["analyst_agent"], gate_mode_overrides={"some_other_asset": "always_require_receipt"})
+        _build(tmp_path, gated_asset_keys=["analyst_agent"], gate_mode_overrides={"some_other_asset": "always_require_artifact"})
 
 
 def test_tool_calls_mode_default_behaves_exactly_as_the_single_asset_case_did(tmp_path):
@@ -90,15 +90,15 @@ def test_tool_calls_mode_default_behaves_exactly_as_the_single_asset_case_did(tm
     )
     defs = _build(tmp_path, gated_asset_keys=["analyst_agent"], gated_tool_patterns=["run_query"])
     exec_result = _run_gate_for(defs, instance, "analyst_agent")
-    assert exec_result.success is False  # gated tool called, no receipt yet -> fails
+    assert exec_result.success is False  # gated tool called, no artifact yet -> fails
 
 
-def test_always_require_receipt_mode_fails_with_no_receipt_even_with_no_tool_calls_metadata(tmp_path):
+def test_always_require_artifact_mode_fails_with_no_artifact_even_with_no_tool_calls_metadata(tmp_path):
     instance = dg.DagsterInstance.ephemeral()
     _materialize_plain(instance, "pipeline_step")
     defs = _build(
         tmp_path, gated_asset_keys=["pipeline_step"],
-        gate_mode_overrides={"pipeline_step": "always_require_receipt"},
+        gate_mode_overrides={"pipeline_step": "always_require_artifact"},
     )
     exec_result = _run_gate_for(defs, instance, "pipeline_step")
     assert exec_result.success is False
@@ -106,7 +106,7 @@ def test_always_require_receipt_mode_fails_with_no_receipt_even_with_no_tool_cal
     assert evaluation.passed is False
 
 
-def test_always_require_receipt_mode_passes_once_an_accepted_receipt_exists_for_that_run(tmp_path):
+def test_always_require_artifact_mode_passes_once_an_accepted_artifact_exists_for_that_run(tmp_path):
     instance = dg.DagsterInstance.ephemeral()
     run_id = _materialize_plain(instance, "pipeline_step")
     tools = mod.CheckpointTools(ledger=str(tmp_path))
@@ -118,18 +118,18 @@ def test_always_require_receipt_mode_passes_once_an_accepted_receipt_exists_for_
 
     defs = _build(
         tmp_path, gated_asset_keys=["pipeline_step"],
-        gate_mode_overrides={"pipeline_step": "always_require_receipt"},
+        gate_mode_overrides={"pipeline_step": "always_require_artifact"},
     )
     exec_result = _run_gate_for(defs, instance, "pipeline_step")
     assert exec_result.success
     evaluation = _evaluation(exec_result)
     assert evaluation.passed is True
-    assert submitted["receipt_id"] in evaluation.metadata["accepted_receipt_ids"].value
+    assert submitted["artifact_id"] in evaluation.metadata["accepted_artifact_ids"].value
 
 
 def test_two_gated_assets_with_different_modes_share_one_ledger_independently(tmp_path):
     """The real Hooli-shaped scenario: one analyst-UI asset (tool_calls mode) and one Slack-router
-    pipeline asset (always_require_receipt mode), ONE shared ledger -- a receipt accepted for one
+    pipeline asset (always_require_artifact mode), ONE shared ledger -- an artifact accepted for one
     run_id never satisfies the OTHER asset's own, different run_id."""
     instance = dg.DagsterInstance.ephemeral()
     analyst_run_id = _materialize_with_tool_calls(
@@ -147,14 +147,14 @@ def test_two_gated_assets_with_different_modes_share_one_ledger_independently(tm
     defs = _build(
         tmp_path, gated_asset_keys=["analyst_agent", "slack_router"],
         gated_tool_patterns=["run_query"],
-        gate_mode_overrides={"slack_router": "always_require_receipt"},
+        gate_mode_overrides={"slack_router": "always_require_artifact"},
     )
 
     analyst_result = _run_gate_for(defs, instance, "analyst_agent")
-    assert analyst_result.success  # accepted receipt exists for analyst_run_id
+    assert analyst_result.success  # accepted artifact exists for analyst_run_id
 
     router_result = _run_gate_for(defs, instance, "slack_router")
-    assert router_result.success is False  # no receipt submitted for router_run_id at all
+    assert router_result.success is False  # no artifact submitted for router_run_id at all
 
 
 def test_legacy_singular_spelling_loads_through_the_real_resolver_yaml_path(tmp_path):

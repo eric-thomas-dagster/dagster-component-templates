@@ -12648,7 +12648,7 @@
       "component_type": "dagster_community_components.CheckpointComponent",
       "name": "Checkpoint",
       "category": "ai",
-      "description": "The answer-receipt / checkpoint gate for a data-answering agent: before a data-backed answer can be treated as accepted, the agent submits an answer receipt (question/answer/metric/definition/numbers cited/context commit) through a submit_artifact MCP tool, which is re-verified by 5 deterministic checks plus any pluggable LLM-judge verifiers. A receipt asset + accepted asset share one DynamicPartitionsDefinition, a sensor turns each new ledger entry into a partition and run, and a blocking asset check on the agent's own asset refuses to call a run 'accepted' unless a receipt for that run actually passed -- re-verified against the live current context every time, not trusted from submission time.",
+      "description": "The answer-artifact / checkpoint gate for a data-answering agent: before a data-backed answer can be treated as accepted, the agent submits an answer artifact (question/answer/metric/definition/numbers cited/context commit) through a submit_artifact MCP tool, which is re-verified by 5 deterministic checks plus any pluggable LLM-judge verifiers. An artifact asset + accepted asset share one DynamicPartitionsDefinition, a sensor turns each new ledger entry into a partition and run, and a blocking asset check on the agent's own asset refuses to call a run 'accepted' unless an artifact for that run actually passed -- re-verified against the live current context every time, not trusted from submission time.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/ai/checkpoint",
@@ -12656,7 +12656,7 @@
         "ai",
         "agent",
         "checkpoint",
-        "receipt",
+        "artifact",
         "verification",
         "mcp"
       ],
@@ -12674,13 +12674,13 @@
       "icon": "ShieldCheck",
       "validation": {
         "level": "live",
-        "evidence": "Live-verified, nothing mocked: all 5 deterministic verifiers against constructed receipt/context fixtures (tolerance math for numbers_reproduce, format-variant text matching for answer_states_the_numbers, short-sha matching for context_is_current including real file/env/subprocess context_sha_source kinds); the 3-part asset structure (receipt/accepted/sensor) through dagster.components.testing.create_defs_folder_sandbox + build_all_defs -- a submitted receipt is picked up by the real sensor, materializes with per-verifier AssetCheckResults, and confirms Dagster's own blocking-check semantics (not logic in this component) halt the accepted asset when a verifier fails; the blocking checkpoint-gate check against a constructed litellm_agent-shaped tool_calls metadata payload (double-underscore namespacing), correctly passing/blocking by run_id correlation; the stdio MCP server launched as a REAL subprocess and called through a real MCP ClientSession, confirming the run_id mechanism (session.call_tool(..., meta={'dagster_run_id': ...})) is what reaches submit_artifact, never a tool argument. Mocked (no free/local backend exists): the judge_verifiers litellm.completion call -- prompt construction, markdown-fence JSON parsing, and score-to-pass mapping verified for real.",
+        "evidence": "Live-verified, nothing mocked: all 5 deterministic verifiers against constructed artifact/context fixtures (tolerance math for numbers_reproduce, format-variant text matching for answer_states_the_numbers, short-sha matching for context_is_current including real file/env/subprocess context_sha_source kinds); the 3-part asset structure (artifact/accepted/sensor) through dagster.components.testing.create_defs_folder_sandbox + build_all_defs -- a submitted artifact is picked up by the real sensor, materializes with per-verifier AssetCheckResults, and confirms Dagster's own blocking-check semantics (not logic in this component) halt the accepted asset when a verifier fails; the blocking checkpoint-gate check against a constructed litellm_agent-shaped tool_calls metadata payload (double-underscore namespacing), correctly passing/blocking by run_id correlation; the stdio MCP server launched as a REAL subprocess and called through a real MCP ClientSession, confirming the run_id mechanism (session.call_tool(..., meta={'dagster_run_id': ...})) is what reaches submit_artifact, never a tool argument. Mocked (no free/local backend exists): the judge_verifiers litellm.completion call -- prompt construction, markdown-fence JSON parsing, and score-to-pass mapping verified for real.",
         "last_validated": "2026-12-07"
       },
       "agent_hints": {
         "inputs": "submit_artifact MCP tool call (question, answer, metric, definition_from, numbers_cited, context_commit, group_by_filters, no_definition_reason) -- the run_id comes from MCP's out-of-band request _meta (dagster_run_id), never a tool argument.",
-        "outputs": "{asset_name}_receipt and {asset_name}_accepted assets (one DynamicPartitionsDefinition, one partition per submitted receipt), a sensor turning new ledger entries into runs, and a blocking asset check on gated_asset_key.",
-        "side_effects": "Writes one JSON file per receipt to the configured fsspec ledger URL. The blocking gate check can fail a materialization of gated_asset_key if a gated tool was called with no accepted receipt for that run.",
+        "outputs": "{asset_name}_artifact and {asset_name}_accepted assets (one DynamicPartitionsDefinition, one partition per submitted artifact), a sensor turning new ledger entries into runs, and a blocking asset check on gated_asset_key.",
+        "side_effects": "Writes one JSON file per artifact to the configured fsspec ledger URL. The blocking gate check can fail a materialization of gated_asset_key if a gated tool was called with no accepted artifact for that run.",
         "anti_uses": "Not a general approval gate -- see human_approval_gate/multi_approver_gate/slack_approval_gate for that. This is specifically for verifying a data-backed agent ANSWER against re-queryable numbers and a live context commit.",
         "requires_pip": [
           "pandas",
@@ -12697,7 +12697,7 @@
         "resource"
       ],
       "keywords": [
-        "answer receipt",
+        "answer artifact",
         "checkpoint",
         "agent verification",
         "hallucination guard",

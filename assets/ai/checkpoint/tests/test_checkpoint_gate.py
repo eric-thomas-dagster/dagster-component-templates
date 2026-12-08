@@ -2,7 +2,7 @@
 shape -- the EXACT shape litellm_agent emits (`{"iteration", "tool", "args", "result_preview",
 "is_error"}`, with `"tool"` namespaced `{server}__{tool}`, double underscore). Confirms the gate
 correctly blocks/passes depending on whether a gated tool was called and whether an accepted
-checkpoint receipt exists for that same run_id."""
+checkpoint artifact exists for that same run_id."""
 import dagster as dg
 
 from .conftest import load_component_module
@@ -51,7 +51,7 @@ def test_gate_passes_when_no_gated_tool_was_called(tmp_path):
     assert evaluation.metadata["gated_calls"].value == 0
 
 
-def test_gate_fails_when_a_gated_tool_was_called_with_no_receipt(tmp_path):
+def test_gate_fails_when_a_gated_tool_was_called_with_no_artifact(tmp_path):
     instance = dg.DagsterInstance.ephemeral()
     _materialize_agent_asset(
         instance,
@@ -65,7 +65,7 @@ def test_gate_fails_when_a_gated_tool_was_called_with_no_receipt(tmp_path):
     assert evaluation.metadata["gated_calls"].value == 1
 
 
-def test_gate_passes_when_an_accepted_receipt_matches_the_run_id(tmp_path):
+def test_gate_passes_when_an_accepted_artifact_matches_the_run_id(tmp_path):
     instance = dg.DagsterInstance.ephemeral()
     run_id = _materialize_agent_asset(
         instance,
@@ -83,10 +83,10 @@ def test_gate_passes_when_an_accepted_receipt_matches_the_run_id(tmp_path):
     assert exec_result.success
     evaluation = _check_result(exec_result)
     assert evaluation.passed is True
-    assert submitted["receipt_id"] in evaluation.metadata["accepted_receipt_ids"].value
+    assert submitted["artifact_id"] in evaluation.metadata["accepted_artifact_ids"].value
 
 
-def test_gate_fails_when_the_matching_receipt_was_rejected(tmp_path):
+def test_gate_fails_when_the_matching_artifact_was_rejected(tmp_path):
     instance = dg.DagsterInstance.ephemeral()
     run_id = _materialize_agent_asset(
         instance,
@@ -104,7 +104,7 @@ def test_gate_fails_when_the_matching_receipt_was_rejected(tmp_path):
     assert evaluation.passed is False
 
 
-def test_gate_fails_when_a_receipt_exists_only_for_a_different_run(tmp_path):
+def test_gate_fails_when_a_artifact_exists_only_for_a_different_run(tmp_path):
     instance = dg.DagsterInstance.ephemeral()
     run_id = _materialize_agent_asset(
         instance,

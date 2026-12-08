@@ -1,4 +1,4 @@
-"""CheckpointComponent -- the answer-receipt / checkpoint gate for a data-answering agent."""
+"""CheckpointComponent -- the answer-artifact / checkpoint gate for a data-answering agent."""
 
 from .component import CheckpointComponent
 

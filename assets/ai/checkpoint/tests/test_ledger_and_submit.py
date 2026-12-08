@@ -5,18 +5,18 @@ from .conftest import load_component_module
 mod = load_component_module()
 
 
-def test_ledger_submit_writes_one_json_file_per_receipt(tmp_path):
+def test_ledger_submit_writes_one_json_file_per_artifact(tmp_path):
     ledger = mod._CheckpointLedger(str(tmp_path))
     entry = ledger.submit({"question": "q", "answer": "a"}, run_id="run-1", verdict={"x": {"passed": True, "detail": "ok"}})
     assert entry["run_id"] == "run-1"
     assert entry["attempt"] == 1
-    assert "receipt_id" in entry and "submitted_at" in entry
-    assert entry["receipt"] == {"question": "q", "answer": "a"}
+    assert "artifact_id" in entry and "submitted_at" in entry
+    assert entry["artifact"] == {"question": "q", "answer": "a"}
     assert entry["verdict"] == {"x": {"passed": True, "detail": "ok"}}
 
-    loaded = ledger.get(entry["receipt_id"])
+    loaded = ledger.get(entry["artifact_id"])
     assert loaded == entry
-    assert ledger.list_ids() == [entry["receipt_id"]]
+    assert ledger.list_ids() == [entry["artifact_id"]]
 
 
 def test_ledger_attempt_increments_for_the_same_run_id(tmp_path):
@@ -27,7 +27,7 @@ def test_ledger_attempt_increments_for_the_same_run_id(tmp_path):
     assert first["attempt"] == 1
     assert second["attempt"] == 2
     assert other_run["attempt"] == 1
-    assert set(ledger.list_ids()) == {first["receipt_id"], second["receipt_id"], other_run["receipt_id"]}
+    assert set(ledger.list_ids()) == {first["artifact_id"], second["artifact_id"], other_run["artifact_id"]}
 
 
 def test_ledger_list_ids_empty_when_root_does_not_exist_yet(tmp_path):
@@ -57,9 +57,9 @@ def test_submit_artifact_accepted_when_every_configured_verifier_passes(tmp_path
     assert result["attempt"] == 1
     assert all(result["checks"].values())
 
-    entry = mod._CheckpointLedger(str(tmp_path)).get(result["receipt_id"])
+    entry = mod._CheckpointLedger(str(tmp_path)).get(result["artifact_id"])
     assert entry["run_id"] == "run-abc"
-    assert entry["receipt"]["metric"] == "wau"
+    assert entry["artifact"]["metric"] == "wau"
 
 
 def test_submit_artifact_rejected_lists_failing_checks_in_feedback(tmp_path):

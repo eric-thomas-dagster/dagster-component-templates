@@ -77,18 +77,18 @@ def test_judge_prompt_omits_columns_block_when_not_given():
 def test_verify_all_wires_reproduction_columns_into_the_judge_prompt(monkeypatch):
     captured_prompts = []
 
-    def _fake_verify_judge(receipt, spec, *, columns=None, ledger=None, ledger_options=None):
-        captured_prompts.append(mod._build_judge_prompt(receipt, spec["criterion"], columns))
+    def _fake_verify_judge(artifact, spec, *, columns=None, ledger=None, ledger_options=None):
+        captured_prompts.append(mod._build_judge_prompt(artifact, spec["criterion"], columns))
         return {"passed": True, "detail": "stub"}
 
     monkeypatch.setattr(mod, "_verify_judge", _fake_verify_judge)
-    monkeypatch.setattr(mod, "_run_reproduction_query", lambda source_cfg, receipt: ([1000.0], ["region", "revenue"]))
+    monkeypatch.setattr(mod, "_run_reproduction_query", lambda source_cfg, artifact: ([1000.0], ["region", "revenue"]))
 
-    receipt = {
+    artifact = {
         "question": "q", "answer": "WAU was 1000.", "no_definition_reason": "demo", "numbers_cited": [1000.0],
     }
     mod._verify_all(
-        receipt, reproduction_source={"database_url_env_var": "X", "sql": "select 1"},
+        artifact, reproduction_source={"database_url_env_var": "X", "sql": "select 1"},
         judge_verifiers=[{"name": "on_topic", "criterion": "stays on topic"}],
     )
     assert len(captured_prompts) == 1
@@ -101,9 +101,9 @@ def test_judge_is_never_invoked_when_a_blocking_deterministic_verifier_already_f
     _install_fake_litellm(monkeypatch, content='{"score": 0.9, "reasoning": "fine"}', call_counter=call_counter)
 
     # No metric AND no no_definition_reason -> uses_a_defined_metric (blocking) fails.
-    receipt = {"question": "q", "answer": "a"}
+    artifact = {"question": "q", "answer": "a"}
     results, _ = mod._verify_all(
-        receipt, judge_verifiers=[{"name": "on_topic", "criterion": "stays on topic"}],
+        artifact, judge_verifiers=[{"name": "on_topic", "criterion": "stays on topic"}],
     )
     assert results["uses_a_defined_metric"]["passed"] is False
     assert results["on_topic"]["passed"] is False
@@ -114,11 +114,11 @@ def test_judge_is_never_invoked_when_a_blocking_deterministic_verifier_already_f
 def test_judge_still_runs_when_only_a_warning_severity_verifier_failed(monkeypatch):
     call_counter = []
     _install_fake_litellm(monkeypatch, content='{"score": 0.9, "reasoning": "fine"}', call_counter=call_counter)
-    monkeypatch.setattr(mod, "_run_reproduction_query", lambda source_cfg, receipt: ([999.0], ["x"]))
+    monkeypatch.setattr(mod, "_run_reproduction_query", lambda source_cfg, artifact: ([999.0], ["x"]))
 
-    receipt = {"question": "q", "answer": "The figure was 1234.56.", "no_definition_reason": "demo", "numbers_cited": [1234.56]}
+    artifact = {"question": "q", "answer": "The figure was 1234.56.", "no_definition_reason": "demo", "numbers_cited": [1234.56]}
     results, _ = mod._verify_all(
-        receipt, reproduction_source={"database_url_env_var": "X", "sql": "select 1"},
+        artifact, reproduction_source={"database_url_env_var": "X", "sql": "select 1"},
         verifier_severity={"numbers_reproduce": "warning"},
         judge_verifiers=[{"name": "on_topic", "criterion": "stays on topic"}],
     )
@@ -140,10 +140,10 @@ def test_judge_cache_hit_avoids_a_second_litellm_call(tmp_path):
     sys.modules["litellm"] = fake_litellm
     try:
         spec = {"name": "on_topic", "criterion": "stays on topic", "minimum_score": 0.7, "model": "gpt-4o-mini"}
-        receipt = {"question": "q", "answer": "a"}
+        artifact = {"question": "q", "answer": "a"}
 
-        first = mod._verify_judge(receipt, spec, ledger=str(tmp_path))
-        second = mod._verify_judge(receipt, spec, ledger=str(tmp_path))
+        first = mod._verify_judge(artifact, spec, ledger=str(tmp_path))
+        second = mod._verify_judge(artifact, spec, ledger=str(tmp_path))
 
         assert first["passed"] is True
         assert second["passed"] is True
@@ -180,9 +180,9 @@ def test_judge_cache_does_not_require_minimum_score_in_the_key(tmp_path):
     fake_litellm.completion = _completion
     sys.modules["litellm"] = fake_litellm
     try:
-        receipt = {"question": "q", "answer": "a"}
-        loose = mod._verify_judge(receipt, {"name": "x", "criterion": "c", "minimum_score": 0.3, "model": "m"}, ledger=str(tmp_path))
-        strict = mod._verify_judge(receipt, {"name": "x", "criterion": "c", "minimum_score": 0.9, "model": "m"}, ledger=str(tmp_path))
+        artifact = {"question": "q", "answer": "a"}
+        loose = mod._verify_judge(artifact, {"name": "x", "criterion": "c", "minimum_score": 0.3, "model": "m"}, ledger=str(tmp_path))
+        strict = mod._verify_judge(artifact, {"name": "x", "criterion": "c", "minimum_score": 0.9, "model": "m"}, ledger=str(tmp_path))
         assert call_counter == [1]  # the second call was served from cache
         assert loose["passed"] is True  # 0.5 >= 0.3
         assert strict["passed"] is False  # 0.5 >= 0.9 is false
@@ -222,9 +222,9 @@ def test_judge_enabled_false_disables_without_calling_litellm(monkeypatch):
     call_counter = []
     _install_fake_litellm(monkeypatch, content='{"score": 0.9, "reasoning": "fine"}', call_counter=call_counter)
 
-    receipt = {"question": "q", "answer": "a", "no_definition_reason": "demo"}
+    artifact = {"question": "q", "answer": "a", "no_definition_reason": "demo"}
     results, _ = mod._verify_all(
-        receipt, judge_verifiers=[{"name": "on_topic", "criterion": "stays on topic"}], judge_enabled=False,
+        artifact, judge_verifiers=[{"name": "on_topic", "criterion": "stays on topic"}], judge_enabled=False,
     )
     assert results["on_topic"]["passed"] is True
     assert "disabled" in results["on_topic"]["detail"]
@@ -237,9 +237,9 @@ def test_judge_enabled_env_var_overrides_a_true_component_default(monkeypatch):
     _install_fake_litellm(monkeypatch, content='{"score": 0.9, "reasoning": "fine"}', call_counter=call_counter)
     monkeypatch.setenv("CHECKPOINT_JUDGE_ENABLED", "off")
 
-    receipt = {"question": "q", "answer": "a", "no_definition_reason": "demo"}
+    artifact = {"question": "q", "answer": "a", "no_definition_reason": "demo"}
     results, _ = mod._verify_all(
-        receipt, judge_verifiers=[{"name": "on_topic", "criterion": "stays on topic"}], judge_enabled=True,
+        artifact, judge_verifiers=[{"name": "on_topic", "criterion": "stays on topic"}], judge_enabled=True,
     )
     assert results["on_topic"]["passed"] is True
     assert "disabled" in results["on_topic"]["detail"]

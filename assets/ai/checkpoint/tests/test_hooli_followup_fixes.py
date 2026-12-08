@@ -14,40 +14,40 @@ mod = load_component_module()
 
 # ── item 1: thousands separators / currency in answer_states_the_numbers ──────────────────────
 def test_comma_thousands_separator_is_tolerated():
-    receipt = {"numbers_cited": [25050.5], "answer": "The total paid out was 25,050.5 this week."}
-    result = mod._verify_answer_states_the_numbers(receipt)
+    artifact = {"numbers_cited": [25050.5], "answer": "The total paid out was 25,050.5 this week."}
+    result = mod._verify_answer_states_the_numbers(artifact)
     assert result["passed"] is True
 
 
 def test_dollar_and_comma_together_is_tolerated():
-    receipt = {"numbers_cited": [25050.5], "answer": "The total was $25,050.50 this week."}
-    result = mod._verify_answer_states_the_numbers(receipt)
+    artifact = {"numbers_cited": [25050.5], "answer": "The total was $25,050.50 this week."}
+    result = mod._verify_answer_states_the_numbers(artifact)
     assert result["passed"] is True
 
 
 def test_plain_decimal_still_matches_unchanged():
-    receipt = {"numbers_cited": [25050.5], "answer": "The total was 25050.5 this week."}
-    result = mod._verify_answer_states_the_numbers(receipt)
+    artifact = {"numbers_cited": [25050.5], "answer": "The total was 25050.5 this week."}
+    result = mod._verify_answer_states_the_numbers(artifact)
     assert result["passed"] is True
 
 
 def test_integer_with_comma_matches_whole_number():
-    receipt = {"numbers_cited": [25050.0], "answer": "Weekly active users: 25,050."}
-    result = mod._verify_answer_states_the_numbers(receipt)
+    artifact = {"numbers_cited": [25050.0], "answer": "Weekly active users: 25,050."}
+    result = mod._verify_answer_states_the_numbers(artifact)
     assert result["passed"] is True
 
 
 def test_sentence_comma_not_between_digits_is_untouched():
     # A comma that does NOT sit between two digits must not be treated as a thousands separator,
     # and must not accidentally merge unrelated digits across a sentence boundary.
-    receipt = {"numbers_cited": [5.0], "answer": "It was five, which is unusual."}
-    result = mod._verify_answer_states_the_numbers(receipt)
+    artifact = {"numbers_cited": [5.0], "answer": "It was five, which is unusual."}
+    result = mod._verify_answer_states_the_numbers(artifact)
     assert result["passed"] is False  # "five" is not "5" -- sanity check the normalizer isn't too aggressive
 
 
 def test_still_fails_when_number_genuinely_absent():
-    receipt = {"numbers_cited": [999.0], "answer": "The total was $25,050.50 this week."}
-    result = mod._verify_answer_states_the_numbers(receipt)
+    artifact = {"numbers_cited": [999.0], "answer": "The total was $25,050.50 this week."}
+    result = mod._verify_answer_states_the_numbers(artifact)
     assert result["passed"] is False
     assert "999" in str(result["detail"])
 

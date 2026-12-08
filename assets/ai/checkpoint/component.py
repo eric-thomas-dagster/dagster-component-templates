@@ -1,18 +1,18 @@
-"""CheckpointComponent -- the "answer receipt" gate for a data-answering agent.
+"""CheckpointComponent -- the "answer artifact" gate for a data-answering agent.
 
 Ports a customer's hand-rolled checkpoint system: before an agent's data-backed answer can be
-treated as accepted, it must submit an "answer receipt" (question/answer/metric/definition/numbers
+treated as accepted, it must submit an "answer artifact" (question/answer/metric/definition/numbers
 cited/context commit) through a `submit_artifact` MCP tool, which is re-verified by a fixed set of
 deterministic checks (plus any pluggable LLM-judge checks configured). A Dagster asset pair makes
-every receipt and its acceptance state visible and re-checked on every re-materialization; a sensor
+every artifact and its acceptance state visible and re-checked on every re-materialization; a sensor
 turns each new ledger entry into a partition + run; a blocking asset check on the agent's own asset
-refuses to call a data-backed answer "accepted" unless a receipt for THAT run actually passed.
+refuses to call a data-backed answer "accepted" unless an artifact for THAT run actually passed.
 
 Same dual-mode shape as `github_pr_tools`/`agentic_pipeline_authoring_tools`:
-  1. A Dagster component (`CheckpointComponent`) building the receipt/accepted assets, the sensor
+  1. A Dagster component (`CheckpointComponent`) building the artifact/accepted assets, the sensor
      that turns ledger entries into partitions+runs, and the blocking gate check.
   2. A self-contained stdio MCP server (`python -m <dotted.path.to.this.module>`) exposing exactly
-     one tool, `submit_artifact`, that an agent calls to submit a receipt.
+     one tool, `submit_artifact`, that an agent calls to submit an artifact.
 `mcp_server_resource_key`, if set, ALSO registers a stdio MCP-server-shaped resource so any
 mcp_servers-aware component (e.g. `litellm_agent`) can reference this server via
 `server_resource_key` -- the agent's own run_id reaches `submit_artifact` out-of-band, via MCP's
@@ -24,10 +24,10 @@ request `_meta` (`session.call_tool(name, args, meta={"dagster_run_id": run_id})
 `ledger` is any fsspec URL (`s3://bucket/prefix`, a local path, `memory://...`); `ledger_options` are
 extra fsspec storage_options (endpoint_url, key/secret, nested `client_kwargs` -- e.g. a MinIO-style
 S3-compatible override; a bare `region_name` is mapped into `client_kwargs.region_name`, since s3fs
-itself ignores a top-level `region_name`). One JSON file per receipt at `{root}/{receipt_id}.json`:
+itself ignores a top-level `region_name`). One JSON file per artifact at `{root}/{artifact_id}.json`:
 
-    {"receipt_id": "...", "run_id": "...", "attempt": 1, "submitted_at": "...",
-     "receipt": {...the submitted fields...}, "verdict": {<verifier name>: {"passed", "detail"}, ...}}
+    {"artifact_id": "...", "run_id": "...", "attempt": 1, "submitted_at": "...",
+     "artifact": {...the submitted fields...}, "verdict": {<verifier name>: {"passed", "detail"}, ...}}
 
 ## Verifiers
 
@@ -62,16 +62,16 @@ context identifier.
 
 ## Three-part structure, one ledger
 
-  1. `{asset_name}_receipt` -- `DynamicPartitionsDefinition` (one partition per submitted receipt_id),
+  1. `{asset_name}_artifact` -- `DynamicPartitionsDefinition` (one partition per submitted artifact_id),
      `deps=[upstream_asset_key]` (the corpus/upstream asset this answer is gated on), one blocking
      `AssetCheckSpec` per verifier. Loads the ledger entry for its partition key and RE-VERIFIES
      against the LIVE current context every time it materializes.
-  2. `{asset_name}_accepted` -- same partitions, `deps=[{asset_name}_receipt]`, no checks of its own:
+  2. `{asset_name}_accepted` -- same partitions, `deps=[{asset_name}_artifact]`, no checks of its own:
      Dagster's own blocking-check semantics (an `AssetCheckSpec(blocking=True)` failing with
      `AssetCheckSeverity.ERROR` halts downstream steps in the same run) are what keep this asset from
-     ever materializing a rejected receipt, not logic written here.
+     ever materializing a rejected artifact, not logic written here.
   3. A sensor, `default_status=RUNNING` (the ask's explicit instruction -- the hand-rolled reference
-     defaulted to STOPPED): diffs every ledger receipt_id against
+     defaulted to STOPPED): diffs every ledger artifact_id against
      `instance.get_dynamic_partitions(...)`, and for each new id issues BOTH an
      `AddDynamicPartitionsRequest` and a `RunRequest(partition_key=i)` in the same `SensorResult`.
 
@@ -90,10 +90,10 @@ accepted). One `AssetCheckSpec` is built per gated asset. Each asset's own gate 
     "result_preview", "is_error"}`, `"tool"` namespaced `{server}__{tool}` with a DOUBLE UNDERSCORE).
     `gated_tool_patterns` are matched via `.endswith(...)` so a namespaced name like
     `context_analyst_sql_tools__run_query` matches a configured `"run_query"`. If any matching call
-    happened, the check fails unless the ledger holds a receipt for that SAME run_id whose live
+    happened, the check fails unless the ledger holds an artifact for that SAME run_id whose live
     re-verification (right now, not at submission time) has every verifier passing.
-  - `"always_require_receipt"`: for a gated asset with no `tool_calls` metadata at all (e.g. a
-    pipeline step's asset) -- always requires an accepted receipt for that asset's latest
+  - `"always_require_artifact"`: for a gated asset with no `tool_calls` metadata at all (e.g. a
+    pipeline step's asset) -- always requires an accepted artifact for that asset's latest
     materialization's run, with no metadata inspection.
 
 ## Reproducing numbers from the context repo's own metric registry
@@ -228,9 +228,9 @@ def _fsspec_storage_options(ledger_options: Optional[Dict[str, Any]]) -> Dict[st
     return options
 
 
-# ── fsspec-backed receipt ledger ────────────────────────────────────────────────────────────────
+# ── fsspec-backed artifact ledger ────────────────────────────────────────────────────────────────
 class _CheckpointLedger:
-    """One JSON file per receipt at `{root}/{receipt_id}.json`, over any fsspec URL (confirmed
+    """One JSON file per artifact at `{root}/{artifact_id}.json`, over any fsspec URL (confirmed
     against the hand-rolled reference: `fsspec.core.url_to_fs(ledger_url, **ledger_options)`)."""
 
     def __init__(self, ledger: str, ledger_options: Optional[Dict[str, Any]] = None):
@@ -238,8 +238,8 @@ class _CheckpointLedger:
         self.fs, self.root = fsspec.core.url_to_fs(ledger, **_fsspec_storage_options(ledger_options))
         self.root = self.root.rstrip("/") or "/"
 
-    def _path(self, receipt_id: str) -> str:
-        return f"{self.root}/{receipt_id}.json"
+    def _path(self, artifact_id: str) -> str:
+        return f"{self.root}/{artifact_id}.json"
 
     def _ensure_root(self) -> None:
         try:
@@ -253,8 +253,8 @@ class _CheckpointLedger:
             return []
         return sorted(Path(p).stem for p in self.fs.glob(f"{self.root}/*.json"))
 
-    def get(self, receipt_id: str) -> Dict[str, Any]:
-        with self.fs.open(self._path(receipt_id), "r") as f:
+    def get(self, artifact_id: str) -> Dict[str, Any]:
+        with self.fs.open(self._path(artifact_id), "r") as f:
             return json.loads(f.read())
 
     def _count_for_run(self, run_id: str) -> int:
@@ -295,19 +295,19 @@ class _CheckpointLedger:
         except Exception:  # noqa: BLE001
             pass
 
-    def submit(self, receipt: Dict[str, Any], run_id: str, verdict: Dict[str, Dict[str, Any]], flavor: str = "success") -> Dict[str, Any]:
-        receipt_id = f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%f')}-{uuid.uuid4().hex[:8]}"
+    def submit(self, artifact: Dict[str, Any], run_id: str, verdict: Dict[str, Dict[str, Any]], flavor: str = "success") -> Dict[str, Any]:
+        artifact_id = f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%f')}-{uuid.uuid4().hex[:8]}"
         entry = {
-            "receipt_id": receipt_id,
+            "artifact_id": artifact_id,
             "run_id": run_id,
             "attempt": 1 + self._count_for_run(run_id),
             "submitted_at": datetime.now(timezone.utc).isoformat(),
-            "receipt": dict(receipt),
+            "artifact": dict(artifact),
             "verdict": verdict,
             "flavor": flavor,
         }
         self._ensure_root()
-        with self.fs.open(self._path(receipt_id), "w") as f:
+        with self.fs.open(self._path(artifact_id), "w") as f:
             f.write(json.dumps(entry, indent=2, default=str))
         return entry
 
@@ -335,8 +335,8 @@ def _format_variants(n: float) -> List[str]:
     return sorted(variants, key=len, reverse=True)
 
 
-def _verify_uses_a_defined_metric(receipt: Dict[str, Any]) -> Dict[str, Any]:
-    metric, reason = receipt.get("metric"), receipt.get("no_definition_reason")
+def _verify_uses_a_defined_metric(artifact: Dict[str, Any]) -> Dict[str, Any]:
+    metric, reason = artifact.get("metric"), artifact.get("no_definition_reason")
     if metric:
         return {"passed": True, "detail": f"uses metric {metric!r}"}
     if reason:
@@ -344,8 +344,8 @@ def _verify_uses_a_defined_metric(receipt: Dict[str, Any]) -> Dict[str, Any]:
     return {"passed": False, "detail": "no metric set and no no_definition_reason given"}
 
 
-def _verify_definition_file_matches(receipt: Dict[str, Any], metric_definitions: Dict[str, str]) -> Dict[str, Any]:
-    metric, definition_from = receipt.get("metric"), receipt.get("definition_from")
+def _verify_definition_file_matches(artifact: Dict[str, Any], metric_definitions: Dict[str, str]) -> Dict[str, Any]:
+    metric, definition_from = artifact.get("metric"), artifact.get("definition_from")
     if not metric:
         return {"passed": True, "detail": "no metric used; nothing to match"}
     if not metric_definitions:
@@ -438,7 +438,7 @@ def _fetch_context_repo_metric_definitions(cfg: Dict[str, Any]) -> Dict[str, str
         return {}
 
 
-def _run_reproduction_query(source_cfg: Dict[str, Any], receipt: Dict[str, Any]) -> Tuple[List[float], List[str]]:
+def _run_reproduction_query(source_cfg: Dict[str, Any], artifact: Dict[str, Any]) -> Tuple[List[float], List[str]]:
     """kind='sql' (the default, for back-compat with every existing {database_url_env_var, sql}
     config that has no `kind` key at all). Returns (numeric cell values, the result set's own
     column names). The column names are a byproduct the judge verifier reuses (see
@@ -451,8 +451,8 @@ def _run_reproduction_query(source_cfg: Dict[str, Any], receipt: Dict[str, Any])
     url = os.environ.get(env_var, "")
     if not url:
         raise ValueError(f"reproduction_source.database_url_env_var {env_var!r} is unset")
-    fmt_args = {"metric": receipt.get("metric"), "context_commit": receipt.get("context_commit"), "question": receipt.get("question")}
-    fmt_args.update(receipt.get("group_by_filters") or {})
+    fmt_args = {"metric": artifact.get("metric"), "context_commit": artifact.get("context_commit"), "question": artifact.get("question")}
+    fmt_args.update(artifact.get("group_by_filters") or {})
     sql = source_cfg["sql"].format(**fmt_args)
     df = pd.read_sql(sql, create_engine(url))
     numbers: List[float] = []
@@ -558,24 +558,24 @@ def _run_context_sql_tool_server_metric(source_cfg: Dict[str, Any]) -> Tuple[Lis
     return numbers, columns
 
 
-def _run_reproduction(source_cfg: Dict[str, Any], receipt: Dict[str, Any]) -> Tuple[List[float], List[str]]:
+def _run_reproduction(source_cfg: Dict[str, Any], artifact: Dict[str, Any]) -> Tuple[List[float], List[str]]:
     """Dispatches on reproduction_source['kind'] -- 'sql' (default, back-compat) or
     'context_sql_tool_server' (item 3)."""
     kind = source_cfg.get("kind", "sql")
     if kind == "sql":
-        return _run_reproduction_query(source_cfg, receipt)
+        return _run_reproduction_query(source_cfg, artifact)
     if kind == "context_sql_tool_server":
         return _run_context_sql_tool_server_metric(source_cfg)
     raise ValueError(f"unknown reproduction_source kind: {kind!r}; must be 'sql' or 'context_sql_tool_server'")
 
 
 def _verify_numbers_reproduce(
-    receipt: Dict[str, Any], reproduction_source: Optional[Dict[str, Any]], log=None,
+    artifact: Dict[str, Any], reproduction_source: Optional[Dict[str, Any]], log=None,
 ) -> Tuple[Dict[str, Any], Optional[List[str]]]:
     """Returns (verdict, the reproduction query's result-set columns or None) -- the columns are
     reused by the judge verifier (see `_verify_all`) so it can check a claim against the data's
     REAL fields instead of judging in a vacuum."""
-    cited_raw = receipt.get("numbers_cited") or []
+    cited_raw = artifact.get("numbers_cited") or []
     try:
         cited = [float(n) for n in cited_raw]
     except (TypeError, ValueError):
@@ -583,7 +583,7 @@ def _verify_numbers_reproduce(
     if not reproduction_source:
         return {"passed": True, "detail": "reproduction_source not configured; skipped"}, None
     try:
-        reproduced, columns = _run_reproduction(reproduction_source, receipt)
+        reproduced, columns = _run_reproduction(reproduction_source, artifact)
     except Exception as e:  # noqa: BLE001 -- surfaced as a failing check, not a crash
         if log:
             log(f"checkpoint: reproduction_source query failed: {e}")
@@ -613,11 +613,11 @@ def _normalize_answer_for_number_match(answer: str) -> str:
     return text
 
 
-def _verify_answer_states_the_numbers(receipt: Dict[str, Any]) -> Dict[str, Any]:
-    answer = str(receipt.get("answer") or "")
+def _verify_answer_states_the_numbers(artifact: Dict[str, Any]) -> Dict[str, Any]:
+    answer = str(artifact.get("answer") or "")
     normalized_answer = _normalize_answer_for_number_match(answer)
     missing = []
-    for raw in (receipt.get("numbers_cited") or []):
+    for raw in (artifact.get("numbers_cited") or []):
         try:
             n = float(raw)
         except (TypeError, ValueError):
@@ -674,10 +674,10 @@ def _resolve_context_sha(source_cfg: Dict[str, Any]) -> Optional[str]:
     raise ValueError(f"unknown context_sha_source kind: {kind!r}")
 
 
-def _verify_context_is_current(receipt: Dict[str, Any], context_sha_source: Optional[Dict[str, Any]], log=None) -> Tuple[Dict[str, Any], Optional[str]]:
+def _verify_context_is_current(artifact: Dict[str, Any], context_sha_source: Optional[Dict[str, Any]], log=None) -> Tuple[Dict[str, Any], Optional[str]]:
     if not context_sha_source:
         return {"passed": True, "detail": "context_sha_source not configured; skipped"}, None
-    commit = receipt.get("context_commit")
+    commit = artifact.get("context_commit")
     try:
         current_sha = _resolve_context_sha(context_sha_source)
     except Exception as e:  # noqa: BLE001
@@ -685,11 +685,11 @@ def _verify_context_is_current(receipt: Dict[str, Any], context_sha_source: Opti
             log(f"checkpoint: context_sha_source resolution failed: {e}")
         return {"passed": False, "detail": f"context_sha_source resolution failed: {e}"}, None
     if not commit:
-        return {"passed": False, "detail": "no context_commit on the receipt"}, current_sha
+        return {"passed": False, "detail": "no context_commit on the artifact"}, current_sha
     if not current_sha:
         return {"passed": False, "detail": "could not resolve the current context sha"}, current_sha
     passed = str(commit)[:7] == str(current_sha)[:7]
-    return {"passed": passed, "detail": f"receipt={str(commit)[:7]} current={str(current_sha)[:7]}"}, current_sha
+    return {"passed": passed, "detail": f"artifact={str(commit)[:7]} current={str(current_sha)[:7]}"}, current_sha
 
 
 # Strict, explicit scoring rubric -- the SYSTEM-level anchor every judge verifier shares (item 1).
@@ -717,7 +717,7 @@ _JUDGE_SCORING_RUBRIC = (
 )
 
 
-def _build_judge_prompt(receipt: Dict[str, Any], criterion: str, columns: Optional[List[str]] = None) -> str:
+def _build_judge_prompt(artifact: Dict[str, Any], criterion: str, columns: Optional[List[str]] = None) -> str:
     """Pure prompt-construction (item 1 + item 2), split out from `_verify_judge` so the strict
     rubric and column-wiring can be unit-tested deterministically, with no LLM call involved."""
     columns_block = ""
@@ -729,8 +729,8 @@ def _build_judge_prompt(receipt: Dict[str, Any], criterion: str, columns: Option
         "answer makes that isn't actually supported.\n\n"
         f"{_JUDGE_SCORING_RUBRIC}\n\n"
         f"CRITERION: {criterion}\n\n"
-        f"QUESTION: {receipt.get('question', '')}\n"
-        f"ANSWER: {receipt.get('answer', '')}\n"
+        f"QUESTION: {artifact.get('question', '')}\n"
+        f"ANSWER: {artifact.get('answer', '')}\n"
         f"{columns_block}\n"
         'Return only a JSON object: {"score": <0.0-1.0>, "reasoning": "<one sentence>"}.'
     )
@@ -749,14 +749,14 @@ def _judge_cache_key(model: str, prompt: str) -> str:
 
 
 def _verify_judge(
-    receipt: Dict[str, Any], spec: Dict[str, Any], *, columns: Optional[List[str]] = None,
+    artifact: Dict[str, Any], spec: Dict[str, Any], *, columns: Optional[List[str]] = None,
     ledger: Optional[str] = None, ledger_options: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     criterion = spec["criterion"]
     minimum_score = float(spec.get("minimum_score", 0.7))
     model = spec.get("model", "gpt-4o-mini")
     api_key_env_var = spec.get("api_key_env_var")
-    prompt = _build_judge_prompt(receipt, criterion, columns)
+    prompt = _build_judge_prompt(artifact, criterion, columns)
     cache_key = _judge_cache_key(model, prompt)
 
     cache = None
@@ -822,7 +822,7 @@ _BUILT_IN_VERIFIER_NAMES = (
 
 
 def _verify_all(
-    receipt: Dict[str, Any], *, metric_definitions: Optional[Dict[str, str]] = None,
+    artifact: Dict[str, Any], *, metric_definitions: Optional[Dict[str, str]] = None,
     metric_definitions_source: Optional[Dict[str, Any]] = None,
     reproduction_source: Optional[Dict[str, Any]] = None, context_sha_source: Optional[Dict[str, Any]] = None,
     judge_verifiers: Optional[List[Dict[str, Any]]] = None, verifier_severity: Optional[Dict[str, str]] = None,
@@ -847,12 +847,12 @@ def _verify_all(
     if metric_definitions_source:
         effective_metric_definitions.update(_fetch_context_repo_metric_definitions(metric_definitions_source))
     results: Dict[str, Dict[str, Any]] = {
-        "uses_a_defined_metric": _verify_uses_a_defined_metric(receipt),
-        "definition_file_matches": _verify_definition_file_matches(receipt, effective_metric_definitions),
+        "uses_a_defined_metric": _verify_uses_a_defined_metric(artifact),
+        "definition_file_matches": _verify_definition_file_matches(artifact, effective_metric_definitions),
     }
-    results["numbers_reproduce"], reproduction_columns = _verify_numbers_reproduce(receipt, reproduction_source, log=log)
-    results["answer_states_the_numbers"] = _verify_answer_states_the_numbers(receipt)
-    results["context_is_current"], current_sha = _verify_context_is_current(receipt, context_sha_source, log=log)
+    results["numbers_reproduce"], reproduction_columns = _verify_numbers_reproduce(artifact, reproduction_source, log=log)
+    results["answer_states_the_numbers"] = _verify_answer_states_the_numbers(artifact)
+    results["context_is_current"], current_sha = _verify_context_is_current(artifact, context_sha_source, log=log)
 
     judge_enabled = _effective_judge_enabled(judge_enabled)
     severities = _resolve_severities(verifier_severity, judge_verifiers)
@@ -870,7 +870,7 @@ def _verify_all(
                 "detail": "skipped: a blocking-severity deterministic verifier already failed; judge not invoked",
             }
             continue
-        results[name] = _verify_judge(receipt, spec, columns=reproduction_columns, ledger=ledger, ledger_options=ledger_options)
+        results[name] = _verify_judge(artifact, spec, columns=reproduction_columns, ledger=ledger, ledger_options=ledger_options)
     return results, current_sha
 
 
@@ -912,14 +912,14 @@ def _compute_flavor(verdicts: Dict[str, Dict[str, Any]], severities: Dict[str, s
 _FLAVOR_ICONS = {"success": "✅", "warning": "⚠️", "failure": "❌"}
 
 
-def _render_markdown(receipt: Dict[str, Any], verdicts: Dict[str, Dict[str, Any]], flavor: str) -> str:
+def _render_markdown(artifact: Dict[str, Any], verdicts: Dict[str, Dict[str, Any]], flavor: str) -> str:
     lines = [
-        f"## Answer receipt: {receipt.get('question', '')}",
+        f"## Answer artifact: {artifact.get('question', '')}",
         f"**Outcome:** {_FLAVOR_ICONS.get(flavor, '?')} {flavor}",
-        f"**Answer:** {receipt.get('answer', '')}",
-        f"**Metric:** {receipt.get('metric') or 'none'}  ·  **Definition:** {receipt.get('definition_from') or 'none'}"
-        f"  ·  **Context commit:** {receipt.get('context_commit') or '?'}",
-        f"**Numbers cited:** {receipt.get('numbers_cited') or []}",
+        f"**Answer:** {artifact.get('answer', '')}",
+        f"**Metric:** {artifact.get('metric') or 'none'}  ·  **Definition:** {artifact.get('definition_from') or 'none'}"
+        f"  ·  **Context commit:** {artifact.get('context_commit') or '?'}",
+        f"**Numbers cited:** {artifact.get('numbers_cited') or []}",
         "",
         "### Verifiers",
     ]
@@ -964,7 +964,7 @@ def _mixed_question_hint(question: Optional[str]) -> Optional[str]:
     return None
 
 
-# ── submit_artifact tool: the ONE tool an agent calls to submit a receipt ──────────────────────
+# ── submit_artifact tool: the ONE tool an agent calls to submit an artifact ──────────────────────
 class CheckpointTools:
     """`call("submit_artifact", args, run_id=...)` is the one safe entry point. `run_id` must come
     from the MCP server's own `ctx`-derived out-of-band request `_meta` (see `build_mcp_server`
@@ -991,9 +991,9 @@ class CheckpointTools:
     def _store(self) -> _CheckpointLedger:
         return _CheckpointLedger(self.ledger_url, self.ledger_options)
 
-    def verify(self, receipt: Dict[str, Any]) -> Tuple[Dict[str, Dict[str, Any]], Optional[str]]:
+    def verify(self, artifact: Dict[str, Any]) -> Tuple[Dict[str, Dict[str, Any]], Optional[str]]:
         return _verify_all(
-            receipt, metric_definitions=self.metric_definitions,
+            artifact, metric_definitions=self.metric_definitions,
             metric_definitions_source=self.metric_definitions_source,
             reproduction_source=self.reproduction_source,
             context_sha_source=self.context_sha_source, judge_verifiers=self.judge_verifiers,
@@ -1014,16 +1014,16 @@ class CheckpointTools:
         the calling agent actually reads."""
         if not run_id:
             return {"error": "submit_artifact requires a run_id from the calling run's MCP context (dagster_run_id); none was supplied."}
-        receipt = {
+        artifact = {
             "question": question, "answer": answer, "metric": metric, "definition_from": definition_from,
             "numbers_cited": list(numbers_cited or []), "context_commit": context_commit,
             "group_by_filters": group_by_filters, "no_definition_reason": no_definition_reason,
         }
-        verdicts, _ = self.verify(receipt)
+        verdicts, _ = self.verify(artifact)
         severities = _resolve_severities(self.verifier_severity, self.judge_verifiers)
         flavor = _compute_flavor(verdicts, severities)
         accepted = flavor != "failure"
-        entry = self._store().submit(receipt, run_id, verdicts, flavor)
+        entry = self._store().submit(artifact, run_id, verdicts, flavor)
         if accepted:
             feedback = "Accepted."
         else:
@@ -1037,7 +1037,7 @@ class CheckpointTools:
         if question_hint:
             feedback = f"{feedback} ({question_hint})"
         return {
-            "accepted": accepted, "flavor": flavor, "receipt_id": entry["receipt_id"], "attempt": entry["attempt"],
+            "accepted": accepted, "flavor": flavor, "artifact_id": entry["artifact_id"], "attempt": entry["attempt"],
             "checks": {n: v["passed"] for n, v in verdicts.items()}, "feedback": feedback,
         }
 
@@ -1107,7 +1107,7 @@ def build_mcp_server(tools: CheckpointTools):
         numbers_cited: list = None, context_commit: str = None, group_by_filters: dict = None,
         no_definition_reason: str = None, ctx: _Context = None,
     ) -> dict:
-        """Submit an answer receipt for verification. Accepted only once every configured verifier
+        """Submit an answer artifact for verification. Accepted only once every configured verifier
         passes (uses_a_defined_metric, definition_file_matches, numbers_reproduce,
         answer_states_the_numbers, context_is_current, plus any configured judge verifiers).
 
@@ -1171,7 +1171,7 @@ if __name__ == "__main__":
     main()
 
 
-# ── Dagster component: receipt asset + accepted asset + sensor + blocking gate check ───────────
+# ── Dagster component: artifact asset + accepted asset + sensor + blocking gate check ───────────
 class JudgeVerifierSpec(dg.Model, dg.Resolvable):
     """One pluggable LLM-judge verifier: a free-text criterion scored by any litellm-supported
     model -- the genuinely new verifier type this component adds beyond the hand-rolled reference's
@@ -1179,7 +1179,7 @@ class JudgeVerifierSpec(dg.Model, dg.Resolvable):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    name: str = Field(description="Verifier name -- becomes its own AssetCheckSpec and a line in the receipt markdown. Must not collide with a built-in verifier name.")
+    name: str = Field(description="Verifier name -- becomes its own AssetCheckSpec and a line in the artifact markdown. Must not collide with a built-in verifier name.")
     criterion: str = Field(description="Free-text criterion the judge model scores the answer against, e.g. 'the answer directly addresses the question asked and draws no unsupported conclusions'.")
     minimum_score: float = Field(default=0.7, description="Minimum score (0.0-1.0) for this verifier to pass.")
     model_id: str = Field(alias="model", default="gpt-4o-mini", description="litellm model string (e.g. gpt-4o, claude-haiku-4-5-20251001).")
@@ -1199,7 +1199,7 @@ class JudgeVerifierSpec(dg.Model, dg.Resolvable):
 
 
 class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
-    """The answer-receipt / checkpoint gate for a data-answering agent. See module docstring for
+    """The answer-artifact / checkpoint gate for a data-answering agent. See module docstring for
     the full design (store shape, verifiers, three-part asset structure, blocking gate).
 
     Example:
@@ -1210,7 +1210,7 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
           upstream_asset_key: context_analyst_corpus
           gated_asset_keys: [context_analyst_agent, slack_router_agent]
           gate_mode_overrides:
-            slack_router_agent: always_require_receipt
+            slack_router_agent: always_require_artifact
           gated_tool_patterns: [run_query, run_metric]
           ledger: s3://my-bucket/checkpoints
           metric_definitions:
@@ -1223,8 +1223,8 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
         ```
     """
 
-    asset_name: str = Field(description="Base name; produces '{asset_name}_receipt' and '{asset_name}_accepted' assets sharing one DynamicPartitionsDefinition, plus a sensor and a blocking check on every gated asset in gated_asset_keys.")
-    upstream_asset_key: Union[str, List[str]] = Field(description="The corpus/upstream asset this answer is gated on -- a lineage-only dep of the receipt asset. String (not AssetKey); slash notation for multi-part keys.")
+    asset_name: str = Field(description="Base name; produces '{asset_name}_artifact' and '{asset_name}_accepted' assets sharing one DynamicPartitionsDefinition, plus a sensor and a blocking check on every gated asset in gated_asset_keys.")
+    upstream_asset_key: Union[str, List[str]] = Field(description="The corpus/upstream asset this answer is gated on -- a lineage-only dep of the artifact asset. String (not AssetKey); slash notation for multi-part keys.")
     gated_asset_key: Optional[str] = Field(
         default=None,
         description="Deprecated singular alias for one entry in gated_asset_keys -- still accepted, merged in automatically; prefer gated_asset_keys for new configs.",
@@ -1240,28 +1240,28 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
             "checked."
         ),
     )
-    gate_mode_overrides: Optional[Dict[str, Literal["tool_calls", "always_require_receipt"]]] = Field(
+    gate_mode_overrides: Optional[Dict[str, Literal["tool_calls", "always_require_artifact"]]] = Field(
         default=None,
         description=(
             "{gated asset key: mode}, overriding the default 'tool_calls' mode for that one asset. "
             "'tool_calls' (default for every asset not listed here): the gate only requires an "
-            "accepted receipt if that asset's LATEST materialization's 'tool_calls' metadata "
+            "accepted artifact if that asset's LATEST materialization's 'tool_calls' metadata "
             "(litellm_agent's exact shape) contains a call matching gated_tool_patterns -- today's "
-            "original behavior. 'always_require_receipt': the gate ALWAYS requires an accepted "
-            "receipt for that asset's latest materialization's run, with no tool_calls inspection at "
+            "original behavior. 'always_require_artifact': the gate ALWAYS requires an accepted "
+            "artifact for that asset's latest materialization's run, with no tool_calls inspection at "
             "all -- for a gated asset (e.g. a pipeline step's asset) that has no 'tool_calls' "
             "metadata to inspect in the first place."
         ),
     )
     gated_tool_patterns: List[str] = Field(
         default_factory=lambda: ["run_query", "run_metric"],
-        description="'tool_calls'-mode gated assets only. Substrings matched via str.endswith(...) against each tool_calls entry's namespaced 'tool' value (e.g. 'context_analyst_sql_tools__run_query' matches 'run_query'). A match means this run needed a receipt.",
+        description="'tool_calls'-mode gated assets only. Substrings matched via str.endswith(...) against each tool_calls entry's namespaced 'tool' value (e.g. 'context_analyst_sql_tools__run_query' matches 'run_query'). A match means this run needed an artifact.",
     )
 
-    ledger: str = Field(description="fsspec URL for the receipt ledger root (e.g. 's3://bucket/prefix', or a local path).")
+    ledger: str = Field(description="fsspec URL for the artifact ledger root (e.g. 's3://bucket/prefix', or a local path).")
     ledger_options: Optional[Dict[str, Any]] = Field(default=None, description="Extra fsspec storage_options (endpoint_url, key/secret, nested client_kwargs -- e.g. a MinIO-style S3-compatible override). A bare region_name is mapped into client_kwargs.region_name automatically (s3fs itself ignores a top-level region_name).")
 
-    metric_definitions: Optional[Dict[str, str]] = Field(default=None, description="metric name -> the definition_from value a receipt citing that metric must match. Unset: definition_file_matches only checks that definition_from was supplied. Merged with metric_definitions_source (below) when both are set -- the context-repo-derived entry wins for a metric both define.")
+    metric_definitions: Optional[Dict[str, str]] = Field(default=None, description="metric name -> the definition_from value an artifact citing that metric must match. Unset: definition_file_matches only checks that definition_from was supplied. Merged with metric_definitions_source (below) when both are set -- the context-repo-derived entry wins for a metric both define.")
     metric_definitions_source: Optional[Dict[str, Any]] = Field(
         default=None,
         description=(
@@ -1281,7 +1281,7 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
         description=(
             "{kind: sql|context_sql_tool_server, ...}. kind='sql' (default, back-compat -- the "
             "`kind` key can be omitted entirely): {database_url_env_var, sql}. sql is .format()-ed "
-            "with the receipt's metric/context_commit/question plus group_by_filters; every numeric "
+            "with the artifact's metric/context_commit/question plus group_by_filters; every numeric "
             "cell of the result is compared against numbers_cited (tolerance 0.01). "
             "kind='context_sql_tool_server': {duckdb_path, context_repo|context_local_dir, "
             "context_ref?, context_path?, context_github_token_env_var?, metric, group_by?, "
@@ -1318,7 +1318,7 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
             "own `severity` field directly on its own entry in judge_verifiers instead). A "
             "'warning'-severity verifier's own AssetCheckSpec gets blocking=False: it still runs "
             "and reports pass/fail, it just never halts the accepted asset by itself. Every "
-            "submission/receipt gets an overall `flavor` ('success' | 'warning' | 'failure'): "
+            "submission/artifact gets an overall `flavor` ('success' | 'warning' | 'failure'): "
             "'failure' if any blocking verifier failed, 'warning' if only warning-severity "
             "verifiers failed, 'success' otherwise. Leaving this unset (and leaving every judge "
             "verifier's severity at its 'blocking' default) makes flavor exactly today's binary "
@@ -1382,12 +1382,12 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
         if bad_modes:
             raise ValueError(f"CheckpointComponent: gate_mode_overrides names asset(s) not in gated_asset_keys: {bad_modes}")
 
-        receipt_key = dg.AssetKey.from_user_string(f"{asset_name}_receipt")
+        artifact_key = dg.AssetKey.from_user_string(f"{asset_name}_artifact")
         accepted_key = dg.AssetKey.from_user_string(f"{asset_name}_accepted")
         gated_keys = [dg.AssetKey.from_user_string(k) for k in self.gated_asset_keys]
         gated_modes = {k: gate_mode_overrides.get(k, "tool_calls") for k in self.gated_asset_keys}
         upstream_key = dg.AssetKey.from_user_string(self.upstream_asset_key)
-        partitions_name = f"{asset_name}_receipts"
+        partitions_name = f"{asset_name}_artifacts"
         partitions_def = dg.DynamicPartitionsDefinition(name=partitions_name)
 
         ledger_url = self.ledger
@@ -1409,29 +1409,29 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
         for k in kinds:
             tags[f"dagster/kind/{k}"] = ""
 
-        def _tool_requires_receipt(tool_name: str) -> bool:
+        def _tool_requires_artifact(tool_name: str) -> bool:
             return any(str(tool_name).endswith(p) for p in gated_tool_patterns)
 
         check_specs = [
             dg.AssetCheckSpec(
-                name=n, asset=receipt_key, description=f"Checkpoint verifier: {n} (severity: {severities[n]})",
+                name=n, asset=artifact_key, description=f"Checkpoint verifier: {n} (severity: {severities[n]})",
                 blocking=(severities[n] == "blocking"),
             )
             for n in verifier_names
         ]
 
         @dg.asset(
-            key=receipt_key, partitions_def=partitions_def, group_name=self.group_name,
-            description=self.description or f"Answer receipt for {asset_name} -- re-verified against the live current context on every materialization.",
+            key=artifact_key, partitions_def=partitions_def, group_name=self.group_name,
+            description=self.description or f"Answer artifact for {asset_name} -- re-verified against the live current context on every materialization.",
             owners=self.owners or None, tags=tags, deps=[upstream_key], check_specs=check_specs,
         )
-        def _receipt_asset(context: dg.AssetExecutionContext):
-            receipt_id = context.partition_key
+        def _artifact_asset(context: dg.AssetExecutionContext):
+            artifact_id = context.partition_key
             store = _CheckpointLedger(ledger_url, ledger_options)
-            entry = store.get(receipt_id)
-            receipt = entry["receipt"]
+            entry = store.get(artifact_id)
+            artifact = entry["artifact"]
             verdicts, current_sha = _verify_all(
-                receipt, metric_definitions=metric_definitions, metric_definitions_source=metric_definitions_source,
+                artifact, metric_definitions=metric_definitions, metric_definitions_source=metric_definitions_source,
                 reproduction_source=reproduction_source,
                 context_sha_source=context_sha_source, judge_verifiers=judge_specs,
                 verifier_severity=verifier_severity, judge_enabled=judge_enabled,
@@ -1446,16 +1446,16 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
                 "success" if (bool(entry.get("verdict")) and all(v.get("passed") for v in entry["verdict"].values())) else "failure"
             )
             accepted_at_submission = submission_flavor != "failure"
-            markdown = _render_markdown(receipt, verdicts, flavor_now)
+            markdown = _render_markdown(artifact, verdicts, flavor_now)
 
             md: Dict[str, Any] = {
-                "question": dg.MetadataValue.text(receipt.get("question") or ""),
-                "receipt": dg.MetadataValue.md(markdown),
-                "metric": dg.MetadataValue.text(receipt.get("metric") or ""),
-                "definition_from": dg.MetadataValue.text(receipt.get("definition_from") or ""),
-                "context_commit_at_submission": dg.MetadataValue.text(receipt.get("context_commit") or ""),
+                "question": dg.MetadataValue.text(artifact.get("question") or ""),
+                "artifact": dg.MetadataValue.md(markdown),
+                "metric": dg.MetadataValue.text(artifact.get("metric") or ""),
+                "definition_from": dg.MetadataValue.text(artifact.get("definition_from") or ""),
+                "context_commit_at_submission": dg.MetadataValue.text(artifact.get("context_commit") or ""),
                 "context_commit_now": dg.MetadataValue.text(current_sha or ""),
-                "numbers_cited": dg.MetadataValue.json(receipt.get("numbers_cited") or []),
+                "numbers_cited": dg.MetadataValue.json(artifact.get("numbers_cited") or []),
                 "attempt": dg.MetadataValue.int(entry.get("attempt") or 1),
                 "accepted_at_submission": dg.MetadataValue.bool(accepted_at_submission),
                 "accepted_now": dg.MetadataValue.bool(accepted_now),
@@ -1472,15 +1472,15 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
 
         @dg.asset(
             key=accepted_key, partitions_def=partitions_def, group_name=self.group_name,
-            description=f"Downstream re-emission of {asset_name}_receipt -- only reached once every blocking verifier on the receipt has passed (Dagster's own blocking-check semantics halt this step otherwise).",
-            owners=self.owners or None, tags=tags, deps=[receipt_key],
+            description=f"Downstream re-emission of {asset_name}_artifact -- only reached once every blocking verifier on the artifact has passed (Dagster's own blocking-check semantics halt this step otherwise).",
+            owners=self.owners or None, tags=tags, deps=[artifact_key],
         )
         def _accepted_asset(context: dg.AssetExecutionContext):
-            receipt_id = context.partition_key
+            artifact_id = context.partition_key
             store = _CheckpointLedger(ledger_url, ledger_options)
-            entry = store.get(receipt_id)
+            entry = store.get(artifact_id)
             context.add_output_metadata({
-                "receipt_id": dg.MetadataValue.text(receipt_id),
+                "artifact_id": dg.MetadataValue.text(artifact_id),
                 "agent_run_id": dg.MetadataValue.text(entry.get("run_id") or ""),
             })
             return entry
@@ -1489,7 +1489,7 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
             name=f"{asset_name}_checkpoint_sensor",
             minimum_interval_seconds=self.sensor_minimum_interval_seconds,
             default_status=dg.DefaultSensorStatus.RUNNING,
-            asset_selection=dg.AssetSelection.assets(receipt_key, accepted_key),
+            asset_selection=dg.AssetSelection.assets(artifact_key, accepted_key),
         )
         def _checkpoint_sensor(context: dg.SensorEvaluationContext):
             store = _CheckpointLedger(ledger_url, ledger_options)
@@ -1497,7 +1497,7 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
             known = set(context.instance.get_dynamic_partitions(partitions_name))
             new_ids = [i for i in all_ids if i not in known]
             if not new_ids:
-                return dg.SensorResult(skip_reason="no new checkpoint receipts")
+                return dg.SensorResult(skip_reason="no new checkpoint artifacts")
             return dg.SensorResult(
                 run_requests=[dg.RunRequest(run_key=i, partition_key=i) for i in new_ids],
                 dynamic_partitions_requests=[
@@ -1510,7 +1510,7 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
                 return None
             return getattr(mat.metadata[key], "value", None)
 
-        def _accepted_receipt_ids_for_run(run_id: str, log) -> List[str]:
+        def _accepted_artifact_ids_for_run(run_id: str, log) -> List[str]:
             store = _CheckpointLedger(ledger_url, ledger_options)
             accepted_ids: List[str] = []
             for rid in store.list_ids():
@@ -1521,13 +1521,13 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
                 if entry.get("run_id") != run_id:
                     continue
                 verdicts, _ = _verify_all(
-                    entry["receipt"], metric_definitions=metric_definitions, metric_definitions_source=metric_definitions_source,
+                    entry["artifact"], metric_definitions=metric_definitions, metric_definitions_source=metric_definitions_source,
                     reproduction_source=reproduction_source,
                     context_sha_source=context_sha_source, judge_verifiers=judge_specs,
                     verifier_severity=verifier_severity, judge_enabled=judge_enabled,
                     ledger=ledger_url, ledger_options=ledger_options, log=log,
                 )
-                # A receipt counts as accepted for gate purposes the same way it would materialize:
+                # An artifact counts as accepted for gate purposes the same way it would materialize:
                 # flavor != 'failure' -- a warning-severity verifier failing (e.g. the judge) never
                 # blocks the gate by itself, only a blocking-severity failure does.
                 if _compute_flavor(verdicts, severities) != "failure":
@@ -1537,16 +1537,16 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
         def _make_checkpoint_gate(gated_key: dg.AssetKey, mode: str):
             """One AssetCheckSpec per gated asset -- same shared ledger/metric registry gates every
             asset in gated_asset_keys (new-feedback item 6). 'tool_calls' mode (default) is exactly
-            today's original behavior; 'always_require_receipt' mode is for a gated asset (e.g. a
+            today's original behavior; 'always_require_artifact' mode is for a gated asset (e.g. a
             pipeline step's asset) that has no 'tool_calls' metadata to inspect at all, and so
-            always requires an accepted receipt for its latest materialization's run."""
+            always requires an accepted artifact for its latest materialization's run."""
 
             @dg.asset_check(
                 asset=gated_key, name=f"{asset_name}_checkpoint_gate", blocking=True,
                 description=(
-                    "Fails unless this run has an accepted checkpoint receipt."
-                    if mode == "always_require_receipt"
-                    else "Fails unless this run has an accepted checkpoint receipt whenever a gated data tool was used."
+                    "Fails unless this run has an accepted checkpoint artifact."
+                    if mode == "always_require_artifact"
+                    else "Fails unless this run has an accepted checkpoint artifact whenever a gated data tool was used."
                 ),
             )
             def _checkpoint_gate(context: dg.AssetCheckExecutionContext) -> dg.AssetCheckResult:
@@ -1559,36 +1559,36 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
                 rec = records[0]
                 run_id = rec.run_id
 
-                if mode == "always_require_receipt":
-                    accepted_ids = _accepted_receipt_ids_for_run(run_id, context.log.warning)
+                if mode == "always_require_artifact":
+                    accepted_ids = _accepted_artifact_ids_for_run(run_id, context.log.warning)
                     passed = bool(accepted_ids)
                     description = (
-                        f"accepted receipt(s) for run {run_id}: {accepted_ids}" if passed
-                        else f"no accepted checkpoint receipt for run {run_id}"
+                        f"accepted artifact(s) for run {run_id}: {accepted_ids}" if passed
+                        else f"no accepted checkpoint artifact for run {run_id}"
                     )
                     return dg.AssetCheckResult(
                         passed=passed, severity=dg.AssetCheckSeverity.ERROR if not passed else dg.AssetCheckSeverity.WARN,
                         description=description,
-                        metadata={"run_id": run_id, "accepted_receipt_ids": dg.MetadataValue.json(accepted_ids)},
+                        metadata={"run_id": run_id, "accepted_artifact_ids": dg.MetadataValue.json(accepted_ids)},
                     )
 
                 tool_calls = _extract_metadata_value(rec.asset_materialization, "tool_calls") or []
-                matched = [tc for tc in tool_calls if _tool_requires_receipt(tc.get("tool", ""))]
+                matched = [tc for tc in tool_calls if _tool_requires_artifact(tc.get("tool", ""))]
                 if not matched:
                     return dg.AssetCheckResult(
-                        passed=True, description="no gated tool call in this run; no receipt required",
+                        passed=True, description="no gated tool call in this run; no artifact required",
                         metadata={"run_id": run_id, "gated_calls": 0},
                     )
-                accepted_ids = _accepted_receipt_ids_for_run(run_id, context.log.warning)
+                accepted_ids = _accepted_artifact_ids_for_run(run_id, context.log.warning)
                 passed = bool(accepted_ids)
                 description = (
                     f"{len(matched)} gated tool call(s) in run {run_id}; "
-                    + (f"accepted receipt(s): {accepted_ids}" if passed else "no accepted checkpoint receipt for this run")
+                    + (f"accepted artifact(s): {accepted_ids}" if passed else "no accepted checkpoint artifact for this run")
                 )
                 return dg.AssetCheckResult(
                     passed=passed, severity=dg.AssetCheckSeverity.ERROR if not passed else dg.AssetCheckSeverity.WARN,
                     description=description,
-                    metadata={"run_id": run_id, "gated_calls": len(matched), "accepted_receipt_ids": dg.MetadataValue.json(accepted_ids)},
+                    metadata={"run_id": run_id, "gated_calls": len(matched), "accepted_artifact_ids": dg.MetadataValue.json(accepted_ids)},
                 )
 
             return _checkpoint_gate
@@ -1621,6 +1621,6 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
             )
 
         return dg.Definitions(
-            assets=[_receipt_asset, _accepted_asset], asset_checks=checkpoint_gates,
+            assets=[_artifact_asset, _accepted_asset], asset_checks=checkpoint_gates,
             sensors=[_checkpoint_sensor], resources=resources or None,
         )

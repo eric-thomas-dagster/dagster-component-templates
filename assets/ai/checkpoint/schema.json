@@ -1,25 +1,25 @@
 {
   "component_type": "dagster_community_components.CheckpointComponent",
-  "description": "The answer-receipt / checkpoint gate for a data-answering agent: a submit_artifact MCP tool takes a receipt (question/answer/metric/definition/numbers cited/context commit), re-verified by 5 deterministic checks plus pluggable LLM-judge verifiers. A receipt asset + accepted asset share one DynamicPartitionsDefinition, a sensor turns each new ledger entry into a run, and a blocking asset check on the agent's own asset refuses to call a run 'accepted' unless a receipt for that run actually passed.",
+  "description": "The answer-artifact / checkpoint gate for a data-answering agent: a submit_artifact MCP tool takes an artifact (question/answer/metric/definition/numbers cited/context commit), re-verified by 5 deterministic checks plus pluggable LLM-judge verifiers. An artifact asset + accepted asset share one DynamicPartitionsDefinition, a sensor turns each new ledger entry into a run, and a blocking asset check on the agent's own asset refuses to call a run 'accepted' unless an artifact for that run actually passed.",
   "category": "ai",
   "icon": "ShieldCheck",
   "x-dagster-io": {
     "outputs": {
       "type": "resource",
-      "description": "Receipt asset + accepted asset (DynamicPartitionsDefinition), a sensor, a blocking asset check per gated asset in gated_asset_keys, and (optionally) a stdio MCP server resource exposing submit_artifact."
+      "description": "Artifact asset + accepted asset (DynamicPartitionsDefinition), a sensor, a blocking asset check per gated asset in gated_asset_keys, and (optionally) a stdio MCP server resource exposing submit_artifact."
     }
   },
   "attributes": {
     "asset_name": {
       "type": "string",
       "label": "Asset Name",
-      "description": "Base name; produces '{asset_name}_receipt' and '{asset_name}_accepted' assets sharing one DynamicPartitionsDefinition, plus a sensor and a blocking check on every gated asset in gated_asset_keys.",
+      "description": "Base name; produces '{asset_name}_artifact' and '{asset_name}_accepted' assets sharing one DynamicPartitionsDefinition, plus a sensor and a blocking check on every gated asset in gated_asset_keys.",
       "required": true
     },
     "upstream_asset_key": {
       "type": "string",
       "label": "Upstream Asset Key",
-      "description": "The corpus/upstream asset this answer is gated on -- a lineage-only dep of the receipt asset.",
+      "description": "The corpus/upstream asset this answer is gated on -- a lineage-only dep of the artifact asset.",
       "required": true
     },
     "gated_asset_key": {
@@ -38,14 +38,14 @@
         "run_metric"
       ],
       "label": "Gated Tool Patterns",
-      "description": "'tool_calls'-mode gated assets only. Substrings matched via str.endswith(...) against each tool_calls entry's namespaced 'tool' value (e.g. 'context_analyst_sql_tools__run_query' matches 'run_query'). A match means this run needed a receipt.",
+      "description": "'tool_calls'-mode gated assets only. Substrings matched via str.endswith(...) against each tool_calls entry's namespaced 'tool' value (e.g. 'context_analyst_sql_tools__run_query' matches 'run_query'). A match means this run needed an artifact.",
       "required": false,
       "ui:widget": "list"
     },
     "ledger": {
       "type": "string",
       "label": "Ledger",
-      "description": "fsspec URL for the receipt ledger root (e.g. 's3://bucket/prefix', or a local path).",
+      "description": "fsspec URL for the artifact ledger root (e.g. 's3://bucket/prefix', or a local path).",
       "required": true
     },
     "ledger_options": {
@@ -58,14 +58,14 @@
     "metric_definitions": {
       "type": "object",
       "label": "Metric Definitions",
-      "description": "metric name -> the definition_from value a receipt citing that metric must match. Unset: definition_file_matches only checks that definition_from was supplied. Merged with metric_definitions_source (below) when both are set -- the context-repo-derived entry wins for a metric both define.",
+      "description": "metric name -> the definition_from value an artifact citing that metric must match. Unset: definition_file_matches only checks that definition_from was supplied. Merged with metric_definitions_source (below) when both are set -- the context-repo-derived entry wins for a metric both define.",
       "required": false,
       "ui:widget": "key-value"
     },
     "reproduction_source": {
       "type": "object",
       "label": "Reproduction Source",
-      "description": "{kind: sql|context_sql_tool_server, ...}. kind='sql' (default, back-compat -- the `kind` key can be omitted entirely): {database_url_env_var, sql}. sql is .format()-ed with the receipt's metric/context_commit/question plus group_by_filters; every numeric cell of the result is compared against numbers_cited (tolerance 0.01). kind='context_sql_tool_server': {duckdb_path, context_repo|context_local_dir, context_ref?, context_path?, context_github_token_env_var?, metric, group_by?, filters?, limit?, command? (override), timeout_seconds? (default 60)} -- spawns the SAME context_sql_tool_server module as its own standalone stdio MCP server and calls its real run_metric tool, so the metric's SQL lives in exactly one place (the context repo) instead of being copied into this YAML and drifting. duckdb_path is required (same restriction as context_sql_tool_server's own mcp_server_resource_key -- a standalone subprocess can't resolve a sql_resource_key). Unset: numbers_reproduce is skipped (passes).",
+      "description": "{kind: sql|context_sql_tool_server, ...}. kind='sql' (default, back-compat -- the `kind` key can be omitted entirely): {database_url_env_var, sql}. sql is .format()-ed with the artifact's metric/context_commit/question plus group_by_filters; every numeric cell of the result is compared against numbers_cited (tolerance 0.01). kind='context_sql_tool_server': {duckdb_path, context_repo|context_local_dir, context_ref?, context_path?, context_github_token_env_var?, metric, group_by?, filters?, limit?, command? (override), timeout_seconds? (default 60)} -- spawns the SAME context_sql_tool_server module as its own standalone stdio MCP server and calls its real run_metric tool, so the metric's SQL lives in exactly one place (the context repo) instead of being copied into this YAML and drifting. duckdb_path is required (same restriction as context_sql_tool_server's own mcp_server_resource_key -- a standalone subprocess can't resolve a sql_resource_key). Unset: numbers_reproduce is skipped (passes).",
       "required": false
     },
     "context_sha_source": {
@@ -84,7 +84,7 @@
         "properties": {
           "name": {
             "type": "string",
-            "description": "Verifier name -- becomes its own AssetCheckSpec and a line in the receipt markdown. Must not collide with a built-in verifier name."
+            "description": "Verifier name -- becomes its own AssetCheckSpec and a line in the artifact markdown. Must not collide with a built-in verifier name."
           },
           "criterion": {
             "type": "string",
@@ -127,7 +127,7 @@
     "verifier_severity": {
       "type": "object",
       "label": "Verifier Severity",
-      "description": "{built-in verifier name: 'blocking' | 'warning'} -- overrides a built-in verifier's default severity ('blocking' for all 5 unless listed here). A 'warning'-severity verifier's own AssetCheckSpec gets blocking=False. Every submission/receipt gets an overall `flavor` ('success' | 'warning' | 'failure'). Leaving this unset makes flavor exactly today's binary accept/reject.",
+      "description": "{built-in verifier name: 'blocking' | 'warning'} -- overrides a built-in verifier's default severity ('blocking' for all 5 unless listed here). A 'warning'-severity verifier's own AssetCheckSpec gets blocking=False. Every submission/artifact gets an overall `flavor` ('success' | 'warning' | 'failure'). Leaving this unset makes flavor exactly today's binary accept/reject.",
       "required": false,
       "ui:widget": "key-value"
     },
@@ -195,7 +195,7 @@
     "gate_mode_overrides": {
       "type": "object",
       "label": "Gate Mode Overrides",
-      "description": "{gated asset key: mode}, overriding the default 'tool_calls' mode for that one asset. 'tool_calls' (default for every asset not listed here): the gate only requires an accepted receipt if that asset's LATEST materialization's 'tool_calls' metadata (litellm_agent's exact shape) contains a call matching gated_tool_patterns -- today's original behavior. 'always_require_receipt': the gate ALWAYS requires an accepted receipt for that asset's latest materialization's run, with no tool_calls inspection at all -- for a gated asset (e.g. a pipeline step's asset) that has no 'tool_calls' metadata to inspect in the first place.",
+      "description": "{gated asset key: mode}, overriding the default 'tool_calls' mode for that one asset. 'tool_calls' (default for every asset not listed here): the gate only requires an accepted artifact if that asset's LATEST materialization's 'tool_calls' metadata (litellm_agent's exact shape) contains a call matching gated_tool_patterns -- today's original behavior. 'always_require_artifact': the gate ALWAYS requires an accepted artifact for that asset's latest materialization's run, with no tool_calls inspection at all -- for a gated asset (e.g. a pipeline step's asset) that has no 'tool_calls' metadata to inspect in the first place.",
       "required": false
     },
     "metric_definitions_source": {
@@ -209,7 +209,7 @@
     "ai",
     "agent",
     "checkpoint",
-    "receipt",
+    "artifact",
     "verification",
     "mcp"
   ],

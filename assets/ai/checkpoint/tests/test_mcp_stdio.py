@@ -73,14 +73,14 @@ def test_stdio_server_submit_artifact_via_real_meta_threaded_run_id(tmp_path):
     assert payload["feedback"] == "Accepted."
 
     ledger = mod._CheckpointLedger(str(tmp_path))
-    (receipt_id,) = ledger.list_ids()
-    assert receipt_id == payload["receipt_id"]
-    entry = ledger.get(receipt_id)
+    (artifact_id,) = ledger.list_ids()
+    assert artifact_id == payload["artifact_id"]
+    entry = ledger.get(artifact_id)
     assert entry["run_id"] == "real-run-id-123"
 
 
 def test_stdio_server_rejected_submission_is_still_a_normal_result_not_an_error(tmp_path):
-    """A rejected receipt (failing verifiers) is a normal, successful tool call -- it is data for
+    """A rejected artifact (failing verifiers) is a normal, successful tool call -- it is data for
     the agent to read and react to, not a transport-level error."""
     env = {**os.environ, "CHECKPOINT_LEDGER": str(tmp_path)}
 

@@ -65,7 +65,7 @@ def test_run_context_sql_tool_server_metric_returns_real_numbers(warehouse_and_c
 
 
 def test_dispatcher_routes_context_sql_tool_server_kind(warehouse_and_context):
-    numbers, columns = mod._run_reproduction(_reproduction_source(warehouse_and_context), receipt={})
+    numbers, columns = mod._run_reproduction(_reproduction_source(warehouse_and_context), artifact={})
     assert numbers == [2.0]
 
 
@@ -75,7 +75,7 @@ def test_dispatcher_still_defaults_to_sql_kind_when_kind_omitted():
     env_var = "CHECKPOINT_TEST_DB_URL_XYZ"
     os.environ[env_var] = "sqlite:///:memory:"
     try:
-        numbers, columns = mod._run_reproduction({"database_url_env_var": env_var, "sql": "select 1 as value"}, receipt={})
+        numbers, columns = mod._run_reproduction({"database_url_env_var": env_var, "sql": "select 1 as value"}, artifact={})
         assert numbers == [1.0]
         assert columns == ["value"]
     finally:
@@ -84,7 +84,7 @@ def test_dispatcher_still_defaults_to_sql_kind_when_kind_omitted():
 
 def test_unknown_kind_raises_a_clear_error():
     with pytest.raises(ValueError, match="unknown reproduction_source kind"):
-        mod._run_reproduction({"kind": "nonsense"}, receipt={})
+        mod._run_reproduction({"kind": "nonsense"}, artifact={})
 
 
 def test_missing_metric_raises_a_clear_error(warehouse_and_context):
@@ -102,18 +102,18 @@ def test_missing_duckdb_path_raises_a_clear_error(warehouse_and_context):
 
 
 def test_numbers_reproduce_verifier_passes_through_real_subprocess(warehouse_and_context):
-    receipt = {
+    artifact = {
         "metric": "active_order_count", "numbers_cited": [2],
         "answer": "There were 2 active orders.", "no_definition_reason": "demo",
     }
-    verdict, columns = mod._verify_numbers_reproduce(receipt, _reproduction_source(warehouse_and_context))
+    verdict, columns = mod._verify_numbers_reproduce(artifact, _reproduction_source(warehouse_and_context))
     assert verdict["passed"] is True
     assert columns == ["value"]
 
 
 def test_numbers_reproduce_verifier_fails_on_a_wrong_cited_number(warehouse_and_context):
-    receipt = {"metric": "active_order_count", "numbers_cited": [999], "answer": "999 active orders."}
-    verdict, _ = mod._verify_numbers_reproduce(receipt, _reproduction_source(warehouse_and_context))
+    artifact = {"metric": "active_order_count", "numbers_cited": [999], "answer": "999 active orders."}
+    verdict, _ = mod._verify_numbers_reproduce(artifact, _reproduction_source(warehouse_and_context))
     assert verdict["passed"] is False
 
 
@@ -125,7 +125,7 @@ def test_submit_artifact_end_to_end_through_real_context_sql_tool_server(tmp_pat
     result = tools.submit_artifact(
         question="How many active orders are there?",
         answer="There are 2 active orders.",
-        no_definition_reason="demo, no metric registry configured for this receipt",
+        no_definition_reason="demo, no metric registry configured for this artifact",
         numbers_cited=[2], run_id="real-run-1",
     )
     assert result["accepted"] is True

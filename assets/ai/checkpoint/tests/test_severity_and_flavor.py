@@ -111,7 +111,7 @@ def test_submit_artifact_warning_severity_judge_failure_is_flavor_warning_and_st
     assert result["flavor"] == "warning"
     assert result["accepted"] is True  # not blocked -- a warning-severity failure never rejects alone
 
-    entry = mod._CheckpointLedger(str(tmp_path)).get(result["receipt_id"])
+    entry = mod._CheckpointLedger(str(tmp_path)).get(result["artifact_id"])
     assert entry["flavor"] == "warning"
 
 
@@ -142,7 +142,7 @@ def test_warning_severity_verifier_check_is_non_blocking_and_accepted_still_mate
     )
     submitted = tools.submit_artifact(question="q", answer="a", no_definition_reason="demo", run_id="run-warn")
     assert submitted["flavor"] == "warning"
-    receipt_id = submitted["receipt_id"]
+    artifact_id = submitted["artifact_id"]
 
     component = mod.CheckpointComponent(
         asset_name="answer", upstream_asset_key="corpus", gated_asset_key="agent_asset",
@@ -151,10 +151,10 @@ def test_warning_severity_verifier_check_is_non_blocking_and_accepted_still_mate
     )
     defs = component.build_defs(None)
     instance = dg.DagsterInstance.ephemeral()
-    instance.add_dynamic_partitions("answer_receipts", [receipt_id])
+    instance.add_dynamic_partitions("answer_artifacts", [artifact_id])
 
     job = dg.Definitions(assets=defs.assets).resolve_implicit_global_asset_job_def()
-    exec_result = job.execute_in_process(instance=instance, partition_key=receipt_id, raise_on_error=False)
+    exec_result = job.execute_in_process(instance=instance, partition_key=artifact_id, raise_on_error=False)
     assert exec_result.success  # the warning-severity check failing does NOT fail the run
 
     materialized_keys = {
@@ -162,7 +162,7 @@ def test_warning_severity_verifier_check_is_non_blocking_and_accepted_still_mate
         for e in exec_result.all_events
         if e.event_type_value == "ASSET_MATERIALIZATION"
     }
-    assert dg.AssetKey(["answer_receipt"]) in materialized_keys
+    assert dg.AssetKey(["answer_artifact"]) in materialized_keys
     assert dg.AssetKey(["answer_accepted"]) in materialized_keys  # NOT blocked
 
     check_results = {c.check_name: c.passed for c in exec_result.get_asset_check_evaluations()}
@@ -174,7 +174,7 @@ def test_blocking_severity_verifier_check_still_blocks_as_before(tmp_path):
     tools = mod.CheckpointTools(ledger=str(tmp_path))
     submitted = tools.submit_artifact(question="q", answer="an answer with no metric", run_id="run-block")
     assert submitted["flavor"] == "failure"
-    receipt_id = submitted["receipt_id"]
+    artifact_id = submitted["artifact_id"]
 
     component = mod.CheckpointComponent(
         asset_name="answer", upstream_asset_key="corpus", gated_asset_key="agent_asset",
@@ -182,10 +182,10 @@ def test_blocking_severity_verifier_check_still_blocks_as_before(tmp_path):
     )
     defs = component.build_defs(None)
     instance = dg.DagsterInstance.ephemeral()
-    instance.add_dynamic_partitions("answer_receipts", [receipt_id])
+    instance.add_dynamic_partitions("answer_artifacts", [artifact_id])
 
     job = dg.Definitions(assets=defs.assets).resolve_implicit_global_asset_job_def()
-    exec_result = job.execute_in_process(instance=instance, partition_key=receipt_id, raise_on_error=False)
+    exec_result = job.execute_in_process(instance=instance, partition_key=artifact_id, raise_on_error=False)
     assert exec_result.success is False
 
     materialized_keys = {
@@ -193,5 +193,5 @@ def test_blocking_severity_verifier_check_still_blocks_as_before(tmp_path):
         for e in exec_result.all_events
         if e.event_type_value == "ASSET_MATERIALIZATION"
     }
-    assert dg.AssetKey(["answer_receipt"]) in materialized_keys
+    assert dg.AssetKey(["answer_artifact"]) in materialized_keys
     assert dg.AssetKey(["answer_accepted"]) not in materialized_keys

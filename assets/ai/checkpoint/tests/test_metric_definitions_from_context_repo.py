@@ -68,17 +68,17 @@ def test_verify_all_merges_derived_over_static_and_falls_back_for_uncovered_metr
     source_cfg = {"context_local_dir": str(context_dir)}
 
     # derived entry wins for a metric both define
-    receipt_wau = {"metric": "weekly_active_users", "definition_from": "metrics/wau.yaml"}
-    verdicts, _ = mod._verify_all(receipt_wau, metric_definitions=static_map, metric_definitions_source=source_cfg)
+    artifact_wau = {"metric": "weekly_active_users", "definition_from": "metrics/wau.yaml"}
+    verdicts, _ = mod._verify_all(artifact_wau, metric_definitions=static_map, metric_definitions_source=source_cfg)
     assert verdicts["definition_file_matches"]["passed"] is True
 
-    receipt_wau_stale = {"metric": "weekly_active_users", "definition_from": "stale/static/path.sql"}
-    verdicts, _ = mod._verify_all(receipt_wau_stale, metric_definitions=static_map, metric_definitions_source=source_cfg)
+    artifact_wau_stale = {"metric": "weekly_active_users", "definition_from": "stale/static/path.sql"}
+    verdicts, _ = mod._verify_all(artifact_wau_stale, metric_definitions=static_map, metric_definitions_source=source_cfg)
     assert verdicts["definition_file_matches"]["passed"] is False  # the stale static value no longer matches
 
     # static map is the fallback for a metric the derived source doesn't cover
-    receipt_mau = {"metric": "monthly_active_users", "definition_from": "static/mau.sql"}
-    verdicts, _ = mod._verify_all(receipt_mau, metric_definitions=static_map, metric_definitions_source=source_cfg)
+    artifact_mau = {"metric": "monthly_active_users", "definition_from": "static/mau.sql"}
+    verdicts, _ = mod._verify_all(artifact_mau, metric_definitions=static_map, metric_definitions_source=source_cfg)
     assert verdicts["definition_file_matches"]["passed"] is True
 
 
@@ -86,8 +86,8 @@ def test_verify_all_falls_back_to_static_map_entirely_when_source_fetch_fails(tm
     static_map = {"weekly_active_users": "static/wau.sql"}
     bad_source_cfg = {"context_local_dir": str(tmp_path / "does_not_exist")}
 
-    receipt = {"metric": "weekly_active_users", "definition_from": "static/wau.sql"}
-    verdicts, _ = mod._verify_all(receipt, metric_definitions=static_map, metric_definitions_source=bad_source_cfg)
+    artifact = {"metric": "weekly_active_users", "definition_from": "static/wau.sql"}
+    verdicts, _ = mod._verify_all(artifact, metric_definitions=static_map, metric_definitions_source=bad_source_cfg)
     assert verdicts["definition_file_matches"]["passed"] is True
 
 
@@ -95,10 +95,10 @@ def test_verify_all_with_no_metric_definitions_source_behaves_exactly_as_before(
     """Back-compat: omitting metric_definitions_source entirely must not change any existing
     behavior -- only the static map applies."""
     static_map = {"weekly_active_users": "metrics/wau.sql"}
-    receipt_good = {"metric": "weekly_active_users", "definition_from": "metrics/wau.sql"}
-    receipt_bad = {"metric": "weekly_active_users", "definition_from": "wrong.sql"}
+    artifact_good = {"metric": "weekly_active_users", "definition_from": "metrics/wau.sql"}
+    artifact_bad = {"metric": "weekly_active_users", "definition_from": "wrong.sql"}
 
-    verdicts, _ = mod._verify_all(receipt_good, metric_definitions=static_map)
+    verdicts, _ = mod._verify_all(artifact_good, metric_definitions=static_map)
     assert verdicts["definition_file_matches"]["passed"] is True
-    verdicts, _ = mod._verify_all(receipt_bad, metric_definitions=static_map)
+    verdicts, _ = mod._verify_all(artifact_bad, metric_definitions=static_map)
     assert verdicts["definition_file_matches"]["passed"] is False

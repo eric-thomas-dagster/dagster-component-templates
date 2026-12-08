@@ -1,5 +1,5 @@
 """Real tests of all 5 deterministic verifiers + the judge verifier, against constructed
-receipt/context fixtures: tolerance math (numbers_reproduce), regex-ish number-matching
+artifact/context fixtures: tolerance math (numbers_reproduce), regex-ish number-matching
 (answer_states_the_numbers, across .2f/.1f/.0f/plain str() forms), and commit-sha matching
 (context_is_current). Only the paid LLM call is mocked for the judge verifier, matching this
 repo's convention."""
@@ -34,28 +34,28 @@ def test_definition_file_matches_passes_when_no_metric_used():
 
 
 def test_definition_file_matches_passes_on_exact_match():
-    receipt = {"metric": "wau", "definition_from": "metrics/wau.sql"}
-    result = mod._verify_definition_file_matches(receipt, {"wau": "metrics/wau.sql"})
+    artifact = {"metric": "wau", "definition_from": "metrics/wau.sql"}
+    result = mod._verify_definition_file_matches(artifact, {"wau": "metrics/wau.sql"})
     assert result["passed"] is True
 
 
 def test_definition_file_matches_fails_on_mismatch():
-    receipt = {"metric": "wau", "definition_from": "metrics/made_up.sql"}
-    result = mod._verify_definition_file_matches(receipt, {"wau": "metrics/wau.sql"})
+    artifact = {"metric": "wau", "definition_from": "metrics/made_up.sql"}
+    result = mod._verify_definition_file_matches(artifact, {"wau": "metrics/wau.sql"})
     assert result["passed"] is False
 
 
 def test_definition_file_matches_fails_when_metric_unknown_to_registry():
-    receipt = {"metric": "unregistered_metric", "definition_from": "metrics/x.sql"}
-    result = mod._verify_definition_file_matches(receipt, {"wau": "metrics/wau.sql"})
+    artifact = {"metric": "unregistered_metric", "definition_from": "metrics/x.sql"}
+    result = mod._verify_definition_file_matches(artifact, {"wau": "metrics/wau.sql"})
     assert result["passed"] is False
 
 
 def test_definition_file_matches_soft_checks_without_a_registry():
-    receipt = {"metric": "wau", "definition_from": "metrics/wau.sql"}
-    assert mod._verify_definition_file_matches(receipt, {})["passed"] is True
-    receipt_missing = {"metric": "wau", "definition_from": None}
-    assert mod._verify_definition_file_matches(receipt_missing, {})["passed"] is False
+    artifact = {"metric": "wau", "definition_from": "metrics/wau.sql"}
+    assert mod._verify_definition_file_matches(artifact, {})["passed"] is True
+    artifact_missing = {"metric": "wau", "definition_from": None}
+    assert mod._verify_definition_file_matches(artifact_missing, {})["passed"] is False
 
 
 # ── numbers_reproduce (tolerance math) ──────────────────────────────────────────────────────
@@ -67,26 +67,26 @@ def test_numbers_reproduce_skipped_when_unconfigured():
 
 
 def test_numbers_reproduce_passes_within_tolerance(monkeypatch):
-    monkeypatch.setattr(mod, "_run_reproduction_query", lambda source_cfg, receipt: ([1234.555], ["revenue"]))
-    receipt = {"numbers_cited": [1234.56]}  # abs(1234.56 - 1234.555) == 0.005 <= 0.01
-    result, columns = mod._verify_numbers_reproduce(receipt, {"database_url_env_var": "X", "sql": "select 1"})
+    monkeypatch.setattr(mod, "_run_reproduction_query", lambda source_cfg, artifact: ([1234.555], ["revenue"]))
+    artifact = {"numbers_cited": [1234.56]}  # abs(1234.56 - 1234.555) == 0.005 <= 0.01
+    result, columns = mod._verify_numbers_reproduce(artifact, {"database_url_env_var": "X", "sql": "select 1"})
     assert result["passed"] is True
     assert columns == ["revenue"]
 
 
 def test_numbers_reproduce_fails_just_outside_tolerance(monkeypatch):
-    monkeypatch.setattr(mod, "_run_reproduction_query", lambda source_cfg, receipt: ([1234.0], ["revenue"]))
-    receipt = {"numbers_cited": [1234.02]}  # abs diff == 0.02 > 0.01
-    result, columns = mod._verify_numbers_reproduce(receipt, {"database_url_env_var": "X", "sql": "select 1"})
+    monkeypatch.setattr(mod, "_run_reproduction_query", lambda source_cfg, artifact: ([1234.0], ["revenue"]))
+    artifact = {"numbers_cited": [1234.02]}  # abs diff == 0.02 > 0.01
+    result, columns = mod._verify_numbers_reproduce(artifact, {"database_url_env_var": "X", "sql": "select 1"})
     assert result["passed"] is False
     assert "1234.02" in result["detail"]
     assert columns == ["revenue"]  # columns are still returned even when the check itself fails
 
 
 def test_numbers_reproduce_matches_each_cited_number_independently(monkeypatch):
-    monkeypatch.setattr(mod, "_run_reproduction_query", lambda source_cfg, receipt: ([10.0, 20.0, 30.0], ["a", "b", "c"]))
-    receipt = {"numbers_cited": [10.005, 30.0]}
-    result, columns = mod._verify_numbers_reproduce(receipt, {"database_url_env_var": "X", "sql": "select 1"})
+    monkeypatch.setattr(mod, "_run_reproduction_query", lambda source_cfg, artifact: ([10.0, 20.0, 30.0], ["a", "b", "c"]))
+    artifact = {"numbers_cited": [10.005, 30.0]}
+    result, columns = mod._verify_numbers_reproduce(artifact, {"database_url_env_var": "X", "sql": "select 1"})
     assert result["passed"] is True
     assert columns == ["a", "b", "c"]
 
@@ -98,7 +98,7 @@ def test_numbers_reproduce_fails_on_bad_numeric_input():
 
 
 def test_numbers_reproduce_surfaces_query_failure_as_a_failing_check(monkeypatch):
-    def _boom(source_cfg, receipt):
+    def _boom(source_cfg, artifact):
         raise RuntimeError("warehouse unreachable")
 
     monkeypatch.setattr(mod, "_run_reproduction_query", _boom)
@@ -110,28 +110,28 @@ def test_numbers_reproduce_surfaces_query_failure_as_a_failing_check(monkeypatch
 
 # ── answer_states_the_numbers (format-variant matching) ─────────────────────────────────────
 def test_answer_states_the_numbers_handles_two_decimal_format():
-    receipt = {"answer": "Weekly active users grew to 1,234.56... no wait: 1234.56.", "numbers_cited": [1234.56]}
-    assert mod._verify_answer_states_the_numbers(receipt)["passed"] is True
+    artifact = {"answer": "Weekly active users grew to 1,234.56... no wait: 1234.56.", "numbers_cited": [1234.56]}
+    assert mod._verify_answer_states_the_numbers(artifact)["passed"] is True
 
 
 def test_answer_states_the_numbers_handles_one_decimal_format():
-    receipt = {"answer": "Margin is 42.5 percent.", "numbers_cited": [42.5]}
-    assert mod._verify_answer_states_the_numbers(receipt)["passed"] is True
+    artifact = {"answer": "Margin is 42.5 percent.", "numbers_cited": [42.5]}
+    assert mod._verify_answer_states_the_numbers(artifact)["passed"] is True
 
 
 def test_answer_states_the_numbers_handles_zero_decimal_format():
-    receipt = {"answer": "Headcount is 150.", "numbers_cited": [150.0]}
-    assert mod._verify_answer_states_the_numbers(receipt)["passed"] is True
+    artifact = {"answer": "Headcount is 150.", "numbers_cited": [150.0]}
+    assert mod._verify_answer_states_the_numbers(artifact)["passed"] is True
 
 
 def test_answer_states_the_numbers_handles_plain_str_format():
-    receipt = {"answer": "The ratio came out to 0.3333333333333333 exactly.", "numbers_cited": [0.3333333333333333]}
-    assert mod._verify_answer_states_the_numbers(receipt)["passed"] is True
+    artifact = {"answer": "The ratio came out to 0.3333333333333333 exactly.", "numbers_cited": [0.3333333333333333]}
+    assert mod._verify_answer_states_the_numbers(artifact)["passed"] is True
 
 
 def test_answer_states_the_numbers_fails_when_missing():
-    receipt = {"answer": "Growth was strong this quarter.", "numbers_cited": [1234.56]}
-    result = mod._verify_answer_states_the_numbers(receipt)
+    artifact = {"answer": "Growth was strong this quarter.", "numbers_cited": [1234.56]}
+    result = mod._verify_answer_states_the_numbers(artifact)
     assert result["passed"] is False
     assert "1234.56" in result["detail"]
 
@@ -145,20 +145,20 @@ def test_context_is_current_skipped_when_unconfigured():
 
 def test_context_is_current_passes_on_matching_short_sha(monkeypatch):
     monkeypatch.setenv("CURRENT_SHA", "abc1234def5678")
-    receipt = {"context_commit": "abc1234xyz"}  # only the first 7 chars are compared
-    result, sha = mod._verify_context_is_current(receipt, {"kind": "env", "env_var": "CURRENT_SHA"})
+    artifact = {"context_commit": "abc1234xyz"}  # only the first 7 chars are compared
+    result, sha = mod._verify_context_is_current(artifact, {"kind": "env", "env_var": "CURRENT_SHA"})
     assert result["passed"] is True
     assert sha == "abc1234def5678"
 
 
 def test_context_is_current_fails_on_drifted_sha(monkeypatch):
     monkeypatch.setenv("CURRENT_SHA", "9999999different")
-    receipt = {"context_commit": "abc1234xyz"}
-    result, _ = mod._verify_context_is_current(receipt, {"kind": "env", "env_var": "CURRENT_SHA"})
+    artifact = {"context_commit": "abc1234xyz"}
+    result, _ = mod._verify_context_is_current(artifact, {"kind": "env", "env_var": "CURRENT_SHA"})
     assert result["passed"] is False
 
 
-def test_context_is_current_fails_when_receipt_has_no_commit(monkeypatch):
+def test_context_is_current_fails_when_artifact_has_no_commit(monkeypatch):
     monkeypatch.setenv("CURRENT_SHA", "abc1234")
     result, _ = mod._verify_context_is_current({}, {"kind": "env", "env_var": "CURRENT_SHA"})
     assert result["passed"] is False
@@ -240,11 +240,11 @@ def test_judge_verifier_handles_markdown_fenced_json(monkeypatch):
 
 # ── _verify_all composes every verifier (+ judge) in one pass ───────────────────────────────
 def test_verify_all_runs_every_built_in_verifier():
-    receipt = {
+    artifact = {
         "question": "What was WAU last week?", "answer": "WAU was 1000.", "metric": "wau",
         "definition_from": "metrics/wau.sql", "numbers_cited": [1000.0], "context_commit": "abc1234",
     }
-    results, current_sha = mod._verify_all(receipt, metric_definitions={"wau": "metrics/wau.sql"})
+    results, current_sha = mod._verify_all(artifact, metric_definitions={"wau": "metrics/wau.sql"})
     assert set(results.keys()) == {
         "uses_a_defined_metric", "definition_file_matches", "numbers_reproduce",
         "answer_states_the_numbers", "context_is_current",

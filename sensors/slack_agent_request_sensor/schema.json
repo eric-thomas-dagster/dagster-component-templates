@@ -13,8 +13,9 @@
     "slack_channel_id": {
       "type": "string",
       "label": "Slack Channel Id",
-      "required": true,
-      "description": "Channel ID to poll (e.g. 'C0123ABCDEF' or a DM's 'D0123ABCDEF') -- NOT a '#channel-name'; conversations.history requires the real id."
+      "required": false,
+      "description": "Channel ID to poll (e.g. 'C0123ABCDEF' or a DM's 'D0123ABCDEF') -- NOT a '#channel-name'; conversations.history requires the real id. Deprecated in favor of slack_channel_ids (which accepts a list) -- exactly one of the two must be set. Kept for back-compat: an existing single-channel YAML config and its persisted cursor both keep working unchanged.",
+      "default": null
     },
     "asset_selection": {
       "type": "string",
@@ -134,6 +135,16 @@
       "label": "Skip In Branch Deployments",
       "description": "Skip every tick while running inside a Dagster+ branch deployment (DAGSTER_CLOUD_IS_BRANCH_DEPLOYMENT=1). A branch deployment runs its own copy of every sensor alongside the full deployment's -- without this, a branch deployment double-acknowledges the same message and double-launches a run for it.",
       "required": false
+    },
+    "slack_channel_ids": {
+      "type": "array",
+      "label": "Slack Channel Ids",
+      "required": false,
+      "description": "Channel IDs to poll (e.g. ['C0123ABCDEF', 'C0456GHIJKL']) -- one sensor instance answering 'wherever the bot is', instead of one sensor per channel. Each channel gets its own independent cursor (last-seen message ts + tracked follow-up threads) internally, so one channel's activity can never reset or corrupt another's polling position. Exactly one of slack_channel_id/slack_channel_ids must be set.",
+      "default": null,
+      "items": {
+        "type": "string"
+      }
     }
   },
   "tags": [

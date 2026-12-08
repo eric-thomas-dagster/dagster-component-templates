@@ -204,7 +204,6 @@ See `example.yaml`.
 | Field | Type | Description |
 |---|---|---|
 | `sensor_name` | `str` | Unique sensor name. |
-| `slack_channel_id` | `str` | Channel ID to poll (e.g. 'C0123ABCDEF' or a DM's 'D0123ABCDEF') -- NOT a '#channel-name'; conversations.history requires the real id. |
 | `asset_selection` | `Union[str, List[str]]` | The agent asset (and anything downstream, e.g. a slack_reply asset) to materialize when a message matches: explicit key list, the Dagster selection DSL (tag:/group:/kind:/boolean composition), '*', or a bare fnmatch glob… _(full docs in schema.json + component README)_ |
 
 ### Sensor configuration
@@ -218,6 +217,8 @@ See `example.yaml`.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `slack_channel_id` | `str` | — | Channel ID to poll (e.g. 'C0123ABCDEF' or a DM's 'D0123ABCDEF') -- NOT a '#channel-name'; conversations.history requires the real id. Deprecated in favor of slack_channel_ids (which accepts a list) -- exactly one of the… _(full docs in schema.json + component README)_ |
+| `slack_channel_ids` | `List[str]` | — | Channel IDs to poll (e.g. ['C0123ABCDEF', 'C0456GHIJKL']) -- one sensor instance answering 'wherever the bot is', instead of one sensor per channel. Each channel gets its own independent cursor (last-seen message ts + tr… _(full docs in schema.json + component README)_ |
 | `slack_bot_token_env_var` | `str` | `"SLACK_BOT_TOKEN"` | Env var holding the bot's 'xoxb-...' token. Needs channels:history (or groups:history) + chat:write + reactions:write + users:read.email scopes. |
 | `bot_user_id` | `str` | — | This bot's own Slack user id, for mention-detection ('<@BOT_ID>' in a message) and self-exclusion. Auto-discovered via auth.test if unset -- set explicitly only to skip that one extra API call per tick. |
 | `trigger_mode` | `Literal['mention', 'dm', 'all']` | `"mention"` | 'mention' (default): only a message that @-mentions the bot starts a NEW conversation (a reply in an already-tracked thread still matches regardless of mode -- see follow_up_threads). 'dm' and 'all' both match every new… _(full docs in schema.json + component README)_ |

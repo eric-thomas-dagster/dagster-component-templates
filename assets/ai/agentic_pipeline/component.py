@@ -2944,13 +2944,43 @@ def _resolve_mcp_headers(cfg: Dict[str, Any], server_name: str) -> Dict[str, str
     return headers
 
 
+_re_tag_token = re.compile(r"\{tag\.([^{}]+)\}")
+
+
+def _substitute_run_tags(value: Any, tags: Dict[str, str]) -> Any:
+    """Substitute `{tag.<key>}` -- any Dagster run tag, including slash-namespaced keys like
+    `slack/thread_ts` -- recursing through dicts/lists so a server's `env: {...}` can nest a
+    tag reference anywhere. A tag that isn't set leaves the placeholder untouched (same
+    graceful-fallback shape as litellm_agent's own `_substitute`/`{tag.<key>}`, which this
+    mirrors), rather than silently substituting an empty string. Lets a Slack/Teams-triggered
+    run hand its own identifiers (channel, thread, requester -- see
+    sensors/slack_agent_request_sensor, which tags ids only, never free text) into an MCP
+    server's subprocess env without ever putting message text in a tag -- previously only
+    litellm_agent resolved these; routing it through `_resolve_mcp_server_cfg` makes it work
+    for any agentic_pipeline step that uses an MCP server (mcp_call, tool_use_loop,
+    plan.executor, route/conditional_route specialists)."""
+    if isinstance(value, str):
+        if not tags or "{tag." not in value:
+            return value
+        return _re_tag_token.sub(lambda m: str(tags[m.group(1)]) if m.group(1) in tags else m.group(0), value)
+    if isinstance(value, dict):
+        return {k: _substitute_run_tags(v, tags) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_substitute_run_tags(v, tags) for v in value)
+    return value
+
+
 def _resolve_mcp_server_cfg(cfg: Dict[str, Any], context, *, where: str) -> Dict[str, Any]:
     """Resolve a step-declared MCP server config -- either inline (today's shape: `name` +
     transport fields) or, when `server_resource_key` is set, from a shared MCPServerResource
     registered via a resources/mcp_server_resource component -- lets `mcp_call`/`tool_use_loop`
     steps (and `plan`'s `executor.mcp_servers`, which `tool_use_loop` also handles) share one
     registered server instead of repeating the same inline spec. Exactly one of the two is
-    required; `where` names the op + step id in the error message."""
+    required; `where` names the op + step id in the error message.
+
+    Also resolves `{tag.<key>}` in the server's own `env:` against this run's tags (see
+    `_substitute_run_tags`) -- always a fresh dict, never mutating the step's static config,
+    since that config is shared across every run of this asset."""
     resource_key = cfg.get("server_resource_key")
     has_inline = bool(cfg.get("name"))
     if bool(resource_key) == has_inline:
@@ -2960,9 +2990,13 @@ def _resolve_mcp_server_cfg(cfg: Dict[str, Any], context, *, where: str) -> Dict
             f"component's resource_key); got {cfg!r}"
         )
     if resource_key:
-        resource = getattr(context.resources, resource_key)
-        return resource.model_dump()
-    return cfg
+        resolved = getattr(context.resources, resource_key).model_dump()
+    else:
+        resolved = cfg
+    if isinstance(resolved.get("env"), dict):
+        tags = dict(getattr(getattr(context, "run", None), "tags", None) or {})
+        resolved = {**resolved, "env": _substitute_run_tags(resolved["env"], tags)}
+    return resolved
 
 
 def _collect_mcp_server_resource_keys(steps: List[Dict[str, Any]]) -> "set[str]":

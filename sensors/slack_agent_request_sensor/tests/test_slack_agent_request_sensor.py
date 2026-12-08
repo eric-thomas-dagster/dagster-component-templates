@@ -192,10 +192,10 @@ def test_mention_triggers_a_run_unmentioned_message_does_not(monkeypatch, chat_a
     monkeypatch.setattr(mod, "_get_slack_client", lambda env: client)
 
     result = sensor_def(_ctx({"last_ts": "100.000", "threads": {}}))
-    assert [(r.run_key, r.tags["slack/user"]) for r in result.run_requests] == [("ask_dagster:100.001", "jane@co.com")]
+    assert [(r.run_key, r.tags["slack/user"]) for r in result.run_requests] == [("ask_dagster:C1:100.001", "jane@co.com")]
     cursor = json.loads(result.cursor)
-    assert cursor["last_ts"] == "100.002"
-    assert cursor["threads"] == {"100.001": "100.001"}
+    assert cursor["channels"]["C1"]["last_ts"] == "100.002"
+    assert cursor["channels"]["C1"]["threads"] == {"100.001": "100.001"}
 
 
 def test_bot_and_subtype_and_self_messages_are_never_candidates(monkeypatch, chat_agent_asset):
@@ -240,11 +240,11 @@ def test_follow_up_reply_in_a_tracked_thread_triggers_without_a_mention(monkeypa
 
     result = sensor_def(_ctx({"last_ts": "100.002", "threads": {"100.001": "100.001"}}))
     assert [(r.run_key, r.tags["slack/thread_ts"], r.tags["slack/message_ts"]) for r in result.run_requests] == [
-        ("ask_dagster:100.005", "100.001", "100.005"),
+        ("ask_dagster:C1:100.005", "100.001", "100.005"),
     ]
     assert client.calls["replies"] == [{"ts": "100.001", "oldest": "100.001"}]
     cursor = json.loads(result.cursor)
-    assert cursor["threads"]["100.001"] == "100.005"  # advanced so the same reply isn't reprocessed
+    assert cursor["channels"]["C1"]["threads"]["100.001"] == "100.005"  # advanced so the same reply isn't reprocessed
 
 
 def test_follow_up_threads_false_ignores_replies_entirely(monkeypatch, chat_agent_asset):
@@ -267,9 +267,16 @@ def test_history_rate_limited_skips_the_tick_with_a_clear_message(monkeypatch, c
     client = _FakeClient(history_rate_limited=True)
     monkeypatch.setattr(mod, "_get_slack_client", lambda env: client)
     result = sensor_def(_ctx({"last_ts": "100.000", "threads": {}}))
-    assert isinstance(result, dg.SkipReason)
-    assert "rate-limited" in result.skip_message
-    assert "7" in result.skip_message  # retry_after surfaced
+    # a rate-limited (or failed) channel's own history fetch is now isolated per-channel --
+    # one bad channel must never abort the whole tick when other channels are configured --
+    # so this always comes back as a SensorResult (never a bare SkipReason) with the note
+    # folded into skip_reason, and that channel's cursor position is simply left unchanged
+    # (retried next tick) rather than the whole poll being silently dropped.
+    assert result.run_requests == []
+    assert "rate-limited" in result.skip_reason.skip_message
+    assert "7" in result.skip_reason.skip_message  # retry_after surfaced
+    cursor = json.loads(result.cursor)
+    assert cursor["channels"]["C1"]["last_ts"] == "100.000"  # unchanged -- retried next tick
 
 
 def test_thread_rate_limited_stops_polling_remaining_threads_this_tick(monkeypatch, chat_agent_asset):
@@ -325,7 +332,7 @@ def test_known_threads_limit_bounds_the_cursor(monkeypatch, chat_agent_asset):
     result = sensor_def(_ctx({"last_ts": "100.000", "threads": {}}))
     assert len(result.run_requests) == 2  # both still fire this tick
     cursor = json.loads(result.cursor)
-    assert len(cursor["threads"]) == 1  # but only the most-recently-active thread survives
+    assert len(cursor["channels"]["C1"]["threads"]) == 1  # but only the most-recently-active thread survives
 
 
 # --- cursor seeding / auth / error handling --------------------------------------------------
@@ -355,7 +362,8 @@ def test_history_api_failure_skips_cleanly(monkeypatch, chat_agent_asset):
     client = _FakeClient(history_fail="not_in_channel")
     monkeypatch.setattr(mod, "_get_slack_client", lambda env: client)
     result = sensor_def(_ctx({"last_ts": "100.000", "threads": {}}))
-    assert "conversations_history failed" in result.skip_message
+    assert result.run_requests == []
+    assert "conversations_history failed" in result.skip_reason.skip_message
 
 
 def test_corrupt_cursor_restarts_clean_instead_of_crashing(monkeypatch, chat_agent_asset):
@@ -484,7 +492,7 @@ def test_launched_run_keys_in_cursor_prevents_relaunch_even_if_a_candidate_reapp
     client = _FakeClient(root_messages=[_msg("100.001", "U1", "<@UBOT> hi")])
     monkeypatch.setattr(mod, "_get_slack_client", lambda env: client)
 
-    result = sensor_def(_ctx({"last_ts": "100.000", "threads": {}, "launched_run_keys": ["ask_dagster:100.001"]}))
+    result = sensor_def(_ctx({"last_ts": "100.000", "threads": {}, "launched_run_keys": ["ask_dagster:C1:100.001"]}))
     assert result.run_requests == []
     assert client.calls["chat_post"] == []
     assert client.calls["reactions"] == []
@@ -499,4 +507,27 @@ def test_launched_run_keys_recorded_in_cursor_after_a_real_launch(monkeypatch, c
     result = sensor_def(_ctx({"last_ts": "100.000", "threads": {}}))
     assert len(result.run_requests) == 1
     cursor = json.loads(result.cursor)
-    assert cursor["launched_run_keys"] == ["ask_dagster:100.001"]
+    assert cursor["launched_run_keys"] == ["ask_dagster:C1:100.001"]
+
+
+class _ExplosiveLoadContext:
+    """A ComponentLoadContext stand-in whose build_defs() always raises -- proves sibling-asset
+    discovery is skipped entirely (not just tolerated) when asset_selection is already an
+    explicit key list, matching real-world reports of a 'Could not discover sibling assets
+    (RecursionError)' warning firing even when discovery was never actually needed."""
+
+    class _FakePath:
+        @property
+        def parent(self):
+            return "fake_parent"
+
+    path = _FakePath()
+
+    def build_defs(self, path):
+        raise RecursionError("sibling-asset discovery must not be attempted for an explicit asset_selection list")
+
+
+def test_explicit_list_selection_skips_sibling_discovery(chat_agent_asset):
+    component = _component()
+    sensor_def = component.build_defs(context=_ExplosiveLoadContext()).sensors[0]
+    assert sensor_def is not None

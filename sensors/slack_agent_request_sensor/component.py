@@ -43,7 +43,7 @@ import time
 from typing import Any, Dict, List, Literal, Optional, Union
 
 import dagster as dg
-from pydantic import Field
+from pydantic import Field, model_validator
 
 _MAX_LAUNCHED_RUN_KEYS = 1000  # bounds the persisted run_key dedup set -- see _launch's own check.
 
@@ -222,7 +222,36 @@ class SlackAgentRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     an already-answered thread. See this module's docstring for the full design rationale."""
 
     sensor_name: str = Field(description="Unique sensor name.")
-    slack_channel_id: str = Field(description="Channel ID to poll (e.g. 'C0123ABCDEF' or a DM's 'D0123ABCDEF') -- NOT a '#channel-name'; conversations.history requires the real id.")
+    slack_channel_id: Optional[str] = Field(
+        default=None,
+        description=(
+            "Channel ID to poll (e.g. 'C0123ABCDEF' or a DM's 'D0123ABCDEF') -- NOT a "
+            "'#channel-name'; conversations.history requires the real id. Deprecated in favor "
+            "of slack_channel_ids (which accepts a list) -- exactly one of the two must be set. "
+            "Kept for back-compat: an existing single-channel YAML config and its persisted "
+            "cursor both keep working unchanged."
+        ),
+    )
+    slack_channel_ids: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Channel IDs to poll (e.g. ['C0123ABCDEF', 'C0456GHIJKL']) -- one sensor instance "
+            "answering 'wherever the bot is', instead of one sensor per channel. Each channel "
+            "gets its own independent cursor (last-seen message ts + tracked follow-up threads) "
+            "internally, so one channel's activity can never reset or corrupt another's polling "
+            "position. Exactly one of slack_channel_id/slack_channel_ids must be set."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _check_exactly_one_channel_field(self):
+        if bool(self.slack_channel_id) == bool(self.slack_channel_ids):
+            raise ValueError(
+                f"SlackAgentRequestSensorComponent {self.sensor_name!r}: exactly one of "
+                f"slack_channel_id (single, deprecated) or slack_channel_ids (list) must be set; "
+                f"got slack_channel_id={self.slack_channel_id!r}, slack_channel_ids={self.slack_channel_ids!r}."
+            )
+        return self
     asset_selection: Union[str, List[str]] = Field(
         description=(
             "The agent asset (and anything downstream, e.g. a slack_reply asset) to materialize "
@@ -356,7 +385,13 @@ class SlackAgentRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         if self.default_status.upper() not in ("RUNNING", "STOPPED"):
             raise ValueError(f"SlackAgentRequestSensorComponent {self.sensor_name!r}: default_status must be 'RUNNING' or 'STOPPED'.")
 
-        discovered_keys, sibling_defs = _discover_sibling_assets(context)
+        if isinstance(self.asset_selection, list):
+            # Already an explicit key list -- _resolve_selection returns it as-is, so skip
+            # discovery entirely (avoids a noisy "Could not discover sibling assets" warning,
+            # e.g. a RecursionError, for a config that never needed discovery in the first place).
+            discovered_keys, sibling_defs = [], None
+        else:
+            discovered_keys, sibling_defs = _discover_sibling_assets(context)
         keys = _resolve_selection(self.asset_selection, discovered_keys, sibling_defs)
         if not keys:
             raise ValueError(
@@ -366,7 +401,7 @@ class SlackAgentRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
             )
 
         sensor_name = self.sensor_name
-        channel_id = self.slack_channel_id
+        channel_ids: List[str] = self.slack_channel_ids or [self.slack_channel_id]
         bot_token_env_var = self.slack_bot_token_env_var
         configured_bot_user_id = self.bot_user_id
         trigger_mode = self.trigger_mode
@@ -412,78 +447,49 @@ class SlackAgentRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
             raw_cursor = context.cursor
             if not raw_cursor:
                 if not process_backlog_on_first_run:
+                    seeded = {cid: {"last_ts": _now_slack_ts(), "threads": {}} for cid in channel_ids}
                     return dg.SensorResult(
-                        cursor=json.dumps({"last_ts": _now_slack_ts(), "threads": {}}),
+                        cursor=json.dumps({"channels": seeded, "launched_run_keys": []}),
                         skip_reason="First tick: seeding cursor to now (process_backlog_on_first_run=false) -- no channel history processed.",
                     )
-                state = {"last_ts": "0", "threads": {}}
+                outer_state: Dict[str, Any] = {"channels": {}, "launched_run_keys": []}
             else:
                 try:
-                    state = json.loads(raw_cursor)
+                    outer_state = json.loads(raw_cursor)
                 except Exception:  # noqa: BLE001 -- a corrupt cursor restarts clean rather than crashing the sensor forever
-                    state = {"last_ts": "0", "threads": {}}
-            last_ts = state.get("last_ts", "0")
-            launched_run_keys: List[str] = list(state.get("launched_run_keys") or [])
+                    outer_state = {"channels": {}, "launched_run_keys": []}
+                if "channels" not in outer_state:
+                    # Pre-multi-channel cursor shape ({"last_ts", "threads", "launched_run_keys"}
+                    # at the top level) -- migrate it to the first configured channel (the one
+                    # it was actually polling) so upgrading an existing single-channel sensor to
+                    # this field never replays that channel's history. Any OTHER channel newly
+                    # added at the same time starts clean (seeded to "now"), same as a brand new
+                    # sensor would, rather than guessing at a history it never had a cursor for.
+                    legacy = outer_state
+                    outer_state = {
+                        "channels": {channel_ids[0]: {"last_ts": legacy.get("last_ts", "0"), "threads": legacy.get("threads") or {}}},
+                        "launched_run_keys": list(legacy.get("launched_run_keys") or []),
+                    }
+                    for cid in channel_ids[1:]:
+                        outer_state["channels"][cid] = {"last_ts": _now_slack_ts(), "threads": {}}
+
+            channels_state: Dict[str, Dict[str, Any]] = dict(outer_state.get("channels") or {})
+            for cid in channel_ids:
+                # A channel added since the last tick (not in a prior cursor) starts clean,
+                # seeded to "now" -- same backlog-safety guarantee as a brand new sensor's own
+                # first tick, never a retroactive replay of that channel's full history.
+                channels_state.setdefault(cid, {"last_ts": _now_slack_ts(), "threads": {}})
+            launched_run_keys: List[str] = list(outer_state.get("launched_run_keys") or [])
             launched_set = set(launched_run_keys)
-            threads: Dict[str, str] = dict(state.get("threads") or {})
 
             bot_id = configured_bot_user_id or _discover_bot_user_id(client)
 
-            try:
-                root_messages = _list_new_messages(client, channel_id, last_ts, messages_per_poll, max_pages_per_poll)
-            except SlackRateLimited as e:
-                return dg.SkipReason(f"Slack rate-limited (retry after {e.retry_after}s) -- skipping this tick entirely.")
-            except Exception as e:  # noqa: BLE001
-                return dg.SkipReason(f"Slack conversations_history failed: {e}")
-
-            new_last_ts = max([m["ts"] for m in root_messages] + [last_ts], key=float) if root_messages else last_ts
-            root_candidates = sorted(
-                (m for m in root_messages if m.get("user") and not m.get("subtype") and not m.get("bot_id") and m.get("user") != bot_id),
-                key=lambda m: float(m["ts"]),
-            )
-
-            reply_candidates: List[Dict[str, Any]] = []
-            notes: List[str] = []
-            if follow_up_threads:
-                now = time.time()
-                candidate_threads = sorted(threads.keys(), key=lambda t: threads[t], reverse=True)[:known_threads_limit]
-                if follow_up_window_minutes:
-                    candidate_threads = [
-                        t for t in candidate_threads if (now - float(threads[t])) <= follow_up_window_minutes * 60
-                    ]
-                for thread_ts in candidate_threads:
-                    try:
-                        replies = _list_new_replies(client, channel_id, thread_ts, threads[thread_ts], messages_per_poll)
-                    except SlackRateLimited as e:
-                        notes.append(
-                            f"Slack rate-limited (retry after {e.retry_after}s) while polling thread replies -- "
-                            "skipping remaining threads this tick."
-                        )
-                        break
-                    except Exception as e:  # noqa: BLE001 -- one bad thread must never block the others
-                        notes.append(f"thread {thread_ts}: conversations_replies failed: {e}")
-                        continue
-                    last_seen_for_thread = threads[thread_ts]
-                    for m in replies:
-                        if not m.get("user") or m.get("subtype") or m.get("bot_id") or m.get("user") == bot_id:
-                            continue
-                        if m["ts"] == thread_ts or float(m["ts"]) <= float(last_seen_for_thread):
-                            # conversations.replies always returns the thread's own parent
-                            # message as part of the page, whatever `oldest` is set to --
-                            # confirmed against real Slack behavior, not just its docs, which
-                            # don't carve out this exception explicitly. Re-filter here rather
-                            # than trust `oldest` alone, or the parent (and any reply already
-                            # processed) gets treated as a brand new message forever.
-                            continue
-                        reply_candidates.append(m)
-                    if replies:
-                        threads[thread_ts] = max([m["ts"] for m in replies] + [threads[thread_ts]], key=float)
-
             run_requests: List[dg.RunRequest] = []
+            notes: List[str] = []
             email_cache: Dict[str, Optional[str]] = {}
 
-            def _launch(m: Dict[str, Any]):
-                run_key = f"{sensor_name}:{m['ts']}"
+            def _launch(channel_id: str, m: Dict[str, Any], threads: Dict[str, str]):
+                run_key = f"{sensor_name}:{channel_id}:{m['ts']}"
                 if run_key in launched_set:
                     # Already launched (this tick or an earlier one) -- Dagster's own
                     # run_key dedup would silently drop a second RunRequest for it anyway,
@@ -512,7 +518,7 @@ class SlackAgentRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                         if resp.get("ok") and resp.get("ts"):
                             tags["slack/placeholder_ts"] = resp["ts"]
                     except Exception as e:  # noqa: BLE001 -- a failed placeholder post must never block the launch
-                        notes.append(f"message {m['ts']}: placeholder post failed: {e}")
+                        notes.append(f"channel {channel_id} message {m['ts']}: placeholder post failed: {e}")
                 run_config = {"execution": {"config": {"in_process": {}}}} if use_in_process_executor else {}
                 run_requests.append(dg.RunRequest(
                     run_key=run_key, asset_selection=sensor_asset_selection, tags=tags, run_config=run_config,
@@ -521,22 +527,80 @@ class SlackAgentRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                     try:
                         client.reactions_add(channel=channel_id, timestamp=m["ts"], name=acknowledgement_reaction)
                     except Exception as e:  # noqa: BLE001 -- a failed courtesy reaction must never block the launch
-                        notes.append(f"message {m['ts']}: reaction post failed: {e}")
+                        notes.append(f"channel {channel_id} message {m['ts']}: reaction post failed: {e}")
 
-            for m in root_candidates:
-                text = m.get("text") or ""
-                is_mention = bool(bot_id) and f"<@{bot_id}>" in text
-                if trigger_mode in ("dm", "all") or is_mention:
-                    _launch(m)
-                # else: unmatched -- never tracked in `threads`, so it's correctly ineligible
-                # for follow_up_threads later (nothing has engaged with it yet).
+            for channel_id in channel_ids:
+                chan_state = channels_state[channel_id]
+                last_ts = chan_state.get("last_ts", "0")
+                threads: Dict[str, str] = dict(chan_state.get("threads") or {})
 
-            for m in reply_candidates:
-                _launch(m)
+                try:
+                    root_messages = _list_new_messages(client, channel_id, last_ts, messages_per_poll, max_pages_per_poll)
+                except SlackRateLimited as e:
+                    notes.append(f"channel {channel_id}: Slack rate-limited (retry after {e.retry_after}s) -- skipping this channel this tick.")
+                    continue
+                except Exception as e:  # noqa: BLE001 -- one bad channel must never block the others
+                    notes.append(f"channel {channel_id}: conversations_history failed: {e}")
+                    continue
 
-            threads = dict(sorted(threads.items(), key=lambda kv: kv[1], reverse=True)[:known_threads_limit])
+                new_last_ts = max([m["ts"] for m in root_messages] + [last_ts], key=float) if root_messages else last_ts
+                root_candidates = sorted(
+                    (m for m in root_messages if m.get("user") and not m.get("subtype") and not m.get("bot_id") and m.get("user") != bot_id),
+                    key=lambda m: float(m["ts"]),
+                )
+
+                reply_candidates: List[Dict[str, Any]] = []
+                if follow_up_threads:
+                    now = time.time()
+                    candidate_threads = sorted(threads.keys(), key=lambda t: threads[t], reverse=True)[:known_threads_limit]
+                    if follow_up_window_minutes:
+                        candidate_threads = [
+                            t for t in candidate_threads if (now - float(threads[t])) <= follow_up_window_minutes * 60
+                        ]
+                    for thread_ts in candidate_threads:
+                        try:
+                            replies = _list_new_replies(client, channel_id, thread_ts, threads[thread_ts], messages_per_poll)
+                        except SlackRateLimited as e:
+                            notes.append(
+                                f"channel {channel_id}: Slack rate-limited (retry after {e.retry_after}s) while "
+                                "polling thread replies -- skipping remaining threads in this channel this tick."
+                            )
+                            break
+                        except Exception as e:  # noqa: BLE001 -- one bad thread must never block the others
+                            notes.append(f"channel {channel_id} thread {thread_ts}: conversations_replies failed: {e}")
+                            continue
+                        last_seen_for_thread = threads[thread_ts]
+                        for m in replies:
+                            if not m.get("user") or m.get("subtype") or m.get("bot_id") or m.get("user") == bot_id:
+                                continue
+                            if m["ts"] == thread_ts or float(m["ts"]) <= float(last_seen_for_thread):
+                                # conversations.replies always returns the thread's own parent
+                                # message as part of the page, whatever `oldest` is set to --
+                                # confirmed against real Slack behavior, not just its docs, which
+                                # don't carve out this exception explicitly. Re-filter here rather
+                                # than trust `oldest` alone, or the parent (and any reply already
+                                # processed) gets treated as a brand new message forever.
+                                continue
+                            reply_candidates.append(m)
+                        if replies:
+                            threads[thread_ts] = max([m["ts"] for m in replies] + [threads[thread_ts]], key=float)
+
+                for m in root_candidates:
+                    text = m.get("text") or ""
+                    is_mention = bool(bot_id) and f"<@{bot_id}>" in text
+                    if trigger_mode in ("dm", "all") or is_mention:
+                        _launch(channel_id, m, threads)
+                    # else: unmatched -- never tracked in `threads`, so it's correctly ineligible
+                    # for follow_up_threads later (nothing has engaged with it yet).
+
+                for m in reply_candidates:
+                    _launch(channel_id, m, threads)
+
+                threads = dict(sorted(threads.items(), key=lambda kv: kv[1], reverse=True)[:known_threads_limit])
+                channels_state[channel_id] = {"last_ts": new_last_ts, "threads": threads}
+
             new_cursor = json.dumps({
-                "last_ts": new_last_ts, "threads": threads,
+                "channels": channels_state,
                 "launched_run_keys": launched_run_keys[-_MAX_LAUNCHED_RUN_KEYS:],
             })
 

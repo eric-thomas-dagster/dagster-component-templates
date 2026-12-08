@@ -19,7 +19,7 @@
     "monitored_selection": {
       "type": "string",
       "label": "Monitored Selection",
-      "description": "Asset selection to monitor: explicit key list, the Dagster selection DSL (tag:/group:/kind:/boolean composition), '*' for everything, or a bare fnmatch glob. Resolved against sibling assets in the same defs folder.",
+      "description": "Asset selection to monitor: explicit key list, the Dagster selection DSL (tag:/group:/kind:/boolean composition), '*' for everything, or a bare fnmatch glob. Resolved against sibling assets in the same defs folder. Also accepts `asset_selection` as a config key -- a plain list works identically under either name, with the DSL/glob forms available as a bonus.",
       "required": true
     },
     "job_name": {

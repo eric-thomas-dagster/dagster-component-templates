@@ -26,7 +26,7 @@ from dagster import (
     Model,
 )
 from dagster._core.definitions.sensor_definition import DefaultSensorStatus
-from pydantic import Field, model_validator
+from pydantic import AliasChoices, Field, model_validator
 
 
 # BEGIN dynamic-partition pruning (inlined per component; keep copies identical — see tests/test_dynamic_partition_pruning.py)
@@ -100,7 +100,11 @@ class SQLMonitorSensorComponent(Component, Model, Resolvable):
     )
 
     watermark_column: Union[str, int] = Field(
-        description="Column used to detect new/updated rows (e.g., 'updated_at', 'created_at', 'id')"
+        description="Column used to detect new/updated rows (e.g., 'updated_at', 'created_at', 'id'). "
+        "Also accepts `timestamp_column` as a config key (the cross-component name -- see "
+        "FIELD_CONVENTIONS.md's 'Timestamp / watermark columns' section) -- the alias doesn't imply "
+        "this column must hold an actual timestamp; it's frequently an integer id/sequence column instead.",
+        validation_alias=AliasChoices("watermark_column", "timestamp_column"),
     )
 
     where_clause: Optional[str] = Field(

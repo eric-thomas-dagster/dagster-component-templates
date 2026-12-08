@@ -37,7 +37,14 @@
       "label": "Execution Timezone",
       "required": false,
       "default": null,
-      "description": "IANA timezone for cron evaluation, e.g. 'America/Los_Angeles'. Applied in the un-partitioned path; in the partitioned path Dagster uses the partitions_def's timezone (this field is silently ignored)."
+      "description": "IANA timezone for cron evaluation, e.g. 'America/Los_Angeles'. Applied in the un-partitioned path; in the partitioned path Dagster uses the partitions_def's timezone (this field is silently ignored). Also accepts `timezone` as a config key -- routed here when partition_type is unset, or to partition_timezone when it is set."
+    },
+    "timezone": {
+      "type": "string",
+      "label": "Timezone",
+      "required": false,
+      "default": null,
+      "description": "Cross-component config key routed to execution_timezone or partition_timezone depending on partition_type -- never read directly. See those two fields' own descriptions."
     },
     "default_status": {
       "type": "string",
@@ -109,7 +116,7 @@
     "partition_timezone": {
       "type": "string",
       "label": "Partition Timezone",
-      "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
+      "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). Also accepts `timezone` as a config key when partition_type is set (routed to execution_timezone instead when it is unset).",
       "required": false,
       "default": null
     },

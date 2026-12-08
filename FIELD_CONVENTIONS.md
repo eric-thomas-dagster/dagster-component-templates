@@ -303,7 +303,17 @@ connection_string_env_var: Optional[str] = Field(
 )
 ```
 
-(Separately, `"ui:widget": "secret"` / `"ui:widget": "password"` already mark the opposite case — a field that *does* accept a literal secret value directly, e.g. `aws_batch_workspace`'s `aws_secret_access_key`. Don't conflate the two: an `_env_var` field is always `"ui:widget": "env_var"`.)
+(Separately, `"ui:widget": "secret"` is the INTENDED marker for the opposite case — a field that
+*does* accept a literal secret value directly, e.g. `aws_batch_workspace`'s `aws_secret_access_key`
+— but as of this writing it has not actually been applied anywhere in the repo (confirmed: neither
+`"ui:widget": "secret"` nor a `"ui:widget": "password"` variant appears in any `component.py`,
+including `aws_batch_workspace` itself). Use exactly `"secret"` as the value if/when this gets
+implemented — don't introduce `"password"` as a second spelling for the same thing, and don't
+conflate this with the `_env_var` case above: an `_env_var` field is always `"ui:widget": "env_var"`.
+Literal-value credential fields turn out to be common, not rare, across this repo (`password`,
+`client_secret`, `app_secret`, etc. — the dual-input `<thing>` OR `<thing>_env_var` pattern is
+widespread), so applying this marker properly is a repo-wide sweep on the same scale as the
+`_env_var` one, not a small addition — not done as part of this pass.)
 
 **Avoid:** `<thing>_env` (ambiguous — looks like it could hold the value itself rather than an env var *name*). `sql_asset`/`task_chain_asset` used `connection_env` historically; renamed to `connection_env_var`, then to `connection_string_env_var` (both old spellings kept as `validation_alias` fallbacks) — this specific concept (an env var holding a full SQLAlchemy/DBAPI connection URL, as opposed to e.g. a single API key or username) is canonically `connection_string_env_var` everywhere, matching `sql_monitor` and `external_sql_asset`. Don't shorten it to bare `connection_env_var` on a new component.
 

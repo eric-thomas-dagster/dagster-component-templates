@@ -33,7 +33,7 @@
     "watermark_column": {
       "type": "string",
       "label": "Watermark Column",
-      "description": "Column used to detect new/updated rows (e.g., 'updated_at', 'created_at', 'id')",
+      "description": "Column used to detect new/updated rows (e.g., 'updated_at', 'created_at', 'id'). Also accepts `timestamp_column` as a config key -- the alias doesn't imply this column must hold an actual timestamp; it's frequently an integer id/sequence column instead.",
       "required": true,
       "x-dagster-widget": "column"
     },

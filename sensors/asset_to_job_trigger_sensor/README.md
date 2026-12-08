@@ -38,7 +38,7 @@ An empty match raises a clear error naming the sensor and how many sibling asset
 | Field | Type | Description |
 |---|---|---|
 | `sensor_name` | `str` | Unique sensor name. |
-| `monitored_selection` | `Union[str, List[str]]` | Asset selection to monitor: explicit key list, the Dagster selection DSL (tag:/group:/kind:/boolean composition), '*' for everything, or a bare fnmatch glob. Resolved against sibling assets in the same defs folder. |
+| `monitored_selection` | `Union[str, List[str]]` | Asset selection to monitor: explicit key list, the Dagster selection DSL (tag:/group:/kind:/boolean composition), '*' for everything, or a bare fnmatch glob. Resolved against sibling assets in the same defs folder. Also… _(full docs in schema.json + component README)_ |
 | `job_name` | `str` | Name of the job to run via RunRequest when a monitored asset updates. |
 
 ### Sensor configuration

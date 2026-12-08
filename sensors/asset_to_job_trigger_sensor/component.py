@@ -26,7 +26,7 @@ sibling assets in the same defs folder.
 from typing import Any, List, Optional, Union
 
 import dagster as dg
-from pydantic import Field
+from pydantic import AliasChoices, Field
 
 
 def _discover_sibling_assets(context: dg.ComponentLoadContext):
@@ -108,8 +108,13 @@ class AssetToJobTriggerSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         description=(
             "Asset selection to monitor: explicit key list, the Dagster selection DSL "
             "(tag:/group:/kind:/boolean composition), '*' for everything, or a bare "
-            "fnmatch glob. Resolved against sibling assets in the same defs folder."
-        )
+            "fnmatch glob. Resolved against sibling assets in the same defs folder. "
+            "Also accepts `asset_selection` as a config key (the cross-component name -- see "
+            "FIELD_CONVENTIONS.md's 'Asset selection' section): a plain list works identically "
+            "under either name, with the DSL/glob forms available as this field's own bonus "
+            "capability regardless of which name is used."
+        ),
+        validation_alias=AliasChoices("monitored_selection", "asset_selection"),
     )
     job_name: str = Field(description="Name of the job to run via RunRequest when a monitored asset updates.")
     minimum_interval_seconds: int = Field(

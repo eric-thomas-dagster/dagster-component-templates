@@ -454,7 +454,23 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
             "when None). Silently IGNORED in the partitioned path — Dagster's "
             "build_schedule_from_partitioned_job forbids execution_timezone "
             "for time-partitioned jobs and uses the partitions_def's own "
-            "timezone instead."
+            "timezone instead. Also accepts `timezone` as a config key (the cross-component "
+            "name -- see FIELD_CONVENTIONS.md's 'Timezone fields' section): routed here when "
+            "partition_type is unset, or to partition_timezone when it is set -- see that "
+            "field's own description."
+        ),
+    )
+    timezone: Optional[str] = Field(
+        default=None,
+        description=(
+            "Cross-component config key (see FIELD_CONVENTIONS.md's 'Timezone fields' section) "
+            "routed to execution_timezone or partition_timezone depending on partition_type -- "
+            "never read directly (see those two fields' own descriptions and "
+            "_route_timezone_alias). Declared as a real field (rather than a plain Field alias) "
+            "because execution_timezone/partition_timezone are genuinely different fields used "
+            "in different code paths, so a single AliasChoices would be ambiguous between them; "
+            "this field exists only so Dagster's Resolver accepts the config key at all, so the "
+            "routing validator below can then dispatch its value correctly."
         ),
     )
     default_status: str = Field(default="STOPPED", description="'RUNNING' (live) or 'STOPPED' (dormant; user must enable).")
@@ -576,7 +592,10 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     partition_timezone: Optional[str] = Field(
         default=None,
-        description="IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
+        description="IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition "
+        "(defaults to UTC when unset, matching Dagster's own default). Also accepts `timezone` as a config "
+        "key when partition_type is set (routed to execution_timezone instead when it is unset) -- see that "
+        "field's own description.",
     )
     partition_start: Optional[str] = Field(
         default=None,
@@ -594,6 +613,34 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description="Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set.",
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _route_timezone_alias(cls, data):
+        """`timezone` (the cross-component config name -- see FIELD_CONVENTIONS.md's 'Timezone
+        fields' section) isn't a single field here: execution_timezone (un-partitioned path) and
+        partition_timezone (partitioned path) are genuinely different fields used in different
+        code paths (execution_timezone is silently IGNORED once partition_type is set). A plain
+        AliasChoices would be ambiguous between the two, so this routes a bare `timezone` input
+        to whichever one actually applies, based on partition_type, instead -- consuming it out
+        of `data` entirely, so the real `timezone` field (declared only so Dagster's Resolver
+        accepts the key at all -- an undeclared key is rejected as extra_forbidden by the
+        Resolver's own type-derived shadow model before this validator would ever run) is left
+        at its None default."""
+        if not isinstance(data, dict) or "timezone" not in data:
+            return data
+        data = dict(data)
+        tz = data.pop("timezone")
+        target = "partition_timezone" if data.get("partition_type") else "execution_timezone"
+        existing = data.get(target)
+        if existing is not None and existing != tz:
+            raise ValueError(
+                f"cron_schedule: `timezone` ({tz!r}) conflicts with an explicitly-set `{target}` "
+                f"({existing!r}) -- `timezone` routes to `{target}` here (based on whether "
+                f"partition_type is set); set only one of the two."
+            )
+        data[target] = tz
+        return data
 
     @model_validator(mode="before")
     @classmethod

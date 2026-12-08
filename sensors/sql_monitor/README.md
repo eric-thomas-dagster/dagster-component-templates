@@ -39,7 +39,7 @@ attributes:
 |---|---|---|
 | `sensor_name` | `str` | Unique name for this sensor |
 | `table_name` | `str` | Name of the table to monitor. Use 'schema.table' for non-default schemas. |
-| `watermark_column` | `Union[str, int]` | Column used to detect new/updated rows (e.g., 'updated_at', 'created_at', 'id') |
+| `watermark_column` | `Union[str, int]` | Column used to detect new/updated rows (e.g., 'updated_at', 'created_at', 'id'). Also accepts `timestamp_column` as a config key (the cross-component name -- see FIELD_CONVENTIONS.md's 'Timestamp / watermark columns' sec… _(full docs in schema.json + component README)_ |
 | `job_name` | `str` | Name of the job to trigger when new rows are detected |
 
 ### Connection

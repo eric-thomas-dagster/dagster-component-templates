@@ -186,7 +186,7 @@ plays.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `resource_key` | `str` | `"knowledge_search"` | Dagster resource key the in-process KnowledgeSearchResource is registered under. |
-| `connection_string` | `str` | — | chromadb: local path (default './chroma_db'). qdrant: server URL (default 'localhost'). faiss: local .faiss index path (default './{collection_name}.faiss'). s3vectors demo_mode: local JSON demo-file path. Unused for pin… _(full docs in schema.json + component README)_ |
+| `connection_string` | `str` | — | chromadb: local path (default './chroma_db'). qdrant: server URL (default 'localhost'). faiss: local .faiss index path (default './{collection_name}.faiss'). s3vectors demo_mode: local JSON demo-file path. lancedb: datab… _(full docs in schema.json + component README)_ |
 | `api_key_env_var` | `str` | — | Env var holding the vector store's API key (pinecone/qdrant). |
 
 ### Catalog metadata
@@ -207,7 +207,8 @@ plays.
 | `provider` | `Literal['chromadb', 'pinecone', 'qdrant', 'faiss', 's3vecto…` | `"chromadb"` | Vector store the knowledge base lives in. |
 | `vector_bucket_name` | `str` | — | S3 Vectors bucket name. Required when provider='s3vectors'. Ignored by every other provider. |
 | `aws_region` | `str` | — | AWS region for the s3vectors client. Required when provider='s3vectors' and demo_mode=false. Ignored by every other provider. |
-| `demo_mode` | `bool` | `true` | Only affects provider='s3vectors' -- query a local JSON-file-backed fake (written by VectorStoreWriterComponent's own demo_mode) instead of a real AWS account. No effect on chromadb/pinecone/qdrant/faiss. |
+| `demo_mode` | `bool` | `false` | Only affects provider='s3vectors' -- when true, query a local JSON-file-backed fake (written by VectorStoreWriterComponent's own demo_mode) instead of a real AWS account. Defaults to false here (unlike vector_store_write… _(full docs in schema.json + component README)_ |
+| `lancedb_storage_options` | `Dict[str, Any]` | — | provider='lancedb' only -- passed through unmodified to lancedb.connect(storage_options=...) (e.g. S3/GCS/Azure credentials for a remote URI). Ignored by every other provider. Not forwarded to the stdio MCP server spawne… _(full docs in schema.json + component README)_ |
 | `embed_provider` | `Literal['sentence_transformers', 'openai', 'cohere', 'litel…` | `"sentence_transformers"` | Must match the embed provider the knowledge base was built with (the embed step's own provider). |
 | `embed_model` | `str` | — | Must match the embed model the knowledge base was built with (the embed step's own model). |
 | `embed_api_key_env_var` | `str` | — | Env var holding the embed provider's API key (openai/cohere/litellm). |

@@ -209,8 +209,9 @@ def _query_vector_store(
     embedding: list[float], *, provider: str, connection_string: Optional[str], collection_name: str,
     top_k: int, api_key_env_var: Optional[str],
     vector_bucket_name: Optional[str] = None, aws_region: Optional[str] = None, demo_mode: bool = False,
+    lancedb_storage_options: Optional[dict] = None,
 ) -> list[dict[str, Any]]:
-    """Queries chromadb/pinecone/qdrant/faiss/s3vectors for the nearest `top_k` vectors. Returns a list of
+    """Queries chromadb/pinecone/qdrant/faiss/s3vectors/lancedb for the nearest `top_k` vectors. Returns a list of
     `{"id", "metadata", "distance_or_score"}` dicts -- the raw provider result, not yet
     quarantine-filtered or reranked (`KnowledgeSearch.search` does that)."""
     import os
@@ -270,7 +271,24 @@ def _query_vector_store(
         )
         return [{"id": v["key"], "metadata": v.get("metadata") or {}, "document": None, "score": v.get("distance")} for v in resp.get("vectors", [])]
 
-    raise ValueError(f"KnowledgeSearch: unsupported provider {provider!r}. Valid: chromadb, pinecone, qdrant, faiss, s3vectors.")
+    if provider == "lancedb":
+        import lancedb
+
+        db = lancedb.connect(connection_string or "./lancedb_data", storage_options=lancedb_storage_options)
+        tbl = db.open_table(collection_name)
+        hits_df = tbl.search(embedding).limit(top_k).to_pandas()
+        out = []
+        for _, hit in hits_df.iterrows():
+            metadata = {c: hit[c] for c in hits_df.columns if c not in ("vector", "_distance")}
+            out.append({
+                "id": metadata.get("chunk_id"),
+                "metadata": metadata,
+                "document": None,
+                "score": float(hit["_distance"]) if "_distance" in hits_df.columns else None,
+            })
+        return out
+
+    raise ValueError(f"KnowledgeSearch: unsupported provider {provider!r}. Valid: chromadb, pinecone, qdrant, faiss, s3vectors, lancedb.")
 # END knowledge-search core
 
 
@@ -352,6 +370,11 @@ def receipt_column_upgrades(dataset: str, prefix: str = "", dialect: str = "bigq
 # END receipt-warehouse-ddl
 
 
+# Candidates fetched per quarantined chunk expected to be dropped from a top_k search -- see search()'s
+# own comment for why this exists (the real reported bug: top_k wasn't honored once chunks were quarantined).
+_QUARANTINE_OVERSAMPLE = 5
+
+
 # Outcome signals -> default value in [-1, 1] (same vocabulary as context_receipt_store's own
 # OUTCOME_SIGNALS; unknown signals need an explicit value, which record_feedback's 3-arg tool
 # signature doesn't expose -- so an unlisted signal here is simply rejected, not silently
@@ -382,17 +405,53 @@ def _new_receipt_id() -> str:
     return "".join(reversed(chars))
 
 
+def _sqlite_receipt_table_ddl_with_keys() -> list:
+    """Same columns as `receipt_table_ddl("", dialect="sqlite")`, but with the PRIMARY KEY/UNIQUE
+    constraints `ContextReceiptStore`'s own hand-rolled sqlite schema has (resources/
+    context_receipt_store/component.py's `ContextReceiptStore.__init__`) -- the shared canonical
+    `receipt_table_ddl()` deliberately has none (the warehouse backends' own stores do
+    DELETE+INSERT/MERGE, never SQLite's `ON CONFLICT`, so they never needed one). The real
+    reported bug: when THIS writer creates the sqlite file first (`CREATE TABLE IF NOT EXISTS`,
+    no constraints), a later `ContextReceiptStore` pointed at the same file has its own `CREATE
+    TABLE IF NOT EXISTS` silently no-op against the already-unconstrained table, and
+    `ContextReceiptStore.refresh_item_scores`'s `ON CONFLICT(item_id)` then fails with
+    `sqlite3.OperationalError: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE
+    constraint`. Deliberately diverging from the canonical multi-dialect block here, for sqlite
+    only, fixes it regardless of which side creates the file first; it does not retrofit a
+    table an OLDER version of this writer already created without these constraints."""
+    return [
+        """CREATE TABLE IF NOT EXISTS context_receipts (
+  receipt_id TEXT PRIMARY KEY, created_at TEXT NOT NULL, context_name TEXT NOT NULL, context_version TEXT, policy_version TEXT,
+  caller_id TEXT, purpose TEXT, query_hash TEXT, eligible_count INTEGER, excluded_count INTEGER, dagster_asset_key TEXT,
+  dagster_run_id TEXT, trace_id TEXT, mcp_session_id TEXT, mcp_request_id TEXT, dagster_partition_key TEXT)""",
+        """CREATE TABLE IF NOT EXISTS context_receipt_items (
+  receipt_id TEXT NOT NULL, item_id TEXT NOT NULL, source_asset_key TEXT, source_version TEXT, source_partition TEXT,
+  source_code_version TEXT, rank INTEGER, score REAL, selection TEXT,
+  PRIMARY KEY (receipt_id, item_id, rank))""",
+        """CREATE TABLE IF NOT EXISTS context_receipt_excluded (
+  receipt_id TEXT NOT NULL, item_id TEXT NOT NULL, reason TEXT NOT NULL, source_asset_key TEXT, source_version TEXT,
+  source_partition TEXT, source_code_version TEXT,
+  PRIMARY KEY (receipt_id, item_id))""",
+        """CREATE TABLE IF NOT EXISTS context_receipt_events (
+  event_id TEXT PRIMARY KEY, receipt_id TEXT NOT NULL, event_type TEXT NOT NULL, occurred_at TEXT NOT NULL, payload_json TEXT NOT NULL)""",
+        """CREATE TABLE IF NOT EXISTS context_item_scores (
+  item_id TEXT PRIMARY KEY, retrievals INTEGER NOT NULL, outcome_weight REAL NOT NULL, outcome_sum REAL NOT NULL, prior REAL NOT NULL,
+  updated_at TEXT NOT NULL)""",
+    ]
+
+
 class _ReceiptWriter:
     """Minimal, SQLite-only receipt writer for recording retrievals/outcomes directly from this
     MCP server's own stdio subprocess. Deliberately NOT the full `ContextReceiptStore` (that
     class also supports bigquery/sql backends, a usage sensor, context policy enforcement, and
     learned-prior rerank scoring) -- just enough to record_retrieval/record_outcome against a
-    local file, using the SAME canonical receipt-table DDL/names a real
-    `ContextReceiptStoreComponent(backend='sqlite', database_path=...)` resource reads. Point
-    both at the same file and that resource's own sensors/asset checks see receipts recorded
-    here. This exists only because the stdio MCP subprocess has no Dagster
-    context.resources available at tool-call time (confirmed: `main()` below constructs
-    `KnowledgeSearchResource` from plain env vars, never from a Dagster resource registry)."""
+    local file, using the SAME canonical receipt-table names (and, as of the PRIMARY KEY fix
+    above, the SAME constraints) a real `ContextReceiptStoreComponent(backend='sqlite',
+    database_path=...)` resource reads. Point both at the same file and that resource's own
+    sensors/asset checks see receipts recorded here. This exists only because the stdio MCP
+    subprocess has no Dagster context.resources available at tool-call time (confirmed: `main()`
+    below constructs `KnowledgeSearchResource` from plain env vars, never from a Dagster resource
+    registry)."""
 
     def __init__(self, db_path: str):
         self.db_path = db_path
@@ -405,7 +464,7 @@ class _ReceiptWriter:
 
     def _ensure_tables(self) -> None:
         with self._connect() as conn:
-            for stmt in receipt_table_ddl("", dialect="sqlite"):
+            for stmt in _sqlite_receipt_table_ddl_with_keys():
                 conn.execute(stmt)
 
     def record_retrieval(
@@ -491,11 +550,24 @@ class KnowledgeSearchResource(dg.ConfigurableResource):
     chunk); `doc_id` is its `source_id` metadata (which upstream document/row the chunk came
     from -- distinct from `chunk_id` when one document produced multiple chunks)."""
 
-    provider: Literal["chromadb", "pinecone", "qdrant", "faiss", "s3vectors"] = Field(default="chromadb", description="Vector store the knowledge base lives in.")
-    connection_string: Optional[str] = Field(default=None, description="chromadb: local path (default './chroma_db'). qdrant: server URL (default 'localhost'). faiss: local .faiss index path (default './{collection_name}.faiss'). s3vectors demo_mode: local JSON demo-file path. Unused for pinecone/s3vectors (non-demo).")
+    provider: Literal["chromadb", "pinecone", "qdrant", "faiss", "s3vectors", "lancedb"] = Field(default="chromadb", description="Vector store the knowledge base lives in.")
+    connection_string: Optional[str] = Field(default=None, description="chromadb: local path (default './chroma_db'). qdrant: server URL (default 'localhost'). faiss: local .faiss index path (default './{collection_name}.faiss'). s3vectors demo_mode: local JSON demo-file path. lancedb: database URI (default './lancedb_data'; a remote URI works with lancedb_storage_options). Unused for pinecone/s3vectors (non-demo).")
     vector_bucket_name: Optional[str] = Field(default=None, description="S3 Vectors bucket name. Required when provider='s3vectors'. Ignored by every other provider.")
     aws_region: Optional[str] = Field(default=None, description="AWS region for the s3vectors client. Required when provider='s3vectors' and demo_mode=false. Ignored by every other provider.")
-    demo_mode: bool = Field(default=True, description="Only affects provider='s3vectors' -- query a local JSON-file-backed fake (written by VectorStoreWriterComponent's own demo_mode) instead of a real AWS account. No effect on chromadb/pinecone/qdrant/faiss.")
+    demo_mode: bool = Field(
+        default=False,
+        description=(
+            "Only affects provider='s3vectors' -- when true, query a local JSON-file-backed fake (written by "
+            "VectorStoreWriterComponent's own demo_mode) instead of a real AWS account. Defaults to false here "
+            "(unlike vector_store_writer/query and hybrid_knowledge_search_server, which default it to true for "
+            "local prototyping): a search-serving MCP tool that silently falls back to demo data on Dagster+ "
+            "Hybrid or any production deployment is a worse failure mode than a clear 'file not found' error -- "
+            "set this to true explicitly for local demos. No effect on chromadb/pinecone/qdrant/faiss/lancedb."
+        ),
+    )
+    lancedb_storage_options: Optional[Dict[str, Any]] = Field(
+        default=None, description="provider='lancedb' only -- passed through unmodified to lancedb.connect(storage_options=...) (e.g. S3/GCS/Azure credentials for a remote URI). Ignored by every other provider.",
+    )
     collection_name: str = Field(description="Collection/index name the knowledge base was written to.")
     api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the vector store's API key (pinecone/qdrant).")
     embed_provider: Literal["sentence_transformers", "openai", "cohere", "litellm"] = Field(default="sentence_transformers", description="Must match the embed provider the knowledge base was built with.")
@@ -541,17 +613,23 @@ class KnowledgeSearchResource(dg.ConfigurableResource):
             label="vector store API key",
         )
         embedding = _embed_query(query, self.embed_provider, self.embed_model, self.embed_api_key_env_var)
+        # Over-fetch so quarantine filtering (below) doesn't silently shrink the result below the
+        # caller's requested top_k -- the real reported bug: with 3 of the top 4 hits quarantined,
+        # search(top_k=4) returned only 1 passage. _QUARANTINE_OVERSAMPLE mirrors vector_store_query's
+        # own oversample_factor default (5): good headroom without turning a cheap top-k query into
+        # an expensive near-full-collection scan.
         raw_hits = _query_vector_store(
             embedding, provider=self.provider, connection_string=self.connection_string,
-            collection_name=self.collection_name, top_k=top_k, api_key_env_var=self.api_key_env_var,
+            collection_name=self.collection_name, top_k=top_k * _QUARANTINE_OVERSAMPLE, api_key_env_var=self.api_key_env_var,
             vector_bucket_name=self.vector_bucket_name, aws_region=self.aws_region, demo_mode=self.demo_mode,
+            lancedb_storage_options=self.lancedb_storage_options,
         )
         eligible_count = len(raw_hits)
         # Honor quarantine the same way the FastMCP gateway's own KnowledgeSearch.search() does
         # (resources/context_receipt_store/component.py) -- always, not just when receipts are
         # configured, since a quarantined chunk is a data-quality fact independent of whether
         # this particular search happens to be recorded.
-        hits = [h for h in raw_hits if not (h.get("metadata") or {}).get("feedback_quarantined")]
+        hits = [h for h in raw_hits if not (h.get("metadata") or {}).get("feedback_quarantined")][:top_k]
         chunks = []
         items = []
         for rank, h in enumerate(hits):
@@ -561,7 +639,10 @@ class KnowledgeSearchResource(dg.ConfigurableResource):
                 "chunk_id": meta.get("chunk_id", h["id"]),
                 "text": text,
                 "score": h.get("score"),
-                "source": meta.get("source_asset_key"),
+                # A page's URL (falling back to its title, then the producing asset key) is something
+                # an agent can actually cite -- the asset key alone (the old, sole fallback) is only
+                # ever "which pipeline built this chunk", never a citable reference to the source page.
+                "source": meta.get("url") or meta.get("title") or meta.get("source_asset_key"),
                 "doc_id": meta.get("source_id"),
             })
             items.append({
@@ -677,11 +758,32 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
             "no way to read another component's step config across component boundaries at build time."
         ),
     )
-    provider: Literal["chromadb", "pinecone", "qdrant", "faiss", "s3vectors"] = Field(default="chromadb", description="Vector store the knowledge base lives in.")
-    connection_string: Optional[str] = Field(default=None, description="chromadb: local path (default './chroma_db'). qdrant: server URL (default 'localhost'). faiss: local .faiss index path (default './{collection_name}.faiss'). s3vectors demo_mode: local JSON demo-file path. Unused for pinecone/s3vectors (non-demo).")
+    provider: Literal["chromadb", "pinecone", "qdrant", "faiss", "s3vectors", "lancedb"] = Field(default="chromadb", description="Vector store the knowledge base lives in.")
+    connection_string: Optional[str] = Field(default=None, description="chromadb: local path (default './chroma_db'). qdrant: server URL (default 'localhost'). faiss: local .faiss index path (default './{collection_name}.faiss'). s3vectors demo_mode: local JSON demo-file path. lancedb: database URI (default './lancedb_data'). Unused for pinecone/s3vectors (non-demo).")
     vector_bucket_name: Optional[str] = Field(default=None, description="S3 Vectors bucket name. Required when provider='s3vectors'. Ignored by every other provider.")
     aws_region: Optional[str] = Field(default=None, description="AWS region for the s3vectors client. Required when provider='s3vectors' and demo_mode=false. Ignored by every other provider.")
-    demo_mode: bool = Field(default=True, description="Only affects provider='s3vectors' -- query a local JSON-file-backed fake (written by VectorStoreWriterComponent's own demo_mode) instead of a real AWS account. No effect on chromadb/pinecone/qdrant/faiss.")
+    demo_mode: bool = Field(
+        default=False,
+        description=(
+            "Only affects provider='s3vectors' -- when true, query a local JSON-file-backed fake "
+            "(written by VectorStoreWriterComponent's own demo_mode) instead of a real AWS account. "
+            "Defaults to false here (unlike vector_store_writer/query and "
+            "hybrid_knowledge_search_server, which default it to true for local prototyping): a "
+            "search-serving MCP tool that silently falls back to demo data on Dagster+ Hybrid or any "
+            "production deployment is a worse failure mode than a clear 'requires aws_region' error -- "
+            "set this to true explicitly for local demos. No effect on chromadb/pinecone/qdrant/faiss/lancedb."
+        ),
+    )
+    lancedb_storage_options: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "provider='lancedb' only -- passed through unmodified to lancedb.connect(storage_options=...) "
+            "(e.g. S3/GCS/Azure credentials for a remote URI). Ignored by every other provider. Not forwarded "
+            "to the stdio MCP server spawned via mcp_server_resource_key (a dict value has no single-env-var "
+            "round trip in this component's current env-passthrough shape) -- use the in-process resource_key "
+            "resource directly, or a local filesystem URI, when running as a stdio server."
+        ),
+    )
     collection_name: str = Field(description="Collection/index name the knowledge base was written to (write_vector_store's own collection_name).")
     api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the vector store's API key (pinecone/qdrant).")
     embed_provider: Literal["sentence_transformers", "openai", "cohere", "litellm"] = Field(default="sentence_transformers", description="Must match the embed provider the knowledge base was built with (the embed step's own provider).")
@@ -746,6 +848,7 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
             vector_bucket_name=self.vector_bucket_name,
             aws_region=self.aws_region,
             demo_mode=self.demo_mode,
+            lancedb_storage_options=self.lancedb_storage_options,
             receipts_db_path=self.receipts_db_path,
         )
         resources: Dict[str, Any] = {self.resource_key: resource}
@@ -919,7 +1022,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     KNOWLEDGE_SEARCH_EMBED_MODEL, KNOWLEDGE_SEARCH_EMBED_API_KEY_ENV_VAR,
     KNOWLEDGE_SEARCH_TEXT_METADATA_KEY (default chunk_text),
     KNOWLEDGE_SEARCH_VECTOR_BUCKET_NAME / KNOWLEDGE_SEARCH_AWS_REGION (provider=s3vectors),
-    KNOWLEDGE_SEARCH_DEMO_MODE (default 1; provider=s3vectors only),
+    KNOWLEDGE_SEARCH_DEMO_MODE (default 0; provider=s3vectors only),
     KNOWLEDGE_SEARCH_RECEIPTS_DB_PATH (optional -- enables receipt recording + record_feedback),
     KNOWLEDGE_SEARCH_RUN_ID (optional -- stamped onto each receipt's dagster_run_id column)."""
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(message)s")  # stdout is the MCP channel
@@ -937,7 +1040,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         text_metadata_key=os.environ.get("KNOWLEDGE_SEARCH_TEXT_METADATA_KEY", "chunk_text"),
         vector_bucket_name=os.environ.get("KNOWLEDGE_SEARCH_VECTOR_BUCKET_NAME"),
         aws_region=os.environ.get("KNOWLEDGE_SEARCH_AWS_REGION"),
-        demo_mode=os.environ.get("KNOWLEDGE_SEARCH_DEMO_MODE", "1") != "0",
+        demo_mode=os.environ.get("KNOWLEDGE_SEARCH_DEMO_MODE", "0") != "0",
         receipts_db_path=os.environ.get("KNOWLEDGE_SEARCH_RECEIPTS_DB_PATH"),
         run_id=os.environ.get("KNOWLEDGE_SEARCH_RUN_ID"),
     )

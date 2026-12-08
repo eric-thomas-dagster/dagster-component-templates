@@ -112,6 +112,30 @@ def test_async_writer_returns_immediately_orders_ops_and_dead_letters(mod, store
     assert len(w.dead_letters) == 1 and w.dead_letters[0][0] == "record_outcome"
 
 
+def test_async_writer_registers_an_atexit_flush_and_unregisters_it_on_close(mod, store, monkeypatch):
+    """The real reported bug: the worker thread is a daemon, so a short-lived process (a Dagster
+    run, a stdio MCP subprocess) can exit before the queue drains, silently dropping queued writes
+    (Snowflake had zero rows until flush() was called by hand). An atexit hook is the safety net --
+    this proves it's actually registered, actually flushes, and is cleaned up by close() so it
+    doesn't keep a closed writer alive for the rest of the process."""
+    registered = []
+    unregistered = []
+    monkeypatch.setattr(mod.atexit, "register", lambda fn: registered.append(fn))
+    monkeypatch.setattr(mod.atexit, "unregister", lambda fn: unregistered.append(fn))
+
+    w = mod.AsyncReceiptWriter(store, max_retries=1, backoff_seconds=0.01)
+    assert registered == [w.flush]
+
+    # Simulate the process exiting before anyone called flush()/close() themselves: invoke the
+    # captured atexit callback directly, exactly as the real atexit module would at interpreter exit.
+    rid = w.record_retrieval(context_name="c", items=[{"item_id": "a"}])
+    registered[0]()
+    assert store.get_receipt(rid) is not None  # the queued write landed, even though nothing else called flush()
+
+    w.close()
+    assert unregistered == [w.flush]
+
+
 def test_async_writer_retries_transient_errors(mod, store, monkeypatch):
     calls = {"n": 0}
     real = store.record_retrieval

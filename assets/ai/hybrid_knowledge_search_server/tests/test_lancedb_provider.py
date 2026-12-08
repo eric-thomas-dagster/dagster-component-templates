@@ -39,7 +39,11 @@ def test_lancedb_vector_search_finds_the_right_chunk_with_real_embeddings(mod, t
     resource = cls(vector_store={"provider": "lancedb", "connection_string": lance_path, "collection_name": "support_kb"})
 
     hits, eligible = resource._vector_search("Who works at Acme?", top_k=1)
-    assert eligible == 1
+    # eligible_count is the raw pre-quarantine-filter hit count; _vector_search over-fetches
+    # (top_k * _QUARANTINE_OVERSAMPLE) so quarantine filtering can't silently shrink below top_k
+    # (see _QUARANTINE_OVERSAMPLE's own comment) -- with only 2 rows in this table, both come back.
+    assert eligible == 2
+    assert len(hits) == 1
     assert hits[0]["chunk_id"] == "c1"
     assert hits[0]["text"] == CHUNK_C1
 

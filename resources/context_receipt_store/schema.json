@@ -16,14 +16,14 @@
       "label": "Database Path",
       "required": false,
       "default": "./context-receipts.sqlite3",
-      "description": "SQLite file path for local or single-host prototypes. Use a shared receipt service/database for multi-host production writes."
+      "description": "SQLite file path for local or single-host prototypes (backend: sqlite). Use backend: bigquery for receipts shared across hosts."
     },
     "usage_sensor_enabled": {
       "type": "boolean",
       "label": "Usage Sensor",
       "required": false,
       "default": false,
-      "description": "Add a sensor that tails receipts, reports aggregated usage as AssetObservations on source assets, refreshes learned item priors, and can request rebuilds."
+      "description": "Add a sensor that tails receipts, reports aggregated usage as AssetObservations on the source assets, refreshes learned item priors, and can request rebuilds."
     },
     "usage_sensor_interval_seconds": {
       "type": "number",
@@ -37,7 +37,7 @@
       "label": "Rebuildable Asset Keys",
       "required": false,
       "default": [],
-      "description": "Asset keys the sensor may re-materialize when stale reads pile up. Empty means observe only, never trigger runs."
+      "description": "Asset keys (e.g. 'support/tickets') the sensor may re-materialize when stale reads pile up. Empty means observe only, never trigger runs."
     },
     "stale_reads_threshold": {
       "type": "number",
@@ -126,7 +126,7 @@
     "backend": {
       "type": "string",
       "label": "Backend",
-      "description": "Where receipts live: 'sqlite' (a local file) or 'bigquery' (tables in a BigQuery dataset, shared across hosts, queryable from SQL-mode pipelines; limited by BigQuery's 1,500 load jobs per table per day, so only for under ~1,500 receipts+events per day -- use sqlite plus ContextReceiptBigQuerySyncComponent for volume).",
+      "description": "Where receipts live: 'sqlite' (a local file), 'bigquery' (tables in a BigQuery dataset; one load job per receipt part and per event, so only for under ~1,500 receipts+events per day per table -- use sqlite plus ContextReceiptSyncComponent for volume), or 'sql' (Postgres, MySQL, Snowflake, Databricks, DuckDB, through a SQLAlchemy URL or a plain vendor connection). The warehouse backends are shared across hosts and queryable from SQL-mode pipelines.",
       "required": false
     },
     "bigquery_dataset": {
@@ -156,7 +156,7 @@
     "async_writes": {
       "type": "boolean",
       "label": "Async Writes",
-      "description": "backend: bigquery -- queue writes on a background thread (a load job takes seconds, so an agent should not wait on it). Reads see only finished writes; call flush() for read-your-writes. Not crash-safe.",
+      "description": "backend: bigquery or sql -- queue writes on a background thread (a load job takes seconds, so an agent should not wait on it). Reads see only finished writes; call flush() for read-your-writes. Not crash-safe.",
       "required": false
     },
     "sql_url_env_var": {
@@ -237,7 +237,7 @@
     "sql_connection": {
       "type": "object",
       "label": "Sql Connection",
-      "description": "backend: sql -- connect with the vendor's own Python connector, no SQLAlchemy needed (use this OR sql_url_env_var). kind: snowflake {account, user, warehouse, database, schema, role, password_env_var or private_key_env_var [+ private_key_passphrase_env_var]} (pip install snowflake-connector-python, which dagster-snowflake already brings); kind: databricks {server_hostname, http_path, access_token_env_var, catalog, schema} (pip install databricks-sql-connector); kind: postgres or mysql {host, port, database, user, password_env_var} (pip install psycopg2-binary or pymysql). Secrets are read from the named environment variables. Optional connect_args: extra keyword arguments for the connector.",
+      "description": "backend: sql -- connect with the vendor's own Python connector, no SQLAlchemy needed (use this OR sql_url_env_var). kind: snowflake {account, user, warehouse, database, schema, role, password_env_var or private_key_env_var [+ private_key_passphrase_env_var]} (pip install snowflake-connector-python, which dagster-snowflake already brings); kind: databricks {server_hostname, http_path, access_token_env_var, catalog, schema} (pip install databricks-sql-connector); kind: postgres or mysql {host, port, database, user, password_env_var} (pip install psycopg2-binary or pymysql). Secrets are read from the named environment variables. Optional connect_args: extra keyword arguments for the connector. account (snowflake) and user (snowflake/postgres/mysql) may instead be given as account_env_var/user_env_var -- an env var holding the value -- so an account id or username isn't forced to sit as a literal string in a public repo's YAML; the literal key keeps working unchanged. {{ env.X }} Jinja templating also resolves these fields at YAML-load time if you prefer that over a dedicated *_env_var key -- both are real options, pick whichever reads more naturally in your project.",
       "required": false
     },
     "retry_max_attempts": {

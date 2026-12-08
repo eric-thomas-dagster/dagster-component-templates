@@ -5,7 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 FILES = [
     "resources/context_receipt_store/component.py",
-    "assets/ai/context_receipt_bigquery_sync/component.py",
+    "assets/ai/context_receipt_sync/component.py",
     "assets/ai/context_engineering_pipeline/component.py",
 ]
 

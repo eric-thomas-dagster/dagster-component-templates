@@ -1,6 +1,7 @@
 """SQLite-backed context retrieval receipts and Dagster resource component."""
 
 
+import atexit
 import functools
 import hashlib
 import hmac
@@ -3777,6 +3778,19 @@ class AsyncReceiptWriter:
         self._queue: queue.Queue = queue.Queue()
         self._worker = threading.Thread(target=self._run, daemon=True)
         self._worker.start()
+        # The worker thread is a daemon (so it never blocks interpreter exit on its own), which means
+        # a short-lived process -- a Dagster run, a stdio MCP subprocess, a seeding script -- can exit
+        # the instant its main thread finishes, killing the daemon mid-queue and silently dropping
+        # whatever was still queued (the real reported bug: Snowflake had zero rows until flush() was
+        # called by hand). register/unregister a plain atexit flush so every writer is safe by
+        # default, with no reliance on the caller remembering to flush() or close() itself.
+        atexit.register(self.flush)
+
+    def _unregister_atexit_flush(self) -> None:
+        try:
+            atexit.unregister(self.flush)
+        except Exception:  # noqa: BLE001 -- best-effort only; never fail close() over bookkeeping
+            pass
 
     def record_retrieval(self, **kwargs: Any) -> str:
         kwargs["receipt_id"] = kwargs.get("receipt_id") or new_receipt_id()
@@ -3812,6 +3826,7 @@ class AsyncReceiptWriter:
 
     def close(self) -> None:
         """Flush, then stop the worker; the worker closes the store's connection itself (a driver connection belongs to the thread that opened it)."""
+        self._unregister_atexit_flush()
         if self._worker.is_alive():
             self._queue.put(("__close__", (), {}))
             self._worker.join(timeout=30)
@@ -4327,14 +4342,20 @@ _DBAPI_KINDS: dict[str, dict[str, Any]] = {
     # kind -> dialect, the vendor package to pip install, required keys, other accepted keys
     "snowflake": {"dialect": "snowflake", "pip": "snowflake-connector-python", "required": ("account", "user"),
                   "optional": ("warehouse", "database", "schema", "role", "authenticator", "password_env_var", "private_key_env_var",
-                               "private_key_passphrase_env_var", "connect_args")},
+                               "private_key_passphrase_env_var", "connect_args", "account_env_var", "user_env_var")},
     "databricks": {"dialect": "databricks", "pip": "databricks-sql-connector", "required": ("server_hostname", "http_path", "access_token_env_var"),
                    "optional": ("catalog", "schema", "connect_args")},
     "postgres": {"dialect": "postgres", "pip": "psycopg2-binary", "required": ("host", "database", "user"),
-                 "optional": ("port", "password_env_var", "connect_args")},
+                 "optional": ("port", "password_env_var", "connect_args", "user_env_var")},
     "mysql": {"dialect": "mysql", "pip": "pymysql", "required": ("host", "database", "user"),
-              "optional": ("port", "password_env_var", "connect_args")},
+              "optional": ("port", "password_env_var", "connect_args", "user_env_var")},
 }
+
+# A required key in `_DBAPI_KINDS` may instead be given via this `*_env_var` alternate, so a value
+# like a Snowflake account or username doesn't have to sit as a literal string in a public repo's
+# YAML (the real reported ask: identifiers were forced into the config, only secrets had an
+# env-var escape hatch). The literal key keeps working unchanged for back-compat.
+_ENV_VAR_ALTERNATES = {"account": "account_env_var", "user": "user_env_var"}
 
 
 def _env_secret(env_var: str, what: str) -> str:
@@ -4342,6 +4363,17 @@ def _env_secret(env_var: str, what: str) -> str:
     if not value:
         raise ValueError(f"sql_connection: environment variable {env_var} ({what}) is not set")
     return value
+
+
+def _resolve_dbapi_value(spec: Mapping[str, Any], key: str, *, what: str) -> Any:
+    """``spec[key]`` if given literally, else ``spec[key + "_env_var"]`` resolved from the environment (see
+    ``_ENV_VAR_ALTERNATES``); ``None`` if neither was given (the key was optional after all)."""
+    if spec.get(key):
+        return spec[key]
+    env_key = _ENV_VAR_ALTERNATES.get(key)
+    if env_key and spec.get(env_key):
+        return _env_secret(spec[env_key], what)
+    return None
 
 
 def _build_dbapi_connection(spec: Mapping[str, Any]) -> tuple[Any, str]:
@@ -4354,9 +4386,13 @@ def _build_dbapi_connection(spec: Mapping[str, Any]) -> tuple[Any, str]:
     unknown = sorted(set(spec) - {"kind"} - set(info["required"]) - set(info["optional"]))
     if unknown:
         raise ValueError(f"sql_connection (kind: {kind}) has unknown keys {unknown}; accepted: {sorted(set(info['required']) | set(info['optional']))}")
-    missing = [k for k in info["required"] if not spec.get(k)]
+    missing = [
+        k for k in info["required"]
+        if not spec.get(k) and not spec.get(_ENV_VAR_ALTERNATES.get(k, ""))
+    ]
     if missing:
-        raise ValueError(f"sql_connection (kind: {kind}) requires {missing}")
+        alt_hint = [f"{k} (or {_ENV_VAR_ALTERNATES[k]})" if k in _ENV_VAR_ALTERNATES else k for k in missing]
+        raise ValueError(f"sql_connection (kind: {kind}) requires {alt_hint}")
     if kind == "snowflake" and bool(spec.get("password_env_var")) == bool(spec.get("private_key_env_var")) and spec.get("authenticator") is None:
         raise ValueError("sql_connection (kind: snowflake) needs exactly one of password_env_var or private_key_env_var (or an authenticator)")
     spec = dict(spec)
@@ -4374,7 +4410,13 @@ def _build_dbapi_connection(spec: Mapping[str, Any]) -> tuple[Any, str]:
         extra = dict(spec.get("connect_args") or {})
         if kind == "snowflake":
             connector = importer("snowflake.connector")
-            args: dict[str, Any] = {k: spec[k] for k in ("account", "user", "warehouse", "database", "schema", "role", "authenticator") if spec.get(k)}
+            args: dict[str, Any] = {k: spec[k] for k in ("warehouse", "database", "schema", "role", "authenticator") if spec.get(k)}
+            account = _resolve_dbapi_value(spec, "account", what="Snowflake account")
+            if account:
+                args["account"] = account
+            user = _resolve_dbapi_value(spec, "user", what="Snowflake user")
+            if user:
+                args["user"] = user
             if spec.get("password_env_var"):
                 args["password"] = _env_secret(spec["password_env_var"], "Snowflake password")
             if spec.get("private_key_env_var"):
@@ -4391,7 +4433,7 @@ def _build_dbapi_connection(spec: Mapping[str, Any]) -> tuple[Any, str]:
                     "access_token": _env_secret(spec["access_token_env_var"], "Databricks access token")}
             args.update({k: spec[k] for k in ("catalog", "schema") if spec.get(k)})
             return dbsql.connect(**args, **extra)
-        args = {"host": spec["host"], "user": spec["user"]}
+        args = {"host": spec["host"], "user": _resolve_dbapi_value(spec, "user", what=f"{kind} user")}
         if spec.get("port"):
             args["port"] = int(spec["port"])
         if spec.get("password_env_var"):
@@ -4419,7 +4461,7 @@ class ContextReceiptStoreComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     backend: str = Field(
         default="sqlite",
-        description="Where receipts live: 'sqlite' (a local file), 'bigquery' (tables in a BigQuery dataset; one load job per receipt part and per event, so only for under ~1,500 receipts+events per day per table -- use sqlite plus ContextReceiptBigQuerySyncComponent for volume), or 'sql' (Postgres, MySQL, Snowflake, Databricks, DuckDB, through a SQLAlchemy URL or a plain vendor connection). The warehouse backends are shared across hosts and queryable from SQL-mode pipelines.",
+        description="Where receipts live: 'sqlite' (a local file), 'bigquery' (tables in a BigQuery dataset; one load job per receipt part and per event, so only for under ~1,500 receipts+events per day per table -- use sqlite plus ContextReceiptSyncComponent for volume), or 'sql' (Postgres, MySQL, Snowflake, Databricks, DuckDB, through a SQLAlchemy URL or a plain vendor connection). The warehouse backends are shared across hosts and queryable from SQL-mode pipelines.",
     )
     sql_url_env_var: Optional[str] = Field(
         default=None,
@@ -4433,7 +4475,11 @@ class ContextReceiptStoreComponent(dg.Component, dg.Model, dg.Resolvable):
             "(pip install snowflake-connector-python, which dagster-snowflake already brings); "
             "kind: databricks {server_hostname, http_path, access_token_env_var, catalog, schema} (pip install databricks-sql-connector); "
             "kind: postgres or mysql {host, port, database, user, password_env_var} (pip install psycopg2-binary or pymysql). "
-            "Secrets are read from the named environment variables. Optional connect_args: extra keyword arguments for the connector."
+            "Secrets are read from the named environment variables. Optional connect_args: extra keyword arguments for the connector. "
+            "account (snowflake) and user (snowflake/postgres/mysql) may instead be given as account_env_var/user_env_var -- an env var "
+            "holding the value -- so an account id or username isn't forced to sit as a literal string in a public repo's YAML; the "
+            "literal key keeps working unchanged. {{ env.X }} Jinja templating also resolves these fields at YAML-load time if you prefer "
+            "that over a dedicated *_env_var key -- both are real options, pick whichever reads more naturally in your project."
         ),
     )
     sql_schema: str = Field(
@@ -4812,8 +4858,9 @@ def _query_vector_store(
     embedding: list[float], *, provider: str, connection_string: Optional[str], collection_name: str,
     top_k: int, api_key_env_var: Optional[str],
     vector_bucket_name: Optional[str] = None, aws_region: Optional[str] = None, demo_mode: bool = False,
+    lancedb_storage_options: Optional[dict] = None,
 ) -> list[dict[str, Any]]:
-    """Queries chromadb/pinecone/qdrant/faiss/s3vectors for the nearest `top_k` vectors. Returns a list of
+    """Queries chromadb/pinecone/qdrant/faiss/s3vectors/lancedb for the nearest `top_k` vectors. Returns a list of
     `{"id", "metadata", "distance_or_score"}` dicts -- the raw provider result, not yet
     quarantine-filtered or reranked (`KnowledgeSearch.search` does that)."""
     import os
@@ -4873,7 +4920,24 @@ def _query_vector_store(
         )
         return [{"id": v["key"], "metadata": v.get("metadata") or {}, "document": None, "score": v.get("distance")} for v in resp.get("vectors", [])]
 
-    raise ValueError(f"KnowledgeSearch: unsupported provider {provider!r}. Valid: chromadb, pinecone, qdrant, faiss, s3vectors.")
+    if provider == "lancedb":
+        import lancedb
+
+        db = lancedb.connect(connection_string or "./lancedb_data", storage_options=lancedb_storage_options)
+        tbl = db.open_table(collection_name)
+        hits_df = tbl.search(embedding).limit(top_k).to_pandas()
+        out = []
+        for _, hit in hits_df.iterrows():
+            metadata = {c: hit[c] for c in hits_df.columns if c not in ("vector", "_distance")}
+            out.append({
+                "id": metadata.get("chunk_id"),
+                "metadata": metadata,
+                "document": None,
+                "score": float(hit["_distance"]) if "_distance" in hits_df.columns else None,
+            })
+        return out
+
+    raise ValueError(f"KnowledgeSearch: unsupported provider {provider!r}. Valid: chromadb, pinecone, qdrant, faiss, s3vectors, lancedb.")
 
 
 class KnowledgeSearch:

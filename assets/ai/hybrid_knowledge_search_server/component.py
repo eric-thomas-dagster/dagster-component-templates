@@ -126,6 +126,11 @@ def _build_s3vectors_client(region_name: str) -> Any:
 
 _S3VECTORS_DEMO_MODE_WARNED: set = set()
 
+# Candidates fetched per quarantined chunk expected to be dropped from a top_k search -- see
+# _vector_search's own comment for why this exists (the real reported bug: top_k wasn't honored
+# once chunks were quarantined).
+_QUARANTINE_OVERSAMPLE = 5
+
 
 def _warn_s3vectors_demo_mode_once(vector_bucket_name: Optional[str], collection_name: str) -> None:
     """demo_mode defaults to True across every s3vectors-capable component in this repo
@@ -366,18 +371,53 @@ def _new_receipt_id() -> str:
     return "".join(reversed(chars))
 
 
+def _sqlite_receipt_table_ddl_with_keys() -> list:
+    """Same columns as `receipt_table_ddl("", dialect="sqlite")`, but with the PRIMARY KEY/UNIQUE
+    constraints `ContextReceiptStore`'s own hand-rolled sqlite schema has (resources/
+    context_receipt_store/component.py's `ContextReceiptStore.__init__`) -- the shared canonical
+    `receipt_table_ddl()` deliberately has none (the warehouse backends' own stores do
+    DELETE+INSERT/MERGE, never SQLite's `ON CONFLICT`, so they never needed one). The real
+    reported bug: when THIS writer creates the sqlite file first (`CREATE TABLE IF NOT EXISTS`,
+    no constraints), a later `ContextReceiptStore` pointed at the same file has its own `CREATE
+    TABLE IF NOT EXISTS` silently no-op against the already-unconstrained table, and
+    `ContextReceiptStore.refresh_item_scores`'s `ON CONFLICT(item_id)` then fails with
+    `sqlite3.OperationalError: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE
+    constraint`. Deliberately diverging from the canonical multi-dialect block here, for sqlite
+    only, fixes it regardless of which side creates the file first; it does not retrofit a
+    table an OLDER version of this writer already created without these constraints."""
+    return [
+        """CREATE TABLE IF NOT EXISTS context_receipts (
+  receipt_id TEXT PRIMARY KEY, created_at TEXT NOT NULL, context_name TEXT NOT NULL, context_version TEXT, policy_version TEXT,
+  caller_id TEXT, purpose TEXT, query_hash TEXT, eligible_count INTEGER, excluded_count INTEGER, dagster_asset_key TEXT,
+  dagster_run_id TEXT, trace_id TEXT, mcp_session_id TEXT, mcp_request_id TEXT, dagster_partition_key TEXT)""",
+        """CREATE TABLE IF NOT EXISTS context_receipt_items (
+  receipt_id TEXT NOT NULL, item_id TEXT NOT NULL, source_asset_key TEXT, source_version TEXT, source_partition TEXT,
+  source_code_version TEXT, rank INTEGER, score REAL, selection TEXT,
+  PRIMARY KEY (receipt_id, item_id, rank))""",
+        """CREATE TABLE IF NOT EXISTS context_receipt_excluded (
+  receipt_id TEXT NOT NULL, item_id TEXT NOT NULL, reason TEXT NOT NULL, source_asset_key TEXT, source_version TEXT,
+  source_partition TEXT, source_code_version TEXT,
+  PRIMARY KEY (receipt_id, item_id))""",
+        """CREATE TABLE IF NOT EXISTS context_receipt_events (
+  event_id TEXT PRIMARY KEY, receipt_id TEXT NOT NULL, event_type TEXT NOT NULL, occurred_at TEXT NOT NULL, payload_json TEXT NOT NULL)""",
+        """CREATE TABLE IF NOT EXISTS context_item_scores (
+  item_id TEXT PRIMARY KEY, retrievals INTEGER NOT NULL, outcome_weight REAL NOT NULL, outcome_sum REAL NOT NULL, prior REAL NOT NULL,
+  updated_at TEXT NOT NULL)""",
+    ]
+
+
 class _ReceiptWriter:
     """Minimal, SQLite-only receipt writer for recording retrievals/outcomes directly from this
     MCP server's own stdio subprocess. Deliberately NOT the full `ContextReceiptStore` (that
     class also supports bigquery/sql backends, a usage sensor, context policy enforcement, and
     learned-prior rerank scoring) -- just enough to record_retrieval/record_outcome against a
-    local file, using the SAME canonical receipt-table DDL/names a real
-    `ContextReceiptStoreComponent(backend='sqlite', database_path=...)` resource reads. Point
-    both at the same file and that resource's own sensors/asset checks see receipts recorded
-    here. This exists only because the stdio MCP subprocess has no Dagster
-    context.resources available at tool-call time (confirmed: `main()` below constructs
-    `HybridKnowledgeSearchResource` from plain env vars, never from a Dagster resource
-    registry)."""
+    local file, using the SAME canonical receipt-table names (and, as of the PRIMARY KEY fix
+    above, the SAME constraints) a real `ContextReceiptStoreComponent(backend='sqlite',
+    database_path=...)` resource reads. Point both at the same file and that resource's own
+    sensors/asset checks see receipts recorded here. This exists only because the stdio MCP
+    subprocess has no Dagster context.resources available at tool-call time (confirmed: `main()`
+    below constructs `HybridKnowledgeSearchResource` from plain env vars, never from a Dagster
+    resource registry)."""
 
     def __init__(self, db_path: str):
         self.db_path = db_path
@@ -390,7 +430,7 @@ class _ReceiptWriter:
 
     def _ensure_tables(self) -> None:
         with self._connect() as conn:
-            for stmt in receipt_table_ddl("", dialect="sqlite"):
+            for stmt in _sqlite_receipt_table_ddl_with_keys():
                 conn.execute(stmt)
 
     def record_retrieval(
@@ -813,21 +853,28 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
         if not vcfg["collection_name"]:
             raise ValueError("HybridKnowledgeSearch: vector_store.collection_name is required.")
         embedding = _embed_query(query, vcfg["embed_provider"], vcfg["embed_model"], vcfg["embed_api_key_env_var"])
+        # Over-fetch so quarantine filtering (below) doesn't silently shrink the result below the
+        # caller's requested top_k -- the real reported bug: with 3 of the top 4 hits quarantined,
+        # search(top_k=4) returned only 1 passage. _QUARANTINE_OVERSAMPLE mirrors vector_store_query's
+        # own oversample_factor default (5).
         raw_hits = _query_vector_store(
             embedding, provider=vcfg["provider"], connection_string=vcfg["connection_string"],
-            collection_name=vcfg["collection_name"], top_k=top_k, api_key_env_var=vcfg["api_key_env_var"],
+            collection_name=vcfg["collection_name"], top_k=top_k * _QUARANTINE_OVERSAMPLE, api_key_env_var=vcfg["api_key_env_var"],
             vector_bucket_name=vcfg["vector_bucket_name"], aws_region=vcfg["aws_region"], demo_mode=vcfg["demo_mode"],
             lancedb_storage_options=vcfg["lancedb_storage_options"],
         )
         eligible_count = len(raw_hits)
-        hits = [h for h in raw_hits if not (h.get("metadata") or {}).get("feedback_quarantined")]
+        hits = [h for h in raw_hits if not (h.get("metadata") or {}).get("feedback_quarantined")][:top_k]
         out = []
         for h in hits:
             meta = h.get("metadata") or {}
             text = h.get("document") if h.get("document") is not None else meta.get(vcfg["text_metadata_key"])
             out.append({
                 "chunk_id": meta.get("chunk_id", h["id"]), "text": text, "score": h.get("score"),
-                "source": meta.get("source_asset_key"), "doc_id": meta.get("source_id"),
+                # A page's URL (falling back to its title, then the producing asset key) is something an
+                # agent can actually cite -- the asset key alone (the old, sole fallback) is only ever
+                # "which pipeline built this chunk", never a citable reference to the source page.
+                "source": meta.get("url") or meta.get("title") or meta.get("source_asset_key"), "doc_id": meta.get("source_id"),
                 "source_version": meta.get("source_version"), "source_code_version": meta.get("source_code_version"),
             })
         return out, eligible_count
@@ -852,7 +899,7 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
                 doc = (res.get("documents") or [None])[0]
                 meta = (res.get("metadatas") or [{}])[0] or {}
                 out["text"] = doc if doc is not None else meta.get(vcfg["text_metadata_key"])
-                out["source"] = meta.get("source_asset_key")
+                out["source"] = meta.get("url") or meta.get("title") or meta.get("source_asset_key")
                 out["doc_id"] = meta.get("source_id")
         except Exception:  # noqa: BLE001 -- best-effort only
             pass

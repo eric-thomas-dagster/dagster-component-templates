@@ -375,6 +375,45 @@ def test_component_builds_a_dbapi_store_lazily_and_snowflake_kwargs_are_mapped(m
     assert all(r["ok"] for r in store.selftest())
 
 
+def test_account_and_user_may_be_given_as_env_vars_instead_of_literals(mod, snow, monkeypatch):
+    """The real reported ask: account/user were forced to sit as literal strings in sql_connection
+    (a public repo's YAML), with no env-var escape hatch the way every secret already has one."""
+    monkeypatch.setenv("SNOW_ACCOUNT", "acme-xy1")
+    monkeypatch.setenv("SNOW_USER", "RCPT")
+    monkeypatch.setenv("SNOW_PW", "s3cret")
+    store = _store(_comp(mod, sql_connection={
+        "kind": "snowflake", "account_env_var": "SNOW_ACCOUNT", "user_env_var": "SNOW_USER", "password_env_var": "SNOW_PW",
+    }))
+    store.get_receipt("x")
+    assert snow.connect_kwargs[0]["account"] == "acme-xy1" and snow.connect_kwargs[0]["user"] == "RCPT"
+
+
+def test_literal_account_and_user_still_work_unchanged(mod, snow, monkeypatch):
+    monkeypatch.setenv("SNOW_PW", "s3cret")
+    store = _store(_comp(mod, sql_connection={"kind": "snowflake", "account": "a", "user": "u", "password_env_var": "SNOW_PW"}))
+    store.get_receipt("x")
+    assert snow.connect_kwargs[0]["account"] == "a" and snow.connect_kwargs[0]["user"] == "u"
+
+
+def test_missing_account_names_both_the_literal_and_env_var_alternate(mod):
+    with pytest.raises(ValueError, match=r"account \(or account_env_var\)"):
+        _store(_comp(mod, sql_connection={"kind": "snowflake", "user": "u", "password_env_var": "P"})).get_receipt("x")
+
+
+def test_postgres_user_may_also_be_given_as_an_env_var(mod, monkeypatch):
+    calls = {}
+    m = types.ModuleType("psycopg2")
+    m.connect = lambda **kw: calls.setdefault("pg", kw) or (_ for _ in ()).throw(RuntimeError("stop"))
+    monkeypatch.setitem(sys.modules, "psycopg2", m)
+    monkeypatch.setenv("PG_USER", "svc-account")
+    monkeypatch.setenv("PG_PW", "pw")
+    with pytest.raises(Exception):
+        _store(_comp(mod, sql_connection={
+            "kind": "postgres", "host": "h", "database": "d", "user_env_var": "PG_USER", "password_env_var": "PG_PW",
+        })).get_receipt("x")
+    assert calls["pg"]["user"] == "svc-account"
+
+
 def test_snowflake_key_pair_auth_passes_der_bytes(mod, snow, monkeypatch):
     rsa = pytest.importorskip("cryptography.hazmat.primitives.asymmetric.rsa")
     from cryptography.hazmat.primitives import serialization

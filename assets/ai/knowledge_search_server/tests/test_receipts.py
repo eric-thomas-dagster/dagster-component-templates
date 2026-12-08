@@ -30,6 +30,56 @@ def test_search_drops_quarantined_chunks_even_without_receipts_configured(mod, m
     assert "receipt_id" not in result
 
 
+def test_search_honors_top_k_even_when_most_candidates_are_quarantined(mod, monkeypatch):
+    """The real reported bug: with 3 of the top 4 hits quarantined, search(top_k=4) returned only 1
+    passage -- quarantine filtering ran AFTER retrieval with no over-fetch, so top_k silently
+    shrank. Proves the fix two ways: _query_vector_store is asked for more than top_k candidates,
+    and the final chunk list is still exactly top_k once enough non-quarantined candidates exist."""
+    captured_top_k = {}
+    hits = [_hit("c1", quarantined=True), _hit("c2", quarantined=True), _hit("c3", quarantined=True), _hit("c4")]
+
+    def fake_query(embedding, **kwargs):
+        captured_top_k["value"] = kwargs["top_k"]
+        return hits
+
+    monkeypatch.setattr(mod, "_embed_query", lambda query, provider, model, api_key_env_var: [0.1, 0.2])
+    monkeypatch.setattr(mod, "_query_vector_store", fake_query)
+    monkeypatch.setattr(mod, "_check_required_env_var", lambda *a, **k: None)
+
+    resource = mod.KnowledgeSearchResource(provider="chromadb", collection_name="kb")
+    result = resource.search("q", top_k=1)
+
+    assert captured_top_k["value"] > 1  # over-fetched, not a bare top_k=1 query
+    assert [c["chunk_id"] for c in result["chunks"]] == ["c4"]
+
+
+def test_search_never_returns_more_than_top_k_after_oversampling(mod, monkeypatch):
+    hits = [_hit(f"c{i}") for i in range(10)]  # none quarantined -- oversample must not leak extras through
+    _patch_search_internals(monkeypatch, mod, hits)
+    resource = mod.KnowledgeSearchResource(provider="chromadb", collection_name="kb")
+    result = resource.search("q", top_k=2)
+    assert len(result["chunks"]) == 2
+
+
+def test_source_prefers_url_then_title_then_falls_back_to_source_asset_key(mod, monkeypatch):
+    def _hit_with(meta_extra):
+        meta = {"chunk_id": "c1", "source_asset_key": "kb_asset", **meta_extra}
+        return {"id": "c1", "metadata": meta, "document": "hello", "score": 0.9}
+
+    monkeypatch.setattr(mod, "_embed_query", lambda query, provider, model, api_key_env_var: [0.1])
+    monkeypatch.setattr(mod, "_check_required_env_var", lambda *a, **k: None)
+    resource = mod.KnowledgeSearchResource(provider="chromadb", collection_name="kb")
+
+    monkeypatch.setattr(mod, "_query_vector_store", lambda e, **k: [_hit_with({"url": "https://docs.example.com/x", "title": "X"})])
+    assert resource.search("q")["chunks"][0]["source"] == "https://docs.example.com/x"
+
+    monkeypatch.setattr(mod, "_query_vector_store", lambda e, **k: [_hit_with({"title": "X"})])
+    assert resource.search("q")["chunks"][0]["source"] == "X"
+
+    monkeypatch.setattr(mod, "_query_vector_store", lambda e, **k: [_hit_with({})])
+    assert resource.search("q")["chunks"][0]["source"] == "kb_asset"
+
+
 def test_search_without_receipts_db_path_never_writes_anything(mod, monkeypatch, tmp_path):
     hits = [_hit("c1")]
     _patch_search_internals(monkeypatch, mod, hits)

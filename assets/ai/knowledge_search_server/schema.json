@@ -28,7 +28,13 @@
     },
     "provider": {
       "type": "string",
-      "enum": ["chromadb", "pinecone", "qdrant", "faiss", "s3vectors"],
+      "enum": [
+        "chromadb",
+        "pinecone",
+        "qdrant",
+        "faiss",
+        "s3vectors"
+      ],
       "label": "Provider",
       "description": "Vector store the knowledge base lives in.",
       "required": false,
@@ -37,7 +43,7 @@
     "connection_string": {
       "type": "string",
       "label": "Connection String",
-      "description": "chromadb: local path (default './chroma_db'). qdrant: server URL (default 'localhost'). faiss: local .faiss index path (default './{collection_name}.faiss'). s3vectors demo_mode: local JSON demo-file path. Unused for pinecone/s3vectors (non-demo).",
+      "description": "chromadb: local path (default './chroma_db'). qdrant: server URL (default 'localhost'). faiss: local .faiss index path (default './{collection_name}.faiss'). s3vectors demo_mode: local JSON demo-file path. lancedb: database URI (default './lancedb_data'). Unused for pinecone/s3vectors (non-demo).",
       "required": false,
       "default": null
     },
@@ -58,7 +64,12 @@
     },
     "embed_provider": {
       "type": "string",
-      "enum": ["sentence_transformers", "openai", "cohere", "litellm"],
+      "enum": [
+        "sentence_transformers",
+        "openai",
+        "cohere",
+        "litellm"
+      ],
       "label": "Embed Provider",
       "description": "Must match the embed provider the knowledge base was built with (the embed step's own provider).",
       "required": false,
@@ -109,7 +120,9 @@
     },
     "owners": {
       "type": "array",
-      "items": { "type": "string" },
+      "items": {
+        "type": "string"
+      },
       "label": "Owners",
       "description": "Asset owners.",
       "required": false,
@@ -137,7 +150,7 @@
     "demo_mode": {
       "type": "boolean",
       "label": "Demo Mode",
-      "description": "Only affects provider='s3vectors' -- query a local JSON-file-backed fake (written by VectorStoreWriterComponent's own demo_mode) instead of a real AWS account. No effect on chromadb/pinecone/qdrant/faiss.",
+      "description": "Only affects provider='s3vectors' -- when true, query a local JSON-file-backed fake (written by VectorStoreWriterComponent's own demo_mode) instead of a real AWS account. Defaults to false here (unlike vector_store_writer/query and hybrid_knowledge_search_server, which default it to true for local prototyping): a search-serving MCP tool that silently falls back to demo data on Dagster+ Hybrid or any production deployment is a worse failure mode than a clear 'requires aws_region' error -- set this to true explicitly for local demos. No effect on chromadb/pinecone/qdrant/faiss/lancedb.",
       "required": false
     },
     "receipts_db_path": {

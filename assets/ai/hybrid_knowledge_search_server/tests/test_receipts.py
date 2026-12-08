@@ -42,6 +42,53 @@ def test_search_mode_vector_drops_quarantined_chunks(mod, monkeypatch):
     assert "receipt_id" not in result
 
 
+def test_search_honors_top_k_even_when_most_candidates_are_quarantined(mod, monkeypatch):
+    """The real reported bug: with 3 of the top 4 hits quarantined, search(top_k=4) returned only 1
+    passage -- quarantine filtering ran AFTER retrieval with no over-fetch, so top_k silently
+    shrank. _vector_search must over-fetch so top_k is still honored once enough real candidates
+    exist, and never return more than top_k even after the oversample."""
+    captured_top_k = {}
+    hits = [_hit("c1", quarantined=True), _hit("c2", quarantined=True), _hit("c3", quarantined=True), _hit("c4")]
+
+    def fake_query(embedding, **kwargs):
+        captured_top_k["value"] = kwargs["top_k"]
+        return hits
+
+    monkeypatch.setattr(mod, "_embed_query", lambda query, provider, model, api_key_env_var: [0.1, 0.2])
+    monkeypatch.setattr(mod, "_query_vector_store", fake_query)
+    resource = _resource(mod)
+
+    result = resource.search("q", top_k=1, mode="vector")
+    assert captured_top_k["value"] > 1  # over-fetched, not a bare top_k=1 query
+    assert [p["chunk_id"] for p in result["passages"]] == ["c4"]
+
+
+def test_search_never_returns_more_than_top_k_after_oversampling(mod, monkeypatch):
+    hits = [_hit(f"c{i}") for i in range(10)]  # none quarantined -- oversample must not leak extras through
+    _patch_vector_internals(monkeypatch, mod, hits)
+    resource = _resource(mod)
+    result = resource.search("q", top_k=2, mode="vector")
+    assert len(result["passages"]) == 2
+
+
+def test_source_prefers_url_then_title_then_falls_back_to_source_asset_key(mod, monkeypatch):
+    def _hit_with(meta_extra):
+        meta = {"chunk_id": "c1", "source_asset_key": "kb_asset", **meta_extra}
+        return {"id": "c1", "metadata": meta, "document": "hello", "score": 0.9}
+
+    monkeypatch.setattr(mod, "_embed_query", lambda query, provider, model, api_key_env_var: [0.1])
+    resource = _resource(mod)
+
+    monkeypatch.setattr(mod, "_query_vector_store", lambda e, **k: [_hit_with({"url": "https://docs.example.com/x", "title": "X"})])
+    assert resource.search("q", mode="vector")["passages"][0]["source"] == "https://docs.example.com/x"
+
+    monkeypatch.setattr(mod, "_query_vector_store", lambda e, **k: [_hit_with({"title": "X"})])
+    assert resource.search("q", mode="vector")["passages"][0]["source"] == "X"
+
+    monkeypatch.setattr(mod, "_query_vector_store", lambda e, **k: [_hit_with({})])
+    assert resource.search("q", mode="vector")["passages"][0]["source"] == "kb_asset"
+
+
 def test_receipt_stamps_dagster_run_id_when_resource_has_one(mod, monkeypatch, tmp_path):
     hits = [_hit("c1")]
     _patch_vector_internals(monkeypatch, mod, hits)

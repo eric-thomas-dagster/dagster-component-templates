@@ -48,6 +48,17 @@ def test_s3vectors_demo_mode_round_trips_against_a_real_writer_shaped_json_file(
     assert result["chunks"][0]["text"] == "hello world"
 
 
+def test_s3vectors_demo_mode_defaults_to_false_not_true(mod):
+    """Item 9 of the Hooli feedback doc against 0.10.211: demo_mode defaulted to true here, so a
+    misconfigured production deployment would silently query a local JSON-file fake instead of
+    failing loudly. Leaving demo_mode unset must now fail the same clear "requires aws_region"
+    way demo_mode=False explicitly does (vector_store_writer/hybrid_knowledge_search_server still
+    default demo_mode to true -- this flip is specific to this plain server, per the report)."""
+    assert mod.KnowledgeSearchResource.model_fields["demo_mode"].default is False
+    with pytest.raises(ValueError, match="requires aws_region"):
+        _component(mod, provider="s3vectors", vector_bucket_name="bucket").build_defs(None)
+
+
 def test_s3vectors_requires_vector_bucket_name(mod):
     with pytest.raises(ValueError, match="requires vector_bucket_name"):
         _component(mod, provider="s3vectors").build_defs(None)

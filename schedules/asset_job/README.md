@@ -23,7 +23,7 @@ Creates a job over the configured asset and/or asset check selection so it shows
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `asset_keys` | `List[str]` | — | Slash-separated asset keys included in the job. Set this, asset_check_keys, or both. |
+| `asset_keys` | `List[str]` | — | Slash-separated asset keys included in the job. Set this, asset_check_keys, or both. Also accepts `asset_selection` as a config key (the cross-component name for a flat list of asset keys -- see FIELD_CONVENTIONS.md's 'A… _(full docs in schema.json + component README)_ |
 | `asset_check_keys` | `List[str]` | — | Asset check keys included in the job, as '<asset_key>:<check_name>' (asset key segments slash-separated, e.g. 'marts/orders:row_count_check'). Runs just the check -- via Dagster's real AssetSelection.checks(...), confirm… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)

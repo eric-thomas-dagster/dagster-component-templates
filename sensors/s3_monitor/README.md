@@ -56,7 +56,7 @@ Perfect for:
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `key_pattern` | `str` | `".*"` | Regex pattern to match object keys (e.g., '.*\.parquet$' for Parquet files). Also accepts `file_pattern` as a config key (the cross-component canonical name for this concept -- see FIELD_CONVENTIONS.md's 'Pattern matching' section). |
-| `region_name` | `str` | — | AWS region name (e.g., 'us-east-1'). Uses default boto3 region if not set. |
+| `region_name` | `str` | — | AWS region name (e.g., 'us-east-1'). Uses default boto3 region if not set. Also accepts `aws_region` as a config key (an established second spelling used across ~20 components -- see FIELD_CONVENTIONS.md's 'AWS region fields' section). |
 | `dynamic_partitions_name` | `str` | — | Required when partition_mode is 'dynamic_partition' or 'both'. Must match the asset's `dynamic_partition_name:` field. |
 | `dynamic_partition_keep_days` | `int` | — | When set (partition_mode='dynamic_partition' or 'both'), partitions this sensor registered are deleted once older than this many days -- dynamic partitions otherwise accumulate forever. Tracked via a small local JSON sta… _(full docs in schema.json + component README)_ |
 | `dynamic_partition_state_path` | `str` | — | Where dynamic_partition_keep_days persists its {partition_key: first_seen} state. Defaults to './{sensor_name}_dynamic_partition_state.json'. Ignored when dynamic_partition_keep_days is unset. |

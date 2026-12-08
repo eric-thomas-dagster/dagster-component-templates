@@ -172,7 +172,10 @@ class S3MonitorSensorComponent(Component, Model, Resolvable):
 
     region_name: Optional[str] = Field(
         default=None,
-        description="AWS region name (e.g., 'us-east-1'). Uses default boto3 region if not set."
+        description="AWS region name (e.g., 'us-east-1'). Uses default boto3 region if not set. "
+        "Also accepts `aws_region` as a config key (an established second spelling used across "
+        "~20 components -- see FIELD_CONVENTIONS.md's 'AWS region fields' section).",
+        validation_alias=AliasChoices("region_name", "aws_region"),
     )
 
     resource_key: Optional[str] = Field(

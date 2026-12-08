@@ -14,7 +14,7 @@ from dagster import (
     ScheduleDefinition,
     define_asset_job,
 )
-from pydantic import Field
+from pydantic import AliasChoices, Field
 
 
 
@@ -62,7 +62,10 @@ class AssetJobComponent(dg.Component, dg.Model, dg.Resolvable):
     job_name: str = Field(description="Unique job name shown in the Jobs tab.")
     asset_keys: Optional[List[str]] = Field(
         default=None,
-        description="Slash-separated asset keys included in the job. Set this, asset_check_keys, or both.",
+        description="Slash-separated asset keys included in the job. Set this, asset_check_keys, or both. "
+        "Also accepts `asset_selection` as a config key (the cross-component name for a flat list of asset "
+        "keys -- see FIELD_CONVENTIONS.md's 'Asset selection' section).",
+        validation_alias=AliasChoices("asset_keys", "asset_selection"),
     )
     asset_check_keys: Optional[List[str]] = Field(
         default=None,

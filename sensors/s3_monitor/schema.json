@@ -52,7 +52,7 @@
     "region_name": {
       "type": "string",
       "label": "Region Name",
-      "description": "AWS region name (e.g., 'us-east-1'). Uses default boto3 region if not set.",
+      "description": "AWS region name (e.g., 'us-east-1'). Uses default boto3 region if not set. Also accepts `aws_region` as a config key (an established second spelling used across ~20 components -- see FIELD_CONVENTIONS.md's 'AWS region fields' section).",
       "required": false,
       "default": null
     },

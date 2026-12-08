@@ -24,7 +24,7 @@
       "items": {
         "type": "string"
       },
-      "description": "Slash-separated asset keys to materialize on each tick. Set this, asset_check_keys, or both."
+      "description": "Slash-separated asset keys to materialize on each tick. Set this, asset_check_keys, or both. Also accepts `asset_selection` as a config key (the cross-component name for a flat list of asset keys -- see FIELD_CONVENTIONS.md's 'Asset selection' section)."
     },
     "job_name": {
       "type": "string",

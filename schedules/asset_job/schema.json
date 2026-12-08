@@ -12,7 +12,7 @@
       "required": true
     },
     "asset_keys": {
-      "description": "Slash-separated asset keys included in the job. Set this, asset_check_keys, or both.",
+      "description": "Slash-separated asset keys included in the job. Set this, asset_check_keys, or both. Also accepts `asset_selection` as a config key (the cross-component name for a flat list of asset keys -- see FIELD_CONVENTIONS.md's 'Asset selection' section).",
       "type": "array",
       "label": "Asset Keys",
       "required": false,

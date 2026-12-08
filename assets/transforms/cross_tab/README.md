@@ -30,9 +30,9 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Output Dagster asset name |
-| `index_column` | `Union[str, int, List[Union[str, int]]]` | Column(s) to use for row labels. A list groups by multiple columns at once (ADF Pivot transform's multiple group-by columns). |
+| `index_column` | `Union[str, List[str]]` | Column(s) to use for row labels. A list groups by multiple columns at once (ADF Pivot transform's multiple group-by columns). |
 | `pivot_column` | `Union[str, int]` | Column whose unique values become new column headers |
-| `value_column` | `Union[str, int, List[Union[str, int]]]` | Column(s) to aggregate in the pivot table. A list aggregates each column independently, producing one set of pivoted columns per value column (ADF Pivot transform's multiple pivot columns). |
+| `value_column` | `Union[str, List[str]]` | Column(s) to aggregate in the pivot table. A list aggregates each column independently, producing one set of pivoted columns per value column (ADF Pivot transform's multiple pivot columns). |
 
 ### Catalog metadata
 
@@ -76,7 +76,7 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on failure. Defines a RetryPolicy when set. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Other
 

@@ -5,7 +5,7 @@ SQL's `ROW_NUMBER() OVER (PARTITION BY ... ORDER BY ... DESC) <= N`, or
 pandas's `df.groupby(...).head(N)` after sort. Right for "top 3 products
 per category", "5 most recent orders per customer", etc.
 """
-from typing import Any, Dict, List, Optional, Union, Literal
+from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 import dagster as dg
 import pandas as pd
@@ -22,7 +22,7 @@ from dagster import (
     Resolvable,
     asset,
 )
-from pydantic import Field
+from pydantic import BeforeValidator, Field
 
 
 def _build_partitions_def(
@@ -291,6 +291,24 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
     return out
 # END field-shape normalization
 
+def _str_list_item(v):
+    """A column/group name can be a numeric-looking YAML scalar (e.g. a column
+    literally named 2024). Dagster's Resolver builds its own validation model
+    straight from the field's type annotation and checks the raw YAML/templated
+    value against THAT first -- a plain List[str] annotation would reject a bare
+    int right there, before this class's own model_validator ever runs (same
+    root cause documented on soda_check's `variables` field). Attaching the
+    str-ification to the annotation itself (BeforeValidator), instead of a
+    class-level model_validator, makes it run as part of that first pass too.
+    """
+    if isinstance(v, list):
+        return [str(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else x for x in v]
+    return v
+
+
+_StrList = Annotated[List[str], BeforeValidator(_str_list_item)]
+
+
 
 class TopNPerGroupComponent(Component, Model, Resolvable):
     """Keep the top N rows per group, sorted by a value column.
@@ -317,7 +335,7 @@ class TopNPerGroupComponent(Component, Model, Resolvable):
         description="'pandas' (default) or 'polars'. Polars runs sort+head per group "
                     "with the polars engine and returns a polars DataFrame.",
     )
-    group_by: List[Union[str, int]] = Field(description="Columns to group by (e.g. ['category']).")
+    group_by: _StrList = Field(description="Columns to group by (e.g. ['category']).")
     sort_by: str = Field(description="Column to sort by within each group (the 'top' criterion).")
     n: int = Field(default=3, description="Number of rows to keep per group.", ge=1)
     ascending: bool = Field(

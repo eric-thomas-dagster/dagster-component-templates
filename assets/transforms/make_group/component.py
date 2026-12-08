@@ -2,7 +2,7 @@
 
 For each unique combination of `key_columns`, assigns a sequential integer group ID and writes it as a new column. Equivalent to the Make Group step — useful for joining at a higher granularity or making compact identifiers.
 """
-from typing import Any, Dict, List, Literal, Optional, Union
+from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 import pandas as pd
 from dagster import (
@@ -17,7 +17,7 @@ from dagster import (
     Resolvable,
     asset,
 )
-from pydantic import Field
+from pydantic import BeforeValidator, Field
 
 
 
@@ -164,6 +164,24 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
     return out
 # END field-shape normalization
 
+def _str_list_item(v):
+    """A column/group name can be a numeric-looking YAML scalar (e.g. a column
+    literally named 2024). Dagster's Resolver builds its own validation model
+    straight from the field's type annotation and checks the raw YAML/templated
+    value against THAT first -- a plain List[str] annotation would reject a bare
+    int right there, before this class's own model_validator ever runs (same
+    root cause documented on soda_check's `variables` field). Attaching the
+    str-ification to the annotation itself (BeforeValidator), instead of a
+    class-level model_validator, makes it run as part of that first pass too.
+    """
+    if isinstance(v, list):
+        return [str(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else x for x in v]
+    return v
+
+
+_StrList = Annotated[List[str], BeforeValidator(_str_list_item)]
+
+
 
 class MakeGroupComponent(Component, Model, Resolvable):
     """Assign a group ID per unique combination of key columns."""
@@ -181,7 +199,7 @@ class MakeGroupComponent(Component, Model, Resolvable):
             "Mutually exclusive with `upstream_asset_key` -- set exactly one."
         ),
     )
-    key_columns: List[Union[str, int]] = Field(description="Columns whose unique combinations define a group.")
+    key_columns: _StrList = Field(description="Columns whose unique combinations define a group.")
     output_column: Union[str, int] = Field(default="group_id", description="Output column for the group ID.")
     sort: bool = Field(default=True, description="Sort by key columns before assigning IDs (so IDs are deterministic).")
 

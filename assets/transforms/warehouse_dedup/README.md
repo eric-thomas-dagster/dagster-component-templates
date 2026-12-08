@@ -61,6 +61,8 @@ attributes:
 | `partition_type` | `str` | — | Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'dynamic', or None for unpartitioned. A partitioned run reads only its slice of the source and replaces only that slice of the output (delete the slice, insert the new rows). |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | Partition start date in ISO format, e.g. '2024-01-01'. Required for time partitions. |
 | `partition_values` | `Union[str, List[str]]` | — | Comma-separated keys for static partitions, e.g. 'customer_a,customer_b'. |
 | `partition_date_column` | `str` | — | Column holding each row's date. A time-partitioned run reads only the source rows in its window and replaces only those rows of the output, so the output must keep this column. |
@@ -80,7 +82,7 @@ attributes:
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `database_url` | `str` | — | SQLAlchemy URL. Set this OR database_url_env_var. |
-| `subset` | `List[Union[str, int]]` | — | Columns to dedup by. If unset, uses SELECT DISTINCT *. |
+| `subset` | `List[str]` | — | Columns to dedup by. If unset, uses SELECT DISTINCT *. |
 | `descending` | `bool` | `false` | If true, ORDER BY DESC (keep latest). Default false (keep first). |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'). |

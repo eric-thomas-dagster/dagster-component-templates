@@ -82,7 +82,7 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on failure. Defines a RetryPolicy when set. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Other
 
@@ -92,7 +92,7 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 | `source` | `Dict[str, Any]` | — | Pull rows directly via SQL instead of from an upstream asset: {kind: warehouse_query, resource_key: <registered resource> OR database_url_env_var: <env var>, sql: <query>}. Mutually exclusive with `upstream_asset_key` -- set exactly one. |
 | `strategy` | `str` | `"iqr"` | Detection strategy: 'iqr', 'zscore', or 'quantile'. |
 | `action` | `str` | `"clip"` | What to do with outliers: 'clip' (winsorize), 'drop' (remove rows), or 'flag' (add boolean column). |
-| `columns` | `List[Union[str, int]]` | — | Columns to check for outliers. None = all numeric columns. |
+| `columns` | `List[str]` | — | Columns to check for outliers. None = all numeric columns. |
 | `iqr_multiplier` | `float` | `1.5` | IQR fence multiplier. 1.5 = standard Tukey fences; 3.0 = extreme outliers only. |
 | `zscore_threshold` | `float` | `3.0` | Absolute z-score threshold for the 'zscore' strategy. |
 | `lower_quantile` | `float` | `0.01` | Lower quantile for the 'quantile' strategy (default 0.01 = 1st percentile). |

@@ -59,7 +59,7 @@ For tens of rows, `dataframe_to_table` against `doris_resource.connection_string
 | `ssl` | `bool` | `false` | Use https for the Stream Load endpoint. |
 | `column_separator` | `Union[str, int]` | `","` | CSV column separator (Doris default ','.) |
 | `line_delimiter` | `str` | `"\n"` | CSV line delimiter (Doris default '\n'). |
-| `columns` | `List[Union[str, int]]` | — | Optional explicit column list (must match Doris table column order). If unset, DataFrame column order is used. |
+| `columns` | `List[str]` | — | Optional explicit column list (must match Doris table column order). If unset, DataFrame column order is used. |
 | `replace_predicate` | `str` | — | SQL WHERE clause for replace mode (e.g. "event_date = '2026-05-27'"). |
 | `request_timeout_seconds` | `int` | `300` | — |
 

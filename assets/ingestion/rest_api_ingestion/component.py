@@ -6,7 +6,7 @@ Supports authentication, pagination, caching, and various output formats.
 
 import json
 import os
-from typing import Any, Dict, List, Literal, Optional, Union
+from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 from io import BytesIO
 from datetime import datetime
 
@@ -25,7 +25,7 @@ from dagster import (
     Output,
     MetadataValue,
 )
-from pydantic import Field
+from pydantic import BeforeValidator, Field
 
 
 class _PartitionKeyOverrideContext:
@@ -88,6 +88,22 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
             out[k] = {str(a): (("true" if b is True else "false") if isinstance(b, bool) else (str(b) if isinstance(b, (int, float)) else b)) for a, b in v.items()}
     return out
 # END field-shape normalization
+
+def _str_scalar_or_list(v):
+    """Same reasoning as `_str_list_item` / `_StrList` elsewhere in this repo (see
+    soda_check's `variables` field): the str-ification has to live on the type
+    annotation itself (BeforeValidator), not a class-level model_validator, so it
+    runs as part of Dagster Resolver's own first validation pass. Extended here to
+    a field that also accepts a single scalar value."""
+    if isinstance(v, list):
+        return [str(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else x for x in v]
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return str(v)
+    return v
+
+
+_StrScalarOrList = Annotated[Union[str, List[str]], BeforeValidator(_str_scalar_or_list)]
+
 
 
 class RestApiIngestionComponent(Component, Model, Resolvable):
@@ -230,7 +246,7 @@ class RestApiIngestionComponent(Component, Model, Resolvable):
         default=None,
         description="Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types.",
     )
-    partition_values: Optional[List[Union[str, int]]] = Field(
+    partition_values: Optional[_StrScalarOrList] = Field(
         default=None,
         description="Values for static or multi partitioning. Accepts a YAML list (`[1, 2, 3]` or `[us, eu, asia]`) or a single comma-separated string (`'1,2,3'`).",
     )

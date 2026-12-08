@@ -2,7 +2,7 @@
 
 Fill gaps in a time series by resampling to a regular frequency.
 """
-from typing import Any, Dict, List, Optional, Union, Literal
+from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 import pandas as pd
 from dagster import (
@@ -18,7 +18,7 @@ from dagster import (
     Resolvable,
     asset,
 )
-from pydantic import Field
+from pydantic import BeforeValidator, Field
 
 
 def _build_partitions_def(
@@ -287,6 +287,24 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
     return out
 # END field-shape normalization
 
+def _str_list_item(v):
+    """A column/group name can be a numeric-looking YAML scalar (e.g. a column
+    literally named 2024). Dagster's Resolver builds its own validation model
+    straight from the field's type annotation and checks the raw YAML/templated
+    value against THAT first -- a plain List[str] annotation would reject a bare
+    int right there, before this class's own model_validator ever runs (same
+    root cause documented on soda_check's `variables` field). Attaching the
+    str-ification to the annotation itself (BeforeValidator), instead of a
+    class-level model_validator, makes it run as part of that first pass too.
+    """
+    if isinstance(v, list):
+        return [str(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else x for x in v]
+    return v
+
+
+_StrList = Annotated[List[str], BeforeValidator(_str_list_item)]
+
+
 
 class TsFillerComponent(Component, Model, Resolvable):
     """Fill gaps in a time series by resampling to a regular frequency."""
@@ -307,8 +325,8 @@ class TsFillerComponent(Component, Model, Resolvable):
     date_column: Union[str, int] = Field(description="Column name containing datetime values")
     frequency: str = Field(default="D", description="Pandas offset alias: 'D' (daily), 'W' (weekly), 'ME' (month-end), 'h' (hourly), 'min' (minute)")
     fill_method: str = Field(default="forward_fill", description="Fill method: 'forward_fill', 'backward_fill', 'interpolate', 'zero', 'mean'")
-    value_columns: Optional[List[Union[str, int]]] = Field(default=None, description="Columns to fill (None = all numeric columns)")
-    group_by: Optional[List[Union[str, int]]] = Field(default=None, description="Fill within groups (e.g. per product_id)")
+    value_columns: Optional[_StrList] = Field(default=None, description="Columns to fill (None = all numeric columns)")
+    group_by: Optional[_StrList] = Field(default=None, description="Fill within groups (e.g. per product_id)")
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
         default=None,

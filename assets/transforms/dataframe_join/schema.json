@@ -323,6 +323,15 @@
       "description": "Post-merge rename map, e.g. {'Right_Age': 'Age At Win'}. Missing keys are ignored.",
       "required": false
     },
+    "drop_columns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Drop Columns",
+      "description": "Post-merge columns to drop (applied AFTER `rename`). Missing columns are ignored.",
+      "required": false
+    },
     "keep_only_columns": {
       "type": "array",
       "items": {

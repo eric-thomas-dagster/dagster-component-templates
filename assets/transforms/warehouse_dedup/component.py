@@ -5,7 +5,7 @@ we use `ROW_NUMBER() OVER (PARTITION BY subset ORDER BY tiebreak) = 1`
 so the tie-breaker is explicit (which row to keep when subset values
 collide). When `subset:` is unset we use `SELECT DISTINCT *`.
 """
-from typing import Any, Dict, List, Literal, Optional, Union
+from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 import dagster as dg
 from dagster import (
@@ -18,7 +18,7 @@ from dagster import (
     Resolvable,
     asset,
 )
-from pydantic import Field
+from pydantic import BeforeValidator, Field
 
 
 _SUPPORTED_DIALECTS = {"duckdb", "postgres", "postgresql", "snowflake", "bigquery",
@@ -104,6 +104,24 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
     return out
 # END field-shape normalization
 
+def _str_list_item(v):
+    """A column/group name can be a numeric-looking YAML scalar (e.g. a column
+    literally named 2024). Dagster's Resolver builds its own validation model
+    straight from the field's type annotation and checks the raw YAML/templated
+    value against THAT first -- a plain List[str] annotation would reject a bare
+    int right there, before this class's own model_validator ever runs (same
+    root cause documented on soda_check's `variables` field). Attaching the
+    str-ification to the annotation itself (BeforeValidator), instead of a
+    class-level model_validator, makes it run as part of that first pass too.
+    """
+    if isinstance(v, list):
+        return [str(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else x for x in v]
+    return v
+
+
+_StrList = Annotated[List[str], BeforeValidator(_str_list_item)]
+
+
 
 class WarehouseDedupComponent(Component, Model, Resolvable):
     """Deduplicate rows in the warehouse via CTAS — no Python materialization.
@@ -133,7 +151,7 @@ class WarehouseDedupComponent(Component, Model, Resolvable):
     dialect: str = Field(description=f"SQL dialect: one of {sorted(_SUPPORTED_DIALECTS)}.")
     upstream_table: str = Field(description="Source table name")
     output_table: str = Field(description="Destination table name")
-    subset: Optional[List[Union[str, int]]] = Field(default=None, description="Columns to dedup by. If unset, uses SELECT DISTINCT *.")
+    subset: Optional[_StrList] = Field(default=None, description="Columns to dedup by. If unset, uses SELECT DISTINCT *.")
     order_by: Optional[List[str]] = Field(default=None, description="Tiebreaker columns. If unset, falls back to subset cols.")
     descending: bool = Field(default=False, description="If true, ORDER BY DESC (keep latest). Default false (keep first).")
     mode: str = Field(default="replace", description="'replace' or 'create_if_not_exists'")

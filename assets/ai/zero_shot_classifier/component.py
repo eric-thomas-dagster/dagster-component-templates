@@ -4,7 +4,7 @@ Classify text into arbitrary categories using HuggingFace zero-shot classificati
 No training data required.
 """
 
-from typing import Any, Dict, List, Optional, Union, Literal
+from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 import pandas as pd
 
 from dagster import (
@@ -19,7 +19,7 @@ from dagster import (
     Resolvable,
     asset,
 )
-from pydantic import Field
+from pydantic import BeforeValidator, Field
 
 
 # BEGIN reasoning-output normalization (inlined per component; keep copies identical — see tests/test_reasoning_output.py)
@@ -361,6 +361,24 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
     return out
 # END field-shape normalization
 
+def _str_list_item(v):
+    """A column/group name can be a numeric-looking YAML scalar (e.g. a column
+    literally named 2024). Dagster's Resolver builds its own validation model
+    straight from the field's type annotation and checks the raw YAML/templated
+    value against THAT first -- a plain List[str] annotation would reject a bare
+    int right there, before this class's own model_validator ever runs (same
+    root cause documented on soda_check's `variables` field). Attaching the
+    str-ification to the annotation itself (BeforeValidator), instead of a
+    class-level model_validator, makes it run as part of that first pass too.
+    """
+    if isinstance(v, list):
+        return [str(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else x for x in v]
+    return v
+
+
+_StrList = Annotated[List[str], BeforeValidator(_str_list_item)]
+
+
 
 class ZeroShotClassifierComponent(Component, Model, Resolvable):
     """Component for zero-shot text classification using HuggingFace transformers.
@@ -400,12 +418,14 @@ class ZeroShotClassifierComponent(Component, Model, Resolvable):
         ),
     )
     text_column: Union[str, int] = Field(description="Column containing text to classify")
-    candidate_labels: List[Union[str, int]] = Field(
+    candidate_labels: _StrList = Field(
         description=(
-            "Categories to classify into e.g. ['positive', 'negative', 'neutral']. Accepts int "
-            "too: dagster-components runs every string attribute through Jinja2's NativeTemplate "
-            "for {{ }} templating support, which coerces a purely-numeric-looking label (e.g. a "
-            "year like 2024) back to int regardless of how it was quoted in YAML."
+            "Categories to classify into e.g. ['positive', 'negative', 'neutral']. A purely-"
+            "numeric-looking label (e.g. a year like 2024) is accepted and normalized to a "
+            "string: dagster-components runs every string attribute through Jinja2's "
+            "NativeTemplate for {{ }} templating support, which coerces such a label back to int "
+            "regardless of how it was quoted in YAML -- the str-ification lives on the type "
+            "annotation itself (see `_StrList` above), not a class-level model_validator."
         )
     )
     mode: str = Field(

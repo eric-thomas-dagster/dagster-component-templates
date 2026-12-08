@@ -76,7 +76,7 @@ rows into 3 buckets produces sizes `[4, 3, 3]`, not `[3, 3, 4]`.
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Output Dagster asset name |
-| `column` | `Union[str, int, List[Union[str, int]]]` | Column to rank by. Also accepts a list of columns for a multi-key rank (ADF's Rank transform supports several sort columns, like a SQL ORDER BY with several keys). |
+| `column` | `Union[str, List[str]]` | Column to rank by. Also accepts a list of columns for a multi-key rank (ADF's Rank transform supports several sort columns, like a SQL ORDER BY with several keys). |
 
 ### Catalog metadata
 
@@ -120,7 +120,7 @@ rows into 3 buckets produces sizes `[4, 3, 3]`, not `[3, 3, 4]`.
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on failure. Defines a RetryPolicy when set. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -137,7 +137,7 @@ rows into 3 buckets produces sizes `[4, 3, 3]`, not `[3, 3, 4]`.
 | `method` | `str` | `"average"` | Ranking method: tie-breaking variants 'average', 'min', 'max', 'first', 'dense' (pandas' own Series.rank(method=...) options); or two statistical ranking FUNCTIONS over the same sorted-partition primitive -- 'ntile' (SQL… _(full docs in schema.json + component README)_ |
 | `ntile_buckets` | `int` | — | Required when method='ntile': number of equal-sized buckets (1..N) to assign rows into. |
 | `ascending` | `Union[bool, List[bool]]` | `true` | Rank in ascending order (True) or descending order (False). When `column` is a list, this may also be a list of the same length giving each column its own direction (ADF: an independent sort direction per key) -- a singl… _(full docs in schema.json + component README)_ |
-| `group_by` | `List[Union[str, int]]` | — | Rank within these groups independently |
+| `group_by` | `List[str]` | — | Rank within these groups independently |
 | `normalize` | `bool` | `false` | If True, output percentile rank (0-1) instead of integer rank |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |

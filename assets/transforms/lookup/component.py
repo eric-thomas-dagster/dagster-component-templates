@@ -23,7 +23,7 @@ left-join fan-out:
   - `columns_to_add` / `rename` -- restrict and/or rename the lookup columns
     attached to the output (output_mode='columns' only).
 """
-from typing import Any, Dict, List, Optional, Union, Literal
+from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 import pandas as pd
 from dagster import (
@@ -39,7 +39,7 @@ from dagster import (
     asset,
     MetadataValue,
 )
-from pydantic import Field
+from pydantic import BeforeValidator, Field
 
 
 def _build_partitions_def(
@@ -401,6 +401,24 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
     return out
 # END field-shape normalization
 
+def _str_list_item(v):
+    """A column/group name can be a numeric-looking YAML scalar (e.g. a column
+    literally named 2024). Dagster's Resolver builds its own validation model
+    straight from the field's type annotation and checks the raw YAML/templated
+    value against THAT first -- a plain List[str] annotation would reject a bare
+    int right there, before this class's own model_validator ever runs (same
+    root cause documented on soda_check's `variables` field). Attaching the
+    str-ification to the annotation itself (BeforeValidator), instead of a
+    class-level model_validator, makes it run as part of that first pass too.
+    """
+    if isinstance(v, list):
+        return [str(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else x for x in v]
+    return v
+
+
+_StrList = Annotated[List[str], BeforeValidator(_str_list_item)]
+
+
 
 class LookupComponent(Component, Model, Resolvable):
     """Azure Data Factory's "Lookup" data flow transform: for each row in a
@@ -440,9 +458,9 @@ class LookupComponent(Component, Model, Resolvable):
     lookup_asset_key: str = Field(
         description="LOOKUP (secondary/reference) stream asset key -- the table rows are matched against."
     )
-    on: Optional[List[Union[str, int]]] = Field(default=None, description="Column(s) to match on (same name in both streams)")
-    left_on: Optional[List[Union[str, int]]] = Field(default=None, description="Primary-stream match columns (when column names differ)")
-    right_on: Optional[List[Union[str, int]]] = Field(default=None, description="Lookup-stream match columns (when column names differ)")
+    on: Optional[_StrList] = Field(default=None, description="Column(s) to match on (same name in both streams)")
+    left_on: Optional[_StrList] = Field(default=None, description="Primary-stream match columns (when column names differ)")
+    right_on: Optional[_StrList] = Field(default=None, description="Lookup-stream match columns (when column names differ)")
     multiple_match: str = Field(
         default="first",
         description=(

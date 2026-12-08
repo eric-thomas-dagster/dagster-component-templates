@@ -42,7 +42,7 @@ query_id_column: query_id
 | `asset_name` | `str` | Output asset name. |
 | `base_table` | `str` | Fully-qualified BQ table holding embeddings (`project.dataset.table`). |
 | `base_column` | `Union[str, int]` | Column in base_table containing the embedding (ARRAY<FLOAT64>). |
-| `select_columns` | `List[Union[str, int]]` | Columns to return alongside each match (id, text, metadata, etc.). |
+| `select_columns` | `List[str]` | Columns to return alongside each match (id, text, metadata, etc.). |
 
 ### Catalog metadata
 
@@ -75,7 +75,7 @@ query_id_column: query_id
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Useful for transient errors like network glitches or rate limits. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Other
 

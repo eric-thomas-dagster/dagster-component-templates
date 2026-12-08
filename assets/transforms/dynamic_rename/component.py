@@ -19,7 +19,7 @@ Supported `mode:` values:
 `columns:` (optional) restricts the renaming to the listed columns.
 """
 import re as _re
-from typing import Any, Dict, List, Literal, Optional, Union
+from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 import pandas as pd
 from dagster import (
@@ -34,7 +34,7 @@ from dagster import (
     Resolvable,
     asset,
 )
-from pydantic import Field
+from pydantic import BeforeValidator, Field
 
 
 _MODES = {"first_row", "add_prefix", "add_suffix", "replace", "mapping_from_column", "mapping"}
@@ -183,6 +183,24 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
     return out
 # END field-shape normalization
 
+def _str_list_item(v):
+    """A column/group name can be a numeric-looking YAML scalar (e.g. a column
+    literally named 2024). Dagster's Resolver builds its own validation model
+    straight from the field's type annotation and checks the raw YAML/templated
+    value against THAT first -- a plain List[str] annotation would reject a bare
+    int right there, before this class's own model_validator ever runs (same
+    root cause documented on soda_check's `variables` field). Attaching the
+    str-ification to the annotation itself (BeforeValidator), instead of a
+    class-level model_validator, makes it run as part of that first pass too.
+    """
+    if isinstance(v, list):
+        return [str(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else x for x in v]
+    return v
+
+
+_StrList = Annotated[List[str], BeforeValidator(_str_list_item)]
+
+
 
 class DynamicRenameComponent(Component, Model, Resolvable):
     """Pattern-based column renaming with several modes."""
@@ -206,7 +224,7 @@ class DynamicRenameComponent(Component, Model, Resolvable):
             "mapping / mapping_from_column"
         ),
     )
-    columns: Optional[List[Union[str, int]]] = Field(
+    columns: Optional[_StrList] = Field(
         default=None,
         description="Restrict renaming to these columns. None = apply to all columns.",
     )

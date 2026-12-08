@@ -39,6 +39,8 @@ Read parquet via polars's lazy scanner. When you supply `predicate:` and/or `col
 | `partition_type` | `str` | — | Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', 'dynamic', or None for unpartitioned. A partitioned run sends only the rows in its partition. |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types. |
 | `partition_values` | `Union[str, List[str]]` | — | Comma-separated values for static or multi partitioning, e.g. 'customer_a,customer_b'. |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides the flat partition fields. |
@@ -54,7 +56,7 @@ Read parquet via polars's lazy scanner. When you supply `predicate:` and/or `col
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `columns` | `List[Union[str, int]]` | — | Subset of columns to read. None = read all. Pushed down: unread columns never come off disk. |
+| `columns` | `List[str]` | — | Subset of columns to read. None = read all. Pushed down: unread columns never come off disk. |
 | `predicate` | `str` | — | SQL predicate to push down to the parquet reader. Polars's query planner can skip whole row groups whose stats don't match. Example: "status = 'paid' AND amount > 100". |
 | `storage_options` | `Dict[str, str]` | — | Cloud auth options passed through to polars/object_store. Example for S3: {aws_access_key_id: ..., aws_secret_access_key: ..., region: us-east-1}. |
 | `n_rows` | `int` | — | Hard row limit (LIMIT). Pushed down — reader stops after this many. |

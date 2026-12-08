@@ -90,8 +90,8 @@ attributes:
 | `database_url` | `str` | — | — |
 | `how` | `str` | `"inner"` | `f"Join type: one of {sorted(_VALID_HOWS)}. 'semi' keeps left rows that HAVE a match in right; 'anti' keeps left rows that have NO match in right -- compiled as a portable WHERE EXISTS / NOT EXISTS subquery (not a dialec… _(full docs in schema.json + component README)_ |
 | `on_columns` | `List[str]` | — | Join columns (same name on both sides). NB: this is named `on_columns` rather than `on` because YAML 1.1 parses `on:` as a boolean (True), breaking schema validation. |
-| `left_on` | `List[Union[str, int]]` | — | Left join columns (when names differ) |
-| `right_on` | `List[Union[str, int]]` | — | Right join columns (when names differ) |
+| `left_on` | `List[str]` | — | Left join columns (when names differ) |
+| `right_on` | `List[str]` | — | Right join columns (when names differ) |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'). |
 | `include_preview_metadata` | `bool` | `false` | — |

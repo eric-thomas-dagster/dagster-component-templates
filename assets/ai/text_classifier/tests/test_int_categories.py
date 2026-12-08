@@ -32,7 +32,12 @@ def test_categories_field_accepts_int_values(mod):
         provider="openai",
         model="gpt-4",
     )
-    assert component.categories == [2024, 2025]
+    # `_StrList` now normalizes int/float elements to str on this field, not just tolerates
+    # them -- a List[str]-typed field renders as text inputs in the native "add a component"
+    # form (a List[Union[str, int]] rendered as a number input, which made it impossible to
+    # type a real category name). The old `[2024, 2025]` (ints preserved) assertion predates
+    # that fix.
+    assert component.categories == ["2024", "2025"]
 
 
 def test_int_categories_survive_prompt_building_and_classification(mod):

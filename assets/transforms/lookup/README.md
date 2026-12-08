@@ -62,7 +62,7 @@ This is a different problem than a plain left join (already covered by `datafram
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on failure. Defines a RetryPolicy when set. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -78,9 +78,9 @@ This is a different problem than a plain left join (already covered by `datafram
 | `backend` | `str` | `"pandas"` | 'pandas' (default) or 'polars'. Polars uses .join() + .unique(keep=...) / .group_by().agg() for multiple-match resolution, with the same on/left_on/right_on semantics, and returns a polars DataFrame. |
 | `upstream_asset_key` | `Union[str, List[str]]` | — | PRIMARY stream asset key providing a DataFrame. Mutually exclusive with `source` -- set exactly one. |
 | `source` | `Dict[str, Any]` | — | Pull the primary stream directly via SQL instead of from an upstream asset: {kind: warehouse_query, resource_key: <registered resource> OR database_url_env_var: <env var>, sql: <query>}. Mutually exclusive with `upstream… _(full docs in schema.json + component README)_ |
-| `on` | `List[Union[str, int]]` | — | Column(s) to match on (same name in both streams) |
-| `left_on` | `List[Union[str, int]]` | — | Primary-stream match columns (when column names differ) |
-| `right_on` | `List[Union[str, int]]` | — | Lookup-stream match columns (when column names differ) |
+| `on` | `List[str]` | — | Column(s) to match on (same name in both streams) |
+| `left_on` | `List[str]` | — | Primary-stream match columns (when column names differ) |
+| `right_on` | `List[str]` | — | Lookup-stream match columns (when column names differ) |
 | `multiple_match` | `str` | `"first"` | When several lookup rows match the same key: 'first' (default) \| 'last' -- deterministically resolved via `match_sort_by` (StreamSets Local Lookup / ADF Lookup's sort conditions; first-occurrence/arbitrary when `match_s… _(full docs in schema.json + component README)_ |
 | `on_no_match` | `str` | `"pass"` | What to do when a primary row has no match in the lookup stream: 'pass' (default) -- row passes through, added columns are null/NaN (or output_column=False in output_mode='is_match'). 'error' -- raise if any row has zero… _(full docs in schema.json + component README)_ |
 | `match_sort_by` | `List[str]` | — | multiple_match='first'/'last' only: sort candidate matches by these columns before picking one -- e.g. 'match the most recent effective_date' or 'match the highest priority'. ADF Lookup's sort conditions. |

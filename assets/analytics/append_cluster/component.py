@@ -2,7 +2,7 @@
 
 Trains a k-means model in-place on the input DataFrame and appends a `cluster` column with the assigned cluster ID per row. Lighter alternative to `k_means_clustering` when you don't need the centroid distances and just want the label as a feature.
 """
-from typing import Any, Dict, List, Literal, Optional, Union
+from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 import pandas as pd
 from dagster import (
@@ -17,7 +17,7 @@ from dagster import (
     Resolvable,
     asset,
 )
-from pydantic import Field
+from pydantic import BeforeValidator, Field
 
 
 
@@ -111,13 +111,31 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
     return out
 # END field-shape normalization
 
+def _str_list_item(v):
+    """A column/group name can be a numeric-looking YAML scalar (e.g. a column
+    literally named 2024). Dagster's Resolver builds its own validation model
+    straight from the field's type annotation and checks the raw YAML/templated
+    value against THAT first -- a plain List[str] annotation would reject a bare
+    int right there, before this class's own model_validator ever runs (same
+    root cause documented on soda_check's `variables` field). Attaching the
+    str-ification to the annotation itself (BeforeValidator), instead of a
+    class-level model_validator, makes it run as part of that first pass too.
+    """
+    if isinstance(v, list):
+        return [str(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else x for x in v]
+    return v
+
+
+_StrList = Annotated[List[str], BeforeValidator(_str_list_item)]
+
+
 
 class AppendClusterComponent(Component, Model, Resolvable):
     """Cluster rows with k-means and append the cluster label as a new column."""
 
     asset_name: str = Field(description="Output Dagster asset name")
     upstream_asset_key: Union[str, List[str]] = Field(description="Upstream asset key providing a DataFrame")
-    feature_columns: List[Union[str, int]] = Field(description="Numeric feature columns to cluster on.")
+    feature_columns: _StrList = Field(description="Numeric feature columns to cluster on.")
     n_clusters: int = Field(default=4, description="Number of clusters.")
     output_column: Union[str, int] = Field(default="cluster", description="Output column for cluster ID.")
     random_state: int = Field(default=42, description="Random seed.")

@@ -75,7 +75,7 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on failure. Defines a RetryPolicy when set. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Other
 
@@ -84,7 +84,7 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 | `upstream_asset_key` | `Union[str, List[str]]` | — | Upstream asset key providing a DataFrame. Mutually exclusive with `source` -- set exactly one. |
 | `source` | `Dict[str, Any]` | — | Pull rows directly via SQL instead of from an upstream asset: {kind: warehouse_query, resource_key: <registered resource> OR database_url_env_var: <env var>, sql: <query>}. Mutually exclusive with `upstream_asset_key` -- set exactly one. |
 | `strategy` | `str` | `"standard"` | Scaling strategy: 'standard', 'minmax', 'robust', or 'maxabs'. |
-| `columns` | `List[Union[str, int]]` | — | Columns to scale. None = all numeric columns in the upstream DataFrame. |
+| `columns` | `List[str]` | — | Columns to scale. None = all numeric columns in the upstream DataFrame. |
 | `feature_range_min` | `float` | `0.0` | Lower bound for 'minmax' (default 0.0). Ignored for other strategies. |
 | `feature_range_max` | `float` | `1.0` | Upper bound for 'minmax' (default 1.0). Ignored for other strategies. |
 | `suffix` | `str` | — | If set, scaled values go into new columns named '<col><suffix>' (e.g. '_scaled'). Otherwise originals are overwritten. |

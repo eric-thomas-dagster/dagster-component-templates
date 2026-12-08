@@ -1,4 +1,4 @@
-from typing import Any, Dict, List, Optional, Union, Literal
+from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 import pandas as pd
 from dagster import (
     AssetExecutionContext,
@@ -13,7 +13,7 @@ from dagster import (
     Resolvable,
     asset,
 )
-from pydantic import Field
+from pydantic import BeforeValidator, Field
 
 
 def _build_partitions_def(
@@ -282,6 +282,40 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
     return out
 # END field-shape normalization
 
+def _str_scalar_or_list(v):
+    """Same reasoning as `_str_list_item` / `_StrList` elsewhere in this repo (see
+    soda_check's `variables` field): the str-ification has to live on the type
+    annotation itself (BeforeValidator), not a class-level model_validator, so it
+    runs as part of Dagster Resolver's own first validation pass. Extended here to
+    a field that also accepts a single scalar value."""
+    if isinstance(v, list):
+        return [str(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else x for x in v]
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return str(v)
+    return v
+
+
+_StrScalarOrList = Annotated[Union[str, List[str]], BeforeValidator(_str_scalar_or_list)]
+
+
+def _str_list_item(v):
+    """A column/group name can be a numeric-looking YAML scalar (e.g. a column
+    literally named 2024). Dagster's Resolver builds its own validation model
+    straight from the field's type annotation and checks the raw YAML/templated
+    value against THAT first -- a plain List[str] annotation would reject a bare
+    int right there, before this class's own model_validator ever runs (same
+    root cause documented on soda_check's `variables` field). Attaching the
+    str-ification to the annotation itself (BeforeValidator), instead of a
+    class-level model_validator, makes it run as part of that first pass too.
+    """
+    if isinstance(v, list):
+        return [str(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else x for x in v]
+    return v
+
+
+_StrList = Annotated[List[str], BeforeValidator(_str_list_item)]
+
+
 
 class HtmlParserComponent(Component, Model, Resolvable):
     """Strip HTML tags from text columns or extract specific elements using BeautifulSoup."""
@@ -349,7 +383,7 @@ class HtmlParserComponent(Component, Model, Resolvable):
         description="Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set.",
     )
 
-    partition_values: Optional[List[Union[str, int]]] = Field(
+    partition_values: Optional[_StrScalarOrList] = Field(
         default=None,
         description="Values for static or multi partitioning. Accepts a YAML list or a single comma-separated string, e.g. 'customer_a,customer_b,customer_c'.",
     )
@@ -426,7 +460,7 @@ class HtmlParserComponent(Component, Model, Resolvable):
             "reflects the data distribution; otherwise head() is used."
         ),
     )
-    columns: List[Union[str, int]] = Field(description="Columns to process")
+    columns: _StrList = Field(description="Columns to process")
     mode: str = Field(
         default="strip_tags",
         description="Processing mode: 'strip_tags', 'extract_text', 'extract_links', or 'extract_tables'.",

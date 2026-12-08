@@ -69,7 +69,7 @@ By default this component opens its own Snowflake connection from the inline `ac
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on query failure. |
 | `retry_policy_delay_seconds` | `int` | — | — |
-| `retry_policy_backoff` | `str` | `"exponential"` | — |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -81,7 +81,7 @@ By default this component opens its own Snowflake connection from the inline `ac
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `columns` | `List[Union[str, int]]` | — | Columns to SELECT (defaults to *). E.g. ['ID', 'NAME', 'AMOUNT']. |
+| `columns` | `List[str]` | — | Columns to SELECT (defaults to *). E.g. ['ID', 'NAME', 'AMOUNT']. |
 | `row_limit` | `int` | — | Optional LIMIT N on the result. |
 | `time_travel_offset_seconds` | `int` | — | Seconds back from now (NEGATIVE int, e.g. -3600 = 1 hour ago). Maps to `AT(OFFSET => <n>)`. |
 | `time_travel_timestamp` | `str` | — | Specific timestamp to time-travel to, e.g. '2025-05-19 10:00:00'. Maps to `AT(TIMESTAMP => '...'::TIMESTAMP)`. |

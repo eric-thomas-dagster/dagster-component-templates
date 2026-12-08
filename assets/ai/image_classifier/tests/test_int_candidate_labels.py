@@ -21,7 +21,11 @@ def test_candidate_labels_field_accepts_int_values(mod):
         image_column="local_path",
         candidate_labels=[2024, 2025],
     )
-    assert component.candidate_labels == [2024, 2025]
+    # `_StrList` now normalizes int/float elements to str on this field, not just tolerates
+    # them -- a List[str]-typed field renders as text inputs in the native "add a component"
+    # form (a List[Union[str, int]] rendered as a number input, which made it impossible to
+    # type a real label). The old `[2024, 2025]` (ints preserved) assertion predates that fix.
+    assert component.candidate_labels == ["2024", "2025"]
 
 
 def test_build_defs_succeeds_with_int_candidate_labels(mod):

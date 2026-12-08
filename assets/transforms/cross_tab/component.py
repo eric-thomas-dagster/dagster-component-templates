@@ -3,7 +3,7 @@
 Pivot table / cross-tabulation. Rotate unique values of one column into new columns,
 aggregating a value column in the process.
 """
-from typing import Any, Dict, List, Optional, Union, Literal
+from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 import pandas as pd
 from dagster import (
@@ -19,7 +19,7 @@ from dagster import (
     asset,
     MetadataValue,
 )
-from pydantic import Field
+from pydantic import BeforeValidator, Field
 
 
 def _build_partitions_def(
@@ -295,6 +295,22 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
     return out
 # END field-shape normalization
 
+def _str_scalar_or_list(v):
+    """Same reasoning as `_str_list_item` / `_StrList` elsewhere in this repo (see
+    soda_check's `variables` field): the str-ification has to live on the type
+    annotation itself (BeforeValidator), not a class-level model_validator, so it
+    runs as part of Dagster Resolver's own first validation pass. Extended here to
+    a field that also accepts a single scalar value."""
+    if isinstance(v, list):
+        return [str(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else x for x in v]
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return str(v)
+    return v
+
+
+_StrScalarOrList = Annotated[Union[str, List[str]], BeforeValidator(_str_scalar_or_list)]
+
+
 
 class CrossTabComponent(Component, Model, Resolvable):
     """Pivot table / cross-tabulation — rotate column values into new column headers."""
@@ -312,14 +328,14 @@ class CrossTabComponent(Component, Model, Resolvable):
             "Mutually exclusive with `upstream_asset_key` -- set exactly one."
         ),
     )
-    index_column: Union[str, int, List[Union[str, int]]] = Field(
+    index_column: _StrScalarOrList = Field(
         description=(
             "Column(s) to use for row labels. A list groups by multiple "
             "columns at once (ADF Pivot transform's multiple group-by columns)."
         )
     )
     pivot_column: Union[str, int] = Field(description="Column whose unique values become new column headers")
-    value_column: Union[str, int, List[Union[str, int]]] = Field(
+    value_column: _StrScalarOrList = Field(
         description=(
             "Column(s) to aggregate in the pivot table. A list aggregates "
             "each column independently, producing one set of pivoted columns "

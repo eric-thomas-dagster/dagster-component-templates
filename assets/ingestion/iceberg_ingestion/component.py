@@ -23,7 +23,7 @@ underneath: standard fsspec storage credentials.
 """
 
 import os
-from typing import Any, Dict, List, Literal, Optional, Union
+from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 import pandas as pd
 from dagster import (
@@ -39,7 +39,7 @@ from dagster import (
     Resolvable,
     asset,
 )
-from pydantic import Field
+from pydantic import BeforeValidator, Field
 
 
 def _build_partitions_def(
@@ -144,6 +144,24 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
     return out
 # END field-shape normalization
 
+def _str_list_item(v):
+    """A column/group name can be a numeric-looking YAML scalar (e.g. a column
+    literally named 2024). Dagster's Resolver builds its own validation model
+    straight from the field's type annotation and checks the raw YAML/templated
+    value against THAT first -- a plain List[str] annotation would reject a bare
+    int right there, before this class's own model_validator ever runs (same
+    root cause documented on soda_check's `variables` field). Attaching the
+    str-ification to the annotation itself (BeforeValidator), instead of a
+    class-level model_validator, makes it run as part of that first pass too.
+    """
+    if isinstance(v, list):
+        return [str(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else x for x in v]
+    return v
+
+
+_StrList = Annotated[List[str], BeforeValidator(_str_list_item)]
+
+
 
 class IcebergIngestionComponent(Component, Model, Resolvable):
     """Read an existing Iceberg table into a Dagster asset (pandas DataFrame).
@@ -219,7 +237,7 @@ class IcebergIngestionComponent(Component, Model, Resolvable):
 
     # --- Read options -------------------------------------------------------
 
-    select_columns: Optional[List[Union[str, int]]] = Field(
+    select_columns: Optional[_StrList] = Field(
         default=None, description="Projection. If unset, reads all columns."
     )
     row_filter: Optional[str] = Field(

@@ -11,7 +11,7 @@ column name into the template.
 
 Sibling: `warehouse_formula` (general inline expressions, one per output column).
 """
-from typing import Any, Dict, List, Literal, Optional, Union
+from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 import dagster as dg
 from dagster import (
@@ -24,7 +24,7 @@ from dagster import (
     Resolvable,
     asset,
 )
-from pydantic import Field
+from pydantic import BeforeValidator, Field
 
 
 _SUPPORTED_DIALECTS = {"duckdb", "postgres", "postgresql", "snowflake", "bigquery",
@@ -145,6 +145,24 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
     return out
 # END field-shape normalization
 
+def _str_list_item(v):
+    """A column/group name can be a numeric-looking YAML scalar (e.g. a column
+    literally named 2024). Dagster's Resolver builds its own validation model
+    straight from the field's type annotation and checks the raw YAML/templated
+    value against THAT first -- a plain List[str] annotation would reject a bare
+    int right there, before this class's own model_validator ever runs (same
+    root cause documented on soda_check's `variables` field). Attaching the
+    str-ification to the annotation itself (BeforeValidator), instead of a
+    class-level model_validator, makes it run as part of that first pass too.
+    """
+    if isinstance(v, list):
+        return [str(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else x for x in v]
+    return v
+
+
+_StrList = Annotated[List[str], BeforeValidator(_str_list_item)]
+
+
 
 class WarehouseMultiFieldFormulaComponent(Component, Model, Resolvable):
     """Apply ONE formula template to N columns via CTAS — the Multi-Field transform.
@@ -181,7 +199,7 @@ class WarehouseMultiFieldFormulaComponent(Component, Model, Resolvable):
             "UPPER(TRIM(name)) and UPPER(TRIM(email))."
         ),
     )
-    columns: List[Union[str, int]] = Field(description="Columns to apply the expression to.")
+    columns: _StrList = Field(description="Columns to apply the expression to.")
     output_mode: str = Field(
         default="add_suffix",
         description=(

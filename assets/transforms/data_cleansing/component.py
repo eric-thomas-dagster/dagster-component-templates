@@ -4,7 +4,7 @@ Fix common data quality issues — nulls, whitespace, case, and punctuation
 across string columns in a DataFrame.
 """
 import string
-from typing import Any, Dict, List, Optional, Union, Literal
+from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 import pandas as pd
 from dagster import (
@@ -20,7 +20,7 @@ from dagster import (
     asset,
     MetadataValue,
 )
-from pydantic import Field
+from pydantic import BeforeValidator, Field
 
 
 def _build_partitions_def(
@@ -289,6 +289,24 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
     return out
 # END field-shape normalization
 
+def _str_list_item(v):
+    """A column/group name can be a numeric-looking YAML scalar (e.g. a column
+    literally named 2024). Dagster's Resolver builds its own validation model
+    straight from the field's type annotation and checks the raw YAML/templated
+    value against THAT first -- a plain List[str] annotation would reject a bare
+    int right there, before this class's own model_validator ever runs (same
+    root cause documented on soda_check's `variables` field). Attaching the
+    str-ification to the annotation itself (BeforeValidator), instead of a
+    class-level model_validator, makes it run as part of that first pass too.
+    """
+    if isinstance(v, list):
+        return [str(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else x for x in v]
+    return v
+
+
+_StrList = Annotated[List[str], BeforeValidator(_str_list_item)]
+
+
 
 class DataCleansingComponent(Component, Model, Resolvable):
     """Fix common data quality issues in string columns of a DataFrame.
@@ -330,7 +348,7 @@ class DataCleansingComponent(Component, Model, Resolvable):
         default=False,
         description="Remove punctuation characters from string columns",
     )
-    columns: Optional[List[Union[str, int]]] = Field(
+    columns: Optional[_StrList] = Field(
         default=None,
         description="Apply transformations only to these columns (None = all string columns)",
     )

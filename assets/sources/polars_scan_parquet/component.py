@@ -24,7 +24,7 @@ Glob patterns, local paths, and cloud URIs (s3://, gs://, az://) all
 work — polars's `scan_parquet` handles them natively. For cloud paths,
 pass storage_options the way polars expects.
 """
-from typing import Any, Dict, List, Literal, Optional, Union
+from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 import dagster as dg
 from dagster import (
@@ -37,7 +37,7 @@ from dagster import (
     Resolvable,
     asset,
 )
-from pydantic import Field
+from pydantic import BeforeValidator, Field
 
 
 
@@ -78,6 +78,24 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
     return out
 # END field-shape normalization
 
+def _str_list_item(v):
+    """A column/group name can be a numeric-looking YAML scalar (e.g. a column
+    literally named 2024). Dagster's Resolver builds its own validation model
+    straight from the field's type annotation and checks the raw YAML/templated
+    value against THAT first -- a plain List[str] annotation would reject a bare
+    int right there, before this class's own model_validator ever runs (same
+    root cause documented on soda_check's `variables` field). Attaching the
+    str-ification to the annotation itself (BeforeValidator), instead of a
+    class-level model_validator, makes it run as part of that first pass too.
+    """
+    if isinstance(v, list):
+        return [str(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else x for x in v]
+    return v
+
+
+_StrList = Annotated[List[str], BeforeValidator(_str_list_item)]
+
+
 
 class PolarsScanParquetComponent(Component, Model, Resolvable):
     """Read parquet via polars's lazy scanner with predicate + column pushdown."""
@@ -88,7 +106,7 @@ class PolarsScanParquetComponent(Component, Model, Resolvable):
             "Path or glob pattern. Local: '/data/orders/*.parquet'. S3: 's3://bucket/orders/**/*.parquet'. GCS: 'gs://bucket/...'. ADLS: 'az://container@account.dfs.core.windows.net/...'. On a partitioned run {partition_key}, {partition_date}, {partition_start} and {partition_end} (and {partition_<dimension>} for multi-partitions) are substituted."
         ),
     )
-    columns: Optional[List[Union[str, int]]] = Field(
+    columns: Optional[_StrList] = Field(
         default=None,
         description="Subset of columns to read. None = read all. Pushed down: unread columns never come off disk.",
     )

@@ -3,7 +3,7 @@
 Write a DataFrame asset to a JSON or JSON Lines file.
 """
 import os
-from typing import Any, Dict, List, Optional, Union
+from typing import Annotated, Any, Dict, List, Optional, Union
 from typing import Literal
 
 import pandas as pd
@@ -20,7 +20,7 @@ from dagster import (
     Resolvable,
     asset,
 )
-from pydantic import Field
+from pydantic import BeforeValidator, Field
 
 
 def _build_partitions_def(
@@ -236,6 +236,22 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
     return out
 # END field-shape normalization
 
+def _str_scalar_or_list(v):
+    """Same reasoning as `_str_list_item` / `_StrList` elsewhere in this repo (see
+    soda_check's `variables` field): the str-ification has to live on the type
+    annotation itself (BeforeValidator), not a class-level model_validator, so it
+    runs as part of Dagster Resolver's own first validation pass. Extended here to
+    a field that also accepts a single scalar value."""
+    if isinstance(v, list):
+        return [str(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else x for x in v]
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return str(v)
+    return v
+
+
+_StrScalarOrList = Annotated[Union[str, List[str]], BeforeValidator(_str_scalar_or_list)]
+
+
 
 class _PartitionKeyContext:
     """Delegates to the real context but pins ONE key of a backfill range as the partition key."""
@@ -412,7 +428,7 @@ class DataframeToJsonComponent(Component, Model, Resolvable):
         description="Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set.",
     )
 
-    partition_values: Optional[List[Union[str, int]]] = Field(
+    partition_values: Optional[_StrScalarOrList] = Field(
         default=None,
         description="Values for static or multi partitioning. Accepts a YAML list or a single comma-separated string, e.g. 'customer_a,customer_b,customer_c'.",
     )

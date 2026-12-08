@@ -45,11 +45,6 @@ Pairs with `snowflake_workspace` (which DISCOVERS existing entities) — use thi
 
 ### Connection
 
-Credentials are inline by default (`account`/`user`/`password`/`authenticator`/etc. above). Set
-`resource_key` instead to read them from a registered `snowflake_resource` component at run time —
-handy when this component and others (e.g. `dataframe_to_snowflake`) should share one credential
-rather than each configuring its own.
-
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `warehouse` | `str` | — | — |
@@ -79,14 +74,14 @@ rather than each configuring its own.
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on materialization failure. Defines a RetryPolicy. Useful for transient network failures or Snowflake rate-limits. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `sql` | `str` | — | Optional SELECT body that defines the table data. If unset, the table is created empty (you populate it via INSERT INTO / external writes / Spark). |
-| `columns` | `List[Union[str, int]]` | — | Optional explicit column declarations when sql is None, e.g. ['id INT', 'name STRING', 'created_at TIMESTAMP']. |
+| `columns` | `List[str]` | — | Optional explicit column declarations when sql is None, e.g. ['id INT', 'name STRING', 'created_at TIMESTAMP']. |
 | `cluster_by` | `List[str]` | — | Columns to CLUSTER BY for performance. |
 
 [//]: # (FIELDS:END)

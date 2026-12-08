@@ -3,7 +3,7 @@
 Remove duplicate records from a DataFrame, with control over which columns
 define uniqueness, which copy to keep, and whether to flag or filter duplicates.
 """
-from typing import Any, Dict, List, Optional, Union, Literal
+from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 import pandas as pd
 from dagster import (
@@ -19,7 +19,7 @@ from dagster import (
     asset,
     MetadataValue,
 )
-from pydantic import Field
+from pydantic import BeforeValidator, Field
 
 
 def _build_partitions_def(
@@ -288,6 +288,24 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
     return out
 # END field-shape normalization
 
+def _str_list_item(v):
+    """A column/group name can be a numeric-looking YAML scalar (e.g. a column
+    literally named 2024). Dagster's Resolver builds its own validation model
+    straight from the field's type annotation and checks the raw YAML/templated
+    value against THAT first -- a plain List[str] annotation would reject a bare
+    int right there, before this class's own model_validator ever runs (same
+    root cause documented on soda_check's `variables` field). Attaching the
+    str-ification to the annotation itself (BeforeValidator), instead of a
+    class-level model_validator, makes it run as part of that first pass too.
+    """
+    if isinstance(v, list):
+        return [str(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else x for x in v]
+    return v
+
+
+_StrList = Annotated[List[str], BeforeValidator(_str_list_item)]
+
+
 
 class UniqueDedupComponent(Component, Model, Resolvable):
     """Remove or flag duplicate records from a DataFrame.
@@ -314,7 +332,7 @@ class UniqueDedupComponent(Component, Model, Resolvable):
         default="pandas",
         description="'pandas' (default) or 'polars'. Polars runs `df.unique(...)`; pandas runs `df.drop_duplicates(...)`. Returns the same backend's DataFrame.",
     )
-    subset: Optional[List[Union[str, int]]] = Field(
+    subset: Optional[_StrList] = Field(
         default=None,
         description="Columns to consider for duplication (None = all columns)",
     )

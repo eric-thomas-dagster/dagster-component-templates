@@ -2,7 +2,7 @@
 
 Fit a decision tree for classification or regression tasks.
 """
-from typing import Any, Dict, List, Optional, Union
+from typing import Annotated, Any, Dict, List, Optional, Union
 
 import pandas as pd
 from dagster import (
@@ -17,7 +17,7 @@ from dagster import (
     Resolvable,
     asset,
 )
-from pydantic import Field
+from pydantic import BeforeValidator, Field
 
 
 def _build_partitions_def(
@@ -233,6 +233,24 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
     return out
 # END field-shape normalization
 
+def _str_list_item(v):
+    """A column/group name can be a numeric-looking YAML scalar (e.g. a column
+    literally named 2024). Dagster's Resolver builds its own validation model
+    straight from the field's type annotation and checks the raw YAML/templated
+    value against THAT first -- a plain List[str] annotation would reject a bare
+    int right there, before this class's own model_validator ever runs (same
+    root cause documented on soda_check's `variables` field). Attaching the
+    str-ification to the annotation itself (BeforeValidator), instead of a
+    class-level model_validator, makes it run as part of that first pass too.
+    """
+    if isinstance(v, list):
+        return [str(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else x for x in v]
+    return v
+
+
+_StrList = Annotated[List[str], BeforeValidator(_str_list_item)]
+
+
 
 # --- backfill_policy support -------------------------------------------------
 # A single_run backfill hands the asset a whole partition RANGE, on which
@@ -331,7 +349,7 @@ class DecisionTreeModelComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Output Dagster asset name")
     upstream_asset_key: Union[str, List[str]] = Field(description="Upstream asset key providing a DataFrame")
     target_column: Union[str, int] = Field(description="Column name of the target variable")
-    feature_columns: List[Union[str, int]] = Field(description="List of column names to use as features")
+    feature_columns: _StrList = Field(description="List of column names to use as features")
     task_type: str = Field(default="classification", description="Task type: 'classification' or 'regression'")
     max_depth: Optional[int] = Field(default=None, description="Maximum depth of the tree (None = unlimited)")
     min_samples_split: int = Field(default=2, description="Minimum samples required to split a node")

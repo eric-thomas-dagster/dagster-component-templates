@@ -13,7 +13,7 @@ none of the fit/intent formulas are trained against any observed outcome
 today, so 'ml' mode requires you bring your own label and feature table.
 """
 
-from typing import Any, Dict, List, Optional, Union
+from typing import Annotated, Any, Dict, List, Optional, Union
 
 import pandas as pd
 import numpy as np
@@ -31,7 +31,7 @@ from dagster import (
     Output,
 )
 from dagster._core.definitions.definitions_class import Definitions
-from pydantic import Field
+from pydantic import BeforeValidator, Field
 
 
 def _ingest_warehouse_query(source_config: dict, context) -> "pd.DataFrame":
@@ -423,6 +423,24 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
     return out
 # END field-shape normalization
 
+def _str_list_item(v):
+    """A column/group name can be a numeric-looking YAML scalar (e.g. a column
+    literally named 2024). Dagster's Resolver builds its own validation model
+    straight from the field's type annotation and checks the raw YAML/templated
+    value against THAT first -- a plain List[str] annotation would reject a bare
+    int right there, before this class's own model_validator ever runs (same
+    root cause documented on soda_check's `variables` field). Attaching the
+    str-ification to the annotation itself (BeforeValidator), instead of a
+    class-level model_validator, makes it run as part of that first pass too.
+    """
+    if isinstance(v, list):
+        return [str(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else x for x in v]
+    return v
+
+
+_StrList = Annotated[List[str], BeforeValidator(_str_list_item)]
+
+
 
 # --- backfill_policy support -------------------------------------------------
 # A single_run backfill hands the asset a whole partition RANGE, on which
@@ -610,7 +628,7 @@ class LeadScoringComponent(Component, Model, Resolvable):
         default=None,
         description="Required when scoring_method='ml'. Column name of the historical conversion label (e.g. 'converted') -- this does NOT exist in the heuristic's input schema; you must supply it.",
     )
-    feature_columns: Optional[List[Union[str, int]]] = Field(
+    feature_columns: Optional[_StrList] = Field(
         default=None,
         description="Required when scoring_method='ml'. List of column names to use as classifier features.",
     )

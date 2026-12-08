@@ -55,7 +55,7 @@ Join two upstream DataFrame assets using pandas merge. Supports all standard joi
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on failure. Defines a RetryPolicy when set. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Other
 
@@ -65,13 +65,13 @@ Join two upstream DataFrame assets using pandas merge. Supports all standard joi
 | `right_asset_key` | `str` | — | Right DataFrame asset key. Leave unset (or equal to `left_asset_key`) to self-join — the upstream frame is cloned in-process with all non-key columns prefixed by `right_prefix` (default 'Right_'). |
 | `additional_asset_keys` | `List[str]` | — | Optional list of further DataFrame asset keys to join in after `right` (N-way merge). Each is merged onto the running result using the same `how` / `on` / `suffixes`. Cannot be combined with `left_on`/`right_on`. |
 | `how` | `str` | `"inner"` | Join type: 'inner', 'left', 'right', 'outer', 'cross', 'semi', 'anti'. 'semi' keeps left rows that HAVE a match in right; 'anti' keeps left rows that have NO match in right. Both work on either backend (pandas or polars)… _(full docs in schema.json + component README)_ |
-| `on` | `List[Union[str, int]]` | — | Column(s) to join on (same name in both DataFrames) |
-| `left_on` | `List[Union[str, int]]` | — | Left join columns (when column names differ) |
-| `right_on` | `List[Union[str, int]]` | — | Right join columns (when column names differ) |
+| `on` | `List[str]` | — | Column(s) to join on (same name in both DataFrames) |
+| `left_on` | `List[str]` | — | Left join columns (when column names differ) |
+| `right_on` | `List[str]` | — | Right join columns (when column names differ) |
 | `suffixes` | `List[str]` | `['_x', '_y']` | Suffixes for overlapping column names |
 | `right_prefix` | `str` | — | If set, the post-merge `rename` and `drop_columns` will fuzzy-match keys that start with this prefix against the actual merged column names: try `prefix + col`, then `col`, then `col + suffixes[1]`. Useful when the renam… _(full docs in schema.json + component README)_ |
 | `rename` | `Dict[str, Union[str, int]]` | — | Post-merge rename map, e.g. {'Right_Age': 'Age At Win'}. Missing keys are ignored. |
-| `drop_columns` | `List[Union[str, int]]` | — | Post-merge columns to drop (applied AFTER `rename`). Missing columns are ignored. |
+| `drop_columns` | `List[str]` | — | Post-merge columns to drop (applied AFTER `rename`). Missing columns are ignored. |
 | `keep_only_columns` | `List[str]` | — | If set, keep only these columns post-merge (applied AFTER `rename` and `drop_columns`). Missing columns are ignored. |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the output DataFrame in metadata (for builder UIs). |
 | `preview_rows` | `int` | `25` | Rows in the preview when include_preview_metadata=True. |

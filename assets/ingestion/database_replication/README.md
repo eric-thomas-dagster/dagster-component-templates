@@ -141,7 +141,7 @@ attributes:
 | `target_table` | `str` | — | Target table — either 'table' or 'schema.table'. Defaults to the source table. |
 | `streams` | `List[StreamSpec]` | — | Several tables over one connection pair, one asset each. Replaces source_table/target_table. |
 | `mode` | `str` | `"full_refresh"` | Replication mode: full_refresh (drop+reload), incremental (append/upsert new rows), snapshot (timestamped reload), truncate (truncate+insert). Ignored for partitioned components, which always replace the partition's window. |
-| `select_columns` | `List[Union[str, int]]` | — | Columns to replicate. If unset, all columns are replicated. |
+| `select_columns` | `List[str]` | — | Columns to replicate. If unset, all columns are replicated. |
 | `where_clause` | `str` | — | Optional WHERE clause filter applied to the source (e.g. 'created_at >= 2024-01-01') |
 
 ### Other

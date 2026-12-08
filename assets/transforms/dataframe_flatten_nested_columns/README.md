@@ -80,7 +80,7 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Useful for transient errors like network glitches or rate limits. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -99,7 +99,7 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 | `strip_prefix` | `bool` | `false` | When expand=True, drop the parent column name from expanded columns. E.g. `properties.mag` becomes `mag`. Useful when you only care about the innermost fields. |
 | `expand_arrays` | `bool` | `false` | When expand=True, ALSO split lists-of-primitives into indexed columns. E.g. `coordinates: [lon, lat, depth]` becomes columns `coordinates.0`, `coordinates.1`, `coordinates.2` (or without prefix if strip_prefix=True). Han… _(full docs in schema.json + component README)_ |
 | `array_label_map` | `Dict[str, List[str]]` | — | Optional per-column labels for the indexed array columns. E.g. `{coordinates: [lon, lat, depth]}` names them `coordinates.lon`, `coordinates.lat`, `coordinates.depth` (or just `lon`/`lat`/`depth` with strip_prefix=True)… _(full docs in schema.json + component README)_ |
-| `columns` | `List[Union[str, int]]` | — | Explicit columns to flatten. Default: every column with at least one dict/list value. |
+| `columns` | `List[str]` | — | Explicit columns to flatten. Default: every column with at least one dict/list value. |
 | `exclude_columns` | `List[str]` | — | Skip these columns even if they contain dicts/lists. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition when partition_type='dynamic'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |

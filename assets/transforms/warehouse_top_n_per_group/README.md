@@ -35,7 +35,7 @@ attributes:
 | `dialect` | `str` | `f'SQL dialect: one of {sorted(_SUPPORTED_DIALECTS)}.'` |
 | `upstream_table` | `str` | Source table name |
 | `output_table` | `str` | Destination table name |
-| `group_by` | `List[Union[str, int]]` | Partition columns (e.g. ['category']) |
+| `group_by` | `List[str]` | Partition columns (e.g. ['category']) |
 | `sort_by` | `str` | Column to sort by within each group (the 'top' criterion) |
 
 ### Connection
@@ -63,6 +63,8 @@ attributes:
 | `partition_type` | `str` | — | Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'dynamic', or None for unpartitioned. A partitioned run reads only its slice of the source and replaces only that slice of the output (delete the slice, insert the new rows). |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | Partition start date in ISO format, e.g. '2024-01-01'. Required for time partitions. |
 | `partition_values` | `Union[str, List[str]]` | — | Comma-separated keys for static partitions, e.g. 'customer_a,customer_b'. |
 | `partition_date_column` | `str` | — | Column holding each row's date. A time-partitioned run reads only the source rows in its window and replaces only those rows of the output, so the output must keep this column. |

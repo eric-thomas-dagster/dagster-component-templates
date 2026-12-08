@@ -2,7 +2,7 @@
 
 Apply a formula expression to multiple columns at once.
 """
-from typing import Any, Dict, List, Optional, Union, Literal
+from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 import pandas as pd
 from dagster import (
@@ -18,7 +18,7 @@ from dagster import (
     asset,
     MetadataValue,
 )
-from pydantic import Field
+from pydantic import BeforeValidator, Field
 
 
 def _build_partitions_def(
@@ -287,6 +287,24 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
     return out
 # END field-shape normalization
 
+def _str_list_item(v):
+    """A column/group name can be a numeric-looking YAML scalar (e.g. a column
+    literally named 2024). Dagster's Resolver builds its own validation model
+    straight from the field's type annotation and checks the raw YAML/templated
+    value against THAT first -- a plain List[str] annotation would reject a bare
+    int right there, before this class's own model_validator ever runs (same
+    root cause documented on soda_check's `variables` field). Attaching the
+    str-ification to the annotation itself (BeforeValidator), instead of a
+    class-level model_validator, makes it run as part of that first pass too.
+    """
+    if isinstance(v, list):
+        return [str(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else x for x in v]
+    return v
+
+
+_StrList = Annotated[List[str], BeforeValidator(_str_list_item)]
+
+
 
 class MultiFieldFormulaComponent(Component, Model, Resolvable):
     """Apply a formula expression to multiple columns at once."""
@@ -310,7 +328,7 @@ class MultiFieldFormulaComponent(Component, Model, Resolvable):
             "e.g. 'log({col} + 1)' or '{col}.str.upper()'"
         )
     )
-    columns: List[Union[str, int]] = Field(description="Columns to apply the expression to")
+    columns: _StrList = Field(description="Columns to apply the expression to")
     output_prefix: Optional[str] = Field(
         default=None,
         description="If set, create new columns named '{prefix}{col}' instead of overwriting",

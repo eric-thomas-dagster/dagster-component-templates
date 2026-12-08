@@ -277,6 +277,15 @@
       "description": "Post-join column renames applied to the joined DataFrame. Maps current column name → new column name. Use this when an upstream ETL tool's embedded select-and-rename block produced colliding left/right columns that need to land under specific names downstream (e.g. Target_address → NewAddress).",
       "required": false
     },
+    "drop_columns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Drop Columns",
+      "description": "Post-join column drops applied to the joined DataFrame. Lists column names to remove.",
+      "required": false
+    },
     "partition_cron_schedule": {
       "type": "string",
       "label": "Partition Cron Schedule",

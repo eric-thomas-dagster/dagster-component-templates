@@ -56,7 +56,7 @@ Bulk-ingest a Pandas DataFrame into StarRocks via Stream Load (HTTP PUT). Mirror
 | `ssl` | `bool` | `false` | Use https for the Stream Load endpoint. |
 | `column_separator` | `Union[str, int]` | `","` | CSV column separator. |
 | `line_delimiter` | `str` | `"\n"` | CSV line delimiter. |
-| `columns` | `List[Union[str, int]]` | — | Optional explicit column list (defaults to DataFrame column order). |
+| `columns` | `List[str]` | — | Optional explicit column list (defaults to DataFrame column order). |
 | `request_timeout_seconds` | `int` | `300` | — |
 
 [//]: # (FIELDS:END)

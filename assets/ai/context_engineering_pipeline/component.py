@@ -2686,8 +2686,10 @@ def _build_sql_mode_query(
 ) -> str:
     """Build the single CREATE OR REPLACE TABLE statement implementing chunk -> (stamp, receipts feedback) -> classify -> embed natively in the
     warehouse, in that warehouse's own SQL dialect. write_vector_store has no SQL equivalent (there's no in-warehouse vector index for these
-    dialects that behaves like chromadb/pinecone/qdrant) so it's skipped in this mode -- point rag_pipeline's `retrieve` op straight at
-    output_table instead.
+    dialects that behaves like chromadb/pinecone/qdrant) so it's skipped in this mode -- point rag_pipeline's `retrieve` op at `output_table`
+    instead, via its `kind: bigquery`/`kind: snowflake` retriever (queries the embedding column directly, no separate index step required for
+    BigQuery's dialect, brute-force for Snowflake's -- Databricks' sql_dialect output isn't query-side-supported yet: Databricks Vector Search
+    is managed through its own SDK, not a plain SQL query against output_table the way the other two are).
 
     Output columns: <id_column>, chunk_text, chunk_index, <metadata_columns>, chunk_id, content_hash; with stamp_provenance also
     source_asset_key / source_version / source_partition / source_code_version; with receipts feedback_* (see _validate_receipts); then

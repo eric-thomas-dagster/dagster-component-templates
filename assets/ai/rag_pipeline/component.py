@@ -585,8 +585,29 @@ class RAGPipelineComponent(Component, Model, Resolvable):
         description=(
             "Named reusable vector-store configs (ops mode only). Each "
             "entry declares `{kind: chromadb|pinecone|qdrant|pgvector|"
-            "weaviate, collection_name / index_name, connection / path / "
-            "url, embedding: {provider, model, api_key_env_var}}`. "
+            "weaviate|bigquery|snowflake, collection_name / index_name, "
+            "connection / path / url, embedding: {provider, model, "
+            "api_key_env_var}}`. `kind: bigquery`/`snowflake` query a plain "
+            "warehouse table's embedding column directly (the kind to point "
+            "at `context_engineering_pipeline`'s SQL-mode `output_table`) "
+            "instead of a dedicated vector store: "
+            "`bigquery`: `{table, embedding_column (default 'embedding'), "
+            "content_column (default 'content'), metadata_column, "
+            "credentials / credentials_path, project_id, location, "
+            "distance_type (default 'COSINE'), use_brute_force, "
+            "fraction_lists_to_search}` -- uses native VECTOR_SEARCH, "
+            "sub-linear with an index (CREATE VECTOR INDEX), full-scan "
+            "without one. `snowflake`: `{table, embedding_column, "
+            "content_column, metadata_column, account_env_var, "
+            "user_env_var, password_env_var, database, schema, warehouse, "
+            "distance_metric: cosine|l2|inner_product (default 'cosine')}` "
+            "-- brute-force only (ORDER BY ... LIMIT k; no native ANN index "
+            "exists in Snowflake today). Databricks Vector Search is "
+            "intentionally not offered here: it's managed through its own "
+            "SDK/REST API (create an index, query it via the Databricks "
+            "SDK client), not a SQL query against an arbitrary table+column "
+            "the way the other kinds are -- it doesn't fit this field's "
+            "shape without a materially different interaction model. "
             "Reference from a step via `retriever: <name>`."
         ),
     )
@@ -1046,6 +1067,156 @@ def _vector_search(retriever: dict, embedding: List[float], top_k: int) -> List[
              "score": 1.0 - float(o.get("_additional", {}).get("distance", 0.0))}
             for o in objs
         ]
+    if kind == "snowflake":
+        # Brute-force only. Snowflake's VECTOR_COSINE_SIMILARITY / VECTOR_L2_DISTANCE /
+        # VECTOR_INNER_PRODUCT are real GA SQL functions, but there is no confirmed
+        # native ANN vector index in Snowflake the way BigQuery has CREATE VECTOR INDEX
+        # -- every query here is a full ORDER BY ... LIMIT k scan, same tradeoff as the
+        # pgvector kind above. This is a correctness path, not a sub-linear one.
+        import json
+        try:
+            import snowflake.connector
+        except ImportError:
+            raise ImportError("snowflake retriever requires: pip install snowflake-connector-python")
+
+        conn_kwargs = {
+            "account": _require_env(retriever.get("account_env_var") or "SNOWFLAKE_ACCOUNT"),
+            "user": _require_env(retriever.get("user_env_var") or "SNOWFLAKE_USER"),
+            "password": _require_env(retriever.get("password_env_var") or "SNOWFLAKE_PASSWORD"),
+        }
+        for field in ("database", "schema", "warehouse"):
+            v = retriever.get(field)
+            if v:
+                conn_kwargs[field] = v
+        conn = snowflake.connector.connect(**conn_kwargs)
+        try:
+            table = retriever["table"]
+            embedding_col = retriever.get("embedding_column", "embedding")
+            content_col = retriever.get("content_column", "content")
+            meta_col = retriever.get("metadata_column")
+            metric = retriever.get("distance_metric", "cosine")
+            distance_fn = {
+                "cosine": "VECTOR_COSINE_SIMILARITY",
+                "l2": "VECTOR_L2_DISTANCE",
+                "inner_product": "VECTOR_INNER_PRODUCT",
+            }[metric]
+            # L2 is a distance (lower = closer); cosine/inner_product are similarities
+            # (higher = closer) -- order each the right direction.
+            order_dir = "ASC" if metric == "l2" else "DESC"
+            vec_literal = "[" + ",".join(f"{x:.6f}" for x in embedding) + "]"
+            select_cols = content_col + (f", {meta_col}" if meta_col else "")
+            sql = (
+                f"SELECT {select_cols}, {distance_fn}({embedding_col}, "
+                f"{vec_literal}::VECTOR(FLOAT, {len(embedding)})) AS score "
+                f"FROM {table} ORDER BY score {order_dir} LIMIT {top_k}"
+            )
+            cur = conn.cursor()
+            cur.execute(sql)
+            cols = [d[0].lower() for d in cur.description]
+            docs = []
+            for row in cur.fetchall():
+                row_dict = dict(zip(cols, row))
+                meta_val = row_dict.get(meta_col.lower()) if meta_col else None
+                if isinstance(meta_val, str):
+                    try:
+                        meta_val = json.loads(meta_val)
+                    except (json.JSONDecodeError, TypeError):
+                        pass
+                docs.append({
+                    "text": row_dict.get(content_col.lower(), ""),
+                    "metadata": meta_val if isinstance(meta_val, dict) else {},
+                    "score": float(row_dict.get("score", 0.0)),
+                })
+            return docs
+        finally:
+            conn.close()
+    if kind == "bigquery":
+        # Real BigQuery VECTOR_SEARCH() call -- confirmed against this repo's own
+        # working `assets/source/bigquery_vector_search_asset`, which this mirrors
+        # (same credentials resolution, same options_json shape for
+        # use_brute_force/fraction_lists_to_search, same SQL template). An index
+        # (CREATE VECTOR INDEX ...) is optional: queries against an unindexed
+        # embedding column still work, they just scan the full table.
+        import json
+        try:
+            from google.cloud import bigquery
+            from google.oauth2 import service_account
+        except ImportError:
+            raise ImportError("bigquery retriever requires: pip install google-cloud-bigquery google-auth")
+
+        creds_dict = retriever.get("credentials")
+        if creds_dict is None:
+            cred_path = retriever.get("credentials_path") or os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
+            if cred_path:
+                with open(cred_path, "r") as fh:
+                    creds_dict = json.load(fh)
+        project_id = retriever.get("project_id") or (creds_dict or {}).get("project_id")
+        location = retriever.get("location")
+        if creds_dict:
+            sa_creds = service_account.Credentials.from_service_account_info(creds_dict)
+            client = bigquery.Client(project=project_id, credentials=sa_creds, location=location)
+        else:
+            # Falls back to Application Default Credentials (gcloud auth,
+            # GCE/Cloud Run/Cloud Build metadata server, etc.) when neither
+            # `credentials`/`credentials_path` nor GOOGLE_APPLICATION_CREDENTIALS is set.
+            client = bigquery.Client(project=project_id, location=location)
+
+        table = retriever["table"]
+        embedding_col = retriever.get("embedding_column", "embedding")
+        content_col = retriever.get("content_column", "content")
+        meta_col = retriever.get("metadata_column")
+        distance_type = retriever.get("distance_type", "COSINE")
+        use_brute_force = retriever.get("use_brute_force", False)
+        fraction_lists = retriever.get("fraction_lists_to_search")
+
+        opt_json_parts = []
+        if use_brute_force:
+            opt_json_parts.append('"use_brute_force": true')
+        if fraction_lists is not None:
+            opt_json_parts.append(f'"fraction_lists_to_search": {fraction_lists}')
+        options_json = "{" + ", ".join(opt_json_parts) + "}" if opt_json_parts else None
+        options_arg = f", options => '{options_json}'" if options_json else ""
+
+        vec_literal = "[" + ",".join(f"{x:.6f}" for x in embedding) + "]"
+        select_list = f"base.{content_col}"
+        if meta_col:
+            select_list += f", base.{meta_col}"
+        sql = f"""
+            SELECT
+              {select_list},
+              distance
+            FROM VECTOR_SEARCH(
+              TABLE `{table}`,
+              '{embedding_col}',
+              (SELECT {vec_literal} AS query_vec),
+              query_column_to_search => 'query_vec',
+              top_k => {top_k},
+              distance_type => '{distance_type}'
+              {options_arg}
+            )
+        """
+        rows = [dict(r) for r in client.query(sql).result()]
+        docs = []
+        for row in rows:
+            distance = float(row.get("distance", 0.0))
+            meta_val = row.get(meta_col) if meta_col else None
+            if isinstance(meta_val, str):
+                # A STRING column holding JSON text comes back as str (BigQuery's
+                # native JSON column type would already be a dict here).
+                try:
+                    meta_val = json.loads(meta_val)
+                except (json.JSONDecodeError, TypeError):
+                    pass
+            docs.append({
+                "text": row.get(content_col, ""),
+                "metadata": meta_val if isinstance(meta_val, dict) else {},
+                # BQ VECTOR_SEARCH returns a distance, not a similarity. Approximated as a
+                # similarity-style score the same way the chromadb/weaviate kinds already do
+                # (1 - distance) -- a true [0, 1] similarity for COSINE on normalized vectors,
+                # but only a relative ranking signal (not calibrated) for EUCLIDEAN/DOT_PRODUCT.
+                "score": 1.0 - distance,
+            })
+        return docs
     raise ValueError(f"unsupported retriever kind: {kind!r}")
 
 

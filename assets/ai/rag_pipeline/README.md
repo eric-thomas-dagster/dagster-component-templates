@@ -365,6 +365,8 @@ another entry under `retrievers`, and serve a slice of queries from it. Judge it
 | `partition_type` | `str` | — | Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', or None for unpartitioned |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types. |
 | `partition_date_column` | `Union[str, int]` | — | Column used to filter upstream DataFrame to the current date partition key. |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set. |
@@ -378,7 +380,7 @@ another entry under `retrievers`, and serve a slice of queries from it. Judge it
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. |
 
 ### Other
 
@@ -394,7 +396,7 @@ another entry under `retrievers`, and serve a slice of queries from it. Judge it
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the output data in metadata (first 25 rows or a sample) for builder UIs. |
 | `preview_rows` | `int` | `25` | Rows to include in the preview metadata. For long DataFrames (>10x preview_rows), a random sample is used; otherwise head(). |
 | `personas` | `Dict[str, Dict[str, Any]]` | — | Named reusable LLM sub-configs (ops mode only). Each persona bundles `{provider, model, api_key_env_var, api_base_env_var, system_prompt, temperature, max_tokens, reasoning_effort, thinking_budget, prompt_caching}`. Refe… _(full docs in schema.json + component README)_ |
-| `retrievers` | `Dict[str, Dict[str, Any]]` | — | Named reusable vector-store configs (ops mode only). Each entry declares `{kind: chromadb\|pinecone\|qdrant\|pgvector\|weaviate, collection_name / index_name, connection / path / url, embedding: {provider, model, api_key… _(full docs in schema.json + component README)_ |
+| `retrievers` | `Dict[str, Dict[str, Any]]` | — | Named reusable vector-store configs (ops mode only). Each entry declares `{kind: chromadb\|pinecone\|qdrant\|pgvector\|weaviate\|bigquery\|snowflake, collection_name / index_name, connection / path / url, embedding: {pro… _(full docs in schema.json + component README)_ |
 | `rerankers` | `Dict[str, Dict[str, Any]]` | — | Named reusable reranker configs (ops mode only). Each entry: `{provider: voyage\|cohere, model, api_key_env_var}`. Reference from a `rerank` step via `reranker: <name>`. |
 | `steps` | `List[Dict[str, Any]]` | — | Ordered ops chain (opt-in — unlocks the ops-based mode). Each entry: `{id, op, ...op-specific}`. Supported ops: `retrieve` (vector search across a named retriever), `hybrid_search` (BM25 + vector combined via RRF), `rera… _(full docs in schema.json + component README)_ |
 | `query_prompt_template` | `str` | — | Ops mode only. Template applied to `query_column` values before they're fed into the first step. Placeholders: `{query}` (raw query text), `{partition_key}`, `{partition.<name>}`. Leave unset (default) to pass queries through unchanged. |

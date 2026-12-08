@@ -43,7 +43,7 @@
     "retrievers": {
       "type": "object",
       "label": "Retrievers",
-      "description": "Ops mode only. Named reusable vector-store configs. Each: `{kind: chromadb|pinecone|qdrant|pgvector|weaviate, collection_name / index_name / table, path / url_env_var, embedding: {provider, model, api_key_env_var}}`. Reference from `retrieve` / `hybrid_search` steps via `retriever: <name>`.",
+      "description": "Ops mode only. Named reusable vector-store configs. Each: `{kind: chromadb|pinecone|qdrant|pgvector|weaviate|bigquery|snowflake, collection_name / index_name / table, path / url_env_var, embedding: {provider, model, api_key_env_var}}`. `bigquery`/`snowflake` query a plain warehouse table's embedding column directly (e.g. context_engineering_pipeline's SQL-mode output_table) via native VECTOR_SEARCH / VECTOR_COSINE_SIMILARITY instead of a dedicated vector store; Databricks Vector Search isn't offered here (SDK/REST-managed, not a plain SQL query). Reference from `retrieve` / `hybrid_search` steps via `retriever: <name>`.",
       "required": false
     },
     "rerankers": {

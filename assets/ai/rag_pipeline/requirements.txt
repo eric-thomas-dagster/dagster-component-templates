@@ -9,6 +9,9 @@ pandas>=1.5.0
 #   qdrant-client>=1.7.0
 #   psycopg2-binary>=2.9.0          # pgvector
 #   weaviate-client>=3.0.0
+#   google-cloud-bigquery           # bigquery (+ google-auth for service-account creds)
+#   google-auth                     # bigquery
+#   snowflake-connector-python       # snowflake
 # Embeddings (if not routed via OpenAI):
 #   voyageai>=0.3.0                 # Voyage embeddings + rerank-2.5
 #   cohere                          # Cohere embeddings + rerank-3.5

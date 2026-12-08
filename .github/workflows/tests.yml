@@ -17,7 +17,7 @@ env:
   TEST_DIRS: >-
     tests
     resources/context_receipt_store/tests
-    assets/ai/context_receipt_bigquery_sync/tests
+    assets/ai/context_receipt_sync/tests
     assets/ai/context_engineering_pipeline/tests
     assets/ai/rag_pipeline/tests
     assets/ai/agentic_pipeline/tests

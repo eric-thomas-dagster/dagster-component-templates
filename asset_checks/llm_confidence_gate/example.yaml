@@ -1,0 +1,8 @@
+type: dagster_community_components.LlmConfidenceGateComponent
+attributes:
+  asset_key: ai/support_reply_draft
+  scorer:
+    kind: metadata_field
+    metadata_key: confidence
+  threshold: 0.7
+  blocking: true

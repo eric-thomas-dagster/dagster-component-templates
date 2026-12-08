@@ -1,0 +1,69 @@
+{
+  "component_type": "dagster_community_components.LlmConfidenceGateComponent",
+  "description": "Attach a confidence/quality threshold to any existing asset and gate it when the asset's score falls below the threshold -- see module docstring for the full design (the 4 pluggable scorer kinds, and why there is no synthetic retry action).",
+  "category": "check",
+  "icon": "CheckCircle",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "AssetCheckResult",
+      "description": "Attach a confidence/quality threshold to any existing asset and gate it when the asset's score falls below the threshold -- see module docstring for the full design (the 4 pluggable scorer kinds, and why there is no synthetic retry action)."
+    }
+  },
+  "attributes": {
+    "asset_key": {
+      "description": "Asset key this check attaches to (must already be defined elsewhere in the project).",
+      "type": "string",
+      "label": "Asset Key",
+      "required": true
+    },
+    "check_name": {
+      "description": "Name for the generated check. Defaults to '{asset_key sanitized}_confidence_gate'.",
+      "type": "string",
+      "label": "Check Name",
+      "required": false,
+      "default": null
+    },
+    "description": {
+      "description": "Check description shown in the Dagster catalog.",
+      "type": "string",
+      "label": "Description",
+      "required": false,
+      "default": null
+    },
+    "blocking": {
+      "description": "If True (default), a below-threshold result blocks downstream assets. Set False for a warn-only gate.",
+      "type": "boolean",
+      "label": "Blocking",
+      "required": false,
+      "default": true
+    },
+    "severity_on_failure": {
+      "description": "AssetCheckSeverity shown in the UI for a below-threshold result -- independent of `blocking` (a 'warn' severity can still block if `blocking=True`, and vice versa).",
+      "type": "string",
+      "label": "Severity On Failure",
+      "required": false,
+      "default": "error",
+      "enum": ["error", "warn"]
+    },
+    "scorer": {
+      "description": "kind: 'metadata_field' | 'python_callable' | 'llm_judge' | 'moderation_scorer'.\n  metadata_field: {kind, metadata_key} -- reads a numeric value the target asset's latest materialization already stamped into its own metadata. Cheapest -- no extra LLM call, no IO-manager load of the asset's data.\n  python_callable: {kind, dotted_path: 'module.path:function_name'} -- called as function_name(value) -> float against the target asset's whole materialized output (or value[text_field] when text_field is set and the output is a DataFrame/dict).\n  llm_judge: {kind, text_field, model, api_key_env_var, criteria, rubric} -- a fresh litellm judge call scoring the target asset's own text output (0-10 internally, normalized to 0.0-1.0).\n  moderation_scorer: {kind, text_field} -- rule-based risk heuristic (no LLM call), inverted to a 0.0-1.0 confidence/safety score.\ntext_field (python_callable/llm_judge/moderation_scorer only): column/key name to read when the target asset's materialized output is a DataFrame or dict; omit when the output is already the bare text/value to score.",
+      "type": "object",
+      "label": "Scorer",
+      "required": true
+    },
+    "threshold": {
+      "description": "Score floor (0.0-1.0). Below this, the check fails.",
+      "type": "number",
+      "label": "Threshold",
+      "required": false,
+      "default": 0.5
+    },
+    "op_tags": {
+      "description": "Additional key-value tags on the check's underlying op. Note: Dagster's asset_check decorator has no group_name/owners of its own (unlike @asset) -- those live on the TARGET asset's own component.",
+      "type": "object",
+      "label": "Op Tags",
+      "required": false,
+      "ui:widget": "key-value"
+    }
+  }
+}

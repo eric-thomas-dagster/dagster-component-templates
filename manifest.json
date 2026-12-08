@@ -46501,6 +46501,61 @@
       ]
     },
     {
+      "id": "llm_confidence_gate",
+      "component_type": "dagster_community_components.LlmConfidenceGateComponent",
+      "name": "LlmConfidenceGate",
+      "category": "check",
+      "description": "Attach a confidence/quality threshold to any existing asset and gate it when the asset's score falls below the threshold -- metadata_field, python_callable, llm_judge, and moderation_scorer scorer kinds.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "asset_checks/llm_confidence_gate",
+      "tags": [
+        "check",
+        "ai",
+        "llm",
+        "confidence",
+        "quality-gate"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pandas",
+          "litellm"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/llm_confidence_gate/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/llm_confidence_gate/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/llm_confidence_gate/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/llm_confidence_gate/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/llm_confidence_gate/requirements.txt",
+      "icon": "ShieldCheck",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-08",
+        "evidence": "tests/ in the component dir: real dg.materialize() runs (no mocked Dagster internals) for all 4 scorer kinds -- metadata_field (reads a real materialization-event metadata value via fetch_materializations), moderation_scorer (real rule-based heuristic, no mocking), python_callable (a real on-disk module imported by dotted path), and llm_judge (litellm.completion mocked -- the only unavoidable paid call -- prompt construction/reasoning-stripping/JSON-parsing/score-normalization verified for real). Also covers blocking true/false and an unknown scorer.kind validation error. Not yet run against a live Dagster+ deployment."
+      },
+      "produces": [
+        "asset_check"
+      ],
+      "agent_hints": {
+        "input_type": "Any",
+        "output_type": "AssetCheckResult",
+        "outputs": "Attach a confidence/quality threshold to any existing asset and gate it when the asset's score falls below the threshold.",
+        "requires_pip": [
+          "dagster",
+          "pandas",
+          "litellm"
+        ]
+      },
+      "keywords": [
+        "llm",
+        "confidence",
+        "quality gate",
+        "ai",
+        "guardrail"
+      ]
+    },
+    {
       "id": "llm_evaluator",
       "name": "llm_evaluator",
       "category": "ai",

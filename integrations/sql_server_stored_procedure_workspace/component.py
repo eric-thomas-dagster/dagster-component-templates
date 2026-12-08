@@ -29,6 +29,7 @@ from typing import Any, Dict, List, Optional, Union
 
 import dagster as dg
 from pydantic import Field, model_validator
+from typing_extensions import Annotated
 
 
 # BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
@@ -173,6 +174,48 @@ class SqlServerProcedureDeclaration(dg.Model):
     procedure_name: str = Field(description="Procedure name, without the schema prefix.")
 
 
+class SqlServerProcedureOverride(dg.Model, dg.Resolvable):
+    """One `assets_by_procedure` entry -- per-procedure overrides keyed by qualified name
+    ('<schema>.<procedure>') on the parent component. See `params`'s own description for why
+    this is an explicit model (not a loose `Dict[str, Any]`, which `params` used to live inside):
+    only an explicit field can carry a `dg.Resolver`, and `params` needs `Resolver.passthrough()`
+    to avoid Dagster's own Jinja2/NativeTemplate re-parsing of numeric-looking parameter text."""
+
+    key: Optional[str] = Field(default=None, description="Override the emitted asset key (e.g. 'silver/claims').")
+    group_name: Optional[str] = Field(default=None, description="Override this procedure's asset group.")
+    description: Optional[str] = Field(default=None, description="Override this procedure's asset description.")
+    deps: Optional[List[str]] = Field(default=None, description="Extra upstream asset keys, merged with the default (none).")
+    metadata: Optional[Dict[str, Any]] = Field(default=None, description="Extra metadata, merged into the default.")
+    tags: Optional[Dict[str, Any]] = Field(default=None, description="Extra asset tags, merged into the default.")
+    kinds: Optional[List[str]] = Field(default=None, description="Replaces the default asset kinds badge for this procedure.")
+    owners: Optional[List[str]] = Field(default=None, description="Replaces the default asset owners for this procedure.")
+    sql_agent_job_name: Optional[str] = Field(
+        default=None,
+        description="The SQL Agent job wrapping this procedure, if any -- required for polling_sensor "
+                    "coverage of this procedure; procedures without it are simply skipped by the sensor, not an error.",
+    )
+    params: Annotated[Optional[Dict[str, Any]], dg.Resolver.passthrough(
+        description=(
+            "EXEC parameter name -> value, bound natively via SQLAlchemy's named-parameter binding "
+            "(so the driver gets a real int/float/bool/str/date, not always a string). `{partition_key}`/"
+            "`{run_id}` inside a string value are substituted via plain Python string replacement at "
+            "execute time -- not Jinja -- unaffected by anything below. "
+            "FIXED (was a known limitation): this field uses Resolver.passthrough(), so Dagster's own "
+            "Jinja2 NativeTemplate re-parsing -- which otherwise runs on EVERY string value it resolves, "
+            "quoted or not, converting rendered text back into a Python literal via ast.literal_eval -- "
+            "is skipped entirely for params. A value like `rate: \"1.50\"` now arrives as the exact string "
+            "'1.50' (not the float 1.5, silently losing the trailing zero, which is what happened before "
+            "this fix and is still how every OTHER string-shaped field in this registry behaves). An "
+            "unquoted YAML scalar (e.g. `count: 5`) is still parsed natively by YAML itself (int 5), since "
+            "that happens before Dagster's resolver ever sees it -- only EXPLICIT Jinja2 NativeTemplate "
+            "re-parsing of an already-string value is skipped. "
+            "TRADEOFF: `{{ env.XXX }}`-style Jinja templating inside a params value is no longer processed "
+            "(passthrough skips ALL template resolution, not just the native-literal part) -- put a secret "
+            "in `connection`'s own `_env_var` fields instead, never in params."
+        ),
+    )] = None
+
+
 class SqlServerProcedureSelector(dg.Model):
     """Filter which stored procedures become Dagster assets. Omit for every procedure in every schema."""
 
@@ -255,29 +298,17 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
             "has result_sets == [result_set]. Default false: rows_affected alone, unchanged."
         ),
     )
-    assets_by_procedure: Optional[Dict[str, Dict[str, Any]]] = Field(
+    assets_by_procedure: Optional[Dict[str, SqlServerProcedureOverride]] = Field(
         default=None,
         description=(
             "Per-procedure overrides keyed by qualified name ('<schema>.<procedure>'). Mirrors "
             "the official dagster-databricks DatabricksWorkspaceComponent.assets_by_task_key "
             "shape. Per-procedure keys (all optional): key, group_name, description, deps "
             "(merged), metadata (merged), tags (merged), kinds (replaces), owners (replaces), "
-            "params (dict of EXEC parameter name -> value; `{partition_key}`/`{run_id}` are "
-            "substituted at execute time), sql_agent_job_name (the SQL Agent job wrapping this "
+            "params (dict of EXEC parameter name -> value, passed through unmodified -- see "
+            "params' own description), sql_agent_job_name (the SQL Agent job wrapping this "
             "procedure, if any -- required for polling_sensor coverage of this procedure; "
-            "procedures without it are simply skipped by the sensor, not an error). "
-            "KNOWN LIMITATION on params: a value is passed through with whatever real Python "
-            "type Dagster's own Resolver hands this component (int/float/bool/str), which lets "
-            "the driver bind it natively -- but Dagster's Resolver runs every YAML string "
-            "(quoted or not) through Jinja2's NativeTemplate renderer, which re-parses the "
-            "rendered text as a Python literal; a value written as `rate: \"1.50\"` (quoted!) "
-            "still arrives here as the float 1.5, same as if it were written unquoted, and the "
-            "trailing zero is unrecoverable by the time any component code runs. A value like "
-            "`code: \"007\"` happens to survive as the string '007' only because Python 3 "
-            "forbids a leading-zero decimal int literal, not because of any special-casing "
-            "here. This is a Dagster Components/Resolver-framework-level behavior (affects any "
-            "string-shaped field in any component, not just this one) and cannot be overridden "
-            "from inside a single component."
+            "procedures without it are simply skipped by the sensor, not an error)."
         ),
     )
     action: str = Field(
@@ -461,36 +492,38 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
 
     def _apply_asset_overrides(self, qualified_name: str, base_kwargs: dict) -> dict:
         """Merge per-procedure overrides from `assets_by_procedure`. Mirrors
-        snowflake_workspace / ssis_workspace's own `_apply_asset_overrides` exactly."""
+        snowflake_workspace / ssis_workspace's own `_apply_asset_overrides` exactly,
+        modulo `override` being a `SqlServerProcedureOverride` model (attribute access)
+        rather than a loose dict -- see `SqlServerProcedureOverride`'s docstring for why."""
         if not self.assets_by_procedure:
             return base_kwargs
         override = self.assets_by_procedure.get(qualified_name)
-        if not override:
+        if override is None:
             return base_kwargs
         result = dict(base_kwargs)
-        if "key" in override:
+        if override.key is not None:
             result.pop("key", None)
-            result["key"] = dg.AssetKey.from_user_string(str(override["key"]))
-        if "group_name" in override:
-            result["group_name"] = override["group_name"]
-        if "description" in override:
-            result["description"] = override["description"]
-        if "deps" in override:
+            result["key"] = dg.AssetKey.from_user_string(str(override.key))
+        if override.group_name is not None:
+            result["group_name"] = override.group_name
+        if override.description is not None:
+            result["description"] = override.description
+        if override.deps is not None:
             existing = list(result.get("deps") or [])
-            existing.extend(dg.AssetKey.from_user_string(d) for d in override["deps"])
+            existing.extend(dg.AssetKey.from_user_string(d) for d in override.deps)
             result["deps"] = existing
-        if "metadata" in override:
+        if override.metadata is not None:
             existing = dict(result.get("metadata") or {})
-            existing.update(override["metadata"])
+            existing.update(override.metadata)
             result["metadata"] = existing
-        if "tags" in override:
+        if override.tags is not None:
             existing = dict(result.get("tags") or {})
-            existing.update(override["tags"])
+            existing.update(override.tags)
             result["tags"] = existing
-        if "kinds" in override:
-            result["kinds"] = set(override["kinds"])
-        if "owners" in override:
-            result["owners"] = override["owners"]
+        if override.kinds is not None:
+            result["kinds"] = set(override.kinds)
+        if override.owners is not None:
+            result["owners"] = override.owners
         return result
 
     def _get_asset_spec(self, proc: Dict[str, Any], partitions_def) -> dg.AssetSpec:
@@ -681,8 +714,8 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
                 for spec in _topological_order(selected_specs, selected):
                     qualified_name = key_to_qualified[spec.key]
                     proc = procs_by_qualified_name[qualified_name]
-                    override = (_self.assets_by_procedure or {}).get(qualified_name) or {}
-                    raw_params = dict(override.get("params") or {})
+                    override = (_self.assets_by_procedure or {}).get(qualified_name)
+                    raw_params = dict((override.params if override is not None else None) or {})
                     resolved_params = {}
                     for k, v in raw_params.items():
                         # Only a string containing one of the two template placeholders gets
@@ -718,7 +751,8 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
     def _build_observation_sensor(self, specs_by_qualified_name: Dict[str, dg.AssetSpec]):
         _self = self
         watched = {
-            qn: (self.assets_by_procedure or {}).get(qn, {}).get("sql_agent_job_name")
+            qn: ((self.assets_by_procedure or {}).get(qn).sql_agent_job_name
+                 if (self.assets_by_procedure or {}).get(qn) is not None else None)
             for qn in specs_by_qualified_name
         }
         watched = {qn: job for qn, job in watched.items() if job}

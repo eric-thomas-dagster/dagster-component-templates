@@ -578,40 +578,41 @@ def test_execute_passes_context_so_a_partitioned_run_routes_its_own_connection(m
 
 # ── params: numeric-looking YAML scalars through the real Resolver path ───────────────
 #
-# Confirmed live (NOT the originally-suspected mechanism): this is NOT a plain-YAML
-# int/float-resolver quirk, and quoting a value in defs.yaml does NOT protect it. Dagster's
-# own Components/Resolver framework (dagster/components/resolved/context.py,
-# ResolutionContext._resolve_inner_value) runs EVERY string value -- quoted or not, whether
-# or not it contains `{{ }}` Jinja syntax -- through `jinja2.nativetypes.NativeTemplate`,
-# whose single-expression render path re-parses the rendered text as a Python literal via
-# `ast.literal_eval`. So `params: {rate: "1.50"}` (quoted!) still arrives here as the FLOAT
-# 1.5, identical to writing it unquoted, and the trailing zero is unrecoverable by the time
-# ANY component code runs -- this happens upstream of this class's own model_validator.
-# `code: "007"` happens to survive as the string '007' only because Python 3 forbids a
-# leading-zero decimal int literal (`ast.literal_eval("007")` raises SyntaxError, so
-# NativeTemplate falls back to the original string) -- not because of any YAML-level
-# int-resolver rule, and not because of anything special-cased in this component.
+# FIXED (was a known limitation): Dagster's own Components/Resolver framework
+# (dagster/components/resolved/context.py, ResolutionContext._resolve_inner_value) runs
+# EVERY string value it resolves -- quoted or not, whether or not it contains `{{ }}` Jinja
+# syntax -- through `jinja2.nativetypes.NativeTemplate`, whose single-expression render path
+# re-parses the rendered text as a Python literal via `ast.literal_eval`. This is NOT
+# influenced by a field's declared type (confirmed by reading `ResolutionContext.resolve_value`'s
+# own docstring: `as_type` is "used purely for type hinting and does not impact runtime
+# behavior") -- so a plain type-narrowing fix (the way the repo-wide `List[Union[str,int]]`
+# sweep fixed a DIFFERENT bug, pure-YAML int/float scalar inference) can't work here; the
+# damage happens at the Jinja-template-rendering step, upstream of Pydantic entirely.
 #
-# Given that, `assets_by_procedure.*.params` deliberately does NOT blanket-stringify numeric
-# values the way soda_check's `variables` field does: `variables` are always semantically
-# strings (required by Soda's own `Scan.add_variables()` API), but EXEC parameters
-# legitimately need their real int/float/bool/date type for correct native driver binding --
-# that native-typing behavior was itself a real bugfix earlier this session (replacing a
-# blanket `str(v)` that used to run before every EXEC call). Re-applying soda_check's
-# stringify-everything fix here would silently convert every numeric EXEC parameter (counts,
-# IDs, flags) to text and reintroduce that exact regression. These tests lock in the real,
-# understood (not further "fixable" from inside this component) behavior instead.
+# The real fix: `dg.Resolver.passthrough()` (dagster/components/resolved/model.py) is a
+# documented, first-class per-field option that skips ALL template resolution -- confirmed
+# live through the real Resolver/YAML path. `params` now lives on an explicit
+# `SqlServerProcedureOverride` model (Resolver annotations only work on real Pydantic model
+# fields, not a loose `Dict[str, Any]`) with `params: Annotated[..., dg.Resolver.passthrough()]`,
+# so `rate: "1.50"` now arrives as the exact string '1.50', not the float 1.5. An UNQUOTED
+# numeric scalar (e.g. `count: 5`) is unaffected either way -- that's plain YAML parsing
+# inferring int 5 before Dagster's resolver ever sees a string to template-render at all.
+#
+# TRADEOFF, documented on the field itself: `{{ env.XXX }}`-style Jinja templating inside a
+# params value no longer works (passthrough skips ALL resolution, not just the
+# native-literal-eval part) -- a secret belongs in `connection`'s own `_env_var` fields, never
+# in params.
 
-def test_defs_yaml_quoted_decimal_param_is_still_float_via_the_resolver(tmp_path):
-    """The real regression case the task described: a quoted `rate: "1.50"` in an actual
-    defs.yaml, loaded through the real Components/Resolver path (not direct Python
-    construction, which never exercises this at all)."""
+def test_defs_yaml_quoted_decimal_param_preserves_exact_text_via_resolver_passthrough(tmp_path):
+    """The real regression case: a quoted `rate: "1.50"` in an actual defs.yaml, loaded
+    through the real Components/Resolver path (not direct Python construction, which never
+    exercises Dagster's own Jinja2/NativeTemplate re-parsing at all)."""
     import sys
     from pathlib import Path
 
     from dagster.components.testing import create_defs_folder_sandbox
 
-    shim_name = "_sql_server_params_coercion_shim"
+    shim_name = "_sql_server_params_passthrough_shim"
     comp_path = Path(__file__).resolve().parent.parent / "component.py"
     shim_path = tmp_path / f"{shim_name}.py"
     shim_path.write_text(
@@ -635,6 +636,8 @@ def test_defs_yaml_quoted_decimal_param_is_still_float_via_the_resolver(tmp_path
         '        rate: "1.50"\n'
         '        code: "007"\n'
         "        plain_string: hello\n"
+        "        flag: true\n"
+        "        count: 5\n"
     )
     try:
         with create_defs_folder_sandbox() as sb:
@@ -642,11 +645,16 @@ def test_defs_yaml_quoted_decimal_param_is_still_float_via_the_resolver(tmp_path
             d.mkdir()
             (d / "defs.yaml").write_text(yaml_text)
             with sb.load_component_and_build_defs(defs_path=d) as (comp, _defs):
-                params = comp.assets_by_procedure["dbo.LoadSilverClaims"]["params"]
-                # The quote around "1.50" does NOT protect it -- confirmed asymmetry:
-                assert params["rate"] == 1.5 and isinstance(params["rate"], float)
+                params = comp.assets_by_procedure["dbo.LoadSilverClaims"].params
+                # The fix: a quoted numeric-looking string now survives EXACTLY as written.
+                assert params["rate"] == "1.50" and isinstance(params["rate"], str)
                 assert params["code"] == "007" and isinstance(params["code"], str)
                 assert params["plain_string"] == "hello"
+                # Unquoted YAML scalars are untouched -- that's plain YAML parsing, not Jinja
+                # template resolution, so passthrough (which only skips template resolution)
+                # doesn't change their type.
+                assert params["flag"] is True
+                assert params["count"] == 5 and isinstance(params["count"], int)
     finally:
         sys.path.remove(str(tmp_path))
         sys.modules.pop(f"{shim_name}_real", None)

@@ -47,7 +47,7 @@
     "assets_by_procedure": {
       "type": "object",
       "label": "Assets By Procedure",
-      "description": "Override the asset spec for specific procedures, keyed by qualified name '<schema>.<procedure>'. Mirrors the official dagster-databricks DatabricksWorkspaceComponent.assets_by_task_key shape. Use deps: to declare real run-order between procedures; params: for EXEC parameter values ({partition_key}/{run_id} substituted, bound with their real type -- note a numeric-looking YAML string like \"1.50\" is still re-interpreted as a number by Dagster's own Resolver, quoting does not protect it); sql_agent_job_name: for polling_sensor coverage.",
+      "description": "Override the asset spec for specific procedures, keyed by qualified name '<schema>.<procedure>'. Mirrors the official dagster-databricks DatabricksWorkspaceComponent.assets_by_task_key shape. Use deps: to declare real run-order between procedures; params: for EXEC parameter values ({partition_key}/{run_id} substituted via plain string replacement, bound with their real type -- a quoted numeric-looking string like \"1.50\" now survives exactly as written via Resolver.passthrough(), not re-interpreted as a number); sql_agent_job_name: for polling_sensor coverage.",
       "required": false,
       "default": null
     },

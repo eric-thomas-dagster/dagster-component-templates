@@ -370,7 +370,10 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     "columns that need leading-zero-style text preserved (e.g. '{\"id\": \"str\"}') alongside "
                     "null_value -- confirmed live that pandas accepts a per-column dtype dict together with "
                     "na_values, protecting only those columns while every other column still gets normal type "
-                    "inference. Set read_as_text instead when EVERY column needs this protection.",
+                    "inference. Set read_as_text instead when EVERY column needs this protection. This interaction "
+                    "is now also surfaced proactively: a UserWarning fires at component-construction time when "
+                    "null_value is set with read_as_text=false and no dtype_mapping, instead of staying silent "
+                    "until a run quietly loses leading zeros.",
     )
     encoding: Optional[str] = Field(
         default=None,
@@ -597,6 +600,29 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError(
                 "ADLSToDatabaseAssetComponent: set azure_account_url_env_var, OR connection_string_env_var, OR "
                 "azure_account_name_env_var paired with EITHER azure_account_key_env_var OR azure_sas_token_env_var."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _warn_null_value_dtype_interaction(self):
+        """Surface the documented null_value/type-inference interaction (see null_value's own
+        description) at component-construction/defs-load time instead of leaving it silent until
+        a real run quietly loses leading zeros. CSV only -- JSON/parquet aren't affected (JSON's
+        own na_values interaction is the same mechanism, but this component doesn't currently
+        force dtype=str for JSON the way CSV's read_as_text branch does, so the same note applies
+        there too; parquet carries its own column types and ignores null_value/dtype_mapping
+        entirely)."""
+        if self.null_value is not None and not self.read_as_text and not self.dtype_mapping:
+            import warnings
+
+            warnings.warn(
+                f"ADLSToDatabaseAssetComponent({self.asset_name!r}): null_value={self.null_value!r} is set "
+                "with read_as_text=false and no dtype_mapping. Setting null_value can itself flip a "
+                "column's inferred dtype (e.g. '001' silently becomes 1.0) -- see null_value's own "
+                "description for why. Set dtype_mapping to pin just the columns that need leading-zero"
+                "-style text preserved (e.g. '{\"id\": \"str\"}'), or set read_as_text=true if EVERY "
+                "column needs this protection.",
+                stacklevel=2,
             )
         return self
 

@@ -140,8 +140,96 @@ def _ensure_message_links_table(conn) -> None:
     )
 
 
-def record_message_links(db_path: str, receipt_ids, *, platform: str, channel: str, message_ts: str) -> None:
+# ── SQL-backed alternative (Hooli feedback item 2: receipts_db_path is lost on every redeploy on
+# Dagster+ Hybrid, same as knowledge_search_server/hybrid_knowledge_search_server's own item 1).
+# Same canonical dialect/engine-creation convention those two components use (copied, not
+# imported, per this repo's self-contained-component convention). ─────────────────────────────────
+_SQL_DRIVER_HINTS = {
+    "postgresql": "sqlalchemy psycopg2-binary (or psycopg[binary])", "postgres": "sqlalchemy psycopg2-binary (or psycopg[binary])", "mysql": "sqlalchemy pymysql",
+    "mariadb": "sqlalchemy pymysql", "snowflake": "sqlalchemy snowflake-sqlalchemy", "databricks": "sqlalchemy databricks-sqlalchemy",
+    "duckdb": "sqlalchemy duckdb-engine", "sqlite": "sqlalchemy",
+}
+_SQL_DIALECT_NAMES = {
+    "postgresql": "postgres", "postgres": "postgres", "mysql": "mysql", "mariadb": "mysql",
+    "sqlite": "sqlite", "duckdb": "duckdb", "snowflake": "snowflake", "databricks": "databricks",
+}
+# (string, timestamp) column types -- same convention as knowledge_search_server's canonical
+# _RECEIPT_TYPES' S/T columns, trimmed to the dialects receipts_sql_url_env_var documents.
+_REPLY_SQL_TYPES = {
+    "snowflake": ("VARCHAR", "TIMESTAMP_TZ"), "databricks": ("STRING", "TIMESTAMP"),
+    "postgres": ("TEXT", "TIMESTAMPTZ"), "mysql": ("VARCHAR(255)", "DATETIME(6)"),
+    "duckdb": ("VARCHAR", "TIMESTAMPTZ"), "sqlite": ("TEXT", "TEXT"),
+}
+
+
+def _create_receipt_sql_engine(url: str) -> Any:
+    """``sqlalchemy.create_engine`` with an actionable error when the driver isn't installed --
+    same convention as resources/context_receipt_store's own `_create_sql_engine` (copied, not
+    imported)."""
+    scheme = url.split(":", 1)[0].split("+", 1)[0].lower()
+    hint = _SQL_DRIVER_HINTS.get(scheme)
+    try:
+        import sqlalchemy
+
+        try:
+            return sqlalchemy.create_engine(url, pool_pre_ping=True)
+        except ModuleNotFoundError as exc:
+            if scheme in ("postgresql", "postgres") and "+" not in url.split(":", 1)[0] and getattr(exc, "name", "") == "psycopg":
+                return sqlalchemy.create_engine("postgresql+psycopg2:" + url.split(":", 1)[1], pool_pre_ping=True)
+            raise
+    except (ImportError, Exception) as exc:  # noqa: BLE001 (NoSuchModuleError subclasses Exception, not ImportError)
+        missing = isinstance(exc, ImportError) or type(exc).__name__ == "NoSuchModuleError"
+        if missing and hint:
+            raise ImportError(f"receipts_sql_url_env_var with a {scheme!r} URL needs its SQLAlchemy driver, which is "
+                              f"not installed: pip install {hint}  (underlying error: {exc})") from exc
+        raise
+
+
+def _sql_engine_and_dialect(sql_url_env_var: str):
+    url = dg.EnvVar(sql_url_env_var).get_value()
+    if not url:
+        raise ValueError(f"receipts_sql_url_env_var: environment variable {sql_url_env_var!r} is not set")
+    engine = _create_receipt_sql_engine(url)
+    raw_dialect = engine.dialect.name
+    return engine, _SQL_DIALECT_NAMES.get(raw_dialect, raw_dialect)
+
+
+def _qualify_reply_table(name: str, schema: str, prefix: str, dialect: str) -> str:
+    """Same quoting convention as resources/context_receipt_store's own receipt_table() (copied,
+    not imported) -- for an arbitrary table name, not restricted to the 5 canonical receipt
+    tables (context_receipt_message_links is Slack-specific and was never part of that system)."""
+    parts = [p for p in schema.strip("`").split(".") if p] + [f"{prefix}{name}"]
+    if dialect in ("databricks", "mysql"):
+        return ".".join(f"`{p}`" for p in parts)
+    if dialect in ("postgres", "duckdb", "sqlite"):
+        return ".".join(f'"{p}"' for p in parts)
+    return ".".join(parts)  # snowflake: unquoted, case-insensitive
+
+
+def record_message_links(
+    db_path: Optional[str], receipt_ids, *, platform: str, channel: str, message_ts: str,
+    sql_url_env_var: Optional[str] = None, sql_schema: str = "", sql_table_prefix: str = "",
+) -> None:
     if not receipt_ids:
+        return
+    if sql_url_env_var:
+        import sqlalchemy as sa
+
+        engine, dialect = _sql_engine_and_dialect(sql_url_env_var)
+        S, T = _REPLY_SQL_TYPES.get(dialect, ("TEXT", "TEXT"))
+        table = _qualify_reply_table("context_receipt_message_links", sql_schema, sql_table_prefix, dialect)
+        created_at = datetime.now(timezone.utc).isoformat()
+        with engine.begin() as conn:
+            conn.execute(sa.text(
+                f"CREATE TABLE IF NOT EXISTS {table} ("
+                f"receipt_id {S} NOT NULL, platform {S} NOT NULL, channel {S} NOT NULL, "
+                f"message_ts {S} NOT NULL, created_at {T} NOT NULL)"
+            ))
+            for rid in receipt_ids:
+                conn.execute(sa.text(
+                    f"INSERT INTO {table} (receipt_id, platform, channel, message_ts, created_at) "
+                    "VALUES (:rid, :platform, :channel, :message_ts, :created_at)"
+                ), {"rid": rid, "platform": platform, "channel": channel, "message_ts": message_ts, "created_at": created_at})
         return
     conn = sqlite3.connect(db_path, timeout=30)
     try:
@@ -157,7 +245,29 @@ def record_message_links(db_path: str, receipt_ids, *, platform: str, channel: s
         conn.close()
 
 
-def receipt_ids_for_message(db_path: str, *, platform: str, channel: str, message_ts: str) -> List[str]:
+def receipt_ids_for_message(
+    db_path: Optional[str], *, platform: str, channel: str, message_ts: str,
+    sql_url_env_var: Optional[str] = None, sql_schema: str = "", sql_table_prefix: str = "",
+) -> List[str]:
+    if sql_url_env_var:
+        import sqlalchemy as sa
+
+        engine, dialect = _sql_engine_and_dialect(sql_url_env_var)
+        S, T = _REPLY_SQL_TYPES.get(dialect, ("TEXT", "TEXT"))
+        table = _qualify_reply_table("context_receipt_message_links", sql_schema, sql_table_prefix, dialect)
+        try:
+            with engine.begin() as conn:
+                conn.execute(sa.text(
+                    f"CREATE TABLE IF NOT EXISTS {table} ("
+                    f"receipt_id {S} NOT NULL, platform {S} NOT NULL, channel {S} NOT NULL, "
+                    f"message_ts {S} NOT NULL, created_at {T} NOT NULL)"
+                ))
+                rows = conn.execute(sa.text(
+                    f"SELECT DISTINCT receipt_id FROM {table} WHERE platform = :platform AND channel = :channel AND message_ts = :message_ts"
+                ), {"platform": platform, "channel": channel, "message_ts": message_ts}).fetchall()
+            return [r[0] for r in rows]
+        except Exception:  # noqa: BLE001 -- never crash the rating sensor over a lookup failure
+            return []
     conn = sqlite3.connect(db_path, timeout=30)
     try:
         _ensure_message_links_table(conn)
@@ -170,10 +280,33 @@ def receipt_ids_for_message(db_path: str, *, platform: str, channel: str, messag
         conn.close()
 
 
-def recent_message_links(db_path: str, *, platform: str, limit: int) -> List[Dict[str, str]]:
+def recent_message_links(
+    db_path: Optional[str], *, platform: str, limit: int,
+    sql_url_env_var: Optional[str] = None, sql_schema: str = "", sql_table_prefix: str = "",
+) -> List[Dict[str, str]]:
     """Distinct (channel, message_ts) pairs this platform has linked, most-recently-linked
     first -- lets a rating sensor discover which bot messages to poll for reactions without a
     separate per-partition sidecar file."""
+    if sql_url_env_var:
+        import sqlalchemy as sa
+
+        engine, dialect = _sql_engine_and_dialect(sql_url_env_var)
+        S, T = _REPLY_SQL_TYPES.get(dialect, ("TEXT", "TEXT"))
+        table = _qualify_reply_table("context_receipt_message_links", sql_schema, sql_table_prefix, dialect)
+        try:
+            with engine.begin() as conn:
+                conn.execute(sa.text(
+                    f"CREATE TABLE IF NOT EXISTS {table} ("
+                    f"receipt_id {S} NOT NULL, platform {S} NOT NULL, channel {S} NOT NULL, "
+                    f"message_ts {S} NOT NULL, created_at {T} NOT NULL)"
+                ))
+                rows = conn.execute(sa.text(
+                    f"SELECT channel, message_ts, MAX(created_at) AS latest FROM {table} "
+                    "WHERE platform = :platform GROUP BY channel, message_ts ORDER BY latest DESC LIMIT :limit"
+                ), {"platform": platform, "limit": limit}).fetchall()
+            return [{"channel": r[0], "message_ts": r[1]} for r in rows]
+        except Exception:  # noqa: BLE001 -- never crash the rating sensor over a lookup failure
+            return []
     conn = sqlite3.connect(db_path, timeout=30)
     try:
         _ensure_message_links_table(conn)
@@ -187,15 +320,37 @@ def recent_message_links(db_path: str, *, platform: str, limit: int) -> List[Dic
         conn.close()
 
 
-def receipt_ids_for_run(db_path: str, dagster_run_id: str) -> List[str]:
+def receipt_ids_for_run(
+    db_path: Optional[str], dagster_run_id: str, *,
+    sql_url_env_var: Optional[str] = None, sql_schema: str = "", sql_table_prefix: str = "",
+) -> List[str]:
     """Which receipts (from context_receipts, the canonical table knowledge_search_server/
     hybrid_knowledge_search_server write to when configured with a matching run_id_template)
-    this Dagster run produced. Returns [] (not an error) if the canonical table doesn't exist
-    yet -- a receipts_db_path misconfiguration or an agent that made no searches must never
-    fail the reply post itself."""
+    this Dagster run produced, OLDEST FIRST (receipt_id is a time-sortable ULID, same scheme
+    knowledge_search_server's own _new_receipt_id uses -- plain lexicographic sort is chronological),
+    so a caller that only wants the ONE receipt an answer is attributable to can take [-1]. Returns
+    [] (not an error) if the canonical table doesn't exist yet -- a receipts_db_path/
+    receipts_sql_url_env_var misconfiguration or an agent that made no searches must never fail
+    the reply post itself."""
+    if sql_url_env_var:
+        import sqlalchemy as sa
+
+        engine, dialect = _sql_engine_and_dialect(sql_url_env_var)
+        table = _qualify_reply_table("context_receipts", sql_schema, sql_table_prefix, dialect)
+        try:
+            with engine.begin() as conn:
+                rows = conn.execute(
+                    sa.text(f"SELECT receipt_id FROM {table} WHERE dagster_run_id = :run_id ORDER BY receipt_id ASC"),
+                    {"run_id": dagster_run_id},
+                ).fetchall()
+            return [r[0] for r in rows]
+        except Exception:  # noqa: BLE001 -- table missing (or any other read failure) must never fail the reply post
+            return []
     conn = sqlite3.connect(db_path, timeout=30)
     try:
-        rows = conn.execute("SELECT receipt_id FROM context_receipts WHERE dagster_run_id = ?", (dagster_run_id,)).fetchall()
+        rows = conn.execute(
+            "SELECT receipt_id FROM context_receipts WHERE dagster_run_id = ? ORDER BY receipt_id ASC", (dagster_run_id,)
+        ).fetchall()
         return [r[0] for r in rows]
     except sqlite3.OperationalError:
         return []
@@ -211,7 +366,10 @@ OUTCOME_SIGNALS = {
 }
 
 
-def record_outcome(db_path: str, receipt_id: str, *, signal: str, outcome_ref: Optional[str] = None) -> None:
+def record_outcome(
+    db_path: Optional[str], receipt_id: str, *, signal: str, outcome_ref: Optional[str] = None,
+    sql_url_env_var: Optional[str] = None, sql_schema: str = "", sql_table_prefix: str = "",
+) -> None:
     """Same canonical shape as knowledge_search_server's own _ReceiptWriter.record_outcome --
     copied, not imported, per this repo's self-contained-component convention. Assumes
     context_receipts/context_receipt_events already exist (created by whichever
@@ -221,6 +379,29 @@ def record_outcome(db_path: str, receipt_id: str, *, signal: str, outcome_ref: O
     if value is None:
         raise ValueError(f"unknown signal {signal!r}")
     payload = {"signal": signal, "value": float(value), "source": "slack_reaction", "outcome_ref": outcome_ref}
+    if sql_url_env_var:
+        import sqlalchemy as sa
+
+        engine, dialect = _sql_engine_and_dialect(sql_url_env_var)
+        receipts_table = _qualify_reply_table("context_receipts", sql_schema, sql_table_prefix, dialect)
+        events_table = _qualify_reply_table("context_receipt_events", sql_schema, sql_table_prefix, dialect)
+        try:
+            with engine.begin() as conn:
+                exists = conn.execute(
+                    sa.text(f"SELECT 1 FROM {receipts_table} WHERE receipt_id = :rid"), {"rid": receipt_id},
+                ).fetchone()
+                if exists is None:
+                    return
+                conn.execute(sa.text(
+                    f"INSERT INTO {events_table} (event_id, receipt_id, event_type, occurred_at, payload_json) "
+                    "VALUES (:eid, :rid, 'outcome', :occurred_at, :payload)"
+                ), {
+                    "eid": str(uuid.uuid4()), "rid": receipt_id, "occurred_at": datetime.now(timezone.utc).isoformat(),
+                    "payload": json.dumps(payload, sort_keys=True, separators=(",", ":")),
+                })
+        except Exception:  # noqa: BLE001 -- table missing (or any other write failure) must never crash the rating sensor
+            return
+        return
     conn = sqlite3.connect(db_path, timeout=30)
     try:
         exists = conn.execute("SELECT 1 FROM context_receipts WHERE receipt_id = ?", (receipt_id,)).fetchone()
@@ -657,12 +838,26 @@ class TeamsReplyComponent(dg.Component, dg.Model, dg.Resolvable):
             "SQLite file path -- the SAME receipts_db_path a knowledge_search_server/"
             "hybrid_knowledge_search_server the agent calls is configured with (and which must "
             "also have run_id_template set, the default, so its receipts carry this run's "
-            "dagster_run_id). When set, after posting, this asset looks up every receipt this "
-            "run produced and links them to the posted Teams reply/replies -- so a later "
+            "dagster_run_id). When set, after posting, this asset looks up this run's receipts "
+            "and links the latest one to the posted Teams reply/replies -- so a later "
             "rating (watch_reactions below) can find the exact receipt_id to record an outcome "
-            "against. Best-effort: a lookup failure here never fails the reply post itself."
+            "against. Best-effort: a lookup failure here never fails the reply post itself. "
+            "Configure at most one of receipts_db_path or receipts_sql_url_env_var."
         ),
     )
+    receipts_sql_url_env_var: Optional[str] = Field(
+        default=None,
+        description=(
+            "Env var holding a SQLAlchemy URL -- an alternative to receipts_db_path for Dagster+ "
+            "Hybrid, where this asset/the rating sensor/the search server may run in different "
+            "pods and a local sqlite file is lost on every redeploy. Configure at most one of "
+            "receipts_db_path or receipts_sql_url_env_var; must be the SAME backend the "
+            "knowledge_search_server/hybrid_knowledge_search_server this agent calls is configured "
+            "with (same env var, same receipts_sql_schema/receipts_sql_table_prefix)."
+        ),
+    )
+    receipts_sql_schema: str = Field(default="", description="receipts_sql_url_env_var only -- namespace holding the receipt tables.")
+    receipts_sql_table_prefix: str = Field(default="", description="receipts_sql_url_env_var only -- prefix for the receipt table names.")
     report_files_dir: Optional[str] = Field(
         default=None,
         description=(
@@ -736,6 +931,8 @@ class TeamsReplyComponent(dg.Component, dg.Model, dg.Resolvable):
         webserver_base_url = self.webserver_base_url
         error_message_template = self.error_message_template
         receipts_db_path = self.receipts_db_path
+        receipts_sql_url_env_var = self.receipts_sql_url_env_var
+        receipts_sql_schema, receipts_sql_table_prefix = self.receipts_sql_schema, self.receipts_sql_table_prefix
         report_files_dir = self.report_files_dir
         update_reaction_on_completion = self.update_reaction_on_completion
         ack_reaction = self.ack_reaction
@@ -801,13 +998,24 @@ class TeamsReplyComponent(dg.Component, dg.Model, dg.Resolvable):
                     _set_teams_reaction(bearer, team_id, channel_id, message_id, done_reaction)
                 except Exception as e:  # noqa: BLE001 -- a cosmetic reaction must never fail an already-posted reply
                     context.log.warning(f"teams_reply: could not add {done_reaction!r} to the original message: {e}")
-            if receipts_db_path:
+            if receipts_db_path or receipts_sql_url_env_var:
                 try:
-                    receipt_ids = receipt_ids_for_run(receipts_db_path, context.run.run_id)
+                    receipt_ids = receipt_ids_for_run(
+                        receipts_db_path, context.run.run_id, sql_url_env_var=receipts_sql_url_env_var,
+                        sql_schema=receipts_sql_schema, sql_table_prefix=receipts_sql_table_prefix,
+                    )
+                    # The real reported bug (same as slack_reply's own): a run that searched more
+                    # than once produced N receipts, and linking ALL of them to the posted message
+                    # meant ONE later rating fanned out into N separate outcome events. Link only
+                    # the LAST (most recent -- receipt_ids_for_run returns them oldest-first)
+                    # receipt: "the exact receipt_id" this answer is attributable to.
+                    latest_receipt_ids = receipt_ids[-1:]
                     for reply_id in posted_ids:
                         record_message_links(
-                            receipts_db_path, receipt_ids, platform="teams",
+                            receipts_db_path, latest_receipt_ids, platform="teams",
                             channel=f"{team_id}|{channel_id}", message_ts=f"{thread_id}|{reply_id}",
+                            sql_url_env_var=receipts_sql_url_env_var, sql_schema=receipts_sql_schema,
+                            sql_table_prefix=receipts_sql_table_prefix,
                         )
                 except Exception as e:  # noqa: BLE001 -- linking receipts must never fail an already-posted reply
                     context.log.warning(f"teams_reply: could not link receipts to the posted message(s): {e}")
@@ -895,8 +1103,8 @@ class TeamsReplyComponent(dg.Component, dg.Model, dg.Resolvable):
             defs = dg.Definitions.merge(defs, dg.Definitions(sensors=[_failure_watcher]))
 
         if self.watch_reactions:
-            if not receipts_db_path:
-                raise ValueError(f"TeamsReplyComponent {self.asset_name!r}: watch_reactions requires receipts_db_path.")
+            if not (receipts_db_path or receipts_sql_url_env_var):
+                raise ValueError(f"TeamsReplyComponent {self.asset_name!r}: watch_reactions requires receipts_db_path or receipts_sql_url_env_var.")
             rating_sensor_name = f"{self.asset_name.replace('/', '_')}_rating_watcher"
             positive_reaction = self.positive_reaction
             negative_reaction = self.negative_reaction
@@ -916,7 +1124,10 @@ class TeamsReplyComponent(dg.Component, dg.Model, dg.Resolvable):
                 except Exception as e:  # noqa: BLE001
                     return dg.SkipReason(f"Teams auth failed: {e}")
                 try:
-                    links = recent_message_links(receipts_db_path, platform="teams", limit=lookback)
+                    links = recent_message_links(
+                        receipts_db_path, platform="teams", limit=lookback, sql_url_env_var=receipts_sql_url_env_var,
+                        sql_schema=receipts_sql_schema, sql_table_prefix=receipts_sql_table_prefix,
+                    )
                 except Exception as e:  # noqa: BLE001
                     return dg.SkipReason(f"could not read receipt message links: {e}")
                 if not links:
@@ -966,8 +1177,14 @@ class TeamsReplyComponent(dg.Component, dg.Model, dg.Resolvable):
                                 for receipt_id in receipt_ids_for_message(
                                     receipts_db_path, platform="teams",
                                     channel=f"{team_id}|{channel_id}", message_ts=f"{thread_id}|{reply_id}",
+                                    sql_url_env_var=receipts_sql_url_env_var, sql_schema=receipts_sql_schema,
+                                    sql_table_prefix=receipts_sql_table_prefix,
                                 ):
-                                    record_outcome(receipts_db_path, receipt_id, signal=signal, outcome_ref=rater)
+                                    record_outcome(
+                                        receipts_db_path, receipt_id, signal=signal, outcome_ref=rater,
+                                        sql_url_env_var=receipts_sql_url_env_var, sql_schema=receipts_sql_schema,
+                                        sql_table_prefix=receipts_sql_table_prefix,
+                                    )
                             except Exception as e:  # noqa: BLE001 -- one bad outcome write must never block the others
                                 sensor_context.log.warning(f"rating_watcher: could not record outcome for {key}: {e}")
                         seen[key] = last_seen_for_message

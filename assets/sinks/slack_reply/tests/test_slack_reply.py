@@ -357,6 +357,53 @@ def test_receipt_ids_for_run_returns_empty_when_table_does_not_exist(mod, tmp_pa
     assert mod.receipt_ids_for_run(db_path, "run-a") == []
 
 
+def test_receipt_ids_for_run_is_ordered_oldest_first(mod, tmp_path):
+    """receipt_id is a time-sortable ULID -- the build_defs call site relies on this ordering to
+    take [-1] as "the latest receipt", so this must hold even when rows are inserted out of order."""
+    db_path = str(tmp_path / "r.sqlite3")
+    _seed_context_receipts(db_path, [("01JA00000000000000000002", "run-a"), ("01JA00000000000000000001", "run-a")])
+    assert mod.receipt_ids_for_run(db_path, "run-a") == ["01JA00000000000000000001", "01JA00000000000000000002"]
+
+
+def test_rating_a_multi_receipt_run_records_exactly_one_outcome_not_one_per_receipt(mod, tmp_path):
+    """The real reported bug: a run that searched more than once (common for any agentic turn that
+    refines its first query) produced N receipts; linking ALL of them to the posted message meant
+    ONE later Slack rating click fanned out into N separate context_receipt_events rows --
+    "outcomes_in_window: 20" for 10 actual human ratings. Proven here with the REAL functions
+    (real sqlite, no mocking), reproducing the mechanism end to end: a message linked to only the
+    run's LATEST receipt (what build_defs now does, see test_receipts_db_path_links_the_posted_message_
+    to_this_runs_receipts) records exactly ONE outcome event per rating -- contrast with
+    test_record_and_look_up_message_links above, which shows record_message_links/
+    receipt_ids_for_message themselves still happily support linking multiple receipts (that
+    general capability isn't what's being removed; it's build_defs no longer CALLING it with more
+    than one)."""
+    import sqlite3
+
+    db_path = str(tmp_path / "r.sqlite3")
+    _seed_context_receipts(db_path, [("r1", "run-a"), ("r2", "run-a")])
+
+    # The OLD (buggy) behavior: link every receipt the run produced to the one posted message.
+    mod.record_message_links(db_path, mod.receipt_ids_for_run(db_path, "run-a"), platform="slack", channel="C1", message_ts="OLD")
+    for receipt_id in mod.receipt_ids_for_message(db_path, platform="slack", channel="C1", message_ts="OLD"):
+        mod.record_outcome(db_path, receipt_id, signal="thumbs_up", outcome_ref="jane@co.com")
+    conn = sqlite3.connect(db_path)
+    old_behavior_events = conn.execute("SELECT COUNT(*) FROM context_receipt_events").fetchone()[0]
+    conn.close()
+    assert old_behavior_events == 2  # one rating click, two outcome rows -- the bug, reproduced
+
+    # The FIXED behavior: link only the latest receipt (build_defs' own [-1:] slice).
+    db_path2 = str(tmp_path / "r2.sqlite3")
+    _seed_context_receipts(db_path2, [("r1", "run-b"), ("r2", "run-b")])
+    latest_only = mod.receipt_ids_for_run(db_path2, "run-b")[-1:]
+    mod.record_message_links(db_path2, latest_only, platform="slack", channel="C1", message_ts="NEW")
+    for receipt_id in mod.receipt_ids_for_message(db_path2, platform="slack", channel="C1", message_ts="NEW"):
+        mod.record_outcome(db_path2, receipt_id, signal="thumbs_up", outcome_ref="jane@co.com")
+    conn = sqlite3.connect(db_path2)
+    fixed_behavior_events = conn.execute("SELECT COUNT(*) FROM context_receipt_events").fetchone()[0]
+    conn.close()
+    assert fixed_behavior_events == 1  # one rating click, one outcome row
+
+
 def test_record_outcome_writes_an_event_for_a_known_receipt(mod, tmp_path):
     import sqlite3
     db_path = str(tmp_path / "r.sqlite3")
@@ -391,12 +438,15 @@ def test_record_outcome_unknown_signal_raises(mod, tmp_path):
 # --- receipts_db_path wiring on the success-path asset ----------------------------------
 
 def test_receipts_db_path_links_the_posted_message_to_this_runs_receipts(monkeypatch, tmp_path):
+    """Only the LATEST of this run's receipts gets linked (not every one) -- the real reported bug:
+    linking every receipt a multi-search run produced meant one later Slack rating fanned out into
+    one outcome event per receipt ("outcomes_in_window: 20" for 10 actual ratings)."""
     db_path = str(tmp_path / "r.sqlite3")
     component = _component(receipts_db_path=db_path)
     captured = {}
 
-    def fake_receipt_ids_for_run(path, run_id):
-        captured["lookup"] = (path, run_id)
+    def fake_receipt_ids_for_run(path, run_id, **kw):
+        captured["lookup"] = (path, run_id, kw)
         return ["r1", "r2"]
 
     def fake_record_message_links(path, receipt_ids, **kw):
@@ -410,8 +460,11 @@ def test_receipts_db_path_links_the_posted_message_to_this_runs_receipts(monkeyp
     assert result.success
     assert captured["lookup"][0] == db_path
     path, receipt_ids, kw = captured["linked"]
-    assert path == db_path and receipt_ids == ["r1", "r2"]
-    assert kw == {"platform": "slack", "channel": "C1", "message_ts": "999.0001"}
+    assert path == db_path and receipt_ids == ["r2"]  # the LATEST receipt only, not ["r1", "r2"]
+    assert kw == {
+        "platform": "slack", "channel": "C1", "message_ts": "999.0001",
+        "sql_url_env_var": None, "sql_schema": "", "sql_table_prefix": "",
+    }
 
 
 def test_receipts_db_path_lookup_failure_does_not_fail_the_reply(monkeypatch, tmp_path):

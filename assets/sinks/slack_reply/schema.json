@@ -125,7 +125,7 @@
     "receipts_db_path": {
       "type": "string",
       "label": "Receipts Db Path",
-      "description": "SQLite file path -- the SAME receipts_db_path a knowledge_search_server/hybrid_knowledge_search_server the agent calls is configured with (and which must also have run_id_template set, the default, so its receipts carry this run's dagster_run_id). When set, after posting, this asset looks up every receipt this run produced and links them to the posted Slack message(s) -- so a later rating (watch_reactions below, or any other feedback path) can find the exact receipt_id to record an outcome against, instead of an agent having to end its reply with 'ref: <receipt_id>' and have that parsed back out of the text. Best-effort: a lookup failure here never fails the reply post itself.",
+      "description": "SQLite file path -- the SAME receipts_db_path a knowledge_search_server/hybrid_knowledge_search_server the agent calls is configured with (and which must also have run_id_template set, the default, so its receipts carry this run's dagster_run_id). When set, after posting, this asset looks up this run's receipts and links the latest one to the posted Slack message(s) -- so a later rating (watch_reactions below, or any other feedback path) can find the exact receipt_id to record an outcome against, instead of an agent having to end its reply with 'ref: <receipt_id>' and have that parsed back out of the text. Best-effort: a lookup failure here never fails the reply post itself. Configure at most one of receipts_db_path or receipts_sql_url_env_var.",
       "required": false
     },
     "watch_reactions": {
@@ -199,6 +199,27 @@
       "label": "Convert Markdown",
       "description": "Convert common markdown a model writes into Slack's mrkdwn dialect before posting: **x**/__x__ -> *x*, [text](url) -> <url\\|text>, '# Heading' -> *Heading*, '* item'/'- item' -> bullet list items, and a markdown table -> an aligned code block. Code fences and inline code spans are left untouched. Slack otherwise shows raw markdown as literal asterisks/brackets -- a prompt telling the model to write mrkdwn directly cannot be relied on. Set False to post the answer text verbatim.",
       "required": false
+    },
+    "receipts_sql_url_env_var": {
+      "type": "string",
+      "label": "Receipts Sql Url Env Var",
+      "description": "Env var holding a SQLAlchemy URL -- an alternative to receipts_db_path for Dagster+ Hybrid, where this asset/the rating sensor/the search server may run in different pods and a local sqlite file is lost on every redeploy. Configure at most one of receipts_db_path or receipts_sql_url_env_var; must be the SAME backend the knowledge_search_server/hybrid_knowledge_search_server this agent calls is configured with (same env var, same receipts_sql_schema/receipts_sql_table_prefix).",
+      "required": false,
+      "default": null
+    },
+    "receipts_sql_schema": {
+      "type": "string",
+      "label": "Receipts Sql Schema",
+      "description": "receipts_sql_url_env_var only -- namespace holding the receipt tables.",
+      "required": false,
+      "default": ""
+    },
+    "receipts_sql_table_prefix": {
+      "type": "string",
+      "label": "Receipts Sql Table Prefix",
+      "description": "receipts_sql_url_env_var only -- prefix for the receipt table names.",
+      "required": false,
+      "default": ""
     }
   },
   "tags": [

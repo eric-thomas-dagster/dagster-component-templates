@@ -372,12 +372,15 @@ def test_record_outcome_unknown_signal_raises(mod, tmp_path):
 # --- receipts_db_path wiring on the success-path asset ----------------------------------
 
 def test_receipts_db_path_links_the_posted_reply_to_this_runs_receipts(monkeypatch, tmp_path):
+    """Only the LATEST of this run's receipts gets linked (not every one) -- the real reported bug:
+    linking every receipt a multi-search run produced meant one later rating fanned out into one
+    outcome event per receipt ("outcomes_in_window: 20" for 10 actual ratings)."""
     db_path = str(tmp_path / "r.sqlite3")
     component = _component(tmp_path, receipts_db_path=db_path)
     captured = {}
 
-    def fake_receipt_ids_for_run(path, run_id):
-        captured["lookup"] = (path, run_id)
+    def fake_receipt_ids_for_run(path, run_id, **kw):
+        captured["lookup"] = (path, run_id, kw)
         return ["r1", "r2"]
 
     def fake_record_message_links(path, receipt_ids, **kw):
@@ -389,8 +392,11 @@ def test_receipts_db_path_links_the_posted_reply_to_this_runs_receipts(monkeypat
     assert result.success
     assert captured["lookup"][0] == db_path
     path, receipt_ids, kw = captured["linked"]
-    assert path == db_path and receipt_ids == ["r1", "r2"]
-    assert kw == {"platform": "teams", "channel": "T1|Ch1", "message_ts": "root1|reply1"}
+    assert path == db_path and receipt_ids == ["r2"]  # the LATEST receipt only, not ["r1", "r2"]
+    assert kw == {
+        "platform": "teams", "channel": "T1|Ch1", "message_ts": "root1|reply1",
+        "sql_url_env_var": None, "sql_schema": "", "sql_table_prefix": "",
+    }
 
 
 def test_receipts_db_path_lookup_failure_does_not_fail_the_reply(monkeypatch, tmp_path):

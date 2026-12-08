@@ -492,6 +492,168 @@ class _ReceiptWriter:
         return {"retrievals": retrievals, "outcomes": outcomes}
 
 
+# ── SQL-backed receipt writer (Hooli feedback item 1: receipts_db_path is lost on every redeploy on
+# Dagster+ Hybrid, since agent runs/sensors/the pipeline run in different pods). Same public
+# interface as _ReceiptWriter above; writes through a SQLAlchemy engine against any of the
+# canonical RECEIPT_DIALECTS instead of a local sqlite file. ──────────────────────────────────────
+_SQL_DRIVER_HINTS = {  # URL scheme -> what to pip install (mirrors resources/context_receipt_store's own hint table; copied, not imported, per this repo's self-contained-component convention)
+    "postgresql": "sqlalchemy psycopg2-binary (or psycopg[binary])", "postgres": "sqlalchemy psycopg2-binary (or psycopg[binary])", "mysql": "sqlalchemy pymysql",
+    "mariadb": "sqlalchemy pymysql", "snowflake": "sqlalchemy snowflake-sqlalchemy", "databricks": "sqlalchemy databricks-sqlalchemy",
+    "duckdb": "sqlalchemy duckdb-engine", "sqlite": "sqlalchemy",
+}
+_SQL_DIALECT_NAMES = {  # SQLAlchemy engine.dialect.name -> this file's RECEIPT_DIALECTS vocabulary
+    "postgresql": "postgres", "postgres": "postgres", "mysql": "mysql", "mariadb": "mysql",
+    "sqlite": "sqlite", "duckdb": "duckdb", "snowflake": "snowflake", "databricks": "databricks",
+}
+
+
+def _create_receipt_sql_engine(url: str) -> Any:
+    """``sqlalchemy.create_engine`` with an actionable error when the driver isn't installed -- same
+    convention as resources/context_receipt_store's own `_create_sql_engine` (copied, not imported)."""
+    scheme = url.split(":", 1)[0].split("+", 1)[0].lower()
+    hint = _SQL_DRIVER_HINTS.get(scheme)
+    try:
+        import sqlalchemy
+
+        try:
+            return sqlalchemy.create_engine(url, pool_pre_ping=True)
+        except ModuleNotFoundError as exc:
+            if scheme in ("postgresql", "postgres") and "+" not in url.split(":", 1)[0] and getattr(exc, "name", "") == "psycopg":
+                return sqlalchemy.create_engine("postgresql+psycopg2:" + url.split(":", 1)[1], pool_pre_ping=True)
+            raise
+    except (ImportError, Exception) as exc:  # noqa: BLE001 (NoSuchModuleError subclasses Exception, not ImportError)
+        missing = isinstance(exc, ImportError) or type(exc).__name__ == "NoSuchModuleError"
+        if missing and hint:
+            raise ImportError(f"receipts_sql_url_env_var with a {scheme!r} URL needs its SQLAlchemy driver, which is "
+                              f"not installed: pip install {hint}  (underlying error: {exc})") from exc
+        raise
+
+
+class _SqlReceiptWriter:
+    """Same public interface as `_ReceiptWriter` (record_retrieval/record_outcome/counts), writing
+    through a SQLAlchemy engine instead of sqlite3. Uses the SAME canonical receipt_table_ddl()/
+    receipt_table() this module already uses for the sqlite path, so there is exactly one schema
+    regardless of backend; SQLAlchemy's own `:name` bind-parameter style works unchanged across
+    every dialect it supports, so no per-dialect paramstyle conversion is needed here (unlike
+    resources/context_receipt_store's own, more general `_DbapiExecutor`, which also supports a
+    bare vendor DBAPI connection with no SQLAlchemy at all -- out of scope for this writer)."""
+
+    def __init__(self, url_env_var: str, *, schema: str = "", table_prefix: str = ""):
+        import sqlalchemy as sa
+
+        self._sa = sa
+        url = dg.EnvVar(url_env_var).get_value()
+        if not url:
+            raise ValueError(f"receipts_sql_url_env_var: environment variable {url_env_var!r} is not set")
+        self._engine = _create_receipt_sql_engine(url)
+        raw_dialect = self._engine.dialect.name
+        self._dialect = _SQL_DIALECT_NAMES.get(raw_dialect, raw_dialect)
+        if self._dialect not in RECEIPT_DIALECTS:
+            raise ValueError(f"receipts_sql_url_env_var: unsupported SQL dialect {raw_dialect!r}; supported: {RECEIPT_DIALECTS}")
+        self._schema, self._prefix = schema, table_prefix
+        self._ensure_tables()
+
+    def _t(self, name: str) -> str:
+        return receipt_table(self._schema, name, self._prefix, self._dialect)
+
+    def _ensure_tables(self) -> None:
+        # A sqlite target (``sqlite:///...``) goes through the SAME PRIMARY KEY/UNIQUE-constrained
+        # DDL _ReceiptWriter uses -- not the generic multi-dialect receipt_table_ddl(), which
+        # deliberately has no constraints (the real warehouse backends never need them, since they
+        # do DELETE+INSERT/MERGE, never SQLite's ON CONFLICT). Without this, a receipts_sql_url_env_var
+        # pointed at a sqlite file would hit the exact schema-mismatch bug item 3 already fixed for
+        # receipts_db_path, the moment a real ContextReceiptStoreComponent(backend='sqlite') also
+        # points at that same file.
+        with self._engine.begin() as conn:
+            if self._dialect == "sqlite" and not self._schema and not self._prefix:
+                for stmt in _sqlite_receipt_table_ddl_with_keys():
+                    conn.execute(self._sa.text(stmt))
+                return
+            for stmt in receipt_table_ddl(self._schema, self._prefix, self._dialect):
+                conn.execute(self._sa.text(stmt))
+            for probe, alter in receipt_column_upgrades(self._schema, self._prefix, self._dialect):
+                try:
+                    conn.execute(self._sa.text(probe))
+                except Exception:  # noqa: BLE001 -- column missing is the expected, handled case
+                    conn.execute(self._sa.text(alter))
+
+    def record_retrieval(
+        self, *, context_name: str, items: List[Dict[str, Any]],
+        eligible_count: Optional[int] = None, purpose: Optional[str] = None, query_hash: Optional[str] = None,
+        dagster_run_id: Optional[str] = None,
+    ) -> str:
+        receipt_id = _new_receipt_id()
+        created_at = datetime.now(timezone.utc).isoformat()
+        with self._engine.begin() as conn:
+            conn.execute(self._sa.text(
+                f"""INSERT INTO {self._t('context_receipts')} (
+                    receipt_id, created_at, context_name, context_version, policy_version,
+                    caller_id, purpose, query_hash, eligible_count, excluded_count,
+                    dagster_asset_key, dagster_run_id, trace_id, mcp_session_id, mcp_request_id, dagster_partition_key
+                ) VALUES (:receipt_id, :created_at, :context_name, NULL, NULL, NULL, :purpose, :query_hash, :eligible_count,
+                          0, NULL, :dagster_run_id, NULL, NULL, NULL, NULL)"""
+            ), {
+                "receipt_id": receipt_id, "created_at": created_at, "context_name": context_name,
+                "purpose": purpose, "query_hash": query_hash, "eligible_count": eligible_count,
+                "dagster_run_id": dagster_run_id,
+            })
+            for item in items:
+                conn.execute(self._sa.text(
+                    f"""INSERT INTO {self._t('context_receipt_items')} (
+                        receipt_id, item_id, source_asset_key, source_version, source_partition,
+                        source_code_version, rank, score, selection
+                    ) VALUES (:receipt_id, :item_id, :source_asset_key, :source_version, NULL,
+                              :source_code_version, :rank, :score, 'ranked')"""
+                ), {
+                    "receipt_id": receipt_id, "item_id": item["item_id"],
+                    "source_asset_key": item.get("source_asset_key"), "source_version": item.get("source_version"),
+                    "source_code_version": item.get("source_code_version"), "rank": item.get("rank"), "score": item.get("score"),
+                })
+        return receipt_id
+
+    def record_outcome(
+        self, receipt_id: str, *, signal: str, value: Optional[float] = None,
+        source: Optional[str] = None, outcome_ref: Optional[str] = None,
+    ) -> None:
+        if value is None:
+            if signal not in OUTCOME_SIGNALS:
+                raise ValueError(f"unknown signal {signal!r} requires an explicit value")
+            value = OUTCOME_SIGNALS[signal]
+        payload = {"signal": signal, "value": float(value), "source": source, "outcome_ref": outcome_ref}
+        with self._engine.begin() as conn:
+            exists = conn.execute(self._sa.text(f"SELECT 1 FROM {self._t('context_receipts')} WHERE receipt_id = :rid"), {"rid": receipt_id}).fetchone()
+            if exists is None:
+                raise KeyError(f"unknown context receipt: {receipt_id}")
+            conn.execute(self._sa.text(
+                f"INSERT INTO {self._t('context_receipt_events')} (event_id, receipt_id, event_type, occurred_at, payload_json) "
+                "VALUES (:eid, :rid, 'outcome', :occurred_at, :payload)"
+            ), {
+                "eid": str(uuid.uuid4()), "rid": receipt_id, "occurred_at": datetime.now(timezone.utc).isoformat(),
+                "payload": json.dumps(payload, sort_keys=True, separators=(",", ":")),
+            })
+
+    def counts(self) -> Dict[str, int]:
+        with self._engine.begin() as conn:
+            retrievals = conn.execute(self._sa.text(f"SELECT COUNT(*) FROM {self._t('context_receipts')}")).scalar()
+            outcomes = conn.execute(self._sa.text(f"SELECT COUNT(*) FROM {self._t('context_receipt_events')} WHERE event_type = 'outcome'")).scalar()
+        return {"retrievals": int(retrievals or 0), "outcomes": int(outcomes or 0)}
+
+
+def _build_receipt_writer(
+    *, db_path: Optional[str] = None, sql_url_env_var: Optional[str] = None,
+    sql_schema: str = "", sql_table_prefix: str = "",
+):
+    """One of `db_path` (sqlite) or `sql_url_env_var` (any SQLAlchemy-reachable warehouse) -- never
+    both. Returns None when neither is set (receipts disabled)."""
+    if db_path and sql_url_env_var:
+        raise ValueError("receipts: configure at most one of receipts_db_path or receipts_sql_url_env_var, not both")
+    if sql_url_env_var:
+        return _SqlReceiptWriter(sql_url_env_var, schema=sql_schema, table_prefix=sql_table_prefix)
+    if db_path:
+        return _ReceiptWriter(db_path)
+    return None
+
+
 # BEGIN knowledge-graph-store core (duplicated from knowledge_graph_builder's/
 # knowledge_graph_search_server's own graph-store I/O -- read-only subset -- see tests/test_drift.py)
 def _build_networkx_graph(path: str):
@@ -784,6 +946,24 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
             "a run id from otherwise."
         ),
     )
+    receipts_sql_url_env_var: Optional[str] = Field(
+        default=None,
+        description=(
+            "Env var holding a SQLAlchemy URL (postgresql://..., mysql+pymysql://..., "
+            "snowflake://..., databricks://..., duckdb:///file.duckdb) -- an alternative to "
+            "receipts_db_path for Dagster+ Hybrid, where agent runs/sensors/the pipeline run in "
+            "different pods and a local sqlite file is lost on every redeploy. Configure at most "
+            "one of receipts_db_path or receipts_sql_url_env_var. Writes the same five receipt "
+            "tables ContextReceiptStoreComponent(backend='sql', sql_url_env_var=<same env var>) "
+            "reads, using the same schema/table_prefix convention (receipts_sql_schema / "
+            "receipts_sql_table_prefix below). Needs that database's SQLAlchemy driver installed."
+        ),
+    )
+    receipts_sql_schema: str = Field(
+        default="",
+        description="receipts_sql_url_env_var only -- namespace holding the five receipt tables ('database.schema' for Snowflake, 'catalog.schema' for Databricks, 'schema' for Postgres, 'database' for MySQL); empty for the connection default.",
+    )
+    receipts_sql_table_prefix: str = Field(default="", description="receipts_sql_url_env_var only -- prefix for the five receipt table names.")
 
     def _vector_cfg(self) -> dict:
         return {
@@ -1228,7 +1408,7 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
         ordered = sorted(passages.values(), key=lambda r: (r["score"] is None, -(r["score"] or 0)))
         passage_limit = min(top_k, self.max_results)
         result: Dict[str, Any] = {"passages": ordered[:passage_limit], "triples": triples[: self.max_results]}
-        if self.receipts_db_path and vector_hits:
+        if (self.receipts_db_path or self.receipts_sql_url_env_var) and vector_hits:
             items = [
                 {
                     "item_id": h["chunk_id"], "source_asset_key": h.get("source"),
@@ -1237,7 +1417,11 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
                 }
                 for rank, h in enumerate(vector_hits)
             ]
-            result["receipt_id"] = _ReceiptWriter(self.receipts_db_path).record_retrieval(
+            writer = _build_receipt_writer(
+                db_path=self.receipts_db_path, sql_url_env_var=self.receipts_sql_url_env_var,
+                sql_schema=self.receipts_sql_schema, sql_table_prefix=self.receipts_sql_table_prefix,
+            )
+            result["receipt_id"] = writer.record_retrieval(
                 context_name=self._vector_cfg()["collection_name"],
                 items=items,
                 eligible_count=eligible_count,
@@ -1252,9 +1436,13 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
         call's receipt_id. `user_id`, when given, becomes the outcome's `outcome_ref`: a later
         call with the SAME user_id for the SAME receipt supersedes the earlier one when
         scoring, so a user changing their mind isn't double-counted."""
-        if not self.receipts_db_path:
-            raise ValueError("record_feedback: receipts_db_path is not configured on this server.")
-        _ReceiptWriter(self.receipts_db_path).record_outcome(receipt_id, signal=signal, outcome_ref=user_id)
+        if not (self.receipts_db_path or self.receipts_sql_url_env_var):
+            raise ValueError("record_feedback: receipts_db_path/receipts_sql_url_env_var is not configured on this server.")
+        writer = _build_receipt_writer(
+            db_path=self.receipts_db_path, sql_url_env_var=self.receipts_sql_url_env_var,
+            sql_schema=self.receipts_sql_schema, sql_table_prefix=self.receipts_sql_table_prefix,
+        )
+        writer.record_outcome(receipt_id, signal=signal, outcome_ref=user_id)
         return {"recorded": True}
 
     # ─── corpus-overlap check (build-time / inspection-asset metadata) ──
@@ -1387,6 +1575,17 @@ class HybridKnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable
             "context to resolve one from."
         ),
     )
+    receipts_sql_url_env_var: Optional[str] = Field(
+        default=None,
+        description=(
+            "Env var holding a SQLAlchemy URL -- an alternative to receipts_db_path for Dagster+ "
+            "Hybrid (a local sqlite file is lost on every redeploy, since agent runs/sensors/the "
+            "pipeline run in different pods). Configure at most one of receipts_db_path or "
+            "receipts_sql_url_env_var. See HybridKnowledgeSearchResource.receipts_sql_url_env_var."
+        ),
+    )
+    receipts_sql_schema: str = Field(default="", description="receipts_sql_url_env_var only -- namespace holding the five receipt tables.")
+    receipts_sql_table_prefix: str = Field(default="", description="receipts_sql_url_env_var only -- prefix for the five receipt table names.")
     run_id_template: Optional[str] = Field(
         default="{run_id}",
         description=(
@@ -1428,6 +1627,9 @@ class HybridKnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable
             vector_store=_drop_none(self.vector_store), graph=_drop_none(self.graph),
             knowledge_base=self.knowledge_base, max_results=self.max_results,
             receipts_db_path=self.receipts_db_path,
+            receipts_sql_url_env_var=self.receipts_sql_url_env_var,
+            receipts_sql_schema=self.receipts_sql_schema,
+            receipts_sql_table_prefix=self.receipts_sql_table_prefix,
         )
         resources: Dict[str, Any] = {self.resource_key: resource}
 
@@ -1435,6 +1637,12 @@ class HybridKnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable
             mcp_env: Dict[str, str] = {"HYBRID_KG_SEARCH_MAX_RESULTS": str(self.max_results)}
             if self.receipts_db_path:
                 mcp_env["HYBRID_KG_SEARCH_RECEIPTS_DB_PATH"] = self.receipts_db_path
+            if self.receipts_sql_url_env_var:
+                mcp_env["HYBRID_KG_SEARCH_RECEIPTS_SQL_URL_ENV_VAR"] = self.receipts_sql_url_env_var
+                if self.receipts_sql_schema:
+                    mcp_env["HYBRID_KG_SEARCH_RECEIPTS_SQL_SCHEMA"] = self.receipts_sql_schema
+                if self.receipts_sql_table_prefix:
+                    mcp_env["HYBRID_KG_SEARCH_RECEIPTS_SQL_TABLE_PREFIX"] = self.receipts_sql_table_prefix
             if self.run_id_template:
                 mcp_env["HYBRID_KG_SEARCH_RUN_ID"] = self.run_id_template
             for field, env_key in _VECTOR_ENV_KEYS.items():
@@ -1449,7 +1657,7 @@ class HybridKnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable
                                        self.graph.get("username_env_var"), self.graph.get("password_env_var"),
                                        self.graph.get("snowflake_account_env_var"), self.graph.get("snowflake_user_env_var"),
                                        self.graph.get("snowflake_password_env_var"), self.graph.get("databricks_host_env_var"),
-                                       self.graph.get("databricks_token_env_var")) if v]
+                                       self.graph.get("databricks_token_env_var"), self.receipts_sql_url_env_var) if v]
             resources[self.mcp_server_resource_key] = _McpServerShapeResource(
                 name=self.mcp_server_resource_key, type="stdio",
                 command=[sys.executable, "-m", _this_module_name()], env=mcp_env, live_env_passthrough=passthrough,
@@ -1460,6 +1668,8 @@ class HybridKnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable
 
         vector_store_cfg, graph_cfg, knowledge_base = dict(self.vector_store), dict(self.graph), self.knowledge_base
         receipts_db_path = self.receipts_db_path
+        receipts_sql_url_env_var = self.receipts_sql_url_env_var
+        receipts_sql_schema, receipts_sql_table_prefix = self.receipts_sql_schema, self.receipts_sql_table_prefix
 
         @asset(
             key=AssetKey.from_user_string(self.inspection_asset_name),
@@ -1483,7 +1693,7 @@ class HybridKnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable
                 "get_chunks_for_entity": "Every chunk_id an entity appears in.",
                 "get_graph_context": "Entities + triples associated with a given chunk_id.",
             }
-            if receipts_db_path:
+            if receipts_db_path or receipts_sql_url_env_var:
                 tool_names.append("record_feedback")
                 tool_descriptions["record_feedback"] = (
                     "Record an outcome (thumbs_up/thumbs_down/accepted/edited/escalated/reopened/"
@@ -1513,6 +1723,14 @@ class HybridKnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable
                 else:
                     md["retrievals_recorded"] = MetadataValue.int(0)
                     md["outcomes_recorded"] = MetadataValue.int(0)
+            elif receipts_sql_url_env_var:
+                md["receipts_sql_url_env_var"] = MetadataValue.text(receipts_sql_url_env_var)
+                counts = _build_receipt_writer(
+                    sql_url_env_var=receipts_sql_url_env_var, sql_schema=receipts_sql_schema,
+                    sql_table_prefix=receipts_sql_table_prefix,
+                ).counts()
+                md["retrievals_recorded"] = MetadataValue.int(counts["retrievals"])
+                md["outcomes_recorded"] = MetadataValue.int(counts["outcomes"])
             context.add_output_metadata(md)
 
         return Definitions(assets=[_inspection_asset], resources=resources)
@@ -1563,7 +1781,7 @@ def build_mcp_server(resource: HybridKnowledgeSearchResource, server_name: str =
         """Entities + triples associated with a given chunk_id."""
         return _safe(resource.get_graph_context, chunk_id)
 
-    if resource.receipts_db_path:
+    if resource.receipts_db_path or resource.receipts_sql_url_env_var:
         @mcp.tool()
         def record_feedback(receipt_id: str, signal: str, user_id: Optional[str] = None) -> dict:
             """Record an outcome against a prior search() call's receipt_id: signal is one of
@@ -1623,6 +1841,8 @@ def main(argv: Optional[List[str]] = None) -> None:
     _GRAPH_DATABRICKS_HOST_ENV_VAR/_TOKEN_ENV_VAR/_HTTP_PATH, _GRAPH_BIGQUERY_PROJECT_ID.
     HYBRID_KG_SEARCH_MAX_RESULTS (default 50).
     HYBRID_KG_SEARCH_RECEIPTS_DB_PATH (optional -- enables receipt recording + record_feedback).
+    HYBRID_KG_SEARCH_RECEIPTS_SQL_URL_ENV_VAR / _SQL_SCHEMA / _SQL_TABLE_PREFIX (optional --
+    alternative to HYBRID_KG_SEARCH_RECEIPTS_DB_PATH for Dagster+ Hybrid; at most one of the two).
     HYBRID_KG_SEARCH_RUN_ID (optional -- stamped onto each receipt's dagster_run_id column)."""
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(message)s")
     collection_name = os.environ.get("HYBRID_KG_SEARCH_VECTOR_COLLECTION_NAME")
@@ -1668,6 +1888,9 @@ def main(argv: Optional[List[str]] = None) -> None:
         vector_store=_drop_none(vector_store), graph=_drop_none(graph),
         max_results=int(os.environ.get("HYBRID_KG_SEARCH_MAX_RESULTS", "50")),
         receipts_db_path=os.environ.get("HYBRID_KG_SEARCH_RECEIPTS_DB_PATH"),
+        receipts_sql_url_env_var=os.environ.get("HYBRID_KG_SEARCH_RECEIPTS_SQL_URL_ENV_VAR"),
+        receipts_sql_schema=os.environ.get("HYBRID_KG_SEARCH_RECEIPTS_SQL_SCHEMA", ""),
+        receipts_sql_table_prefix=os.environ.get("HYBRID_KG_SEARCH_RECEIPTS_SQL_TABLE_PREFIX", ""),
         run_id=os.environ.get("HYBRID_KG_SEARCH_RUN_ID"),
     )
     build_mcp_server(resource).run(transport="stdio")

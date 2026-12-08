@@ -77,8 +77,8 @@ def test_judge_prompt_omits_columns_block_when_not_given():
 def test_verify_all_wires_reproduction_columns_into_the_judge_prompt(monkeypatch):
     captured_prompts = []
 
-    def _fake_verify_judge(artifact, spec, *, columns=None, ledger=None, ledger_options=None):
-        captured_prompts.append(mod._build_judge_prompt(artifact, spec["criterion"], columns))
+    def _fake_verify_judge(artifact, spec, *, columns=None, metric=None, definition_content=None, ledger=None, ledger_options=None):
+        captured_prompts.append(mod._build_judge_prompt(artifact, spec["criterion"], columns, metric=metric, definition_content=definition_content))
         return {"passed": True, "detail": "stub"}
 
     monkeypatch.setattr(mod, "_verify_judge", _fake_verify_judge)
@@ -297,3 +297,103 @@ def test_submit_artifact_appends_the_hint_to_feedback_without_affecting_acceptan
     )
     assert result["accepted"] is True  # the hint never affects accepted/flavor
     assert "non-data chatter" in result["feedback"]
+
+
+# ── item 13: judge gets the metric name + its definition file CONTENTS as evidence, not just
+# reproduction columns -- the real reported bug (a correct answer naming the metric/file scored
+# 0.00, "not present in the available columns") -- plus an honest evidence summary in the rejection
+# feedback instead of forwarding only the judge's own raw reasoning ────────────────────────────────
+def test_judge_prompt_includes_metric_and_definition_file_contents_when_given():
+    prompt = mod._build_judge_prompt(
+        {"question": "q", "answer": "WAU is computed from distinct logins."}, "c",
+        metric="weekly_active_users", definition_content="name: weekly_active_users\nsql: select ...",
+    )
+    assert "METRIC: weekly_active_users" in prompt
+    assert "METRIC DEFINITION FILE CONTENTS" in prompt
+    assert "select ..." in prompt
+
+
+def test_judge_prompt_omits_metric_and_definition_blocks_when_not_given():
+    prompt = mod._build_judge_prompt({"question": "q", "answer": "a"}, "c")
+    assert "METRIC:" not in prompt
+    assert "METRIC DEFINITION FILE CONTENTS" not in prompt
+
+
+def test_rubric_tells_the_judge_column_names_are_not_required_phrasing():
+    """The real second half of item 13: the rejection text previously taught the agent to say
+    'the value column ...' by forwarding the judge's own raw reasoning verbatim. The rubric itself
+    must now tell the judge that naming the metric/definition is supported evidence on its own --
+    an answer need not literally quote an internal SQL column name like 'value'."""
+    assert "value" in mod._JUDGE_SCORING_RUBRIC
+    assert "does NOT need to literally reference" in mod._JUDGE_SCORING_RUBRIC
+
+
+def test_fetch_metric_definition_content_from_local_dir(tmp_path):
+    metrics_dir = tmp_path / "metrics"
+    metrics_dir.mkdir()
+    (metrics_dir / "wau.yaml").write_text("name: weekly_active_users\nsql: \"select 1\"\n")
+    content = mod._fetch_metric_definition_content(
+        "weekly_active_users", "metrics/wau.yaml", {"context_local_dir": str(tmp_path)},
+    )
+    assert content == "name: weekly_active_users\nsql: \"select 1\"\n"
+
+
+def test_fetch_metric_definition_content_returns_none_on_missing_file(tmp_path):
+    content = mod._fetch_metric_definition_content(
+        "weekly_active_users", "metrics/does_not_exist.yaml", {"context_local_dir": str(tmp_path)},
+    )
+    assert content is None
+
+
+def test_fetch_metric_definition_content_returns_none_without_metric_or_path():
+    assert mod._fetch_metric_definition_content(None, "metrics/x.yaml", {}) is None
+    assert mod._fetch_metric_definition_content("wau", None, {}) is None
+
+
+def test_verify_all_wires_metric_and_definition_content_into_the_judge_prompt(tmp_path):
+    """End-to-end through _verify_all: a real local metric_definitions_source directory, a correct
+    artifact naming the metric -- the judge must actually receive the definition file's contents,
+    not just reproduction columns."""
+    metrics_dir = tmp_path / "metrics"
+    metrics_dir.mkdir()
+    (metrics_dir / "wau.yaml").write_text("name: weekly_active_users\nsql: \"select count(*) as value\"\n")
+
+    captured_prompts = []
+
+    def _fake_verify_judge(artifact, spec, *, columns=None, metric=None, definition_content=None, ledger=None, ledger_options=None):
+        captured_prompts.append(mod._build_judge_prompt(artifact, spec["criterion"], columns, metric=metric, definition_content=definition_content))
+        return {"passed": True, "detail": "stub"}
+
+    import unittest.mock
+    with unittest.mock.patch.object(mod, "_verify_judge", _fake_verify_judge):
+        artifact = {
+            "question": "q", "answer": "WAU was 1000.", "metric": "weekly_active_users",
+            "definition_from": "metrics/wau.yaml", "no_definition_reason": None, "numbers_cited": [],
+        }
+        mod._verify_all(
+            artifact, metric_definitions_source={"context_local_dir": str(tmp_path)},
+            judge_verifiers=[{"name": "on_topic", "criterion": "names the metric correctly"}],
+        )
+    assert len(captured_prompts) == 1
+    assert "METRIC: weekly_active_users" in captured_prompts[0]
+    assert "select count(*) as value" in captured_prompts[0]
+
+
+def test_judge_evidence_summary_appears_in_the_rejection_feedback(monkeypatch):
+    """The rejection feedback an agent sees must state what evidence the judge actually had
+    (metric/definition_file/columns), not just forward the judge's own free-text reasoning -- this
+    is what lets the agent (and a human reading the ledger) tell a real judge miss from the judge
+    simply lacking evidence, instead of being taught to parrot internal plumbing."""
+    import sys
+    fake_litellm = type(sys)("litellm")
+    fake_litellm.completion = lambda **kwargs: _FakeResponse('{"score": 0.0, "reasoning": "no evidence"}')
+    monkeypatch.setitem(sys.modules, "litellm", fake_litellm)
+
+    result = mod._verify_judge(
+        {"question": "q", "answer": "a"}, {"name": "x", "criterion": "c", "minimum_score": 0.7},
+        metric="weekly_active_users", definition_content="name: weekly_active_users",
+    )
+    assert result["passed"] is False
+    assert "evidence:" in result["detail"]
+    assert "metric=weekly_active_users" in result["detail"]
+    assert "definition_file=yes" in result["detail"]

@@ -108,6 +108,23 @@ same metric name (an override for a metric the derivation gets wrong), with the 
 filling in metrics the static map doesn't cover. Both are re-fetched/re-run fresh on every verify,
 never cached from submission time -- same live-not-snapshot philosophy as `context_sha_source` and
 `numbers_reproduce`'s own SQL path.
+
+## Judge evidence, gate performance, and honest non-answers
+
+The judge verifier's prompt also carries the cited metric's own name and the CONTENTS of its
+registered definition file (when resolvable), not just the reproduction query's result columns --
+a correct answer that names the metric/definition rather than quoting a raw SQL column had nothing
+else in the prompt to confirm it against. Every judge verdict's `detail` also states what evidence
+it actually had (metric/definition-file/columns), so a rejection never forwards only the judge's own
+raw free-text reasoning as if it were ground truth.
+
+`{asset_name}_checkpoint_gate` re-verifies only the LATEST ledger entry for a run, not every prior
+(including already-superseded/rejected) attempt -- an agent resubmitting after a rejection supersedes
+its earlier attempt, it never supplements it, so re-verifying every one was pure wasted
+judge/reproduction calls. `allow_unverified_when_honest` (default False) lets the gate pass a run
+whose latest artifact honestly reports it could not verify (`no_definition_reason` set, no
+`numbers_cited`) even when that artifact's own verdict is otherwise 'failure' -- an artifact that
+stated any number is never covered by this and is still held to full verification.
 """
 import hashlib
 import json
@@ -359,6 +376,54 @@ def _verify_definition_file_matches(artifact: Dict[str, Any], metric_definitions
         return {"passed": False, "detail": f"metric {metric!r} is not in metric_definitions"}
     passed = definition_from == expected
     return {"passed": passed, "detail": f"definition_from={definition_from!r}, expected={expected!r}"}
+
+
+def _fetch_metric_definition_content(
+    metric: Optional[str], definition_path: Optional[str], metric_definitions_source: Optional[Dict[str, Any]],
+) -> Optional[str]:
+    """Best-effort fetch of the metric's own definition FILE CONTENT (item 13) -- the judge prompt
+    previously saw only the reproduction query's result columns, so a correct answer that simply
+    named the metric and its definition file had nothing in the prompt to confirm it against, and
+    scored 0.00 ("not present in the available columns"). Mirrors
+    `_fetch_context_repo_metric_definitions`'s two lookup modes (context_local_dir / context_repo)
+    but targets exactly the ONE file at `definition_path`, not a directory walk. Never raises -- a
+    fetch failure just means the judge gets no definition-file evidence this time, same as before
+    this fix existed."""
+    if not metric or not definition_path:
+        return None
+    try:
+        cfg = metric_definitions_source or {}
+        context_local_dir = cfg.get("context_local_dir")
+        if context_local_dir:
+            full = os.path.join(context_local_dir, definition_path)
+            with open(full, "r", encoding="utf-8") as f:
+                return f.read()
+        context_repo = cfg.get("context_repo")
+        if context_repo:
+            import requests
+            context_path = (cfg.get("context_path") or "context").strip("/")
+            token_env_var = cfg.get("context_github_token_env_var")
+            token = os.environ.get(token_env_var) if token_env_var else None
+            headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
+            if token:
+                headers["Authorization"] = f"Bearer {token}"
+            ref = cfg.get("context_ref", "main")
+            full_path = f"{context_path}/{definition_path}" if context_path else definition_path
+            import base64
+            resp = requests.get(
+                f"https://api.github.com/repos/{context_repo}/contents/{full_path}",
+                headers=headers, params={"ref": ref}, timeout=30,
+            )
+            resp.raise_for_status()
+            return base64.b64decode(resp.json()["content"]).decode("utf-8")
+        # No metric_definitions_source configured -- definition_path (from the static
+        # metric_definitions map) might just be a real local file/fsspec URL on its own.
+        import fsspec
+        fs, p = fsspec.core.url_to_fs(definition_path)
+        with fs.open(p, "r") as f:
+            return f.read()
+    except Exception:  # noqa: BLE001 -- best-effort; absent evidence just means a plainer judge prompt
+        return None
 
 
 def _fetch_context_repo_metric_definitions(cfg: Dict[str, Any]) -> Dict[str, str]:
@@ -759,16 +824,31 @@ _JUDGE_SCORING_RUBRIC = (
     "data cannot actually back up -- even if the rest of the answer reads as confident and "
     "correct.\n"
     "A claim that references a column/field/dimension not present in AVAILABLE COLUMNS (when "
-    "listed below) is an unsupported statement and must score 0.0-0.3."
+    "listed below) is an unsupported statement and must score 0.0-0.3. A claim that correctly "
+    "names the METRIC and/or is consistent with the METRIC DEFINITION FILE (when shown below) is "
+    "supported evidence too -- the answer does NOT need to literally reference an internal SQL "
+    "column name (e.g. 'value') to count as supported; judge the real-world claim against the "
+    "metric's definition, not against raw column names."
 )
 
 
-def _build_judge_prompt(artifact: Dict[str, Any], criterion: str, columns: Optional[List[str]] = None) -> str:
-    """Pure prompt-construction (item 1 + item 2), split out from `_verify_judge` so the strict
-    rubric and column-wiring can be unit-tested deterministically, with no LLM call involved."""
+def _build_judge_prompt(
+    artifact: Dict[str, Any], criterion: str, columns: Optional[List[str]] = None,
+    metric: Optional[str] = None, definition_content: Optional[str] = None,
+) -> str:
+    """Pure prompt-construction (item 1 + item 2 + item 13), split out from `_verify_judge` so the
+    strict rubric and column/metric/definition-wiring can be unit-tested deterministically, with no
+    LLM call involved. `metric`/`definition_content` (item 13) give the judge the metric's own name
+    and registered definition-file content as evidence, alongside the reproduction query's result
+    columns -- without these, a correct answer that named the metric/definition rather than quoting
+    raw numeric columns had nothing in the prompt to confirm it against."""
     columns_block = ""
     if columns:
         columns_block = f"\nAVAILABLE COLUMNS (the only fields the underlying data actually has): {list(columns)}\n"
+    metric_block = f"\nMETRIC: {metric}\n" if metric else ""
+    definition_block = ""
+    if definition_content:
+        definition_block = f"\nMETRIC DEFINITION FILE CONTENTS:\n{definition_content}\n"
     return (
         "You are judging whether an ANSWER satisfies a specific CRITERION. Be strict -- flag any "
         "claim the criterion requires that the answer doesn't actually make, and any claim the "
@@ -777,7 +857,7 @@ def _build_judge_prompt(artifact: Dict[str, Any], criterion: str, columns: Optio
         f"CRITERION: {criterion}\n\n"
         f"QUESTION: {artifact.get('question', '')}\n"
         f"ANSWER: {artifact.get('answer', '')}\n"
-        f"{columns_block}\n"
+        f"{metric_block}{definition_block}{columns_block}\n"
         'Return only a JSON object: {"score": <0.0-1.0>, "reasoning": "<one sentence>"}.'
     )
 
@@ -794,16 +874,30 @@ def _judge_cache_key(model: str, prompt: str) -> str:
     return hashlib.sha256(f"{model}\x00{prompt}".encode("utf-8")).hexdigest()
 
 
+def _judge_evidence_summary(metric: Optional[str], definition_content: Optional[str], columns: Optional[List[str]]) -> str:
+    """Item 13: the rejection feedback an agent sees previously forwarded only the judge model's own
+    raw free-text reasoning verbatim -- which, lacking real evidence of what the judge actually saw,
+    could itself be misleading (e.g. steering the agent to literally say "the value column ..." in
+    its answer). Prefixing a factual summary of what evidence the judge call was actually given lets
+    the agent (and a human reading the ledger) tell a genuine judge miss from the judge simply having
+    no definition/column evidence to go on."""
+    bits = [f"metric={metric or 'none'}", f"definition_file={'yes' if definition_content else 'no'}"]
+    bits.append(f"columns={list(columns)}" if columns else "columns=none")
+    return ", ".join(bits)
+
+
 def _verify_judge(
     artifact: Dict[str, Any], spec: Dict[str, Any], *, columns: Optional[List[str]] = None,
+    metric: Optional[str] = None, definition_content: Optional[str] = None,
     ledger: Optional[str] = None, ledger_options: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     criterion = spec["criterion"]
     minimum_score = float(spec.get("minimum_score", 0.7))
     model = spec.get("model", "gpt-4o-mini")
     api_key_env_var = spec.get("api_key_env_var")
-    prompt = _build_judge_prompt(artifact, criterion, columns)
+    prompt = _build_judge_prompt(artifact, criterion, columns, metric=metric, definition_content=definition_content)
     cache_key = _judge_cache_key(model, prompt)
+    evidence = _judge_evidence_summary(metric, definition_content, columns)
 
     cache = None
     if ledger:
@@ -817,7 +911,7 @@ def _verify_judge(
         score = max(0.0, min(1.0, float(cached.get("score", 0.0))))
         reasoning = str(cached.get("reasoning", ""))
         passed = score >= minimum_score
-        return {"passed": passed, "detail": f"score={score:.2f} (min {minimum_score:.2f}, cached): {reasoning}"}
+        return {"passed": passed, "detail": f"score={score:.2f} (min {minimum_score:.2f}, cached) [evidence: {evidence}]: {reasoning}"}
 
     try:
         from litellm import completion
@@ -844,7 +938,7 @@ def _verify_judge(
     if cache:
         cache.cache_set(cache_key, {"score": score, "reasoning": reasoning})
     passed = score >= minimum_score
-    return {"passed": passed, "detail": f"score={score:.2f} (min {minimum_score:.2f}): {reasoning}"}
+    return {"passed": passed, "detail": f"score={score:.2f} (min {minimum_score:.2f}) [evidence: {evidence}]: {reasoning}"}
 
 
 def _effective_judge_enabled(configured: bool) -> bool:
@@ -907,6 +1001,15 @@ def _verify_all(
     blocking_already_failed = any(
         not v["passed"] for name, v in results.items() if severities.get(name, "blocking") == "blocking"
     )
+    # Item 13: fetched lazily, only when a judge might actually run, since a GitHub-mode fetch is a
+    # real network call -- never paid for when no judge_verifiers are configured or a blocking
+    # deterministic verifier already failed (the judge is skipped in that case anyway, below).
+    judge_metric: Optional[str] = None
+    judge_definition_content: Optional[str] = None
+    if judge_verifiers and judge_enabled and not blocking_already_failed:
+        judge_metric = artifact.get("metric")
+        definition_path = effective_metric_definitions.get(judge_metric) if judge_metric else None
+        judge_definition_content = _fetch_metric_definition_content(judge_metric, definition_path, metric_definitions_source)
     for spec in (judge_verifiers or []):
         name = spec["name"]
         if not judge_enabled:
@@ -918,7 +1021,10 @@ def _verify_all(
                 "detail": "skipped: a blocking-severity deterministic verifier already failed; judge not invoked",
             }
             continue
-        results[name] = _verify_judge(artifact, spec, columns=reproduction_columns, ledger=ledger, ledger_options=ledger_options)
+        results[name] = _verify_judge(
+            artifact, spec, columns=reproduction_columns, metric=judge_metric,
+            definition_content=judge_definition_content, ledger=ledger, ledger_options=ledger_options,
+        )
     return results, current_sha
 
 
@@ -955,6 +1061,14 @@ def _compute_flavor(verdicts: Dict[str, Dict[str, Any]], severities: Dict[str, s
     if any(severities.get(n, "blocking") == "blocking" for n in failed):
         return "failure"
     return "warning"
+
+
+def _is_honest_unverified(artifact: Dict[str, Any]) -> bool:
+    """Item 15's `allow_unverified_when_honest` escape hatch only ever applies to THIS shape: the
+    artifact declares it could not verify (`no_definition_reason` set) AND states no number at all
+    (`numbers_cited` empty). An artifact that stated ANY number is always held to full verification,
+    honest reason or not -- the gate still fails it exactly as before."""
+    return bool(artifact.get("no_definition_reason")) and not (artifact.get("numbers_cited") or [])
 
 
 _FLAVOR_ICONS = {"success": "✅", "warning": "⚠️", "failure": "❌"}
@@ -1305,6 +1419,18 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
         default_factory=lambda: ["run_query", "run_metric"],
         description="'tool_calls'-mode gated assets only. Substrings matched via str.endswith(...) against each tool_calls entry's namespaced 'tool' value (e.g. 'context_analyst_sql_tools__run_query' matches 'run_query'). A match means this run needed an artifact.",
     )
+    allow_unverified_when_honest: bool = Field(
+        default=False,
+        description=(
+            "Default False (back-compat): an artifact that failed verification always fails the "
+            "gate, period. True: the gate also passes a run whose LATEST artifact honestly reports "
+            "it could not verify -- `no_definition_reason` is set AND `numbers_cited` is empty -- "
+            "even if that artifact's own verdict is otherwise 'failure' (e.g. missing "
+            "context_commit). An artifact that states ANY number is never covered by this escape "
+            "hatch and is still held to full verification; this only ever lets an honest "
+            "'I could not verify this' reply through, never an unverified NUMBER."
+        ),
+    )
 
     ledger: str = Field(description="fsspec URL for the artifact ledger root (e.g. 's3://bucket/prefix', or a local path).")
     ledger_options: Optional[Dict[str, Any]] = Field(default=None, description="Extra fsspec storage_options (endpoint_url, key/secret, nested client_kwargs -- e.g. a MinIO-style S3-compatible override). A bare region_name is mapped into client_kwargs.region_name automatically (s3fs itself ignores a top-level region_name).")
@@ -1454,6 +1580,7 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
         verifier_severity = self.verifier_severity
         judge_enabled = self.judge_enabled
         gated_tool_patterns = list(self.gated_tool_patterns)
+        allow_unverified_when_honest = self.allow_unverified_when_honest
         severities = _resolve_severities(self.verifier_severity, judge_specs)
 
         verifier_names = list(_BUILT_IN_VERIFIER_NAMES) + [j["name"] for j in judge_specs]
@@ -1564,29 +1691,52 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
                 return None
             return getattr(mat.metadata[key], "value", None)
 
-        def _accepted_artifact_ids_for_run(run_id: str, log) -> List[str]:
-            store = _CheckpointLedger(ledger_url, ledger_options)
-            accepted_ids: List[str] = []
+        def _latest_entry_for_run(run_id: str, store: "_CheckpointLedger"):
+            """The run's own ledger entries, newest-last by artifact_id -- artifact_id's own
+            `{utc timestamp}-{uuid}` prefix sorts chronologically, so a plain string sort finds the
+            latest. Item 14: only the LATEST submission for a run matters for the gate's pass/fail
+            decision (an agent resubmitting after a rejection supersedes its earlier attempt, it
+            never supplements it), so re-verifying every PRIOR attempt too -- the real reported bug,
+            a 3-submission run taking 46s in the gate -- was pure wasted judge/reproduction calls on
+            entries the gate was never going to use anyway. Returns (artifact_id, entry) or None."""
+            candidates = []
             for rid in store.list_ids():
                 try:
                     entry = store.get(rid)
                 except Exception:  # noqa: BLE001
                     continue
-                if entry.get("run_id") != run_id:
-                    continue
-                verdicts, _ = _verify_all(
-                    entry["artifact"], metric_definitions=metric_definitions, metric_definitions_source=metric_definitions_source,
-                    reproduction_source=reproduction_source,
-                    context_sha_source=context_sha_source, judge_verifiers=judge_specs,
-                    verifier_severity=verifier_severity, judge_enabled=judge_enabled,
-                    ledger=ledger_url, ledger_options=ledger_options, log=log,
-                )
-                # An artifact counts as accepted for gate purposes the same way it would materialize:
-                # flavor != 'failure' -- a warning-severity verifier failing (e.g. the judge) never
-                # blocks the gate by itself, only a blocking-severity failure does.
-                if _compute_flavor(verdicts, severities) != "failure":
-                    accepted_ids.append(rid)
-            return accepted_ids
+                if entry.get("run_id") == run_id:
+                    candidates.append((rid, entry))
+            if not candidates:
+                return None
+            candidates.sort(key=lambda pair: pair[0])
+            return candidates[-1]
+
+        def _accepted_artifact_ids_for_run(run_id: str, log) -> Tuple[List[str], bool]:
+            """Returns (accepted_artifact_ids, honest_unverified) -- the latter True only when the
+            gate passed via `allow_unverified_when_honest`'s honest-but-unverified escape hatch
+            (item 15), so the gate's own description can say so plainly instead of claiming full
+            verification happened."""
+            store = _CheckpointLedger(ledger_url, ledger_options)
+            latest = _latest_entry_for_run(run_id, store)
+            if latest is None:
+                return [], False
+            rid, entry = latest
+            verdicts, _ = _verify_all(
+                entry["artifact"], metric_definitions=metric_definitions, metric_definitions_source=metric_definitions_source,
+                reproduction_source=reproduction_source,
+                context_sha_source=context_sha_source, judge_verifiers=judge_specs,
+                verifier_severity=verifier_severity, judge_enabled=judge_enabled,
+                ledger=ledger_url, ledger_options=ledger_options, log=log,
+            )
+            # An artifact counts as accepted for gate purposes the same way it would materialize:
+            # flavor != 'failure' -- a warning-severity verifier failing (e.g. the judge) never
+            # blocks the gate by itself, only a blocking-severity failure does.
+            if _compute_flavor(verdicts, severities) != "failure":
+                return [rid], False
+            if allow_unverified_when_honest and _is_honest_unverified(entry["artifact"]):
+                return [rid], True
+            return [], False
 
         def _make_checkpoint_gate(gated_key: dg.AssetKey, mode: str):
             """One AssetCheckSpec per gated asset -- same shared ledger/metric registry gates every
@@ -1614,11 +1764,12 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
                 run_id = rec.run_id
 
                 if mode == "always_require_artifact":
-                    accepted_ids = _accepted_artifact_ids_for_run(run_id, context.log.warning)
+                    accepted_ids, honest_unverified = _accepted_artifact_ids_for_run(run_id, context.log.warning)
                     passed = bool(accepted_ids)
                     description = (
-                        f"accepted artifact(s) for run {run_id}: {accepted_ids}" if passed
-                        else f"no accepted checkpoint artifact for run {run_id}"
+                        f"accepted artifact(s) for run {run_id}: {accepted_ids}"
+                        + (" (honestly reported unverifiable, no number stated)" if honest_unverified else "")
+                        if passed else f"no accepted checkpoint artifact for run {run_id}"
                     )
                     return dg.AssetCheckResult(
                         passed=passed, severity=dg.AssetCheckSeverity.ERROR if not passed else dg.AssetCheckSeverity.WARN,
@@ -1633,11 +1784,15 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
                         passed=True, description="no gated tool call in this run; no artifact required",
                         metadata={"run_id": run_id, "gated_calls": 0},
                     )
-                accepted_ids = _accepted_artifact_ids_for_run(run_id, context.log.warning)
+                accepted_ids, honest_unverified = _accepted_artifact_ids_for_run(run_id, context.log.warning)
                 passed = bool(accepted_ids)
                 description = (
                     f"{len(matched)} gated tool call(s) in run {run_id}; "
-                    + (f"accepted artifact(s): {accepted_ids}" if passed else "no accepted checkpoint artifact for this run")
+                    + (
+                        f"accepted artifact(s): {accepted_ids}"
+                        + (" (honestly reported unverifiable, no number stated)" if honest_unverified else "")
+                        if passed else "no accepted checkpoint artifact for this run"
+                    )
                 )
                 return dg.AssetCheckResult(
                     passed=passed, severity=dg.AssetCheckSeverity.ERROR if not passed else dg.AssetCheckSeverity.WARN,

@@ -42,6 +42,14 @@
       "required": false,
       "ui:widget": "list"
     },
+    "allow_unverified_when_honest": {
+      "type": "boolean",
+      "label": "Allow Unverified When Honest",
+      "required": false,
+      "default": false,
+      "ui:widget": "checkbox",
+      "description": "Default False (back-compat): an artifact that failed verification always fails the gate, period. True: the gate also passes a run whose LATEST artifact honestly reports it could not verify -- `no_definition_reason` is set AND `numbers_cited` is empty -- even if that artifact's own verdict is otherwise 'failure' (e.g. missing context_commit). An artifact that states ANY number is never covered by this escape hatch and is still held to full verification; this only ever lets an honest 'I could not verify this' reply through, never an unverified NUMBER."
+    },
     "ledger": {
       "type": "string",
       "label": "Ledger",

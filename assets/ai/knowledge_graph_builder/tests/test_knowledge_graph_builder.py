@@ -666,6 +666,38 @@ def test_write_graph_networkx_upsert_creates_file_with_expected_shape(mod, tmp_p
     assert edge_data["source_ids"] == ["d1"]
 
 
+def test_write_graph_networkx_path_accepts_a_real_fsspec_url(mod, tmp_path):
+    """Real reported bug (Hooli feedback item 11): networkx's path used to go straight through
+    builtin open(), which can't address S3/GCS/etc on Dagster+ Hybrid. `path` is now routed
+    through fsspec.core.url_to_fs -- proven here with a real 'file://' URL (not just a bare
+    local path, which every other test in this file already exercises and wouldn't by itself
+    prove the fsspec code path is actually being used)."""
+    path = f"file://{tmp_path}/kg.json"
+    df = pd.DataFrame([
+        {"doc_id": "d1", "chunk_id": "c1", "content_hash": "h1", "subject": "Alice", "subject_type": "PERSON",
+         "relation": "works_at", "object": "Acme", "object_type": "ORG", "confidence": 0.9, "evidence": "ev1"},
+    ])
+    mod._do_write_graph(df, {"provider": "networkx", "path": path}, "doc_id", _Logger(), partitioned=False)
+    assert os.path.exists(tmp_path / "kg.json")  # fsspec's LocalFileSystem resolved to the real plain path
+
+    g = mod._build_networkx_graph(path)
+    assert g.has_edge("Alice", "Acme")
+    edge_data = list(g.get_edge_data("Alice", "Acme").values())[0]
+    assert edge_data["chunk_ids"] == ["c1"]
+    assert edge_data["source_ids"] == ["d1"]
+
+    # A second write (upsert) must read back through the same fsspec path, not silently start
+    # a fresh graph -- proves _build_networkx_graph's fs.exists()/fs.open() round-trip, not just write.
+    df2 = pd.DataFrame([
+        {"doc_id": "d2", "chunk_id": "c2", "content_hash": "h2", "subject": "Bob", "subject_type": "PERSON",
+         "relation": "works_at", "object": "Acme", "object_type": "ORG", "confidence": 0.8, "evidence": "ev2"},
+    ])
+    mod._do_write_graph(df2, {"provider": "networkx", "path": path}, "doc_id", _Logger(), partitioned=False)
+    g2 = mod._build_networkx_graph(path)
+    assert g2.has_edge("Alice", "Acme")  # survived from the first write
+    assert g2.has_edge("Bob", "Acme")
+
+
 def test_write_graph_seeds_node_aliases_from_resolves_computed_aliases(mod, tmp_path):
     """Real bug: write_graph used to seed every node's aliases with just {name} (the FINAL
     canonical name only) regardless of what resolve had already merged -- resolve's own alias

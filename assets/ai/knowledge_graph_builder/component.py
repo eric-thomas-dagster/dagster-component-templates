@@ -53,10 +53,13 @@ Op coverage:
                 by an LLM adjudication call per candidate pair before
                 merging. `min_mentions` drops entities (and their triples)
                 seen fewer times than this across the whole run.
-- write_graph:  provider='networkx' (a local JSON file -- GraphML is not
-                supported: its string-only attributes can't round-trip the
-                list-valued provenance fields below without lossy
-                flattening), 'neo4j', or 'falkordb'. `sync_mode`: 'upsert'
+- write_graph:  provider='networkx' (a JSON file at `path`, any fsspec URL --
+                's3://bucket/key.json', 'file:///...', or a plain local path,
+                so the graph store can live on S3/GCS/etc on Dagster+ Hybrid,
+                not only local disk. GraphML is not supported: its
+                string-only attributes can't round-trip the list-valued
+                provenance fields below without lossy flattening), 'neo4j',
+                or 'falkordb'. `sync_mode`: 'upsert'
                 (default, add/update only), 'replace_sources' (also remove
                 triples whose source rows are in this run but that this run
                 no longer produces -- a shrunk document stops leaving stale
@@ -1624,19 +1627,32 @@ def _edge_key(subject: str, relation: str, obj: str) -> str:
 
 
 def _build_networkx_graph(path: str):
+    """`path` is any fsspec URL ('s3://bucket/key.json', 'file:///...', or a plain local path --
+    confirmed against the same `fsspec.core.url_to_fs(path)` convention checkpoint's own
+    `_resolve_context_sha(kind='file')` uses), so the graph store can live on S3/GCS/etc on
+    Dagster+ Hybrid, not only on local disk."""
+    import fsspec
     import networkx as nx
-    if not os.path.exists(path):
+    fs, p = fsspec.core.url_to_fs(path)
+    if not fs.exists(p):
         return nx.MultiDiGraph()
-    with open(path) as f:
+    with fs.open(p, "r") as f:
         data = json.load(f)
     return nx.node_link_graph(data, directed=True, multigraph=True, edges="edges")
 
 
 def _save_networkx_graph(g, path: str) -> None:
+    import fsspec
     import networkx as nx
     data = nx.node_link_data(g, edges="edges")
-    os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
-    with open(path, "w") as f:
+    fs, p = fsspec.core.url_to_fs(path)
+    parent = p.rsplit("/", 1)[0] if "/" in p else ""
+    if parent:
+        try:
+            fs.makedirs(parent, exist_ok=True)
+        except Exception:  # noqa: BLE001 -- some fsspec filesystems (memory://, s3) don't need/support this
+            pass
+    with fs.open(p, "w") as f:
         json.dump(data, f)
 
 
@@ -2145,7 +2161,8 @@ class KnowledgeGraphBuilderComponent(Component, Model, Resolvable):
             "review_output_path: str, required when review_margin is set -- JSONL file path, appended to), "
             "'write_graph' (provider: networkx|neo4j|falkordb, sync_mode: upsert|replace_sources|replace_all, "
             "prune_missing_sources: bool -- unlike replace_sources, also deletes edges whose sources "
-            "have vanished from this run entirely; refused when partitioned). "
+            "have vanished from this run entirely; refused when partitioned; provider='networkx's `path` "
+            "is any fsspec URL, e.g. 's3://bucket/key.json', not only a local path). "
             "execution_mode='sql' instead requires exactly [extract, write_graph(provider=sql_tables)] "
             "-- see `execution_mode`."
         )

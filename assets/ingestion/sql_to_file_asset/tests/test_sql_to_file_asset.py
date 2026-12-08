@@ -173,14 +173,35 @@ def test_run_window_exclude_dates_other_date_still_in_window(mod):
 
 
 def test_run_window_exclude_dates_rejects_unrecognized_value(mod):
-    # A named-calendar-rule string (not a real date, not supported) used to be silently
-    # accepted and then silently excluded nothing at runtime. It must now raise at
+    # A truly unrecognized string (not a real date, not a supported named rule) used to be
+    # silently accepted and then silently excluded nothing at runtime. It must now raise at
     # config-resolution time instead.
-    with pytest.raises(Exception, match="last_business_day"):
+    with pytest.raises(Exception, match="not_a_real_rule"):
         mod.SqlToFileAssetComponent(
             asset_key="x", query="SELECT 1", sink_path="/tmp/x.csv", sink_format="csv",
-            dry_run=True, run_window_exclude_dates=["last_business_day"],
+            dry_run=True, run_window_exclude_dates=["not_a_real_rule"],
         )
+
+
+@pytest.mark.parametrize(
+    "rule",
+    ["last_business_day", "first_business_day", "month_end", "month_start", "weekend"],
+)
+def test_run_window_exclude_dates_accepts_named_rules(mod, rule):
+    mod.SqlToFileAssetComponent(
+        asset_key="x", query="SELECT 1", sink_path="/tmp/x.csv", sink_format="csv",
+        dry_run=True, run_window_exclude_dates=[rule],
+    )
+
+
+def test_run_window_named_rule_weekend_skips(mod):
+    ts = 1718452800.0  # 2024-06-15 12:00:00 UTC, a Saturday
+    assert mod._is_in_run_window(ts, "00:00-23:59 UTC", exclude_dates=["weekend"]) is False
+
+
+def test_run_window_named_rule_weekend_does_not_skip_weekday(mod):
+    ts = 1718798400.0  # 2024-06-19 12:00:00 UTC, a Wednesday
+    assert mod._is_in_run_window(ts, "00:00-23:59 UTC", exclude_dates=["weekend"]) is True
 
 
 def test_partition_key_templated_into_sink_path(mod, tmp_path, monkeypatch):

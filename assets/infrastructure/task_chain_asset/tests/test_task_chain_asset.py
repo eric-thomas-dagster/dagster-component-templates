@@ -414,14 +414,40 @@ def test_run_window_exclude_dates_other_date_still_runs(mod, tmp_path):
 
 
 def test_run_window_exclude_dates_rejects_unrecognized_value(mod):
-    # A named-calendar-rule string (not a real date, not supported) used to be silently
-    # accepted and then silently excluded nothing at runtime. It must now raise at
+    # A truly unrecognized string (not a real date, not a supported named rule) used to be
+    # silently accepted and then silently excluded nothing at runtime. It must now raise at
     # config-resolution time instead.
-    with pytest.raises(Exception, match="last_business_day"):
+    with pytest.raises(Exception, match="not_a_real_rule"):
         mod.TaskChainAssetComponent(
-            asset_key="infra/t", run_window_exclude_dates=["last_business_day"],
+            asset_key="infra/t", run_window_exclude_dates=["not_a_real_rule"],
             steps=[{"id": "a", "type": "command", "command": "echo hi"}],
         )
+
+
+@pytest.mark.parametrize(
+    "rule",
+    ["last_business_day", "first_business_day", "month_end", "month_start", "weekend"],
+)
+def test_run_window_exclude_dates_accepts_named_rules(mod, rule):
+    mod.TaskChainAssetComponent(
+        asset_key="infra/t", run_window_exclude_dates=[rule],
+        steps=[{"id": "a", "type": "command", "command": "echo hi"}],
+    )
+
+
+def test_run_window_named_rule_weekend_skips(mod, tmp_path, monkeypatch):
+    import time
+    from datetime import datetime, timezone
+    marker = tmp_path / "ran.txt"
+    saturday_ts = datetime(2026, 2, 28, 12, 0, tzinfo=timezone.utc).timestamp()  # a Saturday
+    monkeypatch.setattr(time, "time", lambda: saturday_ts)
+    component = mod.TaskChainAssetComponent(
+        asset_key="infra/t", run_window="00:00-23:59 UTC", run_window_exclude_dates=["weekend"],
+        steps=[{"id": "a", "type": "command", "command": f"touch {marker}"}],
+    )
+    result, _ = _materialize(component)
+    assert result.success  # skip, not fail
+    assert not marker.exists()
 
 
 def test_run_window_unset_always_runs(mod, tmp_path):

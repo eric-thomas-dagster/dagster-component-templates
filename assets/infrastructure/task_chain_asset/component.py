@@ -215,6 +215,9 @@ def _build_partitions_def(
 # sensors/event_automation's own business_hours_only parser/checker, same format and same
 # fail-open-on-malformed-input behavior, just renamed for this field's own name)
 _WEEKDAY_MAP = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
+_NAMED_EXCLUDE_RULES = frozenset(
+    {"last_business_day", "first_business_day", "month_end", "month_start", "weekend"}
+)
 
 
 def _parse_run_window(spec: str) -> Tuple[int, int, str, Optional[List[int]]]:
@@ -239,11 +242,38 @@ def _parse_run_window(spec: str) -> Tuple[int, int, str, Optional[List[int]]]:
     return start_min, end_min, tz_name, weekdays
 
 
+def _date_matches_named_exclude_rule(local: datetime, rule: str) -> bool:
+    """True if local's resolved-tz calendar date matches a recurring named exclusion rule
+    (evaluated fresh every call against local's own year/month -- never a one-off date)."""
+    import calendar
+
+    if rule == "weekend":
+        return local.weekday() >= 5  # Sat=5, Sun=6
+    last_day = calendar.monthrange(local.year, local.month)[1]
+    if rule == "month_start":
+        return local.day == 1
+    if rule == "month_end":
+        return local.day == last_day
+    if rule == "first_business_day":
+        day = 1
+        while local.replace(day=day).weekday() >= 5:
+            day += 1
+        return local.day == day
+    if rule == "last_business_day":
+        day = last_day
+        while local.replace(day=day).weekday() >= 5:
+            day -= 1
+        return local.day == day
+    return False
+
+
 def _is_in_run_window(now_ts: float, spec: str, exclude_dates: Optional[List[str]] = None) -> bool:
     """True if now_ts falls in the daily window (and optional day-of-week list), and its
-    resolved-tz calendar date is not in exclude_dates (ISO 'YYYY-MM-DD' strings -- e.g.
-    holidays, month-end blackout days). Fails open (returns True -- never blocks) on a
-    malformed spec or any unexpected error."""
+    resolved-tz calendar date is not excluded by exclude_dates -- each entry is either a
+    literal ISO 'YYYY-MM-DD' date (e.g. a one-off holiday) or one of the named recurring
+    rules in _NAMED_EXCLUDE_RULES (e.g. 'month_end', 'last_business_day', 'weekend'), each
+    re-evaluated against the current month/week rather than a fixed date. Fails open (returns
+    True -- never blocks) on a malformed spec or any unexpected error."""
     try:
         start_min, end_min, tz_name, weekdays = _parse_run_window(spec)
     except Exception:
@@ -255,8 +285,14 @@ def _is_in_run_window(now_ts: float, spec: str, exclude_dates: Optional[List[str
         except Exception:
             tz = timezone.utc
         local = datetime.fromtimestamp(now_ts, tz=tz)
-        if exclude_dates and local.strftime("%Y-%m-%d") in exclude_dates:
-            return False
+        if exclude_dates:
+            today = local.strftime("%Y-%m-%d")
+            for entry in exclude_dates:
+                if entry in _NAMED_EXCLUDE_RULES:
+                    if _date_matches_named_exclude_rule(local, entry):
+                        return False
+                elif entry == today:
+                    return False
         cur_min = local.hour * 60 + local.minute
         if weekdays is not None and local.weekday() not in weekdays:
             return False
@@ -269,22 +305,26 @@ def _is_in_run_window(now_ts: float, spec: str, exclude_dates: Optional[List[str
 
 def _assert_valid_run_window_exclude_dates(exclude_dates):
     """Rejects a run_window_exclude_dates entry that isn't a real, parseable 'YYYY-MM-DD'
-    date -- confirmed real-world gap: an unrecognized value (e.g. a named-calendar-rule
-    string like 'last_business_day', which this field does NOT support) was silently
-    ACCEPTED at config time and then matched nothing in _is_in_run_window's plain string
-    equality check, so it silently excluded nothing at runtime -- no error, no warning.
-    Named/relative calendar rules are explicitly out of scope here; this only rejects
-    genuinely invalid/unrecognized values instead of silently ignoring them."""
+    date or one of the supported named recurring rules (e.g. a typo'd rule name) -- confirmed
+    real-world gap: an unrecognized value was silently ACCEPTED at config time and then
+    matched nothing in _is_in_run_window's checks, so it silently excluded nothing at runtime
+    -- no error, no warning. Named/relative calendar rules (last_business_day,
+    first_business_day, month_end, month_start, weekend) ARE supported -- each is resolved
+    fresh every run against the asset's current month/week, recurring, not a one-off date."""
     for d in exclude_dates or []:
         if not isinstance(d, str):
-            raise ValueError(f"run_window_exclude_dates entries must be ISO 'YYYY-MM-DD' date strings, got {d!r}")
+            raise ValueError(
+                f"run_window_exclude_dates entries must be ISO 'YYYY-MM-DD' date strings or "
+                f"one of {sorted(_NAMED_EXCLUDE_RULES)}, got {d!r}"
+            )
+        if d in _NAMED_EXCLUDE_RULES:
+            continue
         try:
             datetime.strptime(d, "%Y-%m-%d")
         except ValueError:
             raise ValueError(
-                f"run_window_exclude_dates: {d!r} is not a valid 'YYYY-MM-DD' date. "
-                "Named/relative calendar rules (e.g. 'last_business_day', 'month_end') are "
-                "not supported -- only literal ISO dates."
+                f"run_window_exclude_dates: {d!r} is not a valid 'YYYY-MM-DD' date or one of "
+                f"the supported named rules {sorted(_NAMED_EXCLUDE_RULES)}."
             )
 # END run_window
 
@@ -342,9 +382,11 @@ class TaskChainAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     run_window_exclude_dates: Optional[List[str]] = Field(
         default=None,
         description=(
-            "ISO dates ('YYYY-MM-DD') excluded from run_window even if the time-of-day/"
-            "day-of-week otherwise matches (e.g. holidays, month-end blackout days). Dates "
-            "are matched against run_window's own timezone. Ignored if run_window is unset."
+            "Dates excluded from run_window even if the time-of-day/day-of-week otherwise "
+            "matches: either a literal ISO date ('YYYY-MM-DD', e.g. a one-off holiday) or a "
+            "named recurring rule -- 'last_business_day', 'first_business_day', 'month_end', "
+            "'month_start', 'weekend' -- re-evaluated every run against the current month/"
+            "week. Matched against run_window's own timezone. Ignored if run_window is unset."
         ),
     )
     dry_run: bool = Field(

@@ -166,7 +166,7 @@ be forcibly killed), but the Dagster step fails and moves on once the deadline p
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `run_window` | `str` | — | 'HH:MM-HH:MM tz [day,day,...]' (e.g. '09:00-17:00 America/New_York mon,tue,wed,thu,fri'). Outside this window, the asset SKIPS cleanly instead of running or failing -- no steps execute, and real downstream dependents ski… _(full docs in schema.json + component README)_ |
-| `run_window_exclude_dates` | `List[str]` | — | ISO dates ('YYYY-MM-DD') excluded from run_window even if the time-of-day/day-of-week otherwise matches (e.g. holidays, month-end blackout days). Dates are matched against run_window's own timezone. Ignored if run_window is unset. |
+| `run_window_exclude_dates` | `List[str]` | — | Dates excluded from run_window even if the time-of-day/day-of-week otherwise matches: either a literal ISO date ('YYYY-MM-DD', e.g. a one-off holiday) or a named recurring rule -- 'last_business_day', 'first_business_day… _(full docs in schema.json + component README)_ |
 | `dry_run` | `bool` | `false` | If True, log every step's 'would run' summary (the fully-resolved command/sql/callable) and skip executing any of them -- no subprocess, no SQL, no callable invocation. Output metadata always includes dry_run so a materi… _(full docs in schema.json + component README)_ |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (partition_type='dynamic'). |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only. |

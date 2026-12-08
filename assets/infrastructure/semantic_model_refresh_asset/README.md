@@ -138,7 +138,7 @@ several assets") for a `template_vars_module` example.
 | `max_wait_seconds` | `int` | `3600` | Max seconds to wait for the refresh to finish before raising a timeout error (Dagster-side; distinct from request_timeout). |
 | `dry_run` | `bool` | `false` | Log what would be triggered and skip opening a connection entirely -- no token is acquired, no REST call is made. |
 | `run_window` | `str` | — | 'HH:MM-HH:MM tz [day,day,...]' (e.g. '22:00-05:00 Europe/Berlin mon,tue,wed,thu,fri'). Outside this window, the asset SKIPS cleanly instead of triggering -- no refresh is started, and real downstream dependents skip too… _(full docs in schema.json + component README)_ |
-| `run_window_exclude_dates` | `List[str]` | — | ISO dates ('YYYY-MM-DD') excluded from run_window even if the time-of-day/day-of-week otherwise matches (e.g. holidays, month-end blackout days). Dates are matched against run_window's own timezone. Ignored if run_window is unset. |
+| `run_window_exclude_dates` | `List[str]` | — | Dates excluded from run_window even if the time-of-day/day-of-week otherwise matches: either a literal ISO date ('YYYY-MM-DD', e.g. a one-off holiday) or a named recurring rule -- 'last_business_day', 'first_business_day… _(full docs in schema.json + component README)_ |
 | `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent refreshes sharing the same pool name. |
 
 [//]: # (FIELDS:END)

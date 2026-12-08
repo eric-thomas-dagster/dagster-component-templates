@@ -260,11 +260,90 @@ def test_run_window_exclude_dates_other_date_still_runs(mod):
 
 
 def test_run_window_exclude_dates_rejects_unrecognized_value(mod):
-    # A named-calendar-rule string (not a real date, not supported) used to be silently
-    # accepted and then silently excluded nothing at runtime. It must now raise at
+    # A truly unrecognized string (not a real date, not a supported named rule) used to be
+    # silently accepted and then silently excluded nothing at runtime. It must now raise at
     # config-resolution time instead.
-    with pytest.raises(Exception, match="last_business_day"):
-        _comp(mod, sql="SELECT 1", run_window_exclude_dates=["last_business_day"])
+    with pytest.raises(Exception, match="not_a_real_rule"):
+        _comp(mod, sql="SELECT 1", run_window_exclude_dates=["not_a_real_rule"])
+
+
+@pytest.mark.parametrize(
+    "rule",
+    ["last_business_day", "first_business_day", "month_end", "month_start", "weekend"],
+)
+def test_run_window_exclude_dates_accepts_named_rules(mod, rule):
+    # All 5 named recurring-exclusion rules must be accepted at config-resolution time.
+    _comp(mod, sql="SELECT 1", run_window_exclude_dates=[rule])
+
+
+def test_named_exclude_rule_weekend(mod):
+    from datetime import datetime, timezone
+
+    # 2026-02-28 is a Saturday, 2026-02-02 is a Monday.
+    saturday = datetime(2026, 2, 28, 12, 0, tzinfo=timezone.utc)
+    monday = datetime(2026, 2, 2, 12, 0, tzinfo=timezone.utc)
+    assert mod._date_matches_named_exclude_rule(saturday, "weekend") is True
+    assert mod._date_matches_named_exclude_rule(monday, "weekend") is False
+
+
+def test_named_exclude_rule_month_start_and_end(mod):
+    from datetime import datetime, timezone
+
+    # Feb 2026 has 28 days.
+    first = datetime(2026, 2, 1, 0, 0, tzinfo=timezone.utc)
+    last = datetime(2026, 2, 28, 0, 0, tzinfo=timezone.utc)
+    middle = datetime(2026, 2, 15, 0, 0, tzinfo=timezone.utc)
+    assert mod._date_matches_named_exclude_rule(first, "month_start") is True
+    assert mod._date_matches_named_exclude_rule(middle, "month_start") is False
+    assert mod._date_matches_named_exclude_rule(last, "month_end") is True
+    assert mod._date_matches_named_exclude_rule(middle, "month_end") is False
+
+
+def test_named_exclude_rule_first_and_last_business_day(mod):
+    from datetime import datetime, timezone
+
+    # Feb 2026: Feb 1 is a Sunday, Feb 28 is a Saturday -- so first/last business day are
+    # NOT the same as month_start/month_end, a stronger test than a month with no weekend
+    # edge at either boundary.
+    feb1_sunday = datetime(2026, 2, 1, 0, 0, tzinfo=timezone.utc)
+    feb2_monday = datetime(2026, 2, 2, 0, 0, tzinfo=timezone.utc)
+    feb27_friday = datetime(2026, 2, 27, 0, 0, tzinfo=timezone.utc)
+    feb28_saturday = datetime(2026, 2, 28, 0, 0, tzinfo=timezone.utc)
+
+    assert mod._date_matches_named_exclude_rule(feb1_sunday, "first_business_day") is False
+    assert mod._date_matches_named_exclude_rule(feb2_monday, "first_business_day") is True
+    assert mod._date_matches_named_exclude_rule(feb27_friday, "last_business_day") is True
+    assert mod._date_matches_named_exclude_rule(feb28_saturday, "last_business_day") is False
+
+    # May 2027: May 1 is a Saturday, May 31 is a Monday -- first business day shifts forward
+    # (skips Sat+Sun), last business day coincides with month_end since the 31st is already
+    # a weekday.
+    may1_saturday = datetime(2027, 5, 1, 0, 0, tzinfo=timezone.utc)
+    may3_monday = datetime(2027, 5, 3, 0, 0, tzinfo=timezone.utc)
+    may31_monday = datetime(2027, 5, 31, 0, 0, tzinfo=timezone.utc)
+
+    assert mod._date_matches_named_exclude_rule(may1_saturday, "first_business_day") is False
+    assert mod._date_matches_named_exclude_rule(may3_monday, "first_business_day") is True
+    assert mod._date_matches_named_exclude_rule(may31_monday, "last_business_day") is True
+
+
+def test_run_window_named_rule_skips_materialization_end_to_end(mod, monkeypatch):
+    # Integration-level proof: a "weekend" exclude rule actually skips materialization when
+    # "now" (mocked) falls on a Saturday, through the real build_defs/materialize path.
+    import time
+
+    saturday_ts = __import__("datetime").datetime(
+        2026, 2, 28, 12, 0, tzinfo=__import__("datetime").timezone.utc
+    ).timestamp()
+    monkeypatch.setattr(time, "time", lambda: saturday_ts)
+
+    conn = FakeConn()
+    asset_def = _comp(
+        mod, sql="SELECT 1", run_window="00:00-23:59 UTC", run_window_exclude_dates=["weekend"]
+    ).build_defs(None).assets[0]
+    result = dg.materialize([asset_def], resources={"db": RawConnectionResource(conn)})
+    assert result.success  # skip, not fail
+    assert conn.executed == []
 
 
 def test_run_window_unset_always_runs(mod):

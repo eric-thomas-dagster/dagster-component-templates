@@ -114,7 +114,7 @@ At least one source must resolve `to` and `subject`, or the asset fails clearly 
 | `attachment_paths` | `List[str]` | — | Local file paths to attach, read and attached at materialization time. MIME type is guessed from the file extension. |
 | `dry_run` | `bool` | `false` | Log what would be sent (recipients, subject, attachment paths) and skip the actual send -- no resource is looked up, nothing goes over the network. Output metadata always includes dry_run so a materialization history sho… _(full docs in schema.json + component README)_ |
 | `run_window` | `str` | — | 'HH:MM-HH:MM tz [day,day,...]' (e.g. '09:00-17:00 America/New_York mon,tue,wed,thu,fri'). Outside this window, the asset SKIPS cleanly instead of sending or failing -- no email goes out. Checked once per materialization… _(full docs in schema.json + component README)_ |
-| `run_window_exclude_dates` | `List[str]` | — | ISO dates ('YYYY-MM-DD') excluded from run_window even if the time-of-day/day-of-week otherwise matches (e.g. holidays, month-end blackout days). Dates are matched against run_window's own timezone. Ignored if run_window is unset. |
+| `run_window_exclude_dates` | `List[str]` | — | Dates excluded from run_window even if the time-of-day/day-of-week otherwise matches: either a literal ISO date ('YYYY-MM-DD', e.g. a one-off holiday) or a named recurring rule -- 'last_business_day', 'first_business_day… _(full docs in schema.json + component README)_ |
 | `pool` | `str` | — | Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name, e.g. an SMTP-server connection-rate cap). The pool's own slot count is conf… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)

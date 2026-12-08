@@ -230,8 +230,26 @@ def test_run_window_exclude_dates_skips_even_inside_the_window(fake_azure_identi
 
 
 def test_run_window_exclude_dates_rejects_unrecognized_value():
-    # A named-calendar-rule string (not a real date, not supported) used to be silently
-    # accepted and then silently excluded nothing at runtime. It must now raise at
+    # A truly unrecognized string (not a real date, not a supported named rule) used to be
+    # silently accepted and then silently excluded nothing at runtime. It must now raise at
     # config-resolution time instead.
-    with pytest.raises(Exception, match="last_business_day"):
-        _component(run_window_exclude_dates=["last_business_day"])
+    with pytest.raises(Exception, match="not_a_real_rule"):
+        _component(run_window_exclude_dates=["not_a_real_rule"])
+
+
+@pytest.mark.parametrize(
+    "rule",
+    ["last_business_day", "first_business_day", "month_end", "month_start", "weekend"],
+)
+def test_run_window_exclude_dates_accepts_named_rules(rule):
+    _component(run_window_exclude_dates=[rule])
+
+
+def test_run_window_named_rule_weekend_skips(fake_azure_identity, monkeypatch):
+    import requests
+    monkeypatch.setattr(requests, "post", lambda *a, **k: (_ for _ in ()).throw(AssertionError("should not trigger on an excluded weekend")))
+
+    component = _component(run_window="00:00-23:59 UTC", run_window_exclude_dates=["weekend"])
+    monkeypatch.setattr(mod.time, "time", lambda: 1772240400.0)  # 2026-02-28 01:00:00 UTC, a Saturday
+    result = dg.materialize([_asset_def(component)], raise_on_error=True)
+    assert result.success

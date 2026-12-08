@@ -65,8 +65,55 @@ def test_run_context_sql_tool_server_metric_returns_real_numbers(warehouse_and_c
 
 
 def test_dispatcher_routes_context_sql_tool_server_kind(warehouse_and_context):
-    numbers, columns = mod._run_reproduction(_reproduction_source(warehouse_and_context), artifact={})
+    """The metric comes from the ARTIFACT, never from static reproduction_source YAML -- _reproduction_source's
+    own 'metric' key is ignored/overridden by _run_reproduction (it only exists so
+    _run_context_sql_tool_server_metric can still be called directly, below, without going through
+    the dispatcher)."""
+    numbers, columns = mod._run_reproduction(
+        _reproduction_source(warehouse_and_context), artifact={"metric": "active_order_count"},
+    )
     assert numbers == [2.0]
+
+
+def test_dispatcher_ignores_a_static_metric_and_uses_the_artifacts_own(warehouse_and_context):
+    """Proves the real reported bug stays fixed: a static reproduction_source.metric must NOT be
+    read -- only the artifact's metric is ever used, even if the static config disagrees."""
+    cfg = _reproduction_source(warehouse_and_context, metric="some_other_metric_entirely")
+    numbers, columns = mod._run_reproduction(cfg, artifact={"metric": "active_order_count"})
+    assert numbers == [2.0]
+
+
+def test_dispatcher_skips_rather_than_fails_when_artifact_has_no_metric(warehouse_and_context):
+    """An artifact that set no_definition_reason instead of metric has nothing to reproduce --
+    this must be a skip (via _verify_numbers_reproduce, a passing verdict), never a failure, and
+    must never spawn the real subprocess at all."""
+    with pytest.raises(mod._ReproductionSkip):
+        mod._run_reproduction(_reproduction_source(warehouse_and_context), artifact={})
+
+    artifact = {"no_definition_reason": "demo", "numbers_cited": []}
+    verdict, columns = mod._verify_numbers_reproduce(artifact, _reproduction_source(warehouse_and_context))
+    assert verdict["passed"] is True
+    assert "skipped" in verdict["detail"]
+    assert columns is None
+
+
+def test_group_by_filters_becomes_run_metric_filters(warehouse_and_context):
+    """artifact.group_by_filters (the same flat {column: value} shape the 'sql' kind's own
+    .format() templating already uses) becomes run_metric's `filters` -- narrowing the metric down
+    to the exact dimension values the cited number refers to. (The filter wraps the metric's own
+    SQL as a CTE and applies WHERE to its OUTPUT columns, so the metric must select the filtered-on
+    column through -- confirmed against ContextSqlToolServerComponent.t_run_metric's own
+    kind='query' SQL-building.) Added to the fixture's own context_dir (not a fresh one) so the
+    `orders` table is already declared in context -- the guardrail rejects any table not declared,
+    same as the real context_sql_tool_server would for an undeclared table."""
+    metrics_dir = __import__("pathlib").Path(warehouse_and_context["context_dir"]) / "metrics"
+    (metrics_dir / "order_amount.yaml").write_text(
+        "name: order_amount\nkind: query\nsql: \"select amount as value, status from orders\"\n"
+    )
+    cfg = _reproduction_source(warehouse_and_context)
+    artifact = {"metric": "order_amount", "group_by_filters": {"status": "active"}}
+    numbers, columns = mod._run_reproduction(cfg, artifact)
+    assert sorted(numbers) == [100.0, 150.0]  # the 2 active orders -- cancelled (999.0) excluded by the filter
 
 
 def test_dispatcher_still_defaults_to_sql_kind_when_kind_omitted():

@@ -102,8 +102,10 @@ accepted). One `AssetCheckSpec` is built per gated asset. Each asset's own gate 
 module as its own standalone stdio MCP server and calls its real `run_metric` tool, instead of
 copying a metric's SQL into checkpoint's own YAML (which would drift from the canonical definition).
 `metric_definitions_source` similarly derives `metric_definitions` straight from the context repo's
-`metrics/*.yaml` files (falling back to the static `metric_definitions` map) so a new metric added
-upstream doesn't also need a separate change here. Both are re-fetched/re-run fresh on every verify,
+`metrics/*.yaml` files so a new metric added upstream doesn't also need a separate change here --
+the static `metric_definitions` map, when also set, takes priority over a derived entry for the
+same metric name (an override for a metric the derivation gets wrong), with the derived entry only
+filling in metrics the static map doesn't cover. Both are re-fetched/re-run fresh on every verify,
 never cached from submission time -- same live-not-snapshot philosophy as `context_sha_source` and
 `numbers_reproduce`'s own SQL path.
 """
@@ -432,7 +434,14 @@ def _fetch_context_repo_metric_definitions(cfg: Dict[str, Any]) -> Dict[str, str
             except Exception:  # noqa: BLE001 -- one bad/unreachable metric file never drops every other one
                 continue
             if isinstance(data, dict) and data.get("name"):
-                out[data["name"]] = path
+                # Store relative to context_path (stripping the same prefix used to find it above),
+                # NOT the raw repo-tree path -- ContextSqlToolServerComponent's own run_metric
+                # reports definition_from relative to context_path too (confirmed against
+                # `_ctx_classify_doc`'s own `data["_source"]`), so an artifact's definition_from
+                # must be compared against the SAME relative form or definition_file_matches can
+                # never pass for a real, correct submission.
+                rel = path[len(context_path) + 1:] if context_path and path.startswith(context_path + "/") else path
+                out[data["name"]] = rel
         return out
     except Exception:  # noqa: BLE001 -- best-effort; the static metric_definitions fallback still applies
         return {}
@@ -494,6 +503,12 @@ def _run_context_sql_tool_server_metric(source_cfg: Dict[str, Any]) -> Tuple[Lis
 
     metric = source_cfg.get("metric")
     if not metric:
+        # The metric to reproduce comes from the SUBMITTED ARTIFACT (_run_reproduction injects it
+        # from artifact["metric"] before calling here), never from static reproduction_source YAML
+        # -- a metric name genuinely absent at this point means the artifact itself carried no
+        # metric (e.g. it set no_definition_reason instead), which is a "nothing to reproduce"
+        # case, not a misconfiguration -- _run_reproduction raises _ReproductionSkip for it instead
+        # of ever reaching this function with no metric.
         raise ValueError("reproduction_source.metric is required for kind='context_sql_tool_server'")
     duckdb_path = source_cfg.get("duckdb_path")
     if not duckdb_path:
@@ -558,14 +573,43 @@ def _run_context_sql_tool_server_metric(source_cfg: Dict[str, Any]) -> Tuple[Lis
     return numbers, columns
 
 
+class _ReproductionSkip(Exception):
+    """Raised when reproduction genuinely doesn't apply to this submission (e.g. the artifact
+    carries no metric to reproduce at all), as distinct from a real failure -- caught in
+    `_verify_numbers_reproduce` and reported as a passing 'skipped' verdict, not a failing one."""
+
+
 def _run_reproduction(source_cfg: Dict[str, Any], artifact: Dict[str, Any]) -> Tuple[List[float], List[str]]:
     """Dispatches on reproduction_source['kind'] -- 'sql' (default, back-compat) or
-    'context_sql_tool_server' (item 3)."""
+    'context_sql_tool_server' (item 3).
+
+    For kind='context_sql_tool_server': the metric to run comes from the SUBMITTED ARTIFACT, never
+    from static reproduction_source YAML (the whole point is reproducing whatever metric the agent
+    actually cited) -- injected here as {**source_cfg, "metric": artifact["metric"]} rather than
+    read inside _run_context_sql_tool_server_metric itself. group_by_filters (a flat
+    {column: value} dict, same shape the 'sql' kind's own SQL-template substitution already uses --
+    see _run_reproduction_query) becomes run_metric's `filters` -- a list of {"column", "op": "=",
+    "value"} conditions that narrows the metric down to the exact dimension values the artifact's
+    cited numbers refer to. It's deliberately NOT also passed as `group_by` (grouping BY those same
+    columns would aggregate the matched rows instead of filtering down to one, defeating the
+    point of reproducing a specific cited number). When the artifact has no metric at all (e.g. it
+    set no_definition_reason instead), there is nothing to reproduce -- raises _ReproductionSkip
+    rather than ever calling into context_sql_tool_server with a missing metric."""
     kind = source_cfg.get("kind", "sql")
     if kind == "sql":
         return _run_reproduction_query(source_cfg, artifact)
     if kind == "context_sql_tool_server":
-        return _run_context_sql_tool_server_metric(source_cfg)
+        metric = artifact.get("metric")
+        if not metric:
+            raise _ReproductionSkip("artifact carries no metric to reproduce")
+        call_cfg = dict(source_cfg)
+        call_cfg["metric"] = metric
+        group_by_filters = artifact.get("group_by_filters")
+        if isinstance(group_by_filters, dict) and group_by_filters:
+            call_cfg["filters"] = [
+                {"column": k, "op": "=", "value": v} for k, v in group_by_filters.items()
+            ]
+        return _run_context_sql_tool_server_metric(call_cfg)
     raise ValueError(f"unknown reproduction_source kind: {kind!r}; must be 'sql' or 'context_sql_tool_server'")
 
 
@@ -584,6 +628,8 @@ def _verify_numbers_reproduce(
         return {"passed": True, "detail": "reproduction_source not configured; skipped"}, None
     try:
         reproduced, columns = _run_reproduction(reproduction_source, artifact)
+    except _ReproductionSkip as e:
+        return {"passed": True, "detail": f"skipped: {e}"}, None
     except Exception as e:  # noqa: BLE001 -- surfaced as a failing check, not a crash
         if log:
             log(f"checkpoint: reproduction_source query failed: {e}")
@@ -839,13 +885,15 @@ def _verify_all(
     judge verifier is skipped entirely (no litellm call, no cost) and reported as such.
 
     metric_definitions_source (new-feedback item 5): when set, fetched FRESH on every call (same
-    live-not-snapshot philosophy as context_sha_source/numbers_reproduce) and merged OVER the
-    static `metric_definitions` map -- a context-repo-derived entry wins when both define the same
-    metric name; the static map is only consulted as a fallback for a metric the context-repo
-    fetch doesn't cover (including a total fetch failure, which resolves to an empty derived map)."""
-    effective_metric_definitions = dict(metric_definitions or {})
+    live-not-snapshot philosophy as context_sha_source/numbers_reproduce) and merged UNDER the
+    static `metric_definitions` map -- the static map wins when both define the same metric name,
+    so it works as a real override for a metric the context-repo derivation gets wrong (e.g. an
+    unusual repo layout); the context-repo-derived entry is only consulted as a fallback for a
+    metric the static map doesn't cover."""
+    effective_metric_definitions: Dict[str, str] = {}
     if metric_definitions_source:
         effective_metric_definitions.update(_fetch_context_repo_metric_definitions(metric_definitions_source))
+    effective_metric_definitions.update(metric_definitions or {})
     results: Dict[str, Dict[str, Any]] = {
         "uses_a_defined_metric": _verify_uses_a_defined_metric(artifact),
         "definition_file_matches": _verify_definition_file_matches(artifact, effective_metric_definitions),
@@ -1261,7 +1309,7 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
     ledger: str = Field(description="fsspec URL for the artifact ledger root (e.g. 's3://bucket/prefix', or a local path).")
     ledger_options: Optional[Dict[str, Any]] = Field(default=None, description="Extra fsspec storage_options (endpoint_url, key/secret, nested client_kwargs -- e.g. a MinIO-style S3-compatible override). A bare region_name is mapped into client_kwargs.region_name automatically (s3fs itself ignores a top-level region_name).")
 
-    metric_definitions: Optional[Dict[str, str]] = Field(default=None, description="metric name -> the definition_from value an artifact citing that metric must match. Unset: definition_file_matches only checks that definition_from was supplied. Merged with metric_definitions_source (below) when both are set -- the context-repo-derived entry wins for a metric both define.")
+    metric_definitions: Optional[Dict[str, str]] = Field(default=None, description="metric name -> the definition_from value an artifact citing that metric must match. Unset: definition_file_matches only checks that definition_from was supplied. Merged with metric_definitions_source (below) when both are set -- THIS static map wins for a metric both define, so it works as an override; the context-repo-derived entry only fills in metrics this map doesn't cover.")
     metric_definitions_source: Optional[Dict[str, Any]] = Field(
         default=None,
         description=(
@@ -1284,14 +1332,20 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
             "with the artifact's metric/context_commit/question plus group_by_filters; every numeric "
             "cell of the result is compared against numbers_cited (tolerance 0.01). "
             "kind='context_sql_tool_server': {duckdb_path, context_repo|context_local_dir, "
-            "context_ref?, context_path?, context_github_token_env_var?, metric, group_by?, "
-            "filters?, limit?, command? (override), timeout_seconds? (default 60)} -- spawns the "
-            "SAME context_sql_tool_server module as its own standalone stdio MCP server and calls "
-            "its real run_metric tool, so the metric's SQL lives in exactly one place (the context "
-            "repo) instead of being copied into this YAML and drifting. duckdb_path is required "
-            "(same restriction as context_sql_tool_server's own mcp_server_resource_key -- a "
-            "standalone subprocess can't resolve a sql_resource_key). Unset: numbers_reproduce is "
-            "skipped (passes)."
+            "context_ref?, context_path?, context_github_token_env_var?, group_by?, filters?, "
+            "limit?, command? (override), timeout_seconds? (default 60)} -- spawns the SAME "
+            "context_sql_tool_server module as its own standalone stdio MCP server and calls its "
+            "real run_metric tool, so the metric's SQL lives in exactly one place (the context "
+            "repo) instead of being copied into this YAML and drifting. The metric to run is NOT "
+            "set here -- it's taken from the SUBMITTED ARTIFACT's own `metric` field (the whole "
+            "point is reproducing whatever the agent actually cited); when the artifact's "
+            "`group_by_filters` is a non-empty dict, its entries become run_metric's `filters` "
+            "(column=value conditions), overriding any static `filters` set here. When the "
+            "artifact carries no metric at all (e.g. it set no_definition_reason instead), this "
+            "check is skipped (passes) rather than failing -- there's nothing to reproduce. "
+            "duckdb_path is required (same restriction as context_sql_tool_server's own "
+            "mcp_server_resource_key -- a standalone subprocess can't resolve a sql_resource_key). "
+            "Unset entirely: numbers_reproduce is skipped (passes)."
         ),
     )
     context_sha_source: Optional[Dict[str, Any]] = Field(

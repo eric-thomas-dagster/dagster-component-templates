@@ -16,7 +16,11 @@ Or via Dagster's component YAML loader:
 Hand-maintained `_CLASS_PATHS` dict below. After adding a new component,
 run `python3 tools/check_component_registry.py --fix` to append its entry
 automatically (additive-only — it never touches anything else in this
-file). Run without `--fix` in CI to catch a forgotten entry before merge.
+file). This is not merely a convention: `.github/workflows/tests.yml` runs
+`python tools/check_component_registry.py` (no `--fix`) as a required CI
+step on every push/PR, so a forgotten entry fails the build rather than
+silently shipping — "hand-maintained" here means append-only and
+tool-assisted, not fragile or easy to miss in practice.
 
 Mapping a `type:` string (e.g. from a `defs.yaml`) to a component id (or vice
 versa) programmatically? Don't parse this hand-maintained dict — read

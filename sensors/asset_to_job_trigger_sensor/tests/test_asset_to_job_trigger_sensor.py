@@ -102,3 +102,26 @@ def test_sensor_fires_run_request_when_monitored_asset_materializes():
     run_requests = list(sensor(context))
     assert len(run_requests) == 1
     assert run_requests[0].job_name == "downstream_job"
+
+
+class _ExplosiveLoadContext:
+    """A ComponentLoadContext stand-in whose build_defs() always raises -- proves sibling-asset
+    discovery is skipped entirely (not just tolerated) when monitored_selection is already an
+    explicit key list, matching real-world reports of a 'Could not discover sibling assets
+    (RecursionError)' warning firing even when discovery was never actually needed."""
+
+    class _FakePath:
+        @property
+        def parent(self):
+            return "fake_parent"
+
+    path = _FakePath()
+
+    def build_defs(self, path):
+        raise RecursionError("sibling-asset discovery must not be attempted for an explicit monitored_selection list")
+
+
+def test_explicit_list_selection_skips_sibling_discovery():
+    comp = _component()
+    defs = comp.build_defs(context=_ExplosiveLoadContext())
+    assert defs.sensors

@@ -344,6 +344,44 @@ def _run_sql(sql: str, params: Optional[List[Any]], *, duckdb_path: Optional[str
         return columns, rows, truncated
 
 
+def _ensure_duckdb_seeded(path: str, seed_on_missing: Optional[Dict[str, List[Dict[str, Any]]]]) -> None:
+    """If `path` doesn't exist and `seed_on_missing` is configured, build it with these literal
+    {table_name: [row dicts]} -- a minimal, dependency-free fallback so a run pod that never ran a
+    real seed/build asset first (e.g. SeedDataAssetComponent) still has SOMETHING to query, instead
+    of crashing at startup. On Dagster+ Hybrid in particular, a fresh pod's local disk has no state
+    until something writes it -- this makes the tool server self-sufficient rather than depending
+    on run ordering against a separate asset. Mirrors (does NOT import -- see this repo's
+    self-contained-component convention) SeedDataAssetComponent's own duckdb-write idiom:
+    conn.register() a pandas DataFrame, CREATE OR REPLACE TABLE ... AS SELECT * FROM it.
+
+    Deliberately literal-rows only (no generator rules, no Faker) -- this is a crash-prevention
+    fallback, not a replacement for SeedDataAssetComponent's own richer deterministic generation;
+    use that component as a real upstream asset when you want generated (not hand-listed) seed
+    data. Never rebuilds an EXISTING file, even if seed_on_missing is still configured -- only
+    fires when the destination is genuinely absent, so leaving this set doesn't risk clobbering
+    real data on a later restart. Not safe against two pods racing to build the same shared path
+    concurrently (no locking) -- fine for independent per-pod local disk, not for a shared mount."""
+    if os.path.exists(path) or not seed_on_missing:
+        return
+    import duckdb
+    import pandas as pd
+
+    parent = os.path.dirname(path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    conn = duckdb.connect(path)
+    try:
+        for table_name, rows in seed_on_missing.items():
+            df = pd.DataFrame(rows)
+            conn.register("_context_sql_seed_df", df)
+            try:
+                conn.execute(f"CREATE OR REPLACE TABLE {table_name} AS SELECT * FROM _context_sql_seed_df")
+            finally:
+                conn.unregister("_context_sql_seed_df")
+    finally:
+        conn.close()
+
+
 def _redact_rows(columns: List[str], rows: List[List[Any]], masked_columns: set) -> List[List[Any]]:
     if not masked_columns:
         return rows
@@ -682,6 +720,17 @@ class ContextSqlToolServerComponent(dg.Component, dg.Model, dg.Resolvable):
             "even if a query could otherwise reach it. Set exactly one of duckdb_path / sql_resource_key."
         ),
     )
+    seed_on_missing: Optional[Dict[str, List[Dict[str, Any]]]] = Field(
+        default=None,
+        description=(
+            "duckdb_path only. {table_name: [row dicts]} to build the file with if it doesn't exist yet when "
+            "this starts, instead of failing -- e.g. on Dagster+ Hybrid, a run pod that hasn't run a real "
+            "seed/build asset first (such as SeedDataAssetComponent) would otherwise just crash with no data. "
+            "Literal rows only (no generator rules) -- this is a crash-prevention fallback, not a replacement "
+            "for a real upstream seed asset. Never rebuilds a file that already exists, even if this stays "
+            "configured. No cross-pod locking -- fine for independent per-pod local disk, not a shared mount."
+        ),
+    )
     sql_resource_key: Optional[str] = Field(
         default=None,
         description=(
@@ -750,6 +799,7 @@ class ContextSqlToolServerComponent(dg.Component, dg.Model, dg.Resolvable):
         context_ttl_seconds = self.context_ttl_seconds
         warehouse_max_rows = self.warehouse_max_rows
         duckdb_path = self.duckdb_path
+        seed_on_missing = self.seed_on_missing
         sql_resource_key = self.sql_resource_key
         allow = list(self.allow) if self.allow else None
         if allow is not None:
@@ -759,6 +809,8 @@ class ContextSqlToolServerComponent(dg.Component, dg.Model, dg.Resolvable):
         max_chars = int(self.max_result_chars)
 
         def _init(init_context: dg.InitResourceContext) -> ContextSqlTools:
+            if duckdb_path:
+                _ensure_duckdb_seeded(duckdb_path, seed_on_missing)
             sql_resource_getter = (lambda: getattr(init_context.resources, sql_resource_key)) if sql_resource_key else None
             return ContextSqlTools(
                 context_repo=context_repo, context_ref=context_ref, context_path=context_path,
@@ -792,6 +844,9 @@ class ContextSqlToolServerComponent(dg.Component, dg.Model, dg.Resolvable):
                 mcp_env["CONTEXT_SQL_TOOL_SERVER_CONTEXT_GITHUB_TOKEN_ENV_VAR"] = context_github_token_env_var
             if allow:
                 mcp_env["CONTEXT_SQL_TOOL_SERVER_ALLOW"] = ",".join(allow)
+            if seed_on_missing:
+                import json as _json
+                mcp_env["CONTEXT_SQL_TOOL_SERVER_SEED_ON_MISSING_JSON"] = _json.dumps(seed_on_missing)
             passthrough = ([context_github_token_env_var] if context_github_token_env_var else []) + list(self.mcp_extra_env_vars or [])
             resources[self.mcp_server_resource_key] = _McpServerShapeResource(
                 name=self.mcp_server_resource_key, type="stdio", command=[sys.executable, "-m", _this_module_name()],
@@ -870,7 +925,9 @@ def main(argv: Optional[List[str]] = None) -> None:
     can't run standalone): CONTEXT_SQL_TOOL_SERVER_CONTEXT_REPO or _CONTEXT_LOCAL_DIR (exactly one),
     _CONTEXT_REF (default main), _CONTEXT_PATH (default context), _CONTEXT_GITHUB_TOKEN_ENV_VAR,
     _CONTEXT_TTL_SECONDS (default 15), _WAREHOUSE_MAX_ROWS (default 200), _DUCKDB_PATH (required),
-    _ALLOW (csv), _MAX_CHARS (default 20000)."""
+    _ALLOW (csv), _MAX_CHARS (default 20000), _SEED_ON_MISSING_JSON (optional, {table_name: [row
+    dicts]} JSON -- see seed_on_missing's own field docstring)."""
+    import json
     import logging
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(message)s")  # stdout is the MCP channel
     duckdb_path = os.environ.get("CONTEXT_SQL_TOOL_SERVER_DUCKDB_PATH") or None
@@ -883,6 +940,9 @@ def main(argv: Optional[List[str]] = None) -> None:
     token_env_var = os.environ.get("CONTEXT_SQL_TOOL_SERVER_CONTEXT_GITHUB_TOKEN_ENV_VAR")
     allow_env = os.environ.get("CONTEXT_SQL_TOOL_SERVER_ALLOW")
     allow = [t.strip() for t in allow_env.split(",") if t.strip()] if allow_env else None
+    seed_on_missing_json = os.environ.get("CONTEXT_SQL_TOOL_SERVER_SEED_ON_MISSING_JSON")
+    seed_on_missing = json.loads(seed_on_missing_json) if seed_on_missing_json else None
+    _ensure_duckdb_seeded(duckdb_path, seed_on_missing)
     tools = ContextSqlTools(
         context_repo=context_repo, context_ref=os.environ.get("CONTEXT_SQL_TOOL_SERVER_CONTEXT_REF", "main"),
         context_path=os.environ.get("CONTEXT_SQL_TOOL_SERVER_CONTEXT_PATH", "context"),

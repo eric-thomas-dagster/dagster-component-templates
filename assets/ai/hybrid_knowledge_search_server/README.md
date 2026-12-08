@@ -19,10 +19,28 @@ Two independent, nested blocks -- not this component's own flat fields,
 since they're genuinely separate store configurations being composed:
 
 - **`vector_store`**: identical fields to `knowledge_search_server`'s own
-  `KnowledgeSearchResource` (`provider`, `connection_string`,
+  `KnowledgeSearchResource` (`provider` -- `chromadb`/`pinecone`/`qdrant`/
+  `faiss`/`s3vectors`/`lancedb` -- `connection_string`,
   `collection_name` [required], `api_key_env_var`, `embed_provider`,
   `embed_model`, `embed_api_key_env_var`, `text_metadata_key`,
-  `vector_bucket_name`, `aws_region`, `demo_mode`).
+  `vector_bucket_name`, `aws_region`, `demo_mode`,
+  `lancedb_storage_options` -- `provider: lancedb` only, passed through
+  unmodified to `lancedb.connect(storage_options=...)`, same contract as
+  `vector_store_query`'s own field).
+
+  **`demo_mode` default:** `true`, and this is a deliberate, repo-wide
+  convention shared by every s3vectors-capable component here
+  (`vector_store_writer`, `vector_store_query`, `knowledge_search_server`,
+  and this one) -- not an inconsistency specific to this component. It
+  only affects `provider: s3vectors` (every other provider ignores it).
+  On Dagster+ Hybrid in particular, leaving it unset means a search
+  silently queries a local JSON-file fake instead of your real AWS
+  account -- a working-looking knowledge base that's actually empty or
+  stale, with no error. Set `demo_mode: false` and `aws_region`
+  explicitly for production/Hybrid use; this component also logs one
+  warning (not per-query -- de-duped per bucket/collection) the first
+  time a search runs against `s3vectors` in `demo_mode`, specifically so
+  this doesn't go unnoticed the way it did here.
 - **`graph`**: identical fields to `knowledge_graph_search_server`'s own
   `KnowledgeGraphSearchResource` (`provider`, `path`, `uri`,
   `username_env_var`, `password_env_var`, `database`, `host`, `port`,
@@ -161,7 +179,7 @@ id counts the overlap fraction was computed from.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `mcp_server_resource_key` | `str` | — | If set, ALSO registers a stdio MCP-server-shaped resource under this key. |
-| `vector_store` | `Dict[str, Any]` | `dict()` | Same fields as knowledge_search_server's KnowledgeSearchResource (provider, connection_string, collection_name [required], api_key_env_var, embed_provider, embed_model, embed_api_key_env_var, text_metadata_key, vector_bu… _(full docs in schema.json + component README)_ |
+| `vector_store` | `Dict[str, Any]` | `dict()` | Same fields as knowledge_search_server's KnowledgeSearchResource (provider [incl. lancedb], connection_string, collection_name [required], api_key_env_var, embed_provider, embed_model, embed_api_key_env_var, text_metadat… _(full docs in schema.json + component README)_ |
 | `graph` | `Dict[str, Any]` | `dict()` | Same fields as knowledge_graph_search_server's KnowledgeGraphSearchResource (provider, path, uri, username_env_var, password_env_var, database, host, port, graph_name). |
 | `knowledge_base` | `str` | — | Optional UI-linking label. |
 | `max_results` | `int` | `50` | Cap on rows returned by any list-returning method. |

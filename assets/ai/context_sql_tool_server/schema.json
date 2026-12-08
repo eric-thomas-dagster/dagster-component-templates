@@ -69,6 +69,12 @@
       "description": "Path to a DuckDB database file, opened read-only with external access disabled. Set exactly one of duckdb_path / sql_resource_key.",
       "required": false
     },
+    "seed_on_missing": {
+      "type": "object",
+      "label": "Seed On Missing",
+      "description": "duckdb_path only. {table_name: [row dicts]} to build the file with if it doesn't exist yet when this starts, instead of failing -- e.g. on Dagster+ Hybrid, a run pod that hasn't run a real seed/build asset first (such as SeedDataAssetComponent) would otherwise just crash with no data. Literal rows only (no generator rules). Never rebuilds a file that already exists.",
+      "required": false
+    },
     "sql_resource_key": {
       "type": "string",
       "label": "Sql Resource Key",

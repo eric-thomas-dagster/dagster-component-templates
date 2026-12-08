@@ -252,3 +252,26 @@ def test_check_fails_when_freshest_event_exceeds_silence_window():
     result = _run_sensor_once(sensor, instance, full_defs)
     (evaluation,) = result.asset_events
     assert evaluation.passed is False
+
+
+class _ExplosiveLoadContext:
+    """A ComponentLoadContext stand-in whose build_defs() always raises -- proves sibling-asset
+    discovery is skipped entirely (not just tolerated) when monitored_selection is already an
+    explicit key list, matching real-world reports of a 'Could not discover sibling assets
+    (RecursionError)' warning firing even when discovery was never actually needed."""
+
+    class _FakePath:
+        @property
+        def parent(self):
+            return "fake_parent"
+
+    path = _FakePath()
+
+    def build_defs(self, path, monitored_folder=None):
+        raise RecursionError("sibling-asset discovery must not be attempted for an explicit monitored_selection list")
+
+
+def test_explicit_list_selection_skips_sibling_discovery():
+    comp = _component()
+    defs = comp.build_defs(context=_ExplosiveLoadContext())
+    assert defs.sensors

@@ -307,9 +307,15 @@ class AggregateFreshnessSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                 f"'stopped', got {self.default_status!r}."
             )
 
-        discovered_keys, sibling_defs = _discover_sibling_assets(
-            context, monitored_folder=self.monitored_folder
-        )
+        if isinstance(self.monitored_selection, list):
+            # Already an explicit key list -- _resolve_selection returns it as-is, so skip
+            # discovery entirely (avoids a noisy "Could not discover sibling assets" warning,
+            # e.g. a RecursionError, for a config that never needed discovery in the first place).
+            discovered_keys, sibling_defs = [], None
+        else:
+            discovered_keys, sibling_defs = _discover_sibling_assets(
+                context, monitored_folder=self.monitored_folder
+            )
         resolved_keys = _resolve_selection(self.monitored_selection, discovered_keys, sibling_defs)
         if not resolved_keys:
             raise ValueError(

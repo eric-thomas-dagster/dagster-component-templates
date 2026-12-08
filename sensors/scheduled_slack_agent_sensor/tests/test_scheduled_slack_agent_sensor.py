@@ -172,3 +172,28 @@ def test_platform_teams_posts_via_graph_and_tags_the_run(monkeypatch, agent_asse
     assert tags["teams/team_id"] == "T1" and tags["teams/channel_id"] == "Ch1" and tags["teams/thread_id"] == "msg1"
     assert "slack/channel" not in tags
     assert any(not u.endswith("/token") for u in posts)
+
+
+class _ExplosiveLoadContext:
+    """A ComponentLoadContext stand-in whose build_defs() always raises -- proves sibling-asset
+    discovery is skipped entirely (not just tolerated) when asset_selection is already an
+    explicit key list, matching real-world reports of a 'Could not discover sibling assets
+    (RecursionError)' warning firing even when discovery was never actually needed."""
+
+    class _FakePath:
+        @property
+        def parent(self):
+            return "fake_parent"
+
+    path = _FakePath()
+
+    def build_defs(self, path):
+        raise RecursionError("sibling-asset discovery must not be attempted for an explicit asset_selection list")
+
+
+def test_explicit_list_selection_skips_sibling_discovery(agent_asset):
+    sensor = mod.ScheduledSlackAgentSensorComponent(
+        sensor_name="weekly_review", slack_channel_id="C1", asset_selection=["review_agent"],
+        announce_text=":bar_chart: Improvement review started", period_hours=168, default_status="RUNNING",
+    ).build_defs(context=_ExplosiveLoadContext()).sensors[0]
+    assert sensor is not None

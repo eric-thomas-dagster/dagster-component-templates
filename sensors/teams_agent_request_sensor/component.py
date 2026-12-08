@@ -449,7 +449,13 @@ class TeamsAgentRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         if self.default_status.upper() not in ("RUNNING", "STOPPED"):
             raise ValueError(f"TeamsAgentRequestSensorComponent {self.sensor_name!r}: default_status must be 'RUNNING' or 'STOPPED'.")
 
-        discovered_keys, sibling_defs = _discover_sibling_assets(context)
+        if isinstance(self.asset_selection, list):
+            # Already an explicit key list -- _resolve_selection returns it as-is, so skip
+            # discovery entirely (avoids a noisy "Could not discover sibling assets" warning,
+            # e.g. a RecursionError, for a config that never needed discovery in the first place).
+            discovered_keys, sibling_defs = [], None
+        else:
+            discovered_keys, sibling_defs = _discover_sibling_assets(context)
         keys = _resolve_selection(self.asset_selection, discovered_keys, sibling_defs)
         if not keys:
             raise ValueError(

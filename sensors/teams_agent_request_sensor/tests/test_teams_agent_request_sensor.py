@@ -430,3 +430,26 @@ def test_launched_run_keys_recorded_in_cursor_after_a_real_launch(tmp_path, monk
     assert len(result.run_requests) == 1
     cursor = json.loads(result.cursor)
     assert cursor["launched_run_keys"] == ["ask_dagster_teams:m1"]
+
+
+class _ExplosiveLoadContext:
+    """A ComponentLoadContext stand-in whose build_defs() always raises -- proves sibling-asset
+    discovery is skipped entirely (not just tolerated) when asset_selection is already an
+    explicit key list, matching real-world reports of a 'Could not discover sibling assets
+    (RecursionError)' warning firing even when discovery was never actually needed."""
+
+    class _FakePath:
+        @property
+        def parent(self):
+            return "fake_parent"
+
+    path = _FakePath()
+
+    def build_defs(self, path):
+        raise RecursionError("sibling-asset discovery must not be attempted for an explicit asset_selection list")
+
+
+def test_explicit_list_selection_skips_sibling_discovery(tmp_path, chat_agent_asset):
+    component = _component(tmp_path)
+    sensor_def = component.build_defs(context=_ExplosiveLoadContext()).sensors[0]
+    assert sensor_def is not None

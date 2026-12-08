@@ -124,6 +124,32 @@ def _build_s3vectors_client(region_name: str) -> Any:
     return boto3.client("s3vectors", region_name=region_name)
 
 
+_S3VECTORS_DEMO_MODE_WARNED: set = set()
+
+
+def _warn_s3vectors_demo_mode_once(vector_bucket_name: Optional[str], collection_name: str) -> None:
+    """demo_mode defaults to True across every s3vectors-capable component in this repo
+    (vector_store_writer/query, knowledge_search_server, hybrid_knowledge_search_server) -- a
+    deliberate, consistent convention, not a bug unique to this component (see README.md's
+    'demo_mode default' note). But on Dagster+ Hybrid specifically, silently querying a local
+    JSON-file fake instead of a real AWS account can look like a working knowledge base that's
+    actually returning stale/empty results -- loud, not silent, is the right failure mode there.
+    Logged once per (bucket, collection) pair, not per query, so a long-running MCP server
+    doesn't spam this on every tool call."""
+    key = (vector_bucket_name, collection_name)
+    if key in _S3VECTORS_DEMO_MODE_WARNED:
+        return
+    _S3VECTORS_DEMO_MODE_WARNED.add(key)
+    import logging
+    logging.getLogger(__name__).warning(
+        f"HybridKnowledgeSearch: provider='s3vectors' vector_bucket_name={vector_bucket_name!r} "
+        f"collection_name={collection_name!r} is running in demo_mode (querying a local JSON-file "
+        f"fake, not real AWS S3 Vectors). Set vector_store.demo_mode: false (and aws_region) for "
+        f"production/Dagster+ Hybrid use -- otherwise every search silently comes from the local "
+        f"demo file instead of your real AWS account."
+    )
+
+
 class _DemoS3VectorsClient:
     def __init__(self, path: str):
         self._path = path
@@ -160,7 +186,8 @@ class _DemoS3VectorsClient:
 
 
 def _query_vector_store(embedding, *, provider, connection_string, collection_name, top_k, api_key_env_var,
-                         vector_bucket_name=None, aws_region=None, demo_mode=False) -> list:
+                         vector_bucket_name=None, aws_region=None, demo_mode=False,
+                         lancedb_storage_options=None) -> list:
     if provider == "chromadb":
         import chromadb
         client = chromadb.PersistentClient(path=connection_string or "./chroma_db")
@@ -204,13 +231,30 @@ def _query_vector_store(embedding, *, provider, connection_string, collection_na
     if provider == "s3vectors":
         if not vector_bucket_name:
             raise ValueError("HybridKnowledgeSearch: provider='s3vectors' requires vector_bucket_name.")
+        if demo_mode:
+            _warn_s3vectors_demo_mode_once(vector_bucket_name, collection_name)
         client = _DemoS3VectorsClient(connection_string or f"./{vector_bucket_name}_{collection_name}_s3vectors_demo.json") if demo_mode else _build_s3vectors_client(aws_region)
         resp = client.query_vectors(
             vectorBucketName=vector_bucket_name, indexName=collection_name, topK=top_k,
             queryVector={"float32": [float(x) for x in embedding]}, returnMetadata=True, returnDistance=True,
         )
         return [{"id": v["key"], "metadata": v.get("metadata") or {}, "document": None, "score": v.get("distance")} for v in resp.get("vectors", [])]
-    raise ValueError(f"HybridKnowledgeSearch: unsupported provider {provider!r}. Valid: chromadb, pinecone, qdrant, faiss, s3vectors.")
+    if provider == "lancedb":
+        import lancedb
+        db = lancedb.connect(connection_string or "./lancedb_data", storage_options=lancedb_storage_options)
+        tbl = db.open_table(collection_name)
+        hits_df = tbl.search(embedding).limit(top_k).to_pandas()
+        out = []
+        for _, hit in hits_df.iterrows():
+            metadata = {c: hit[c] for c in hits_df.columns if c not in ("vector", "_distance")}
+            out.append({
+                "id": metadata.get("chunk_id"),
+                "metadata": metadata,
+                "document": None,
+                "score": float(hit["_distance"]) if "_distance" in hits_df.columns else None,
+            })
+        return out
+    raise ValueError(f"HybridKnowledgeSearch: unsupported provider {provider!r}. Valid: chromadb, pinecone, qdrant, faiss, s3vectors, lancedb.")
 # END knowledge-search core
 
 
@@ -662,10 +706,12 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
 
     vector_store: Dict[str, Any] = Field(default_factory=dict, description=(
         "Same fields as knowledge_search_server's KnowledgeSearchResource: provider "
-        "(chromadb|pinecone|qdrant|faiss|s3vectors, default chromadb), connection_string, "
+        "(chromadb|pinecone|qdrant|faiss|s3vectors|lancedb, default chromadb), connection_string, "
         "collection_name (required), api_key_env_var, embed_provider (default "
         "sentence_transformers), embed_model, embed_api_key_env_var, text_metadata_key "
-        "(default chunk_text), vector_bucket_name, aws_region, demo_mode."
+        "(default chunk_text), vector_bucket_name, aws_region, demo_mode (s3vectors only -- see "
+        "the 'demo_mode default' note in README.md), lancedb_storage_options (lancedb only, "
+        "passed through unmodified to lancedb.connect(storage_options=...))."
     ))
     graph: Dict[str, Any] = Field(default_factory=dict, description=(
         "Same fields as knowledge_graph_search_server's KnowledgeGraphSearchResource: "
@@ -712,6 +758,7 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
             "vector_bucket_name": self.vector_store.get("vector_bucket_name"),
             "aws_region": self.vector_store.get("aws_region"),
             "demo_mode": self.vector_store.get("demo_mode", True),
+            "lancedb_storage_options": self.vector_store.get("lancedb_storage_options"),
         }
 
     def _graph_cfg(self) -> dict:
@@ -770,6 +817,7 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
             embedding, provider=vcfg["provider"], connection_string=vcfg["connection_string"],
             collection_name=vcfg["collection_name"], top_k=top_k, api_key_env_var=vcfg["api_key_env_var"],
             vector_bucket_name=vcfg["vector_bucket_name"], aws_region=vcfg["aws_region"], demo_mode=vcfg["demo_mode"],
+            lancedb_storage_options=vcfg["lancedb_storage_options"],
         )
         eligible_count = len(raw_hits)
         hits = [h for h in raw_hits if not (h.get("metadata") or {}).get("feedback_quarantined")]
@@ -1276,7 +1324,7 @@ class HybridKnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable
 
     resource_key: str = Field(default="hybrid_knowledge_search", description="Dagster resource key the in-process HybridKnowledgeSearchResource is registered under.")
     mcp_server_resource_key: Optional[str] = Field(default=None, description="If set, ALSO registers a stdio MCP-server-shaped resource under this key.")
-    vector_store: Dict[str, Any] = Field(default_factory=dict, description="Same fields as knowledge_search_server's KnowledgeSearchResource (provider, connection_string, collection_name [required], api_key_env_var, embed_provider, embed_model, embed_api_key_env_var, text_metadata_key, vector_bucket_name, aws_region, demo_mode).")
+    vector_store: Dict[str, Any] = Field(default_factory=dict, description="Same fields as knowledge_search_server's KnowledgeSearchResource (provider [incl. lancedb], connection_string, collection_name [required], api_key_env_var, embed_provider, embed_model, embed_api_key_env_var, text_metadata_key, vector_bucket_name, aws_region, demo_mode, lancedb_storage_options).")
     graph: Dict[str, Any] = Field(default_factory=dict, description="Same fields as knowledge_graph_search_server's KnowledgeGraphSearchResource (provider, path, uri, username_env_var, password_env_var, database, host, port, graph_name).")
     knowledge_base: Optional[str] = Field(default=None, description="Optional UI-linking label.")
     max_results: int = Field(default=50, description="Cap on rows returned by any list-returning method.")

@@ -248,7 +248,13 @@ class ScheduledSlackAgentSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         if self.first_run_delay_hours is not None and self.first_run_delay_hours < 0:
             raise ValueError(f"ScheduledSlackAgentSensorComponent {self.sensor_name!r}: first_run_delay_hours must be >= 0.")
 
-        discovered_keys, sibling_defs = _discover_sibling_assets(context)
+        if isinstance(self.asset_selection, list):
+            # Already an explicit key list -- _resolve_selection returns it as-is, so skip
+            # discovery entirely (avoids a noisy "Could not discover sibling assets" warning,
+            # e.g. a RecursionError, for a config that never needed discovery in the first place).
+            discovered_keys, sibling_defs = [], None
+        else:
+            discovered_keys, sibling_defs = _discover_sibling_assets(context)
         keys = _resolve_selection(self.asset_selection, discovered_keys, sibling_defs)
         if not keys:
             raise ValueError(

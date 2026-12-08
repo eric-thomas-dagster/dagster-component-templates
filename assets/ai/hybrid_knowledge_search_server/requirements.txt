@@ -15,3 +15,10 @@ mcp>=1.30,<3
 # only for graph.provider='neo4j' / graph.provider='falkordb'
 # neo4j
 # falkordb
+
+# only for vector_store.provider='pinecone' / 'qdrant' / 'faiss' / 's3vectors' / 'lancedb'
+# pinecone
+# qdrant-client
+# faiss-cpu
+# boto3  # s3vectors (not needed for demo_mode)
+# lancedb>=0.41.0

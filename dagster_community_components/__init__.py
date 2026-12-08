@@ -1739,6 +1739,34 @@ class _MissingDepsPlaceholder:
         return f"<MissingDeps {self._component_name}: {self._cause}>"
 
 
+_missing_deps_attributes_model: type | None = None
+
+
+def _get_missing_deps_attributes_model() -> type:
+    """A permissive pydantic model (extra="allow", no required fields) used as
+    `get_model_cls()` for a component whose optional deps aren't installed.
+
+    Falling back to the real `Component` base's `get_model_cls()` instead (as every
+    OTHER delegate does) returns dagster's `EmptyAttributesModel`. Dagster's own YAML
+    loader special-cases that type: `issubclass(model_cls, EmptyAttributesModel)` with
+    non-empty YAML `attributes` raises its own generic "Component is not resolvable
+    from YAML, but attributes were provided" BEFORE `.load()` is ever called — so our
+    `_MissingDepsPlaceholder`'s clear "missing optional dependency: ..." message (raised
+    from `.load()`/`.__call__()`) never has a chance to surface. A permissive model
+    accepts any YAML attributes without validation, so dagster proceeds to `.load()`,
+    where the real, specific error is raised instead.
+    """
+    global _missing_deps_attributes_model
+    if _missing_deps_attributes_model is None:
+        from pydantic import BaseModel, ConfigDict
+
+        class _MissingDepsAttributesModel(BaseModel):
+            model_config = ConfigDict(extra="allow")
+
+        _missing_deps_attributes_model = _MissingDepsAttributesModel
+    return _missing_deps_attributes_model
+
+
 class _UnavailablePlaceholder(_MissingDepsPlaceholder):
     """A registry entry that can't be loaded for a reason OTHER than a missing
     optional dependency: its source file is gone, the class was renamed/removed
@@ -1928,6 +1956,8 @@ def _make_stub(name: str) -> type:
             # whose optional deps aren't installed. Real use raises via
             # the placeholder's __call__.
             if isinstance(real, _MissingDepsPlaceholder):
+                if method_name == "get_model_cls":
+                    return _get_missing_deps_attributes_model()
                 return getattr(_ComponentBase, method_name)()
             # Some `_CLASS_PATHS` entries are non-Component submodels (e.g.
             # pydantic Field types used inside other components). They don't
@@ -2130,8 +2160,18 @@ def __getattr__(name: str):
     would break the call site.
     """
     # Already-loaded real classes short-circuit — no stub wrapping needed
-    # once the module has been imported.
+    # once the module has been imported. A cached _MissingDepsPlaceholder (e.g. from an
+    # earlier discovery-time walk that already hit the missing-deps ImportError) is NOT a
+    # real class — a caller doing dagster's own `isinstance(obj, type) and issubclass(obj,
+    # Component)` type-resolution check (as `_get_component_class` does when actually
+    # loading a YAML component of this type) would see a bare instance and raise its own
+    # opaque "must be a subclass of dagster.Component" error before our placeholder's own
+    # clear "missing optional dependency: ..." message ever gets a chance to raise. Return
+    # the stub instead — it already knows how to delegate every classmethod/`.load()`/
+    # `__call__` to the cached placeholder correctly.
     if name in _loaded:
+        if isinstance(_loaded[name], _MissingDepsPlaceholder):
+            return _make_stub(name)
         return _loaded[name]
     if name in _HELPERS:
         module_path, attr = _HELPERS[name].split(":")

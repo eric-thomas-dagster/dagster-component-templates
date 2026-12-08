@@ -1,16 +1,24 @@
-"""ContextReceiptBigQuerySyncComponent -- ship context receipts from the local SQLite ContextReceiptStore into BigQuery.
+"""ContextReceiptBigQuerySyncComponent -- ship context receipts from the local SQLite ContextReceiptStore into a warehouse.
 
-The receipt store is a single-host SQLite file. A BigQuery shop wants the same receipts in the warehouse (to join retrievals and outcomes
+The receipt store is a single-host SQLite file. A warehouse shop wants the same receipts there (to join retrievals and outcomes
 with the rest of its data, and to compute item feedback by SQL). This asset tails the store and loads the five canonical receipt tables
 (`context_receipts`, `context_receipt_items`, `context_receipt_excluded`, `context_receipt_events`, `context_item_scores`) into a dataset.
 
-Incremental: the cursors live in BigQuery itself (`context_sync_state`), so the sync works from any host or an ephemeral runner.
-Idempotent: a crash between loading rows and advancing the cursor replays the batch without duplicating anything.
+Two destinations, selected by `backend`:
+  - `bigquery` (default, original behavior): loads via `dagster_gcp`'s BigQueryResource and BigQuery load jobs.
+  - `sql`: any SQLAlchemy-reachable database -- Snowflake, Postgres, MySQL, Databricks, DuckDB -- via `sql_url_env_var` (a SQLAlchemy
+    URL in an environment variable, e.g. `snowflake://user:pass@account/database/schema?warehouse=W&role=R`). Needs that database's
+    SQLAlchemy driver installed (snowflake-sqlalchemy, psycopg2-binary, pymysql, databricks-sqlalchemy, duckdb-engine as appropriate).
+    No Dagster resource is needed for this path -- the engine is built directly from the URL at run time.
+
+Incremental: the cursors live in the destination itself (`context_sync_state`), so the sync works from any host or an ephemeral runner.
+Idempotent: a crash between loading rows and advancing the cursor replays the batch without duplicating anything, in both backends --
+receipts/items/excluded are replaced per receipt_id (DELETE then INSERT/load), and events are deduplicated by `event_id`.
 
 Which events are shipped: `ContextReceiptStore.read_since` returns, per page, the new receipts (+items, excluded) and `events` -- EVERY event
 (outcome, evidence, output_attached) with its real `event_id`, `occurred_at` and raw `payload_json` -- and `event_cursor` advances over all of them.
 So the events table is shipped straight from the page: no per-receipt re-fetch, and a late evidence/output event on an old receipt is picked up
-by the event cursor like any other event (no reconcile window). Events are deduplicated in BigQuery by `event_id`.
+by the event cursor like any other event (no reconcile window).
 """
 
 import logging
@@ -423,19 +431,250 @@ def sync_receipts(
             "batches": batches, "drained": drained, "lag_seconds": lag, "load_jobs": rt.load_jobs, "retries": rt.retries}
 
 
+# ── Generic SQL backend (SQLAlchemy) -- same five receipt tables + state table, any dialect receipt_table_ddl supports above ──────
+# Reuses RECEIPT_TABLE_NAMES / RECEIPT_DIALECTS / receipt_table / receipt_table_ddl / receipt_column_upgrades from the canonical
+# block above (every dialect there, not only bigquery). Idempotency mirrors sync_receipts(): DELETE-then-INSERT per receipt_id for
+# receipts/items/excluded (a replace, safe to repeat), events deduplicated by event_id (SELECT existing, INSERT only the rest).
+
+_SQL_DRIVER_HINTS = {
+    "postgresql": "sqlalchemy psycopg2-binary (or psycopg[binary])", "postgres": "sqlalchemy psycopg2-binary (or psycopg[binary])",
+    "mysql": "sqlalchemy pymysql", "mariadb": "sqlalchemy pymysql", "snowflake": "sqlalchemy snowflake-sqlalchemy",
+    "databricks": "sqlalchemy databricks-sqlalchemy", "duckdb": "sqlalchemy duckdb-engine", "sqlite": "sqlalchemy",
+}
+_URL_SCHEME_TO_DIALECT = {
+    "postgresql": "postgres", "postgres": "postgres", "mysql": "mysql", "mariadb": "mysql",
+    "sqlite": "sqlite", "duckdb": "duckdb", "snowflake": "snowflake", "databricks": "databricks",
+}
+_STATE_TYPES = {  # (string, bigint, timestamp) per dialect -- same convention as _RECEIPT_TYPES above
+    "bigquery": ("STRING", "INT64", "TIMESTAMP"), "snowflake": ("VARCHAR", "BIGINT", "TIMESTAMP_TZ"),
+    "databricks": ("STRING", "BIGINT", "TIMESTAMP"), "postgres": ("TEXT", "BIGINT", "TIMESTAMPTZ"),
+    "mysql": ("VARCHAR(255)", "BIGINT", "DATETIME(6)"), "duckdb": ("VARCHAR", "BIGINT", "TIMESTAMPTZ"),
+    "sqlite": ("TEXT", "INTEGER", "TEXT"),
+}
+
+
+def _infer_sql_dialect(url: str) -> str:
+    scheme = url.split(":", 1)[0].split("+", 1)[0].lower()
+    dialect = _URL_SCHEME_TO_DIALECT.get(scheme)
+    if dialect is None:
+        raise ValueError(f"backend: sql could not infer a receipt-table dialect from URL scheme {scheme!r}; set sql_dialect explicitly (one of {RECEIPT_DIALECTS})")
+    return dialect
+
+
+def _create_sql_engine(url: str) -> Any:
+    """``sqlalchemy.create_engine`` with an actionable error when the dialect's driver is not installed."""
+    scheme = url.split(":", 1)[0].split("+", 1)[0].lower()
+    hint = _SQL_DRIVER_HINTS.get(scheme)
+    try:
+        import sqlalchemy
+        return sqlalchemy.create_engine(url)
+    except Exception as exc:  # noqa: BLE001  (NoSuchModuleError subclasses Exception, not ImportError)
+        missing = isinstance(exc, ImportError) or type(exc).__name__ == "NoSuchModuleError"
+        if missing and hint:
+            raise ImportError(f"backend: sql with a {scheme!r} URL needs its SQLAlchemy driver, which is not installed: "
+                              f"pip install {hint}  (underlying error: {exc})") from exc
+        raise
+
+
+def _is_transient_sql(exc: BaseException) -> bool:
+    """Best-effort transient-error detection across SQLAlchemy dialects (driver exceptions vary too much for an exhaustive
+    class list): connection-level errors, and common deadlock/serialization/timeout wording from Postgres, MySQL and Snowflake."""
+    for e in (exc, getattr(exc, "orig", None)):
+        if e is None:
+            continue
+        if isinstance(e, (ConnectionError, TimeoutError)):
+            return True
+        names = {c.__name__ for c in type(e).__mro__}
+        msg = str(e).lower()
+        if "OperationalError" in names and any(s in msg for s in ("timeout", "connection", "deadlock", "lock wait", "could not connect", "server closed", "reset by peer")):
+            return True
+        if "InterfaceError" in names and "connection" in msg:
+            return True
+        if any(s in msg for s in ("deadlock", "serialization failure", "could not serialize access", "warehouse is suspended")):
+            return True
+    return False
+
+
+def _run_with_retry(fn, *, is_transient, max_attempts: int = 4, max_backoff: float = 30.0, retries: Optional[List[int]] = None):
+    for n in range(max_attempts):
+        try:
+            return fn()
+        except Exception as exc:  # noqa: BLE001
+            if not is_transient(exc):
+                raise
+            if n + 1 >= max_attempts:
+                exc.retry_attempts = n + 1
+                if hasattr(exc, "add_note"):
+                    exc.add_note(f"context_receipt_bigquery_sync: gave up after {n + 1} attempt(s)")
+                raise
+            if retries is not None:
+                retries[0] += 1
+            _sleep(_rng.uniform(0.0, min(max_backoff, _BACKOFF_BASE_SECONDS * (2 ** n))))
+
+
+def _qualify(dataset: str, name: str, prefix: str, dialect: str) -> str:
+    """Same quoting convention as ``receipt_table`` above, for a table (the state table) that isn't one of the five receipt tables."""
+    parts = [p for p in dataset.strip("`").split(".") if p] + [f"{prefix}{name}"]
+    if dialect == "bigquery":
+        return "`" + ".".join(parts) + "`"
+    if dialect in ("databricks", "mysql"):
+        return ".".join(f"`{p}`" for p in parts)
+    if dialect in ("postgres", "duckdb", "sqlite"):
+        return ".".join(f'"{p}"' for p in parts)
+    return ".".join(parts)
+
+
+def _sql_run(engine: Any, sql: str, **params: Any) -> List[Dict[str, Any]]:
+    import sqlalchemy as sa
+    stmt = sa.text(sql)
+    list_keys = [k for k, v in params.items() if isinstance(v, (list, tuple))]
+    if list_keys:
+        stmt = stmt.bindparams(*[sa.bindparam(k, expanding=True) for k in list_keys])
+    with engine.begin() as conn:
+        result = conn.execute(stmt, params)
+        return [dict(r._mapping) for r in result] if result.returns_rows else []
+
+
+def _sql_insert(engine: Any, table: str, cols, rows: List[Dict[str, Any]]) -> int:
+    if not rows:
+        return 0
+    import sqlalchemy as sa
+    stmt = sa.text(f"INSERT INTO {table} ({', '.join(cols)}) VALUES ({', '.join(f':{c}' for c in cols)})")
+    with engine.begin() as conn:
+        conn.execute(stmt, [{c: r.get(c) for c in cols} for r in rows])
+    return len(rows)
+
+
+def _state_ddl_generic(dataset: str, prefix: str, dialect: str) -> str:
+    S, I, T = _STATE_TYPES[dialect]
+    return (f"CREATE TABLE IF NOT EXISTS {_qualify(dataset, STATE_TABLE, prefix, dialect)} "
+            f"(component_name {S} NOT NULL, receipt_cursor {I} NOT NULL, event_cursor {I} NOT NULL, updated_at {T} NOT NULL)")
+
+
+def _sql_read_state(engine: Any, dataset: str, prefix: str, dialect: str, name: str) -> Dict[str, int]:
+    table = _qualify(dataset, STATE_TABLE, prefix, dialect)
+    rows = _sql_run(engine, f"SELECT receipt_cursor, event_cursor FROM {table} WHERE component_name = :n "
+                            "ORDER BY updated_at DESC, receipt_cursor DESC, event_cursor DESC LIMIT 1", n=name)
+    return {"receipt_cursor": int(rows[0]["receipt_cursor"]), "event_cursor": int(rows[0]["event_cursor"])} if rows else {"receipt_cursor": 0, "event_cursor": 0}
+
+
+def _sql_write_state(engine: Any, dataset: str, prefix: str, dialect: str, name: str, receipt_cursor: int, event_cursor: int) -> None:
+    table = _qualify(dataset, STATE_TABLE, prefix, dialect)
+    now = datetime.now(timezone.utc).isoformat()
+    _sql_insert(engine, table, ["component_name", "receipt_cursor", "event_cursor", "updated_at"],
+                [{"component_name": name, "receipt_cursor": int(receipt_cursor), "event_cursor": int(event_cursor), "updated_at": now}])
+    _sql_run(engine, f"DELETE FROM {table} WHERE component_name = :n AND updated_at < :now", n=name, now=now)
+
+
+def _sql_sync_batch(engine: Any, dataset: str, prefix: str, dialect: str, batch: Dict[str, Any]) -> Dict[str, Any]:
+    t = lambda n: receipt_table(dataset, n, prefix, dialect)  # noqa: E731
+    receipts = batch["receipts"]
+    receipt_ids = [r["receipt_id"] for r in receipts]
+    for chunk in _chunks(receipt_ids):
+        for name in ("context_receipts", "context_receipt_items", "context_receipt_excluded"):
+            _sql_run(engine, f"DELETE FROM {t(name)} WHERE receipt_id IN :ids", ids=chunk)
+    shipped = {
+        "context_receipts": _sql_insert(engine, t("context_receipts"), _RECEIPT_COLS, [_row(r, _RECEIPT_COLS) for r in receipts]),
+        "context_receipt_items": _sql_insert(engine, t("context_receipt_items"), _ITEM_COLS, [_row(i, _ITEM_COLS) for r in receipts for i in r.get("items", [])]),
+        "context_receipt_excluded": _sql_insert(engine, t("context_receipt_excluded"), _EXCLUDED_COLS, [_row(e, _EXCLUDED_COLS) for r in receipts for e in r.get("excluded", [])]),
+    }
+    events = list({e["event_id"]: {c: e[c] for c in _EVENT_COLS} for e in batch.get("events", [])}.values())
+    existing = set()
+    for chunk in _chunks([e["event_id"] for e in events]):
+        existing |= {r["event_id"] for r in _sql_run(engine, f"SELECT event_id FROM {t('context_receipt_events')} WHERE event_id IN :ids", ids=chunk)}
+    new_events = [e for e in events if e["event_id"] not in existing]
+    shipped["context_receipt_events"] = _sql_insert(engine, t("context_receipt_events"), _EVENT_COLS, new_events)
+    newest = [r["created_at"] for r in receipts] + [e["occurred_at"] for e in new_events]
+    return {"shipped": shipped, "newest": max(newest) if newest else None}
+
+
+def sync_receipts_sql(
+    store: Any, engine: Any, *, dataset: str, dialect: str, table_prefix: str = "", component_name: str = "context_receipt_sql_sync",
+    batch_size: int = 1000, max_batches: int = 50, retry_max_attempts: int = 4, retry_max_backoff_seconds: float = 30.0, logger: Any = None,
+) -> Dict[str, Any]:
+    """Tail `store` into any SQLAlchemy-reachable SQL database until drained or `max_batches` -- the backend: sql counterpart of
+    sync_receipts() (BigQuery). Idempotency is the same design: receipts/items/excluded are replaced per receipt_id (DELETE then
+    INSERT), events are deduplicated by event_id (SELECT existing, INSERT only the rest); cursors persist in a state table in the
+    SAME destination database, so a crash before the cursor update simply re-applies a batch that was always safe to re-apply."""
+    logger = logger or log
+    retries = [0]
+
+    def _retry(fn):
+        return _run_with_retry(fn, is_transient=_is_transient_sql, max_attempts=retry_max_attempts, max_backoff=retry_max_backoff_seconds, retries=retries)
+
+    for ddl in receipt_table_ddl(dataset, table_prefix, dialect) + [_state_ddl_generic(dataset, table_prefix, dialect)]:
+        _retry(lambda ddl=ddl: _sql_run(engine, ddl))
+    for probe, alter in receipt_column_upgrades(dataset, table_prefix, dialect):
+        try:
+            _retry(lambda probe=probe: _sql_run(engine, probe))
+        except Exception as exc:  # noqa: BLE001  (column missing: the probe's SELECT fails)
+            if not _is_missing_column_error(exc):
+                raise
+            _retry(lambda alter=alter: _sql_run(engine, alter))
+    start = _retry(lambda: _sql_read_state(engine, dataset, table_prefix, dialect, component_name))
+    rc, ec = start["receipt_cursor"], start["event_cursor"]
+    totals = {n: 0 for n in RECEIPT_TABLE_NAMES if n != "context_item_scores"}
+    newest: List[str] = []
+    batches, drained = 0, False
+    while batches < max_batches:
+        batch = store.read_since(rc, ec, batch_size)
+        if not batch["receipts"] and not batch["events"]:
+            drained = True
+            break
+        res = _retry(lambda batch=batch: _sql_sync_batch(engine, dataset, table_prefix, dialect, batch))
+        for k, v in res["shipped"].items():
+            totals[k] += v
+        if res["newest"]:
+            newest.append(res["newest"])
+        rc, ec = int(batch["receipt_cursor"]), int(batch["event_cursor"])
+        _retry(lambda rc=rc, ec=ec: _sql_write_state(engine, dataset, table_prefix, dialect, component_name, rc, ec))
+        batches += 1
+        if len(batch["receipts"]) < batch_size and len(batch["events"]) < batch_size:
+            drained = True
+            break
+    lag = None
+    if newest:
+        ts = datetime.fromisoformat(max(newest).replace("Z", "+00:00"))
+        ts = ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc)
+        lag = max(0.0, (datetime.now(timezone.utc) - ts).total_seconds())
+    return {"rows_shipped": totals, "cursors_before": start, "cursors_after": {"receipt_cursor": rc, "event_cursor": ec},
+            "batches": batches, "drained": drained, "lag_seconds": lag, "load_jobs": 0, "retries": retries[0]}
+
+
 class ContextReceiptBigQuerySyncComponent(dg.Component, dg.Model, dg.Resolvable):
-    """Ship context receipts (retrievals, items, exclusions, outcome/evidence/output events) from a ContextReceiptStore into BigQuery tables.
-    Incremental with cursors stored in BigQuery; safe to re-run after a crash."""
+    """Ship context receipts (retrievals, items, exclusions, outcome/evidence/output events) from a ContextReceiptStore into a warehouse --
+    BigQuery (backend: bigquery) or any SQLAlchemy-reachable SQL database (backend: sql; Snowflake, Postgres, MySQL, Databricks, DuckDB).
+    Incremental with cursors stored in the destination; safe to re-run after a crash."""
 
     asset_name: str = Field(default="context_receipt_bigquery_sync", description="Dagster asset name")
     store_resource_key: str = Field(
         description="Resource key of the registered ContextReceiptStoreComponent resource (an object with read_since, returning receipts and all events).",
     )
-    bigquery_resource_key: str = Field(
-        description="Resource key of a dagster_gcp BigQueryResource (entered through its get_client(); also accepts the generator Dagster injects for required_resource_keys, or a bare client).",
+    backend: str = Field(
+        default="bigquery",
+        description="Destination for the sync: 'bigquery' (a dagster_gcp BigQueryResource, named by bigquery_resource_key) or "
+                     "'sql' (any SQLAlchemy-reachable database -- Snowflake, Postgres, MySQL, Databricks, DuckDB -- named by "
+                     "sql_url_env_var; no Dagster resource needed, the engine is built from the URL at run time).",
+    )
+    bigquery_resource_key: Optional[str] = Field(
+        default=None,
+        description="backend: bigquery (required) -- resource key of a dagster_gcp BigQueryResource (entered through its get_client(); also accepts the generator Dagster injects for required_resource_keys, or a bare client).",
+    )
+    sql_url_env_var: Optional[str] = Field(
+        default=None,
+        description="backend: sql (required) -- env var holding a SQLAlchemy URL, e.g. 'snowflake://user:pass@account/database/schema?warehouse=W&role=R', "
+                     "'postgresql://...', 'mysql+pymysql://...', 'databricks://...', 'duckdb:///file.duckdb'. Needs that database's SQLAlchemy driver "
+                     "installed (snowflake-sqlalchemy, psycopg2-binary, pymysql, databricks-sqlalchemy, duckdb-engine as appropriate).",
+    )
+    sql_dialect: Optional[str] = Field(
+        default=None,
+        description=f"backend: sql -- one of {RECEIPT_DIALECTS} (excluding bigquery); used for table quoting and column types. "
+                     "Inferred from the sql_url_env_var URL scheme when omitted.",
     )
     dataset: str = Field(
-        description="Destination dataset, `project.dataset` (or just `dataset` to use the BigQuery client's default project). The five receipt tables and `context_sync_state` live here.",
+        description="Destination dataset/schema namespace: `project.dataset` for bigquery (or just `dataset` to use the BigQuery client's "
+                     "default project); `database.schema` (snowflake), `catalog.schema` (databricks), `schema` (postgres/duckdb), `database` "
+                     "(mysql) for backend: sql. The five receipt tables and `context_sync_state` live here.",
     )
     table_prefix: str = Field(default="", description="Optional prefix for every table name in the dataset (e.g. 'prod_').")
     sync_name: str = Field(
@@ -491,9 +730,20 @@ class ContextReceiptBigQuerySyncComponent(dg.Component, dg.Model, dg.Resolvable)
         if self.reconcile_recent_receipts:
             import warnings
             warnings.warn("reconcile_recent_receipts is deprecated and ignored: late events are shipped by the event cursor", DeprecationWarning, stacklevel=2)
+        if self.backend not in ("bigquery", "sql"):
+            raise ValueError(f"backend must be 'bigquery' or 'sql', got {self.backend!r}")
+        if self.backend == "bigquery":
+            if not self.bigquery_resource_key:
+                raise ValueError("backend: bigquery requires bigquery_resource_key")
+        else:
+            if not self.sql_url_env_var:
+                raise ValueError("backend: sql requires sql_url_env_var")
+            if self.sql_dialect is not None and self.sql_dialect not in RECEIPT_DIALECTS:
+                raise ValueError(f"sql_dialect must be one of {RECEIPT_DIALECTS}, got {self.sql_dialect!r}")
         comp = self
         asset_key = dg.AssetKey.from_user_string(self.asset_name)
-        tags = {**(self.asset_tags or {}), **{f"dagster/kind/{k}": "" for k in (self.kinds or ["bigquery"])}}
+        default_kind = "bigquery" if self.backend == "bigquery" else (self.sql_dialect or "sql")
+        tags = {**(self.asset_tags or {}), **{f"dagster/kind/{k}": "" for k in (self.kinds or [default_kind])}}
         tags.setdefault("insights/metrics", "receipts_sync")  # opt-in for insights_custom_metrics_sync `presets: auto`
         freshness = _freshness_policy_compat(self.freshness_max_lag_minutes, self.freshness_cron) if self.freshness_max_lag_minutes is not None else None
         retry = None
@@ -513,11 +763,24 @@ class ContextReceiptBigQuerySyncComponent(dg.Component, dg.Model, dg.Resolvable)
             kwargs["retry_policy"] = retry
 
         def _sync_body(context: dg.AssetExecutionContext):
-            from google.cloud import bigquery as bq
             store = getattr(context.resources, comp.store_resource_key)
-            with _vendor_client_session(getattr(context.resources, comp.bigquery_resource_key)) as client:
-                result = sync_receipts(
-                    store, client, bq, dataset=comp.dataset, table_prefix=comp.table_prefix, component_name=comp.sync_name,
+            if comp.backend == "bigquery":
+                from google.cloud import bigquery as bq
+                with _vendor_client_session(getattr(context.resources, comp.bigquery_resource_key)) as client:
+                    result = sync_receipts(
+                        store, client, bq, dataset=comp.dataset, table_prefix=comp.table_prefix, component_name=comp.sync_name,
+                        batch_size=comp.batch_size, max_batches=comp.max_batches,
+                        retry_max_attempts=comp.retry_max_attempts, retry_max_backoff_seconds=comp.retry_max_backoff_seconds, logger=context.log,
+                    )
+            else:
+                import os
+                url = os.environ.get(comp.sql_url_env_var)
+                if not url:
+                    raise ValueError(f"environment variable {comp.sql_url_env_var} (sql_url_env_var) is not set")
+                dialect = comp.sql_dialect or _infer_sql_dialect(url)
+                engine = _create_sql_engine(url)
+                result = sync_receipts_sql(
+                    store, engine, dataset=comp.dataset, dialect=dialect, table_prefix=comp.table_prefix, component_name=comp.sync_name,
                     batch_size=comp.batch_size, max_batches=comp.max_batches,
                     retry_max_attempts=comp.retry_max_attempts, retry_max_backoff_seconds=comp.retry_max_backoff_seconds, logger=context.log,
                 )
@@ -539,10 +802,14 @@ class ContextReceiptBigQuerySyncComponent(dg.Component, dg.Model, dg.Resolvable)
                 context.log.warning("max_batches reached before the store was drained; the next run continues from the stored cursors")
             return dg.MaterializeResult(metadata=md)
 
+        required_resource_keys = {self.store_resource_key}
+        if self.backend == "bigquery":
+            required_resource_keys.add(self.bigquery_resource_key)
+
         @dg.asset(
-            key=asset_key, group_name=self.group_name, description=self.description or "Context receipts synced from the receipt store into BigQuery.",
+            key=asset_key, group_name=self.group_name, description=self.description or "Context receipts synced from the receipt store into a warehouse.",
             owners=self.owners or None, tags=tags, deps=[dg.AssetKey.from_user_string(k) for k in (self.deps or [])],
-            required_resource_keys={self.store_resource_key, self.bigquery_resource_key}, **kwargs,
+            required_resource_keys=required_resource_keys, **kwargs,
         )
         def _sync(context: dg.AssetExecutionContext):
             try:

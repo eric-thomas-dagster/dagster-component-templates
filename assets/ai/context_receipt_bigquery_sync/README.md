@@ -70,8 +70,7 @@ Opt-in Insights metrics: add insights_custom_metrics_sync with presets: auto (th
 | Field | Type | Description |
 |---|---|---|
 | `store_resource_key` | `str` | Resource key of the registered ContextReceiptStoreComponent resource (an object with read_since, returning receipts and all events). |
-| `bigquery_resource_key` | `str` | Resource key of a dagster_gcp BigQueryResource (entered through its get_client(); also accepts the generator Dagster injects for required_resource_keys, or a bare client). |
-| `dataset` | `str` | Destination dataset, `project.dataset` (or just `dataset` to use the BigQuery client's default project). The five receipt tables and `context_sync_state` live here. |
+| `dataset` | `str` | Destination dataset/schema namespace: `project.dataset` for bigquery (or just `dataset` to use the BigQuery client's default project); `database.schema` (snowflake), `catalog.schema` (databricks), `schema` (postgres/duck… _(full docs in schema.json + component README)_ |
 
 ### Execution
 
@@ -106,7 +105,7 @@ Opt-in Insights metrics: add insights_custom_metrics_sync with presets: auto (th
 | `retry_max_backoff_seconds` | `float` | `30.0` | Upper bound on any single wait between retries. |
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. |
 
 ### Source / target
 
@@ -118,6 +117,10 @@ Opt-in Insights metrics: add insights_custom_metrics_sync with presets: auto (th
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `backend` | `str` | `"bigquery"` | Destination for the sync: 'bigquery' (a dagster_gcp BigQueryResource, named by bigquery_resource_key) or 'sql' (any SQLAlchemy-reachable database -- Snowflake, Postgres, MySQL, Databricks, DuckDB -- named by sql_url_env_… _(full docs in schema.json + component README)_ |
+| `bigquery_resource_key` | `str` | — | backend: bigquery (required) -- resource key of a dagster_gcp BigQueryResource (entered through its get_client(); also accepts the generator Dagster injects for required_resource_keys, or a bare client). |
+| `sql_url_env_var` | `str` | — | backend: sql (required) -- env var holding a SQLAlchemy URL, e.g. 'snowflake://user:pass@account/database/schema?warehouse=W&role=R', 'postgresql://...', 'mysql+pymysql://...', 'databricks://...', 'duckdb:///file.duckdb'… _(full docs in schema.json + component README)_ |
+| `sql_dialect` | `str` | — | `f'backend: sql -- one of {RECEIPT_DIALECTS} (excluding bigquery); used for table quoting and column types. Inferred from the sql_url_env_var URL scheme when omitted.'` |
 | `sync_name` | `str` | `"default"` | Name of this sync in `context_sync_state`; use different names if several stores ship into one dataset's state table (they should use different table_prefix values). |
 | `max_batches` | `int` | `50` | Maximum batches per run; the next run continues from the stored cursor. |
 | `reconcile_recent_receipts` | `int` | `0` | Deprecated, ignored (kept so existing configs still load). Late evidence/output events are now shipped by the event cursor, so no reconcile window is needed. |

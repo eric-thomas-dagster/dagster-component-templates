@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.ContextReceiptBigQuerySyncComponent",
-  "description": "Ships context receipts (retrievals, items, exclusions, and outcome/evidence/output events) from the local SQLite ContextReceiptStore into BigQuery tables. Incremental with cursors stored in BigQuery, idempotent on replay, so receipts can be joined with warehouse data and item feedback computed in SQL.",
+  "description": "Ships context receipts (retrievals, items, exclusions, and outcome/evidence/output events) from the local SQLite ContextReceiptStore into a warehouse -- BigQuery (backend: bigquery) or any SQLAlchemy-reachable SQL database (backend: sql; Snowflake, Postgres, MySQL, Databricks, DuckDB). Incremental with cursors stored in the destination, idempotent on replay, so receipts can be joined with warehouse data and item feedback computed in SQL.",
   "category": "ai",
   "icon": "CloudUpload",
   "x-dagster-io": {},
@@ -18,16 +18,35 @@
       "description": "Resource key of the registered ContextReceiptStoreComponent resource (an object with read_since and get_receipt).",
       "required": true
     },
+    "backend": {
+      "type": "string",
+      "label": "Backend",
+      "description": "Destination for the sync: 'bigquery' (a dagster_gcp BigQueryResource, named by bigquery_resource_key) or 'sql' (any SQLAlchemy-reachable database -- Snowflake, Postgres, MySQL, Databricks, DuckDB -- named by sql_url_env_var; no Dagster resource needed, the engine is built from the URL at run time).",
+      "required": false,
+      "default": "bigquery"
+    },
     "bigquery_resource_key": {
       "type": "string",
       "label": "BigQuery Resource Key",
-      "description": "Resource key of a dagster_gcp BigQueryResource (used as `with resource.get_client() as client`).",
-      "required": true
+      "description": "backend: bigquery (required) -- resource key of a dagster_gcp BigQueryResource (entered through its get_client(); also accepts the generator Dagster injects for required_resource_keys, or a bare client).",
+      "required": false
+    },
+    "sql_url_env_var": {
+      "type": "string",
+      "label": "Sql Url Env Var",
+      "description": "backend: sql (required) -- env var holding a SQLAlchemy URL, e.g. 'snowflake://user:pass@account/database/schema?warehouse=W&role=R', 'postgresql://...', 'mysql+pymysql://...', 'databricks://...', 'duckdb:///file.duckdb'. Needs that database's SQLAlchemy driver installed (snowflake-sqlalchemy, psycopg2-binary, pymysql, databricks-sqlalchemy, duckdb-engine as appropriate).",
+      "required": false
+    },
+    "sql_dialect": {
+      "type": "string",
+      "label": "Sql Dialect",
+      "description": "backend: sql -- one of ('bigquery', 'snowflake', 'databricks', 'postgres', 'mysql', 'duckdb', 'sqlite') (excluding bigquery); used for table quoting and column types. Inferred from the sql_url_env_var URL scheme when omitted.",
+      "required": false
     },
     "dataset": {
       "type": "string",
       "label": "Dataset",
-      "description": "Destination dataset, `project.dataset` (or just `dataset` to use the BigQuery client's default project). The five receipt tables and `context_sync_state` live here.",
+      "description": "Destination dataset/schema namespace: `project.dataset` for bigquery (or just `dataset` to use the BigQuery client's default project); `database.schema` (snowflake), `catalog.schema` (databricks), `schema` (postgres/duckdb), `database` (mysql) for backend: sql. The five receipt tables and `context_sync_state` live here.",
       "required": true
     },
     "table_prefix": {

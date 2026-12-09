@@ -1,0 +1,82 @@
+{
+  "component_type": "dagster_community_components.DeequCheckComponent",
+  "description": "Run a PyDeequ (Spark-native) verification suite against a DataFrame loaded from a Spark catalog table or a path, and surface each constraint as its own Dagster asset check.",
+  "category": "check",
+  "icon": "CheckCircle",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "AssetCheckResult",
+      "description": "One AssetCheckResult per configured Deequ constraint"
+    }
+  },
+  "attributes": {
+    "asset_key": {
+      "type": "string",
+      "label": "Asset Key",
+      "description": "Asset key to attach the checks to",
+      "required": true
+    },
+    "source_table": {
+      "type": "string",
+      "label": "Source Table",
+      "description": "Spark catalog table name to load via spark.table(...). Exactly one of source_table/source_path is required.",
+      "required": false
+    },
+    "source_path": {
+      "type": "string",
+      "label": "Source Path",
+      "description": "Path to load via spark.read.format(source_format).load(...). Exactly one of source_table/source_path is required.",
+      "required": false
+    },
+    "source_format": {
+      "type": "string",
+      "label": "Source Format",
+      "description": "Spark read format for source_path (e.g. 'parquet', 'csv', 'json', 'delta'). Ignored when source_table is set.",
+      "required": false,
+      "default": "parquet"
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "label": "Checks",
+      "description": "List of Deequ constraints -- see class docstring for the supported shapes.",
+      "required": true
+    },
+    "severity_override": {
+      "type": "string",
+      "label": "Severity Override",
+      "description": "Optional -- 'WARN' or 'ERROR'. Defaults to ERROR for every constraint (Deequ's own CheckLevel is always set to Error here; this only controls the Dagster-side AssetCheckSeverity).",
+      "required": false,
+      "enum": ["WARN", "ERROR"]
+    },
+    "blocking": {
+      "type": "boolean",
+      "label": "Blocking",
+      "description": "Whether a failed constraint blocks downstream materialization of dependent assets.",
+      "required": false,
+      "default": false
+    },
+    "spark_app_name": {
+      "type": "string",
+      "label": "Spark App Name",
+      "description": "Spark application name.",
+      "required": false,
+      "default": "dagster_community_components_deequ_check"
+    },
+    "spark_config": {
+      "type": "object",
+      "label": "Spark Config",
+      "description": "Spark configuration key-value pairs (e.g. {'spark.executor.memory': '4g'}), merged in alongside the required Deequ JAR coordinate. Mirrors pyspark_pipeline's own spark_config field.",
+      "required": false
+    }
+  },
+  "tags": [
+    "check",
+    "deequ",
+    "spark",
+    "data_quality"
+  ],
+  "name": "Deequ Check"
+}

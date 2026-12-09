@@ -23389,6 +23389,57 @@
       ]
     },
     {
+      "id": "deequ_check",
+      "component_type": "dagster_community_components.DeequCheckComponent",
+      "name": "Deequ Check",
+      "category": "check",
+      "description": "Run a PyDeequ (Spark-native) verification suite against a DataFrame loaded from a Spark catalog table or a path, and surface each constraint as its own Dagster asset check.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "asset_checks/deequ_check",
+      "tags": [
+        "check",
+        "deequ",
+        "spark",
+        "data_quality"
+      ],
+      "dependencies": {
+        "pip": [
+          "pydeequ",
+          "pyspark"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/deequ_check/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/deequ_check/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/deequ_check/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/deequ_check/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/deequ_check/requirements.txt",
+      "icon": "CheckCircle",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-09"
+      },
+      "produces": [
+        "asset_check"
+      ],
+      "agent_hints": {
+        "input_type": "pyspark.sql.DataFrame",
+        "output_type": "AssetCheckResult",
+        "outputs": "Run a PyDeequ verification suite as N Dagster asset checks (one per constraint).",
+        "requires_pip": [
+          "pydeequ",
+          "pyspark"
+        ]
+      },
+      "keywords": [
+        "data quality",
+        "assertion",
+        "spark",
+        "deequ"
+      ],
+      "unavailable_reason": "pip install pydeequ pyspark (missing in the environment that generated this manifest)"
+    },
+    {
       "id": "default_resource",
       "name": "Default Resource",
       "component_type": "dagster_community_components.DefaultResourceComponent",

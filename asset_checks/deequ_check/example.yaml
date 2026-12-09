@@ -1,0 +1,19 @@
+type: dagster_community_components.DeequCheckComponent
+attributes:
+  asset_key: warehouse/orders
+  source_table: orders
+  checks:
+    - kind: completeness
+      column: order_id
+      min_value: 1.0
+    - kind: uniqueness
+      column: order_id
+    - kind: min
+      column: amount
+      value: 0
+    - kind: satisfies
+      name: positive_amount
+      constraint: "amount > 0"
+      min_rate: 0.99
+  # severity_override: WARN  # optional, defaults to ERROR
+  # blocking: true

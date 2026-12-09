@@ -485,6 +485,7 @@ _CLASS_PATHS: dict[str, str] = {
     "DbtStateReusePatchComponent": "integrations/dbt_state_reuse_patch/component.py",
     "DecisionTreeModelComponent": "assets/analytics/decision_tree_model/component.py",
     "DeelIngestionComponent": "assets/ingestion/deel_ingestion/component.py",
+    "DeequCheckComponent": "asset_checks/deequ_check/component.py",
     "DefaultResourceComponent": "resources/default_resource/component.py",
     "DefaultWorkflowTriggerComponent": "assets/reverse_etl/default_workflow_trigger/component.py",
     "DeferredExternalJobComponent": "assets/infrastructure/deferred_external_job/component.py",

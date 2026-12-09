@@ -124,12 +124,15 @@ class DockerContainerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Capture the container's combined stdout/stderr and attach it as asset metadata ('container_output', truncated to the last 4000 characters). The delegate path only prints container output to the run log, with no way to also hand it back to the caller as a value -- enabling this switches to this component's own direct container-creation path, which keeps a handle to the container after it exits.",
     )
     group_name: str = Field(default="docker", description="Asset group.")
+    description: Optional[str] = Field(default=None, description="Asset description. Defaults to 'Docker container: {image}' when unset.")
+    owners: Optional[List[str]] = Field(default=None, description="Asset owners -- team names ('team:analytics') or email addresses.")
+    asset_tags: Optional[Union[Dict[str, Any], List[str]]] = Field(default=None, description="Additional key-value tags applied to the asset in the Dagster catalog.")
     deps: Optional[List[str]] = Field(default=None, description="Upstream asset keys.")
 
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
-        return coerce_field_shapes(data, lists=('deps', 'entrypoint', 'command'), csv=(), tags=('registry',), strs=('env_vars',))
+        return coerce_field_shapes(data, lists=('deps', 'entrypoint', 'command', 'owners'), csv=(), tags=('registry', 'asset_tags'), strs=('env_vars',))
 
     @model_validator(mode="after")
     def _validate_tls_pair(self):
@@ -237,7 +240,9 @@ class DockerContainerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         @dg.asset(
             key=dg.AssetKey.from_user_string(self.asset_name),
             group_name=self.group_name,
-            description=f"Docker container: {image}",
+            description=self.description or f"Docker container: {image}",
+            owners=self.owners or None,
+            tags=self.asset_tags or None,
             deps=deps_keys,
         )
         def _docker_asset(context: dg.AssetExecutionContext) -> dg.MaterializeResult:

@@ -24,6 +24,12 @@ If the SodaCL YAML can't be pre-parsed, the component falls back to a single agg
 | `data_source_name` | `str` | Soda data source name (defined in configuration.yaml) |
 | `checks_yaml_paths` | `Union[str, List[str]]` | Path(s) to SodaCL YAML files. Accepts a single path or a list. |
 
+### Catalog metadata
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `description` | `str` | — | Optional catalog description for this scan as a whole (mirrors a DAG's own description, for someone browsing the catalog) — prepended to the catch-all check's own description (static pre-parse succeeded) or the aggregate… _(full docs in schema.json + component README)_ |
+
 ### Other
 
 | Field | Type | Default | Description |
@@ -31,7 +37,7 @@ If the SodaCL YAML can't be pre-parsed, the component falls back to a single agg
 | `soda_configuration_path` | `str` | `"./soda/configuration.yaml"` | Path to the Soda configuration YAML file |
 | `asset_key_map` | `Dict[str, str]` | — | Optional map from SodaCL dataset name → slash-separated Dagster asset key. Lets a single scan attach checks to multiple assets. Datasets not in the map fall back to the component-level `asset_key`. |
 | `severity_override` | `str` | — | Optional — 'WARN' or 'ERROR'. When unset (default), severity is read from each SodaCL check's attributes, defaulting to ERROR. |
-| `variables` | `Dict[str, str]` | — | Scan variables, e.g. {MIN_ROWS: '1'} for a SodaCL check referencing ${MIN_ROWS}. Equivalent to `soda scan ... -v MIN_ROWS=1`. An unquoted numeric/boolean YAML scalar (e.g. {MIN_ROWS: 1}) is coerced to its string form, si… _(full docs in schema.json + component README)_ |
+| `variables` | `Dict[str, Any]` | — | Scan variables, e.g. {MIN_ROWS: '1'} for a SodaCL check referencing ${MIN_ROWS}. Equivalent to `soda scan ... -v MIN_ROWS=1`. An unquoted numeric/boolean YAML scalar (e.g. {MIN_ROWS: 1}) is coerced to its string form, si… _(full docs in schema.json + component README)_ |
 | `working_directory` | `str` | — | Directory the scan runs in. Resolves relative paths INSIDE the Soda configuration (e.g. a DuckDB `path: wh.duckdb`) and checks files the same way a shell `cd /soda && soda scan ...` would — without it, those paths resolv… _(full docs in schema.json + component README)_ |
 | `blocking` | `bool` | `false` | AssetCheckSpec(blocking=True) on every emitted check — a failed check fails the step, matching `soda scan`'s own non-zero exit code on a failed/errored check (exit 2/3). |
 | `blocking_by_asset_key` | `Dict[str, bool]` | — | Override `blocking` per asset key (slash-separated, matching asset_key_map's values or the default asset_key) — e.g. {'warehouse/orders': true} blocks only that asset's checks, leaving every other routed asset at the pla… _(full docs in schema.json + component README)_ |

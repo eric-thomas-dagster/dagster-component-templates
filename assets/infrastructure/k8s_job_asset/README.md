@@ -86,6 +86,7 @@ dedicated kwargs for them (unlike `execute_k8s_job`), so this component folds th
 | `group_name` | `str` | `"k8s"` | Asset group. |
 | `deps` | `List[str]` | — | Upstream asset keys. |
 | `backfill_policy` | `Literal['single_run', 'multi_run']` | — | Backfill execution strategy for a partitioned asset. |
+| `description` | `str` | — | Asset description. Defaults to 'Kubernetes Job: {image}' when unset. |
 | `owners` | `List[str]` | — | Asset owners -- team names ('team:analytics') or email addresses. |
 | `asset_tags` | `Union[Dict[str, Any], List[str]]` | — | Additional key-value tags applied to the asset in the Dagster catalog. |
 | `kinds` | `List[str]` | — | Asset kinds for the catalog. Auto-inferred from component name when unset. |
@@ -116,7 +117,7 @@ dedicated kwargs for them (unlike `execute_k8s_job`), so this component folds th
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Other
 

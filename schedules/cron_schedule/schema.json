@@ -170,6 +170,12 @@
       "label": "Existing Job Name",
       "description": "Name of an EXISTING job defined by another component instance (e.g. asset_job) in the same code location, instead of this component building its own job. When set, no job is built here -- the bare name string is passed through to Dagster's own `ScheduleDefinition(job_name=...)` constructor kwarg, which Dagster resolves against the repository's actual job definitions at tick-evaluation time (confirmed live: ScheduleDefinition stores it as a by-name AutomationTarget and resolves it via `repository_def.get_job(job_name)`, not by re-defining a new job object here) -- so it correctly targets whatever job another component instance actually defined under that name, with zero name collision. Mutually exclusive with asset_keys, asset_check_keys, and job_name (those all build a NEW job; this targets one that already exists). Not supported with partition_type/partition_dimensions (the partitioned-job path needs this component's own partitions_def-aware job to resolve each tick's partition window) or cadence='once' (which builds its own one-shot job internally).",
       "required": false
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Schedule description, for someone browsing the catalog (mirrors a DAG's own description). Distinct from `tags`, which are RUN tags applied to runs this schedule creates, not catalog metadata on the schedule itself.",
+      "required": false
     }
   },
   "tags": [

@@ -336,3 +336,25 @@ def test_registry_login_called_on_direct_path(mod, monkeypatch):
     )
     materialize(component)
     assert client.login_calls == [{"registry": "my-registry.example.com", "username": "me", "password": "secret"}]
+
+
+def test_owners_asset_tags_and_description_reach_the_real_asset_def(mod):
+    """Real reported gap: this component had no owners/asset_tags/description fields at all, so
+    an Airflow->Dagster converter emitting it lost the task owner, DAG tags, and task/DAG
+    description that the Python-code output path preserves."""
+    component = mod.DockerContainerAssetComponent(
+        asset_name="t", image="img:v1",
+        owners=["team:platform"], asset_tags={"team": "platform"}, description="My container asset",
+    )
+    asset_def = component.build_defs(context=None).assets[0]
+    spec = next(iter(asset_def.specs))
+    assert spec.owners == ["team:platform"]
+    assert spec.tags.get("team") == "platform"
+    assert spec.description == "My container asset"
+
+
+def test_description_defaults_to_the_image_name_when_unset(mod):
+    component = mod.DockerContainerAssetComponent(asset_name="t", image="img:v1")
+    asset_def = component.build_defs(context=None).assets[0]
+    spec = next(iter(asset_def.specs))
+    assert spec.description == "Docker container: img:v1"

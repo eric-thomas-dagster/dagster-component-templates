@@ -315,7 +315,7 @@ def _schedule_already_fired_before(sched_context, schedule_name: str) -> bool:
         return True
 
 
-def _build_once_sensor(schedule_name: str, job, default_status, tags):
+def _build_once_sensor(schedule_name: str, job, default_status, tags, description=None):
     """cadence='once': a sensor with a persistent cursor flag -- fires a single
     RunRequest the first time it evaluates while RUNNING, then SkipReason forever
     after. Verified live: tick 1 returns a RunRequest and sets the cursor; tick 2+
@@ -324,7 +324,7 @@ def _build_once_sensor(schedule_name: str, job, default_status, tags):
     recurring cadence -- so it builds a sensor, not a ScheduleDefinition."""
     import dagster as dg
 
-    @dg.sensor(job=job, name=f"{schedule_name}_sensor", default_status=default_status)
+    @dg.sensor(job=job, name=f"{schedule_name}_sensor", default_status=default_status, description=description)
     def _once_sensor(context: dg.SensorEvaluationContext):
         if context.cursor == "fired":
             return dg.SkipReason(
@@ -474,6 +474,7 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
     default_status: str = Field(default="STOPPED", description="'RUNNING' (live) or 'STOPPED' (dormant; user must enable).")
+    description: Optional[str] = Field(default=None, description="Schedule description, for someone browsing the catalog (mirrors a DAG's own description). Distinct from `tags`, which are RUN tags applied to runs this schedule creates, not catalog metadata on the schedule itself.")
     tags: Optional[Union[Dict[str, Any], List[str]]] = Field(default=None, description="Tags applied to runs created by this schedule.")
 
     cadence: str = Field(
@@ -754,7 +755,7 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
                 if self.default_status.upper() == "RUNNING"
                 else dg.DefaultSensorStatus.STOPPED
             )
-            sensor = _build_once_sensor(self.schedule_name, job, _default_sensor_status, self.tags)
+            sensor = _build_once_sensor(self.schedule_name, job, _default_sensor_status, self.tags, description=self.description)
             return Definitions(sensors=[sensor], jobs=[job])
 
         _end_dt = _parse_iso_datetime(self.end_date) if self.end_date else None
@@ -860,6 +861,7 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
                     execution_timezone=self.execution_timezone or "UTC",
                     execution_fn=_execution_fn,
                     default_status=_default_status,
+                    description=self.description,
                 )
             else:
                 # build_schedule_from_partitioned_job REJECTS a raw cron_schedule
@@ -877,6 +879,7 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
                     name=self.schedule_name,
                     default_status=_default_status,
                     tags=self.tags or {},
+                    description=self.description,
                     **_time_kwargs,
                 )
         else:
@@ -919,6 +922,7 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
                     execution_timezone=self.execution_timezone or "UTC",
                     execution_fn=_execution_fn,
                     default_status=_default_status,
+                    description=self.description,
                 )
             else:
                 sched = ScheduleDefinition(
@@ -928,5 +932,6 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
                     execution_timezone=self.execution_timezone or "UTC",
                     default_status=_default_status,
                     tags=self.tags or {},
+                    description=self.description,
                 )
         return Definitions(schedules=[sched], jobs=([job] if job is not None else []))

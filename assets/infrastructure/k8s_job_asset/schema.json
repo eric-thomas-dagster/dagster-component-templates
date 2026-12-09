@@ -380,6 +380,12 @@
       "label": "Pipes Extras",
       "description": "use_pipes=True only: extra key-value data passed to the pod's PipesContext (read inside the container via `context.get_extra(key)`).",
       "required": false
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description. Defaults to 'Kubernetes Job: {image}' when unset.",
+      "required": false
     }
   },
   "tags": [

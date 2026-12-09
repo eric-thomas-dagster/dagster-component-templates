@@ -153,6 +153,17 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
             "every other routed asset at the plain `blocking` default."
         ),
     )
+    description: Optional[str] = Field(
+        default=None,
+        description=(
+            "Optional catalog description for this scan as a whole (mirrors a DAG's own "
+            "description, for someone browsing the catalog) — prepended to the catch-all "
+            "check's own description (static pre-parse succeeded) or the aggregate check's "
+            "description (pre-parse failed, whole scan runs as one check). Individual "
+            "per-SodaCL-check descriptions ('Soda: <check text>') are left untouched — those "
+            "already carry meaningful, check-specific content this field isn't meant to replace."
+        ),
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -234,6 +245,7 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
                 name=_catch_all_name,
                 asset=default_asset_key,
                 description=(
+                    (f"{self.description} — " if self.description else "") +
                     "Catches any Soda scan result that the static SodaCL pre-parse couldn't "
                     "individually enumerate (e.g. a filter-scoped 'checks for <dataset> "
                     "[<filter>]:' block, a partition-filtered header, or a wildcard/"
@@ -463,7 +475,7 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
         # Fallback: SodaCL not parseable.
         @asset_check(
             asset=default_asset_key,
-            description=f"Run Soda scan (aggregate): {paths}",
+            description=(f"{self.description} — " if self.description else "") + f"Run Soda scan (aggregate): {paths}",
             blocking=_resolve_blocking(default_asset_key, self.blocking, self.blocking_by_asset_key),
         )
         def soda_check_aggregate(context):

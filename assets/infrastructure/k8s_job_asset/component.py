@@ -316,6 +316,7 @@ class K8sJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
 
+    description: Optional[str] = Field(default=None, description="Asset description. Defaults to 'Kubernetes Job: {image}' when unset.")
     owners: Optional[List[str]] = Field(default=None, description="Asset owners -- team names ('team:analytics') or email addresses.")
     asset_tags: Optional[Union[Dict[str, Any], List[str]]] = Field(default=None, description="Additional key-value tags applied to the asset in the Dagster catalog.")
     kinds: Optional[List[str]] = Field(default=None, description="Asset kinds for the catalog. Auto-inferred from component name when unset.")
@@ -423,7 +424,7 @@ class K8sJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         @dg.asset(
             key=dg.AssetKey.from_user_string(self.asset_name),
             group_name=self.group_name,
-            description=f"Kubernetes Job: {image}",
+            description=self.description or f"Kubernetes Job: {image}",
             deps=deps_keys,
             partitions_def=partitions_def,
             backfill_policy=_backfill_policy_obj,

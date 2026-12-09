@@ -28,6 +28,9 @@ never exposes. `force_pull`/`auto_remove`/`mounts`/`ports` work in either path.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `group_name` | `str` | `"docker"` | Asset group. |
+| `description` | `str` | — | Asset description. Defaults to 'Docker container: {image}' when unset. |
+| `owners` | `List[str]` | — | Asset owners -- team names ('team:analytics') or email addresses. |
+| `asset_tags` | `Union[Dict[str, Any], List[str]]` | — | Additional key-value tags applied to the asset in the Dagster catalog. |
 | `deps` | `List[str]` | — | Upstream asset keys. |
 
 ### Other

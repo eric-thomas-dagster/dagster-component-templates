@@ -1066,3 +1066,66 @@ def test_wildcard_hard_failure_still_fails_regardless_of_severity_override(tmp_p
     evals2 = result2.get_asset_check_evaluations()
     assert evals2[0].passed is False
     assert evals2[0].severity == dg.AssetCheckSeverity.WARN
+
+
+# ── description field (catalog metadata, mirrors a DAG's own description) ───────────────────
+
+
+def test_description_is_prepended_to_the_catch_all_specs_description(tmp_path):
+    """Real reported gap: no way to carry a scan-level description (mirroring a DAG's own
+    description) into the catalog. Applied to the catch-all/aggregate checks (the closest thing
+    to 'the whole scan' as a single catalog object) -- per-check descriptions ('Soda: <check
+    text>') are deliberately left untouched since they already carry meaningful content."""
+    _make_db(tmp_path)
+    config = _write_config(tmp_path)
+    checks = _write_checks(
+        tmp_path,
+        "checks for orders:\n  - row_count > 0\n\n"
+        "checks for orders [daily]:\n  - min(amount) >= 100\n",  # orphaned filter -> catch-all
+    )
+    comp = SodaCheckComponent(
+        asset_key="warehouse/orders", data_source_name="wh",
+        checks_yaml_paths=[str(checks)], soda_configuration_path=str(config),
+        description="Nightly orders quality gate",
+    )
+    defs = comp.build_defs(None)
+    specs = [s for check in defs.asset_checks for s in check.check_specs]
+    catch_all = next(s for s in specs if s.name.startswith(_CATCH_ALL_PREFIX))
+    assert catch_all.description.startswith("Nightly orders quality gate — ")
+    per_check = next(s for s in specs if s.name == "orders__row_count")
+    assert per_check.description == "Soda: row_count > 0"  # untouched
+
+
+def test_description_is_prepended_to_the_aggregate_fallback_description(tmp_path):
+    """Same, for the aggregate-fallback path (static SodaCL pre-parse fails entirely)."""
+    _make_db(tmp_path)
+    config = _write_config(tmp_path)
+    checks = _write_checks(tmp_path, "for each dataset name in ${INCLUDE ['orders']}:\n  checks for $dataset:\n    - row_count > 0\n")
+    comp = SodaCheckComponent(
+        asset_key="warehouse/orders", data_source_name="wh",
+        checks_yaml_paths=[str(checks)], soda_configuration_path=str(config),
+        description="Nightly orders quality gate",
+    )
+    defs = comp.build_defs(None)
+    specs = [s for check in defs.asset_checks for s in check.check_specs]
+    assert len(specs) == 1
+    assert specs[0].description.startswith("Nightly orders quality gate — ")
+    assert "aggregate" in specs[0].description
+
+
+def test_description_unset_leaves_catch_all_description_unchanged(tmp_path):
+    _make_db(tmp_path)
+    config = _write_config(tmp_path)
+    checks = _write_checks(
+        tmp_path,
+        "checks for orders:\n  - row_count > 0\n\n"
+        "checks for orders [daily]:\n  - min(amount) >= 100\n",  # orphaned filter -> catch-all
+    )
+    comp = SodaCheckComponent(
+        asset_key="warehouse/orders", data_source_name="wh",
+        checks_yaml_paths=[str(checks)], soda_configuration_path=str(config),
+    )
+    defs = comp.build_defs(None)
+    specs = [s for check in defs.asset_checks for s in check.check_specs]
+    catch_all = next(s for s in specs if s.name.startswith(_CATCH_ALL_PREFIX))
+    assert catch_all.description.startswith("Catches any Soda scan result")

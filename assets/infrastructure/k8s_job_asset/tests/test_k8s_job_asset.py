@@ -552,3 +552,19 @@ def test_in_cluster_false_with_use_pipes_passed_through(mod, monkeypatch):
     component = mod.K8sJobAssetComponent(asset_name="t", image="img:v1", use_pipes=True, in_cluster=False)
     materialize(component)
     assert constructed["load_incluster_config"] is False
+
+
+def test_description_reaches_the_real_asset_def(mod):
+    """Real reported gap: owners/asset_tags already existed, but description was missing, so an
+    Airflow->Dagster converter emitting this component lost the task/DAG description."""
+    component = mod.K8sJobAssetComponent(asset_name="t", image="img:v1", description="My k8s job asset")
+    asset_def = component.build_defs(context=None).assets[0]
+    spec = next(iter(asset_def.specs))
+    assert spec.description == "My k8s job asset"
+
+
+def test_description_defaults_to_the_image_name_when_unset(mod):
+    component = mod.K8sJobAssetComponent(asset_name="t", image="img:v1")
+    asset_def = component.build_defs(context=None).assets[0]
+    spec = next(iter(asset_def.specs))
+    assert spec.description == "Kubernetes Job: img:v1"

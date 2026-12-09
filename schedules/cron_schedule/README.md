@@ -116,6 +116,7 @@ or needs converter-side string parsing (`ProductMapper`) rather than a Dagster p
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `description` | `str` | — | Schedule description, for someone browsing the catalog (mirrors a DAG's own description). Distinct from `tags`, which are RUN tags applied to runs this schedule creates, not catalog metadata on the schedule itself. |
 | `tags` | `Union[Dict[str, Any], List[str]]` | — | Tags applied to runs created by this schedule. |
 
 ### Partitions

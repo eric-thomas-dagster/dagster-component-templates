@@ -76,6 +76,12 @@
       "description": "Override `blocking` per asset key (slash-separated) — e.g. {'warehouse/orders': true} blocks only that asset's checks.",
       "required": false,
       "additionalProperties": {"type": "boolean"}
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Optional catalog description for this scan as a whole (mirrors a DAG's own description, for someone browsing the catalog) — prepended to the catch-all check's own description (static pre-parse succeeded) or the aggregate check's description (pre-parse failed, whole scan runs as one check). Individual per-SodaCL-check descriptions ('Soda: <check text>') are left untouched — those already carry meaningful, check-specific content this field isn't meant to replace.",
+      "required": false
     }
   },
   "tags": [

@@ -467,6 +467,7 @@ _CLASS_PATHS: dict[str, str] = {
     "DataframeToSnowflakeComponent": "assets/sinks/dataframe_to_snowflake/component.py",
     "DataframeToStarRocksComponent": "assets/sinks/dataframe_to_starrocks/component.py",
     "DataframeToTableComponent": "assets/sinks/dataframe_to_table/component.py",
+    "DataframeToTimescaleDBComponent": "assets/sinks/dataframe_to_timescaledb/component.py",
     "DataframeToVictoriaMetricsComponent": "assets/sinks/dataframe_to_victoriametrics/component.py",
     "DataframeUnion": "assets/transforms/dataframe_union/component.py",
     "DataikuAssetComponent": "assets/analytics/dataiku_asset/component.py",

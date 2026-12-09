@@ -1,0 +1,7 @@
+type: dagster_community_components.DataframeToTimescaleDBComponent
+attributes:
+  asset_name: timescaledb_events_load
+  upstream_asset_key: events_clean
+  resource_key: timescaledb_resource
+  table: events
+  time_column: ts

@@ -1,0 +1,98 @@
+{
+  "component_type": "dagster_community_components.DataframeToTimescaleDBComponent",
+  "description": "Write a Pandas DataFrame into a TimescaleDB table, auto-converting it to a hypertable.\n\nExample:\n    ```yaml\n    type: dagster_community_components.DataframeToTimescaleDBComponent\n    attributes:\n      asset_name: timescaledb_events_load\n      upstream_asset_key: events_clean\n      resource_key: timescaledb_resource\n      table: events\n      time_column: ts\n    ```",
+  "category": "sink",
+  "icon": "si:timescale",
+  "x-dagster-io": {
+    "inputs": {
+      "type": "dataframe",
+      "description": "Upstream DataFrame"
+    },
+    "outputs": {
+      "type": "MaterializeResult",
+      "description": "Write confirmation with metadata"
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "required": true,
+      "description": "Output Dagster asset name."
+    },
+    "upstream_asset_key": {
+      "type": "string",
+      "label": "Upstream Asset Key",
+      "required": true,
+      "description": "Upstream asset providing the DataFrame."
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "required": true,
+      "description": "Key of a registered TimescaleDBResourceComponent (resources/timescaledb_resource). Required -- this sink reuses that resource's SQLAlchemy engine AND its create_hypertable() helper rather than duplicating TimescaleDB connection logic here."
+    },
+    "table": {
+      "type": "string",
+      "label": "Table",
+      "required": true,
+      "description": "Destination table name."
+    },
+    "time_column": {
+      "type": "string",
+      "label": "Time Column",
+      "required": false,
+      "default": "timestamp",
+      "description": "Time column the table is partitioned by once converted to a hypertable -- passed straight to create_hypertable(table, time_column). Must already exist in the DataFrame's columns (and therefore the destination table) on the first write."
+    },
+    "if_exists": {
+      "type": "string",
+      "label": "If Exists",
+      "required": false,
+      "default": "append",
+      "description": "Passed to pandas to_sql(): 'append' (default) or 'replace'. 'replace' drops and recreates the table as a plain (non-hypertable) table on every run -- create_hypertable() is called again after every write regardless, so the table is always converted back, but 'replace' means TimescaleDB re-partitions it from empty each time rather than accumulating chunks. 'append' is almost always what you want."
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "required": false,
+      "default": "timescaledb",
+      "description": "Dagster asset group name."
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "required": false,
+      "default": null,
+      "description": "Asset description."
+    },
+    "owners": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Owners",
+      "required": false,
+      "default": null,
+      "description": "Asset owners."
+    },
+    "tags": {
+      "type": "object",
+      "label": "Tags",
+      "required": false,
+      "default": null,
+      "description": "Catalog tags."
+    },
+    "kinds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Kinds",
+      "required": false,
+      "default": null,
+      "description": "Asset kinds (auto-includes 'timescaledb').",
+      "ui:widget": "list"
+    }
+  }
+}

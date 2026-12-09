@@ -28,12 +28,13 @@
       "ui:widget": "env_var"
     },
     "database_type": {
-      "description": "Source database dialect: postgres / mysql / mssql / oracle / db2 / db2_iseries / snowflake / redshift. Use 'db2' for Db2 LUW / Cloud / Warehouse (catalog at SYSCAT.*); use 'db2_iseries' for Db2 for i / AS/400 / IBM i (catalog at QSYS2.*). Connect via db2_resource(system_type='iseries', library_list=[...]) for the i path.",
+      "description": "Source database dialect: postgres / timescaledb / mysql / mssql / oracle / db2 / db2_iseries / snowflake / redshift. Use 'db2' for Db2 LUW / Cloud / Warehouse (catalog at SYSCAT.*); use 'db2_iseries' for Db2 for i / AS/400 / IBM i (catalog at QSYS2.*). Connect via db2_resource(system_type='iseries', library_list=[...]) for the i path. 'timescaledb' is postgres plus an additional 'hypertable' object_type (chunk count / compressed-chunk count / size, from TimescaleDB's own timescaledb_information.* views) -- regular tables (including hypertables) still appear via the same 'table' rows postgres uses.",
       "type": "string",
       "label": "Source Database Type",
       "required": true,
       "enum": [
         "postgres",
+        "timescaledb",
         "mysql",
         "mssql",
         "oracle",

@@ -81,6 +81,38 @@ class TimescaleDBResource(dg.ConfigurableResource):
         with self.get_engine().begin() as conn:
             conn.execute(text(f"SELECT add_retention_policy('{table}', INTERVAL '{drop_after}')"))
 
+    def add_continuous_aggregate(
+        self, view: str, query: str, refresh_interval: str = "1 hour",
+        start_offset: str = "3 days", end_offset: str = "1 hour",
+    ) -> None:
+        """Create a continuous aggregate (a materialized view over a hypertable, incrementally
+        maintained) and set up its refresh policy in one call.
+
+        `query` must `GROUP BY time_bucket(...)` on the hypertable's time column (TimescaleDB's own
+        requirement for a continuous aggregate's defining query) -- e.g.
+        "SELECT time_bucket('1 hour', ts) AS bucket, avg(value) FROM events GROUP BY bucket".
+
+        Idempotent: `CREATE MATERIALIZED VIEW` has no native `IF NOT EXISTS` for the
+        `timescaledb.continuous` form, so existence is checked against `pg_matviews` first; the
+        refresh policy is added with `if_not_exists => TRUE` (TimescaleDB's own supported no-op path).
+
+        `start_offset`/`end_offset`/`refresh_interval` are INTERVAL literals, same shape as
+        `add_compression_policy`/`add_retention_policy`'s own `after_interval`/`drop_after` -- the
+        refresh window is [now - start_offset, now - end_offset], refreshed every `refresh_interval`
+        (TimescaleDB's own `add_continuous_aggregate_policy` parameter semantics)."""
+        from sqlalchemy import text
+        with self.get_engine().begin() as conn:
+            exists = conn.execute(text("SELECT 1 FROM pg_matviews WHERE matviewname = :v"), {"v": view}).first()
+            if not exists:
+                conn.execute(text(f"CREATE MATERIALIZED VIEW {view} WITH (timescaledb.continuous) AS {query}"))
+            conn.execute(text(
+                f"SELECT add_continuous_aggregate_policy('{view}', "
+                f"start_offset => INTERVAL '{start_offset}', "
+                f"end_offset => INTERVAL '{end_offset}', "
+                f"schedule_interval => INTERVAL '{refresh_interval}', "
+                f"if_not_exists => TRUE)"
+            ))
+
 
 class TimescaleDBResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """Register a TimescaleDB resource.
@@ -106,6 +138,10 @@ class TimescaleDBResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             ctx.resources.timescaledb_resource.create_hypertable("events", "ts")
             ctx.resources.timescaledb_resource.add_compression_policy("events", "7 days")
             ctx.resources.timescaledb_resource.add_retention_policy("events", "90 days")
+            ctx.resources.timescaledb_resource.add_continuous_aggregate(
+                "events_hourly",
+                "SELECT time_bucket('1 hour', ts) AS bucket, avg(value) FROM events GROUP BY bucket",
+            )
         ```
     """
 

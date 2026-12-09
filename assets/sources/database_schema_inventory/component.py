@@ -10,8 +10,17 @@ NON-data objects (PL/SQL procs, Oracle scheduler jobs, views, etc.) that have
 to be rewritten by hand for the target warehouse — so the migration team has
 a concrete checklist instead of a wishful-thinking estimate.
 
-Supported source dialects: postgres / mysql / mssql / oracle / db2 /
-snowflake / redshift. Dialect-specific metadata queries are baked in.
+Supported source dialects: postgres / timescaledb / mysql / mssql / oracle /
+db2 / snowflake / redshift. Dialect-specific metadata queries are baked in.
+
+`database_type: timescaledb` is Postgres plus one extra 'hypertable' object_type:
+every postgres query still applies (hypertables already show up as regular 'table'
+rows), and an additional row per hypertable surfaces chunk count, compressed-chunk
+count, and total on-disk size (packed as JSON into the existing `definition`
+column, from TimescaleDB's own public `timescaledb_information.*` views) --
+closing the gap `vendors/timescaledb.md` used to document: "database_schema_inventory
+(database_type=postgres) returns them as regular tables" with no Timescale-specific
+metadata visible at all.
 """
 from typing import Dict, List, Optional
 
@@ -58,6 +67,73 @@ _INVENTORY_QUERIES = {
                    action_statement, NULL::bigint
             FROM information_schema.triggers
             WHERE trigger_schema NOT IN ('pg_catalog', 'information_schema')
+        """,
+    },
+    # TimescaleDB -- a Postgres extension (same wire protocol, same information_schema), so every
+    # postgres query above applies unchanged (hypertables already show up as regular 'table' rows
+    # there). This dialect ADDS a sibling 'hypertable' object_type surfacing what information_schema
+    # can't: chunk count, compressed-chunk count, and total on-disk size, from TimescaleDB's own
+    # public timescaledb_information.hypertables/.chunks views (never the internal, unsupported
+    # _timescaledb_catalog.* tables) and hypertable_size(). Packed into the existing 5-column
+    # contract's `definition` column as JSON (row_count stays NULL here -- the sibling 'table' row
+    # already carries the real row count for the same underlying relation).
+    "timescaledb": {
+        "table": """
+            SELECT 'table' AS object_type, table_schema AS schema_name, table_name AS object_name,
+                   NULL::text AS definition, NULL::bigint AS row_count
+            FROM information_schema.tables WHERE table_type = 'BASE TABLE'
+              AND table_schema NOT IN ('pg_catalog', 'information_schema')
+        """,
+        "view": """
+            SELECT 'view', table_schema, table_name,
+                   view_definition, NULL::bigint
+            FROM information_schema.views
+            WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
+        """,
+        "procedure": """
+            SELECT 'procedure', routine_schema, routine_name,
+                   routine_definition, NULL::bigint
+            FROM information_schema.routines
+            WHERE routine_type = 'PROCEDURE'
+              AND routine_schema NOT IN ('pg_catalog', 'information_schema')
+        """,
+        "function": """
+            SELECT 'function', routine_schema, routine_name,
+                   routine_definition, NULL::bigint
+            FROM information_schema.routines
+            WHERE routine_type = 'FUNCTION'
+              AND routine_schema NOT IN ('pg_catalog', 'information_schema')
+        """,
+        "sequence": """
+            SELECT 'sequence', sequence_schema, sequence_name,
+                   NULL::text, NULL::bigint
+            FROM information_schema.sequences
+            WHERE sequence_schema NOT IN ('pg_catalog', 'information_schema')
+        """,
+        "trigger": """
+            SELECT 'trigger', trigger_schema, trigger_name,
+                   action_statement, NULL::bigint
+            FROM information_schema.triggers
+            WHERE trigger_schema NOT IN ('pg_catalog', 'information_schema')
+        """,
+        "hypertable": """
+            SELECT
+                'hypertable' AS object_type,
+                h.hypertable_schema AS schema_name,
+                h.hypertable_name AS object_name,
+                json_build_object(
+                    'num_chunks', h.num_chunks,
+                    'compressed_chunks', COALESCE(c.compressed_chunk_count, 0),
+                    'compression_enabled', h.compression_enabled,
+                    'size_bytes', hypertable_size(format('%I.%I', h.hypertable_schema, h.hypertable_name)::regclass)
+                )::text AS definition,
+                NULL::bigint AS row_count
+            FROM timescaledb_information.hypertables h
+            LEFT JOIN (
+                SELECT hypertable_schema, hypertable_name, count(*) FILTER (WHERE is_compressed) AS compressed_chunk_count
+                FROM timescaledb_information.chunks
+                GROUP BY hypertable_schema, hypertable_name
+            ) c ON c.hypertable_schema = h.hypertable_schema AND c.hypertable_name = h.hypertable_name
         """,
     },
     "oracle": {
@@ -223,12 +299,15 @@ class DatabaseSchemaInventoryComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     database_type: str = Field(
         description=(
-            "Source database dialect: postgres / mysql / mssql / oracle / "
+            "Source database dialect: postgres / timescaledb / mysql / mssql / oracle / "
             "db2 / db2_iseries / snowflake / redshift. Use 'db2' for Db2 "
             "LUW / Cloud / Warehouse (catalog at SYSCAT.*); use "
             "'db2_iseries' for Db2 for i / AS/400 / IBM i (catalog at "
             "QSYS2.*). Connect via db2_resource(system_type='iseries', "
-            "library_list=[...]) for the i path."
+            "library_list=[...]) for the i path. 'timescaledb' is postgres plus an "
+            "additional 'hypertable' object_type (chunk count / compressed-chunk count / "
+            "size, from TimescaleDB's own timescaledb_information.* views) -- regular "
+            "tables (including hypertables) still appear via the same 'table' rows postgres uses."
         ),
     )
 

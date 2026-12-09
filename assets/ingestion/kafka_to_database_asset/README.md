@@ -59,6 +59,8 @@ kafka_monitor  →  [Dagster job]  →  kafka_to_database_asset
 | `partition_type` | `str` | `"none"` | none, daily, weekly, monthly, hourly, static, multi, or dynamic |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start_date` | `str` | — | Partition start date YYYY-MM-DD (required if partition_type != none) |
 | `partition_start` | `str` | — | Partition start date in ISO format (e.g. '2024-01-01'). Required for time-based partition types. |
 | `partition_date_column` | `Union[str, int]` | — | Column used to filter the upstream DataFrame to the current date partition key. |
@@ -73,7 +75,7 @@ kafka_monitor  →  [Dagster job]  →  kafka_to_database_asset
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -90,6 +92,8 @@ kafka_monitor  →  [Dagster job]  →  kafka_to_database_asset
 | `database_url` | `str` | — | SQLAlchemy database URL. Set this OR database_url_env_var. |
 | `consumer_group` | `str` | `"dagster-ingestion"` | Kafka consumer group ID |
 | `schema_name` | `str` | — | Destination schema name |
+| `replace_partition` | `bool` | `false` | When true (and this asset is partitioned), delete the current partition's own rows (WHERE _partition_key = the run's partition key) before writing -- in the SAME transaction as the write, so a crash between the two can't… _(full docs in schema.json + component README)_ |
+| `asset_checks` | `List[Dict[str, Any]]` | — | Blocking (or non-blocking) SQL checks run against the just-landed partition: [{name: str, sql: str, blocking: bool}, ...]. Each `sql`'s first row's first column is a violation count (0 passes, any other value fails) -- s… _(full docs in schema.json + component README)_ |
 | `poll_timeout_seconds` | `float` | `5.0` | Seconds to wait for messages before stopping |
 | `security_protocol` | `str` | `"PLAINTEXT"` | PLAINTEXT, SSL, SASL_PLAINTEXT, SASL_SSL |
 | `sasl_mechanism` | `str` | — | PLAIN, SCRAM-SHA-256, SCRAM-SHA-512 |
@@ -123,6 +127,14 @@ Set `if_exists` to:
 - `append` — add rows (default)
 - `replace` — drop and recreate the table
 - `fail` — raise if table exists
+
+Set `replace_partition: true` to delete the current partition's own rows before appending, instead of duplicating them on a rerun/backfill (only applies with `if_exists='append'`, on a partitioned asset).
+
+`asset_checks` attaches blocking (or non-blocking) SQL checks to the just-landed partition — see the field description above.
+
+## Known limitations
+
+- One topic per component instance (`topic: str`). Landing several topics into one asset means one instance of this component per topic today; a `topics: list` variant isn't built.
 
 ## Dependencies
 

@@ -7,7 +7,7 @@ Each message body is expected to be JSON. The batch size is configurable.
 """
 from typing import Any, Dict, List, Optional, Union
 import dagster as dg
-from dagster import AssetExecutionContext, Config
+from dagster import AssetCheckExecutionContext, AssetExecutionContext, Config
 from pydantic import Field
 
 
@@ -182,6 +182,57 @@ def _resolve_db_url(context, resource_key, database_url, database_url_env_var):
 
 
 
+def _build_kafka_landing_checks(asset_key, asset_checks_cfg, resource_key, database_url, database_url_env_var):
+    """One @dg.asset_check per `asset_checks:` entry: `sql`'s first row's first column is a
+    violation count (0 passes, any other value fails) -- same convention as sql_transform's own
+    `checks:` field. `{partition_key}` in `sql` is substituted with the run's partition key,
+    matching table_name's own token-substitution style (no Jinja here, unlike sql_transform,
+    since this component never had a template engine to begin with)."""
+    if not asset_checks_cfg:
+        return []
+    defs = []
+    for i, check_cfg in enumerate(asset_checks_cfg):
+        if not isinstance(check_cfg, dict) or not check_cfg.get("name") or not check_cfg.get("sql"):
+            raise ValueError(f"asset_checks[{i}] must be a mapping with at least 'name' and 'sql'.")
+        defs.append(_make_kafka_landing_check(
+            asset_key=asset_key,
+            check_name=check_cfg["name"],
+            check_sql_template=check_cfg["sql"],
+            blocking=bool(check_cfg.get("blocking", False)),
+            resource_key=resource_key,
+            database_url=database_url,
+            database_url_env_var=database_url_env_var,
+        ))
+    return defs
+
+
+def _make_kafka_landing_check(asset_key, check_name, check_sql_template, blocking, resource_key, database_url, database_url_env_var):
+    """Factory function, not a default-argument trick inside the `asset_checks:` loop -- a plain
+    closure over loop variables would have every check share the LAST entry's sql/name (the same
+    late-binding bug sql_transform's own per-item factory function already guards against)."""
+
+    @dg.asset_check(asset=asset_key, name=check_name, blocking=blocking,
+                     required_resource_keys={resource_key} if resource_key else set())
+    def _check(context: AssetCheckExecutionContext):
+        from sqlalchemy import create_engine, text as _sql_text
+
+        db_url = _resolve_db_url(context, resource_key, database_url, database_url_env_var)
+        rendered = check_sql_template
+        if getattr(context, "has_partition_key", False):
+            rendered = rendered.replace("{partition_key}", context.partition_key)
+        engine = create_engine(db_url)
+        try:
+            with engine.begin() as conn:
+                result = conn.execute(_sql_text(rendered))
+                row = result.fetchone()
+                count = row[0] if row else 0
+        finally:
+            engine.dispose()
+        return dg.AssetCheckResult(passed=(count in (0, None)), metadata={"violation_count": count})
+
+    return _check
+
+
 # BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
 from typing import Any, Dict, List, Optional, Union  # noqa: E402,F401
 from pydantic import model_validator  # noqa: E402,F401
@@ -267,6 +318,33 @@ class KafkaToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     table_name: str = Field(description="Destination table name")
     schema_name: Optional[str] = Field(default=None, description="Destination schema name")
     if_exists: str = Field(default="append", description="fail, replace, or append")
+    replace_partition: bool = Field(
+        default=False,
+        description=(
+            "When true (and this asset is partitioned), delete the current partition's own rows "
+            "(WHERE _partition_key = the run's partition key) before writing -- in the SAME "
+            "transaction as the write, so a crash between the two can't leave the partition "
+            "half-deleted. Fixes the real footgun with if_exists='append' on a partitioned asset: "
+            "without this, a rerun/backfill of an already-landed partition duplicates its rows "
+            "instead of replacing them. Only takes effect with if_exists='append' (the whole table "
+            "is already replaced when if_exists='replace', and 'fail' semantics are about table "
+            "existence, not row replacement, so both are left unchanged). Raises instead of "
+            "silently doing nothing when the asset isn't partitioned, since there's no partition "
+            "key to scope the delete by."
+        ),
+    )
+    asset_checks: Optional[List[Dict[str, Any]]] = Field(
+        default=None,
+        description=(
+            "Blocking (or non-blocking) SQL checks run against the just-landed partition: "
+            "[{name: str, sql: str, blocking: bool}, ...]. Each `sql`'s first row's first column "
+            "is a violation count (0 passes, any other value fails) -- same convention as "
+            "sql_transform's own `checks:` field. `{partition_key}` in `sql` is substituted with "
+            "the run's partition key (same token substitution table_name already uses), so a check "
+            "can scope itself to the partition just written, e.g. "
+            "\"SELECT COUNT(*) FROM orders WHERE _partition_key = '{partition_key}' AND amount < 0\"."
+        ),
+    )
     max_messages: int = Field(default=10000, description="Max messages to consume per run")
     poll_timeout_seconds: float = Field(default=5.0, description="Seconds to wait for messages before stopping")
     security_protocol: str = Field(default="PLAINTEXT", description="PLAINTEXT, SSL, SASL_PLAINTEXT, SASL_SSL")
@@ -468,11 +546,13 @@ class KafkaToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             )
 
 
-        @dg.asset(freshness_policy=_freshness_policy_obj, retry_policy=_retry_policy, 
+        @dg.asset(freshness_policy=_freshness_policy_obj, retry_policy=_retry_policy,
             key=dg.AssetKey.from_user_string(_self.asset_name),
             description=_self.description or f"Kafka:{_self.topic} → {_self.table_name}",
             group_name=_self.group_name,
-            kinds={"kafka", "sql"},
+            owners=_self.owners or None,
+            tags=_self.asset_tags or None,
+            kinds=set(_self.kinds) if _self.kinds else {"kafka", "sql"},
             deps=[dg.AssetKey.from_user_string(k) for k in (_self.deps or [])],
             partitions_def=partitions_def,
             required_resource_keys={_self.resource_key} if _self.resource_key else set(),
@@ -563,9 +643,36 @@ class KafkaToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             if context.has_partition_key:
                 table_name = table_name.replace("{partition_key}", context.partition_key)
 
+            if _self.replace_partition and not context.has_partition_key:
+                raise ValueError(
+                    "replace_partition=True requires a partitioned asset (set partition_type) -- "
+                    "there's no partition key to scope the delete by."
+                )
+
             engine = create_engine(db_url)
-            df.to_sql(table_name, con=engine, schema=_self.schema_name,
-                      if_exists=_self.if_exists, index=False, method="multi", chunksize=1000)
+            try:
+                qualified_table = f"{_self.schema_name}.{table_name}" if _self.schema_name else table_name
+                import sqlalchemy as _sqlalchemy
+                _table_exists = _sqlalchemy.inspect(engine).has_table(table_name, schema=_self.schema_name)
+                if _self.replace_partition and context.has_partition_key and _self.if_exists == "append" and _table_exists:
+                    # Same connection/transaction as the write below, so a crash between the
+                    # DELETE and the INSERT can't leave the partition half-deleted. Guarded by
+                    # _table_exists -- the table may not exist yet on the very first-ever write
+                    # for this asset, and DELETE FROM a nonexistent table is a real error, not a
+                    # harmless no-op, in every SQL dialect this writes to.
+                    with engine.begin() as conn:
+                        from sqlalchemy import text as _sql_text
+                        conn.execute(
+                            _sql_text(f"DELETE FROM {qualified_table} WHERE _partition_key = :pk"),
+                            {"pk": context.partition_key},
+                        )
+                        df.to_sql(table_name, con=conn, schema=_self.schema_name,
+                                  if_exists="append", index=False, method="multi", chunksize=1000)
+                else:
+                    df.to_sql(table_name, con=engine, schema=_self.schema_name,
+                              if_exists=_self.if_exists, index=False, method="multi", chunksize=1000)
+            finally:
+                engine.dispose()
 
             _preview_metadata = {}
             if _self.include_preview_metadata:
@@ -588,7 +695,15 @@ class KafkaToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 "table": f"{_self.schema_name + '.' if _self.schema_name else ''}{table_name}",
             })
 
-        return dg.Definitions(assets=[kafka_to_database_asset])
+        check_defs = _build_kafka_landing_checks(
+            asset_key=dg.AssetKey.from_user_string(_self.asset_name),
+            asset_checks_cfg=_self.asset_checks,
+            resource_key=_self.resource_key,
+            database_url=_self.database_url,
+            database_url_env_var=_self.database_url_env_var,
+        )
+
+        return dg.Definitions(assets=[kafka_to_database_asset], asset_checks=check_defs or None)
 
 
 # BEGIN freshness-policy compat (inlined per component; keep copies identical, see tests/test_freshness_policy_compat.py)

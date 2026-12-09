@@ -384,6 +384,20 @@
       "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
       "required": false,
       "default": null
+    },
+    "replace_partition": {
+      "type": "boolean",
+      "label": "Replace Partition",
+      "description": "When true (and this asset is partitioned), delete the current partition's own rows (WHERE _partition_key = the run's partition key) before writing -- in the SAME transaction as the write, so a crash between the two can't leave the partition half-deleted. Fixes the real footgun with if_exists='append' on a partitioned asset: without this, a rerun/backfill of an already-landed partition duplicates its rows instead of replacing them. Only takes effect with if_exists='append' (the whole table is already replaced when if_exists='replace', and 'fail' semantics are about table existence, not row replacement, so both are left unchanged). Raises instead of silently doing nothing when the asset isn't partitioned, since there's no partition key to scope the delete by.",
+      "required": false,
+      "default": false
+    },
+    "asset_checks": {
+      "type": "array",
+      "label": "Asset Checks",
+      "description": "Blocking (or non-blocking) SQL checks run against the just-landed partition: [{name: str, sql: str, blocking: bool}, ...]. Each `sql`'s first row's first column is a violation count (0 passes, any other value fails) -- same convention as sql_transform's own `checks:` field. `{partition_key}` in `sql` is substituted with the run's partition key (same token substitution table_name already uses), so a check can scope itself to the partition just written, e.g. \"SELECT COUNT(*) FROM orders WHERE _partition_key = '{partition_key}' AND amount < 0\".",
+      "required": false,
+      "default": null
     }
   },
   "tags": [

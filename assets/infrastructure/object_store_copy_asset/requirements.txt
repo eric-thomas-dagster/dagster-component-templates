@@ -1,0 +1,9 @@
+dagster
+fsspec
+
+# install the matching fsspec driver for each scheme you actually use:
+#   pip install s3fs   # s3://
+#   pip install gcsfs  # gs://
+#   pip install adlfs  # az:// / abfs://
+# a plain local path or file:// needs neither -- fsspec's local filesystem is built in.
+# https:// (source only -- fsspec's HTTP filesystem is read-only) also needs neither.

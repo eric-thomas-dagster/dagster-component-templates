@@ -85293,9 +85293,63 @@
         "connect"
       ],
       "vendor": "Zuora"
+    },
+    {
+      "id": "object_store_copy_asset",
+      "component_type": "dagster_community_components.ObjectStoreCopyAssetComponent",
+      "name": "ObjectStoreCopyAsset",
+      "category": "infrastructure",
+      "description": "Copy a file/object from one object store to a possibly DIFFERENT one (any two fsspec URLs) as a Dagster asset.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/infrastructure/object_store_copy_asset",
+      "tags": [
+        "infrastructure",
+        "fsspec",
+        "object-storage",
+        "copy"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "fsspec"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/object_store_copy_asset/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/object_store_copy_asset/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/object_store_copy_asset/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/object_store_copy_asset/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/object_store_copy_asset/requirements.txt",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-09"
+      },
+      "produces": [
+        "asset"
+      ],
+      "agent_hints": {
+        "outputs": "source, destination, bytes_copied.",
+        "requires_pip": [
+          "dagster",
+          "fsspec"
+        ]
+      },
+      "keywords": [
+        "s3",
+        "gcs",
+        "azure blob",
+        "copy",
+        "migration",
+        "object store",
+        "object storage",
+        "cross-cloud",
+        "fsspec",
+        "infra"
+      ],
+      "icon": "Copy"
     }
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1544
+  "total": 1545
 }

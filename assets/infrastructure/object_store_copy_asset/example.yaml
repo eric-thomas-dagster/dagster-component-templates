@@ -1,0 +1,8 @@
+type: dagster_community_components.ObjectStoreCopyAssetComponent
+attributes:
+  asset_name: archive_report_to_gcs
+  source_url: "s3://my-bucket/inbox/report.csv"
+  dest_url: "gs://my-other-bucket/archive/report.csv"
+  overwrite: true
+  group_name: infrastructure
+  description: "Archives a processed inbox file from S3 into a GCS archive bucket."

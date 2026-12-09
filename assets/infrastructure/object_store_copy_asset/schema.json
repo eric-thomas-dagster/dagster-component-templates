@@ -1,0 +1,151 @@
+{
+  "component_type": "dagster_community_components.ObjectStoreCopyAssetComponent",
+  "description": "Copy a file/object from one object store to a possibly DIFFERENT one (any two fsspec URLs) as a Dagster asset.",
+  "category": "infrastructure",
+  "icon": "Copy",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "MaterializeResult",
+      "description": "source, destination, bytes_copied."
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Dagster asset key.",
+      "required": true
+    },
+    "source_url": {
+      "type": "string",
+      "label": "Source Url",
+      "description": "Source as any fsspec URL, e.g. 's3://bucket/key', 'gs://bucket/key', 'az://container/key', 'https://host/path', or a plain local path.",
+      "required": true
+    },
+    "dest_url": {
+      "type": "string",
+      "label": "Dest Url",
+      "description": "Destination as any fsspec URL. The destination filesystem must support writing (an http(s):// destination will fail at copy time -- fsspec's HTTP filesystem is read-only).",
+      "required": true
+    },
+    "source_storage_options": {
+      "description": "Extra fsspec storage_options for the SOURCE url (credentials, endpoint_url, nested client_kwargs -- e.g. a MinIO-style S3-compatible override). A bare region_name is mapped into client_kwargs.region_name automatically.",
+      "label": "Source Storage Options",
+      "required": false,
+      "type": "object"
+    },
+    "dest_storage_options": {
+      "description": "Extra fsspec storage_options for the DESTINATION url. Same shape/normalization as source_storage_options -- set independently since source and destination are commonly different providers/accounts.",
+      "label": "Dest Storage Options",
+      "required": false,
+      "type": "object"
+    },
+    "overwrite": {
+      "type": "boolean",
+      "label": "Overwrite",
+      "description": "If false, the asset fails rather than overwriting an existing object already at dest_url (checked via the destination filesystem's own .exists(), before any bytes are read from the source).",
+      "required": false,
+      "default": true
+    },
+    "chunk_size_bytes": {
+      "type": "integer",
+      "label": "Chunk Size Bytes",
+      "description": "Streaming copy chunk size (default 8 MiB). The whole object is never buffered in memory regardless of its size.",
+      "required": false,
+      "default": 8388608
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Dagster asset group name.",
+      "required": false,
+      "default": "infrastructure"
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false
+    },
+    "deps": {
+      "description": "Upstream Dagster asset keys for lineage.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Deps",
+      "required": false,
+      "type": "array"
+    },
+    "owners": {
+      "description": "Asset owners -- team names (team:analytics) or email addresses.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Owners",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    },
+    "asset_tags": {
+      "description": "Additional key-value tags applied to the asset in the Dagster catalog.",
+      "label": "Asset Tags",
+      "required": false,
+      "type": "object",
+      "ui:widget": "key-value"
+    },
+    "kinds": {
+      "description": "Asset kinds for the catalog.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Kinds",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    },
+    "retry_policy_max_retries": {
+      "description": "Max retries on asset failure. Defines a RetryPolicy. Useful for transient network errors.",
+      "label": "Retry Policy Max Retries",
+      "required": false,
+      "type": "integer"
+    },
+    "retry_policy_delay_seconds": {
+      "description": "Seconds between retries (default 1).",
+      "label": "Retry Policy Delay Seconds",
+      "required": false,
+      "type": "integer"
+    },
+    "retry_policy_backoff": {
+      "default": "fixed",
+      "description": "Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'.",
+      "enum": [
+        "fixed",
+        "linear",
+        "exponential"
+      ],
+      "label": "Retry Policy Backoff",
+      "required": false,
+      "type": "string",
+      "ui:widget": "select"
+    },
+    "pool": {
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "required": false
+    },
+    "timeout_seconds": {
+      "type": "number",
+      "label": "Timeout Seconds",
+      "description": "Kill the wait and fail the run if the copy hasn't finished after this many seconds. Enforced via a background-thread wrapper -- the underlying copy may continue running past the deadline (Python threads can't be forcibly killed); this bounds the step's wait, not the call itself.",
+      "required": false
+    }
+  },
+  "tags": [
+    "infrastructure",
+    "fsspec",
+    "object-storage",
+    "copy"
+  ],
+  "name": "ObjectStoreCopyAsset"
+}

@@ -72832,7 +72832,65 @@
       "featured": true,
       "icon": "si:snowflake"
     },
-    {
+        {
+      "id": "sns_publish_asset",
+      "name": "SNS Publish Asset",
+      "category": "sink",
+      "description": "Publish DataFrame rows to an AWS SNS topic, one message per row, via SNS's real PublishBatch API (up to 10 messages per call). Supports per-row message attributes, FIFO topic group/dedup ids, and a static subject line.",
+      "path": "assets/sinks/sns_publish_asset",
+      "tags": [
+        "sink",
+        "sns",
+        "aws",
+        "publish"
+      ],
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/sns_publish_asset/schema.json",
+      "component_type": "dagster_community_components.SnsPublishAssetComponent",
+      "icon": "si:amazonsns",
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/sns_publish_asset/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/sns_publish_asset/component.py",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/sns_publish_asset/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/sns_publish_asset/requirements.txt",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-09"
+      },
+      "vendor": "AWS",
+      "agent_hints": {
+        "inputs": "Any DataFrame to publish, one row per SNS message.",
+        "outputs": "The input DataFrame plus sns_message_id (and _error, if any row failed).",
+        "side_effects": "Publishes messages to an SNS topic. Requires aws_credentials + a pre-created topic.",
+        "anti_uses": "For Google Pub/Sub use pubsub_publish_asset. For SQS use a queue-specific sink.",
+        "requires_resources": [
+          "aws_credentials"
+        ],
+        "input_type": "pd.DataFrame",
+        "output_type": "pd.DataFrame"
+      },
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pandas>=1.5.0",
+          "boto3>=1.26.0"
+        ]
+      },
+      "produces": [
+        "asset"
+      ],
+      "consumes": [
+        "resource:sns"
+      ],
+      "keywords": [
+        "sns",
+        "aws sns",
+        "publish",
+        "notification",
+        "fifo"
+      ]
+    },
+{
       "id": "soda_check",
       "component_type": "dagster_community_components.SodaCheckComponent",
       "name": "Soda Check",
@@ -85519,9 +85577,56 @@
         "infra"
       ],
       "icon": "Copy"
+    },
+    {
+      "id": "anomalo_check",
+      "component_type": "dagster_community_components.AnomaloCheckComponent",
+      "name": "Anomalo Check",
+      "category": "check",
+      "description": "Trigger an Anomalo check run for a table and surface each configured check as its own Dagster asset check.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "asset_checks/anomalo_check",
+      "tags": [
+        "check",
+        "anomalo",
+        "data-quality"
+      ],
+      "dependencies": {
+        "pip": [
+          "requests"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/anomalo_check/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/anomalo_check/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/anomalo_check/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/anomalo_check/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/anomalo_check/requirements.txt",
+      "icon": "CheckCircle",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-09"
+      },
+      "produces": [
+        "asset_check"
+      ],
+      "agent_hints": {
+        "input_type": "pd.DataFrame",
+        "output_type": "AssetCheckResult",
+        "outputs": "Trigger an Anomalo check run for a table and surface each configured check as its own Dagster asset check.",
+        "requires_pip": [
+          "requests"
+        ]
+      },
+      "consumes": [],
+      "keywords": [
+        "data quality",
+        "assertion",
+        "anomalo"
+      ]
     }
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1548
+  "total": 1549
 }

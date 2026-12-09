@@ -1,0 +1,74 @@
+{
+  "component_type": "dagster_community_components.AnomaloCheckComponent",
+  "description": "Trigger an Anomalo check run for a table and surface each configured check as its own Dagster asset check.",
+  "category": "check",
+  "icon": "CheckCircle",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "AssetCheckResult",
+      "description": "One asset check result per configured check_id"
+    }
+  },
+  "attributes": {
+    "asset_key": {
+      "type": "string",
+      "label": "Asset Key",
+      "description": "Asset key to attach these checks to",
+      "required": true
+    },
+    "instance_host_env_var": {
+      "type": "string",
+      "label": "Instance Host Env Var",
+      "description": "Env var with the Anomalo instance URL (e.g. 'https://yourco.anomalo.com'), same convention the official anomalo Python client's own ANOMALO_INSTANCE_HOST uses.",
+      "required": true,
+      "ui:widget": "env_var"
+    },
+    "api_token_env_var": {
+      "type": "string",
+      "label": "Api Token Env Var",
+      "description": "Env var with the Anomalo API token (sent as 'Authorization: Bearer <token>').",
+      "required": true,
+      "ui:widget": "env_var"
+    },
+    "table_name": {
+      "type": "string",
+      "label": "Table Name",
+      "description": "Table name to run checks against, as Anomalo identifies it.",
+      "required": true
+    },
+    "check_ids": {
+      "type": "array",
+      "items": { "type": "string" },
+      "label": "Check Ids",
+      "description": "Anomalo check IDs to trigger and report -- one AssetCheckResult is emitted per id.",
+      "required": true
+    },
+    "must_pass": {
+      "type": "boolean",
+      "label": "Must Pass",
+      "description": "When true (default), a failed/anomalous check is a BLOCKING asset check failure. When false, it's reported but non-blocking.",
+      "required": false,
+      "default": true
+    },
+    "poll_interval_seconds": {
+      "type": "number",
+      "label": "Poll Interval Seconds",
+      "description": "Seconds between run-status polls.",
+      "required": false,
+      "default": 5.0
+    },
+    "timeout_seconds": {
+      "type": "integer",
+      "label": "Timeout Seconds",
+      "description": "Max seconds to wait for the check run to complete.",
+      "required": false,
+      "default": 300
+    }
+  },
+  "tags": [
+    "check",
+    "anomalo",
+    "data-quality"
+  ],
+  "name": "Anomalo Check"
+}

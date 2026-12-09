@@ -97,6 +97,156 @@ def _materialize_static(component, fake_s3):
         return dg.materialize([asset_def])
 
 
+class FakeRedshiftConnection:
+    """Records every executed SQL statement's text; pg_last_copy_count() returns a
+    canned, per-call row count (one value per COPY, consumed in order) so a test can
+    assert the real row-count metadata without a real Redshift connection."""
+
+    def __init__(self, copy_counts):
+        self.executed = []
+        self._copy_counts = list(copy_counts)
+
+    def execute(self, clause):
+        sql = str(clause)
+        self.executed.append(sql)
+        if "pg_last_copy_count" in sql:
+            return _Scalar(self._copy_counts.pop(0) if self._copy_counts else 0)
+        return _Scalar(None)
+
+
+class _Scalar:
+    def __init__(self, value):
+        self._value = value
+
+    def scalar(self):
+        return self._value
+
+
+class FakeRedshiftEngine:
+    def __init__(self, copy_counts=()):
+        self.conn = FakeRedshiftConnection(copy_counts)
+
+    def begin(self):
+        return _NullContext(self.conn)
+
+
+class _NullContext:
+    def __init__(self, value):
+        self._value = value
+
+    def __enter__(self):
+        return self._value
+
+    def __exit__(self, *a):
+        return False
+
+
+def _materialize_redshift_copy(mod, fake_engine, component, bucket, key, partition_key=None):
+    asset_def = component.build_defs(context=None).assets[0]
+    with patch.object(mod, "create_engine", return_value=fake_engine):
+        return dg.materialize(
+            [asset_def],
+            run_config={"ops": {component.asset_name: {"config": {"s3_bucket": bucket, "s3_key": key}}}},
+            partition_key=partition_key,
+        )
+
+
+def test_redshift_copy_plain_append_builds_correct_copy_sql(mod, db_path):
+    component = _make_component(
+        mod, db_path, load_mode="redshift_copy", redshift_iam_role="arn:aws:iam::1:role/r",
+        file_format="csv", table_name="orders",
+    )
+    engine = FakeRedshiftEngine(copy_counts=[2])
+    result = _materialize_redshift_copy(mod, engine, component, "my-bucket", "data/orders.csv")
+    assert result.success
+    copy_calls = [s for s in engine.conn.executed if s.startswith("COPY")]
+    assert copy_calls == ["COPY orders FROM 's3://my-bucket/data/orders.csv' IAM_ROLE 'arn:aws:iam::1:role/r' FORMAT AS CSV"]
+    md = result.asset_materializations_for_node(component.asset_name)[0].metadata
+    assert md["row_count"].value == 2
+
+
+def test_redshift_copy_custom_delimiter_and_copy_options(mod, db_path):
+    component = _make_component(
+        mod, db_path, load_mode="redshift_copy", redshift_iam_role="arn:r",
+        file_format="csv", csv_delimiter="|", copy_options="IGNOREHEADER 1",
+    )
+    engine = FakeRedshiftEngine(copy_counts=[0])
+    _materialize_redshift_copy(mod, engine, component, "b", "k.csv")
+    copy_sql = next(s for s in engine.conn.executed if s.startswith("COPY"))
+    assert copy_sql == "COPY orders FROM 's3://b/k.csv' IAM_ROLE 'arn:r' FORMAT AS CSV DELIMITER '|' IGNOREHEADER 1"
+
+
+def test_redshift_copy_json_format_clause(mod, db_path):
+    component = _make_component(mod, db_path, load_mode="redshift_copy", redshift_iam_role="arn:r", file_format="json")
+    engine = FakeRedshiftEngine(copy_counts=[0])
+    _materialize_redshift_copy(mod, engine, component, "b", "k.json")
+    copy_sql = next(s for s in engine.conn.executed if s.startswith("COPY"))
+    assert "FORMAT AS JSON 'auto'" in copy_sql
+
+
+def test_redshift_copy_replace_truncates_before_copy(mod, db_path):
+    component = _make_component(mod, db_path, load_mode="redshift_copy", redshift_iam_role="arn:r", if_exists="replace")
+    engine = FakeRedshiftEngine(copy_counts=[5])
+    _materialize_redshift_copy(mod, engine, component, "b", "k.csv")
+    assert any("TRUNCATE TABLE orders" in s for s in engine.conn.executed)
+    truncate_idx = next(i for i, s in enumerate(engine.conn.executed) if "TRUNCATE" in s)
+    copy_idx = next(i for i, s in enumerate(engine.conn.executed) if s.startswith("COPY"))
+    assert truncate_idx < copy_idx
+
+
+def test_redshift_copy_upsert_uses_staging_table_pattern(mod, db_path):
+    component = _make_component(
+        mod, db_path, load_mode="redshift_copy", redshift_iam_role="arn:r", upsert_keys=["id"],
+    )
+    engine = FakeRedshiftEngine(copy_counts=[3])
+    result = _materialize_redshift_copy(mod, engine, component, "b", "k.csv")
+    assert result.success
+    executed = engine.conn.executed
+    assert any("CREATE TEMP TABLE" in s and "LIKE orders" in s for s in executed)
+    assert any(s.startswith("COPY staging_orders") for s in executed)
+    assert any(s.startswith("DELETE FROM orders USING staging_orders") and "orders.id = staging_orders" in s for s in executed)
+    assert any(s.startswith("INSERT INTO orders SELECT * FROM staging_orders") for s in executed)
+    assert any(s.startswith("DROP TABLE staging_orders") for s in executed)
+    md = result.asset_materializations_for_node(component.asset_name)[0].metadata
+    assert md["row_count"].value == 3
+
+
+def test_redshift_copy_dry_run_executes_nothing(mod, db_path):
+    component = _make_component(mod, db_path, load_mode="redshift_copy", redshift_iam_role="arn:r", dry_run=True)
+    engine = FakeRedshiftEngine()
+    result = _materialize_redshift_copy(mod, engine, component, "b", "k.csv")
+    assert result.success
+    assert engine.conn.executed == []
+
+
+def test_redshift_copy_requires_iam_role(mod, db_path):
+    with pytest.raises(Exception, match="redshift_iam_role"):
+        _make_component(mod, db_path, load_mode="redshift_copy")
+
+
+def test_redshift_copy_rejects_wildcard(mod, db_path):
+    with pytest.raises(Exception, match="wildcard"):
+        _make_component(
+            mod, db_path, load_mode="redshift_copy", redshift_iam_role="arn:r",
+            s3_bucket="b", s3_key="prefix/", wildcard="*.csv",
+        )
+
+
+def test_redshift_copy_rejects_auto_format(mod, db_path):
+    with pytest.raises(Exception, match="file_format"):
+        _make_component(mod, db_path, load_mode="redshift_copy", redshift_iam_role="arn:r", file_format="auto")
+
+
+def test_redshift_copy_rejects_if_exists_fail(mod, db_path):
+    with pytest.raises(Exception, match="if_exists"):
+        _make_component(mod, db_path, load_mode="redshift_copy", redshift_iam_role="arn:r", if_exists="fail")
+
+
+def test_redshift_fields_reject_pandas_mode(mod, db_path):
+    with pytest.raises(Exception, match="load_mode='redshift_copy'"):
+        _make_component(mod, db_path, redshift_iam_role="arn:r")
+
+
 def test_single_partition_reads_one_file_and_writes_it(mod, db_path):
     fake = FakeS3Client({"data/sales_2024-01-02.csv": "id,total\n1,10.0\n2,20.0\n"})
     component = _make_component(

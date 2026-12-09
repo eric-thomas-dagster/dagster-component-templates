@@ -171,6 +171,30 @@ def _resolve_db_url(context, resource_key, database_url):
     raise ValueError("Set 'resource_key' or 'database_url'.")
 
 
+def _redshift_format_clause(file_format: str, csv_delimiter: str) -> str:
+    """Real Redshift COPY FORMAT clauses (AWS's own COPY command reference): FORMAT AS CSV
+    (+ DELIMITER when it isn't the CSV default comma), FORMAT AS JSON 'auto' (column names
+    read from the JSON keys themselves, no separate jsonpaths file), FORMAT AS PARQUET
+    (columnar, no DELIMITER/other text-format options apply)."""
+    if file_format == "csv":
+        clause = "FORMAT AS CSV"
+        if csv_delimiter and csv_delimiter != ",":
+            clause += f" DELIMITER '{csv_delimiter}'"
+        return clause
+    if file_format == "json":
+        return "FORMAT AS JSON 'auto'"
+    if file_format == "parquet":
+        return "FORMAT AS PARQUET"
+    raise ValueError(f"S3ToDatabaseAssetComponent: load_mode='redshift_copy' does not support file_format={file_format!r}.")
+
+
+def _build_redshift_copy_sql(target: str, s3_path: str, iam_role: str, file_format: str, csv_delimiter: str, copy_options: Optional[str]) -> str:
+    sql = f"COPY {target} FROM '{s3_path}' IAM_ROLE '{iam_role}' {_redshift_format_clause(file_format, csv_delimiter)}"
+    if copy_options:
+        sql += f" {copy_options}"
+    return sql
+
+
 
 # BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
 from typing import Any, Dict, List, Optional, Union  # noqa: E402,F401
@@ -272,7 +296,37 @@ class S3ToDatabaseAssetComponent(Component, Model, Resolvable):
     )
     if_exists: str = Field(
         default="append",
-        description="How to behave if table exists: 'fail', 'replace', 'append'"
+        description="How to behave if table exists: 'fail', 'replace', 'append'. load_mode='redshift_copy' only accepts 'append'/'replace' (there's no notion of 'does the table exist yet' separate from whether COPY can run against it)."
+    )
+    load_mode: Literal["pandas", "redshift_copy"] = Field(
+        default="pandas",
+        description=(
+            "'pandas' (default): download each object, parse into a DataFrame, write via "
+            "to_sql -- unchanged existing behavior. 'redshift_copy': skip the download/parse "
+            "step entirely and issue a real Redshift COPY FROM 's3://...' statement (Redshift's "
+            "own documented bulk-load path -- never row-by-row INSERTs). Requires "
+            "redshift_iam_role; incompatible with wildcard (COPY takes one literal S3 path/"
+            "prefix, not an fnmatch glob) and with file_format='auto' (COPY needs an explicit "
+            "format up front, before it ever reads the object)."
+        ),
+    )
+    redshift_iam_role: Optional[str] = Field(
+        default=None,
+        description="load_mode='redshift_copy' only, required: the ARN of an IAM role attached to the Redshift cluster, used as COPY's own `IAM_ROLE` authorization (Redshift's recommended auth method over embedding access keys in the COPY statement).",
+    )
+    copy_options: Optional[str] = Field(
+        default=None,
+        description="load_mode='redshift_copy' only: extra COPY options appended verbatim after the FORMAT clause (e.g. \"IGNOREHEADER 1 TIMEFORMAT 'auto'\"). Not validated -- passed through exactly as written, since COPY's own option grammar is large and vendor-specific.",
+    )
+    upsert_keys: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "load_mode='redshift_copy' only: column name(s) forming the natural key to upsert "
+            "on, via Redshift's documented staging-table pattern (COPY into a temp staging "
+            "table, DELETE matching rows from the target, INSERT the staging rows, all inside "
+            "one transaction) -- Redshift has no native ON CONFLICT/MERGE INTO the way Postgres "
+            "does. Omit for a plain append-only COPY straight into the target table."
+        ),
     )
 
     # S3 Configuration
@@ -524,6 +578,21 @@ class S3ToDatabaseAssetComponent(Component, Model, Resolvable):
             raise ValueError("S3ToDatabaseAssetComponent: wildcard requires s3_bucket and s3_key to be set statically on the component.")
         return self
 
+    @model_validator(mode="after")
+    def _validate_redshift_copy_mode(self):
+        if self.load_mode == "redshift_copy":
+            if not self.redshift_iam_role:
+                raise ValueError("S3ToDatabaseAssetComponent: load_mode='redshift_copy' requires redshift_iam_role.")
+            if self.wildcard:
+                raise ValueError("S3ToDatabaseAssetComponent: load_mode='redshift_copy' does not support wildcard -- COPY takes one literal S3 path/prefix, not an fnmatch glob.")
+            if self.file_format == "auto":
+                raise ValueError("S3ToDatabaseAssetComponent: load_mode='redshift_copy' requires an explicit file_format ('csv'/'json'/'parquet'), not 'auto'.")
+            if self.if_exists not in ("append", "replace"):
+                raise ValueError("S3ToDatabaseAssetComponent: load_mode='redshift_copy' only supports if_exists='append' or 'replace'.")
+        elif self.redshift_iam_role or self.upsert_keys:
+            raise ValueError("S3ToDatabaseAssetComponent: redshift_iam_role/upsert_keys only apply with load_mode='redshift_copy'.")
+        return self
+
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
@@ -542,6 +611,10 @@ class S3ToDatabaseAssetComponent(Component, Model, Resolvable):
         table_name = self.table_name
         schema_name = self.schema_name or None
         if_exists = self.if_exists
+        load_mode = self.load_mode
+        redshift_iam_role = self.redshift_iam_role
+        copy_options = self.copy_options
+        upsert_keys = self.upsert_keys or []
         aws_region = self.aws_region
         file_format = self.file_format
         csv_delimiter = self.csv_delimiter
@@ -813,7 +886,67 @@ group_name=group_name,
                             matched.append(obj["Key"])
                 return sorted(matched)
 
+            def _redshift_copy_load():
+                """load_mode='redshift_copy': never downloads/parses an object -- COPY reads
+                straight from S3 server-side. upsert_keys routes every partition's COPY into one
+                shared TEMP staging table for the whole run, then does a single
+                DELETE-matching-rows + INSERT-all against the real target, inside one
+                transaction (Redshift's own documented upsert pattern -- no native
+                ON CONFLICT/MERGE). Row counts come from Redshift's own pg_last_copy_count(),
+                not a second COUNT(*) query."""
+                from sqlalchemy import text
+                engine = create_engine(_resolve_db_url(context, resource_key, database_url))
+                dest = f"{schema_name + '.' if schema_name else ''}{table_name}"
+
+                if dry_run:
+                    for pk in partition_keys:
+                        s3_path = f"s3://{bucket}/{_resolve_key(pk)}"
+                        context.log.info(f"dry_run: would COPY {s3_path} -> {dest} (pre_copy_script/TRUNCATE/upsert skipped, nothing written)")
+                    return MaterializeResult(metadata={"table": MetadataValue.text(table_name), "load_mode": MetadataValue.text("redshift_copy")})
+
+                pre_copy_key = (schema_name, table_name)
+                total_rows = 0
+                with engine.begin() as conn:
+                    if pre_copy_script and pre_copy_key not in _pre_copy_done:
+                        conn.execute(text(pre_copy_script))
+                        _pre_copy_done.add(pre_copy_key)
+                        context.log.info(f"Ran pre_copy_script against {dest}")
+
+                    if if_exists == "replace":
+                        conn.execute(text(f"TRUNCATE TABLE {dest}"))
+                        context.log.info(f"Truncated {dest} (if_exists='replace')")
+
+                    if upsert_keys:
+                        staging = f"staging_{table_name}_{context.run.run_id[:8]}"
+                        conn.execute(text(f"CREATE TEMP TABLE {staging} (LIKE {dest})"))
+                        for pk in partition_keys:
+                            s3_path = f"s3://{bucket}/{_resolve_key(pk)}"
+                            copy_sql = _build_redshift_copy_sql(staging, s3_path, redshift_iam_role, file_format, csv_delimiter, copy_options)
+                            conn.execute(text(copy_sql))
+                            total_rows += conn.execute(text("SELECT pg_last_copy_count()")).scalar() or 0
+                        join_clause = " AND ".join(f"{dest}.{k} = {staging}.{k}" for k in upsert_keys)
+                        conn.execute(text(f"DELETE FROM {dest} USING {staging} WHERE {join_clause}"))
+                        conn.execute(text(f"INSERT INTO {dest} SELECT * FROM {staging}"))
+                        conn.execute(text(f"DROP TABLE {staging}"))
+                        context.log.info(f"Upserted {total_rows} row(s) into {dest} on {upsert_keys}")
+                    else:
+                        for pk in partition_keys:
+                            s3_path = f"s3://{bucket}/{_resolve_key(pk)}"
+                            copy_sql = _build_redshift_copy_sql(dest, s3_path, redshift_iam_role, file_format, csv_delimiter, copy_options)
+                            conn.execute(text(copy_sql))
+                            total_rows += conn.execute(text("SELECT pg_last_copy_count()")).scalar() or 0
+                        context.log.info(f"COPYed {total_rows} row(s) into {dest}")
+
+                return MaterializeResult(metadata={
+                    "row_count": MetadataValue.int(total_rows),
+                    "table": MetadataValue.text(table_name),
+                    "dagster/row_count": MetadataValue.int(total_rows),
+                    "load_mode": MetadataValue.text("redshift_copy"),
+                })
+
             try:
+                if load_mode == "redshift_copy":
+                    return _redshift_copy_load()
                 if _wildcard:
                     matches = _list_wildcard_matches()
                     if not matches:

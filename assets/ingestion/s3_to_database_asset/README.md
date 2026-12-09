@@ -86,13 +86,13 @@ Set `wildcard` (e.g. `*.csv`) to treat `s3_key` as an object-key prefix and load
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `if_exists` | `str` | `"append"` | How to behave if table exists: 'fail', 'replace', 'append' |
+| `if_exists` | `str` | `"append"` | How to behave if table exists: 'fail', 'replace', 'append'. load_mode='redshift_copy' only accepts 'append'/'replace' (there's no notion of 'does the table exist yet' separate from whether COPY can run against it). |
 
 ### Other
 
@@ -104,6 +104,10 @@ Set `wildcard` (e.g. `*.csv`) to treat `s3_key` as an object-key prefix and load
 | `recursive` | `bool` | `false` | wildcard only. Match objects in 'subdirectories' (keys containing '/' beyond the prefix) too. |
 | `database_url` | `str` | — | Database connection URL (use ${DB_URL} for env var). Set this OR resource_key. |
 | `schema_name` | `str` | — | Database schema name (optional) |
+| `load_mode` | `Literal['pandas', 'redshift_copy']` | `"pandas"` | 'pandas' (default): download each object, parse into a DataFrame, write via to_sql -- unchanged existing behavior. 'redshift_copy': skip the download/parse step entirely and issue a real Redshift COPY FROM 's3://...' sta… _(full docs in schema.json + component README)_ |
+| `redshift_iam_role` | `str` | — | load_mode='redshift_copy' only, required: the ARN of an IAM role attached to the Redshift cluster, used as COPY's own `IAM_ROLE` authorization (Redshift's recommended auth method over embedding access keys in the COPY statement). |
+| `copy_options` | `str` | — | load_mode='redshift_copy' only: extra COPY options appended verbatim after the FORMAT clause (e.g. "IGNOREHEADER 1 TIMEFORMAT 'auto'"). Not validated -- passed through exactly as written, since COPY's own option grammar… _(full docs in schema.json + component README)_ |
+| `upsert_keys` | `List[str]` | — | load_mode='redshift_copy' only: column name(s) forming the natural key to upsert on, via Redshift's documented staging-table pattern (COPY into a temp staging table, DELETE matching rows from the target, INSERT the stagi… _(full docs in schema.json + component README)_ |
 | `aws_region` | `str` | — | AWS region (optional, uses default if not specified) |
 | `file_format` | `str` | `"csv"` | Expected file format: 'csv', 'json', 'parquet', 'auto' (detect from extension) |
 | `csv_delimiter` | `str` | `","` | CSV delimiter character (if format is CSV) |

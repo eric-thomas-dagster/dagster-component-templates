@@ -190,18 +190,28 @@
       "ui:widget": "env_var"
     },
     "approve_keyword": {
-      "description": "Case-insensitive. Match in subject (`[APPROVE ...]`) or first body line.",
+      "description": "Case-insensitive. Match in subject (`[APPROVE ...]`) or first body line. Ignored when `response_options` is set.",
       "type": "string",
       "label": "Approve Keyword",
       "required": false,
       "default": "APPROVE"
     },
     "reject_keyword": {
-      "description": "Case-insensitive. Match in subject (`[REJECT ...]`) or first body line.",
+      "description": "Case-insensitive. Match in subject (`[REJECT ...]`) or first body line. Ignored when `response_options` is set.",
       "type": "string",
       "label": "Reject Keyword",
       "required": false,
       "default": "REJECT"
+    },
+    "response_options": {
+      "description": "Optional branch-selection mode (the Airflow HITLBranchOperator use case): instead of a binary approve/reject, the responder picks ONE of these named options (>= 2 required) -- same matching convention as approve/reject (subject `[OPTION ...]`, or the reply's first body line starting with the option name, case-insensitive), scanned against every option here instead of two fixed keywords. The written token gains a `selected_option` field naming the exact chosen option; `approved` is still set for unchanged composition with `HumanApprovalGateComponent` (true iff the FIRST entry in this list was selected -- treat that entry as the 'positive'/default-branch option). A downstream pipeline branches on `selected_option` the same way `conditional_asset` branches today: read the token, then yield only the `AssetOut(is_required=False)` output matching the selected option so every dependent on the others skips. `approve_keyword`/`reject_keyword` are ignored in this mode. If replies from different approvers pick different options, each option accumulates its own quorum independently and whichever reaches `required_approvers` first wins (same race the binary approve/reject quorums already run).",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Response Options",
+      "required": false,
+      "default": null
     },
     "required_approvers": {
       "description": "How many allowlisted approvers must reply approve before the token is written.",

@@ -467,6 +467,46 @@ def _classify_reply(
     return None
 
 
+def _classify_reply_option(subject: str, body: str, options: List[str]) -> Optional[str]:
+    """Generalizes `_classify_reply` from a fixed approve/reject binary to N named
+    `response_options` -- same match order and same `[OPTION ...]` subject-tagging
+    convention, just scanned against every configured option instead of two fixed
+    keywords. Returns the exact option string from `options` (not a transformed
+    version of it) so a caller can match it back by equality.
+
+    Match order (identical to `_classify_reply`): subject first (anywhere in the
+    subject, so `Re: [SELL]`/`Fwd: [HOLD]` both match), then the body's first
+    non-blank, non-quoted line (startswith, case-insensitive). If MORE THAN ONE
+    option matches in the same pass, the reply is ambiguous -- returns None rather
+    than silently picking one, same spirit as not guessing between approve/reject
+    when a message matches neither cleanly.
+    """
+    subject = subject or ""
+    subj_hits = [
+        opt for opt in options
+        if re.search(rf"\[?\b{re.escape(opt)}\b", subject, re.IGNORECASE)
+    ]
+    if len(subj_hits) == 1:
+        return subj_hits[0]
+    if len(subj_hits) > 1:
+        return None  # ambiguous subject -- more than one configured option matched
+
+    first_line = ""
+    for line in (body or "").splitlines():
+        line = line.strip()
+        if not line or line.startswith(">"):
+            continue
+        first_line = line
+        break
+    if not first_line:
+        return None
+    upper = first_line.upper()
+    body_hits = [opt for opt in options if upper.startswith(opt.upper())]
+    if len(body_hits) == 1:
+        return body_hits[0]
+    return None  # zero or ambiguous (>1) body match
+
+
 def _extract_sender_email(from_header: str) -> str:
     """Pull email out of `Name <foo@bar.com>` or return the raw string."""
     m = re.search(r"[\w\.\-\+]+@[\w\.\-]+\.\w+", from_header or "")
@@ -696,11 +736,30 @@ class EmailApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
 
     approve_keyword: str = Field(
         default="APPROVE",
-        description="Case-insensitive. Match in subject (`[APPROVE ...]`) or first body line.",
+        description="Case-insensitive. Match in subject (`[APPROVE ...]`) or first body line. Ignored when `response_options` is set.",
     )
     reject_keyword: str = Field(
         default="REJECT",
-        description="Case-insensitive. Match in subject (`[REJECT ...]`) or first body line.",
+        description="Case-insensitive. Match in subject (`[REJECT ...]`) or first body line. Ignored when `response_options` is set.",
+    )
+    response_options: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Optional branch-selection mode (the Airflow HITLBranchOperator use case): instead of a "
+            "binary approve/reject, the responder picks ONE of these named options (>= 2 required) -- "
+            "same matching convention as approve/reject (subject `[OPTION ...]`, or the reply's first "
+            "body line starting with the option name, case-insensitive), scanned against every option "
+            "here instead of two fixed keywords. The written token gains a `selected_option` field "
+            "naming the exact chosen option; `approved` is still set for unchanged composition with "
+            "`HumanApprovalGateComponent` (true iff the FIRST entry in this list was selected -- treat "
+            "that entry as the 'positive'/default-branch option). A downstream pipeline branches on "
+            "`selected_option` the same way `conditional_asset` branches today: read the token, then "
+            "yield only the `AssetOut(is_required=False)` output matching the selected option so every "
+            "dependent on the others skips. `approve_keyword`/`reject_keyword` are ignored in this mode. "
+            "If replies from different approvers pick different options, each option accumulates its "
+            "own quorum independently and whichever reaches `required_approvers` first wins (same race "
+            "the binary approve/reject quorums already run)."
+        ),
     )
 
     # Quorum + timeout (same shape as SlackApprovalGate)
@@ -826,6 +885,15 @@ class EmailApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                 )
         return self
 
+    @model_validator(mode="after")
+    def _validate_response_options(self):
+        if self.response_options is not None and len(self.response_options) < 2:
+            raise ValueError(
+                f"EmailApprovalGateComponent: response_options needs >= 2 entries when set, "
+                f"got {self.response_options!r}. A single option isn't a branch."
+            )
+        return self
+
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
@@ -861,18 +929,31 @@ class EmailApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
 
         approve_keyword = self.approve_keyword
         reject_keyword = self.reject_keyword
+        response_options = list(self.response_options) if self.response_options else None
 
         subject_template = self.subject_template or "[Dagster] Approval needed: {partition_key}"
-        body_template = self.body_template or (
-            "An approval is requested for partition `{partition_key}`.\n\n"
-            "--- Content ---\n{upstream_text}\n\n"
-            "--- How to respond ---\n"
-            "Reply with `{approve_keyword}` on the first line (or in the subject "
-            "as `[{approve_keyword}]`) to approve. Reply with `{reject_keyword}` "
-            "to reject.\n\n"
-            "Requires {required_approvers} of {n_allowlisted} allowlisted "
-            "approvers.\n"
-        )
+        if response_options:
+            _options_list = ", ".join(f"`{o}`" for o in response_options)
+            body_template = self.body_template or (
+                "A decision is requested for partition `{partition_key}`.\n\n"
+                "--- Content ---\n{upstream_text}\n\n"
+                "--- How to respond ---\n"
+                f"Reply with ONE of these options on the first line (or in the subject "
+                f"as `[OPTION]`): {_options_list}.\n\n"
+                "Requires {required_approvers} of {n_allowlisted} allowlisted "
+                "approvers to pick the SAME option.\n"
+            )
+        else:
+            body_template = self.body_template or (
+                "An approval is requested for partition `{partition_key}`.\n\n"
+                "--- Content ---\n{upstream_text}\n\n"
+                "--- How to respond ---\n"
+                "Reply with `{approve_keyword}` on the first line (or in the subject "
+                "as `[{approve_keyword}]`) to approve. Reply with `{reject_keyword}` "
+                "to reject.\n\n"
+                "Requires {required_approvers} of {n_allowlisted} allowlisted "
+                "approvers.\n"
+            )
 
         required_approvers = self.required_approvers
         approver_allowlist = [e.lower().strip() for e in self.approver_allowlist]
@@ -984,6 +1065,7 @@ class EmailApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                 "approver_allowlist": approver_allowlist,
                 "approve_keyword": approve_keyword,
                 "reject_keyword": reject_keyword,
+                "response_options": response_options,
                 "timeout_hours": timeout_hours,
                 "on_timeout": on_timeout,
                 "escalate_email": escalate_email,
@@ -1078,9 +1160,16 @@ class EmailApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                         )
                         continue
 
-                # Scan mailbox for candidate replies.
+                # Scan mailbox for candidate replies. Binary mode tracks two named
+                # buckets (approvers/rejecters, unchanged); response_options mode
+                # tracks one bucket per configured option, keyed by the exact
+                # option string, so N options can each accumulate their own quorum.
+                options_mode = bool(state.get("response_options"))
                 approvers: List[str] = []
                 rejecters: List[str] = []
+                option_votes: Dict[str, List[str]] = (
+                    {opt: [] for opt in state["response_options"]} if options_mode else {}
+                )
                 try:
                     conn = _connect_imap(
                         imap_server=state["imap_server"],
@@ -1123,14 +1212,19 @@ class EmailApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                             continue
                         subject = msg.get("Subject", "")
                         body_text = _extract_body_text(msg)
-                        classification = _classify_reply(
-                            subject, body_text, safe_key,
-                            state["approve_keyword"], state["reject_keyword"],
-                        )
-                        if classification == "approve" and sender not in approvers:
-                            approvers.append(sender)
-                        elif classification == "reject" and sender not in rejecters:
-                            rejecters.append(sender)
+                        if options_mode:
+                            chosen = _classify_reply_option(subject, body_text, state["response_options"])
+                            if chosen is not None and sender not in option_votes[chosen]:
+                                option_votes[chosen].append(sender)
+                        else:
+                            classification = _classify_reply(
+                                subject, body_text, safe_key,
+                                state["approve_keyword"], state["reject_keyword"],
+                            )
+                            if classification == "approve" and sender not in approvers:
+                                approvers.append(sender)
+                            elif classification == "reject" and sender not in rejecters:
+                                rejecters.append(sender)
                 finally:
                     try:
                         conn.logout()
@@ -1139,7 +1233,24 @@ class EmailApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
 
                 required = state["required_approvers"]
                 token_body: Optional[Dict[str, Any]] = None
-                if len(approvers) >= required:
+                if options_mode:
+                    # First option (in configured order) to reach quorum wins --
+                    # same first-past-the-post race the binary approve/reject
+                    # buckets already run, generalized to N buckets.
+                    for opt in state["response_options"]:
+                        voters = option_votes[opt]
+                        if len(voters) >= required:
+                            token_body = {
+                                "approved": opt == state["response_options"][0],
+                                "selected_option": opt,
+                                "approver": ",".join(voters),
+                                "reason": f"Email quorum reached: {len(voters)}/{required} selected {opt!r}",
+                                "timestamp": _now_iso(),
+                                "source": "email_approval_gate",
+                                "message_id": state["message_id"],
+                            }
+                            break
+                elif len(approvers) >= required:
                     token_body = {
                         "approved": True,
                         "approver": ",".join(approvers),
@@ -1157,7 +1268,7 @@ class EmailApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                         "source": "email_approval_gate",
                         "message_id": state["message_id"],
                     }
-                else:
+                if token_body is None:
                     # Timeout check.
                     timeout = state.get("timeout_hours")
                     if timeout is not None:
@@ -1188,11 +1299,15 @@ class EmailApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                                 # Send an escalation follow-up ONCE, keep waiting.
                                 try:
                                     escalation_subject = f"[Dagster ESCALATION] Approval pending: {state['partition_key']}"
+                                    _reply_hint = (
+                                        "replying with one of: " + ", ".join(f"`{o}`" for o in state["response_options"])
+                                        if options_mode else
+                                        f"replying `{state['approve_keyword']}` / `{state['reject_keyword']}`"
+                                    )
                                     escalation_body = (
-                                        f"Approval on partition `{state['partition_key']}` "
+                                        f"A decision on partition `{state['partition_key']}` "
                                         f"has been pending for {timeout}h. Please review "
-                                        f"(replying `{state['approve_keyword']}` / "
-                                        f"`{state['reject_keyword']}` still works)."
+                                        f"({_reply_hint} still works)."
                                     )
                                     smtp_u = os.environ.get(state["smtp_user_env"], "")
                                     smtp_p: Optional[str] = None

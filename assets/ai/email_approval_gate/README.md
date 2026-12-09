@@ -147,8 +147,9 @@ Azure AD can rotate the refresh token on any use; the rotated value is persisted
 | `oauth_client_id_env_var` | `str` | — | auth_mode='oauth2' only -- env var holding the Azure AD app registration's client id. |
 | `oauth_client_secret_env_var` | `str` | — | auth_mode='oauth2' only -- env var holding the Azure AD app registration's client secret. |
 | `oauth_refresh_token_env_var` | `str` | — | auth_mode='oauth2' only -- env var holding the INITIAL refresh token, captured via a one-time interactive consent (e.g. MSAL device-code flow) as the dedicated mailbox account. Azure AD can rotate the refresh token on an… _(full docs in schema.json + component README)_ |
-| `approve_keyword` | `str` | `"APPROVE"` | Case-insensitive. Match in subject (`[APPROVE ...]`) or first body line. |
-| `reject_keyword` | `str` | `"REJECT"` | Case-insensitive. Match in subject (`[REJECT ...]`) or first body line. |
+| `approve_keyword` | `str` | `"APPROVE"` | Case-insensitive. Match in subject (`[APPROVE ...]`) or first body line. Ignored when `response_options` is set. |
+| `reject_keyword` | `str` | `"REJECT"` | Case-insensitive. Match in subject (`[REJECT ...]`) or first body line. Ignored when `response_options` is set. |
+| `response_options` | `List[str]` | — | Optional branch-selection mode (the Airflow HITLBranchOperator use case): instead of a binary approve/reject, the responder picks ONE of these named options (>= 2 required) -- same matching convention as approve/reject (… _(full docs in schema.json + component README)_ |
 | `required_approvers` | `int` | `1` | How many allowlisted approvers must reply approve before the token is written. |
 | `timeout_hours` | `float` | — | Optional. If quorum isn't reached within this many hours, applies `on_timeout` policy. |
 | `on_timeout` | `str` | `"escalate"` | `escalate` (default — CC escalation contact on a follow-up email, keep waiting) \| `reject` (auto-reject) \| `approve` (auto-approve — use with caution). |

@@ -156,6 +156,24 @@
       "default": null,
       "description": "Container name Pipes reads messages from, if different from container_name."
     },
+    "message_reader_kind": {
+      "type": "string",
+      "label": "Message Reader Kind",
+      "required": false,
+      "default": "cloudwatch",
+      "enum": [
+        "cloudwatch",
+        "s3"
+      ],
+      "description": "How Pipes messages/stdio are read back from the task. 'cloudwatch' (default): the real dagster_aws.pipes.PipesCloudWatchMessageReader, reading log_group/log_stream_prefix -- fine for small payloads, but CloudWatch truncates very large individual log events. 's3': the real dagster_aws.pipes.PipesS3MessageReader, reading from message_reader_s3_bucket -- for tasks that emit large Pipes messages/metadata where CloudWatch's per-event size limit is a problem. Requires message_reader_s3_bucket; not supported in demo_mode (real mode only)."
+    },
+    "message_reader_s3_bucket": {
+      "type": "string",
+      "label": "Message Reader S3 Bucket",
+      "required": false,
+      "default": null,
+      "description": "S3 bucket PipesS3MessageReader polls for messages. Required when message_reader_kind='s3'."
+    },
     "metadata_checks": {
       "type": "array",
       "items": {

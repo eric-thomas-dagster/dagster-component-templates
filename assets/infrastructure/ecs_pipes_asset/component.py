@@ -317,6 +317,21 @@ class EcsPipesAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     log_stream_prefix: Optional[str] = Field(default=None, description="CloudWatch log stream prefix, if the task definition's awslogs-stream-prefix isn't the default.")
     extras: Optional[Dict[str, Any]] = Field(default=None, description="Arbitrary extra data passed to PipesECSClient.run(extras=...) and available to the task via the Pipes context.")
     pipes_container_name: Optional[str] = Field(default=None, description="Container name Pipes reads messages from, if different from container_name.")
+    message_reader_kind: Literal["cloudwatch", "s3"] = Field(
+        default="cloudwatch",
+        description=(
+            "How Pipes messages/stdio are read back from the task. 'cloudwatch' (default): the "
+            "real dagster_aws.pipes.PipesCloudWatchMessageReader, reading log_group/log_stream_prefix "
+            "-- fine for small payloads, but CloudWatch truncates very large individual log events. "
+            "'s3': the real dagster_aws.pipes.PipesS3MessageReader, reading from message_reader_s3_bucket "
+            "-- for tasks that emit large Pipes messages/metadata where CloudWatch's per-event size limit "
+            "is a problem. Requires message_reader_s3_bucket; not supported in demo_mode (real mode only)."
+        ),
+    )
+    message_reader_s3_bucket: Optional[str] = Field(
+        default=None,
+        description="S3 bucket PipesS3MessageReader polls for messages. Required when message_reader_kind='s3'.",
+    )
 
     metadata_checks: Optional[List[Dict[str, Any]]] = Field(
         default=None,
@@ -378,6 +393,10 @@ class EcsPipesAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError("Set at most one of capacity_provider, capacity_provider_strategy, launch_type.")
         if self.demo_mode and not self.local_script_path:
             raise ValueError("local_script_path is required when demo_mode=true (nothing for the demo-mode fake to launch otherwise).")
+        if self.message_reader_kind == "s3" and not self.message_reader_s3_bucket:
+            raise ValueError("message_reader_s3_bucket is required when message_reader_kind='s3'.")
+        if self.message_reader_kind == "s3" and self.demo_mode:
+            raise ValueError("message_reader_kind='s3' is not supported with demo_mode=true (the demo fake only models CloudWatch -- set demo_mode=false to use the S3 message reader for real).")
         return self
 
     def _get_ecs_client(self):
@@ -402,6 +421,28 @@ class EcsPipesAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             session_kwargs["aws_session_token"] = self.aws_session_token
         return boto3.Session(**session_kwargs).client("logs")
 
+    def _get_s3_client(self):
+        """Real-mode boto3 s3 client, for message_reader_kind='s3'. Override point for a subclass or test."""
+        import boto3
+        session_kwargs: Dict[str, Any] = {"region_name": self.aws_region}
+        if self.aws_access_key_id and self.aws_secret_access_key:
+            session_kwargs["aws_access_key_id"] = self.aws_access_key_id
+            session_kwargs["aws_secret_access_key"] = self.aws_secret_access_key
+        if self.aws_session_token:
+            session_kwargs["aws_session_token"] = self.aws_session_token
+        return boto3.Session(**session_kwargs).client("s3")
+
+    def _build_message_reader(self, logs=None):
+        """The real dagster_aws.pipes message reader -- PipesCloudWatchMessageReader (default) or
+        PipesS3MessageReader (message_reader_kind='s3', for payloads too large for a single
+        CloudWatch log event). demo_mode only ever builds the CloudWatch reader (validated in
+        _validate_launch_config: message_reader_kind='s3' + demo_mode=true is rejected at config time)."""
+        if self.message_reader_kind == "s3":
+            from dagster_aws.pipes import PipesS3MessageReader
+            return PipesS3MessageReader(bucket=self.message_reader_s3_bucket, client=self._get_s3_client())
+        from dagster_aws.pipes import PipesCloudWatchMessageReader
+        return PipesCloudWatchMessageReader(client=logs, log_group=self.log_group, log_stream=self.log_stream_prefix)
+
     def _build_pipes_client(self):
         from dagster_aws.pipes import PipesCloudWatchMessageReader, PipesECSClient
 
@@ -409,12 +450,8 @@ class EcsPipesAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             logs = _DemoLogsClient()
             ecs = _DemoEcsClient(logs, self.local_script_path, self.log_group, "ecs", self.container_name)
             return PipesECSClient(client=ecs, message_reader=PipesCloudWatchMessageReader(client=logs))
-        return PipesECSClient(
-            client=self._get_ecs_client(),
-            message_reader=PipesCloudWatchMessageReader(
-                client=self._get_logs_client(), log_group=self.log_group, log_stream=self.log_stream_prefix,
-            ),
-        )
+        logs = None if self.message_reader_kind == "s3" else self._get_logs_client()
+        return PipesECSClient(client=self._get_ecs_client(), message_reader=self._build_message_reader(logs=logs))
 
     def _build_run_task_params(self) -> Dict[str, Any]:
         params: Dict[str, Any] = {

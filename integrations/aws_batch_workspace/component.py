@@ -66,7 +66,7 @@ import json
 import re
 import time
 from pathlib import Path
-from typing import Annotated, Any, Dict, List, Optional, Union
+from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 import dagster as dg
 from dagster import (
@@ -591,6 +591,21 @@ class AwsBatchWorkspaceComponent(StateBackedComponent, Model, Resolvable):
     )
     extras: Optional[Dict[str, Any]] = Field(default=None, description="Arbitrary extra data passed to PipesBatchClient.run(extras=...).")
     poll_interval_seconds: float = Field(default=6.0, description="Seconds between DescribeJobs polls (Batch's boto3 client ships no completion waiter).")
+    message_reader_kind: Literal["cloudwatch", "s3"] = Field(
+        default="cloudwatch",
+        description=(
+            "How Pipes messages/stdio are read back from the job. 'cloudwatch' (default): the real "
+            "dagster_aws.pipes.PipesCloudWatchMessageReader, reading each job's own log group/stream -- "
+            "fine for small payloads, but CloudWatch truncates very large individual log events. "
+            "'s3': the real dagster_aws.pipes.PipesS3MessageReader, reading from message_reader_s3_bucket "
+            "-- for jobs that emit large Pipes messages/metadata where CloudWatch's per-event size limit "
+            "is a problem. Requires message_reader_s3_bucket; not supported in demo_mode (real mode only)."
+        ),
+    )
+    message_reader_s3_bucket: Optional[str] = Field(
+        default=None,
+        description="S3 bucket PipesS3MessageReader polls for messages. Required when message_reader_kind='s3'.",
+    )
 
     # ── Per-entry overrides + translation ───────────────────────────────────
     assets_by_job_definition: Optional[Dict[str, Dict[str, Any]]] = Field(
@@ -662,6 +677,10 @@ class AwsBatchWorkspaceComponent(StateBackedComponent, Model, Resolvable):
     def _validate_demo_mode(self):
         if self.demo_mode and not self.local_script_path:
             raise ValueError("local_script_path is required when demo_mode=true (nothing for the demo-mode fake to launch otherwise).")
+        if self.message_reader_kind == "s3" and not self.message_reader_s3_bucket:
+            raise ValueError("message_reader_s3_bucket is required when message_reader_kind='s3'.")
+        if self.message_reader_kind == "s3" and self.demo_mode:
+            raise ValueError("message_reader_kind='s3' is not supported with demo_mode=true (the demo fake only models CloudWatch -- set demo_mode=false to use the S3 message reader for real).")
         return self
 
     @property
@@ -765,21 +784,34 @@ class AwsBatchWorkspaceComponent(StateBackedComponent, Model, Resolvable):
         import boto3
         return boto3.Session(**self._session_kwargs()).client("logs")
 
-    def _build_pipes_client(self) -> PipesBatchClient:
-        from dagster_aws.pipes import PipesCloudWatchMessageReader
+    def _get_s3_client(self):
+        import boto3
+        return boto3.Session(**self._session_kwargs()).client("s3")
 
+    def _build_message_reader(self, logs=None):
+        """The real dagster_aws.pipes message reader -- PipesCloudWatchMessageReader (default) or
+        PipesS3MessageReader (message_reader_kind='s3', for payloads too large for a single
+        CloudWatch log event)."""
+        if self.message_reader_kind == "s3":
+            from dagster_aws.pipes import PipesS3MessageReader
+            return PipesS3MessageReader(bucket=self.message_reader_s3_bucket, client=self._get_s3_client())
+        from dagster_aws.pipes import PipesCloudWatchMessageReader
+        return PipesCloudWatchMessageReader(client=logs)
+
+    def _build_pipes_client(self) -> PipesBatchClient:
         if self.demo_mode:
             logs = _DemoLogsClient()
             batch = _DemoBatchClient(logs, self.local_script_path, self.log_group or "aws/batch/job")
             return PipesBatchClient(
                 client=batch,
-                message_reader=PipesCloudWatchMessageReader(client=logs),
+                message_reader=self._build_message_reader(logs=logs),
                 poll_interval_seconds=0.05,
                 default_log_group=self.log_group or "aws/batch/job",
             )
+        logs = None if self.message_reader_kind == "s3" else self._get_logs_client()
         return PipesBatchClient(
             client=self._get_batch_client(),
-            message_reader=PipesCloudWatchMessageReader(client=self._get_logs_client()),
+            message_reader=self._build_message_reader(logs=logs),
             poll_interval_seconds=self.poll_interval_seconds,
             default_log_group=self.log_group or "aws/batch/job",
         )

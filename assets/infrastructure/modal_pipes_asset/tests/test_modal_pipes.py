@@ -75,3 +75,30 @@ def test_single_run_backfill_launches_modal_once_per_partition(modal_log):
     md = r.get_asset_materialization_events()[0].materialization.metadata
     assert {k: v.value for k, v in md.items() if k.endswith("/echo")} == {
         "2024-01-02/echo": "2024-01-02", "2024-01-03/echo": "2024-01-03", "2024-01-04/echo": "2024-01-04"}
+
+
+# ── message_reader_kind (real dagster_aws.pipes.PipesS3MessageReader option) ──────────────────
+
+def test_default_message_reader_kind_is_pipes_subprocess_clients_own_temp_file_default():
+    """Back-compat: omitting message_reader_kind must build the exact same resource as before
+    this field existed -- PipesSubprocessClient()'s own default (PipesTempFileMessageReader)."""
+    from dagster._core.pipes.utils import PipesTempFileMessageReader
+
+    resource = _component().build_defs(None).resources["pipes_subprocess_client"]
+    assert isinstance(resource.message_reader, PipesTempFileMessageReader)
+
+
+def test_message_reader_kind_s3_builds_a_real_s3_message_reader_with_the_configured_bucket():
+    from dagster_aws.pipes import PipesS3MessageReader
+
+    comp = _component(message_reader_kind="s3", message_reader_s3_bucket="my-pipes-bucket")
+    comp._get_s3_client = lambda: "fake-s3-client"
+    resource = comp.build_defs(None).resources["pipes_subprocess_client"]
+    assert isinstance(resource.message_reader, PipesS3MessageReader)
+    assert resource.message_reader.bucket == "my-pipes-bucket"
+    assert resource.message_reader.client == "fake-s3-client"
+
+
+def test_message_reader_kind_s3_requires_a_bucket():
+    with pytest.raises(Exception, match="message_reader_s3_bucket"):
+        _component(message_reader_kind="s3")

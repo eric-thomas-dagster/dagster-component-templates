@@ -87,6 +87,8 @@ Uses whatever credentials the Modal CLI has. Two options:
 | `partition_type` | `str` | — | — |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | — |
 | `partition_values` | `Any` | — | — |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | — |
@@ -100,6 +102,11 @@ Uses whatever credentials the Modal CLI has. Two options:
 | `modal_token_secret_env_var` | `str` | — | Env var containing the Modal token secret. Overrides `MODAL_TOKEN_SECRET` for the subprocess. |
 | `modal_env` | `str` | — | Modal environment name (`modal run --env=<value>`). Optional. |
 | `modal_extra_flags` | `List[str]` | — | Extra flags forwarded to `modal run` (e.g. `--detach`, `--tag=x`). Passed after `run` and before `app_file::function_name`. |
+| `message_reader_kind` | `Literal['temp_file', 's3']` | `"temp_file"` | How Pipes messages/stdio are read back from the Modal function. 'temp_file' (default): PipesSubprocessClient's own PipesTempFileMessageReader -- relies on the Modal function sharing a filesystem with this process, which… _(full docs in schema.json + component README)_ |
+| `message_reader_s3_bucket` | `str` | — | S3 bucket PipesS3MessageReader polls for messages. Required when message_reader_kind='s3'. |
+| `message_reader_aws_access_key_id_env_var` | `str` | — | Env var holding an AWS access key id for the S3 message reader (message_reader_kind='s3'). Omit to use the default boto3 credential chain. |
+| `message_reader_aws_secret_access_key_env_var` | `str` | — | Env var holding an AWS secret access key for the S3 message reader (message_reader_kind='s3'). |
+| `message_reader_aws_region` | `str` | — | AWS region for the S3 message reader's client (message_reader_kind='s3'). Omit to use boto3's own region resolution. |
 | `dynamic_partition_name` | `str` | — | — |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 
@@ -132,4 +139,3 @@ attributes:
 ## What doesn't work in v1
 
 - **Detach mode** — Pipes needs to observe the subprocess stdout to capture messages. Passing `--detach` in `modal_extra_flags` breaks the Pipes-message channel. Use `ModalAssetComponent` if you need detach.
-- **Custom Pipes message readers** — v1 uses the default `PipesTempFileMessageReader`. For very-large log payloads (>1MB), swap to `PipesS3MessageReader` by overriding the `pipes_subprocess_client` resource at the project level.

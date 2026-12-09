@@ -171,3 +171,58 @@ def test_run_task_params_overrides_deep_merge():
     assert params["cluster"] == "override-cluster"
     assert params["propagateTags"] == "TASK_DEFINITION"
     assert params["taskDefinition"] == "x:1"  # unrelated keys untouched
+
+
+# ── message_reader_kind (real dagster_aws.pipes.PipesS3MessageReader option) ──────────────────
+
+def test_default_message_reader_kind_still_builds_a_real_cloudwatch_reader():
+    """Back-compat: omitting message_reader_kind must behave exactly as before this field existed."""
+    from dagster_aws.pipes import PipesCloudWatchMessageReader
+
+    comp = _component(demo_mode=False, local_script_path=None)
+    comp._get_logs_client = lambda: "fake-logs-client"
+    comp._get_ecs_client = lambda: "fake-ecs-client"
+    client = comp._build_pipes_client()
+    assert isinstance(client._message_reader, PipesCloudWatchMessageReader)
+
+
+def test_message_reader_kind_s3_builds_a_real_s3_message_reader_with_the_configured_bucket():
+    from dagster_aws.pipes import PipesS3MessageReader
+
+    comp = _component(
+        demo_mode=False, local_script_path=None,
+        message_reader_kind="s3", message_reader_s3_bucket="my-pipes-bucket",
+    )
+    comp._get_s3_client = lambda: "fake-s3-client"
+    comp._get_ecs_client = lambda: "fake-ecs-client"
+    client = comp._build_pipes_client()
+    assert isinstance(client._message_reader, PipesS3MessageReader)
+    assert client._message_reader.bucket == "my-pipes-bucket"
+    assert client._message_reader.client == "fake-s3-client"
+
+
+def test_message_reader_kind_s3_never_touches_the_logs_client():
+    """The real reported gap: there was no way to avoid CloudWatch's per-event size limit at all.
+    Confirms the s3 path is genuinely independent of the logs client, not a wrapper around it."""
+    comp = _component(
+        demo_mode=False, local_script_path=None,
+        message_reader_kind="s3", message_reader_s3_bucket="my-pipes-bucket",
+    )
+    comp._get_s3_client = lambda: "fake-s3-client"
+    comp._get_ecs_client = lambda: "fake-ecs-client"
+
+    def _boom():
+        raise AssertionError("_get_logs_client must not be called when message_reader_kind='s3'")
+
+    comp._get_logs_client = _boom
+    comp._build_pipes_client()  # must not raise
+
+
+def test_message_reader_kind_s3_requires_a_bucket():
+    with pytest.raises(Exception, match="message_reader_s3_bucket"):
+        _component(local_script_path="x.py", message_reader_kind="s3")
+
+
+def test_message_reader_kind_s3_rejected_in_demo_mode():
+    with pytest.raises(Exception, match="demo_mode"):
+        _component(local_script_path="x.py", message_reader_kind="s3", message_reader_s3_bucket="b")

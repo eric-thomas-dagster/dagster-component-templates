@@ -319,3 +319,41 @@ def test_sensor_skipped_entirely_in_demo_mode(tmp_path):
     sensor_def = next(iter(defs.sensors))
     result = sensor_def(dg.build_sensor_context())
     assert result.asset_events == []
+
+
+# ── message_reader_kind (real dagster_aws.pipes.PipesS3MessageReader option) ──────────────────
+
+def test_default_message_reader_kind_still_builds_a_real_cloudwatch_reader():
+    """Back-compat: omitting message_reader_kind must behave exactly as before this field existed."""
+    from dagster_aws.pipes import PipesCloudWatchMessageReader
+
+    comp = _component(demo_mode=False, local_script_path=None)
+    comp._get_logs_client = lambda: "fake-logs-client"
+    comp._get_batch_client = lambda: "fake-batch-client"
+    client = comp._build_pipes_client()
+    assert isinstance(client._message_reader, PipesCloudWatchMessageReader)
+
+
+def test_message_reader_kind_s3_builds_a_real_s3_message_reader_with_the_configured_bucket():
+    from dagster_aws.pipes import PipesS3MessageReader
+
+    comp = _component(
+        demo_mode=False, local_script_path=None,
+        message_reader_kind="s3", message_reader_s3_bucket="my-pipes-bucket",
+    )
+    comp._get_s3_client = lambda: "fake-s3-client"
+    comp._get_batch_client = lambda: "fake-batch-client"
+    client = comp._build_pipes_client()
+    assert isinstance(client._message_reader, PipesS3MessageReader)
+    assert client._message_reader.bucket == "my-pipes-bucket"
+    assert client._message_reader.client == "fake-s3-client"
+
+
+def test_message_reader_kind_s3_requires_a_bucket():
+    with pytest.raises(Exception, match="message_reader_s3_bucket"):
+        _component(local_script_path="x.py", message_reader_kind="s3")
+
+
+def test_message_reader_kind_s3_rejected_in_demo_mode():
+    with pytest.raises(Exception, match="demo_mode"):
+        _component(local_script_path="x.py", message_reader_kind="s3", message_reader_s3_bucket="b")

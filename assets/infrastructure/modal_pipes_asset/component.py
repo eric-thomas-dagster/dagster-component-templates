@@ -181,6 +181,42 @@ class ModalPipesAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
 
+    message_reader_kind: Literal["temp_file", "s3"] = Field(
+        default="temp_file",
+        description=(
+            "How Pipes messages/stdio are read back from the Modal function. 'temp_file' (default): "
+            "PipesSubprocessClient's own PipesTempFileMessageReader -- relies on the Modal function "
+            "sharing a filesystem with this process, which is only true when `modal run` executes "
+            "the function locally (`.local()`) or Modal's own log/stdio forwarding otherwise carries "
+            "the Pipes protocol through; for a genuinely remote Modal container this can silently fail "
+            "to pick up structured messages at all, and even when it does, individual messages/log "
+            "events have a size limit. 's3': the real dagster_aws.pipes.PipesS3MessageReader, reading "
+            "from message_reader_s3_bucket -- works for a truly remote Modal container (no shared "
+            "filesystem needed) and has no small per-message size limit. Requires message_reader_s3_bucket "
+            "and the Modal function to write Pipes messages there (open_dagster_pipes() picks this up "
+            "automatically from the env Pipes bootstrap payload this component injects -- no change needed "
+            "in the Modal function's own code)."
+        ),
+    )
+    message_reader_s3_bucket: Optional[str] = Field(
+        default=None,
+        description="S3 bucket PipesS3MessageReader polls for messages. Required when message_reader_kind='s3'.",
+    )
+    message_reader_aws_access_key_id_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var holding an AWS access key id for the S3 message reader (message_reader_kind='s3'). Omit to use the default boto3 credential chain.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    message_reader_aws_secret_access_key_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var holding an AWS secret access key for the S3 message reader (message_reader_kind='s3').",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    message_reader_aws_region: Optional[str] = Field(
+        default=None,
+        description="AWS region for the S3 message reader's client (message_reader_kind='s3'). Omit to use boto3's own region resolution.",
+    )
+
     # Catalog / governance
     group_name: Optional[str] = Field(default=None, description="Asset group name.")
     description: Optional[str] = Field(default=None, description="Asset description.")
@@ -248,10 +284,37 @@ class ModalPipesAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     def _coerce_field_shapes(cls, data):
         return coerce_field_shapes(data, lists=('owners', 'kinds'), csv=(), tags=('tags',))
 
+    @model_validator(mode="after")
+    def _validate_message_reader(self):
+        if self.message_reader_kind == "s3" and not self.message_reader_s3_bucket:
+            raise ValueError("message_reader_s3_bucket is required when message_reader_kind='s3'.")
+        return self
+
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
         return ComponentFormConfig(label="Modal Pipes Asset", editable=True)
+
+    def _get_s3_client(self):
+        """Real boto3 s3 client for message_reader_kind='s3'. Override point for a subclass or test."""
+        import boto3
+        session_kwargs: Dict[str, Any] = {}
+        if self.message_reader_aws_region:
+            session_kwargs["region_name"] = self.message_reader_aws_region
+        if self.message_reader_aws_access_key_id_env_var and self.message_reader_aws_secret_access_key_env_var:
+            session_kwargs["aws_access_key_id"] = dg.EnvVar(self.message_reader_aws_access_key_id_env_var).get_value()
+            session_kwargs["aws_secret_access_key"] = dg.EnvVar(self.message_reader_aws_secret_access_key_env_var).get_value()
+        return boto3.Session(**session_kwargs).client("s3")
+
+    def _build_message_reader(self):
+        """None (PipesSubprocessClient's own default PipesTempFileMessageReader) or the real
+        dagster_aws.pipes.PipesS3MessageReader (message_reader_kind='s3') -- see
+        message_reader_kind's own Field description for why the temp-file default can silently
+        miss messages from a genuinely remote Modal container."""
+        if self.message_reader_kind == "s3":
+            from dagster_aws.pipes import PipesS3MessageReader
+            return PipesS3MessageReader(bucket=self.message_reader_s3_bucket, client=self._get_s3_client())
+        return None
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         asset_name = self.asset_name
@@ -363,12 +426,12 @@ class ModalPipesAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                         merged_metadata[f"{pk}/{mk}"] = mv
             return dg.MaterializeResult(metadata=merged_metadata)
 
-        # Wire the built-in PipesSubprocessClient resource by default. Users
-        # can override at project level if they need custom message-reader /
-        # context-injector (e.g. an S3-backed reader for large log payloads).
+        # Wire the built-in PipesSubprocessClient resource. message_reader_kind='s3' swaps in the
+        # real PipesS3MessageReader (see _build_message_reader); otherwise PipesSubprocessClient's
+        # own default PipesTempFileMessageReader is used, unchanged from before this field existed.
         return dg.Definitions(
             assets=[_modal_pipes_asset],
-            resources={"pipes_subprocess_client": dg.PipesSubprocessClient()},
+            resources={"pipes_subprocess_client": dg.PipesSubprocessClient(message_reader=self._build_message_reader())},
         )
 
 

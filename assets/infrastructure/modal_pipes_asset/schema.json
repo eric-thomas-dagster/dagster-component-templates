@@ -89,6 +89,47 @@
       "description": "Extra flags passed to `modal run` (e.g. '--detach').",
       "ui:widget": "list"
     },
+    "message_reader_kind": {
+      "type": "string",
+      "label": "Message Reader Kind",
+      "required": false,
+      "default": "temp_file",
+      "enum": [
+        "temp_file",
+        "s3"
+      ],
+      "description": "How Pipes messages/stdio are read back from the Modal function. 'temp_file' (default): PipesSubprocessClient's own PipesTempFileMessageReader -- relies on the Modal function sharing a filesystem with this process, which is only true when `modal run` executes the function locally (`.local()`) or Modal's own log/stdio forwarding otherwise carries the Pipes protocol through; for a genuinely remote Modal container this can silently fail to pick up structured messages at all, and even when it does, individual messages/log events have a size limit. 's3': the real dagster_aws.pipes.PipesS3MessageReader, reading from message_reader_s3_bucket -- works for a truly remote Modal container (no shared filesystem needed) and has no small per-message size limit. Requires message_reader_s3_bucket and the Modal function to write Pipes messages there (open_dagster_pipes() picks this up automatically from the env Pipes bootstrap payload this component injects -- no change needed in the Modal function's own code)."
+    },
+    "message_reader_s3_bucket": {
+      "type": "string",
+      "label": "Message Reader S3 Bucket",
+      "required": false,
+      "default": null,
+      "description": "S3 bucket PipesS3MessageReader polls for messages. Required when message_reader_kind='s3'."
+    },
+    "message_reader_aws_access_key_id_env_var": {
+      "type": "string",
+      "label": "Message Reader Aws Access Key Id Env Var",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var",
+      "description": "Env var holding an AWS access key id for the S3 message reader (message_reader_kind='s3'). Omit to use the default boto3 credential chain."
+    },
+    "message_reader_aws_secret_access_key_env_var": {
+      "type": "string",
+      "label": "Message Reader Aws Secret Access Key Env Var",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var",
+      "description": "Env var holding an AWS secret access key for the S3 message reader (message_reader_kind='s3')."
+    },
+    "message_reader_aws_region": {
+      "type": "string",
+      "label": "Message Reader Aws Region",
+      "required": false,
+      "default": null,
+      "description": "AWS region for the S3 message reader's client (message_reader_kind='s3'). Omit to use boto3's own region resolution."
+    },
     "group_name": {
       "description": "Asset group name.",
       "type": "string",

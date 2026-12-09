@@ -124,6 +124,8 @@ Uses the default boto3 credential chain (IAM role, `~/.aws/credentials`, env var
 | `log_stream_prefix` | `str` | — | CloudWatch log stream prefix, if the task definition's awslogs-stream-prefix isn't the default. |
 | `extras` | `Dict[str, Any]` | — | Arbitrary extra data passed to PipesECSClient.run(extras=...) and available to the task via the Pipes context. |
 | `pipes_container_name` | `str` | — | Container name Pipes reads messages from, if different from container_name. |
+| `message_reader_kind` | `Literal['cloudwatch', 's3']` | `"cloudwatch"` | How Pipes messages/stdio are read back from the task. 'cloudwatch' (default): the real dagster_aws.pipes.PipesCloudWatchMessageReader, reading log_group/log_stream_prefix -- fine for small payloads, but CloudWatch trunca… _(full docs in schema.json + component README)_ |
+| `message_reader_s3_bucket` | `str` | — | S3 bucket PipesS3MessageReader polls for messages. Required when message_reader_kind='s3'. |
 | `metadata_checks` | `List[Dict[str, Any]]` | — | Configurable AssetCheckSpec/AssetCheckResult pairs driven by the Pipes result's own metadata, e.g. [{name: schema_valid_rate, metadata_key: schema_valid_rate, comparator: gte, threshold: 0.98, severity: ERROR}]. comparat… _(full docs in schema.json + component README)_ |
 | `demo_mode` | `bool` | `true` | Run the task as a real local subprocess against fake ECS/CloudWatch clients instead of a real ECS cluster. The real PipesECSClient/PipesCloudWatchMessageReader code runs unmodified in both modes -- only the boto3 API cal… _(full docs in schema.json + component README)_ |
 | `local_script_path` | `str` | — | Script demo mode launches locally (via sys.executable) in place of the real ECS task. Required when demo_mode=true. |
@@ -170,4 +172,3 @@ attributes:
 ## What doesn't work in v1
 
 - **Per-partition checks on a `single_run` backfill range** — `metadata_checks` only runs against a single-partition (or unpartitioned) result; a backfill range folds all partitions' metadata into one `MaterializeResult` without per-partition check evaluation.
-- **Custom Pipes message readers** — v1 is `PipesCloudWatchMessageReader` only. For an S3-based message channel, subclass this component and override `_build_pipes_client`.

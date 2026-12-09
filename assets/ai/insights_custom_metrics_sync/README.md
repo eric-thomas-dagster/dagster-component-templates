@@ -41,8 +41,10 @@ CLI: `python component.py --verify-schema --deployment-url https://acme.dagster.
 (exit 1 on drift, 2 if introspection is impossible) -- handy in CI.
 
 ## Presets
-`agentic_pipeline`, `context_engineering_pipeline`, `receipts_sync`, `receipt_outcome_ingestion`, `rag_pipeline` -- the numeric
-metadata keys those components emit (a test AST-checks each key against the component source). `run_failure_remediation`: TODO.
+`agentic_pipeline`, `context_engineering_pipeline`, `receipts_sync`, `receipt_outcome_ingestion`, `rag_pipeline`,
+`run_failure_remediation` -- the numeric metadata keys those components emit (a test AST-checks each key against the component
+source). `run_failure_remediation`'s metrics come from an opt-in reporting asset (`insights_metrics_asset_name`, off by
+default) rather than its own sensors, since a sensor emits no asset metadata.
 **Collision risk:** Insights keys are global per deployment. `retries`, `lag_seconds`, `load_jobs`, `total_tokens`,
 `total_cost_usd`, `total_latency_ms`, `cache_*_tokens` are emitted under those exact names, so any other asset emitting them is
 aggregated too. Pick presets selectively, or use explicit `metrics:`.

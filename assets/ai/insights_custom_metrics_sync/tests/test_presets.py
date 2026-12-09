@@ -10,7 +10,7 @@ from .conftest import load_component_module
 M = load_component_module()
 AI = pathlib.Path(__file__).resolve().parents[2]
 SOURCE = {"agentic_pipeline": "agentic_pipeline", "context_engineering_pipeline": "context_engineering_pipeline", "receipts_sync": "context_receipt_sync",
-          "receipt_outcome_ingestion": "receipt_outcome_ingestion", "rag_pipeline": "rag_pipeline"}
+          "receipt_outcome_ingestion": "receipt_outcome_ingestion", "rag_pipeline": "rag_pipeline", "run_failure_remediation": "run_failure_remediation"}
 
 
 # Keys a component emits through a runtime loop over a dict (the AST cannot see a literal for them); each is asserted at run time by that

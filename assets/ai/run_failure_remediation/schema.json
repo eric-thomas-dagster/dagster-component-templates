@@ -269,6 +269,12 @@
       "label": "Default Status",
       "description": "Initial sensor status: STOPPED (default) or RUNNING.",
       "required": false
+    },
+    "insights_metrics_asset_name": {
+      "type": "string",
+      "label": "Insights Metrics Asset Name",
+      "description": "Off by default. When set, this asset key reports remediation activity recorded since its own last materialization -- remediation_triages_triggered, remediation_proposals_received, remediation_actions_executed, remediation_fixed, remediation_not_fixed -- as numeric MetadataValues, for Dagster+ Insights (see insights_custom_metrics_sync's 'run_failure_remediation' preset). Counted by a persisted cursor tracking which evidence/proposal files and which result (status, outcome) pair were already counted, so each run reports only what's new or changed since the previous materialization, not an all-time total -- Insights sums a metric across runs, so an all-time total would double-count, and a naive mtime-only cursor would double-count a result file that's rewritten as it progresses from requested to completed. Materialize it yourself on whatever cadence you want (a schedule, or folded into an existing one) -- this component does not schedule it.",
+      "required": false
     }
   },
   "tags": [

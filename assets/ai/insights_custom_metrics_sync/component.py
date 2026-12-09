@@ -95,7 +95,13 @@ PRESETS: Dict[str, List[Dict[str, str]]] = {
         _m("cache_creation_tokens", "INTEGER", "Cache creation tokens", "Prompt-cache creation tokens (GLOBAL key)."),
         _m("rag_failures", "INTEGER", "RAG failures", "1 on the failure observation logged when a rag_pipeline run fails."),
     ],
-    # TODO: run_failure_remediation -- component.py did not exist when this was written.
+    "run_failure_remediation": [
+        _m("remediation_triages_triggered", "INTEGER", "Remediation triages triggered", "Failed runs for which evidence was gathered and a triage run was requested."),
+        _m("remediation_proposals_received", "INTEGER", "Remediation proposals received", "Triage proposals written by the triage pipeline."),
+        _m("remediation_actions_executed", "INTEGER", "Remediation actions executed", "Approved, allow-listed remediation actions actually executed."),
+        _m("remediation_fixed", "INTEGER", "Remediations fixed", "Executed remediations whose outcome check found the failure fixed."),
+        _m("remediation_not_fixed", "INTEGER", "Remediations not fixed", "Executed remediations whose outcome check found the failure still present."),
+    ],
 }
 
 # --------------------------------------------------------------------------------------------------------------------------

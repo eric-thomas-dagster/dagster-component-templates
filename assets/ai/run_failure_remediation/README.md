@@ -199,5 +199,6 @@ Verified against Dagster 1.13.24 with `dagster-airlift` 0.29.26's code and an OS
 | `webhook_timeout_seconds` | `float` | `10.0` | Timeout for webhook POSTs. |
 | `outcome_check_after_minutes` | `float` | `30.0` | How long after an action launched runs to judge whether it fixed the failure (outcome: fixed \| not_fixed). |
 | `store_resource_key` | `str` | — | Optional resource key of a ContextReceiptStore: when a proposal carries a `receipt_id`, the outcome is also recorded with `record_outcome`. Skipped cleanly when absent. |
+| `insights_metrics_asset_name` | `str` | — | Off by default. When set, this asset key reports remediation activity recorded since its own last materialization -- remediation_triages_triggered, remediation_proposals_received, remediation_actions_executed, remediatio… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)

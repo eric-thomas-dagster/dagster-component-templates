@@ -1473,6 +1473,21 @@ class RunFailureRemediationComponent(dg.Component, dg.Model, dg.Resolvable):
     store_resource_key: Optional[str] = Field(default=None, description="Optional resource key of a ContextReceiptStore: when a proposal carries a `receipt_id`, the outcome is also recorded with `record_outcome`. Skipped cleanly when absent.")
     minimum_interval_seconds: int = Field(default=30, description="Sensor tick interval.")
     default_status: str = Field(default="STOPPED", description="Initial sensor status: STOPPED (default) or RUNNING.")
+    insights_metrics_asset_name: Optional[str] = Field(
+        default=None,
+        description=(
+            "Off by default. When set, this asset key reports remediation activity recorded since its own last "
+            "materialization -- remediation_triages_triggered, remediation_proposals_received, "
+            "remediation_actions_executed, remediation_fixed, remediation_not_fixed -- as numeric MetadataValues, "
+            "for Dagster+ Insights (see insights_custom_metrics_sync's 'run_failure_remediation' preset). Counted by "
+            "a persisted cursor tracking which evidence/proposal files and which result (status, outcome) pair were "
+            "already counted, so each run reports only what's new or changed since the previous materialization, "
+            "not an all-time total -- Insights sums a metric across runs, so an all-time total would double-count, "
+            "and a naive mtime-only cursor would double-count a result file that's rewritten as it progresses from "
+            "requested to completed. Materialize it yourself on whatever cadence you want (a schedule, or folded "
+            "into an existing one) -- this component does not schedule it."
+        ),
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -1567,4 +1582,68 @@ class RunFailureRemediationComponent(dg.Component, dg.Model, dg.Resolvable):
         def approval_sensor(context: dg.SensorEvaluationContext):
             return engine.approval_tick(context)
 
-        return dg.Definitions(jobs=[triage_job, *rem_jobs], sensors=[*sensors, approval_sensor])
+        extra_assets: List[Any] = []
+        if self.insights_metrics_asset_name:
+            metrics_key = dg.AssetKey.from_user_string(self.insights_metrics_asset_name)
+
+            @dg.asset(
+                key=metrics_key,
+                description=(
+                    "Counts of remediation activity (triages triggered, proposals received, actions executed, "
+                    "fixed/not_fixed outcomes) recorded since this asset's own last materialization -- for Dagster+ "
+                    "Insights custom metrics (see insights_custom_metrics_sync's run_failure_remediation preset)."
+                ),
+            )
+            def insights_metrics_asset() -> dg.MaterializeResult:
+                # Cursor tracks explicit per-stem state rather than directory mtimes: _Store.list_json's own mtime
+                # collection is best-effort (falls back to 0.0 on an fsspec backend that can't report it), and a
+                # result file is rewritten in place as it progresses requested -> completed/outcome, so an mtime-only
+                # cursor would double-count the same action once per state it's observed in. Tracking the last
+                # (status, outcome) pair actually counted per stem makes every transition count exactly once,
+                # regardless of how many times -- or how rarely -- this asset is materialized in between.
+                cursor = engine.results.read_json("_state", "insights_metrics_cursor.json") or {}
+                evidence_seen = set(cursor.get("evidence_seen") or [])
+                proposals_seen = set(cursor.get("proposals_seen") or [])
+                results_state: Dict[str, Dict[str, Any]] = cursor.get("results_state") or {}
+
+                evidence_stems = [s for s, _m in engine.evidence.list_json()]
+                proposal_stems = [s for s, _m in engine.proposals.list_json()]
+                result_stems = [s for s, _m in engine.results.list_json()]
+
+                new_evidence = [s for s in evidence_stems if s not in evidence_seen]
+                new_proposals = [s for s in proposal_stems if s not in proposals_seen]
+
+                executed = fixed = not_fixed = 0
+                new_results_state: Dict[str, Dict[str, Any]] = {}
+                for stem in result_stems:
+                    res = engine.results.read_json(f"{stem}.json")
+                    if not isinstance(res, dict):
+                        continue
+                    status, outcome = res.get("status"), res.get("outcome")
+                    prev = results_state.get(stem) or {}
+                    if status in ("requested", "completed") and prev.get("status") not in ("requested", "completed"):
+                        executed += 1
+                    if outcome == "fixed" and prev.get("outcome") != "fixed":
+                        fixed += 1
+                    elif outcome == "not_fixed" and prev.get("outcome") != "not_fixed":
+                        not_fixed += 1
+                    new_results_state[stem] = {"status": status, "outcome": outcome}
+
+                engine.results.write_json(("_state", "insights_metrics_cursor.json"), {
+                    "evidence_seen": sorted(evidence_seen | set(evidence_stems)),
+                    "proposals_seen": sorted(proposals_seen | set(proposal_stems)),
+                    "results_state": new_results_state,
+                })
+
+                md = {
+                    "remediation_triages_triggered": dg.MetadataValue.int(len(new_evidence)),
+                    "remediation_proposals_received": dg.MetadataValue.int(len(new_proposals)),
+                    "remediation_actions_executed": dg.MetadataValue.int(executed),
+                    "remediation_fixed": dg.MetadataValue.int(fixed),
+                    "remediation_not_fixed": dg.MetadataValue.int(not_fixed),
+                }
+                return dg.MaterializeResult(metadata=md)
+
+            extra_assets.append(insights_metrics_asset)
+
+        return dg.Definitions(assets=extra_assets or None, jobs=[triage_job, *rem_jobs], sensors=[*sensors, approval_sensor])

@@ -1,0 +1,6 @@
+type: dagster_community_components.SqlCheckComponent
+attributes:
+  asset_key: warehouse/orders
+  connection_string_env_var: DATABASE_URL
+  sql: "SELECT COUNT(*) = 0 FROM orders WHERE status = 'error' AND dt = '{partition_date}'"
+  # severity_override: WARN  # optional, defaults to ERROR

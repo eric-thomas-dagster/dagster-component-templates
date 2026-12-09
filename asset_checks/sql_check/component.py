@@ -1,0 +1,194 @@
+"""SqlCheckComponent.
+
+Runs a SQL query and fails the check if the first returned row has any falsy value —
+the same contract as Apache Airflow's `SQLCheckOperator` (confirmed against its real
+source, apache-airflow-providers-common-sql 3.2.0): the query's first row is evaluated
+with Python `bool()` casting on each value; if ANY value is falsy (`False`, `0`, `""`,
+`[]`, `{}`, `None`), the check fails. Zero rows returned is also a failure ("the
+following query returned zero rows"), not a pass-by-default or a skip.
+
+This is a distinct, narrower contract than `enhanced_data_quality_checks`'s
+`custom_sql_check`, which requires an explicit `expected_result`/`comparison` pair
+rather than evaluating first-row truthiness natively — `SELECT COUNT(*) = 0 FROM
+errors` just works here with no extra config, the way it does in Airflow.
+
+Airflow's `SQLCheckOperator` itself has no tolerance/threshold parameter (that's a
+different operator, `SQLValueCheckOperator`, with different semantics) — none is
+exposed here either, to stay in parity rather than invent scope Airflow's own
+operator doesn't have.
+"""
+from typing import Any, Dict, Optional
+
+import dagster as dg
+from dagster import AssetCheckResult, AssetCheckSeverity, AssetKey, asset_check
+from pydantic import Field
+
+
+# BEGIN partition-vars helper (inlined per component; keep copies identical, see tests/test_partition_vars.py)
+def _partition_vars(context):
+    """Tokens a partitioned run can use in its variables: {partition_key}, and for time partitions {partition_date}
+    (YYYY-MM-DD), {partition_start} and {partition_end} (ISO datetimes); for a multi-partition also
+    {partition_<dimension>}. Empty for an unpartitioned run."""
+    import re as _re
+
+    if not (context.has_partition_key or context.has_partition_key_range):
+        return {}
+    keys = list(context.partition_keys)
+    tokens = {"partition_key": ",".join(str(k) for k in keys)}
+    try:
+        window = context.partition_time_window
+        tokens["partition_start"] = window.start.strftime("%Y-%m-%dT%H:%M:%S")
+        tokens["partition_end"] = window.end.strftime("%Y-%m-%dT%H:%M:%S")
+        tokens["partition_date"] = window.start.strftime("%Y-%m-%d")
+    except Exception:
+        pass  # static / dynamic partitions have no time window
+    if len(keys) == 1 and hasattr(keys[0], "keys_by_dimension"):
+        for dimension, value in keys[0].keys_by_dimension.items():
+            tokens["partition_" + _re.sub(r"\W", "_", str(dimension))] = str(value)
+    return tokens
+
+
+def _partition_env(tokens):
+    """DAGSTER_PARTITION_* environment variables for a partitioned run (empty when unpartitioned)."""
+    if not tokens:
+        return {}
+    env = {"DAGSTER_PARTITION_KEY": tokens["partition_key"]}
+    for token, name in (("partition_date", "DAGSTER_PARTITION_DATE"), ("partition_start", "DAGSTER_PARTITION_START"),
+                        ("partition_end", "DAGSTER_PARTITION_END")):
+        if token in tokens:
+            env[name] = tokens[token]
+    return env
+
+
+def _substitute_partition(value, tokens):
+    """Replace {partition_*} tokens inside strings, recursively through dicts and lists. Only known tokens are
+    replaced, so other braces (JSON, shell, templates) are left alone. A no-op for an unpartitioned run."""
+    import re as _re
+
+    if not tokens:
+        return value
+    if isinstance(value, str):
+        return _re.sub(r"\{(partition_\w+)\}", lambda m: tokens.get(m.group(1), m.group(0)), value)
+    if isinstance(value, dict):
+        return {k: _substitute_partition(v, tokens) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_substitute_partition(v, tokens) for v in value)
+    return value
+# END partition-vars helper
+
+
+class SqlCheckComponent(dg.Component, dg.Model, dg.Resolvable):
+    """Run a SQL query; fail if the first row's values aren't all truthy (Airflow `SQLCheckOperator` parity).
+
+    `SELECT COUNT(*) FROM foo` fails only if the count is 0. `SELECT a, b FROM foo LIMIT 1`
+    fails if either `a` or `b` is falsy (0, '', NULL, false). Zero rows returned is always
+    a failure, not a pass.
+
+    Example:
+        ```yaml
+        type: dagster_community_components.SqlCheckComponent
+        attributes:
+          asset_key: warehouse/orders
+          connection_string_env_var: DATABASE_URL
+          sql: "SELECT COUNT(*) = 0 FROM orders WHERE status = 'error' AND dt = '{partition_date}'"
+        ```
+    """
+
+    asset_key: str = Field(description="Asset key to attach this check to (slash- or dot-separated path).")
+    sql: str = Field(
+        description="SQL to execute. The check fails if the first returned row has any falsy value "
+                    "(Python bool() casting: False, 0, '', [], {}, NULL/None), or if zero rows are "
+                    "returned. {partition_key}/{partition_date}/{partition_start}/{partition_end} tokens "
+                    "are substituted on a partitioned run."
+    )
+    connection_string_env_var: Optional[str] = Field(
+        default=None,
+        description="Name of the environment variable containing the SQLAlchemy connection string "
+                    "(e.g., 'postgresql://user:pass@host:5432/db'). Set this OR resource_key, not both.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    resource_key: Optional[str] = Field(
+        default=None,
+        description="Dagster resource key of an object exposing a SQLAlchemy-compatible `.connect()` "
+                    "(e.g. a registered SQLAlchemy Engine resource). Set this OR connection_string_env_var, not both.",
+    )
+    severity_override: Optional[str] = Field(
+        default=None,
+        description="Optional — 'WARN' or 'ERROR'. Defaults to ERROR.",
+    )
+
+    @classmethod
+    def get_form_config(cls):
+        from dagster.components.resolved.form_config import ComponentFormConfig
+        return ComponentFormConfig(label='SQL Check', editable=True)
+
+    def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if bool(self.connection_string_env_var) == bool(self.resource_key):
+            raise ValueError(
+                "SqlCheckComponent: set exactly one of connection_string_env_var or resource_key, "
+                "not both and not neither."
+            )
+        _self = self
+        asset_key = AssetKey(self.asset_key.replace(".", "/").split("/"))
+        severity = (
+            AssetCheckSeverity.WARN
+            if self.severity_override and self.severity_override.upper() == "WARN"
+            else AssetCheckSeverity.ERROR
+        )
+        required_resource_keys = {self.resource_key} if self.resource_key else set()
+
+        @asset_check(
+            asset=asset_key,
+            description=f"Run SQL and fail if the first row isn't all-truthy: {self.sql}",
+            required_resource_keys=required_resource_keys,
+        )
+        def sql_check(context) -> AssetCheckResult:
+            import os
+
+            from sqlalchemy import text
+
+            tokens = _partition_vars(context)
+            sql = _substitute_partition(_self.sql, tokens)
+
+            if _self.connection_string_env_var:
+                from sqlalchemy import create_engine
+
+                conn_str = os.environ.get(_self.connection_string_env_var)
+                if not conn_str:
+                    return AssetCheckResult(
+                        passed=False, severity=severity,
+                        metadata={"error": f"Environment variable {_self.connection_string_env_var} is not set"},
+                    )
+                engine = create_engine(conn_str)
+                with engine.connect() as conn:
+                    row = conn.execute(text(sql)).fetchone()
+            else:
+                resource = getattr(context.resources, _self.resource_key, None)
+                if resource is None:
+                    return AssetCheckResult(
+                        passed=False, severity=severity,
+                        metadata={"error": f"resource '{_self.resource_key}' not found on context"},
+                    )
+                with resource.connect() as conn:
+                    row = conn.execute(text(sql)).fetchone()
+
+            if row is None:
+                return AssetCheckResult(
+                    passed=False, severity=severity,
+                    description=f"The following query returned zero rows: {sql}",
+                    metadata={"sql": sql, "rows_returned": 0},
+                )
+
+            records = list(row)
+            passed = all(records)
+            return AssetCheckResult(
+                passed=passed,
+                severity=severity,
+                description=(
+                    "All values in the first returned row evaluated to true" if passed
+                    else f"Test failed.\nQuery:\n{sql}\nResults:\n{records!s}"
+                ),
+                metadata={"sql": sql, "first_row": str(records)},
+            )
+
+        return dg.Definitions(asset_checks=[sql_check])

@@ -1507,6 +1507,7 @@ _CLASS_PATHS: dict[str, str] = {
     "SplitIngestionComponent": "assets/ingestion/split_ingestion/component.py",
     "SpreadsheetFinancialExtractorComponent": "assets/ai/spreadsheet_financial_extractor/component.py",
     "SqlAssetComponent": "assets/data-warehouse/sql_asset/component.py",
+    "SqlCheckComponent": "asset_checks/sql_check/component.py",
     "SqlCommandJobComponent": "jobs/sql_command_job/component.py",
     "SqlContextReceiptStore": "resources/context_receipt_store/component.py",
     "SqlGeneratorComponent": "assets/ai/sql_generator/component.py",

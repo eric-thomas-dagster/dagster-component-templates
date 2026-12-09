@@ -73704,6 +73704,57 @@
       ]
     },
     {
+      "id": "sql_check",
+      "component_type": "dagster_community_components.SqlCheckComponent",
+      "name": "SQL Check",
+      "category": "check",
+      "description": "Run a SQL query; fail if the first row's values aren't all truthy (Airflow SQLCheckOperator parity).",
+      "path": "asset_checks/sql_check",
+      "tags": [
+        "check",
+        "sql"
+      ],
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/sql_check/schema.json",
+      "icon": "CheckCircle",
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/sql_check/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/sql_check/component.py",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/sql_check/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/sql_check/requirements.txt",
+      "validation": {
+        "level": "unit",
+        "evidence": "asset_checks/sql_check/tests/test_sql_check.py",
+        "last_validated": "2026-12-09"
+      },
+      "agent_hints": {
+        "inputs": "None (reads directly from the configured SQL connection).",
+        "outputs": "AssetCheckResult",
+        "side_effects": "Read-only SQL query against the configured connection.",
+        "anti_uses": "For expected_result/comparison-based SQL checks, or per-column null/range/uniqueness/distinct checks, use enhanced_data_quality_checks instead.",
+        "requires_resources": [],
+        "input_type": null,
+        "output_type": "AssetCheckResult"
+      },
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "sqlalchemy"
+        ]
+      },
+      "produces": [
+        "asset_check"
+      ],
+      "keywords": [
+        "sqlcheckoperator",
+        "data quality",
+        "first row",
+        "truthy",
+        "3rd party",
+        "external system"
+      ]
+    },
+    {
       "id": "sql_command_job",
       "component_type": "dagster_community_components.SqlCommandJobComponent",
       "name": "sql_command_job",
@@ -85686,5 +85737,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1568
+  "total": 1569
 }

@@ -1,0 +1,51 @@
+{
+  "component_type": "dagster_community_components.SqlCheckComponent",
+  "description": "Run a SQL query; fail if the first row's values aren't all truthy (Airflow `SQLCheckOperator` parity).",
+  "category": "check",
+  "icon": "CheckCircle",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "AssetCheckResult",
+      "description": "Asset check result"
+    }
+  },
+  "attributes": {
+    "asset_key": {
+      "type": "string",
+      "label": "Asset Key",
+      "description": "Asset key to attach this check to (slash- or dot-separated path).",
+      "required": true
+    },
+    "sql": {
+      "type": "string",
+      "label": "Sql",
+      "description": "SQL to execute. The check fails if the first returned row has any falsy value (Python bool() casting: False, 0, '', [], {}, NULL/None), or if zero rows are returned. {partition_key}/{partition_date}/{partition_start}/{partition_end} tokens are substituted on a partitioned run.",
+      "required": true
+    },
+    "connection_string_env_var": {
+      "type": "string",
+      "label": "Connection String Env Var",
+      "description": "Name of the environment variable containing the SQLAlchemy connection string (e.g., 'postgresql://user:pass@host:5432/db'). Set this OR resource_key, not both.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Dagster resource key of an object exposing a SQLAlchemy-compatible `.connect()` (e.g. a registered SQLAlchemy Engine resource). Set this OR connection_string_env_var, not both.",
+      "required": false
+    },
+    "severity_override": {
+      "type": "string",
+      "label": "Severity Override",
+      "description": "Optional — 'WARN' or 'ERROR'. Defaults to ERROR.",
+      "required": false,
+      "enum": ["WARN", "ERROR"]
+    }
+  },
+  "tags": [
+    "check",
+    "sql"
+  ],
+  "name": "SQL Check"
+}

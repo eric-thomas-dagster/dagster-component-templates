@@ -212,6 +212,20 @@ dg utils refresh-defs-state
 
 ---
 
+## Component discovery performance
+
+Dagster builds a schema snapshot of every registered component type on every `defs` load (what powers the Dagster+ "add component" picker). This package ships a precomputed `library_snapshot.json` (generated at release time by `tools/gen_library_snapshot.py`) so that walk answers from precomputed data instead of importing all ~1,600 real component modules on every load — a component you actually reference in a `defs.yaml` still imports for real and validates normally; only the walk over every *other* registered component is now free.
+
+If your code location never uses the add-component picker and you want the smallest possible discovery cost, set:
+
+```bash
+DAGSTER_COMMUNITY_COMPONENTS_SKIP_LIBRARY_JSON=1
+```
+
+This hides the library from `dir()`-based discovery entirely — `type: dagster_community_components.X` in a `defs.yaml` still resolves by name, but the Dagster+ add-component picker will show **no** community components while it's set. Leave it unset for any code location where the component library should be advertised (Dagster+ code locations, `dg list components`); it's not needed for the performance fix above, which applies by default.
+
+---
+
 ## Asset Dependencies & Lineage
 
 Every asset component supports a `deps` field for declaring upstream dependencies in the asset graph:

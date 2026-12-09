@@ -131,6 +131,24 @@
       "label": "Timeout Seconds",
       "description": "Kill the wait and fail the run if the deletes haven't finished after this many seconds. Enforced via a background-thread wrapper -- the underlying boto3 call(s) may continue running past the deadline (Python threads can't be forcibly killed); this bounds the step's wait, not the call itself.",
       "required": false
+    },
+    "prefix": {
+      "type": "string",
+      "label": "Prefix",
+      "description": "Delete every object under this key prefix (listed via ListObjectsV2, no leading slash). Set exactly one of keys/keys_asset_key/prefix. Combine with from_datetime/to_datetime to narrow by LastModified -- a bare prefix with no datetime window deletes every object under it, which is deliberate (mirrors Airflow's S3DeleteObjectsOperator prefix mode), not a safety gap.",
+      "required": false
+    },
+    "from_datetime": {
+      "type": "string",
+      "label": "From Datetime",
+      "description": "Only with prefix: delete objects whose LastModified is >= this ISO-8601 datetime (naive values are treated as UTC).",
+      "required": false
+    },
+    "to_datetime": {
+      "type": "string",
+      "label": "To Datetime",
+      "description": "Only with prefix: delete objects whose LastModified is <= this ISO-8601 datetime (naive values are treated as UTC).",
+      "required": false
     }
   },
   "tags": [

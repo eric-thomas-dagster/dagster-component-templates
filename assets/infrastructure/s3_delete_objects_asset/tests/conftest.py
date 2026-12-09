@@ -21,11 +21,29 @@ def mod():
     return load_component_module()
 
 
+class _FakeListObjectsV2Paginator:
+    def __init__(self, objects):
+        self._objects = objects  # list of {"Key": str, "LastModified": datetime}
+
+    def paginate(self, Bucket, Prefix=""):
+        matching = [o for o in self._objects if o["Key"].startswith(Prefix)]
+        # Real ListObjectsV2 pages at up to 1000 keys/page -- split into 2 pages at 2 to
+        # prove pagination is actually iterated, not just the first page read.
+        page_size = 2
+        for i in range(0, len(matching), page_size):
+            yield {"Contents": matching[i:i + page_size]}
+
+
 class FakeS3Client:
-    def __init__(self, errors_on_chunk=None, delay_seconds=0):
+    def __init__(self, errors_on_chunk=None, delay_seconds=0, objects=None):
         self.delete_calls = []
         self.errors_on_chunk = errors_on_chunk or {}
         self.delay_seconds = delay_seconds
+        self._objects = objects or []
+
+    def get_paginator(self, operation_name):
+        assert operation_name == "list_objects_v2"
+        return _FakeListObjectsV2Paginator(self._objects)
 
     def delete_objects(self, Bucket, Delete):
         if self.delay_seconds:

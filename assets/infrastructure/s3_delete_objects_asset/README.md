@@ -59,14 +59,22 @@ Set `resource_key` to source credentials from a registered `aws_s3_resource` com
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient S3/network errors. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
+
+### Source / target
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `prefix` | `str` | — | Delete every object under this key prefix (listed via ListObjectsV2, no leading slash). Set exactly one of keys/keys_asset_key/prefix. Combine with from_datetime/to_datetime to narrow by LastModified -- a bare prefix wit… _(full docs in schema.json + component README)_ |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `keys` | `List[str]` | — | Static list of keys to delete. Set this or keys_asset_key (not both). |
-| `keys_asset_key` | `str` | — | Upstream asset key whose materialized value is a list of keys to delete (e.g. the output of s3_list_keys_asset). Set this or keys (not both). |
+| `keys` | `List[str]` | — | Static list of keys to delete. Set exactly one of keys/keys_asset_key/prefix. |
+| `keys_asset_key` | `str` | — | Upstream asset key whose materialized value is a list of keys to delete (e.g. the output of s3_list_keys_asset). Set exactly one of keys/keys_asset_key/prefix. |
+| `from_datetime` | `str` | — | Only with prefix: delete objects whose LastModified is >= this ISO-8601 datetime (naive values are treated as UTC). |
+| `to_datetime` | `str` | — | Only with prefix: delete objects whose LastModified is <= this ISO-8601 datetime (naive values are treated as UTC). |
 | `region_name` | `str` | — | AWS region. |
 | `pool` | `str` | — | Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.y… _(full docs in schema.json + component README)_ |
 

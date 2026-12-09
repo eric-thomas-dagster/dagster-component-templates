@@ -62,7 +62,7 @@ Set `resource_key` to source credentials from a registered `aws_s3_resource` com
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient S3/network errors. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -77,7 +77,11 @@ Set `resource_key` to source credentials from a registered `aws_s3_resource` com
 | `dest_s3_url` | `str` | — | Destination object as 's3://bucket/key'. Set this or bucket+key. |
 | `key` | `str` | — | Destination object key. Set with bucket, or use dest_s3_url instead. |
 | `replace` | `bool` | `false` | False (default, matches S3Hook.load_file): fail clearly if the destination key already exists, checked via head_object before uploading. True: always upload, overwriting any existing object. |
-| `extra_args` | `Dict[str, Any]` | — | Passed to boto3's upload_file(ExtraArgs=...), e.g. {'ACL': 'private', 'ContentType': 'text/csv'}. |
+| `gzip` | `bool` | `false` | Gzip-compress the file before uploading (a temp copy, local_path itself is never modified) and set ContentEncoding: gzip on the object so a gzip-aware downstream reader (or a browser) decompresses it transparently. |
+| `server_side_encryption` | `Literal['AES256', 'aws:kms']` | — | Sets ExtraArgs['ServerSideEncryption'] -- boto3's own real PutObject enum ('AES256' for SSE-S3, 'aws:kms' for SSE-KMS; pair with sse_kms_key_id for a specific key). |
+| `sse_kms_key_id` | `str` | — | Sets ExtraArgs['SSEKMSKeyId']. Only meaningful with server_side_encryption='aws:kms' -- the KMS key id/ARN/alias to encrypt with (omit to use the bucket's default KMS key). |
+| `acl_policy` | `Literal['private', 'public-read', 'public-read-write', 'aut…` | — | Sets ExtraArgs['ACL'] -- one of boto3's own real PutObject canned-ACL values. |
+| `extra_args` | `Dict[str, Any]` | — | Passed to boto3's upload_file(ExtraArgs=...), e.g. {'ContentType': 'text/csv'}. Merged with (and wins any key in common with) gzip/server_side_encryption/sse_kms_key_id/acl_policy above. |
 | `region_name` | `str` | — | AWS region. |
 | `pool` | `str` | — | Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.y… _(full docs in schema.json + component README)_ |
 

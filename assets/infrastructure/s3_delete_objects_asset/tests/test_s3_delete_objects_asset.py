@@ -1,4 +1,6 @@
 """Real, committed tests for S3DeleteObjectsAssetComponent -- mocks only boto3.client."""
+import datetime as _dt
+
 import dagster as dg
 import pytest
 
@@ -96,3 +98,56 @@ def test_requires_exactly_one_of_keys_or_keys_asset_key(mod):
 def test_rejects_both_keys_and_keys_asset_key(mod):
     with pytest.raises(Exception, match="exactly one"):
         mod.S3DeleteObjectsAssetComponent(asset_name="t", bucket="my-bucket", keys=["a"], keys_asset_key="key_source")
+
+
+def test_rejects_all_three_sources_set(mod):
+    with pytest.raises(Exception, match="exactly one"):
+        mod.S3DeleteObjectsAssetComponent(asset_name="t", bucket="my-bucket", keys=["a"], prefix="logs/")
+
+
+def test_rejects_datetime_window_without_prefix(mod):
+    with pytest.raises(Exception, match="only apply when `prefix` is set"):
+        mod.S3DeleteObjectsAssetComponent(asset_name="t", bucket="my-bucket", keys=["a"], from_datetime="2024-01-01")
+
+
+def test_prefix_deletes_every_object_under_it(mod, monkeypatch):
+    objects = [
+        {"Key": "logs/2024-01-01.txt", "LastModified": _dt.datetime(2024, 1, 1, tzinfo=_dt.timezone.utc)},
+        {"Key": "logs/2024-01-02.txt", "LastModified": _dt.datetime(2024, 1, 2, tzinfo=_dt.timezone.utc)},
+        {"Key": "logs/2024-01-03.txt", "LastModified": _dt.datetime(2024, 1, 3, tzinfo=_dt.timezone.utc)},
+        {"Key": "other/unrelated.txt", "LastModified": _dt.datetime(2024, 1, 1, tzinfo=_dt.timezone.utc)},
+    ]
+    client = FakeS3Client(objects=objects)
+    result = _materialize(mod, monkeypatch, client, prefix="logs/")
+    assert result.success
+    md = result.asset_materializations_for_node("t")[0].metadata
+    assert sorted(md["deleted_keys"].value) == ["logs/2024-01-01.txt", "logs/2024-01-02.txt", "logs/2024-01-03.txt"]
+
+
+def test_prefix_with_datetime_window_narrows_selection(mod, monkeypatch):
+    objects = [
+        {"Key": "logs/2024-01-01.txt", "LastModified": _dt.datetime(2024, 1, 1, tzinfo=_dt.timezone.utc)},
+        {"Key": "logs/2024-01-02.txt", "LastModified": _dt.datetime(2024, 1, 2, tzinfo=_dt.timezone.utc)},
+        {"Key": "logs/2024-01-03.txt", "LastModified": _dt.datetime(2024, 1, 3, tzinfo=_dt.timezone.utc)},
+    ]
+    client = FakeS3Client(objects=objects)
+    result = _materialize(
+        mod, monkeypatch, client, prefix="logs/",
+        from_datetime="2024-01-02T00:00:00", to_datetime="2024-01-02T23:59:59",
+    )
+    assert result.success
+    md = result.asset_materializations_for_node("t")[0].metadata
+    assert md["deleted_keys"].value == ["logs/2024-01-02.txt"]
+
+
+def test_prefix_listing_iterates_every_page(mod, monkeypatch):
+    # FakeS3Client pages at 2 objects/page -- 5 objects proves pagination, not just page 1.
+    objects = [
+        {"Key": f"logs/{i}.txt", "LastModified": _dt.datetime(2024, 1, 1, tzinfo=_dt.timezone.utc)}
+        for i in range(5)
+    ]
+    client = FakeS3Client(objects=objects)
+    result = _materialize(mod, monkeypatch, client, prefix="logs/")
+    assert result.success
+    md = result.asset_materializations_for_node("t")[0].metadata
+    assert md["deleted_count"].value == 5

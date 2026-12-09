@@ -397,30 +397,57 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
                 failing_unmatched = [
                     ch for ch in unmatched_checks if (ch.get("outcome") or "").lower() != "pass"
                 ]
-                if failing_unmatched:
-                    has_hard_failure = any(
+                # A scan-level ERROR (soda-core exit code 3 -- a config problem like a
+                # `checks for <dataset> [<filter>]:` header whose `filter <dataset> [<filter>]:`
+                # definition is missing entirely) produces NO check result at all for the
+                # affected block -- confirmed live against soda-core 3.5.6: get_scan_results()
+                # ["checks"] simply omits it, so it never reaches unmatched_checks/
+                # failing_unmatched above, yet the scan plainly failed (hasErrors=True,
+                # get_scan_results()["logs"] carries the real "Filter not declared: ..." ERROR
+                # log). Without this, that case had zero failing_unmatched entries and the
+                # catch-all reported a clean pass despite a real soda scan error.
+                scan_has_errors = bool(scan_results.get("hasErrors"))
+                if failing_unmatched or scan_has_errors:
+                    has_hard_failure = scan_has_errors or any(
                         (ch.get("outcome") or "").lower() in ("fail", "error")
                         for ch in failing_unmatched
                     )
+                    # severity_override must apply here exactly the same way it applies to
+                    # every per-check result above -- it previously only ever considered the
+                    # raw fail/error-vs-warn split and ignored severity_override entirely, so a
+                    # WARN-severity result landing in the catch-all couldn't be escalated (or a
+                    # hard failure downgraded) the way severity_override is documented to do.
+                    severity = _resolve_severity(
+                        override=_self.severity_override,
+                        meta_severity=None,
+                        outcome="fail" if has_hard_failure else "warn",
+                    )
+                    metadata = {
+                        "unenumerated_non_pass_count": len(failing_unmatched),
+                        "unenumerated_checks": [
+                            {
+                                "check": ch.get("name"),
+                                "table": ch.get("table"),
+                                "filter": ch.get("filter"),
+                                "outcome": ch.get("outcome"),
+                                "file": (ch.get("location") or {}).get("filePath"),
+                                "line": (ch.get("location") or {}).get("line"),
+                            }
+                            for ch in failing_unmatched
+                        ],
+                    }
+                    if scan_has_errors:
+                        metadata["scan_errors"] = [
+                            log.get("message")
+                            for log in (scan_results.get("logs") or [])
+                            if (log.get("level") or "").upper() == "ERROR"
+                        ]
                     yield AssetCheckResult(
                         check_name=catch_all_spec.name,
                         asset_key=catch_all_spec.asset_key,
                         passed=False,
-                        severity=AssetCheckSeverity.ERROR if has_hard_failure else AssetCheckSeverity.WARN,
-                        metadata={
-                            "unenumerated_non_pass_count": len(failing_unmatched),
-                            "unenumerated_checks": [
-                                {
-                                    "check": ch.get("name"),
-                                    "table": ch.get("table"),
-                                    "filter": ch.get("filter"),
-                                    "outcome": ch.get("outcome"),
-                                    "file": (ch.get("location") or {}).get("filePath"),
-                                    "line": (ch.get("location") or {}).get("line"),
-                                }
-                                for ch in failing_unmatched
-                            ],
-                        },
+                        severity=severity,
+                        metadata=metadata,
                     )
                 else:
                     yield AssetCheckResult(
@@ -468,7 +495,7 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
                 # version-stable source for both the error flag and per-outcome counts.
                 scan_results = scan.get_scan_results()
                 checks = scan_results.get("checks") or []
-                has_errors = bool(scan_results.get("hasErrors")) or scan.has_check_fails()
+                scan_has_errors = bool(scan_results.get("hasErrors"))
                 checks_passed = sum(1 for c in checks if (c.get("outcome") or "").lower() == "pass")
                 checks_failed = sum(1 for c in checks if (c.get("outcome") or "").lower() == "fail")
                 checks_warned = sum(1 for c in checks if (c.get("outcome") or "").lower() == "warn")
@@ -479,9 +506,26 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
             finally:
                 os.chdir(old_cwd)
 
+            # Confirmed live (soda-core 3.5.6): `scan.has_check_fails()` and
+            # `scan_results["hasErrors"]` both ignore WARN-outcome checks entirely -- a
+            # wildcard/unparseable block containing only a warn: threshold check reported
+            # has_errors=False here, so `passed=not has_errors` passed the aggregate outright
+            # and swallowed the warn completely. A hard failure (a real "fail" outcome or a
+            # scan-level error) must still always fail; a warn-only result must still show as
+            # not-passed (matching every per-check/catch-all result's own treatment of a warn
+            # outcome: passed=False, severity=WARN) rather than vanish. severity_override is
+            # now resolved from the REAL outcome (fail/warn/pass) via the same _resolve_severity
+            # every other check path uses, instead of the outcome-blind value computed before
+            # the scan even ran.
+            has_hard_issue = scan_has_errors or checks_failed > 0
+            final_severity = _resolve_severity(
+                override=_self.severity_override,
+                meta_severity=None,
+                outcome="fail" if has_hard_issue else ("warn" if checks_warned > 0 else "pass"),
+            )
             return AssetCheckResult(
-                passed=not has_errors,
-                severity=severity,
+                passed=not (has_hard_issue or checks_warned > 0),
+                severity=final_severity,
                 metadata={
                     "checks_passed": checks_passed,
                     "checks_failed": checks_failed,

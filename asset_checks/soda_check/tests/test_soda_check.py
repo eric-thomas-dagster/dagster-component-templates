@@ -899,3 +899,170 @@ def test_catch_all_respects_blocking(tmp_path):
 
     result = dg.materialize([orders, *defs.asset_checks], raise_on_error=False)
     assert result.success is False
+
+
+# ── Hooli feedback against 0.10.210: 2 real bugs, re-confirmed live on current main before
+# fixing (soda-core 3.5.6 + DuckDB throughout, no mocking) ──────────────────────────────────
+
+
+def test_orphaned_filter_scoped_header_fails_the_catch_all_not_a_silent_pass(tmp_path):
+    """Real reported bug: `checks for orders [daily]:` with NO matching `filter orders
+    [daily]:` block in the file is a soda-core scan-level ERROR (exit code 3, confirmed live),
+    not a failed check -- Soda logs "Filter not declared: daily" and get_scan_results()
+    ["checks"] contains NOTHING for that block at all (it never got far enough to produce a
+    check result), so the pre-fix catch-all (which only inspected unmatched CHECK results) saw
+    zero failing entries and reported a clean pass despite hasErrors=True. The real error must
+    now surface as a failing catch-all, naming the real Soda-reported message."""
+    _make_db(tmp_path)
+    config = _write_config(tmp_path)
+    checks = _write_checks(
+        tmp_path,
+        "checks for orders:\n"
+        "  - row_count > 0\n"
+        "\n"
+        "checks for orders [daily]:\n"  # no "filter orders [daily]:" block anywhere
+        "  - min(amount) >= 100\n",
+    )
+
+    comp = SodaCheckComponent(
+        asset_key="warehouse/orders", data_source_name="wh",
+        checks_yaml_paths=[str(checks)], soda_configuration_path=str(config),
+    )
+    defs = comp.build_defs(None)
+
+    @dg.asset(key=dg.AssetKey(["warehouse", "orders"]))
+    def orders():
+        return 1
+
+    result = dg.materialize([orders, *defs.asset_checks], raise_on_error=False)
+    all_evals = {e.check_name: e for e in result.get_asset_check_evaluations()}
+
+    # The enumerable check still runs and passes -- the scan-level error is scoped to the
+    # orphaned block only.
+    assert all_evals["orders__row_count"].passed is True
+
+    catch_all = all_evals["_unenumerated_soda_results"]
+    assert catch_all.passed is False
+    assert catch_all.severity == dg.AssetCheckSeverity.ERROR
+    assert any("Filter not declared" in msg for msg in catch_all.metadata["scan_errors"].value)
+    # blocking=False (the default, unset here) -- same convention as every other
+    # non-blocking failure in this component.
+    assert result.success is True
+
+
+def test_filter_scoped_warn_check_respects_severity_override_on_the_catch_all(tmp_path):
+    """Real reported bug: a filter-scoped WARN-outcome check (soda scan exit 1) landed in the
+    catch-all, which previously hardcoded ERROR-vs-WARN off the raw fail/error-vs-warn outcome
+    split and never consulted severity_override at all. All 3 severity_override states must now
+    resolve identically to how `_resolve_severity` resolves a standalone WARN-outcome check."""
+    _make_db(tmp_path)
+    config = _write_config(tmp_path)
+    checks = _write_checks(
+        tmp_path,
+        "checks for orders:\n"
+        "  - row_count > 0\n"
+        "\n"
+        "filter orders [positive]:\n"
+        "  where: amount > 0\n"
+        "\n"
+        "checks for orders [positive]:\n"
+        "  - min(amount):\n"
+        "      warn: when < 100\n",  # real positive min is 10 -- warns, never fails
+    )
+
+    @dg.asset(key=dg.AssetKey(["warehouse", "orders"]))
+    def orders():
+        return 1
+
+    for override, expected_severity in (
+        (None, dg.AssetCheckSeverity.WARN),
+        ("WARN", dg.AssetCheckSeverity.WARN),
+        ("ERROR", dg.AssetCheckSeverity.ERROR),
+    ):
+        comp = SodaCheckComponent(
+            asset_key="warehouse/orders", data_source_name="wh",
+            checks_yaml_paths=[str(checks)], soda_configuration_path=str(config),
+            severity_override=override,
+        )
+        defs = comp.build_defs(None)
+        result = dg.materialize([orders, *defs.asset_checks], raise_on_error=False)
+        catch_all = next(
+            e for e in result.get_asset_check_evaluations()
+            if e.check_name == "_unenumerated_soda_results"
+        )
+        assert catch_all.passed is False, f"override={override}"
+        assert catch_all.severity == expected_severity, f"override={override}"
+
+
+def test_wildcard_warn_check_respects_severity_override_on_the_aggregate(tmp_path):
+    """Real reported bug: a wildcarded `for each dataset` block (statically unparseable, falls
+    back to the single aggregate check) containing only a WARN-outcome check previously passed
+    outright (`scan.has_check_fails()`/`hasErrors` both ignore WARN outcomes, confirmed live),
+    silently swallowing the warn. The aggregate must now show not-passed with a severity
+    resolved from the real outcome, honoring severity_override exactly like every other path."""
+    _make_db(tmp_path)
+    config = _write_config(tmp_path)
+    checks = _write_checks(
+        tmp_path,
+        "for each dataset mytables:\n"
+        "  datasets:\n"
+        "    - 'ord%'\n"
+        "  checks:\n"
+        "    - min(amount):\n"
+        "        warn: when < 100\n",  # real min amount is -5 -- warns, never fails
+    )
+
+    for override, expected_severity in (
+        (None, dg.AssetCheckSeverity.WARN),
+        ("WARN", dg.AssetCheckSeverity.WARN),
+        ("ERROR", dg.AssetCheckSeverity.ERROR),
+    ):
+        comp = SodaCheckComponent(
+            asset_key="warehouse/orders", data_source_name="wh",
+            checks_yaml_paths=[str(checks)], soda_configuration_path=str(config),
+            severity_override=override,
+        )
+        result = _materialize(comp)
+        evals = result.get_asset_check_evaluations()
+        assert len(evals) == 1
+        assert evals[0].passed is False, f"override={override}"
+        assert evals[0].severity == expected_severity, f"override={override}"
+        assert evals[0].metadata["checks_warned"].value == 1
+        assert evals[0].metadata["checks_failed"].value == 0
+
+
+def test_wildcard_hard_failure_still_fails_regardless_of_severity_override(tmp_path):
+    """Back-compat / regression guard: a genuine hard failure (not a warn) in the wildcard
+    aggregate path must still fail with ERROR severity by default, and severity_override=WARN
+    must still be able to downgrade it -- the fix must not break the pre-existing hard-failure
+    behavior while fixing the warn-swallowing bug above."""
+    _make_db(tmp_path)
+    config = _write_config(tmp_path)
+    checks = _write_checks(
+        tmp_path,
+        "for each dataset mytables:\n"
+        "  datasets:\n"
+        "    - 'ord%'\n"
+        "  checks:\n"
+        "    - min(amount) >= 100\n",  # real min amount is -5 -- hard fails
+    )
+
+    comp = SodaCheckComponent(
+        asset_key="warehouse/orders", data_source_name="wh",
+        checks_yaml_paths=[str(checks)], soda_configuration_path=str(config),
+    )
+    result = _materialize(comp)
+    evals = result.get_asset_check_evaluations()
+    assert evals[0].passed is False
+    assert evals[0].severity == dg.AssetCheckSeverity.ERROR
+    assert evals[0].metadata["checks_failed"].value == 1
+
+    comp_overridden = SodaCheckComponent(
+        asset_key="warehouse/orders", data_source_name="wh",
+        checks_yaml_paths=[str(checks)], soda_configuration_path=str(config),
+        severity_override="WARN",
+    )
+    result2 = _materialize(comp_overridden)
+    evals2 = result2.get_asset_check_evaluations()
+    assert evals2[0].passed is False
+    assert evals2[0].severity == dg.AssetCheckSeverity.WARN

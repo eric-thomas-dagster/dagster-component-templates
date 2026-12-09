@@ -82,7 +82,7 @@ checks for orders:
   - duplicate_count(order_id) = 0   # defaults to ERROR
 ```
 
-Priority order: `severity_override` > `attributes.severity` > runtime outcome (`warn`) > `ERROR`.
+Priority order: `severity_override` > `attributes.severity` > runtime outcome (`warn`) > `ERROR`. Applied identically by the per-check results, the `_unenumerated_soda_results` catch-all, and the aggregate fallback check — a WARN-outcome result resolves to the same severity everywhere regardless of which of the three paths evaluates it.
 
 ## Multi-dataset routing
 
@@ -91,6 +91,8 @@ When a single SodaCL file checks multiple datasets, use `asset_key_map` to route
 ## The `_unenumerated_soda_results` catch-all check
 
 Some SodaCL block shapes can't be statically enumerated into their own `AssetCheckSpec` — a filter-scoped `checks for <dataset> [<filter_name>]:` block (paired with a `filter <dataset> [<filter_name>]:` block), a partition-filtered header, or any other header shape this parser doesn't specifically recognize. Those blocks still run for real inside the same Soda scan (the whole file is handed to Soda, not just the enumerated subset), so a real failure there must never be silently dropped. Whenever `checks_yaml_paths` is statically enumerable at all, a `_unenumerated_soda_results` check is always included alongside the per-check specs: it passes when every scan result Soda returns either matches an enumerated spec or itself passed, and fails (naming each offending check's dataset/filter/outcome/file/line in its metadata) the moment any unmatched result comes back non-`pass`. It respects `blocking`/`blocking_by_asset_key` the same way every other check does, routed to the component's default `asset_key`.
+
+It also fails on a scan-level **error** (soda-core exit code 3 — e.g. a `checks for <dataset> [<filter_name>]:` header whose matching `filter <dataset> [<filter_name>]:` definition is missing entirely), not just a non-passing check result: Soda produces no check result at all for a block it couldn't even evaluate, so `get_scan_results()["hasErrors"]` is the only signal such a case ever surfaces. The catch-all's metadata includes a `scan_errors` list of Soda's own reported error messages whenever this happens.
 
 ## Scan variables, working directory, and blocking
 

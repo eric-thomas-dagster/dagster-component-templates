@@ -66,7 +66,7 @@ from dagster import (
     Model,
 )
 from dagster._core.definitions.sensor_definition import DefaultSensorStatus
-from pydantic import Field
+from pydantic import Field, model_validator
 
 
 def _jsonable(value):
@@ -117,6 +117,17 @@ class SQLServerCDCMonitorSensorComponent(Component, Model, Resolvable):
     a single RunRequest, and stops once it has caught up to
     `sys.fn_cdc_get_max_lsn()` -- it never blocks waiting for new events.
 
+    One sensor can track a single database (`database`) or several at once
+    (`databases`). Unlike mysql_cdc_monitor/postgres_cdc_monitor (one global
+    binlog/slot position covers the whole server regardless of schema
+    count), SQL Server's LSNs are database-wide but NOT comparable across
+    databases -- a position from one database means nothing in another.
+    Multi-database mode therefore opens one connection and keeps one
+    independent LSN cursor PER tracked database (the same way
+    slack_agent_request_sensor keeps one cursor per channel): one
+    database's purged-history failure never blocks or resets another
+    database's position.
+
     Example:
         ```yaml
         type: dagster_community_components.SQLServerCDCMonitorSensorComponent
@@ -153,9 +164,48 @@ class SQLServerCDCMonitorSensorComponent(Component, Model, Resolvable):
         description="When True, skip server-cert verification. Use only for self-signed local SQL Server.",
     )
 
-    database: str = Field(
-        description="Which SQL Server database to track. CDC must already be enabled on it (sys.sp_cdc_enable_db).",
+    database: Optional[str] = Field(
+        default=None,
+        description=(
+            "Which SQL Server database to track. CDC must already be "
+            "enabled on it (sys.sp_cdc_enable_db). Deprecated in favor of "
+            "`databases` (which accepts a list) -- exactly one of the two "
+            "must be set. Kept for back-compat: an existing single-"
+            "database YAML config and its persisted LSN cursor both keep "
+            "working unchanged, with the exact same event/run_config shape "
+            "as before."
+        ),
     )
+    databases: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "SQL Server databases to track from one sensor instance (e.g. "
+            "['sales', 'marketing']), instead of one sensor per database. "
+            "Unlike mysql_cdc_monitor/postgres_cdc_monitor (one global "
+            "position for the whole server), SQL Server's LSNs are "
+            "database-wide but NOT comparable across databases -- a "
+            "position from 'sales' means nothing in 'marketing'. This "
+            "sensor therefore opens one connection PER tracked database "
+            "and keeps one independent LSN cursor per database, the same "
+            "way slack_agent_request_sensor keeps one cursor per channel: "
+            "one database's purged-history failure never blocks or resets "
+            "another database's position, and each is checked against its "
+            "own retention floor. Exactly one of database/databases must "
+            "be set. When this is set, run_config/asset-metadata carries "
+            "`databases` (the sorted list) instead of a single `database` "
+            "string, and each event gains a `database` key."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _check_exactly_one_database_field(self):
+        if bool(self.database) == bool(self.databases):
+            raise ValueError(
+                f"SQLServerCDCMonitorSensorComponent {self.sensor_name!r}: exactly one of "
+                f"database (single, deprecated) or databases (list) must be set; "
+                f"got database={self.database!r}, databases={self.databases!r}."
+            )
+        return self
 
     table_patterns: List[str] = Field(
         description=(
@@ -247,7 +297,8 @@ class SQLServerCDCMonitorSensorComponent(Component, Model, Resolvable):
         driver = (self.driver or "pymssql").lower()
         encrypt = self.encrypt
         trust_server_certificate = self.trust_server_certificate
-        database = self.database
+        databases_list: List[str] = list(self.databases) if self.databases else [self.database]
+        multi_db_mode = bool(self.databases)
         table_patterns = list(self.table_patterns or [])
         job_name = self.job_name
         minimum_interval_seconds = self.minimum_interval_seconds
@@ -271,7 +322,7 @@ class SQLServerCDCMonitorSensorComponent(Component, Model, Resolvable):
         _event_cls = AssetMaterialization if self.emit_materialization else AssetObservation
         placeholder = "%s" if driver == "pymssql" else "?"
 
-        def _connect(password: str):
+        def _connect(password: str, database: str):
             if driver == "pyodbc":
                 import pyodbc
                 return pyodbc.connect(
@@ -286,120 +337,85 @@ class SQLServerCDCMonitorSensorComponent(Component, Model, Resolvable):
                 server=host, port=port, database=database, user=username, password=password,
             )
 
-        @sensor(
-            name=sensor_name,
-            minimum_interval_seconds=minimum_interval_seconds,
-            default_status=default_status,
-            job_name=job_name,
-        )
-        def sqlserver_cdc_sensor(context: SensorEvaluationContext):
-            import os
-
+        def _process_one_database(db_name: str, password: str, stored_from_lsn_hex, log) -> dict:
+            """Everything scoped to ONE database -- its own connection, its own LSN
+            position (SQL Server LSNs are database-wide but NOT comparable across
+            databases, unlike MySQL's binlog/Postgres's slot position, which are one
+            global stream regardless of schema count). Returns a result dict; never
+            raises -- a connection/query/purge failure for this one database must not
+            block processing the OTHERS in multi_db_mode."""
             try:
-                if driver == "pyodbc":
-                    import pyodbc  # noqa: F401
-                else:
-                    import pymssql  # noqa: F401
-            except ImportError:
-                pkg = "pyodbc" if driver == "pyodbc" else "pymssql"
-                return SensorResult(skip_reason=f"{pkg} is not installed. Run: pip install {pkg}")
-
-            password = os.environ.get(password_env_var, "") if password_env_var else ""
-
-            try:
-                conn = _connect(password)
+                conn = _connect(password, db_name)
             except Exception as e:
-                return SensorResult(skip_reason=f"Failed to connect to SQL Server: {e}")
+                return {"error": f"Failed to connect to SQL Server database '{db_name}': {e}"}
 
             try:
                 cur = conn.cursor()
-
-                # Resolve table_patterns -> (schema, table, capture_instance) every tick
-                # (not cached) -- a capture instance can be re-created with a new name
-                # mid-migration, and cdc.change_tables is the authoritative source for
-                # which instances currently exist.
-                cur.execute(
-                    "SELECT s.name AS schema_name, t.name AS table_name, ct.capture_instance "
-                    "FROM cdc.change_tables ct "
-                    "JOIN sys.tables t ON ct.source_object_id = t.object_id "
-                    "JOIN sys.schemas s ON t.schema_id = s.schema_id"
-                )
-                all_instances = [
-                    {"schema": row[0], "table": row[1], "capture_instance": row[2]}
-                    for row in cur.fetchall()
-                ]
-                resolved = [
-                    inst for inst in all_instances
-                    if any(fnmatch.fnmatch(f"{inst['schema']}.{inst['table']}", p) for p in table_patterns)
-                ]
-                if not resolved:
-                    cur.close()
-                    conn.close()
-                    return SensorResult(
-                        skip_reason=f"No CDC capture instances in database '{database}' matched table_patterns {table_patterns}"
-                    )
-
-                cursor_data = {}
-                if context.cursor:
-                    try:
-                        cursor_data = json.loads(context.cursor)
-                    except json.JSONDecodeError:
-                        context.log.warning("Could not parse cursor, treating as first run")
-
-                stored_from_lsn_hex = cursor_data.get("from_lsn")
-
-                cur.execute("SELECT sys.fn_cdc_get_max_lsn()")
-                to_lsn = cur.fetchone()[0]
-                if to_lsn is None:
-                    cur.close()
-                    conn.close()
-                    return SensorResult(skip_reason="sys.fn_cdc_get_max_lsn() returned NULL -- is CDC enabled on this database?")
-
-                if stored_from_lsn_hex:
-                    from_lsn = _lsn_from_hex(stored_from_lsn_hex)
-                    # Check every resolved instance's own retention floor against the
-                    # stored position -- one instance's history can be cleaned up
-                    # while another's isn't, so this is checked per-instance, not once.
-                    purged = []
-                    for inst in resolved:
-                        cur.execute(f"SELECT sys.fn_cdc_get_min_lsn({placeholder})", (inst["capture_instance"],))
-                        min_lsn = cur.fetchone()[0]
-                        if min_lsn is not None and from_lsn < bytes(min_lsn):
-                            purged.append(f"{inst['schema']}.{inst['table']} (capture_instance={inst['capture_instance']})")
-                    if purged:
-                        cur.close()
-                        conn.close()
-                        return SensorResult(
-                            skip_reason=(
-                                f"Stored CDC position has aged out of retention for: {', '.join(purged)}. "
-                                f"This sensor's stored position is too old -- re-snapshot the tracked "
-                                f"tables and reset this sensor's cursor to resume cleanly; it will NOT "
-                                f"silently skip the gap."
-                            )
-                        )
-                elif on_first_run == "from_beginning":
-                    min_lsns = []
-                    for inst in resolved:
-                        cur.execute(f"SELECT sys.fn_cdc_get_min_lsn({placeholder})", (inst["capture_instance"],))
-                        row = cur.fetchone()
-                        if row and row[0] is not None:
-                            min_lsns.append(bytes(row[0]))
-                    if not min_lsns:
-                        cur.close()
-                        conn.close()
-                        return SensorResult(skip_reason="No minimum LSN available for any matched capture instance")
-                    from_lsn = min(min_lsns)
-                else:  # start_now (default)
-                    from_lsn = to_lsn
-
-                events = []
-                inserts = updates = deletes = 0
-                tables_seen = set()
-                new_from_lsn = from_lsn
-                last_processed_lsn = None
-                cap_hit = False
-
                 try:
+                    # Resolve table_patterns -> (schema, table, capture_instance) every tick
+                    # (not cached) -- a capture instance can be re-created with a new name
+                    # mid-migration, and cdc.change_tables is the authoritative source for
+                    # which instances currently exist.
+                    cur.execute(
+                        "SELECT s.name AS schema_name, t.name AS table_name, ct.capture_instance "
+                        "FROM cdc.change_tables ct "
+                        "JOIN sys.tables t ON ct.source_object_id = t.object_id "
+                        "JOIN sys.schemas s ON t.schema_id = s.schema_id"
+                    )
+                    all_instances = [
+                        {"schema": row[0], "table": row[1], "capture_instance": row[2]}
+                        for row in cur.fetchall()
+                    ]
+                    resolved = [
+                        inst for inst in all_instances
+                        if any(fnmatch.fnmatch(f"{inst['schema']}.{inst['table']}", p) for p in table_patterns)
+                    ]
+                    if not resolved:
+                        return {"error": f"No CDC capture instances in database '{db_name}' matched table_patterns {table_patterns}"}
+
+                    cur.execute("SELECT sys.fn_cdc_get_max_lsn()")
+                    to_lsn = cur.fetchone()[0]
+                    if to_lsn is None:
+                        return {"error": f"sys.fn_cdc_get_max_lsn() returned NULL for database '{db_name}' -- is CDC enabled on it?"}
+
+                    if stored_from_lsn_hex:
+                        from_lsn = _lsn_from_hex(stored_from_lsn_hex)
+                        # Check every resolved instance's own retention floor against the
+                        # stored position -- one instance's history can be cleaned up
+                        # while another's isn't, so this is checked per-instance, not once.
+                        purged = []
+                        for inst in resolved:
+                            cur.execute(f"SELECT sys.fn_cdc_get_min_lsn({placeholder})", (inst["capture_instance"],))
+                            min_lsn = cur.fetchone()[0]
+                            if min_lsn is not None and from_lsn < bytes(min_lsn):
+                                purged.append(f"{inst['schema']}.{inst['table']} (capture_instance={inst['capture_instance']})")
+                        if purged:
+                            return {"error": (
+                                f"Stored CDC position for database '{db_name}' has aged out of retention for: "
+                                f"{', '.join(purged)}. This sensor's stored position is too old -- re-snapshot the "
+                                f"tracked tables and reset this database's cursor to resume cleanly; it will NOT "
+                                f"silently skip the gap."
+                            )}
+                    elif on_first_run == "from_beginning":
+                        min_lsns = []
+                        for inst in resolved:
+                            cur.execute(f"SELECT sys.fn_cdc_get_min_lsn({placeholder})", (inst["capture_instance"],))
+                            row = cur.fetchone()
+                            if row and row[0] is not None:
+                                min_lsns.append(bytes(row[0]))
+                        if not min_lsns:
+                            return {"error": f"No minimum LSN available for any matched capture instance in database '{db_name}'"}
+                        from_lsn = min(min_lsns)
+                    else:  # start_now (default)
+                        from_lsn = to_lsn
+
+                    events = []
+                    inserts = updates = deletes = 0
+                    tables_seen = set()
+                    new_from_lsn = from_lsn
+                    last_processed_lsn = None
+                    cap_hit = False
+
                     for inst in resolved:
                         fn_name = f"cdc.fn_cdc_get_all_changes_{inst['capture_instance']}"
                         cur.execute(
@@ -466,46 +482,123 @@ class SQLServerCDCMonitorSensorComponent(Component, Model, Resolvable):
                     cur.execute(f"SELECT sys.fn_cdc_increment_lsn({placeholder})", (advance_from,))
                     new_from_lsn = cur.fetchone()[0]
                 except Exception as e:
+                    return {"error": f"Error reading SQL Server CDC changes for database '{db_name}': {e}"}
+                finally:
                     cur.close()
-                    conn.close()
-                    return SensorResult(skip_reason=f"Error reading SQL Server CDC changes: {e}")
-
-                cur.close()
+            finally:
                 conn.close()
-            except Exception:
+
+            return {
+                "error": None, "events": events, "inserts": inserts, "updates": updates,
+                "deletes": deletes, "tables_seen": tables_seen,
+                "from_lsn_hex": _lsn_to_hex(from_lsn), "to_lsn_hex": _lsn_to_hex(to_lsn),
+                "new_from_lsn_hex": _lsn_to_hex(new_from_lsn),
+            }
+
+        @sensor(
+            name=sensor_name,
+            minimum_interval_seconds=minimum_interval_seconds,
+            default_status=default_status,
+            job_name=job_name,
+        )
+        def sqlserver_cdc_sensor(context: SensorEvaluationContext):
+            import os
+
+            try:
+                if driver == "pyodbc":
+                    import pyodbc  # noqa: F401
+                else:
+                    import pymssql  # noqa: F401
+            except ImportError:
+                pkg = "pyodbc" if driver == "pyodbc" else "pymssql"
+                return SensorResult(skip_reason=f"{pkg} is not installed. Run: pip install {pkg}")
+
+            password = os.environ.get(password_env_var, "") if password_env_var else ""
+
+            cursor_data = {}
+            if context.cursor:
                 try:
-                    conn.close()
-                except Exception:
-                    pass
-                raise
+                    cursor_data = json.loads(context.cursor)
+                except json.JSONDecodeError:
+                    context.log.warning("Could not parse cursor, treating as first run")
 
-            # Next tick's from_lsn starts strictly after this tick's to_lsn -- increment
-            # it NOW (not next tick) using the server's own LSN-arithmetic function so a
-            # retried tick (before this cursor commit lands) still re-derives the exact
-            # same boundary deterministically.
-            # (Done inline rather than a second connection: reuse the already-open
-            # increment result computed by the server is cheap and avoids a stale offset.)
-            next_from_lsn_hex = _lsn_to_hex(new_from_lsn)
+            if multi_db_mode:
+                if "databases" in cursor_data:
+                    per_db_cursor = dict(cursor_data["databases"])
+                else:
+                    # Pre-multi-database cursor shape ({"from_lsn": ...} at the top level) --
+                    # migrate it to the first configured database (the one it was actually
+                    # polling) so upgrading an existing single-database sensor to `databases`
+                    # never replays that database's history. Any OTHER database newly added
+                    # at the same time starts clean (from_lsn unset -> on_first_run applies),
+                    # same as a brand new sensor would.
+                    legacy_from_lsn = cursor_data.get("from_lsn")
+                    per_db_cursor = {databases_list[0]: {"from_lsn": legacy_from_lsn}} if legacy_from_lsn else {}
+            else:
+                # Single-database mode: the exact flat {"from_lsn": ...} cursor shape this
+                # sensor has always persisted -- unchanged, so an in-flight sensor's cursor
+                # keeps working across an upgrade that never touches `databases` at all.
+                per_db_cursor = {databases_list[0]: {"from_lsn": cursor_data.get("from_lsn")}}
 
-            new_cursor_data = dict(cursor_data)
-            new_cursor_data["from_lsn"] = next_from_lsn_hex
+            all_events, errors = [], []
+            total_inserts = total_updates = total_deletes = 0
+            tables_seen_all = set()
+            new_per_db_cursor = dict(per_db_cursor)
+            from_lsn_by_db, to_lsn_by_db = {}, {}
 
-            if not events:
+            for db_name in databases_list:
+                stored = (per_db_cursor.get(db_name) or {}).get("from_lsn")
+                result = _process_one_database(db_name, password, stored, context.log)
+                if result.get("error"):
+                    errors.append(result["error"])
+                    context.log.warning(result["error"])
+                    continue
+                new_per_db_cursor[db_name] = {"from_lsn": result["new_from_lsn_hex"]}
+                if result["events"]:
+                    events = result["events"]
+                    if multi_db_mode:
+                        for e in events:
+                            e["database"] = db_name
+                    all_events.extend(events)
+                    total_inserts += result["inserts"]
+                    total_updates += result["updates"]
+                    total_deletes += result["deletes"]
+                    tables_seen_all |= result["tables_seen"]
+                    from_lsn_by_db[db_name] = result["from_lsn_hex"]
+                    to_lsn_by_db[db_name] = result["to_lsn_hex"]
+
+            if multi_db_mode:
+                new_cursor_data = {"databases": new_per_db_cursor}
+            else:
+                new_cursor_data = {"from_lsn": (new_per_db_cursor.get(databases_list[0]) or {}).get("from_lsn")}
+
+            if not all_events:
+                if errors and len(errors) == len(databases_list):
+                    # Every configured database failed this tick -- nothing advanced,
+                    # surface the combined reason (matches the original single-database
+                    # behavior exactly when there's only one database configured).
+                    return SensorResult(skip_reason="; ".join(errors))
                 return SensorResult(cursor=json.dumps(new_cursor_data), skip_reason="No new SQL Server CDC events found")
 
             context.log.info(
-                f"SQL Server CDC: {len(events)} change(s) across {len(tables_seen)} table(s) "
-                f"in '{database}' (insert={inserts} update={updates} delete={deletes})"
+                f"SQL Server CDC: {len(all_events)} change(s) across {len(tables_seen_all)} table(s) "
+                f"in {databases_list!r} (insert={total_inserts} update={total_updates} delete={total_deletes})"
             )
+
+            # Back-compat: single-database mode (the default) keeps emitting the exact
+            # "database": <str> shape this sensor has always produced. Multi-database
+            # mode emits "databases": <sorted list> instead, so an existing downstream
+            # consumer's schema never silently changes type under it.
+            database_field = {"databases": sorted(databases_list)} if multi_db_mode else {"database": databases_list[0]}
 
             run_config = {
                 "ops": {
                     op_name: {
                         "config": {
-                            "database": database,
-                            "tables": sorted(tables_seen),
-                            "events": events,
-                            "event_count": len(events),
+                            **database_field,
+                            "tables": sorted(tables_seen_all),
+                            "events": all_events,
+                            "event_count": len(all_events),
                         }
                     }
                 }
@@ -517,21 +610,25 @@ class SQLServerCDCMonitorSensorComponent(Component, Model, Resolvable):
                     _event_cls(
                         asset_key=AssetKey.from_user_string(source_asset_key),
                         metadata={
-                            "database": database,
-                            "tables": sorted(tables_seen),
-                            "event_count": len(events),
-                            "inserts": inserts,
-                            "updates": updates,
-                            "deletes": deletes,
-                            "from_lsn": _lsn_to_hex(from_lsn) or "",
-                            "to_lsn": _lsn_to_hex(to_lsn) or "",
+                            **database_field,
+                            "tables": sorted(tables_seen_all),
+                            "event_count": len(all_events),
+                            "inserts": total_inserts,
+                            "updates": total_updates,
+                            "deletes": total_deletes,
+                            "from_lsn": ",".join(f"{db}:{lsn}" for db, lsn in sorted(from_lsn_by_db.items())),
+                            "to_lsn": ",".join(f"{db}:{lsn}" for db, lsn in sorted(to_lsn_by_db.items())),
                         },
                     )
                 ]
 
-            start_marker = _lsn_to_hex(from_lsn) or ""
-            end_marker = _lsn_to_hex(to_lsn) or ""
-            run_key = f"{sensor_name}-{start_marker}->{end_marker}"
+            # Deterministic on every contributing database's own LSN range so a
+            # sensor-evaluation retry of the same tick dedupes against the original
+            # instead of double-launching -- single-database mode produces the exact
+            # same "sensor-from->to" shape as before.
+            run_key = f"{sensor_name}-" + ",".join(
+                f"{db}:{from_lsn_by_db[db]}->{to_lsn_by_db[db]}" for db in sorted(from_lsn_by_db)
+            )
 
             return SensorResult(
                 run_requests=[

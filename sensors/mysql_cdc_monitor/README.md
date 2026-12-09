@@ -24,7 +24,6 @@ This is the ongoing-changes half of a CDC pipeline for MySQL/MariaDB — not a l
 | `host` | `str` | MySQL host |
 | `username` | `str` | MySQL username with REPLICATION SLAVE and REPLICATION CLIENT privileges |
 | `server_id` | `int` | Unique integer (1 to 2^32-1) this sensor presents to the MySQL server as a replication client id. Must not collide with any other replica or binlog consumer connected to this server -- including another instance of this… _(full docs in schema.json + component README)_ |
-| `database` | `str` | Which MySQL schema/database to track. This sensor tracks exactly ONE schema -- declare one sensor per schema if you need more than one. (MySQL's own binlog-protocol table/schema filters match on bare names, not schema-qu… _(full docs in schema.json + component README)_ |
 | `table_patterns` | `List[str]` | fnmatch-style glob patterns (e.g. 'orders', 'order_items_*') matched against bare table names within `database`. Resolved against INFORMATION_SCHEMA.TABLES at the start of every tick (not cached), so a new table matching… _(full docs in schema.json + component README)_ |
 | `job_name` | `str` | Name of the job to trigger when changes are detected |
 
@@ -34,6 +33,7 @@ This is the ongoing-changes half of a CDC pipeline for MySQL/MariaDB — not a l
 |---|---|---|---|
 | `port` | `int` | `3306` | MySQL port |
 | `password_env_var` | `str` | — | Environment variable holding the MySQL password |
+| `database` | `str` | — | Which MySQL schema/database to track. Deprecated in favor of `databases` (which accepts a list) -- exactly one of the two must be set. Kept for back-compat: an existing single-schema YAML config and its persisted binlog/… _(full docs in schema.json + component README)_ |
 
 ### Sensor configuration
 
@@ -53,6 +53,7 @@ This is the ongoing-changes half of a CDC pipeline for MySQL/MariaDB — not a l
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `ssl_disabled` | `bool` | `false` | Disable TLS for the binlog connection. Default False (TLS required); set True only for trusted local networks. |
+| `databases` | `List[str]` | — | MySQL schemas/databases to track from one sensor instance (e.g. ['sales', 'marketing']) -- one sensor watching several schemas, instead of one sensor per schema. MySQL's own binlog-protocol `only_tables` filter matches b… _(full docs in schema.json + component README)_ |
 | `max_events_per_tick` | `int` | — | Caps how many row-change events this sensor processes in one tick, even if more remain before it would otherwise report 'caught up'. Protects a single run from an enormous backlog (e.g. first run against a server with da… _(full docs in schema.json + component README)_ |
 | `position_mode` | `str` | `"binlog"` | 'binlog' (default) -- resume from a stored binlog file+position. 'gtid' -- resume from a stored GTID set via the server's auto-position mechanism. Requires gtid_mode=ON and enforce_gtid_consistency=ON on the MySQL server… _(full docs in schema.json + component README)_ |
 | `on_first_run` | `str` | `"start_now"` | 'start_now' (default) -- skip all historical binlog and start capturing changes from the server's CURRENT position on the very first tick. Pair with a separate one-time snapshot/full-load of existing rows (e.g. this regi… _(full docs in schema.json + component README)_ |
@@ -113,7 +114,7 @@ Binary logging must be enabled on the server (`log_bin = ON`) with row-based for
 
 ## Honest limitations
 
-- **Cross-schema table-name collisions.** MySQL's own replication-protocol filters (`only_tables`/`only_schemas`) match bare names independently, not as a joint `(schema, table)` tuple — if two different schemas both have a table named `orders`, a single sensor configured with `only_tables=["orders"]` would match both. This component sidesteps that entirely by tracking exactly **one** `database` per sensor instance; declare one sensor per schema if you track more than one.
+- **Cross-schema table-name collisions, and how `databases` avoids them.** MySQL's own replication-protocol filters (`only_tables`/`only_schemas`) match bare names independently, not as a joint `(schema, table)` tuple — if two different schemas both have a table named `orders`, a single sensor configured with `only_tables=["orders"]` would match both. One sensor can now track several schemas at once via `databases` (a list, instead of the deprecated singular `database`): every event in that mode is tagged with its real `schema` (read from the wire protocol, not guessed), and `table` is qualified as `"schema.table"`, so two schemas' same-named tables are never conflated. Single-schema mode (`database`) is unchanged and emits the exact same bare-table-name shape as before.
 - **GTID mode tracks its own advancing position, not the reader's.** `BinLogStreamReader`'s own `auto_position` attribute is write-once (whatever GTID set it was constructed with) and is never updated as transactions are consumed, unlike `log_file`/`log_pos`. This sensor tracks every `GtidEvent` seen during a tick itself and merges it into the stored GTID set via `GtidSet.merge_gtid` (the library's own range-merging logic, not hand-rolled), so the stored position correctly advances tick over tick. On a quiet tick with no new transactions, the stored set is left unchanged.
 - **Purged binlog position fails loudly, by design.** If the stored file+position (or GTID range) has already aged out of the server's binlog retention, this sensor raises a clear `skip_reason` telling you to re-snapshot and reset the cursor — it will never silently skip the gap and claim to be caught up.
 - **Not validated against a real MySQL server with live binlog replication in this repo's CI** (no such server is available here) — tests mock `mysql-replication`'s `BinLogStreamReader` at the library boundary; the event-classification, table-pattern-resolution, cursor-parsing, and error-handling logic around it are exercised for real. Validate against a real server/pipeline before production use.

@@ -65,7 +65,10 @@ class _FakeCursor:
     def execute(self, sql, params=None):
         self.executed.append((sql, params))
         if "pg_catalog.pg_tables" in sql:
-            self._last_result = [(t,) for t in self.tables]
+            if isinstance(self.tables, dict):
+                self._last_result = [(t,) for t in self.tables.get(params[0], [])]
+            else:
+                self._last_result = [(t,) for t in self.tables]
         elif "pg_replication_slots" in sql:
             self._last_result = [(self.slot_exists_as,)] if self.slot_exists_as else []
         elif "pg_create_logical_replication_slot" in sql:
@@ -273,3 +276,90 @@ def test_requires_at_least_one_table_pattern(mod):
     comp = mod.PostgresCDCMonitorSensorComponent.model_construct(**_base_kwargs(table_patterns=[]))
     with pytest.raises(ValueError, match="table_patterns"):
         comp.build_defs(context=mock.Mock())
+
+
+# ── Multi-schema mode (`schema_names`) ───────────────────────────────────────
+
+def test_multi_schema_mode_builds_one_publication_across_schemas(mod, instance, monkeypatch):
+    cursor = _FakeCursor(
+        tables={"sales": ["orders"], "marketing": ["orders"]},
+        slot_exists_as=None, publication_tables=None,
+    )
+    _patch_connect(monkeypatch, cursor)
+    import sys
+    monkeypatch.setitem(sys.modules, "pgoutput.sql", mock.Mock(read_changes=lambda *a, **kw: []))
+    comp = mod.PostgresCDCMonitorSensorComponent.model_construct(
+        **_base_kwargs(schema_names=["sales", "marketing"], table_patterns=["orders"])
+    )
+    defs = comp.build_defs(context=mock.Mock())
+    sensor_def = list(defs.sensors)[0]
+    _run(mod, instance, sensor_def)
+    executed_sql = " | ".join(sql for sql, _ in cursor.executed)
+    # Same-named 'orders' table resolved independently in BOTH schemas, both
+    # added to one shared publication -- never conflated into a single entry.
+    assert "CREATE PUBLICATION" in executed_sql
+    create_sql = next(sql for sql, _ in cursor.executed if "CREATE PUBLICATION" in sql)
+    assert '"sales"."orders"' in create_sql
+    assert '"marketing"."orders"' in create_sql
+
+
+def test_multi_schema_mode_tags_events_by_real_relation_namespace_not_conflated(mod, instance, monkeypatch):
+    """The real risk this mirrors: two schemas with the same-named table share one
+    publication/slot -- pgoutput's own Relation.namespace (read per-event via
+    msg.relation.qualified_name) must keep them distinct in the output, never merged."""
+    cursor = _FakeCursor(
+        tables={"sales": ["orders"], "marketing": ["orders"]},
+        slot_exists_as="pgoutput",
+        publication_tables=[("sales", "orders"), ("marketing", "orders")],
+    )
+    _patch_connect(monkeypatch, cursor)
+
+    rel_sales = _relation(name="orders", schema="sales")
+    rel_marketing = _relation(name="orders", schema="marketing")
+    changes = [
+        Change(lsn=100, xid=None, message=Insert(relation_id=1, new=_tuple(1, "new"), relation=rel_sales)),
+        Change(lsn=101, xid=None, message=Insert(relation_id=2, new=_tuple(2, "new"), relation=rel_marketing)),
+    ]
+
+    def fake_read_changes(cur, slot, pubs, peek=True, upto_lsn=None, upto_nchanges=None):
+        return changes if peek else []
+
+    import sys
+    monkeypatch.setitem(sys.modules, "pgoutput.sql", mock.Mock(read_changes=fake_read_changes))
+
+    comp = mod.PostgresCDCMonitorSensorComponent.model_construct(
+        **_base_kwargs(schema_names=["sales", "marketing"], table_patterns=["orders"])
+    )
+    defs = comp.build_defs(context=mock.Mock())
+    sensor_def = list(defs.sensors)[0]
+    result = _run(mod, instance, sensor_def)
+
+    cfg = result.run_requests[0].run_config["ops"]["config"]["config"]
+    assert cfg["schemas"] == ["marketing", "sales"]
+    assert "schema" not in cfg
+    tables = {e["table"] for e in cfg["events"]}
+    assert tables == {"sales.orders", "marketing.orders"}  # never conflated
+    assert sorted(cfg["tables"]) == ["marketing.orders", "sales.orders"]
+
+
+def test_single_schema_mode_output_shape_is_completely_unchanged(mod, instance, monkeypatch):
+    """Back-compat guarantee: the default single-schema path must produce the exact
+    "schema": <str> shape this sensor has always emitted -- no "schemas" key at all."""
+    cursor = _FakeCursor(tables=["orders"], slot_exists_as="pgoutput", publication_tables=[("public", "orders")])
+    _patch_connect(monkeypatch, cursor)
+    rel = _relation()
+    changes = [Change(lsn=1, xid=None, message=Insert(relation_id=1, new=_tuple(1, "new"), relation=rel))]
+
+    def fake_read_changes(cur, slot, pubs, peek=True, upto_lsn=None, upto_nchanges=None):
+        return changes if peek else []
+
+    import sys
+    monkeypatch.setitem(sys.modules, "pgoutput.sql", mock.Mock(read_changes=fake_read_changes))
+
+    comp = mod.PostgresCDCMonitorSensorComponent.model_construct(**_base_kwargs())
+    defs = comp.build_defs(context=mock.Mock())
+    sensor_def = list(defs.sensors)[0]
+    result = _run(mod, instance, sensor_def)
+    cfg = result.run_requests[0].run_config["ops"]["config"]["config"]
+    assert cfg["schema"] == "public"
+    assert "schemas" not in cfg

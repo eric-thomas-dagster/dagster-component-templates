@@ -43,7 +43,7 @@ The [`pgoutput`](https://pypi.org/project/pgoutput/) package (PyPI, MIT, zero re
 |---|---|---|---|
 | `port` | `int` | `5432` | PostgreSQL port |
 | `password_env_var` | `str` | — | Environment variable holding the PostgreSQL password |
-| `schema` | `str` | `"public"` | Postgres schema to track table_patterns against. One schema per sensor instance. |
+| `schema` | `str` | `"public"` | Postgres schema to track table_patterns against. Ignored when schema_names (a list) is also set -- that takes precedence. |
 
 ### Sensor configuration
 
@@ -62,6 +62,7 @@ The [`pgoutput`](https://pypi.org/project/pgoutput/) package (PyPI, MIT, zero re
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `schema_names` | `List[str]` | — | Postgres schemas to track from one sensor instance (e.g. ['sales', 'marketing']), instead of one sensor per schema. table_patterns is resolved against pg_catalog.pg_tables independently per listed schema, and the union o… _(full docs in schema.json + component README)_ |
 | `max_events_per_tick` | `int` | — | Caps how many row-change events this sensor processes in one tick. Checked by the server after each decoded transaction, so (without `streaming`, which this component never requests) a batch never ends inside an uncommit… _(full docs in schema.json + component README)_ |
 | `op_name` | `str` | `"config"` | Op name to key the run_config under. Emitted as `{'ops': {op_name: {'config': {...}}}}`. Defaults to 'config' for backward compat with other sensors in this registry; set to the real op/asset name if it's not literally 'config'. |
 | `emit_materialization` | `bool` | `true` | When True (default), emit AssetMaterialization on the target asset key. External assets show healthy/green in the Dagster UI and downstream AutomationCondition.eager() fires naturally on parent updates. When False, emit… _(full docs in schema.json + component README)_ |
@@ -124,7 +125,7 @@ Creating the publication requires table ownership or superuser on the connecting
 ## Honest limitations
 
 - **`pgoutput`'s youth.** See "Provenance" above — this is a ~2-week-old package at build time, not a multi-year-maintained one. Dependency-free and MIT-licensed, so low blast radius if abandoned, but genuinely unproven at scale.
-- **One schema per sensor instance**, same reasoning as `mysql_cdc_monitor`'s one-database-per-sensor limitation — a publication and slot track one schema's resolved tables cleanly; mixing schemas in one sensor instance isn't supported.
+- **Several schemas can now share one sensor** via `schema_names` (a list) — a single publication/slot tracks the union of every configured schema's resolved tables, and pgoutput's own `Relation.namespace` (exposed as `msg.relation.qualified_name`) already tags each decoded change with its real schema, so two schemas' same-named tables are never conflated. `schema` (singular, default `"public"`) is unchanged and is ignored only when `schema_names` is also set.
 - **Not validated against a real PostgreSQL server with live logical replication in this repo's CI** (no such server is available here) — tests mock the `psycopg2`/`pgoutput` library boundary; the event-classification, table/slot/publication-management, and error-handling logic around it is exercised for real. Validate against a real server/pipeline before production use.
 
 ## Example

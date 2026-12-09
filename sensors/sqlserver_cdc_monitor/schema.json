@@ -141,6 +141,15 @@
       "description": "When True (default), emit AssetMaterialization on the target asset key. External assets show healthy/green in the Dagster UI and downstream AutomationCondition.eager() fires naturally on parent updates. When False, emit AssetObservation -- free of Dagster+ credit charges, but downstream conditions that gate on ~any_deps_missing() (including eager()) will not fire.",
       "required": false,
       "default": true
+    },
+    "databases": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Databases",
+      "description": "SQL Server databases to track from one sensor instance (e.g. ['sales', 'marketing']), instead of one sensor per database. Unlike mysql_cdc_monitor/postgres_cdc_monitor (one global position for the whole server), SQL Server's LSNs are database-wide but NOT comparable across databases -- a position from 'sales' means nothing in 'marketing'. This sensor therefore opens one connection PER tracked database and keeps one independent LSN cursor per database, the same way slack_agent_request_sensor keeps one cursor per channel: one database's purged-history failure never blocks or resets another database's position, and each is checked against its own retention floor. Exactly one of database/databases must be set. When this is set, run_config/asset-metadata carries `databases` (the sorted list) instead of a single `database` string, and each event gains a `database` key.",
+      "required": false
     }
   }
 }

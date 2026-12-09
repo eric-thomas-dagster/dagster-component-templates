@@ -25,7 +25,6 @@ This is the ongoing-changes half of a CDC pipeline for SQL Server — not a long
 | `sensor_name` | `str` | Unique name for this sensor |
 | `host` | `str` | SQL Server host |
 | `username` | `str` | SQL Server login with db_owner (or equivalent SELECT + cdc-role) on `database` |
-| `database` | `str` | Which SQL Server database to track. CDC must already be enabled on it (sys.sp_cdc_enable_db). |
 | `table_patterns` | `List[str]` | fnmatch-style glob patterns matched against 'schema.table' (e.g. 'dbo.orders', 'dbo.order_items_*'). Resolved against cdc.change_tables + sys.schemas/sys.tables at the start of every tick (not cached) -- a newly CDC-enab… _(full docs in schema.json + component README)_ |
 | `job_name` | `str` | Name of the job to trigger when changes are detected |
 
@@ -35,6 +34,7 @@ This is the ongoing-changes half of a CDC pipeline for SQL Server — not a long
 |---|---|---|---|
 | `port` | `int` | `1433` | SQL Server port |
 | `password_env_var` | `str` | — | Environment variable holding the SQL Server password |
+| `database` | `str` | — | Which SQL Server database to track. CDC must already be enabled on it (sys.sp_cdc_enable_db). Deprecated in favor of `databases` (which accepts a list) -- exactly one of the two must be set. Kept for back-compat: an exis… _(full docs in schema.json + component README)_ |
 
 ### Sensor configuration
 
@@ -56,6 +56,7 @@ This is the ongoing-changes half of a CDC pipeline for SQL Server — not a long
 | `driver` | `str` | `"pymssql"` | 'pymssql' (pure Python, default) or 'pyodbc' (requires ODBC Driver 18 installed) -- matches mssql_resource's convention. |
 | `encrypt` | `bool` | `true` | Enable connection encryption. Required for Azure SQL. |
 | `trust_server_certificate` | `bool` | `false` | When True, skip server-cert verification. Use only for self-signed local SQL Server. |
+| `databases` | `List[str]` | — | SQL Server databases to track from one sensor instance (e.g. ['sales', 'marketing']), instead of one sensor per database. Unlike mysql_cdc_monitor/postgres_cdc_monitor (one global position for the whole server), SQL Serv… _(full docs in schema.json + component README)_ |
 | `max_events_per_tick` | `int` | — | Caps how many row-change events this sensor processes in one tick, even if more remain before it would otherwise report 'caught up'. Unset (default): no cap. When the cap is hit, position is persisted only through the la… _(full docs in schema.json + component README)_ |
 | `on_first_run` | `str` | `"start_now"` | 'start_now' (default) -- skip all historical CDC data and start capturing changes from the server's CURRENT max LSN on the very first tick. Pair with a separate one-time snapshot/full-load of existing rows -- this sensor… _(full docs in schema.json + component README)_ |
 | `op_name` | `str` | `"config"` | Op name to key the run_config under. Emitted as `{'ops': {op_name: {'config': {...}}}}`. Defaults to 'config' for backward compat with other sensors in this registry; set to the real op/asset name if it's not literally 'config'. |
@@ -121,7 +122,7 @@ EXEC sys.sp_cdc_enable_table
 
 ## Honest limitations
 
-- **LSNs are database-wide, not per-table.** `sys.fn_cdc_get_max_lsn()` takes no arguments — the "catch up to" boundary each tick is a single position shared across every tracked table in the database, matching how this sensor stores a single cursor (same design as `mysql_cdc_monitor`'s single binlog position). Each capture instance's own *retention floor* (`sys.fn_cdc_get_min_lsn`) is still checked independently, since one table's history can be cleaned up while another's isn't.
+- **LSNs are database-wide, not per-table — and NOT comparable across databases.** `sys.fn_cdc_get_max_lsn()` takes no arguments — the "catch up to" boundary each tick is a single position shared across every tracked table in the database. Unlike `mysql_cdc_monitor`/`postgres_cdc_monitor` (one global binlog/slot position regardless of schema count), a position from one SQL Server database means nothing in another, so tracking several at once (`databases`, a list, instead of the deprecated singular `database`) opens one connection and keeps one independent LSN cursor PER database — one database's purged-history failure never blocks or resets another's position. Each capture instance's own *retention floor* (`sys.fn_cdc_get_min_lsn`) is still checked independently, since one table's history can be cleaned up while another's isn't.
 - **`max_events_per_tick` correctly resumes from where it actually stopped**, not from the originally-fetched max LSN — an update's before/after pair is never split across that boundary (the cap is only checked once a complete event has been appended).
 - **Purged CDC history fails loudly, by design.** If the stored LSN has already aged out of a tracked capture instance's retention (`@retention` on `sys.sp_cdc_change_job`, or the default 3-day cleanup job), this sensor raises a clear `skip_reason` naming which table(s) are affected and telling you to re-snapshot and reset the cursor — it will never silently skip the gap and claim to be caught up.
 - **Not validated against a real SQL Server instance with live CDC enabled in this repo's CI** (no such server is available here) — tests mock the `pymssql`/`pyodbc` connection boundary; the LSN arithmetic, operation-classification (including the before/after pairing), table-pattern resolution, and retention-check logic around it are exercised for real. Validate against a real server/pipeline before production use.

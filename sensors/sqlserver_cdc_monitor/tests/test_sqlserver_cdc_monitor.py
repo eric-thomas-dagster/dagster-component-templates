@@ -93,13 +93,18 @@ class _FakeConnection:
         self.closed = True
 
 
-def _install_fake_pymssql(monkeypatch, scenario, connect_calls=None):
+def _install_fake_pymssql(monkeypatch, scenario, connect_calls=None, scenarios_by_db=None):
+    """`scenarios_by_db` (dict[str, scenario]) routes the connection to a DIFFERENT scenario
+    per `database=` kwarg -- for multi-database tests, where each tracked database needs its
+    own independent CDC state. Falls back to the single shared `scenario` otherwise
+    (every existing single-database test's behavior is unchanged)."""
     fake_module = types.ModuleType("pymssql")
 
     def _connect(**kwargs):
         if connect_calls is not None:
             connect_calls.append(kwargs)
-        return _FakeConnection(scenario)
+        db_scenario = scenarios_by_db[kwargs["database"]] if scenarios_by_db else scenario
+        return _FakeConnection(db_scenario)
 
     fake_module.connect = _connect
     monkeypatch.setitem(sys.modules, "pymssql", fake_module)
@@ -290,3 +295,103 @@ def test_no_table_patterns_raises(mod):
             table_patterns=[], job_name="j",
         )
         component.build_defs(context=None)
+
+
+# ── Multi-database mode (`databases`) ────────────────────────────────────────
+
+def test_exactly_one_of_database_or_databases_must_be_set(mod):
+    with pytest.raises(ValueError):
+        mod.SQLServerCDCMonitorSensorComponent(
+            sensor_name="s", host="h", username="u", database="sales", databases=["sales", "marketing"],
+            table_patterns=["dbo.orders"], job_name="j",
+        )
+    with pytest.raises(ValueError):
+        mod.SQLServerCDCMonitorSensorComponent(
+            sensor_name="s", host="h", username="u",
+            table_patterns=["dbo.orders"], job_name="j",
+        )  # neither database nor databases set
+
+
+def test_multi_database_mode_connects_to_each_database_independently(mod, instance, monkeypatch):
+    connect_calls = []
+    scenarios_by_db = {
+        "sales": {
+            "change_tables": [("dbo", "orders", "orders_CT")], "max_lsn": _lsn(100),
+            "min_lsn_by_instance": {"orders_CT": None},
+            "changes_by_instance": {"orders_ct": (["__$start_lsn", "__$seqval", "__$operation", "id"], [(_lsn(10), _lsn(10), 2, 1)])},
+            "increment_lsn": lambda lsn: _lsn(int.from_bytes(lsn, "big") + 1),
+        },
+        "marketing": {
+            "change_tables": [("dbo", "orders", "orders_CT")], "max_lsn": _lsn(200),
+            "min_lsn_by_instance": {"orders_CT": None},
+            "changes_by_instance": {"orders_ct": (["__$start_lsn", "__$seqval", "__$operation", "id"], [(_lsn(20), _lsn(20), 2, 2)])},
+            "increment_lsn": lambda lsn: _lsn(int.from_bytes(lsn, "big") + 1),
+        },
+    }
+    _install_fake_pymssql(monkeypatch, scenario=None, connect_calls=connect_calls, scenarios_by_db=scenarios_by_db)
+    sensor_def = _build_sensor(mod, database=None, databases=["sales", "marketing"], table_patterns=["dbo.orders"])
+    result = _eval(sensor_def, instance)
+
+    assert sorted(c["database"] for c in connect_calls) == ["marketing", "sales"]
+    cfg = result.run_requests[0].run_config["ops"]["config"]["config"]
+    assert cfg["databases"] == ["marketing", "sales"]
+    assert cfg["event_count"] == 2
+    dbs_tagged = {e["database"] for e in cfg["events"]}
+    assert dbs_tagged == {"sales", "marketing"}  # same-named "dbo.orders" table, correctly attributed
+
+
+def test_multi_database_mode_one_databases_purge_failure_does_not_block_the_other(mod, instance, monkeypatch):
+    """The real reason this sensor needs per-database connections/cursors at all: one
+    database's purged-history failure must not block processing a DIFFERENT database's
+    changes in the same tick -- SQL Server LSNs aren't comparable across databases, so
+    there's no way to treat this as one shared position the way MySQL/Postgres can."""
+    scenarios_by_db = {
+        "sales": {  # purged: stored position (lsn 10) is behind the retention floor (lsn 50)
+            "change_tables": [("dbo", "orders", "orders_CT")], "max_lsn": _lsn(100),
+            "min_lsn_by_instance": {"orders_CT": _lsn(50)},
+            "changes_by_instance": {}, "increment_lsn": lambda lsn: lsn,
+        },
+        "marketing": {  # healthy -- should still produce a real event this tick
+            "change_tables": [("dbo", "orders", "orders_CT")], "max_lsn": _lsn(200),
+            "min_lsn_by_instance": {"orders_CT": None},
+            "changes_by_instance": {"orders_ct": (["__$start_lsn", "__$seqval", "__$operation", "id"], [(_lsn(20), _lsn(20), 2, 2)])},
+            "increment_lsn": lambda lsn: _lsn(int.from_bytes(lsn, "big") + 1),
+        },
+    }
+    _install_fake_pymssql(monkeypatch, scenario=None, scenarios_by_db=scenarios_by_db)
+    sensor_def = _build_sensor(mod, database=None, databases=["sales", "marketing"], table_patterns=["dbo.orders"])
+    stored_cursor = json.dumps({"databases": {"sales": {"from_lsn": _lsn(10).hex()}, "marketing": {"from_lsn": None}}})
+    result = _eval(sensor_def, instance, cursor=stored_cursor)
+
+    cfg = result.run_requests[0].run_config["ops"]["config"]["config"]
+    assert cfg["event_count"] == 1
+    assert cfg["events"][0]["database"] == "marketing"
+    # sales' cursor is left untouched (still lsn 10, NOT advanced) since it errored --
+    # the next tick retries the same purged position and fails the same clear way again,
+    # rather than silently moving past data it never actually read.
+    new_cursor = json.loads(result.cursor)
+    assert new_cursor["databases"]["sales"]["from_lsn"] == _lsn(10).hex()
+    # marketing had no prior cursor -> on_first_run="start_now" (default) skips to its own
+    # max_lsn (200) and advances past it -- the fake cursor's scripted changes_by_instance
+    # rows are returned regardless of the from/to params the real query would otherwise
+    # filter by, which is fine here: this test only needs to prove marketing's own
+    # position neither inherited nor was blocked by sales' unrelated purge failure.
+    assert new_cursor["databases"]["marketing"]["from_lsn"] == _lsn(201).hex()
+
+
+def test_single_database_mode_cursor_shape_is_completely_unchanged(mod, instance, monkeypatch):
+    """Back-compat guarantee already covered by the pre-existing tests above (they all
+    still pass unmodified) -- this test just makes the guarantee explicit: the default
+    single-database path persists the exact flat {"from_lsn": ...} shape, never the
+    nested {"databases": {...}} shape multi-database mode uses."""
+    scenario = {
+        "change_tables": [("dbo", "orders", "orders_CT")], "max_lsn": _lsn(100),
+        "min_lsn_by_instance": {"orders_CT": None}, "changes_by_instance": {},
+        "increment_lsn": lambda lsn: lsn,
+    }
+    _install_fake_pymssql(monkeypatch, scenario)
+    sensor_def = _build_sensor(mod)
+    result = _eval(sensor_def, instance)
+    new_cursor = json.loads(result.cursor)
+    assert "from_lsn" in new_cursor
+    assert "databases" not in new_cursor

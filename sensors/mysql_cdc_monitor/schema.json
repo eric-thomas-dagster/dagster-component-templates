@@ -140,6 +140,15 @@
       "description": "When True (default), emit AssetMaterialization on the target asset key. External assets show healthy/green in the Dagster UI and downstream AutomationCondition.eager() fires naturally on parent updates. When False, emit AssetObservation -- free of Dagster+ credit charges, but downstream conditions that gate on ~any_deps_missing() (including eager()) will not fire.",
       "required": false,
       "default": true
+    },
+    "databases": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Databases",
+      "description": "MySQL schemas/databases to track from one sensor instance (e.g. ['sales', 'marketing']) -- one sensor watching several schemas, instead of one sensor per schema. MySQL's own binlog-protocol `only_tables` filter matches bare table names independent of `only_schemas` (a table named 'orders' in TWO tracked schemas both pass the same filter), so every event this sensor emits in this mode is tagged with its real `schema` (read from the row event itself, not guessed from the filter) alongside `table` -- the two schemas' same-named tables are never conflated. The binlog position is one global stream for the whole server regardless of how many schemas are tracked, so no per-schema cursor bookkeeping is needed (unlike slack_agent_request_sensor's per-channel cursor). Exactly one of database/databases must be set. When this is set, run_config/asset-metadata carries `databases` (the sorted list) instead of a single `database` string, and each event's `table` is schema-qualified ('schema.table').",
+      "required": false
     }
   }
 }

@@ -117,6 +117,15 @@
       "label": "Emit Materialization",
       "required": false,
       "type": "boolean"
+    },
+    "schema_names": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Schema Names",
+      "description": "Postgres schemas to track from one sensor instance (e.g. ['sales', 'marketing']), instead of one sensor per schema. table_patterns is resolved against pg_catalog.pg_tables independently per listed schema, and the union of resolved tables across every schema forms one shared publication/slot -- pgoutput's own wire protocol already tags every decoded change with its real schema (Relation.namespace), so two schemas' same-named tables are never conflated even though they share one publication. The slot's LSN position is one global stream for the whole publication regardless of how many schemas it covers, so no per-schema cursor bookkeeping is needed. Takes precedence over schema_name when set.",
+      "required": false
     }
   }
 }

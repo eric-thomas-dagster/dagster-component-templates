@@ -376116,15 +376116,40 @@
   },
   "MySQLCDCMonitorSensorComponent": {
     "deps_missing": false,
-    "doc": "Component for micro-batch MySQL CDC via the binary log (binlog).\n\nReads MySQL's replication stream from a stored file+position (or GTID\nset), classifies each row change as insert/update/delete, batches\neverything from one tick into a single RunRequest, and stops once the\nreader reports it has caught up to the server's current binlog\nposition -- it never blocks waiting for new events. Tracks exactly one\nschema per sensor instance; declare one sensor per schema if you need\nmore than one, since MySQL's own replication-protocol table/schema\nfilters match on bare names, not schema-qualified ones, and a single\n`database` field keeps that limitation from becoming a cross-schema\ncollision bug.\n\nExample:\n    ```yaml\n    type: dagster_community_components.MySQLCDCMonitorSensorComponent\n    attributes:\n      sensor_name: orders_cdc_sensor\n      host: db.internal\n      username: repl_user\n      password_env_var: MYSQL_REPL_PASSWORD\n      server_id: 1001\n      database: sales\n      table_patterns:\n        - orders\n        - order_items_*\n      job_name: apply_sales_cdc_job\n    ```\n",
+    "doc": "Component for micro-batch MySQL CDC via the binary log (binlog).\n\nReads MySQL's replication stream from a stored file+position (or GTID\nset), classifies each row change as insert/update/delete, batches\neverything from one tick into a single RunRequest, and stops once the\nreader reports it has caught up to the server's current binlog\nposition -- it never blocks waiting for new events. One sensor can\ntrack a single schema (`database`) or several at once (`databases`) --\nMySQL's own replication-protocol table/schema filters match bare names\nindependently, so in multi-schema mode every event is tagged with its\nreal schema (read from the wire protocol, not guessed) to keep two\nschemas' same-named tables from ever being conflated. One global binlog\nposition covers the whole server either way -- no per-schema cursor is\nneeded.\n\nExample:\n    ```yaml\n    type: dagster_community_components.MySQLCDCMonitorSensorComponent\n    attributes:\n      sensor_name: orders_cdc_sensor\n      host: db.internal\n      username: repl_user\n      password_env_var: MYSQL_REPL_PASSWORD\n      server_id: 1001\n      database: sales\n      table_patterns:\n        - orders\n        - order_items_*\n      job_name: apply_sales_cdc_job\n    ```\n",
     "module": "dagster_community_components.sensors.mysql_cdc_monitor.component",
     "schema": {
       "additionalProperties": false,
       "properties": {
         "database": {
-          "description": "Which MySQL schema/database to track. This sensor tracks exactly ONE schema -- declare one sensor per schema if you need more than one. (MySQL's own binlog-protocol table/schema filters match on bare names, not schema-qualified ones, so tracking several schemas from one sensor risks a table-name collision silently matching the wrong schema's table.)",
-          "title": "Database",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Database"
+        },
+        "databases": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Databases"
         },
         "default_status": {
           "default": "running",
@@ -376294,7 +376319,6 @@
         "host",
         "username",
         "server_id",
-        "database",
         "table_patterns",
         "job_name"
       ],
@@ -376309,6 +376333,7 @@
         "ssl_disabled",
         "server_id",
         "database",
+        "databases",
         "table_patterns",
         "job_name",
         "minimum_interval_seconds",
@@ -433239,7 +433264,7 @@
   },
   "PostgresCDCMonitorSensorComponent": {
     "deps_missing": false,
-    "doc": "Component for micro-batch PostgreSQL CDC via logical replication.\n\nReads a logical replication slot (creating the slot and publication if\nthey don't already exist, and keeping the publication's table list in\nsync with `table_patterns` every tick), classifies each row change as\ninsert/update/delete, batches everything from one tick into a single\nRunRequest, and consumes exactly what it batches -- the slot's own\nserver-side position is the position tracking (no separate stored\nfile+offset the way MySQL's binlog requires), but this sensor still\npeeks before it gets, so a crash while building the batch never loses\ndata: nothing is consumed from the slot until the RunRequest for that\nexact LSN range has already been constructed.\n\nExample:\n    ```yaml\n    type: dagster_community_components.PostgresCDCMonitorSensorComponent\n    attributes:\n      sensor_name: orders_cdc_sensor\n      host: db.internal\n      username: repl_user\n      password_env_var: POSTGRES_REPL_PASSWORD\n      database: sales\n      schema: public\n      slot_name: dagster_orders_slot\n      publication_name: dagster_orders_pub\n      table_patterns:\n        - orders\n        - order_items_*\n      job_name: apply_sales_cdc_job\n    ```\n",
+    "doc": "Component for micro-batch PostgreSQL CDC via logical replication.\n\nReads a logical replication slot (creating the slot and publication if\nthey don't already exist, and keeping the publication's table list in\nsync with `table_patterns` every tick), classifies each row change as\ninsert/update/delete, batches everything from one tick into a single\nRunRequest, and consumes exactly what it batches -- the slot's own\nserver-side position is the position tracking (no separate stored\nfile+offset the way MySQL's binlog requires), but this sensor still\npeeks before it gets, so a crash while building the batch never loses\ndata: nothing is consumed from the slot until the RunRequest for that\nexact LSN range has already been constructed.\n\nOne sensor can track a single schema (`schema`) or several at once\n(`schema_names`), sharing one publication/slot -- pgoutput's own wire\nprotocol tags every decoded change with its real schema\n(`Relation.namespace`, exposed as `msg.relation.qualified_name`), so two\nschemas' same-named tables are never conflated. The slot's LSN position\nis one global stream regardless of how many schemas it covers, so no\nper-schema cursor bookkeeping is needed.\n\nExample:\n    ```yaml\n    type: dagster_community_components.PostgresCDCMonitorSensorComponent\n    attributes:\n      sensor_name: orders_cdc_sensor\n      host: db.internal\n      username: repl_user\n      password_env_var: POSTGRES_REPL_PASSWORD\n      database: sales\n      schema: public\n      slot_name: dagster_orders_slot\n      publication_name: dagster_orders_pub\n      table_patterns:\n        - orders\n        - order_items_*\n      job_name: apply_sales_cdc_job\n    ```\n",
     "module": "dagster_community_components.sensors.postgres_cdc_monitor.component",
     "schema": {
       "additionalProperties": false,
@@ -433350,6 +433375,24 @@
           "title": "Schema",
           "type": "string"
         },
+        "schema_names": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Schema Names"
+        },
         "sensor_name": {
           "description": "Unique name for this sensor",
           "title": "Sensor Name",
@@ -433413,6 +433456,7 @@
         "password_env_var",
         "database",
         "schema_name",
+        "schema_names",
         "slot_name",
         "publication_name",
         "table_patterns",
@@ -482068,15 +482112,40 @@
   },
   "SQLServerCDCMonitorSensorComponent": {
     "deps_missing": false,
-    "doc": "Component for micro-batch SQL Server CDC via `cdc.fn_cdc_get_all_changes_*`.\n\nReads SQL Server's Change Data Capture change tables from a stored LSN\nposition, classifies each row change as insert/update/delete (with real\nbefore/after values for updates), batches everything from one tick into\na single RunRequest, and stops once it has caught up to\n`sys.fn_cdc_get_max_lsn()` -- it never blocks waiting for new events.\n\nExample:\n    ```yaml\n    type: dagster_community_components.SQLServerCDCMonitorSensorComponent\n    attributes:\n      sensor_name: orders_cdc_sensor\n      host: db.internal\n      username: cdc_reader\n      password_env_var: MSSQL_CDC_PASSWORD\n      database: sales\n      table_patterns:\n        - dbo.orders\n        - dbo.order_items_*\n      job_name: apply_sales_cdc_job\n    ```\n",
+    "doc": "Component for micro-batch SQL Server CDC via `cdc.fn_cdc_get_all_changes_*`.\n\nReads SQL Server's Change Data Capture change tables from a stored LSN\nposition, classifies each row change as insert/update/delete (with real\nbefore/after values for updates), batches everything from one tick into\na single RunRequest, and stops once it has caught up to\n`sys.fn_cdc_get_max_lsn()` -- it never blocks waiting for new events.\n\nOne sensor can track a single database (`database`) or several at once\n(`databases`). Unlike mysql_cdc_monitor/postgres_cdc_monitor (one global\nbinlog/slot position covers the whole server regardless of schema\ncount), SQL Server's LSNs are database-wide but NOT comparable across\ndatabases -- a position from one database means nothing in another.\nMulti-database mode therefore opens one connection and keeps one\nindependent LSN cursor PER tracked database (the same way\nslack_agent_request_sensor keeps one cursor per channel): one\ndatabase's purged-history failure never blocks or resets another\ndatabase's position.\n\nExample:\n    ```yaml\n    type: dagster_community_components.SQLServerCDCMonitorSensorComponent\n    attributes:\n      sensor_name: orders_cdc_sensor\n      host: db.internal\n      username: cdc_reader\n      password_env_var: MSSQL_CDC_PASSWORD\n      database: sales\n      table_patterns:\n        - dbo.orders\n        - dbo.order_items_*\n      job_name: apply_sales_cdc_job\n    ```\n",
     "module": "dagster_community_components.sensors.sqlserver_cdc_monitor.component",
     "schema": {
       "additionalProperties": false,
       "properties": {
         "database": {
-          "description": "Which SQL Server database to track. CDC must already be enabled on it (sys.sp_cdc_enable_db).",
-          "title": "Database",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Database"
+        },
+        "databases": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Databases"
         },
         "default_status": {
           "default": "running",
@@ -482245,7 +482314,6 @@
         "sensor_name",
         "host",
         "username",
-        "database",
         "table_patterns",
         "job_name"
       ],
@@ -482261,6 +482329,7 @@
         "encrypt",
         "trust_server_certificate",
         "database",
+        "databases",
         "table_patterns",
         "job_name",
         "minimum_interval_seconds",

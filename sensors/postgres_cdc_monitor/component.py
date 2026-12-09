@@ -46,7 +46,7 @@ import fnmatch
 import json
 from datetime import date, datetime
 from decimal import Decimal
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from dagster import (
     AssetKey,
@@ -106,6 +106,14 @@ class PostgresCDCMonitorSensorComponent(Component, Model, Resolvable):
     data: nothing is consumed from the slot until the RunRequest for that
     exact LSN range has already been constructed.
 
+    One sensor can track a single schema (`schema`) or several at once
+    (`schema_names`), sharing one publication/slot -- pgoutput's own wire
+    protocol tags every decoded change with its real schema
+    (`Relation.namespace`, exposed as `msg.relation.qualified_name`), so two
+    schemas' same-named tables are never conflated. The slot's LSN position
+    is one global stream regardless of how many schemas it covers, so no
+    per-schema cursor bookkeeping is needed.
+
     Example:
         ```yaml
         type: dagster_community_components.PostgresCDCMonitorSensorComponent
@@ -139,7 +147,27 @@ class PostgresCDCMonitorSensorComponent(Component, Model, Resolvable):
     schema_name: str = Field(
         default="public",
         alias="schema",
-        description="Postgres schema to track table_patterns against. One schema per sensor instance.",
+        description=(
+            "Postgres schema to track table_patterns against. Ignored when "
+            "schema_names (a list) is also set -- that takes precedence."
+        ),
+    )
+    schema_names: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Postgres schemas to track from one sensor instance (e.g. "
+            "['sales', 'marketing']), instead of one sensor per schema. "
+            "table_patterns is resolved against pg_catalog.pg_tables "
+            "independently per listed schema, and the union of resolved "
+            "tables across every schema forms one shared publication/slot "
+            "-- pgoutput's own wire protocol already tags every decoded "
+            "change with its real schema (Relation.namespace), so two "
+            "schemas' same-named tables are never conflated even though "
+            "they share one publication. The slot's LSN position is one "
+            "global stream for the whole publication regardless of how "
+            "many schemas it covers, so no per-schema cursor bookkeeping "
+            "is needed. Takes precedence over schema_name when set."
+        ),
     )
 
     slot_name: str = Field(
@@ -232,7 +260,7 @@ class PostgresCDCMonitorSensorComponent(Component, Model, Resolvable):
         username = self.username
         password_env_var = self.password_env_var
         database = self.database
-        schema_name = self.schema_name or "public"
+        schema_names_list: List[str] = list(self.schema_names) if self.schema_names else [self.schema_name or "public"]
         slot_name = self.slot_name
         publication_name = self.publication_name
         table_patterns = list(self.table_patterns or [])
@@ -283,21 +311,31 @@ class PostgresCDCMonitorSensorComponent(Component, Model, Resolvable):
             try:
                 with conn.cursor() as cur:
                     # ── Resolve table_patterns -> a concrete, exact-name list every
-                    # tick (not cached) ──────────────────────────────────────────
-                    cur.execute(
-                        "SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname = %s",
-                        (schema_name,),
-                    )
-                    all_tables = [row[0] for row in cur.fetchall()]
-                    resolved_tables = sorted({
-                        t for t in all_tables if any(fnmatch.fnmatch(t, p) for p in table_patterns)
-                    })
-                    if not resolved_tables:
+                    # tick (not cached), independently per configured schema -- a
+                    # pattern like 'orders' matches each tracked schema's own
+                    # 'orders' table separately; pgoutput's own Relation.namespace
+                    # (read per-event below via msg.relation.qualified_name) is
+                    # what keeps two schemas' same-named tables from ever being
+                    # conflated once they share one publication. ─────────────────
+                    resolved_by_schema: Dict[str, List[str]] = {}
+                    for sn in schema_names_list:
+                        cur.execute(
+                            "SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname = %s",
+                            (sn,),
+                        )
+                        all_tables = [row[0] for row in cur.fetchall()]
+                        resolved_by_schema[sn] = sorted({
+                            t for t in all_tables if any(fnmatch.fnmatch(t, p) for p in table_patterns)
+                        })
+                    if not any(resolved_by_schema.values()):
                         conn.close()
                         return SensorResult(
-                            skip_reason=f"No tables in schema '{schema_name}' matched table_patterns {table_patterns}"
+                            skip_reason=f"No tables in schema(s) {schema_names_list} matched table_patterns {table_patterns}"
                         )
-                    qualified_tables = [f'"{schema_name}"."{t}"' for t in resolved_tables]
+                    qualified_tables = [
+                        f'"{sn}"."{t}"' for sn, tables in resolved_by_schema.items() for t in tables
+                    ]
+                    resolved_tables = sorted({t for tables in resolved_by_schema.values() for t in tables})
 
                     # ── Ensure the replication slot exists ──────────────────────
                     cur.execute(
@@ -346,7 +384,7 @@ class PostgresCDCMonitorSensorComponent(Component, Model, Resolvable):
                                 (publication_name,),
                             )
                             current = {f"{r[0]}.{r[1]}" for r in cur.fetchall()}
-                            desired = {f"{schema_name}.{t}" for t in resolved_tables}
+                            desired = {f"{sn}.{t}" for sn, tables in resolved_by_schema.items() for t in tables}
                             to_add = desired - current
                             to_drop = current - desired
                             if to_add:
@@ -433,15 +471,21 @@ class PostgresCDCMonitorSensorComponent(Component, Model, Resolvable):
 
             context.log.info(
                 f"Postgres CDC: {len(events)} change(s) across {len(tables_seen)} table(s) "
-                f"in '{database}.{schema_name}' (insert={inserts} update={updates} delete={deletes})"
+                f"in '{database}' schema(s) {schema_names_list} (insert={inserts} update={updates} delete={deletes})"
             )
+
+            # Back-compat: single-schema mode (the default) keeps emitting the exact
+            # "schema": <str> shape this sensor has always produced. Multi-schema mode
+            # emits "schemas": <sorted list> instead, so an existing downstream
+            # consumer's schema never silently changes type under it.
+            schema_field = {"schemas": sorted(schema_names_list)} if len(schema_names_list) > 1 else {"schema": schema_names_list[0]}
 
             run_config = {
                 "ops": {
                     op_name: {
                         "config": {
                             "database": database,
-                            "schema": schema_name,
+                            **schema_field,
                             "tables": sorted(tables_seen),
                             "events": events,
                             "event_count": len(events),
@@ -457,7 +501,7 @@ class PostgresCDCMonitorSensorComponent(Component, Model, Resolvable):
                         asset_key=AssetKey.from_user_string(source_asset_key),
                         metadata={
                             "database": database,
-                            "schema": schema_name,
+                            **schema_field,
                             "tables": sorted(tables_seen),
                             "event_count": len(events),
                             "inserts": inserts,

@@ -34,8 +34,9 @@ def instance():
 # (so isinstance() checks in component.py behave identically to production),
 # with __init__ overridden to skip the real packet-parsing machinery. ──────
 class _FakeWriteRowsEvent(WriteRowsEvent):
-    def __init__(self, table, values):
+    def __init__(self, table, values, schema="sales"):
         self.table = table
+        self.schema = schema
         self._rows = [{"values": values}]
 
     @property
@@ -44,8 +45,9 @@ class _FakeWriteRowsEvent(WriteRowsEvent):
 
 
 class _FakeUpdateRowsEvent(UpdateRowsEvent):
-    def __init__(self, table, before_values, after_values):
+    def __init__(self, table, before_values, after_values, schema="sales"):
         self.table = table
+        self.schema = schema
         self._rows = [{"before_values": before_values, "after_values": after_values}]
 
     @property
@@ -54,8 +56,9 @@ class _FakeUpdateRowsEvent(UpdateRowsEvent):
 
 
 class _FakePartialUpdateRowsEvent(PartialUpdateRowsEvent):
-    def __init__(self, table, before_values, after_values):
+    def __init__(self, table, before_values, after_values, schema="sales"):
         self.table = table
+        self.schema = schema
         self._rows = [{"before_values": before_values, "after_values": after_values}]
 
     @property
@@ -64,8 +67,9 @@ class _FakePartialUpdateRowsEvent(PartialUpdateRowsEvent):
 
 
 class _FakeDeleteRowsEvent(DeleteRowsEvent):
-    def __init__(self, table, values):
+    def __init__(self, table, values, schema="sales"):
         self.table = table
+        self.schema = schema
         self._rows = [{"values": values}]
 
     @property
@@ -351,3 +355,59 @@ def test_jsonable_row_coerces_non_json_native_types(mod):
     assert out["blob"] == "hello"
     assert out["n"] == 3 and out["s"] == "x" and out["flag"] is True and out["none"] is None
     json.dumps(out)  # must actually be JSON-serializable
+
+
+# ── Multi-schema mode (`databases`) ─────────────────────────────────────────
+
+def test_exactly_one_of_database_or_databases_must_be_set(mod):
+    with pytest.raises(ValueError):
+        _component(mod, database="sales", databases=["sales", "marketing"])
+    with pytest.raises(ValueError):
+        mod.MySQLCDCMonitorSensorComponent(
+            sensor_name="cdc_sensor", host="db.internal", username="repl_user",
+            server_id=1001, table_patterns=["orders"], job_name="apply_cdc_job",
+        )  # neither database nor databases set
+
+
+def test_multi_schema_mode_passes_every_schema_to_only_schemas(mod, instance, monkeypatch):
+    _patch_mysql(monkeypatch, mod, tables=("orders",), events=[])
+    _tick(_component(mod, database=None, databases=["sales", "marketing"]), instance)
+    assert _FakeBinLogStreamReader.last_kwargs["only_schemas"] == ["sales", "marketing"]
+    assert _FakeBinLogStreamReader.last_kwargs["only_tables"] == ["orders"]
+
+
+def test_multi_schema_mode_tags_each_event_with_its_real_schema_not_the_filter(mod, instance, monkeypatch):
+    """The real reported risk: only_tables/only_schemas match bare names independently, so two
+    schemas' same-named 'orders' table could be conflated. Each event must carry the schema the
+    WIRE PROTOCOL actually reported (row_event.schema), proving same-named tables across
+    schemas are never merged into one ambiguous 'orders' entry."""
+    events = [
+        (_FakeWriteRowsEvent("orders", {"id": 1}, schema="sales"), "mysql-bin.000001", 100),
+        (_FakeWriteRowsEvent("orders", {"id": 1}, schema="marketing"), "mysql-bin.000001", 200),
+    ]
+    _patch_mysql(monkeypatch, mod, tables=("orders",), events=events)
+    result = _tick(_component(mod, database=None, databases=["sales", "marketing"]), instance)
+
+    config = result.run_requests[0].run_config["ops"]["config"]["config"]
+    assert config["databases"] == ["marketing", "sales"]
+    tables = {e["table"] for e in config["events"]}
+    assert tables == {"sales.orders", "marketing.orders"}  # qualified -- never conflated
+    schemas = {e["schema"] for e in config["events"]}
+    assert schemas == {"sales", "marketing"}
+    assert sorted(config["tables"]) == ["marketing.orders", "sales.orders"]
+
+
+def test_single_schema_mode_output_shape_is_completely_unchanged(mod, instance, monkeypatch):
+    """Back-compat guarantee: using the deprecated singular `database` field must produce the
+    EXACT same run_config/event shape as before multi-schema support existed -- bare table
+    names, a "database" string key, no "schema"/"databases" keys at all."""
+    events = [(_FakeWriteRowsEvent("orders", {"id": 1}), "mysql-bin.000001", 100)]
+    _patch_mysql(monkeypatch, mod, tables=("orders",), events=events)
+    result = _tick(_component(mod), instance)  # default: database="sales"
+
+    config = result.run_requests[0].run_config["ops"]["config"]["config"]
+    assert config["database"] == "sales"
+    assert "databases" not in config
+    assert config["tables"] == ["orders"]
+    assert config["events"][0]["table"] == "orders"
+    assert "schema" not in config["events"][0]

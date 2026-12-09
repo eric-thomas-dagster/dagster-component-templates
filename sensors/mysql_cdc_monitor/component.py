@@ -11,7 +11,7 @@ import fnmatch
 import json
 from datetime import date, datetime
 from decimal import Decimal
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from dagster import (
     AssetKey,
@@ -28,7 +28,7 @@ from dagster import (
     Model,
 )
 from dagster._core.definitions.sensor_definition import DefaultSensorStatus
-from pydantic import Field
+from pydantic import Field, model_validator
 
 
 def _jsonable(value):
@@ -71,12 +71,14 @@ class MySQLCDCMonitorSensorComponent(Component, Model, Resolvable):
     set), classifies each row change as insert/update/delete, batches
     everything from one tick into a single RunRequest, and stops once the
     reader reports it has caught up to the server's current binlog
-    position -- it never blocks waiting for new events. Tracks exactly one
-    schema per sensor instance; declare one sensor per schema if you need
-    more than one, since MySQL's own replication-protocol table/schema
-    filters match on bare names, not schema-qualified ones, and a single
-    `database` field keeps that limitation from becoming a cross-schema
-    collision bug.
+    position -- it never blocks waiting for new events. One sensor can
+    track a single schema (`database`) or several at once (`databases`) --
+    MySQL's own replication-protocol table/schema filters match bare names
+    independently, so in multi-schema mode every event is tagged with its
+    real schema (read from the wire protocol, not guessed) to keep two
+    schemas' same-named tables from ever being conflated. One global binlog
+    position covers the whole server either way -- no per-schema cursor is
+    needed.
 
     Example:
         ```yaml
@@ -117,16 +119,49 @@ class MySQLCDCMonitorSensorComponent(Component, Model, Resolvable):
         ),
     )
 
-    database: str = Field(
+    database: Optional[str] = Field(
+        default=None,
         description=(
-            "Which MySQL schema/database to track. This sensor tracks "
-            "exactly ONE schema -- declare one sensor per schema if you "
-            "need more than one. (MySQL's own binlog-protocol table/schema "
-            "filters match on bare names, not schema-qualified ones, so "
-            "tracking several schemas from one sensor risks a table-name "
-            "collision silently matching the wrong schema's table.)"
+            "Which MySQL schema/database to track. Deprecated in favor of "
+            "`databases` (which accepts a list) -- exactly one of the two "
+            "must be set. Kept for back-compat: an existing single-schema "
+            "YAML config and its persisted binlog/GTID cursor both keep "
+            "working unchanged, with the exact same event/run_config shape "
+            "as before (a bare `database` string, bare table names)."
         ),
     )
+    databases: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "MySQL schemas/databases to track from one sensor instance "
+            "(e.g. ['sales', 'marketing']) -- one sensor watching several "
+            "schemas, instead of one sensor per schema. MySQL's own "
+            "binlog-protocol `only_tables` filter matches bare table names "
+            "independent of `only_schemas` (a table named 'orders' in TWO "
+            "tracked schemas both pass the same filter), so every event "
+            "this sensor emits in this mode is tagged with its real "
+            "`schema` (read from the row event itself, not guessed from "
+            "the filter) alongside `table` -- the two schemas' same-named "
+            "tables are never conflated. The binlog position is one global "
+            "stream for the whole server regardless of how many schemas "
+            "are tracked, so no per-schema cursor bookkeeping is needed "
+            "(unlike slack_agent_request_sensor's per-channel cursor). "
+            "Exactly one of database/databases must be set. When this is "
+            "set, run_config/asset-metadata carries `databases` (the "
+            "sorted list) instead of a single `database` string, and each "
+            "event's `table` is schema-qualified ('schema.table')."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _check_exactly_one_database_field(self):
+        if bool(self.database) == bool(self.databases):
+            raise ValueError(
+                f"MySQLCDCMonitorSensorComponent {self.sensor_name!r}: exactly one of "
+                f"database (single, deprecated) or databases (list) must be set; "
+                f"got database={self.database!r}, databases={self.databases!r}."
+            )
+        return self
 
     table_patterns: List[str] = Field(
         description=(
@@ -232,7 +267,8 @@ class MySQLCDCMonitorSensorComponent(Component, Model, Resolvable):
         password_env_var = self.password_env_var
         ssl_disabled = self.ssl_disabled
         server_id = self.server_id
-        database = self.database
+        databases_list: List[str] = list(self.databases) if self.databases else [self.database]
+        multi_schema_mode = bool(self.databases)
         table_patterns = list(self.table_patterns or [])
         job_name = self.job_name
         minimum_interval_seconds = self.minimum_interval_seconds
@@ -294,7 +330,14 @@ class MySQLCDCMonitorSensorComponent(Component, Model, Resolvable):
             # Resolve table_patterns -> a concrete, exact-name list every tick (not
             # cached) by querying INFORMATION_SCHEMA directly -- the replication
             # protocol's own only_tables/only_schemas filters are exact-match only,
-            # they don't understand globs.
+            # they don't understand globs. Resolved per configured schema (not just
+            # once) so a pattern like 'orders' independently matches each tracked
+            # schema's own 'orders' table -- the union is what gets passed to
+            # only_tables below, with only_schemas scoping which schema(s) the
+            # library actually watches; row_event.schema (read per-event further
+            # down) is what disambiguates two schemas' same-named tables, not this
+            # resolution step.
+            resolved_by_schema: Dict[str, List[str]] = {}
             try:
                 info_conn = pymysql.connect(
                     host=host, port=port, user=username, password=password,
@@ -302,22 +345,24 @@ class MySQLCDCMonitorSensorComponent(Component, Model, Resolvable):
                 )
                 try:
                     with info_conn.cursor() as cur:
-                        cur.execute(
-                            "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = %s",
-                            (database,),
-                        )
-                        all_tables = [row[0] for row in cur.fetchall()]
+                        for db in databases_list:
+                            cur.execute(
+                                "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = %s",
+                                (db,),
+                            )
+                            all_tables = [row[0] for row in cur.fetchall()]
+                            resolved_by_schema[db] = sorted({
+                                t for t in all_tables if any(fnmatch.fnmatch(t, p) for p in table_patterns)
+                            })
                 finally:
                     info_conn.close()
             except Exception as e:
-                return SensorResult(skip_reason=f"Failed to resolve tables in schema '{database}': {e}")
+                return SensorResult(skip_reason=f"Failed to resolve tables in schema(s) {databases_list}: {e}")
 
-            resolved_tables = sorted({
-                t for t in all_tables if any(fnmatch.fnmatch(t, p) for p in table_patterns)
-            })
+            resolved_tables = sorted({t for tables in resolved_by_schema.values() for t in tables})
             if not resolved_tables:
                 return SensorResult(
-                    skip_reason=f"No tables in schema '{database}' matched table_patterns {table_patterns}"
+                    skip_reason=f"No tables in schema(s) {databases_list} matched table_patterns {table_patterns}"
                 )
 
             # ── Stored position ──────────────────────────────────────────
@@ -353,7 +398,7 @@ class MySQLCDCMonitorSensorComponent(Component, Model, Resolvable):
             reader_kwargs = dict(
                 connection_settings=connection_settings,
                 server_id=server_id,
-                only_schemas=[database],
+                only_schemas=databases_list,
                 only_tables=resolved_tables,
                 only_events=only_events,
                 blocking=False,  # catch-up-and-stop, not a long-running stream
@@ -436,15 +481,25 @@ class MySQLCDCMonitorSensorComponent(Component, Model, Resolvable):
                             op, before, after = "delete", row.get("values"), None
                             deletes += 1
 
-                        events.append({
-                            "table": row_event.table,
+                        # Back-compat: single-schema mode keeps the exact bare "table" shape
+                        # this sensor has always emitted. Multi-schema mode qualifies it with
+                        # the event's OWN real schema (row_event.schema, read from the wire
+                        # protocol's table_map, never guessed from the filter list) so two
+                        # tracked schemas' same-named tables can never be conflated -- the real
+                        # risk only_tables/only_schemas' independent bare-name matching allows.
+                        table_label = f"{row_event.schema}.{row_event.table}" if multi_schema_mode else row_event.table
+                        event = {
+                            "table": table_label,
                             "_cdc_op": op,
                             "before": _jsonable_row(before),
                             "after": _jsonable_row(after),
                             "log_file": stream.log_file,
                             "log_pos": stream.log_pos,
-                        })
-                        tables_seen.add(row_event.table)
+                        }
+                        if multi_schema_mode:
+                            event["schema"] = row_event.schema
+                        events.append(event)
+                        tables_seen.add(table_label)
 
                     new_log_file = stream.log_file
                     new_log_pos = stream.log_pos
@@ -487,14 +542,19 @@ class MySQLCDCMonitorSensorComponent(Component, Model, Resolvable):
 
             context.log.info(
                 f"MySQL CDC: {len(events)} change(s) across {len(tables_seen)} table(s) "
-                f"in '{database}' (insert={inserts} update={updates} delete={deletes})"
+                f"in {databases_list!r} (insert={inserts} update={updates} delete={deletes})"
             )
+
+            # Back-compat: single-schema mode emits the exact "database": <str> shape this
+            # sensor has always produced. Multi-schema mode emits "databases": <sorted list>
+            # instead, so an existing downstream consumer's schema never silently changes type.
+            database_field = {"databases": sorted(databases_list)} if multi_schema_mode else {"database": databases_list[0]}
 
             run_config = {
                 "ops": {
                     op_name: {
                         "config": {
-                            "database": database,
+                            **database_field,
                             "tables": sorted(tables_seen),
                             "events": events,
                             "event_count": len(events),
@@ -509,7 +569,7 @@ class MySQLCDCMonitorSensorComponent(Component, Model, Resolvable):
                     _event_cls(
                         asset_key=AssetKey.from_user_string(source_asset_key),
                         metadata={
-                            "database": database,
+                            **database_field,
                             "tables": sorted(tables_seen),
                             "event_count": len(events),
                             "inserts": inserts,

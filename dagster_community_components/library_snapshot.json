@@ -192273,6 +192273,24 @@
           "default": 1,
           "title": "Required Approvers"
         },
+        "response_options": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Response Options"
+        },
         "smtp_password_env_var": {
           "anyOf": [
             {
@@ -192442,6 +192460,7 @@
         "oauth_refresh_token_env_var",
         "approve_keyword",
         "reject_keyword",
+        "response_options",
         "required_approvers",
         "approver_allowlist",
         "timeout_hours",
@@ -271723,6 +271742,22 @@
           "title": "Ge Context Root Dir",
           "type": "string"
         },
+        "gx_version": {
+          "anyOf": [
+            {
+              "enum": [
+                "legacy",
+                "v1"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "legacy",
+          "title": "Gx Version"
+        },
         "severity_override": {
           "anyOf": [
             {
@@ -271734,6 +271769,123 @@
           ],
           "default": null,
           "title": "Severity Override"
+        },
+        "v1_batch_definition_name": {
+          "default": "whole_dataframe",
+          "title": "V1 Batch Definition Name",
+          "type": "string"
+        },
+        "v1_cloud_access_token_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "V1 Cloud Access Token Env Var",
+          "ui:widget": "env_var"
+        },
+        "v1_cloud_base_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "V1 Cloud Base Url"
+        },
+        "v1_cloud_organization_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "V1 Cloud Organization Id"
+        },
+        "v1_context_mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "ephemeral",
+                "file",
+                "cloud"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "ephemeral",
+          "title": "V1 Context Mode"
+        },
+        "v1_context_root_dir": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "V1 Context Root Dir"
+        },
+        "v1_data_asset_name": {
+          "default": "dagster_dataframe_asset",
+          "title": "V1 Data Asset Name",
+          "type": "string"
+        },
+        "v1_datasource_name": {
+          "default": "dagster_pandas_datasource",
+          "title": "V1 Datasource Name",
+          "type": "string"
+        },
+        "v1_expectation_suite_name": {
+          "default": "dagster_suite",
+          "title": "V1 Expectation Suite Name",
+          "type": "string"
+        },
+        "v1_expectations": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "V1 Expectations"
+        },
+        "v1_upstream_asset_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "V1 Upstream Asset Key"
         }
       },
       "required": [
@@ -271752,7 +271904,19 @@
         "data_asset_name",
         "expectation_suite_name",
         "severity_override",
-        "data_connector_name"
+        "data_connector_name",
+        "gx_version",
+        "v1_upstream_asset_key",
+        "v1_context_mode",
+        "v1_context_root_dir",
+        "v1_cloud_organization_id",
+        "v1_cloud_access_token_env_var",
+        "v1_cloud_base_url",
+        "v1_datasource_name",
+        "v1_data_asset_name",
+        "v1_batch_definition_name",
+        "v1_expectation_suite_name",
+        "v1_expectations"
       ],
       "x-app-managed": true
     },
@@ -314986,6 +315150,25 @@
     "schema": {
       "additionalProperties": false,
       "properties": {
+        "asset_checks": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Checks"
+        },
         "asset_name": {
           "description": "Dagster asset name",
           "title": "Asset Name",
@@ -315431,6 +315614,18 @@
           "default": 25,
           "title": "Preview Rows"
         },
+        "replace_partition": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Replace Partition"
+        },
         "resource_key": {
           "anyOf": [
             {
@@ -315563,6 +315758,8 @@
         "table_name",
         "schema_name",
         "if_exists",
+        "replace_partition",
+        "asset_checks",
         "max_messages",
         "poll_timeout_seconds",
         "security_protocol",
@@ -430618,6 +430815,44 @@
           "default": null,
           "title": "Callable Path"
         },
+        "check_specs": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Check Specs"
+        },
+        "config_schema": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Config Schema"
+        },
         "cwd": {
           "anyOf": [
             {
@@ -430659,6 +430894,18 @@
           ],
           "default": null,
           "title": "Description"
+        },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
         },
         "env_vars": {
           "anyOf": [
@@ -430750,6 +430997,115 @@
           ],
           "default": null,
           "title": "Owners"
+        },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_dimensions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Dimensions"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
         },
         "pool": {
           "anyOf": [
@@ -430919,6 +431275,17 @@
         "env_vars",
         "cwd",
         "extras",
+        "config_schema",
+        "check_specs",
+        "partition_type",
+        "partition_start",
+        "partition_values",
+        "dynamic_partition_name",
+        "partition_dimensions",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
         "group_name",
         "description",
         "deps",
@@ -539364,6 +539731,84 @@
       "tags": []
     }
   },
+  "SqlCheckComponent": {
+    "deps_missing": false,
+    "doc": "Run a SQL query; fail if the first row's values aren't all truthy (Airflow `SQLCheckOperator` parity).\n\n`SELECT COUNT(*) FROM foo` fails only if the count is 0. `SELECT a, b FROM foo LIMIT 1`\nfails if either `a` or `b` is falsy (0, '', NULL, false). Zero rows returned is always\na failure, not a pass.\n\nExample:\n    ```yaml\n    type: dagster_community_components.SqlCheckComponent\n    attributes:\n      asset_key: warehouse/orders\n      connection_string_env_var: DATABASE_URL\n      sql: \"SELECT COUNT(*) = 0 FROM orders WHERE status = 'error' AND dt = '{partition_date}'\"\n    ```\n",
+    "module": "dagster_community_components.asset_checks.sql_check.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_key": {
+          "description": "Asset key to attach this check to (slash- or dot-separated path).",
+          "title": "Asset Key",
+          "type": "string"
+        },
+        "connection_string_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Connection String Env Var",
+          "ui:widget": "env_var"
+        },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
+        "severity_override": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Severity Override"
+        },
+        "sql": {
+          "description": "SQL to execute. The check fails if the first returned row has any falsy value (Python bool() casting: False, 0, '', [], {}, NULL/None), or if zero rows are returned. {partition_key}/{partition_date}/{partition_start}/{partition_end} tokens are substituted on a partitioned run.",
+          "title": "Sql",
+          "type": "string"
+        }
+      },
+      "required": [
+        "asset_key",
+        "sql"
+      ],
+      "title": "SQL Check",
+      "type": "object",
+      "ui:order": [
+        "asset_key",
+        "sql",
+        "connection_string_env_var",
+        "resource_key",
+        "severity_override"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
   "SqlCommandJobComponent": {
     "deps_missing": false,
     "doc": "Execute a SQL maintenance command (VACUUM, ANALYZE, REFRESH MATERIALIZED VIEW, etc.) \u2014 no asset.",
@@ -540059,10 +540504,70 @@
     "schema": {
       "additionalProperties": false,
       "properties": {
+        "asset_description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Description"
+        },
+        "asset_group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Group Name"
+        },
         "asset_key": {
           "description": "Asset key of the ExternalSqlAsset to observe",
           "title": "Asset Key",
           "type": "string"
+        },
+        "asset_kinds": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Kinds"
+        },
+        "asset_owners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Owners"
         },
         "check_interval_seconds": {
           "anyOf": [
@@ -540082,6 +540587,30 @@
           "type": "string",
           "ui:widget": "env_var"
         },
+        "declare_asset": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Declare Asset"
+        },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
         "emit_materialization": {
           "anyOf": [
             {
@@ -540093,6 +540622,18 @@
           ],
           "default": true,
           "title": "Emit Materialization"
+        },
+        "partition_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Column"
         },
         "resource_key": {
           "anyOf": [
@@ -540145,9 +540686,16 @@
         "table_name",
         "connection_string_env_var",
         "watermark_column",
+        "partition_column",
+        "dynamic_partition_name",
         "check_interval_seconds",
         "resource_key",
-        "emit_materialization"
+        "emit_materialization",
+        "declare_asset",
+        "asset_description",
+        "asset_group_name",
+        "asset_owners",
+        "asset_kinds"
       ],
       "x-app-managed": true
     },

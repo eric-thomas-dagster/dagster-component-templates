@@ -4,9 +4,9 @@ Triggers an [Anomalo](https://www.anomalo.com/) check run for a table, polls for
 
 Anomalo owns the check logic (data-quality rules configured in the Anomalo UI); Dagster triggers execution and surfaces pass/fail results — the same pattern as `monte_carlo_check`, `soda_check`, and `enhanced_data_quality_checks`.
 
-## API note — read before production use
+## API contract
 
-Anomalo's API reference is gated to customers; no public OpenAPI spec is published. This component targets the publicly-known `/api/public/v1/` REST surface (the same base path the official [`anomalo` Python client](https://pypi.org/project/anomalo/) and a third-party-derived OpenAPI listing both point at) with a standard `Authorization: Bearer <token>` header and the `ANOMALO_INSTANCE_HOST`-style instance URL convention the official client itself uses. The exact trigger/poll/results endpoint paths and JSON field names are a **best-effort reconstruction, not confirmed against Anomalo's real customer-only reference** — verify them against your own Anomalo instance's documentation (or by inspecting requests the official `anomalo` Python client makes) before depending on this in production. Result parsing is written defensively (accepts a few plausible key-name variants for status/pass-fail) for exactly this reason.
+Anomalo's API reference is gated to customers; no public OpenAPI spec is published. This component's request/response shapes are instead confirmed directly against the real, official [`anomalo` Python client](https://pypi.org/project/anomalo/) (its `client.py` source was downloaded and read directly) — the same client Anomalo's own official [Airflow provider](https://github.com/anomalo-hq/anomalo-airflow-provider) delegates all HTTP work to. Confirmed details: auth is `X-Anomalo-Token: <token>` by default (the client's own `legacy_auth=True` default — not `Authorization: Bearer`, which the client only sends when a caller explicitly opts into `legacy_auth=False`); every call resolves a table via `GET /api/public/v1/get_table_information` first (the table name must be fully qualified, `warehouse.schema.table`), then triggers via `POST /api/public/v1/run_checks` (returning `run_checks_job_id`); polling and final results both come from the same `GET /api/public/v1/get_run_result` call — each `check_runs[]` entry carries its own `results_pending` (polled) and `results.success` (pass/fail), matched back to this component's `check_ids` by each entry's own `check_id` field.
 
 ## Required packages
 
@@ -24,17 +24,23 @@ requests
 |---|---|---|
 | `asset_key` | `str` | Asset key to attach these checks to |
 | `instance_host_env_var` | `str` | Env var with the Anomalo instance URL (e.g. 'https://yourco.anomalo.com'), same convention the official anomalo Python client's own ANOMALO_INSTANCE_HOST uses. |
-| `api_token_env_var` | `str` | Env var with the Anomalo API token (sent as 'Authorization: Bearer <token>'). |
-| `table_name` | `str` | Table name to run checks against, as Anomalo identifies it. |
-| `check_ids` | `List[str]` | Anomalo check IDs to trigger and report — one AssetCheckResult is emitted per id. |
+| `api_token_env_var` | `str` | Env var with the Anomalo API token, sent as 'X-Anomalo-Token: <token>' -- the official anomalo Python client's own default auth header (its legacy_auth=True default; it only sends 'Authorization: Bearer' when a caller ex… _(full docs in schema.json + component README)_ |
+| `table_name` | `str` | Fully-qualified table name, 'warehouse.schema.table' (must have at least 2 dots) -- the official anomalo client itself requires this exact shape to resolve a table without also passing a separate warehouse_id. |
+| `check_ids` | `List[str]` | Anomalo check IDs to trigger and report -- one AssetCheckResult is emitted per id. |
 
 ### Execution
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `must_pass` | `bool` | `true` | When true (default), a failed/anomalous check is a BLOCKING asset check failure. When false, it's reported but non-blocking. |
 | `poll_interval_seconds` | `float` | `5.0` | Seconds between run-status polls. |
 | `timeout_seconds` | `int` | `300` | Max seconds to wait for the check run to complete. |
+
+### Other
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `run_date` | `str` | — | ISO date (YYYY-MM-DD) identifying which interval to run checks against (Anomalo's own 'interval_id'). Defaults to yesterday (UTC), matching the official Airflow provider's own default. |
+| `must_pass` | `bool` | `true` | When true (default), a failed/anomalous check is a BLOCKING asset check failure. When false, it's reported but non-blocking. |
 
 [//]: # (FIELDS:END)
 

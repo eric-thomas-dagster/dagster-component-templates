@@ -3,7 +3,8 @@ attributes:
   asset_key: warehouse/orders
   instance_host_env_var: ANOMALO_INSTANCE_HOST
   api_token_env_var: ANOMALO_API_TOKEN
-  table_name: warehouse.orders
+  table_name: warehouse.public.orders
   check_ids: ["1234", "5678"]
+  run_date: "2026-12-08"
   must_pass: true
   timeout_seconds: 300

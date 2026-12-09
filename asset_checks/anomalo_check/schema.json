@@ -26,14 +26,14 @@
     "api_token_env_var": {
       "type": "string",
       "label": "Api Token Env Var",
-      "description": "Env var with the Anomalo API token (sent as 'Authorization: Bearer <token>').",
+      "description": "Env var with the Anomalo API token, sent as 'X-Anomalo-Token: <token>' -- the official anomalo Python client's own default auth header (its legacy_auth=True default; it only sends 'Authorization: Bearer' when a caller explicitly opts into legacy_auth=False).",
       "required": true,
       "ui:widget": "env_var"
     },
     "table_name": {
       "type": "string",
       "label": "Table Name",
-      "description": "Table name to run checks against, as Anomalo identifies it.",
+      "description": "Fully-qualified table name, 'warehouse.schema.table' (must have at least 2 dots) -- the official anomalo client itself requires this exact shape to resolve a table without also passing a separate warehouse_id.",
       "required": true
     },
     "check_ids": {
@@ -42,6 +42,12 @@
       "label": "Check Ids",
       "description": "Anomalo check IDs to trigger and report -- one AssetCheckResult is emitted per id.",
       "required": true
+    },
+    "run_date": {
+      "type": "string",
+      "label": "Run Date",
+      "description": "ISO date (YYYY-MM-DD) identifying which interval to run checks against (Anomalo's own 'interval_id'). Defaults to yesterday (UTC), matching the official Airflow provider's own default.",
+      "required": false
     },
     "must_pass": {
       "type": "boolean",

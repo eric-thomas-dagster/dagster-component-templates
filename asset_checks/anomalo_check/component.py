@@ -8,20 +8,33 @@ Anomalo owns the check logic (data-quality rules configured in the Anomalo UI);
 Dagster triggers execution and surfaces results -- the same pattern as
 monte_carlo_check, soda_check, and enhanced_data_quality_checks.
 
-API note -- read before relying on this in production: Anomalo's API reference
-is gated to customers (no public OpenAPI spec is published). This component
-targets the publicly-known `/api/public/v1/` REST surface (the same base path
-the official `anomalo` Python client -- https://pypi.org/project/anomalo/ --
-and a third-party-derived OpenAPI listing both point at) with a standard
-`Authorization: Bearer <token>` header and the `ANOMALO_INSTANCE_HOST`-style
-instance URL convention the official client itself uses. The exact trigger/
-poll/results endpoint paths and JSON field names below are a best-effort
-reconstruction, NOT confirmed against Anomalo's real customer-only reference --
-verify them against your own Anomalo instance's documentation (or by
-inspecting requests the official `anomalo` Python client makes) before
-depending on this in production. The result-parsing code below is written
-defensively (accepts a few plausible key-name variants for status/pass-fail)
-for exactly this reason.
+API contract -- confirmed against the REAL, official `anomalo` Python client
+(PyPI package `anomalo`, downloaded and read directly -- `anomalo/client.py`'s
+`Client.__init__`/`_api_call`/`get_table_information`/`run_checks`/
+`get_run_result`), the same client Anomalo's own official Airflow provider
+(https://github.com/anomalo-hq/anomalo-airflow-provider) delegates all HTTP
+work to. This replaces an earlier best-effort reconstruction that had two real
+mistakes the real client exposed: (1) auth is `X-Anomalo-Token: <token>` by
+default (`legacy_auth=True`, the client's own default -- NOT `Authorization:
+Bearer <token>`, which the client only sends when a caller explicitly opts
+into `legacy_auth=False`), and (2) there is no bare "trigger by table_name"
+endpoint -- every real call goes through `GET .../get_table_information` to
+resolve a numeric `table_id` first (table_name must be fully qualified
+`warehouse.schema.table`, confirmed by the client's own validation: fewer than
+two dots raises `RuntimeError`), then `POST .../run_checks` with that
+`table_id` (+ `interval_id`, `check_ids`), returning `run_checks_job_id` (not
+`run_id`/`id`). Polling and results both come from the SAME endpoint,
+`GET .../get_run_result?run_checks_job_id=...` -- there is no separate
+"status" endpoint or "results" endpoint; a `check_runs` list is returned
+immediately, and each entry's own `results_pending` boolean is what's polled
+(not a top-level run status field). Per-check pass/fail is each check_run's
+`results.success` boolean. The `check_id` field (confirmed as a real field
+name elsewhere in the official package, `cli/state/api.py`) is how each
+check_run is matched back to one of this component's configured `check_ids`
+-- distinct from `run_config._metadata.check_type`, which the Airflow
+provider's own `AnomaloPassFailOperator` matches on for a different purpose
+(gating by check TYPE across a whole run, not targeting specific check
+instances the way this component's `check_ids` does).
 """
 import time
 from typing import Any, Dict, List, Optional
@@ -29,10 +42,6 @@ from typing import Any, Dict, List, Optional
 import dagster as dg
 import requests
 from pydantic import Field
-
-
-_TERMINAL_SUCCESS = {"complete", "completed", "succeeded", "success", "done"}
-_TERMINAL_FAILURE = {"failed", "error", "errored", "cancelled", "canceled"}
 
 
 def _resolve_env(env_var: str, what: str) -> str:
@@ -44,25 +53,10 @@ def _resolve_env(env_var: str, what: str) -> str:
     return value
 
 
-def _run_status(payload: Dict[str, Any]) -> str:
-    """Anomalo's run-status field name isn't confirmed -- accept the plausible variants."""
-    for key in ("status", "state", "run_status"):
-        if key in payload and payload[key]:
-            return str(payload[key]).lower()
-    return ""
+def _default_run_date() -> str:
+    from datetime import datetime, timedelta, timezone
 
-
-def _check_passed(result: Dict[str, Any]) -> Optional[bool]:
-    """Anomalo's per-check pass/fail field name isn't confirmed -- accept the plausible variants.
-    Returns None when no recognizable pass/fail field is present (treated as a hard failure by
-    the caller, since silently defaulting to "passed" on an unparseable result would be unsafe)."""
-    for key in ("passed", "is_passing", "success"):
-        if key in result:
-            return bool(result[key])
-    for key in ("is_anomaly", "has_issues", "failed"):
-        if key in result:
-            return not bool(result[key])
-    return None
+    return (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d")
 
 
 class AnomaloCheckComponent(dg.Component, dg.Model, dg.Resolvable):
@@ -76,8 +70,9 @@ class AnomaloCheckComponent(dg.Component, dg.Model, dg.Resolvable):
           asset_key: warehouse/orders
           instance_host_env_var: ANOMALO_INSTANCE_HOST
           api_token_env_var: ANOMALO_API_TOKEN
-          table_name: warehouse.orders
+          table_name: warehouse.public.orders
           check_ids: ["1234", "5678"]
+          run_date: "2026-12-08"
           must_pass: true
         ```
     """
@@ -89,11 +84,24 @@ class AnomaloCheckComponent(dg.Component, dg.Model, dg.Resolvable):
         json_schema_extra={"ui:widget": "env_var"},
     )
     api_token_env_var: str = Field(
-        description="Env var with the Anomalo API token (sent as 'Authorization: Bearer <token>').",
+        description="Env var with the Anomalo API token, sent as 'X-Anomalo-Token: <token>' -- "
+                    "the official anomalo Python client's own default auth header (its "
+                    "legacy_auth=True default; it only sends 'Authorization: Bearer' when a "
+                    "caller explicitly opts into legacy_auth=False).",
         json_schema_extra={"ui:widget": "env_var"},
     )
-    table_name: str = Field(description="Table name to run checks against, as Anomalo identifies it.")
+    table_name: str = Field(
+        description="Fully-qualified table name, 'warehouse.schema.table' (must have at least 2 "
+                    "dots) -- the official anomalo client itself requires this exact shape to "
+                    "resolve a table without also passing a separate warehouse_id."
+    )
     check_ids: List[str] = Field(description="Anomalo check IDs to trigger and report -- one AssetCheckResult is emitted per id.")
+    run_date: Optional[str] = Field(
+        default=None,
+        description="ISO date (YYYY-MM-DD) identifying which interval to run checks against "
+                    "(Anomalo's own 'interval_id'). Defaults to yesterday (UTC), matching the "
+                    "official Airflow provider's own default.",
+    )
     must_pass: bool = Field(default=True, description="When true (default), a failed/anomalous check is a BLOCKING asset check failure. When false, it's reported but non-blocking.")
     poll_interval_seconds: float = Field(default=5.0, description="Seconds between run-status polls.")
     timeout_seconds: int = Field(default=300, description="Max seconds to wait for the check run to complete.")
@@ -125,22 +133,50 @@ class AnomaloCheckComponent(dg.Component, dg.Model, dg.Resolvable):
             description=f"Anomalo run — {len(specs)} check(s) against {self.table_name}",
         )
         def anomalo_checks(context):
+            if _self.table_name.count(".") < 2:
+                # Matches the official anomalo client's own validation in get_table_information:
+                # a table_name with fewer than 2 dots is rejected without a warehouse_id.
+                for check_id in _self.check_ids:
+                    yield AssetCheckResult(
+                        check_name=f"anomalo_check_{check_id}",
+                        asset_key=asset_key,
+                        passed=False,
+                        severity=severity,
+                        metadata={"error": f"table_name {_self.table_name!r} must be fully qualified as 'warehouse.schema.table'"},
+                    )
+                return
+
             host = _resolve_env(_self.instance_host_env_var, "Anomalo instance host").rstrip("/")
             token = _resolve_env(_self.api_token_env_var, "Anomalo API token")
-            headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+            headers = {"X-Anomalo-Token": token}
+            base = f"{host}/api/public/v1"
+            run_date = _self.run_date or _default_run_date()
 
             try:
+                table_resp = requests.get(f"{base}/get_table_information", headers=headers, params={"table_name": _self.table_name}, timeout=30)
+                table_resp.raise_for_status()
+                table_id = table_resp.json().get("id")
+                if not table_id:
+                    raise ValueError(f"get_table_information response had no 'id': {table_resp.json()!r}")
+
                 trigger_resp = requests.post(
-                    f"{host}/api/public/v1/checks/run",
+                    f"{base}/run_checks",
                     headers=headers,
-                    json={"table_name": _self.table_name, "check_ids": _self.check_ids},
+                    json={
+                        "table_id": table_id,
+                        "interval_id": run_date,
+                        "check_ids": [int(c) if str(c).isdigit() else c for c in _self.check_ids],
+                        "force": False,
+                        "respect_data_freshness_gate": False,
+                        "execution_priority": "high",
+                    },
                     timeout=30,
                 )
                 trigger_resp.raise_for_status()
                 trigger_payload = trigger_resp.json()
-                run_id = trigger_payload.get("run_id") or trigger_payload.get("id")
-                if not run_id:
-                    raise ValueError(f"Anomalo trigger response had no run_id/id: {trigger_payload!r}")
+                job_id = trigger_payload.get("run_checks_job_id")
+                if not job_id:
+                    raise ValueError(f"run_checks response had no 'run_checks_job_id': {trigger_payload!r}")
             except Exception as e:  # noqa: BLE001 -- surface as a real failed check, not a crashed step
                 for check_id in _self.check_ids:
                     yield AssetCheckResult(
@@ -152,77 +188,66 @@ class AnomaloCheckComponent(dg.Component, dg.Model, dg.Resolvable):
                     )
                 return
 
-            context.log.info(f"Anomalo check run triggered against {_self.table_name!r}. run_id={run_id}")
+            context.log.info(f"Anomalo check run triggered against {_self.table_name!r} (interval_id={run_date}). run_checks_job_id={job_id}")
 
             elapsed = 0.0
-            status = ""
-            run_payload: Dict[str, Any] = {}
+            check_runs: List[Dict[str, Any]] = []
+            still_pending = True
             while elapsed < _self.timeout_seconds:
                 time.sleep(_self.poll_interval_seconds)
                 elapsed += _self.poll_interval_seconds
                 try:
-                    status_resp = requests.get(f"{host}/api/public/v1/check_runs/{run_id}", headers=headers, timeout=30)
-                    status_resp.raise_for_status()
-                    run_payload = status_resp.json()
-                    status = _run_status(run_payload)
+                    result_resp = requests.get(
+                        f"{base}/get_run_result", headers=headers,
+                        params={"run_checks_job_id": job_id, "include_mc_fields": False}, timeout=30,
+                    )
+                    result_resp.raise_for_status()
+                    check_runs = result_resp.json().get("check_runs") or []
                 except Exception as e:
                     context.log.warning(f"Anomalo poll error: {e}")
                     continue
-                if status in _TERMINAL_SUCCESS or status in _TERMINAL_FAILURE:
+                # Matches the official Airflow provider's own AnomaloJobCompleteSensor: a run is
+                # done once no check_run in the response still has results_pending=true. There is
+                # no separate top-level run-status field.
+                still_pending = any(bool(cr.get("results_pending")) for cr in check_runs)
+                if not still_pending:
                     break
 
-            if status not in _TERMINAL_SUCCESS and status not in _TERMINAL_FAILURE:
+            if still_pending:
                 for check_id in _self.check_ids:
                     yield AssetCheckResult(
                         check_name=f"anomalo_check_{check_id}",
                         asset_key=asset_key,
                         passed=False,
                         severity=severity,
-                        metadata={"error": f"Timed out after {_self.timeout_seconds}s", "run_id": run_id, "last_status": status},
+                        metadata={"error": f"Timed out after {_self.timeout_seconds}s waiting for results_pending to clear", "run_checks_job_id": job_id},
                     )
                 return
 
-            try:
-                results_resp = requests.get(f"{host}/api/public/v1/check_runs/{run_id}/results", headers=headers, timeout=30)
-                results_resp.raise_for_status()
-                results_payload = results_resp.json()
-                results = results_payload.get("results", results_payload) if isinstance(results_payload, dict) else results_payload
-            except Exception as e:
-                for check_id in _self.check_ids:
-                    yield AssetCheckResult(
-                        check_name=f"anomalo_check_{check_id}",
-                        asset_key=asset_key,
-                        passed=False,
-                        severity=severity,
-                        metadata={"error": f"Failed to read Anomalo check results: {e}", "run_id": run_id},
-                    )
-                return
-
-            results_by_check_id = {
-                str(r.get("check_id") or r.get("id")): r for r in results if isinstance(r, dict)
-            }
+            results_by_check_id = {str(cr.get("check_id")): cr for cr in check_runs}
             for check_id in _self.check_ids:
-                result = results_by_check_id.get(str(check_id))
-                if result is None:
+                check_run = results_by_check_id.get(str(check_id))
+                if check_run is None:
                     yield AssetCheckResult(
                         check_name=f"anomalo_check_{check_id}",
                         asset_key=asset_key,
                         passed=False,
                         severity=severity,
-                        metadata={"error": "No result returned by Anomalo for this check_id", "run_id": run_id},
+                        metadata={"error": "No check_run returned by Anomalo for this check_id", "run_checks_job_id": job_id},
                     )
                     continue
-                passed = _check_passed(result)
+                passed = bool((check_run.get("results") or {}).get("success"))
                 yield AssetCheckResult(
                     check_name=f"anomalo_check_{check_id}",
                     asset_key=asset_key,
-                    passed=bool(passed),
+                    passed=passed,
                     severity=severity,
                     metadata={
-                        "run_id": run_id,
+                        "run_checks_job_id": job_id,
                         "check_id": check_id,
                         "table_name": _self.table_name,
-                        "raw_result": str(result),
+                        "interval_id": run_date,
+                        "raw_check_run": str(check_run),
                     },
                 )
 

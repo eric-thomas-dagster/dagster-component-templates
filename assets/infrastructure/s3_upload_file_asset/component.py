@@ -6,8 +6,19 @@ Upload a local file to S3 as a Dagster asset -- mirrors Airflow's `LocalFilesyst
 `replace=False` (default) checks existence first via `head_object` (a 404 `ClientError` means
 "doesn't exist yet") and fails clearly if the destination key already exists -- matching
 `S3Hook.load_file`'s own documented existence-check contract, not inventing new semantics.
+
+`gzip`/`server_side_encryption`/`acl_policy` are first-class, validated wrappers around what
+`extra_args` already let a caller pass through to boto3's `ExtraArgs` (`ContentEncoding`,
+`ServerSideEncryption`, `ACL`) -- `extra_args` keeps working unchanged as an escape hatch for
+anything these three don't cover, and wins on any key it sets in common with them (it's the
+more specific, explicitly-typed-by-the-caller value). `server_side_encryption`/`acl_policy`'s
+accepted values are boto3's own real enums (`PutObject`'s `ServerSideEncryption`/`ACL`
+parameters, via `client.meta.service_model`), not invented.
 """
-from typing import Any, Dict, List, Optional, Union
+import gzip as _gzip
+import shutil as _shutil
+import tempfile as _tempfile
+from typing import Any, Dict, List, Literal, Optional, Union
 
 import dagster as dg
 from pydantic import Field, model_validator
@@ -107,7 +118,26 @@ class S3UploadFileAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     key: Optional[str] = Field(default=None, description="Destination object key. Set with bucket, or use dest_s3_url instead.")
 
     replace: bool = Field(default=False, description="False (default, matches S3Hook.load_file): fail clearly if the destination key already exists, checked via head_object before uploading. True: always upload, overwriting any existing object.")
-    extra_args: Optional[Dict[str, Any]] = Field(default=None, description="Passed to boto3's upload_file(ExtraArgs=...), e.g. {'ACL': 'private', 'ContentType': 'text/csv'}.")
+    gzip: bool = Field(
+        default=False,
+        description="Gzip-compress the file before uploading (a temp copy, local_path itself is never modified) and set ContentEncoding: gzip on the object so a gzip-aware downstream reader (or a browser) decompresses it transparently.",
+    )
+    server_side_encryption: Optional[Literal["AES256", "aws:kms"]] = Field(
+        default=None,
+        description="Sets ExtraArgs['ServerSideEncryption'] -- boto3's own real PutObject enum ('AES256' for SSE-S3, 'aws:kms' for SSE-KMS; pair with sse_kms_key_id for a specific key).",
+    )
+    sse_kms_key_id: Optional[str] = Field(
+        default=None,
+        description="Sets ExtraArgs['SSEKMSKeyId']. Only meaningful with server_side_encryption='aws:kms' -- the KMS key id/ARN/alias to encrypt with (omit to use the bucket's default KMS key).",
+    )
+    acl_policy: Optional[Literal[
+        "private", "public-read", "public-read-write", "authenticated-read",
+        "aws-exec-read", "bucket-owner-read", "bucket-owner-full-control",
+    ]] = Field(
+        default=None,
+        description="Sets ExtraArgs['ACL'] -- one of boto3's own real PutObject canned-ACL values.",
+    )
+    extra_args: Optional[Dict[str, Any]] = Field(default=None, description="Passed to boto3's upload_file(ExtraArgs=...), e.g. {'ContentType': 'text/csv'}. Merged with (and wins any key in common with) gzip/server_side_encryption/sse_kms_key_id/acl_policy above.")
     region_name: Optional[str] = Field(default=None, description="AWS region.")
     resource_key: Optional[str] = Field(default=None, description="Optional key of a registered aws_s3_resource. When set, credentials/session come from that resource instead of a bare boto3.client('s3', region_name=...).")
 
@@ -153,6 +183,8 @@ class S3UploadFileAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError("S3UploadFileAssetComponent: set exactly one of dest_s3_url or bucket+key.")
         if not self.dest_s3_url and (bool(self.bucket) != bool(self.key)):
             raise ValueError("S3UploadFileAssetComponent: bucket and key must be set together.")
+        if self.sse_kms_key_id and self.server_side_encryption != "aws:kms":
+            raise ValueError("S3UploadFileAssetComponent: sse_kms_key_id requires server_side_encryption='aws:kms'.")
         return self
 
     @classmethod
@@ -206,10 +238,34 @@ class S3UploadFileAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                         description=f"s3://{dst_bucket}/{dst_key} already exists and replace=False.",
                     )
 
+                extra_args: Dict[str, Any] = {}
+                if component.gzip:
+                    extra_args["ContentEncoding"] = "gzip"
+                if component.server_side_encryption:
+                    extra_args["ServerSideEncryption"] = component.server_side_encryption
+                if component.sse_kms_key_id:
+                    extra_args["SSEKMSKeyId"] = component.sse_kms_key_id
+                if component.acl_policy:
+                    extra_args["ACL"] = component.acl_policy
+                if component.extra_args:  # explicit extra_args wins any key already set above
+                    extra_args.update(component.extra_args)
+
                 upload_kwargs: Dict[str, Any] = {}
-                if component.extra_args:
-                    upload_kwargs["ExtraArgs"] = component.extra_args
-                s3.upload_file(component.local_path, dst_bucket, dst_key, **upload_kwargs)
+                if extra_args:
+                    upload_kwargs["ExtraArgs"] = extra_args
+
+                if component.gzip:
+                    with _tempfile.NamedTemporaryFile(suffix=".gz", delete=False) as tmp:
+                        gz_path = tmp.name
+                    try:
+                        with open(component.local_path, "rb") as src, _gzip.open(gz_path, "wb") as dst:
+                            _shutil.copyfileobj(src, dst)
+                        s3.upload_file(gz_path, dst_bucket, dst_key, **upload_kwargs)
+                    finally:
+                        import os
+                        os.unlink(gz_path)
+                else:
+                    s3.upload_file(component.local_path, dst_bucket, dst_key, **upload_kwargs)
 
             _run_with_timeout(_do_upload, component.timeout_seconds)
             context.log.info(f"Uploaded {component.local_path} -> s3://{dst_bucket}/{dst_key}")

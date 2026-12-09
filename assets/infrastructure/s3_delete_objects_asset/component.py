@@ -1,12 +1,17 @@
 """S3DeleteObjectsAssetComponent.
 
-Delete a list of S3 objects as a Dagster asset -- mirrors Airflow's `S3DeleteObjectsOperator`.
-Verified against the real boto3 DeleteObjects operation (via
+Delete S3 objects as a Dagster asset, by an explicit key list, an upstream asset's key
+list, or (new) a prefix -- optionally narrowed to a `LastModified` window. Verified
+against the real boto3 DeleteObjects operation (via
 `client.meta.service_model.operation_model('DeleteObjects')`) before writing anything:
 `Bucket`/`Delete` ({Objects: [{Key: ...}, ...], Quiet: bool}) request, `Deleted`/`Errors`
 response -- each DeleteObjects call accepts at most 1000 keys (a real S3 API limit, not
 invented), chunked here; any `Errors` in any chunk's response fails the asset clearly.
+Prefix listing uses the real ListObjectsV2 paginator (`Contents[].{Key,LastModified}`,
+`LastModified` already a tz-aware `datetime` in boto3's parsed response -- confirmed via
+`client.meta.service_model`, not assumed).
 """
+import datetime as _dt
 from typing import Any, Dict, List, Optional, Union
 
 import dagster as dg
@@ -80,8 +85,26 @@ class S3DeleteObjectsAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
     asset_name: str = Field(description="Dagster asset key.")
     bucket: str = Field(description="S3 bucket name.")
-    keys: Optional[List[str]] = Field(default=None, description="Static list of keys to delete. Set this or keys_asset_key (not both).")
-    keys_asset_key: Optional[str] = Field(default=None, description="Upstream asset key whose materialized value is a list of keys to delete (e.g. the output of s3_list_keys_asset). Set this or keys (not both).")
+    keys: Optional[List[str]] = Field(default=None, description="Static list of keys to delete. Set exactly one of keys/keys_asset_key/prefix.")
+    keys_asset_key: Optional[str] = Field(default=None, description="Upstream asset key whose materialized value is a list of keys to delete (e.g. the output of s3_list_keys_asset). Set exactly one of keys/keys_asset_key/prefix.")
+    prefix: Optional[str] = Field(
+        default=None,
+        description=(
+            "Delete every object under this key prefix (listed via ListObjectsV2, no leading "
+            "slash). Set exactly one of keys/keys_asset_key/prefix. Combine with "
+            "from_datetime/to_datetime to narrow by LastModified -- a bare prefix with no "
+            "datetime window deletes every object under it, which is deliberate (mirrors "
+            "Airflow's S3DeleteObjectsOperator prefix mode), not a safety gap."
+        ),
+    )
+    from_datetime: Optional[str] = Field(
+        default=None,
+        description="Only with prefix: delete objects whose LastModified is >= this ISO-8601 datetime (naive values are treated as UTC).",
+    )
+    to_datetime: Optional[str] = Field(
+        default=None,
+        description="Only with prefix: delete objects whose LastModified is <= this ISO-8601 datetime (naive values are treated as UTC).",
+    )
     region_name: Optional[str] = Field(default=None, description="AWS region.")
     resource_key: Optional[str] = Field(default=None, description="Optional key of a registered aws_s3_resource. When set, credentials/session come from that resource instead of a bare boto3.client('s3', region_name=...).")
 
@@ -123,8 +146,11 @@ class S3DeleteObjectsAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
     @model_validator(mode="after")
     def _validate_keys_source(self):
-        if bool(self.keys) == bool(self.keys_asset_key):
-            raise ValueError("S3DeleteObjectsAssetComponent: set exactly one of `keys` or `keys_asset_key`.")
+        sources = [bool(self.keys), bool(self.keys_asset_key), bool(self.prefix)]
+        if sum(sources) != 1:
+            raise ValueError("S3DeleteObjectsAssetComponent: set exactly one of `keys`, `keys_asset_key`, or `prefix`.")
+        if (self.from_datetime or self.to_datetime) and not self.prefix:
+            raise ValueError("S3DeleteObjectsAssetComponent: from_datetime/to_datetime only apply when `prefix` is set.")
         return self
 
     @classmethod
@@ -170,14 +196,39 @@ class S3DeleteObjectsAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             pool=component.pool,
         )
         def _s3_delete_objects(context: dg.AssetExecutionContext, **upstream_kwargs) -> dg.MaterializeResult:
-            keys_to_delete: List[str] = component.keys or list(upstream_kwargs.get("_keys_upstream") or [])
             if component.resource_key:
                 s3 = getattr(context.resources, component.resource_key).get_client()
             else:
                 import boto3
                 s3 = boto3.client("s3", region_name=component.region_name)
 
+            def _parse_dt(value: Optional[str]) -> Optional[_dt.datetime]:
+                if value is None:
+                    return None
+                parsed = _dt.datetime.fromisoformat(value)
+                return parsed if parsed.tzinfo else parsed.replace(tzinfo=_dt.timezone.utc)
+
+            def _resolve_keys() -> List[str]:
+                if component.keys:
+                    return component.keys
+                if component.keys_asset_key:
+                    return list(upstream_kwargs.get("_keys_upstream") or [])
+                # prefix mode: list via the real ListObjectsV2 paginator, filter by LastModified
+                from_dt, to_dt = _parse_dt(component.from_datetime), _parse_dt(component.to_datetime)
+                keys: List[str] = []
+                paginator = s3.get_paginator("list_objects_v2")
+                for page in paginator.paginate(Bucket=component.bucket, Prefix=component.prefix):
+                    for obj in page.get("Contents", []):
+                        last_modified = obj["LastModified"]
+                        if from_dt is not None and last_modified < from_dt:
+                            continue
+                        if to_dt is not None and last_modified > to_dt:
+                            continue
+                        keys.append(obj["Key"])
+                return keys
+
             def _do_delete():
+                keys_to_delete = _resolve_keys()
                 deleted: List[str] = []
                 errors: List[Dict[str, Any]] = []
                 for i in range(0, len(keys_to_delete), 1000):  # real S3 DeleteObjects limit: 1000 keys/call
@@ -185,13 +236,13 @@ class S3DeleteObjectsAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     response = s3.delete_objects(Bucket=component.bucket, Delete={"Objects": [{"Key": k} for k in chunk]})
                     deleted.extend(d["Key"] for d in response.get("Deleted", []))
                     errors.extend(response.get("Errors", []))
-                return deleted, errors
+                return deleted, errors, len(keys_to_delete)
 
-            deleted, errors = _run_with_timeout(_do_delete, component.timeout_seconds)
+            deleted, errors, total_selected = _run_with_timeout(_do_delete, component.timeout_seconds)
 
             if errors:
                 raise dg.Failure(
-                    description=f"S3 DeleteObjects reported {len(errors)} error(s) out of {len(keys_to_delete)} key(s).",
+                    description=f"S3 DeleteObjects reported {len(errors)} error(s) out of {total_selected} key(s).",
                     metadata={"errors": dg.MetadataValue.json(errors)},
                 )
 

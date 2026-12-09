@@ -37,4 +37,8 @@ class FakeS3Client:
         if self.upload_delay_seconds:
             import time
             time.sleep(self.upload_delay_seconds)
-        self.upload_calls.append({"Filename": Filename, "Bucket": Bucket, "Key": Key, **kwargs})
+        # Capture the file's bytes at call time -- the caller may delete Filename (e.g. a
+        # gzip temp file) right after this real upload_file call returns.
+        with open(Filename, "rb") as f:
+            content = f.read()
+        self.upload_calls.append({"Filename": Filename, "Bucket": Bucket, "Key": Key, "_content": content, **kwargs})

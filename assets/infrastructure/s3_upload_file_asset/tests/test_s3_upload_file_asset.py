@@ -1,5 +1,7 @@
 """Real, committed tests for S3UploadFileAssetComponent -- mocks only boto3.client +
 botocore's real ClientError for the 404 existence check (the real external surface)."""
+import gzip
+
 import dagster as dg
 import pytest
 
@@ -52,6 +54,50 @@ def test_extra_args_pass_through(mod, monkeypatch, tmp_path):
     )
     assert result.success
     assert client.upload_calls[0]["ExtraArgs"] == {"ACL": "public-read"}
+
+
+def test_gzip_compresses_before_upload_and_sets_content_encoding(mod, monkeypatch, tmp_path):
+    client = FakeS3Client()
+    result = _materialize(mod, monkeypatch, client, tmp_path, bucket="dst", key="a.txt.gz", gzip=True)
+    assert result.success
+    call = client.upload_calls[0]
+    assert call["ExtraArgs"]["ContentEncoding"] == "gzip"
+    # the uploaded bytes are a real gzip of the original content, not the plain original
+    assert gzip.decompress(call["_content"]) == b"hello"
+
+
+def test_server_side_encryption_sets_extra_args(mod, monkeypatch, tmp_path):
+    client = FakeS3Client()
+    result = _materialize(
+        mod, monkeypatch, client, tmp_path, bucket="dst", key="a.txt",
+        server_side_encryption="aws:kms", sse_kms_key_id="arn:aws:kms:us-east-1:1:key/abc",
+    )
+    assert result.success
+    assert client.upload_calls[0]["ExtraArgs"] == {
+        "ServerSideEncryption": "aws:kms", "SSEKMSKeyId": "arn:aws:kms:us-east-1:1:key/abc",
+    }
+
+
+def test_acl_policy_sets_extra_args(mod, monkeypatch, tmp_path):
+    client = FakeS3Client()
+    result = _materialize(mod, monkeypatch, client, tmp_path, bucket="dst", key="a.txt", acl_policy="public-read")
+    assert result.success
+    assert client.upload_calls[0]["ExtraArgs"] == {"ACL": "public-read"}
+
+
+def test_explicit_extra_args_wins_over_first_class_fields_on_conflict(mod, monkeypatch, tmp_path):
+    client = FakeS3Client()
+    result = _materialize(
+        mod, monkeypatch, client, tmp_path, bucket="dst", key="a.txt",
+        acl_policy="private", extra_args={"ACL": "public-read", "ContentType": "text/csv"},
+    )
+    assert result.success
+    assert client.upload_calls[0]["ExtraArgs"] == {"ACL": "public-read", "ContentType": "text/csv"}
+
+
+def test_sse_kms_key_id_requires_kms_encryption(mod):
+    with pytest.raises(Exception, match="requires server_side_encryption"):
+        mod.S3UploadFileAssetComponent(asset_name="t", local_path="x.txt", bucket="dst", key="a.txt", sse_kms_key_id="abc")
 
 
 def test_requires_exactly_one_destination_form(mod):

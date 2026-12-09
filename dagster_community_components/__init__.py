@@ -1102,6 +1102,7 @@ _CLASS_PATHS: dict[str, str] = {
     "ODataCheckComponent": "asset_checks/odata_check/component.py",
     "ODataIngestionComponent": "assets/ingestion/odata_ingestion/component.py",
     "ODataResourceComponent": "resources/odata_resource/component.py",
+    "ObjectStoreCopyAssetComponent": "assets/infrastructure/object_store_copy_asset/component.py",
     "ObservabilityHeartbeatJobComponent": "jobs/observability_heartbeat_job/component.py",
     "OcrExtractorComponent": "assets/ai/ocr_extractor/component.py",
     "OcsfNormalizerComponent": "transforms/ocsf_normalizer/component.py",

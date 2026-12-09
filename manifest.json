@@ -22525,6 +22525,64 @@
       ]
     },
     {
+      "id": "dataframe_to_timescaledb",
+      "component_type": "dagster_community_components.DataframeToTimescaleDBComponent",
+      "name": "DataFrame to TimescaleDB",
+      "category": "sink",
+      "description": "Write a Pandas DataFrame into a TimescaleDB table, auto-converting it to a hypertable.",
+      "path": "assets/sinks/dataframe_to_timescaledb",
+      "tags": [
+        "sink",
+        "timescaledb",
+        "dataframe",
+        "hypertable"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/dataframe_to_timescaledb/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/dataframe_to_timescaledb/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/dataframe_to_timescaledb/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/dataframe_to_timescaledb/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/dataframe_to_timescaledb/requirements.txt",
+      "icon": "si:timescale",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-09"
+      },
+      "agent_hints": {
+        "inputs": "Any DataFrame to write.",
+        "outputs": "MaterializeResult with write confirmation metadata.",
+        "side_effects": "Writes to the target table, then calls the resource's create_hypertable() on every write (idempotent) so the table is always a hypertable.",
+        "anti_uses": "For plain Postgres with no time-series/hypertable needs, use dataframe_to_table instead.",
+        "requires_resources": [
+          "timescaledb_resource"
+        ],
+        "input_type": "pd.DataFrame",
+        "output_type": null
+      },
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pandas",
+          "sqlalchemy",
+          "psycopg2-binary"
+        ]
+      },
+      "produces": [
+        "asset"
+      ],
+      "consumes": [
+        "resource:timescaledb"
+      ],
+      "keywords": [
+        "hypertable",
+        "time-series",
+        "write to",
+        "output"
+      ],
+      "vendor": "TimescaleDB"
+    },
+    {
       "id": "dataframe_to_victoriametrics",
       "component_type": "dagster_community_components.DataframeToVictoriaMetricsComponent",
       "name": "dataframe_to_victoriametrics",
@@ -85628,5 +85686,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1549
+  "total": 1568
 }

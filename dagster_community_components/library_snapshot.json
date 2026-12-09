@@ -27328,6 +27328,129 @@
       "tags": []
     }
   },
+  "AnomaloCheckComponent": {
+    "deps_missing": false,
+    "doc": "Trigger an Anomalo check run for a table and surface each configured check as its own\nDagster asset check (one AssetCheckResult per check_id, not a single aggregate result).\n\nExample:\n    ```yaml\n    type: dagster_community_components.AnomaloCheckComponent\n    attributes:\n      asset_key: warehouse/orders\n      instance_host_env_var: ANOMALO_INSTANCE_HOST\n      api_token_env_var: ANOMALO_API_TOKEN\n      table_name: warehouse.public.orders\n      check_ids: [\"1234\", \"5678\"]\n      run_date: \"2026-12-08\"\n      must_pass: true\n    ```\n",
+    "module": "dagster_community_components.asset_checks.anomalo_check.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "api_token_env_var": {
+          "description": "Env var with the Anomalo API token, sent as 'X-Anomalo-Token: <token>' -- the official anomalo Python client's own default auth header (its legacy_auth=True default; it only sends 'Authorization: Bearer' when a caller explicitly opts into legacy_auth=False).",
+          "title": "Api Token Env Var",
+          "type": "string",
+          "ui:widget": "env_var"
+        },
+        "asset_key": {
+          "description": "Asset key to attach these checks to",
+          "title": "Asset Key",
+          "type": "string"
+        },
+        "check_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "description": "Anomalo check IDs to trigger and report -- one AssetCheckResult is emitted per id.",
+          "title": "Check Ids"
+        },
+        "instance_host_env_var": {
+          "description": "Env var with the Anomalo instance URL (e.g. 'https://yourco.anomalo.com'), same convention the official anomalo Python client's own ANOMALO_INSTANCE_HOST uses.",
+          "title": "Instance Host Env Var",
+          "type": "string",
+          "ui:widget": "env_var"
+        },
+        "must_pass": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Must Pass"
+        },
+        "poll_interval_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 5.0,
+          "title": "Poll Interval Seconds"
+        },
+        "run_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Run Date"
+        },
+        "table_name": {
+          "description": "Fully-qualified table name, 'warehouse.schema.table' (must have at least 2 dots) -- the official anomalo client itself requires this exact shape to resolve a table without also passing a separate warehouse_id.",
+          "title": "Table Name",
+          "type": "string"
+        },
+        "timeout_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 300,
+          "title": "Timeout Seconds"
+        }
+      },
+      "required": [
+        "asset_key",
+        "instance_host_env_var",
+        "api_token_env_var",
+        "table_name",
+        "check_ids"
+      ],
+      "title": "Anomalo Check",
+      "type": "object",
+      "ui:order": [
+        "asset_key",
+        "instance_host_env_var",
+        "api_token_env_var",
+        "table_name",
+        "check_ids",
+        "run_date",
+        "must_pass",
+        "poll_interval_seconds",
+        "timeout_seconds"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
   "AnomalyDetectionComponent": {
     "deps_missing": false,
     "doc": "Component for detecting anomalies in data.\n\nDetects unusual patterns using statistical methods:\n- **Z-Score**: Identifies values far from mean (standard deviations)\n- **IQR (Interquartile Range)**: Detects outliers using quartiles\n- **Moving Average**: Finds deviations from trend\n- **Threshold**: Simple threshold-based detection\n\nUse cases:\n- Unusual purchase amounts\n- Sudden activity spikes/drops\n- Fraudulent behavior patterns\n- System performance issues\n- Business metric anomalies\n\nExample:\n    ```yaml\n    type: dagster_community_components.AnomalyDetectionComponent\n    attributes:\n      asset_name: transaction_anomalies\n      upstream_asset_key: transactions\n      detection_method: z_score\n      metric_column: amount\n      threshold: 3.0\n      description: \"Transaction anomaly detection\"\n      group_name: fraud_detection\n    ```\n",
@@ -109695,6 +109818,18 @@
           "title": "Default Status",
           "type": "string"
         },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -109931,6 +110066,7 @@
         "execution_timezone",
         "timezone",
         "default_status",
+        "description",
         "tags",
         "cadence",
         "end_date",
@@ -127363,7 +127499,7 @@
           "ui:widget": "env_var"
         },
         "database_type": {
-          "description": "Source database dialect: postgres / mysql / mssql / oracle / db2 / db2_iseries / snowflake / redshift. Use 'db2' for Db2 LUW / Cloud / Warehouse (catalog at SYSCAT.*); use 'db2_iseries' for Db2 for i / AS/400 / IBM i (catalog at QSYS2.*). Connect via db2_resource(system_type='iseries', library_list=[...]) for the i path.",
+          "description": "Source database dialect: postgres / timescaledb / mysql / mssql / oracle / db2 / db2_iseries / snowflake / redshift. Use 'db2' for Db2 LUW / Cloud / Warehouse (catalog at SYSCAT.*); use 'db2_iseries' for Db2 for i / AS/400 / IBM i (catalog at QSYS2.*). Connect via db2_resource(system_type='iseries', library_list=[...]) for the i path. 'timescaledb' is postgres plus an additional 'hypertable' object_type (chunk count / compressed-chunk count / size, from TimescaleDB's own timescaledb_information.* views) -- regular tables (including hypertables) still appear via the same 'table' rows postgres uses.",
           "title": "Database Type",
           "type": "string"
         },
@@ -153733,6 +153869,167 @@
       "tags": []
     }
   },
+  "DataframeToTimescaleDBComponent": {
+    "deps_missing": false,
+    "doc": "Write a Pandas DataFrame into a TimescaleDB table, auto-converting it to a hypertable.\n\nExample:\n    ```yaml\n    type: dagster_community_components.DataframeToTimescaleDBComponent\n    attributes:\n      asset_name: timescaledb_events_load\n      upstream_asset_key: events_clean\n      resource_key: timescaledb_resource\n      table: events\n      time_column: ts\n    ```\n",
+    "module": "dagster_community_components.assets.sinks.dataframe_to_timescaledb.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_name": {
+          "description": "Output Dagster asset name.",
+          "title": "Asset Name",
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "timescaledb",
+          "title": "Group Name"
+        },
+        "if_exists": {
+          "default": "append",
+          "title": "If Exists",
+          "type": "string"
+        },
+        "kinds": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kinds"
+        },
+        "owners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owners"
+        },
+        "resource_key": {
+          "description": "Key of a registered TimescaleDBResourceComponent (resources/timescaledb_resource). Required -- this sink reuses that resource's SQLAlchemy engine AND its create_hypertable() helper rather than duplicating TimescaleDB connection logic here.",
+          "title": "Resource Key",
+          "type": "string"
+        },
+        "table": {
+          "description": "Destination table name.",
+          "title": "Table",
+          "type": "string"
+        },
+        "tags": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tags"
+        },
+        "time_column": {
+          "default": "timestamp",
+          "title": "Time Column",
+          "type": "string"
+        },
+        "upstream_asset_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "description": "Upstream asset providing the DataFrame.",
+          "title": "Upstream Asset Key"
+        }
+      },
+      "required": [
+        "asset_name",
+        "upstream_asset_key",
+        "resource_key",
+        "table"
+      ],
+      "title": "Dataframe To TimescaleDB",
+      "type": "object",
+      "ui:order": [
+        "asset_name",
+        "upstream_asset_key",
+        "resource_key",
+        "table",
+        "time_column",
+        "if_exists",
+        "group_name",
+        "description",
+        "owners",
+        "tags",
+        "kinds"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
   "DataframeToVictoriaMetricsComponent": {
     "deps_missing": false,
     "doc": "Bulk-ingest a Pandas DataFrame as VictoriaMetrics time-series.\n\nExample:\n    ```yaml\n    type: dagster_community_components.DataframeToVictoriaMetricsComponent\n    attributes:\n      asset_name: vm_orders_throughput\n      upstream_asset_key: orders_throughput_per_region\n      metric_name: orders_throughput\n      base_url_env_var: VM_BASE_URL\n      timestamp_column: ts\n      value_column: throughput\n      # All other columns become labels:\n      # (region, source) on every emitted series\n    ```\n",
@@ -159916,6 +160213,138 @@
         "retry_policy_delay_seconds",
         "retry_policy_backoff",
         "column_lineage"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "DeequCheckComponent": {
+    "deps_missing": false,
+    "doc": "Run a PyDeequ verification suite as N Dagster asset checks (one per constraint).\n\nExample:\n    ```yaml\n    type: dagster_community_components.DeequCheckComponent\n    attributes:\n      asset_key: warehouse/orders\n      source_table: orders  # or source_path + source_format\n      checks:\n        - kind: completeness\n          column: order_id\n          min_value: 1.0\n        - kind: uniqueness\n          column: order_id\n        - kind: min\n          column: amount\n          value: 0\n        - kind: satisfies\n          name: positive_amount\n          constraint: \"amount > 0\"\n          min_rate: 0.99\n    ```\n\nSupported `checks[].kind`: `completeness` (column, min_value=1.0), `uniqueness`\n(column), `min`/`max` (column, value), `satisfies` (constraint: a Spark SQL boolean\nexpression, min_rate=1.0), `size` (min_value=1, no column). Each entry maps to one real\nPyDeequ `Check` method (`hasCompleteness`/`isUnique`/`hasMin`/`hasMax`/`satisfies`/\n`hasSize`) -- Deequ's own much larger constraint vocabulary (patterns, data types,\ncorrelation, anomaly detection, entropy, histogram-based checks, etc.) is NOT covered by\nthis first pass; a `kind` outside the supported list raises a clear error at\ncode-location-load time rather than silently doing nothing.\n",
+    "module": "dagster_community_components.asset_checks.deequ_check.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_key": {
+          "description": "Asset key to attach the checks to",
+          "title": "Asset Key",
+          "type": "string"
+        },
+        "blocking": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Blocking"
+        },
+        "checks": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "description": "List of Deequ constraints -- see class docstring for the supported shapes.",
+          "title": "Checks"
+        },
+        "severity_override": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Severity Override"
+        },
+        "source_format": {
+          "default": "parquet",
+          "title": "Source Format",
+          "type": "string"
+        },
+        "source_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Path"
+        },
+        "source_table": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Table"
+        },
+        "spark_app_name": {
+          "default": "dagster_community_components_deequ_check",
+          "title": "Spark App Name",
+          "type": "string"
+        },
+        "spark_config": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Spark Config"
+        }
+      },
+      "required": [
+        "asset_key",
+        "checks"
+      ],
+      "title": "Deequ Check",
+      "type": "object",
+      "ui:order": [
+        "asset_key",
+        "source_table",
+        "source_path",
+        "source_format",
+        "checks",
+        "severity_override",
+        "blocking",
+        "spark_app_name",
+        "spark_config"
       ],
       "x-app-managed": true
     },
@@ -166581,6 +167010,28 @@
           "title": "Asset Name",
           "type": "string"
         },
+        "asset_tags": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Tags"
+        },
         "auto_remove": {
           "anyOf": [
             {
@@ -166656,6 +167107,18 @@
           ],
           "default": null,
           "title": "Deps"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
         },
         "docker_base_url": {
           "anyOf": [
@@ -166757,6 +167220,24 @@
           ],
           "default": null,
           "title": "Network"
+        },
+        "owners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owners"
         },
         "ports": {
           "anyOf": [
@@ -166880,6 +167361,9 @@
         "tls_verify",
         "retrieve_output",
         "group_name",
+        "description",
+        "owners",
+        "asset_tags",
         "deps"
       ],
       "x-app-managed": true
@@ -312258,6 +312742,18 @@
           "default": null,
           "title": "Deps"
         },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -312891,6 +313387,7 @@
         "retry_policy_max_retries",
         "retry_policy_delay_seconds",
         "retry_policy_backoff",
+        "description",
         "owners",
         "asset_tags",
         "kinds",
@@ -391059,6 +391556,284 @@
         "sap_client",
         "csrf_fetch_path",
         "verify_ssl",
+        "timeout_seconds"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "ObjectStoreCopyAssetComponent": {
+    "deps_missing": false,
+    "doc": "Copy a file/object from one object store to a possibly DIFFERENT one (any two fsspec\nURLs) as a Dagster asset.",
+    "module": "dagster_community_components.assets.infrastructure.object_store_copy_asset.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_name": {
+          "description": "Dagster asset key.",
+          "title": "Asset Name",
+          "type": "string"
+        },
+        "asset_tags": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Tags"
+        },
+        "chunk_size_bytes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 8388608,
+          "title": "Chunk Size Bytes"
+        },
+        "deps": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Deps"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "dest_storage_options": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dest Storage Options"
+        },
+        "dest_url": {
+          "description": "Destination as any fsspec URL. The destination filesystem must support writing (an http(s):// destination will fail at copy time -- fsspec's HTTP filesystem is read-only).",
+          "title": "Dest Url",
+          "type": "string"
+        },
+        "group_name": {
+          "default": "infrastructure",
+          "title": "Group Name",
+          "type": "string"
+        },
+        "kinds": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kinds"
+        },
+        "overwrite": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Overwrite"
+        },
+        "owners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owners"
+        },
+        "pool": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pool"
+        },
+        "retry_policy_backoff": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "fixed",
+          "title": "Retry Policy Backoff"
+        },
+        "retry_policy_delay_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Delay Seconds"
+        },
+        "retry_policy_max_retries": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Max Retries"
+        },
+        "source_storage_options": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Storage Options"
+        },
+        "source_url": {
+          "description": "Source as any fsspec URL, e.g. 's3://bucket/key', 'gs://bucket/key', 'az://container/key', 'https://host/path', or a plain local path.",
+          "title": "Source Url",
+          "type": "string"
+        },
+        "timeout_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Timeout Seconds"
+        }
+      },
+      "required": [
+        "asset_name",
+        "source_url",
+        "dest_url"
+      ],
+      "title": "Object Store Copy Asset",
+      "type": "object",
+      "ui:order": [
+        "asset_name",
+        "source_url",
+        "dest_url",
+        "source_storage_options",
+        "dest_storage_options",
+        "overwrite",
+        "chunk_size_bytes",
+        "group_name",
+        "description",
+        "deps",
+        "owners",
+        "asset_tags",
+        "kinds",
+        "retry_policy_max_retries",
+        "retry_policy_delay_seconds",
+        "retry_policy_backoff",
+        "pool",
         "timeout_seconds"
       ],
       "x-app-managed": true
@@ -479651,6 +480426,18 @@
           "default": null,
           "title": "Description"
         },
+        "from_datetime": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "From Datetime"
+        },
         "group_name": {
           "default": "infrastructure",
           "title": "Group Name",
@@ -479734,6 +480521,18 @@
           "default": null,
           "title": "Pool"
         },
+        "prefix": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prefix"
+        },
         "region_name": {
           "anyOf": [
             {
@@ -479814,6 +480613,18 @@
           ],
           "default": null,
           "title": "Timeout Seconds"
+        },
+        "to_datetime": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "To Datetime"
         }
       },
       "required": [
@@ -479827,6 +480638,9 @@
         "bucket",
         "keys",
         "keys_asset_key",
+        "prefix",
+        "from_datetime",
+        "to_datetime",
         "region_name",
         "resource_key",
         "group_name",
@@ -481330,6 +482144,18 @@
           "default": "",
           "title": "Column Mapping"
         },
+        "copy_options": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Copy Options"
+        },
         "csv_delimiter": {
           "default": ",",
           "title": "Csv Delimiter",
@@ -481535,6 +482361,22 @@
           ],
           "default": null,
           "title": "Kinds"
+        },
+        "load_mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "pandas",
+                "redshift_copy"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "pandas",
+          "title": "Load Mode"
         },
         "owners": {
           "anyOf": [
@@ -481745,6 +482587,18 @@
           "default": false,
           "title": "Recursive"
         },
+        "redshift_iam_role": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Redshift Iam Role"
+        },
         "resource_key": {
           "anyOf": [
             {
@@ -481833,6 +482687,24 @@
           "title": "Table Name",
           "type": "string"
         },
+        "upsert_keys": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Upsert Keys"
+        },
         "wildcard": {
           "anyOf": [
             {
@@ -481863,6 +482735,10 @@
         "table_name",
         "schema_name",
         "if_exists",
+        "load_mode",
+        "redshift_iam_role",
+        "copy_options",
+        "upsert_keys",
         "aws_region",
         "file_format",
         "csv_delimiter",
@@ -481920,6 +482796,30 @@
     "schema": {
       "additionalProperties": false,
       "properties": {
+        "acl_policy": {
+          "anyOf": [
+            {
+              "enum": [
+                "private",
+                "public-read",
+                "public-read-write",
+                "authenticated-read",
+                "aws-exec-read",
+                "bucket-owner-read",
+                "bucket-owner-full-control"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Acl Policy"
+        },
         "asset_name": {
           "description": "Dagster asset key.",
           "title": "Asset Name",
@@ -482021,6 +482921,18 @@
           "default": "infrastructure",
           "title": "Group Name",
           "type": "string"
+        },
+        "gzip": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Gzip"
         },
         "key": {
           "anyOf": [
@@ -482165,6 +483077,37 @@
           "default": null,
           "title": "Retry Policy Max Retries"
         },
+        "server_side_encryption": {
+          "anyOf": [
+            {
+              "enum": [
+                "AES256",
+                "aws:kms"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Server Side Encryption"
+        },
+        "sse_kms_key_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sse Kms Key Id"
+        },
         "timeout_seconds": {
           "anyOf": [
             {
@@ -482194,6 +483137,10 @@
         "bucket",
         "key",
         "replace",
+        "gzip",
+        "server_side_encryption",
+        "sse_kms_key_id",
+        "acl_policy",
         "extra_args",
         "region_name",
         "resource_key",
@@ -531063,6 +532010,507 @@
       "tags": []
     }
   },
+  "SnsPublishAssetComponent": {
+    "deps_missing": false,
+    "doc": "Publish DataFrame rows to an AWS SNS topic \u2014 one message per row, via PublishBatch.",
+    "module": "dagster_community_components.assets.sinks.sns_publish_asset.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_name": {
+          "description": "Output asset name.",
+          "title": "Asset Name",
+          "type": "string"
+        },
+        "asset_tags": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Tags"
+        },
+        "attribute_columns": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Attribute Columns"
+        },
+        "aws_access_key_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Aws Access Key Env Var",
+          "ui:widget": "env_var"
+        },
+        "aws_region": {
+          "default": "us-east-1",
+          "title": "Aws Region",
+          "type": "string"
+        },
+        "aws_secret_key_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Aws Secret Key Env Var",
+          "ui:widget": "env_var"
+        },
+        "backfill_policy": {
+          "anyOf": [
+            {
+              "enum": [
+                "single_run",
+                "multi_run"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Backfill Policy"
+        },
+        "backfill_policy_max_partitions_per_run": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Backfill Policy Max Partitions Per Run"
+        },
+        "batch_size": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 10,
+          "title": "Batch Size"
+        },
+        "deps": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Deps"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
+        "freshness_cron": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Freshness Cron"
+        },
+        "freshness_max_lag_minutes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Freshness Max Lag Minutes"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Group Name"
+        },
+        "kinds": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kinds"
+        },
+        "message_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Message Column"
+        },
+        "message_deduplication_id_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Message Deduplication Id Column"
+        },
+        "message_group_id_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Message Group Id Column"
+        },
+        "owners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owners"
+        },
+        "partition_date_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Date Column"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_static_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Static Column"
+        },
+        "partition_static_dim": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Static Dim"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
+        },
+        "retry_policy_backoff": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "fixed",
+          "title": "Retry Policy Backoff"
+        },
+        "retry_policy_delay_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Delay Seconds"
+        },
+        "retry_policy_max_retries": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Max Retries"
+        },
+        "subject": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subject"
+        },
+        "topic_arn": {
+          "description": "Full SNS topic ARN, e.g. 'arn:aws:sns:us-east-1:123456789012:my-topic' (or '...my-topic.fifo' for a FIFO topic).",
+          "title": "Topic Arn",
+          "type": "string"
+        },
+        "upstream_asset_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "description": "Upstream DataFrame asset key.",
+          "title": "Upstream Asset Key"
+        }
+      },
+      "required": [
+        "asset_name",
+        "upstream_asset_key",
+        "topic_arn"
+      ],
+      "title": "Sns Publish Asset",
+      "type": "object",
+      "ui:order": [
+        "asset_name",
+        "upstream_asset_key",
+        "topic_arn",
+        "aws_region",
+        "aws_access_key_env_var",
+        "aws_secret_key_env_var",
+        "message_column",
+        "subject",
+        "attribute_columns",
+        "message_group_id_column",
+        "message_deduplication_id_column",
+        "batch_size",
+        "description",
+        "group_name",
+        "deps",
+        "asset_tags",
+        "owners",
+        "kinds",
+        "retry_policy_max_retries",
+        "retry_policy_delay_seconds",
+        "retry_policy_backoff",
+        "backfill_policy",
+        "backfill_policy_max_partitions_per_run",
+        "freshness_max_lag_minutes",
+        "freshness_cron",
+        "partition_type",
+        "partition_start",
+        "partition_values",
+        "partition_date_column",
+        "partition_static_column",
+        "partition_static_dim",
+        "dynamic_partition_name"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
   "SodaCheckComponent": {
     "deps_missing": false,
     "doc": "Run a Soda scan as N Dagster asset checks (one per SodaCL check).\n\nExample:\n    ```yaml\n    type: dagster_community_components.SodaCheckComponent\n    attributes:\n      asset_key: warehouse/orders\n      data_source_name: my_postgres\n      checks_yaml_paths:\n        - ./soda/orders_checks.yaml\n        - ./soda/customers_checks.yaml\n      soda_configuration_path: ./soda/configuration.yaml\n      # Optional \u2014 route per-dataset checks to different assets.\n      # Keys are SodaCL dataset names; values are slash-separated asset keys.\n      # asset_key_map:\n      #   orders: warehouse/orders\n      #   customers: warehouse/customers\n      # severity_override: WARN\n    ```\n\nPer-check severity is read from the SodaCL `attributes.severity` field\n(or `warn:`/`fail:` thresholds in the SodaCL grammar). Pass\n`severity_override` to force the same severity across every check.\n",
@@ -531143,6 +532591,18 @@
           "title": "Data Source Name",
           "type": "string"
         },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
         "severity_override": {
           "anyOf": [
             {
@@ -531206,7 +532666,8 @@
         "variables",
         "working_directory",
         "blocking",
-        "blocking_by_asset_key"
+        "blocking_by_asset_key",
+        "description"
       ],
       "x-app-managed": true
     },
@@ -577648,7 +579109,7 @@
   },
   "TimescaleDBResourceComponent": {
     "deps_missing": false,
-    "doc": "Register a TimescaleDB resource.\n\nExample:\n\n    ```yaml\n    type: dagster_community_components.TimescaleDBResourceComponent\n    attributes:\n      resource_key: timescaledb_resource\n      host: localhost\n      port: 5432\n      database: metrics\n      username: postgres\n      password_env_var: TIMESCALEDB_PASSWORD\n    ```\n\nUse the resource's helpers from a regular @asset:\n\n    ```python\n    @asset(required_resource_keys={\"timescaledb_resource\"})\n    def setup_metrics_hypertable(context):\n        ctx.resources.timescaledb_resource.create_hypertable(\"events\", \"ts\")\n        ctx.resources.timescaledb_resource.add_compression_policy(\"events\", \"7 days\")\n        ctx.resources.timescaledb_resource.add_retention_policy(\"events\", \"90 days\")\n    ```\n",
+    "doc": "Register a TimescaleDB resource.\n\nExample:\n\n    ```yaml\n    type: dagster_community_components.TimescaleDBResourceComponent\n    attributes:\n      resource_key: timescaledb_resource\n      host: localhost\n      port: 5432\n      database: metrics\n      username: postgres\n      password_env_var: TIMESCALEDB_PASSWORD\n    ```\n\nUse the resource's helpers from a regular @asset:\n\n    ```python\n    @asset(required_resource_keys={\"timescaledb_resource\"})\n    def setup_metrics_hypertable(context):\n        ctx.resources.timescaledb_resource.create_hypertable(\"events\", \"ts\")\n        ctx.resources.timescaledb_resource.add_compression_policy(\"events\", \"7 days\")\n        ctx.resources.timescaledb_resource.add_retention_policy(\"events\", \"90 days\")\n        ctx.resources.timescaledb_resource.add_continuous_aggregate(\n            \"events_hourly\",\n            \"SELECT time_bucket('1 hour', ts) AS bucket, avg(value) FROM events GROUP BY bucket\",\n        )\n    ```\n",
     "module": "dagster_community_components.resources.timescaledb_resource.component",
     "schema": {
       "additionalProperties": false,

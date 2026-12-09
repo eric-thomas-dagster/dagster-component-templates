@@ -37970,6 +37970,178 @@
       ]
     },
     {
+      "id": "hazelcast_reader",
+      "name": "Hazelcast Reader",
+      "category": "source",
+      "description": "Read entries from a Hazelcast distributed map by key glob pattern into a DataFrame, filtering server-side via a Hazelcast like predicate.",
+      "path": "assets/sources/hazelcast_reader",
+      "tags": [
+        "source",
+        "hazelcast",
+        "reader"
+      ],
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sources/hazelcast_reader/schema.json",
+      "component_type": "dagster_community_components.HazelcastReaderComponent",
+      "icon": "si:hazelcast",
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sources/hazelcast_reader/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sources/hazelcast_reader/component.py",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sources/hazelcast_reader/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sources/hazelcast_reader/requirements.txt",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-09"
+      },
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pandas>=1.5.0",
+          "hazelcast-python-client>=5.0"
+        ]
+      },
+      "agent_hints": {
+        "inputs": "None (root source) \u2014 reads entries from a Hazelcast distributed map.",
+        "outputs": "DataFrame with key/value/type columns from matched map entries.",
+        "side_effects": "Read-only. Requires hazelcast_resource, or inline cluster_members_env_var/cluster_name.",
+        "anti_uses": "For writing TO Hazelcast use hazelcast_writer. For Redis use redis_reader.",
+        "requires_resources": [
+          "hazelcast_resource"
+        ],
+        "output_type": "pd.DataFrame"
+      },
+      "produces": [
+        "asset",
+        "asset_check"
+      ],
+      "consumes": [
+        "resource:hazelcast"
+      ],
+      "keywords": [
+        "imdg",
+        "distributed map",
+        "cache",
+        "read",
+        "load"
+      ],
+      "vendor": "Hazelcast",
+      "unavailable_reason": "pip install hazelcast-python-client (missing in the environment that generated this manifest)"
+    },
+    {
+      "id": "hazelcast_resource",
+      "component_type": "dagster_community_components.HazelcastResourceComponent",
+      "name": "Hazelcast Resource",
+      "category": "resource",
+      "description": "Register a Hazelcast resource for use by other components.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "resources/hazelcast_resource",
+      "tags": [
+        "resource",
+        "hazelcast",
+        "database",
+        "cache"
+      ],
+      "dependencies": {
+        "pip": [
+          "hazelcast-python-client>=5.0"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/hazelcast_resource/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/hazelcast_resource/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/hazelcast_resource/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/hazelcast_resource/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/hazelcast_resource/requirements.txt",
+      "icon": "si:hazelcast",
+      "x-dagster-provides": [
+        "hazelcast_resource"
+      ],
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-09"
+      },
+      "produces": [
+        "resource"
+      ],
+      "agent_hints": {
+        "outputs": "Register a Hazelcast resource for use by other components.",
+        "requires_pip": [
+          "hazelcast-python-client>=5.0"
+        ]
+      },
+      "consumes": [
+        "resource:hazelcast"
+      ],
+      "keywords": [
+        "imdg",
+        "distributed map",
+        "cache",
+        "connection",
+        "connect"
+      ],
+      "vendor": "Hazelcast",
+      "unavailable_reason": "pip install hazelcast-python-client (missing in the environment that generated this manifest)"
+    },
+    {
+      "id": "hazelcast_writer",
+      "name": "Hazelcast Writer",
+      "category": "sink",
+      "description": "Write a DataFrame into a Hazelcast distributed map, one entry per row, with optional per-entry TTL.",
+      "path": "assets/sinks/hazelcast_writer",
+      "tags": [
+        "sink",
+        "hazelcast",
+        "cache",
+        "key-value"
+      ],
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/hazelcast_writer/schema.json",
+      "component_type": "dagster_community_components.HazelcastWriterComponent",
+      "icon": "si:hazelcast",
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/hazelcast_writer/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/hazelcast_writer/component.py",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/hazelcast_writer/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/hazelcast_writer/requirements.txt",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-09"
+      },
+      "agent_hints": {
+        "inputs": "Any DataFrame to write.",
+        "outputs": "None (sink \u2014 writes entries to a Hazelcast distributed map).",
+        "side_effects": "Writes per config (row or column write_mode, optional expire_seconds TTL).",
+        "anti_uses": "For general key-value with schema use a SQL DB. For Redis use redis_writer.",
+        "requires_resources": [
+          "hazelcast_resource"
+        ],
+        "input_type": "pd.DataFrame",
+        "output_type": null
+      },
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pandas>=1.5.0",
+          "hazelcast-python-client>=5.0"
+        ]
+      },
+      "produces": [
+        "asset"
+      ],
+      "consumes": [
+        "resource:hazelcast"
+      ],
+      "keywords": [
+        "imdg",
+        "distributed map",
+        "cache",
+        "write to",
+        "output"
+      ],
+      "vendor": "Hazelcast",
+      "unavailable_reason": "pip install hazelcast-python-client (missing in the environment that generated this manifest)"
+    },
+    {
       "id": "hdfs_resource",
       "component_type": "dagster_community_components.HDFSResourceComponent",
       "name": "HDFS Resource",
@@ -85351,5 +85523,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1545
+  "total": 1548
 }

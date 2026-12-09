@@ -1,0 +1,9 @@
+type: dagster_community_components.HazelcastReaderComponent
+attributes:
+  asset_name: hazelcast_user_sessions
+  map_name: sessions
+  cluster_members_env_var: HAZELCAST_CLUSTER_MEMBERS
+  cluster_name: dev
+  key_pattern: "session:*"
+  limit: 1000
+  group_name: sources

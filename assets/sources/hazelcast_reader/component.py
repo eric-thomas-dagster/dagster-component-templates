@@ -1,0 +1,880 @@
+"""Hazelcast Reader Component.
+
+Read entries from a Hazelcast distributed map by key glob pattern, returning
+them as a DataFrame. Filtering is pushed down to the cluster via a Hazelcast
+``like`` predicate on the special ``__key`` attribute (glob ``*``/``?``
+translated to SQL ``%``/``_``) -- never a client-side full-map scan -- so a
+large map with a narrow pattern stays cheap. Needs `pip install
+hazelcast-python-client`.
+"""
+
+import json
+import os
+from typing import Any, Dict, List, Literal, Optional, Union
+import pandas as pd
+from dagster import (
+    AssetExecutionContext,
+    AssetKey,
+    BackfillPolicy,
+    Component,
+    ComponentLoadContext,
+    Definitions,
+    MetadataValue,
+    Model,
+    Resolvable,
+    asset,
+)
+from pydantic import Field
+
+
+def _require_env(name: str) -> str:
+    """Read an env var via dagster.EnvVar, with an actionable message when it is unset."""
+    from dagster import EnvVar
+
+    value = EnvVar(name).get_value()
+    if value is None:
+        raise KeyError(
+            f"Environment variable {name!r} is not set. Set it in the environment of the "
+            "Dagster code location (or point the *_env_var field at one that is)."
+        )
+    return value
+
+
+def _glob_to_like(pattern: str) -> str:
+    """Translate a Redis-reader-style glob (``*``/``?``) into a Hazelcast/SQL ``LIKE`` pattern
+    (``%``/``_``), escaping any literal ``%``/``_`` already in the pattern so they match
+    themselves rather than acting as wildcards."""
+    out = []
+    for ch in pattern:
+        if ch == "*":
+            out.append("%")
+        elif ch == "?":
+            out.append("_")
+        elif ch in ("%", "_"):
+            out.append("\\" + ch)
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def _hazelcast_client(resource_key, context, cluster_members_env_var, cluster_name, username_env_var, password_env_var, ssl_enabled):
+    if resource_key:
+        return getattr(context.resources, resource_key).get_client()
+    try:
+        import hazelcast
+    except ImportError:
+        raise ImportError("hazelcast-python-client required: pip install hazelcast-python-client")
+    members = [m.strip() for m in _require_env(cluster_members_env_var).split(",") if m.strip()]
+    kwargs: Dict[str, Any] = {"cluster_members": members, "cluster_name": cluster_name}
+    if username_env_var:
+        kwargs["creds_username"] = os.environ.get(username_env_var)
+    if password_env_var:
+        kwargs["creds_password"] = os.environ.get(password_env_var)
+    if ssl_enabled:
+        kwargs["ssl_enabled"] = True
+    return hazelcast.HazelcastClient(**kwargs)
+
+
+def _build_partitions_def(
+    partition_type,
+    partition_start,
+    partition_values,
+    dynamic_partition_name,
+    partition_dimensions,
+    cron_schedule=None,
+    cron_fmt="%Y-%m-%d",
+    end_offset=0,
+    timezone=None,
+):
+    """Construct a Dagster partitions_def from the canonical partition fields.
+
+    Strict: raises ValueError on misconfigured combinations rather than
+    silently picking a default. Specifically:
+      - time-based partition_type without partition_start
+      - partition_type=multi without partition_values
+      - partition_type=dynamic without dynamic_partition_name
+      - both partition_dimensions AND flat fields set (ambiguous intent)
+    """
+    from dagster import (
+        DailyPartitionsDefinition, WeeklyPartitionsDefinition,
+        MonthlyPartitionsDefinition, HourlyPartitionsDefinition,
+        StaticPartitionsDefinition, MultiPartitionsDefinition,
+        DynamicPartitionsDefinition,
+    )
+
+    # Both shapes set: ambiguous. Pick one.
+    if partition_dimensions and partition_type:
+        raise ValueError(
+            "Set either partition_type (flat-fields shape) or "
+            "partition_dimensions (multi-axis shape), not both."
+        )
+
+    def _build_axis(spec):
+        t = spec.get("type")
+        _end_offset = spec.get("end_offset", 0)
+        _timezone = spec.get("timezone")
+        if t in ("daily", "weekly", "monthly", "hourly") and not spec.get("start"):
+            raise ValueError(f"partition dimension type={t!r} requires 'start' (ISO date)")
+        if t == "daily":
+            return DailyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "weekly":
+            return WeeklyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "monthly":
+            return MonthlyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "hourly":
+            return HourlyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "cron":
+            from dagster import TimeWindowPartitionsDefinition
+            if not spec.get("start"):
+                raise ValueError(f"partition dimension type={t!r} requires 'start' (ISO date)")
+            if not spec.get("cron_schedule"):
+                raise ValueError("partition dimension type='cron' requires 'cron_schedule'")
+            return TimeWindowPartitionsDefinition(start=spec["start"], fmt=spec.get("fmt") or "%Y-%m-%d", cron_schedule=spec["cron_schedule"], end_offset=_end_offset, timezone=_timezone)
+        if t == "static":
+            vals = spec.get("values") or []
+            if isinstance(vals, str):
+                vals = [v.strip() for v in vals.split(",") if v.strip()]
+            if not vals:
+                raise ValueError("partition dimension type='static' requires non-empty 'values'")
+            return StaticPartitionsDefinition(list(vals))
+        if t == "dynamic":
+            name = spec.get("dynamic_partition_name") or spec.get("name")
+            if not name:
+                raise ValueError("partition dimension type='dynamic' requires a name")
+            return DynamicPartitionsDefinition(name=name)
+        raise ValueError(f"unknown partition type: {t!r}")
+
+    if partition_dimensions:
+        if len(partition_dimensions) == 1:
+            return _build_axis(partition_dimensions[0])
+        axes = {d["name"]: _build_axis(d) for d in partition_dimensions}
+        return MultiPartitionsDefinition(axes)
+
+    if not partition_type:
+        return None
+    if isinstance(partition_values, (list, tuple)):
+        _values = [str(v).strip() for v in partition_values if str(v).strip()]
+    else:
+        _values = [v.strip() for v in (str(partition_values) if partition_values else "").split(",") if v.strip()]
+    if partition_type in ("daily", "weekly", "monthly", "hourly", "cron") and not partition_start:
+        raise ValueError(
+            f"partition_type={partition_type!r} requires partition_start (ISO date, e.g. '2024-01-01')."
+        )
+    if partition_type == "daily":
+        return DailyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "weekly":
+        return WeeklyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "monthly":
+        return MonthlyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "hourly":
+        return HourlyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "cron":
+        from dagster import TimeWindowPartitionsDefinition
+        if not cron_schedule:
+            raise ValueError(
+                "partition_type='cron' requires cron_schedule, e.g. '0 0 * * 1-5' for weekdays only."
+            )
+        return TimeWindowPartitionsDefinition(start=partition_start, fmt=cron_fmt, cron_schedule=cron_schedule, end_offset=end_offset, timezone=timezone)
+    if partition_type == "static":
+        if not _values:
+            raise ValueError("partition_type='static' requires partition_values (comma-separated).")
+        return StaticPartitionsDefinition(_values)
+    if partition_type == "dynamic":
+        if not dynamic_partition_name:
+            raise ValueError(
+                "partition_type='dynamic' requires dynamic_partition_name."
+            )
+        return DynamicPartitionsDefinition(name=dynamic_partition_name)
+    if partition_type == "multi":
+        if not _values:
+            raise ValueError("partition_type='multi' requires partition_values (comma-separated).")
+        if not partition_start:
+            raise ValueError("partition_type='multi' requires partition_start (the date axis start).")
+        return MultiPartitionsDefinition({
+            "date": DailyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone),
+            "static_dim": StaticPartitionsDefinition(_values),
+        })
+    raise ValueError(f"unknown partition_type: {partition_type!r}")
+
+
+# BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
+from typing import Any, Dict, List, Optional, Union  # noqa: E402,F401
+from pydantic import model_validator  # noqa: E402,F401
+
+
+def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
+    """Accept the shapes people (and LLMs) naturally write for common boilerplate fields."""
+    if not isinstance(data, dict):
+        return data
+    out = dict(data)
+    for k in lists:  # List[str]: "a" / "a, b" -> ["a", "b"]; strip + drop empties
+        v = out.get(k)
+        if isinstance(v, str):
+            v = v.split(",")
+        if isinstance(v, (list, tuple)):
+            out[k] = [x.strip() if isinstance(x, str) else x for x in v if not (isinstance(x, str) and not x.strip())]
+    for k in csv:  # comma-separated str given as a list -> "a,b"
+        v = out.get(k)
+        if isinstance(v, (list, tuple, set)):
+            out[k] = ",".join(str(x).strip() for x in v)
+    for k in tags:  # Dict[str, str]: scalars -> str, ["k=v"] / ["k:v"] -> {k: v}
+        v = out.get(k)
+        if isinstance(v, (list, tuple)) and v and all(isinstance(x, str) and ("=" in x or ":" in x) for x in v):
+            v = dict((p.strip() for p in (x.split("=", 1) if "=" in x else x.split(":", 1))) for x in v)
+        if isinstance(v, dict):
+            out[k] = {str(a).strip(): (str(b).lower() if isinstance(b, bool) else str(b)) for a, b in v.items() if b is not None}
+    for k in strs:  # str (or Dict[str, str]) fields: a numeric-looking YAML scalar resolves to int/float/bool
+        v = out.get(k)
+        if isinstance(v, bool):
+            out[k] = "true" if v else "false"
+        elif isinstance(v, (int, float)):
+            out[k] = str(v)
+        elif isinstance(v, dict):
+            out[k] = {str(a): (("true" if b is True else "false") if isinstance(b, bool) else (str(b) if isinstance(b, (int, float)) else b)) for a, b in v.items()}
+    return out
+# END field-shape normalization
+
+
+# BEGIN partition-vars helper (inlined per component; keep copies identical, see tests/test_partition_vars.py)
+def _partition_vars(context):
+    """Tokens a partitioned run can use in its variables: {partition_key}, and for time partitions {partition_date}
+    (YYYY-MM-DD), {partition_start} and {partition_end} (ISO datetimes); for a multi-partition also
+    {partition_<dimension>}. Empty for an unpartitioned run."""
+    import re as _re
+
+    if not (context.has_partition_key or context.has_partition_key_range):
+        return {}
+    keys = list(context.partition_keys)
+    tokens = {"partition_key": ",".join(str(k) for k in keys)}
+    try:
+        window = context.partition_time_window
+        tokens["partition_start"] = window.start.strftime("%Y-%m-%dT%H:%M:%S")
+        tokens["partition_end"] = window.end.strftime("%Y-%m-%dT%H:%M:%S")
+        tokens["partition_date"] = window.start.strftime("%Y-%m-%d")
+    except Exception:
+        pass  # static / dynamic partitions have no time window
+    if len(keys) == 1 and hasattr(keys[0], "keys_by_dimension"):
+        for dimension, value in keys[0].keys_by_dimension.items():
+            tokens["partition_" + _re.sub(r"\W", "_", str(dimension))] = str(value)
+    return tokens
+
+
+def _partition_env(tokens):
+    """DAGSTER_PARTITION_* environment variables for a partitioned run (empty when unpartitioned)."""
+    if not tokens:
+        return {}
+    env = {"DAGSTER_PARTITION_KEY": tokens["partition_key"]}
+    for token, name in (("partition_date", "DAGSTER_PARTITION_DATE"), ("partition_start", "DAGSTER_PARTITION_START"),
+                        ("partition_end", "DAGSTER_PARTITION_END")):
+        if token in tokens:
+            env[name] = tokens[token]
+    return env
+
+
+def _substitute_partition(value, tokens):
+    """Replace {partition_*} tokens inside strings, recursively through dicts and lists. Only known tokens are
+    replaced, so other braces (JSON, shell, templates) are left alone. A no-op for an unpartitioned run."""
+    import re as _re
+
+    if not tokens:
+        return value
+    if isinstance(value, str):
+        return _re.sub(r"\{(partition_\w+)\}", lambda m: tokens.get(m.group(1), m.group(0)), value)
+    if isinstance(value, dict):
+        return {k: _substitute_partition(v, tokens) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_substitute_partition(v, tokens) for v in value)
+    return value
+# END partition-vars helper
+
+
+class HazelcastReaderComponent(Component, Model, Resolvable):
+    """Component for reading entries from a Hazelcast distributed map.
+
+    Filters by key glob pattern (pushed down to the cluster as a `like`
+    predicate on `__key` -- never a full-map client-side scan) and returns
+    matching entries as a DataFrame.
+
+    Example:
+        ```yaml
+        type: dagster_community_components.HazelcastReaderComponent
+        attributes:
+          asset_name: hazelcast_sessions
+          map_name: sessions
+          key_pattern: "session:*"
+          limit: 1000
+          group_name: sources
+        ```
+    """
+
+    asset_name: str = Field(description="Name of the asset to create")
+    map_name: str = Field(description="Name of the Hazelcast distributed map to read from.")
+    cluster_members_env_var: str = Field(
+        default="HAZELCAST_CLUSTER_MEMBERS",
+        description="Environment variable holding a comma-separated list of seed member addresses, e.g. '10.0.0.1:5701,10.0.0.2:5701'. Ignored when resource_key is set.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    cluster_name: str = Field(
+        default="dev",
+        description="Hazelcast cluster name. Ignored when resource_key is set.",
+    )
+    username_env_var: Optional[str] = Field(
+        default=None,
+        description="Environment variable holding the cluster username. Ignored when resource_key is set.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    password_env_var: Optional[str] = Field(
+        default=None,
+        description="Environment variable holding the cluster password. Ignored when resource_key is set.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    ssl: bool = Field(
+        default=False,
+        description="Enable TLS to the cluster. Ignored when resource_key is set.",
+    )
+    key_pattern: str = Field(
+        default="*",
+        description="Glob pattern for keys to fetch (e.g. 'session:*'), translated to a Hazelcast `like` predicate on `__key` and evaluated server-side.",
+    )
+    limit: Optional[int] = Field(
+        default=None,
+        description="Maximum number of entries to read (applied client-side after the server-side filter).",
+    )
+    resource_key: Optional[str] = Field(
+        default=None,
+        description=(
+            "Optional key of a registered HazelcastResourceComponent (resources/hazelcast_resource). When set, "
+            "connection credentials are read from that resource at run time instead of the inline "
+            "cluster_members_env_var/cluster_name/username_env_var/password_env_var/ssl fields -- lets one "
+            "credential serve this source and other components without configuring it twice. Leave unset to use "
+            "the inline fields (existing behavior, unchanged)."
+        ),
+    )
+    deps: Optional[List[str]] = Field(
+        default=None,
+        description="Upstream asset keys for lineage",
+    )
+    group_name: Optional[str] = Field(
+        default=None,
+        description="Asset group for organization",
+    )
+    partition_type: Optional[str] = Field(
+        default=None,
+        description="Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', or None for unpartitioned",
+    )
+
+    partition_cron_schedule: Optional[str] = Field(
+        default=None,
+        description=(
+            "Required when partition_type='cron'. A cron expression restricting the date axis to a "
+            "custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on "
+            "Dagster's TimeWindowPartitionsDefinition(cron_schedule=...)."
+        ),
+    )
+    partition_cron_fmt: Optional[str] = Field(
+        default="%Y-%m-%d",
+        description="strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule.",
+    )
+    partition_end_offset: int = Field(
+        default=0,
+        description=(
+            "Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron "
+            "partitions definition. 0 (the Dagster default) means a time-based "
+            "partition set only ever holds COMPLETED windows -- e.g. a daily set "
+            "never includes today until tomorrow. Set to 1 to include the "
+            "current, still-in-progress window."
+        ),
+    )
+    partition_timezone: Optional[str] = Field(
+        default=None,
+        description="IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
+    )
+    partition_start: Optional[str] = Field(
+        default=None,
+        description="Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types.",
+    )
+    partition_date_column: Optional[Union[str, int]] = Field(
+        default=None,
+        description="Column used to filter upstream DataFrame to the current date partition key.",
+    )
+    dynamic_partition_name: Optional[str] = Field(
+        default=None,
+        description="Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'.",
+    )
+
+    partition_dimensions: Optional[List[Dict[str, Any]]] = Field(
+        default=None,
+        description="Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set.",
+    )
+
+    partition_values: Optional[Union[str, List[str]]] = Field(
+        default=None,
+        description="Comma-separated values for static or multi partitioning, e.g. 'customer_a,customer_b,customer_c'.",
+    )
+    partition_static_dim: Optional[str] = Field(
+        default=None,
+        description="Dimension name for the static axis in multi-partitioning, e.g. 'customer' or 'region'.",
+    )
+    partition_static_column: Optional[Union[str, int]] = Field(
+        default=None,
+        description="Column used to filter upstream DataFrame to the current static partition dimension (e.g. 'customer_id').",
+    )
+    backfill_policy: Optional[Literal["single_run", "multi_run"]] = Field(
+        default=None,
+        description=(
+            "Backfill execution strategy for a partitioned asset. 'single_run' "
+            "fires ONE query/call covering the whole backfill range (partition "
+            "tokens reflect the full range, comma-joined for partition_key) "
+            "rather than one call per partition. 'multi_run' launches one run "
+            "per partition (optionally capped via "
+            "backfill_policy_max_partitions_per_run). Leave unset for Dagster's "
+            "default (one run per partition, uncapped). Ignored when no "
+            "partitioning is configured."
+        ),
+    )
+    backfill_policy_max_partitions_per_run: Optional[int] = Field(
+        default=None,
+        description="For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run).",
+    )
+
+    owners: Optional[List[str]] = Field(
+        default=None,
+        description="Asset owners — list of team names or email addresses, e.g. ['team:analytics', 'user@company.com']",
+    )
+    asset_tags: Optional[Union[Dict[str, Any], List[str]]] = Field(
+        default=None,
+        description="Additional key-value tags to apply to the asset, e.g. {'domain': 'finance', 'tier': 'gold'}",
+    )
+    kinds: Optional[List[str]] = Field(
+        default=None,
+        description="Asset kinds for the Dagster catalog, e.g. ['hazelcast', 'python']. Auto-inferred from component name if not set.",
+    )
+    freshness_max_lag_minutes: Optional[int] = Field(
+        default=None,
+        description="Maximum acceptable lag in minutes before the asset is considered stale. Defines a FreshnessPolicy.",
+    )
+    freshness_cron: Optional[str] = Field(
+        default=None,
+        description="Cron schedule string for the freshness policy, e.g. '0 9 * * 1-5' (weekdays at 9am).",
+    )
+    column_lineage: Optional[Dict[str, List[str]]] = Field(
+        default=None,
+        description="Column-level lineage mapping: output column name → list of upstream column names it was derived from, e.g. {'revenue': ['price', 'quantity']}",
+    )
+
+    sinks: Optional[List[Dict[str, Any]]] = Field(
+        default=None,
+        description=(
+            "Optional list of sinks that write the read DataFrame to a warehouse "
+            "table via an existing Dagster resource, in addition to returning the "
+            "DataFrame -- skips needing a separate downstream writer asset. Each: "
+            "{kind: table, resource_key: <name>, table: <name>, schema: <optional>, "
+            "if_exists: append|replace, mode: upsert_on_match, match: [col, col]}. "
+            "mode:upsert_on_match gives partition-rewrite idempotency (DELETE-then-"
+            "INSERT keyed by match, in a transaction). Auto-detects DuckDB "
+            ".register() fast path; falls back to SQLAlchemy for postgres/"
+            "snowflake/bigquery/mysql/mssql. The resource named by resource_key "
+            "must already be configured elsewhere in the project (e.g. a "
+            "snowflake_resource or postgres_resource component instance)."
+        ),
+    )
+
+    include_preview_metadata: bool = Field(
+        default=False,
+        description=(
+            "Include a preview of the output data in metadata (first 5 rows "
+            "as a markdown table). Used by builder UIs to render asset shape "
+            "without warehouse access."
+        ),
+    )
+
+    preview_rows: int = Field(
+        default=25,
+        ge=1,
+        le=500,
+        description=(
+            "Rows to include in the preview metadata when "
+            "`include_preview_metadata` is True. For long DataFrames "
+            "(>10x preview_rows), a random sample is used so the preview "
+            "reflects the data distribution; otherwise head() is used."
+        ),
+    )
+
+    retry_policy_max_retries: Optional[int] = Field(
+        default=None,
+        description="Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc.",
+    )
+
+    retry_policy_delay_seconds: Optional[int] = Field(
+        default=None,
+        description="Seconds between retries (default 1).",
+    )
+
+    retry_policy_backoff: str = Field(
+        default="fixed",
+        description=(
+            "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own "
+            "BashOperator default), 'linear', or 'exponential'. null/None is treated the same "
+            "as 'fixed'."
+        ),
+    )
+
+    description: Optional[str] = Field(
+        default=None,
+        description="Asset description shown in the Dagster catalog.",
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_field_shapes(cls, data):
+        return coerce_field_shapes(data, lists=('deps', 'owners', 'kinds'), csv=('partition_values',), tags=('asset_tags',))
+
+    @classmethod
+    def get_form_config(cls):
+        from dagster.components.resolved.form_config import ComponentFormConfig
+        return ComponentFormConfig(label='Hazelcast Reader', editable=True)
+
+    def build_defs(self, context: ComponentLoadContext) -> Definitions:
+        asset_name = self.asset_name
+        include_preview = self.include_preview_metadata
+        preview_rows = self.preview_rows
+        map_name = self.map_name
+        cluster_members_env_var = self.cluster_members_env_var
+        cluster_name = self.cluster_name
+        username_env_var = self.username_env_var
+        password_env_var = self.password_env_var
+        ssl = self.ssl
+        key_pattern = self.key_pattern
+        limit = self.limit
+        resource_key = self.resource_key
+        deps = self.deps
+        group_name = self.group_name
+
+        partitions_def = _build_partitions_def(
+            self.partition_type,
+            self.partition_start,
+            self.partition_values,
+            self.dynamic_partition_name,
+            self.partition_dimensions,
+            cron_schedule=self.partition_cron_schedule,
+            cron_fmt=self.partition_cron_fmt or "%Y-%m-%d", end_offset=self.partition_end_offset, timezone=self.partition_timezone,
+        )
+        partition_type = self.partition_type
+        partition_date_column = self.partition_date_column
+        partition_static_column = self.partition_static_column
+        partition_static_dim = self.partition_static_dim
+
+        # Infer kinds from component name if not explicitly set
+        _kind_map = {
+            "snowflake": "snowflake", "bigquery": "bigquery", "redshift": "redshift",
+            "postgres": "postgres", "postgresql": "postgres", "mysql": "mysql",
+            "s3": "s3", "adls": "azure", "azure": "azure", "gcs": "gcp",
+            "google": "gcp", "databricks": "databricks", "dbt": "dbt",
+            "kafka": "kafka", "mongodb": "mongodb", "redis": "redis",
+            "neo4j": "neo4j", "elasticsearch": "elasticsearch", "pinecone": "pinecone",
+            "chromadb": "chromadb", "pgvector": "postgres", "hazelcast": "hazelcast",
+        }
+        _inferred_kinds = self.kinds or []
+        if not _inferred_kinds:
+            _comp_lower = asset_name.lower()
+            for keyword, kind in _kind_map.items():
+                if keyword in _comp_lower:
+                    _inferred_kinds.append(kind)
+            if not _inferred_kinds:
+                _inferred_kinds = ["hazelcast"]
+
+        # Build combined tags: user tags + kind tags
+        _all_tags = dict(self.asset_tags or {})
+        for _kind in _inferred_kinds:
+            _all_tags[f"dagster/kind/{_kind}"] = ""
+
+        # Build freshness policy
+        _freshness_policy = None
+        if self.freshness_max_lag_minutes is not None:
+            _freshness_policy = _freshness_policy_compat(self.freshness_max_lag_minutes, self.freshness_cron)
+
+        owners = self.owners or []
+        column_lineage = self.column_lineage if hasattr(self, 'column_lineage') else None
+
+        sinks = self.sinks or []
+        required_resource_keys: set = set()
+        for _sink in sinks:
+            _rk = _sink.get("resource_key")
+            if _rk:
+                required_resource_keys.add(_rk)
+        if resource_key:
+            required_resource_keys.add(resource_key)
+
+        # Build retry policy (auto-generated; opt-in via retry_policy_max_retries).
+        _retry_policy = None
+        if self.retry_policy_max_retries is not None:
+            from dagster import Backoff, RetryPolicy
+            _backoff_name = (self.retry_policy_backoff or "fixed").lower()
+            _backoff = None if _backoff_name == "fixed" else Backoff[_backoff_name.upper()]
+            _retry_policy = RetryPolicy(
+                max_retries=self.retry_policy_max_retries,
+                delay=self.retry_policy_delay_seconds or 1,
+                backoff=_backoff,
+            )
+
+        _backfill_policy_obj = None
+        if partitions_def is not None and self.backfill_policy == "single_run":
+            _backfill_policy_obj = BackfillPolicy.single_run()
+        elif partitions_def is not None and self.backfill_policy == "multi_run":
+            _backfill_policy_obj = BackfillPolicy.multi_run(
+                max_partitions_per_run=self.backfill_policy_max_partitions_per_run or 1
+            )
+
+        @asset(retry_policy=_retry_policy, backfill_policy=_backfill_policy_obj,
+            key=AssetKey.from_user_string(asset_name),
+            description=self.description or (f"Hazelcast reader for map {map_name!r}, key pattern {key_pattern}"),
+            partitions_def=partitions_def,
+            owners=owners,
+            tags=_all_tags,
+            freshness_policy=_freshness_policy,
+            group_name=group_name,
+            deps=[AssetKey.from_user_string(d) for d in (deps or [])],
+            required_resource_keys=required_resource_keys or None,
+        )
+        def hazelcast_reader_asset(context: AssetExecutionContext) -> pd.DataFrame:
+            nonlocal key_pattern
+            tokens = _partition_vars(context)
+            if tokens:
+                context.log.info(f"Running for partition: {tokens['partition_key']}")
+            key_pattern = _substitute_partition(key_pattern, tokens)
+
+            client = _hazelcast_client(resource_key, context, cluster_members_env_var, cluster_name, username_env_var, password_env_var, ssl)
+            try:
+                m = client.get_map(map_name)
+                if key_pattern and key_pattern != "*":
+                    from hazelcast.predicate import like as hz_like
+                    predicate = hz_like("__key", _glob_to_like(key_pattern))
+                    context.log.info(f"Fetching Hazelcast map {map_name!r} entries matching key pattern: {key_pattern}")
+                    entries = m.entry_set(predicate).result()
+                else:
+                    context.log.info(f"Fetching all entries from Hazelcast map {map_name!r}")
+                    entries = m.entry_set().result()
+            finally:
+                if not resource_key:
+                    client.shutdown()
+
+            if limit:
+                entries = entries[:limit]
+
+            rows = []
+            for key, value in entries:
+                if isinstance(value, (str, int, float, bool)) or value is None:
+                    out_value = value
+                else:
+                    out_value = json.dumps(value, default=str)
+                rows.append({"key": str(key), "value": out_value, "type": type(value).__name__})
+
+            df = pd.DataFrame(rows)
+            context.log.info(f"Retrieved {len(df)} entries from Hazelcast map {map_name!r} matching {key_pattern}")
+
+            from dagster import TableSchema, TableColumn, TableColumnLineage, TableColumnDep
+            _col_schema = TableSchema(columns=[
+                TableColumn(name=str(col), type=str(df.dtypes[col]))
+                for col in df.columns
+            ])
+            _metadata = {
+                "dagster/row_count": MetadataValue.int(len(df)),
+                "dagster/column_schema": MetadataValue.table_schema(_col_schema),
+            }
+            _effective_lineage = column_lineage
+            if not _effective_lineage:
+                _effective_lineage = {col.name: [col.name] for col in _col_schema.columns}
+            if _effective_lineage:
+                _upstream_key = None  # source component: no upstream asset
+                if _upstream_key:
+                    _lineage_deps = {}
+                    for out_col, in_cols in _effective_lineage.items():
+                        _lineage_deps[str(out_col)] = [
+                            TableColumnDep(asset_key=_upstream_key, column_name=str(ic))
+                            for ic in in_cols
+                        ]
+                    _metadata["dagster/column_lineage"] = MetadataValue.column_lineage(
+                        TableColumnLineage(_lineage_deps)
+                    )
+            if include_preview and len(df) > 0:
+                try:
+                    _prev = df.sample(min(preview_rows, len(df))) if len(df) > preview_rows * 10 else df.head(preview_rows)
+                    _metadata["preview"] = MetadataValue.md(_prev.to_markdown(index=False))
+                except Exception as _e:
+                    context.log.warning(f"preview emission failed: {_e}")
+
+            # ── Sinks: write the DataFrame to configured warehouse tables ────
+            if sinks:
+                from contextlib import nullcontext
+                sink_df = df.copy()  # avoid mutating the asset's return value
+                for sink in sinks:
+                    kind = (sink.get("kind") or "table").lower()
+                    if kind != "table":
+                        raise ValueError(
+                            f"hazelcast_reader sinks: only kind=table is supported "
+                            f"(got {kind!r})"
+                        )
+                    sink_resource_key = sink.get("resource_key")
+                    if not sink_resource_key:
+                        raise ValueError("sink kind=table requires 'resource_key'")
+                    sink_table = sink.get("table")
+                    if not sink_table:
+                        raise ValueError("sink kind=table requires 'table'")
+                    sink_schema = sink.get("schema")
+                    sink_if_exists = sink.get("if_exists", "append")
+                    sink_mode = (sink.get("mode") or "").lower() or None
+                    sink_match: List[str] = list(sink.get("match") or [])
+                    if sink_mode == "upsert_on_match" and not sink_match:
+                        raise ValueError(
+                            "sink mode=upsert_on_match requires 'match: [col, ...]'"
+                        )
+
+                    sink_resource = getattr(context.resources, sink_resource_key)
+
+                    def _acquire():
+                        if hasattr(sink_resource, "get_connection"):
+                            gc = sink_resource.get_connection()
+                            return gc if hasattr(gc, "__enter__") else nullcontext(gc)
+                        if hasattr(sink_resource, "get_engine"):
+                            eng = sink_resource.get_engine()
+                            return eng if hasattr(eng, "__enter__") else nullcontext(eng)
+                        raise ValueError(
+                            f"sink resource {sink_resource_key!r} must expose "
+                            f".get_connection() or .get_engine()"
+                        )
+
+                    qualified = f"{sink_schema}.{sink_table}" if sink_schema else sink_table
+                    with _acquire() as conn:
+                        if (
+                            hasattr(conn, "register")
+                            and hasattr(conn, "execute")
+                            and hasattr(conn, "unregister")
+                        ):
+                            conn.register("_hazelcast_sink_batch", sink_df)
+                            try:
+                                if sink_mode == "upsert_on_match":
+                                    conn.execute(
+                                        f"CREATE TABLE IF NOT EXISTS {qualified} AS "
+                                        f"SELECT * FROM _hazelcast_sink_batch WHERE 1=0"
+                                    )
+                                    match_tuple = ", ".join(sink_match)
+                                    conn.execute("BEGIN TRANSACTION")
+                                    try:
+                                        conn.execute(
+                                            f"DELETE FROM {qualified} WHERE ({match_tuple}) IN "
+                                            f"(SELECT DISTINCT {match_tuple} FROM _hazelcast_sink_batch)"
+                                        )
+                                        conn.execute(
+                                            f"INSERT INTO {qualified} "
+                                            f"SELECT * FROM _hazelcast_sink_batch"
+                                        )
+                                        conn.execute("COMMIT")
+                                    except Exception:
+                                        conn.execute("ROLLBACK")
+                                        raise
+                                elif sink_if_exists == "replace":
+                                    conn.execute(
+                                        f"CREATE OR REPLACE TABLE {qualified} AS "
+                                        f"SELECT * FROM _hazelcast_sink_batch"
+                                    )
+                                else:
+                                    conn.execute(
+                                        f"CREATE TABLE IF NOT EXISTS {qualified} AS "
+                                        f"SELECT * FROM _hazelcast_sink_batch WHERE 1=0"
+                                    )
+                                    conn.execute("BEGIN TRANSACTION")
+                                    try:
+                                        conn.execute(
+                                            f"INSERT INTO {qualified} "
+                                            f"SELECT * FROM _hazelcast_sink_batch"
+                                        )
+                                        conn.execute("COMMIT")
+                                    except Exception:
+                                        conn.execute("ROLLBACK")
+                                        raise
+                                _metadata[f"sink/{qualified}/fast_path"] = "duckdb-register"
+                            finally:
+                                try:
+                                    conn.unregister("_hazelcast_sink_batch")
+                                except Exception:  # noqa: BLE001
+                                    pass
+                        else:
+                            if sink_mode == "upsert_on_match":
+                                from sqlalchemy import text as _sa_text
+                                distinct = sink_df[sink_match].drop_duplicates()
+                                match_tuple = ", ".join(sink_match)
+                                if len(distinct) > 0:
+                                    placeholders = ", ".join(
+                                        "(" + ", ".join(f":v{i}_{j}" for j in range(len(sink_match))) + ")"
+                                        for i in range(len(distinct))
+                                    )
+                                    params_sql = {}
+                                    for i, row in enumerate(distinct.itertuples(index=False)):
+                                        for j, v in enumerate(row):
+                                            params_sql[f"v{i}_{j}"] = v
+                                    tx = conn.begin() if hasattr(conn, "begin") else None
+                                    if tx is not None:
+                                        with tx as _c:
+                                            _c.execute(
+                                                _sa_text(
+                                                    f"DELETE FROM {qualified} "
+                                                    f"WHERE ({match_tuple}) IN ({placeholders})"
+                                                ),
+                                                params_sql,
+                                            )
+                                            sink_df.to_sql(
+                                                sink_table, _c, schema=sink_schema,
+                                                if_exists="append", index=False,
+                                            )
+                                    else:
+                                        sink_df.to_sql(
+                                            sink_table, conn, schema=sink_schema,
+                                            if_exists="append", index=False,
+                                        )
+                                else:
+                                    sink_df.to_sql(
+                                        sink_table, conn, schema=sink_schema,
+                                        if_exists="append", index=False,
+                                    )
+                            else:
+                                sink_df.to_sql(
+                                    sink_table, conn, schema=sink_schema,
+                                    if_exists=sink_if_exists, index=False,
+                                )
+                            _metadata[f"sink/{qualified}/fast_path"] = "sqlalchemy-to_sql"
+
+                    _metadata[f"sink/{qualified}/rows"] = len(sink_df)
+                    _metadata[f"sink/{qualified}/mode"] = (
+                        f"upsert_on_match({','.join(sink_match)})"
+                        if sink_mode == "upsert_on_match"
+                        else sink_if_exists
+                    )
+                    context.log.info(
+                        f"sink → {qualified} (via {sink_resource_key}, "
+                        f"{_metadata[f'sink/{qualified}/mode']}, "
+                        f"{len(sink_df)} rows)"
+                    )
+
+            context.add_output_metadata(_metadata)
+            return df
+
+        from dagster import build_column_schema_change_checks
+        _schema_checks = build_column_schema_change_checks(assets=[hazelcast_reader_asset])
+
+        return Definitions(assets=[hazelcast_reader_asset], asset_checks=list(_schema_checks))
+
+
+# BEGIN freshness-policy compat (inlined per component; keep copies identical, see tests/test_freshness_policy_compat.py)
+def _freshness_policy_compat(max_lag_minutes, cron_schedule=None):
+    """Build a FreshnessPolicy on the current Dagster API (time_window / cron) and on the older constructor."""
+    from datetime import timedelta
+
+    from dagster import FreshnessPolicy
+
+    lag = timedelta(minutes=max_lag_minutes)
+    if hasattr(FreshnessPolicy, "time_window"):
+        if cron_schedule:
+            return FreshnessPolicy.cron(deadline_cron=cron_schedule, lower_bound_delta=lag)
+        return FreshnessPolicy.time_window(fail_window=lag)
+    return FreshnessPolicy(maximum_lag_minutes=max_lag_minutes, cron_schedule=cron_schedule)
+# END freshness-policy compat

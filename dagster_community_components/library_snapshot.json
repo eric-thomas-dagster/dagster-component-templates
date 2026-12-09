@@ -275297,6 +275297,1366 @@
       "tags": []
     }
   },
+  "HazelcastReaderComponent": {
+    "deps_missing": false,
+    "doc": "Component for reading entries from a Hazelcast distributed map.\n\nFilters by key glob pattern (pushed down to the cluster as a `like`\npredicate on `__key` -- never a full-map client-side scan) and returns\nmatching entries as a DataFrame.\n\nExample:\n    ```yaml\n    type: dagster_community_components.HazelcastReaderComponent\n    attributes:\n      asset_name: hazelcast_sessions\n      map_name: sessions\n      key_pattern: \"session:*\"\n      limit: 1000\n      group_name: sources\n    ```\n",
+    "module": "dagster_community_components.assets.sources.hazelcast_reader.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_name": {
+          "description": "Name of the asset to create",
+          "title": "Asset Name",
+          "type": "string"
+        },
+        "asset_tags": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Tags"
+        },
+        "backfill_policy": {
+          "anyOf": [
+            {
+              "enum": [
+                "single_run",
+                "multi_run"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Backfill Policy"
+        },
+        "backfill_policy_max_partitions_per_run": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Backfill Policy Max Partitions Per Run"
+        },
+        "cluster_members_env_var": {
+          "default": "HAZELCAST_CLUSTER_MEMBERS",
+          "title": "Cluster Members Env Var",
+          "type": "string",
+          "ui:widget": "env_var"
+        },
+        "cluster_name": {
+          "default": "dev",
+          "title": "Cluster Name",
+          "type": "string"
+        },
+        "column_lineage": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Column Lineage"
+        },
+        "deps": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Deps"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
+        "freshness_cron": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Freshness Cron"
+        },
+        "freshness_max_lag_minutes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Freshness Max Lag Minutes"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Group Name"
+        },
+        "include_preview_metadata": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Include Preview Metadata"
+        },
+        "key_pattern": {
+          "default": "*",
+          "title": "Key Pattern",
+          "type": "string"
+        },
+        "kinds": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kinds"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Limit"
+        },
+        "map_name": {
+          "description": "Name of the Hazelcast distributed map to read from.",
+          "title": "Map Name",
+          "type": "string"
+        },
+        "owners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owners"
+        },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_date_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Date Column"
+        },
+        "partition_dimensions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Dimensions"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_static_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Static Column"
+        },
+        "partition_static_dim": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Static Dim"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
+        },
+        "password_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Password Env Var",
+          "ui:widget": "env_var"
+        },
+        "preview_rows": {
+          "anyOf": [
+            {
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 25,
+          "ge": 1,
+          "le": 500,
+          "title": "Preview Rows"
+        },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
+        "retry_policy_backoff": {
+          "default": "fixed",
+          "title": "Retry Policy Backoff",
+          "type": "string"
+        },
+        "retry_policy_delay_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Delay Seconds"
+        },
+        "retry_policy_max_retries": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Max Retries"
+        },
+        "sinks": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sinks"
+        },
+        "ssl": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Ssl"
+        },
+        "username_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Username Env Var",
+          "ui:widget": "env_var"
+        }
+      },
+      "required": [
+        "asset_name",
+        "map_name"
+      ],
+      "title": "Hazelcast Reader",
+      "type": "object",
+      "ui:order": [
+        "asset_name",
+        "map_name",
+        "cluster_members_env_var",
+        "cluster_name",
+        "username_env_var",
+        "password_env_var",
+        "ssl",
+        "key_pattern",
+        "limit",
+        "resource_key",
+        "deps",
+        "group_name",
+        "partition_type",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
+        "partition_start",
+        "partition_date_column",
+        "dynamic_partition_name",
+        "partition_dimensions",
+        "partition_values",
+        "partition_static_dim",
+        "partition_static_column",
+        "backfill_policy",
+        "backfill_policy_max_partitions_per_run",
+        "owners",
+        "asset_tags",
+        "kinds",
+        "freshness_max_lag_minutes",
+        "freshness_cron",
+        "column_lineage",
+        "sinks",
+        "include_preview_metadata",
+        "preview_rows",
+        "retry_policy_max_retries",
+        "retry_policy_delay_seconds",
+        "retry_policy_backoff",
+        "description"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "HazelcastResourceComponent": {
+    "deps_missing": false,
+    "doc": "Register a Hazelcast resource for use by other components.\n\nHazelcast is a distributed in-memory data grid: clients connect to a\ncluster of member nodes (``cluster_members``, host:port strings \u2014 at\nleast one, more for discovery resilience) identified by a\n``cluster_name``. Needs `pip install hazelcast-python-client`.\n",
+    "module": "dagster_community_components.resources.hazelcast_resource.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "cluster_connect_timeout_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cluster Connect Timeout Seconds"
+        },
+        "cluster_members": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "__DAGSTER_UNSET_DEFAULT__",
+          "title": "Cluster Members"
+        },
+        "cluster_name": {
+          "default": "dev",
+          "title": "Cluster Name",
+          "type": "string"
+        },
+        "password_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Password Env Var",
+          "ui:widget": "env_var"
+        },
+        "resource_key": {
+          "default": "hazelcast_resource",
+          "title": "Resource Key",
+          "type": "string"
+        },
+        "ssl_cafile": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ssl Cafile"
+        },
+        "ssl_certfile": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ssl Certfile"
+        },
+        "ssl_enabled": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Ssl Enabled"
+        },
+        "ssl_key_password_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ssl Key Password Env Var",
+          "ui:widget": "env_var"
+        },
+        "ssl_keyfile": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ssl Keyfile"
+        },
+        "username_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Username Env Var",
+          "ui:widget": "env_var"
+        }
+      },
+      "title": "Hazelcast Resource",
+      "type": "object",
+      "ui:order": [
+        "resource_key",
+        "cluster_members",
+        "cluster_name",
+        "username_env_var",
+        "password_env_var",
+        "ssl_enabled",
+        "ssl_cafile",
+        "ssl_certfile",
+        "ssl_keyfile",
+        "ssl_key_password_env_var",
+        "cluster_connect_timeout_seconds"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "HazelcastWriterComponent": {
+    "deps_missing": false,
+    "doc": "Component for writing a DataFrame into a Hazelcast distributed map.\n\nEach row becomes one map entry, keyed by `key_column`. `write_mode:\n'row'` (default) stores the whole row (minus the key column) as the\nentry's value; `write_mode: 'column'` stores a single `value_column`'s\nvalue directly.\n\nExample:\n    ```yaml\n    type: dagster_community_components.HazelcastWriterComponent\n    attributes:\n      asset_name: write_sessions_to_hazelcast\n      upstream_asset_key: computed_sessions\n      map_name: sessions\n      key_column: session_id\n      expire_seconds: 3600\n      group_name: sinks\n    ```\n",
+    "module": "dagster_community_components.assets.sinks.hazelcast_writer.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_name": {
+          "description": "Name of the output asset to create",
+          "title": "Asset Name",
+          "type": "string"
+        },
+        "asset_tags": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Tags"
+        },
+        "backfill_policy": {
+          "anyOf": [
+            {
+              "enum": [
+                "single_run",
+                "multi_run"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Backfill Policy"
+        },
+        "backfill_policy_max_partitions_per_run": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Backfill Policy Max Partitions Per Run"
+        },
+        "cluster_members_env_var": {
+          "default": "HAZELCAST_CLUSTER_MEMBERS",
+          "title": "Cluster Members Env Var",
+          "type": "string",
+          "ui:widget": "env_var"
+        },
+        "cluster_name": {
+          "default": "dev",
+          "title": "Cluster Name",
+          "type": "string"
+        },
+        "column_lineage": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Column Lineage"
+        },
+        "deps": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Deps"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
+        "expire_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expire Seconds"
+        },
+        "freshness_cron": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Freshness Cron"
+        },
+        "freshness_max_lag_minutes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Freshness Max Lag Minutes"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Group Name"
+        },
+        "include_preview_metadata": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Include Preview Metadata"
+        },
+        "key_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            }
+          ],
+          "description": "DataFrame column to use as the Hazelcast map key",
+          "title": "Key Column"
+        },
+        "kinds": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kinds"
+        },
+        "map_name": {
+          "description": "Name of the Hazelcast distributed map to write into.",
+          "title": "Map Name",
+          "type": "string"
+        },
+        "owners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owners"
+        },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_date_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Date Column"
+        },
+        "partition_dimensions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Dimensions"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_static_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Static Column"
+        },
+        "partition_static_dim": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Static Dim"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
+        },
+        "password_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Password Env Var",
+          "ui:widget": "env_var"
+        },
+        "preview_rows": {
+          "anyOf": [
+            {
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 25,
+          "ge": 1,
+          "le": 500,
+          "title": "Preview Rows"
+        },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
+        "retry_policy_backoff": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "fixed",
+          "title": "Retry Policy Backoff"
+        },
+        "retry_policy_delay_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Delay Seconds"
+        },
+        "retry_policy_max_retries": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Max Retries"
+        },
+        "ssl": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Ssl"
+        },
+        "upstream_asset_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "description": "Asset key of the upstream DataFrame asset",
+          "title": "Upstream Asset Key"
+        },
+        "username_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Username Env Var",
+          "ui:widget": "env_var"
+        },
+        "value_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value Column"
+        },
+        "write_mode": {
+          "default": "row",
+          "title": "Write Mode",
+          "type": "string"
+        }
+      },
+      "required": [
+        "asset_name",
+        "upstream_asset_key",
+        "map_name",
+        "key_column"
+      ],
+      "title": "Hazelcast Writer",
+      "type": "object",
+      "ui:order": [
+        "asset_name",
+        "upstream_asset_key",
+        "map_name",
+        "cluster_members_env_var",
+        "cluster_name",
+        "username_env_var",
+        "password_env_var",
+        "ssl",
+        "key_column",
+        "write_mode",
+        "value_column",
+        "expire_seconds",
+        "include_preview_metadata",
+        "preview_rows",
+        "resource_key",
+        "group_name",
+        "partition_type",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
+        "partition_start",
+        "partition_date_column",
+        "dynamic_partition_name",
+        "partition_dimensions",
+        "partition_values",
+        "partition_static_dim",
+        "partition_static_column",
+        "backfill_policy",
+        "backfill_policy_max_partitions_per_run",
+        "owners",
+        "asset_tags",
+        "kinds",
+        "freshness_max_lag_minutes",
+        "freshness_cron",
+        "retry_policy_max_retries",
+        "retry_policy_delay_seconds",
+        "retry_policy_backoff",
+        "description",
+        "column_lineage",
+        "deps"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
   "HealthThresholds": {
     "deps_missing": false,
     "doc": "HealthThresholds(max_stale_share: float = 0.1, min_mean_outcome: float = -0.2, min_verified_share: float = 0.5, max_ungrounded_rate: float = 0.1, min_checked_receipts: int = 5)",

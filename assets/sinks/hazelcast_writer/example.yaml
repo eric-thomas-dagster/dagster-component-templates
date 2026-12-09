@@ -1,0 +1,11 @@
+type: dagster_community_components.HazelcastWriterComponent
+attributes:
+  asset_name: write_sessions_to_hazelcast
+  upstream_asset_key: computed_sessions
+  map_name: sessions
+  cluster_members_env_var: HAZELCAST_CLUSTER_MEMBERS
+  cluster_name: dev
+  key_column: session_id
+  write_mode: row
+  expire_seconds: 3600
+  group_name: sinks

@@ -1,0 +1,803 @@
+{
+  "component_type": "dagster_community_components.HazelcastWriterComponent",
+  "x-dagster-io": {},
+  "x-dagster-provides": [],
+  "category": "sink",
+  "type": "object",
+  "properties": {
+    "asset_name": {
+      "description": "Name of the output asset to create",
+      "title": "Asset Name",
+      "type": "string"
+    },
+    "upstream_asset_key": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "Asset key of the upstream DataFrame asset",
+      "title": "Upstream Asset Key"
+    },
+    "map_name": {
+      "description": "Name of the Hazelcast distributed map to write into.",
+      "title": "Map Name",
+      "type": "string"
+    },
+    "cluster_members_env_var": {
+      "default": "HAZELCAST_CLUSTER_MEMBERS",
+      "description": "Environment variable holding a comma-separated list of seed member addresses, e.g. '10.0.0.1:5701,10.0.0.2:5701'. Ignored when resource_key is set.",
+      "title": "Cluster Members Env Var",
+      "type": "string",
+      "ui:widget": "env_var"
+    },
+    "cluster_name": {
+      "default": "dev",
+      "description": "Hazelcast cluster name. Ignored when resource_key is set.",
+      "title": "Cluster Name",
+      "type": "string"
+    },
+    "username_env_var": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Environment variable holding the cluster username. Ignored when resource_key is set.",
+      "title": "Username Env Var",
+      "ui:widget": "env_var"
+    },
+    "password_env_var": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Environment variable holding the cluster password. Ignored when resource_key is set.",
+      "title": "Password Env Var",
+      "ui:widget": "env_var"
+    },
+    "ssl": {
+      "default": false,
+      "description": "Enable TLS to the cluster. Ignored when resource_key is set.",
+      "title": "Ssl",
+      "type": "boolean"
+    },
+    "key_column": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        }
+      ],
+      "description": "DataFrame column to use as the Hazelcast map key",
+      "title": "Key Column"
+    },
+    "write_mode": {
+      "default": "row",
+      "description": "Write mode: 'row' (store the whole row, minus key_column, as the entry value) or 'column' (store value_column's value directly).",
+      "title": "Write Mode",
+      "type": "string"
+    },
+    "value_column": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Required when write_mode='column': the DataFrame column whose value becomes the map entry's value.",
+      "title": "Value Column"
+    },
+    "expire_seconds": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Per-entry TTL in seconds (None = no expiration). When set, writes fall back to one put(..., ttl=...) call per row -- Hazelcast's batch put_all has no per-entry TTL.",
+      "title": "Expire Seconds"
+    },
+    "include_preview_metadata": {
+      "default": false,
+      "description": "Include a preview of the DataFrame about to be written, in metadata, so builder UIs can show 'what's being sunk' without warehouse access.",
+      "title": "Include Preview Metadata",
+      "type": "boolean"
+    },
+    "preview_rows": {
+      "default": 25,
+      "description": "Rows in the preview when include_preview_metadata=True. Random sample if len > 10x preview_rows; else head.",
+      "maximum": 500,
+      "minimum": 1,
+      "title": "Preview Rows",
+      "type": "integer"
+    },
+    "resource_key": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Optional key of a registered HazelcastResourceComponent (resources/hazelcast_resource). When set, connection credentials are read from that resource at run time instead of the inline cluster_members_env_var/cluster_name/username_env_var/password_env_var/ssl fields -- lets one credential serve this sink and other components without configuring it twice. Leave unset to use the inline fields (existing behavior, unchanged).",
+      "title": "Resource Key"
+    },
+    "group_name": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Asset group for organization",
+      "title": "Group Name"
+    },
+    "partition_type": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', or None for unpartitioned",
+      "title": "Partition Type"
+    },
+    "partition_cron_schedule": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...).",
+      "title": "Partition Cron Schedule"
+    },
+    "partition_cron_fmt": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": "%Y-%m-%d",
+      "description": "strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule.",
+      "title": "Partition Cron Fmt"
+    },
+    "partition_end_offset": {
+      "default": 0,
+      "description": "Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today until tomorrow. Set to 1 to include the current, still-in-progress window.",
+      "title": "Partition End Offset",
+      "type": "integer"
+    },
+    "partition_timezone": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
+      "title": "Partition Timezone"
+    },
+    "partition_start": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types.",
+      "title": "Partition Start"
+    },
+    "partition_date_column": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Column used to filter upstream DataFrame to the current date partition key.",
+      "title": "Partition Date Column"
+    },
+    "dynamic_partition_name": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'.",
+      "title": "Dynamic Partition Name"
+    },
+    "partition_dimensions": {
+      "anyOf": [
+        {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set.",
+      "title": "Partition Dimensions"
+    },
+    "partition_values": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Comma-separated values for static or multi partitioning, e.g. 'customer_a,customer_b,customer_c'.",
+      "title": "Partition Values"
+    },
+    "partition_static_dim": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Dimension name for the static axis in multi-partitioning, e.g. 'customer' or 'region'.",
+      "title": "Partition Static Dim"
+    },
+    "partition_static_column": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Column used to filter upstream DataFrame to the current static partition dimension (e.g. 'customer_id').",
+      "title": "Partition Static Column"
+    },
+    "backfill_policy": {
+      "anyOf": [
+        {
+          "enum": [
+            "single_run",
+            "multi_run"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Backfill execution strategy for a partitioned asset. 'single_run' materializes an entire backfill range in ONE run: the upstream frame (loaded once, spanning the whole range) is filtered to every partition key in the range via partition_date_column/partition_static_column and written together. 'multi_run' launches one run per partition (optionally capped via backfill_policy_max_partitions_per_run). Leave unset for Dagster's default (one run per partition, uncapped). Ignored when partition_type is not set.",
+      "title": "Backfill Policy"
+    },
+    "backfill_policy_max_partitions_per_run": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run).",
+      "title": "Backfill Policy Max Partitions Per Run"
+    },
+    "owners": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Asset owners \u2014 list of team names or email addresses, e.g. ['team:analytics', 'user@company.com']",
+      "title": "Owners"
+    },
+    "asset_tags": {
+      "anyOf": [
+        {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Additional key-value tags to apply to the asset, e.g. {'domain': 'finance', 'tier': 'gold'}",
+      "title": "Asset Tags"
+    },
+    "kinds": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Asset kinds for the Dagster catalog, e.g. ['hazelcast', 'python']. Auto-inferred from component name if not set.",
+      "title": "Kinds"
+    },
+    "freshness_max_lag_minutes": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Maximum acceptable lag in minutes before the asset is considered stale. Defines a FreshnessPolicy.",
+      "title": "Freshness Max Lag Minutes"
+    },
+    "freshness_cron": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Cron schedule string for the freshness policy, e.g. '0 9 * * 1-5' (weekdays at 9am).",
+      "title": "Freshness Cron"
+    },
+    "retry_policy_max_retries": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc.",
+      "title": "Retry Policy Max Retries"
+    },
+    "retry_policy_delay_seconds": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Seconds between retries (default 1).",
+      "title": "Retry Policy Delay Seconds"
+    },
+    "retry_policy_backoff": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": "fixed",
+      "description": "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'.",
+      "title": "Retry Policy Backoff"
+    },
+    "description": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Asset description shown in the Dagster catalog.",
+      "title": "Description"
+    },
+    "column_lineage": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved.",
+      "title": "Column Lineage"
+    },
+    "deps": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Lineage-only upstream asset keys (no data passed at runtime).",
+      "title": "Deps"
+    }
+  },
+  "required": [
+    "asset_name",
+    "upstream_asset_key",
+    "map_name",
+    "key_column"
+  ],
+  "description": "Component for writing a DataFrame into a Hazelcast distributed map.",
+  "tags": [
+    "sink",
+    "hazelcast",
+    "database",
+    "cache"
+  ],
+  "icon": "si:hazelcast",
+  "name": "Hazelcast Writer",
+  "attributes": {
+    "asset_name": {
+      "description": "Name of the output asset to create",
+      "type": "string",
+      "label": "Asset Name",
+      "required": true
+    },
+    "upstream_asset_key": {
+      "description": "Asset key of the upstream DataFrame asset",
+      "type": "array",
+      "label": "Upstream Asset Key",
+      "required": true
+    },
+    "map_name": {
+      "description": "Name of the Hazelcast distributed map to write into.",
+      "type": "string",
+      "label": "Map Name",
+      "required": true
+    },
+    "cluster_members_env_var": {
+      "description": "Environment variable holding a comma-separated list of seed member addresses, e.g. '10.0.0.1:5701,10.0.0.2:5701'. Ignored when resource_key is set.",
+      "type": "string",
+      "label": "Cluster Members Env Var",
+      "required": false,
+      "default": "HAZELCAST_CLUSTER_MEMBERS",
+      "ui:widget": "env_var"
+    },
+    "cluster_name": {
+      "description": "Hazelcast cluster name. Ignored when resource_key is set.",
+      "type": "string",
+      "label": "Cluster Name",
+      "required": false,
+      "default": "dev"
+    },
+    "username_env_var": {
+      "description": "Environment variable holding the cluster username. Ignored when resource_key is set.",
+      "type": "string",
+      "label": "Username Env Var",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "password_env_var": {
+      "description": "Environment variable holding the cluster password. Ignored when resource_key is set.",
+      "type": "string",
+      "label": "Password Env Var",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "ssl": {
+      "description": "Enable TLS to the cluster. Ignored when resource_key is set.",
+      "type": "boolean",
+      "label": "Ssl",
+      "required": false,
+      "default": false
+    },
+    "key_column": {
+      "description": "DataFrame column to use as the Hazelcast map key",
+      "type": "string",
+      "label": "Key Column",
+      "required": true
+    },
+    "write_mode": {
+      "description": "Write mode: 'row' (store the whole row, minus key_column, as the entry value) or 'column' (store value_column's value directly).",
+      "type": "string",
+      "label": "Write Mode",
+      "required": false,
+      "default": "row"
+    },
+    "value_column": {
+      "description": "Required when write_mode='column': the DataFrame column whose value becomes the map entry's value.",
+      "type": "string",
+      "label": "Value Column",
+      "required": false
+    },
+    "expire_seconds": {
+      "description": "Per-entry TTL in seconds (None = no expiration). When set, writes fall back to one put(..., ttl=...) call per row -- Hazelcast's batch put_all has no per-entry TTL.",
+      "type": "integer",
+      "label": "Expire Seconds",
+      "required": false
+    },
+    "include_preview_metadata": {
+      "description": "Include a preview of the DataFrame about to be written, in metadata, so builder UIs can show 'what's being sunk' without warehouse access.",
+      "type": "boolean",
+      "label": "Include Preview Metadata",
+      "required": false,
+      "default": false
+    },
+    "preview_rows": {
+      "description": "Rows in the preview when include_preview_metadata=True. Random sample if len > 10x preview_rows; else head.",
+      "type": "integer",
+      "label": "Preview Rows",
+      "required": false,
+      "default": 25
+    },
+    "resource_key": {
+      "description": "Optional key of a registered HazelcastResourceComponent (resources/hazelcast_resource). When set, connection credentials are read from that resource at run time instead of the inline cluster_members_env_var/cluster_name/username_env_var/password_env_var/ssl fields -- lets one credential serve this sink and other components without configuring it twice. Leave unset to use the inline fields (existing behavior, unchanged).",
+      "type": "string",
+      "label": "Resource Key",
+      "required": false
+    },
+    "group_name": {
+      "description": "Asset group for organization",
+      "type": "string",
+      "label": "Group Name",
+      "required": false
+    },
+    "partition_type": {
+      "description": "Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', or None for unpartitioned",
+      "type": "string",
+      "label": "Partition Type",
+      "required": false
+    },
+    "partition_cron_schedule": {
+      "description": "Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...).",
+      "type": "string",
+      "label": "Partition Cron Schedule",
+      "required": false
+    },
+    "partition_cron_fmt": {
+      "description": "strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule.",
+      "type": "string",
+      "label": "Partition Cron Fmt",
+      "required": false,
+      "default": "%Y-%m-%d"
+    },
+    "partition_end_offset": {
+      "description": "Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today until tomorrow. Set to 1 to include the current, still-in-progress window.",
+      "type": "integer",
+      "label": "Partition End Offset",
+      "required": false,
+      "default": 0
+    },
+    "partition_timezone": {
+      "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
+      "type": "string",
+      "label": "Partition Timezone",
+      "required": false
+    },
+    "partition_start": {
+      "description": "Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types.",
+      "type": "string",
+      "label": "Partition Start",
+      "required": false
+    },
+    "partition_date_column": {
+      "description": "Column used to filter upstream DataFrame to the current date partition key.",
+      "type": "string",
+      "label": "Partition Date Column",
+      "required": false
+    },
+    "dynamic_partition_name": {
+      "description": "Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'.",
+      "type": "string",
+      "label": "Dynamic Partition Name",
+      "required": false
+    },
+    "partition_dimensions": {
+      "description": "Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set.",
+      "type": "array",
+      "label": "Partition Dimensions",
+      "required": false
+    },
+    "partition_values": {
+      "description": "Comma-separated values for static or multi partitioning, e.g. 'customer_a,customer_b,customer_c'.",
+      "type": "array",
+      "label": "Partition Values",
+      "required": false
+    },
+    "partition_static_dim": {
+      "description": "Dimension name for the static axis in multi-partitioning, e.g. 'customer' or 'region'.",
+      "type": "string",
+      "label": "Partition Static Dim",
+      "required": false
+    },
+    "partition_static_column": {
+      "description": "Column used to filter upstream DataFrame to the current static partition dimension (e.g. 'customer_id').",
+      "type": "string",
+      "label": "Partition Static Column",
+      "required": false
+    },
+    "backfill_policy": {
+      "description": "Backfill execution strategy for a partitioned asset. 'single_run' materializes an entire backfill range in ONE run: the upstream frame (loaded once, spanning the whole range) is filtered to every partition key in the range via partition_date_column/partition_static_column and written together. 'multi_run' launches one run per partition (optionally capped via backfill_policy_max_partitions_per_run). Leave unset for Dagster's default (one run per partition, uncapped). Ignored when partition_type is not set.",
+      "type": "string",
+      "label": "Backfill Policy",
+      "required": false
+    },
+    "backfill_policy_max_partitions_per_run": {
+      "description": "For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run).",
+      "type": "integer",
+      "label": "Backfill Policy Max Partitions Per Run",
+      "required": false
+    },
+    "owners": {
+      "description": "Asset owners \u2014 list of team names or email addresses, e.g. ['team:analytics', 'user@company.com']",
+      "type": "array",
+      "label": "Owners",
+      "required": false
+    },
+    "asset_tags": {
+      "description": "Additional key-value tags to apply to the asset, e.g. {'domain': 'finance', 'tier': 'gold'}",
+      "type": "array",
+      "label": "Asset Tags",
+      "required": false
+    },
+    "kinds": {
+      "description": "Asset kinds for the Dagster catalog, e.g. ['hazelcast', 'python']. Auto-inferred from component name if not set.",
+      "type": "array",
+      "label": "Kinds",
+      "required": false
+    },
+    "freshness_max_lag_minutes": {
+      "description": "Maximum acceptable lag in minutes before the asset is considered stale. Defines a FreshnessPolicy.",
+      "type": "integer",
+      "label": "Freshness Max Lag Minutes",
+      "required": false
+    },
+    "freshness_cron": {
+      "description": "Cron schedule string for the freshness policy, e.g. '0 9 * * 1-5' (weekdays at 9am).",
+      "type": "string",
+      "label": "Freshness Cron",
+      "required": false
+    },
+    "retry_policy_max_retries": {
+      "description": "Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc.",
+      "type": "integer",
+      "label": "Retry Policy Max Retries",
+      "required": false
+    },
+    "retry_policy_delay_seconds": {
+      "description": "Seconds between retries (default 1).",
+      "type": "integer",
+      "label": "Retry Policy Delay Seconds",
+      "required": false
+    },
+    "retry_policy_backoff": {
+      "description": "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'.",
+      "type": "string",
+      "label": "Retry Policy Backoff",
+      "required": false,
+      "default": "fixed"
+    },
+    "description": {
+      "description": "Asset description shown in the Dagster catalog.",
+      "type": "string",
+      "label": "Description",
+      "required": false
+    },
+    "column_lineage": {
+      "description": "Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved.",
+      "type": "array",
+      "label": "Column Lineage",
+      "required": false
+    },
+    "deps": {
+      "description": "Lineage-only upstream asset keys (no data passed at runtime).",
+      "type": "array",
+      "label": "Deps",
+      "required": false
+    }
+  }
+}

@@ -1,0 +1,215 @@
+{
+  "component_type": "dagster_community_components.HazelcastResourceComponent",
+  "x-dagster-io": {},
+  "x-dagster-provides": [
+    "hazelcast_resource"
+  ],
+  "category": "resource",
+  "type": "object",
+  "properties": {
+    "resource_key": {
+      "default": "hazelcast_resource",
+      "description": "Key used to register this resource. Other components reference it via resource_key.",
+      "title": "Resource Key",
+      "type": "string"
+    },
+    "cluster_members": {
+      "description": "Seed member addresses, e.g. ['10.0.0.1:5701', '10.0.0.2:5701']. The client discovers the rest of the cluster from these; list more than one for resilience if a specific member is down when the client starts.",
+      "items": {
+        "type": "string"
+      },
+      "title": "Cluster Members",
+      "type": "array"
+    },
+    "cluster_name": {
+      "default": "dev",
+      "description": "Hazelcast cluster name (the cluster rejects a client whose cluster_name doesn't match).",
+      "title": "Cluster Name",
+      "type": "string"
+    },
+    "username_env_var": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Environment variable holding the cluster username (Hazelcast Enterprise username/password authentication).",
+      "title": "Username Env Var",
+      "ui:widget": "env_var"
+    },
+    "password_env_var": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Environment variable holding the cluster password.",
+      "title": "Password Env Var",
+      "ui:widget": "env_var"
+    },
+    "ssl_enabled": {
+      "default": false,
+      "description": "Enable TLS to the cluster.",
+      "title": "Ssl Enabled",
+      "type": "boolean"
+    },
+    "ssl_cafile": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Path to a CA certificate file to verify the cluster's TLS certificate. Ignored unless ssl_enabled.",
+      "title": "Ssl Cafile"
+    },
+    "ssl_certfile": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Path to this client's certificate file, for mutual TLS. Ignored unless ssl_enabled.",
+      "title": "Ssl Certfile"
+    },
+    "ssl_keyfile": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Path to this client's private key file, for mutual TLS. Ignored unless ssl_enabled.",
+      "title": "Ssl Keyfile"
+    },
+    "ssl_key_password_env_var": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Environment variable holding the passphrase for an encrypted ssl_keyfile. Ignored unless ssl_enabled.",
+      "title": "Ssl Key Password Env Var",
+      "ui:widget": "env_var"
+    },
+    "cluster_connect_timeout_seconds": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Seconds to wait for the initial cluster connection before raising. Hazelcast's own default (-1) retries indefinitely.",
+      "title": "Cluster Connect Timeout Seconds"
+    }
+  },
+  "required": [],
+  "description": "Register a Hazelcast resource for use by other components.",
+  "tags": [
+    "resource",
+    "hazelcast",
+    "database",
+    "cache"
+  ],
+  "icon": "si:hazelcast",
+  "name": "Hazelcast Resource",
+  "attributes": {
+    "resource_key": {
+      "description": "Key used to register this resource. Other components reference it via resource_key.",
+      "type": "string",
+      "label": "Resource Key",
+      "required": false,
+      "default": "hazelcast_resource"
+    },
+    "cluster_members": {
+      "description": "Seed member addresses, e.g. ['10.0.0.1:5701', '10.0.0.2:5701']. The client discovers the rest of the cluster from these; list more than one for resilience if a specific member is down when the client starts.",
+      "type": "array",
+      "label": "Cluster Members",
+      "required": false
+    },
+    "cluster_name": {
+      "description": "Hazelcast cluster name (the cluster rejects a client whose cluster_name doesn't match).",
+      "type": "string",
+      "label": "Cluster Name",
+      "required": false,
+      "default": "dev"
+    },
+    "username_env_var": {
+      "description": "Environment variable holding the cluster username (Hazelcast Enterprise username/password authentication).",
+      "type": "string",
+      "label": "Username Env Var",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "password_env_var": {
+      "description": "Environment variable holding the cluster password.",
+      "type": "string",
+      "label": "Password Env Var",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "ssl_enabled": {
+      "description": "Enable TLS to the cluster.",
+      "type": "boolean",
+      "label": "Ssl Enabled",
+      "required": false,
+      "default": false
+    },
+    "ssl_cafile": {
+      "description": "Path to a CA certificate file to verify the cluster's TLS certificate. Ignored unless ssl_enabled.",
+      "type": "string",
+      "label": "Ssl Cafile",
+      "required": false
+    },
+    "ssl_certfile": {
+      "description": "Path to this client's certificate file, for mutual TLS. Ignored unless ssl_enabled.",
+      "type": "string",
+      "label": "Ssl Certfile",
+      "required": false
+    },
+    "ssl_keyfile": {
+      "description": "Path to this client's private key file, for mutual TLS. Ignored unless ssl_enabled.",
+      "type": "string",
+      "label": "Ssl Keyfile",
+      "required": false
+    },
+    "ssl_key_password_env_var": {
+      "description": "Environment variable holding the passphrase for an encrypted ssl_keyfile. Ignored unless ssl_enabled.",
+      "type": "string",
+      "label": "Ssl Key Password Env Var",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "cluster_connect_timeout_seconds": {
+      "description": "Seconds to wait for the initial cluster connection before raising. Hazelcast's own default (-1) retries indefinitely.",
+      "type": "number",
+      "label": "Cluster Connect Timeout Seconds",
+      "required": false
+    }
+  }
+}

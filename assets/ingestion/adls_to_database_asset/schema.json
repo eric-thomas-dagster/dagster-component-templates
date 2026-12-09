@@ -415,7 +415,7 @@
     "dtype_mapping": {
       "type": "string",
       "label": "Dtype Mapping",
-      "description": "Typed columns: JSON string of {column: pandas dtype}, e.g. '{\"id\": \"int64\", \"amount\": \"float64\"}'. Applies to CSV and JSON reads (passed as pandas' own dtype= kwarg); has no effect on parquet, which already carries its own column types. Same field name/shape as file_ingestion's and s3_to_database_asset's dtype_mapping.",
+      "description": "Typed columns: JSON string of {column: pandas dtype}, e.g. '{\"id\": \"int64\", \"amount\": \"float64\"}'. Applies to CSV and JSON reads (passed as pandas' own dtype= kwarg); has no effect on parquet, which already carries its own column types. Same field name/shape as file_ingestion's and s3_to_database_asset's dtype_mapping. Ignored when read_as_text is true (which forces dtype=str for every column instead). null_value's own zero-padding loss is now auto-detected and fixed without needing this field (see null_value's description) -- pin a column here only when you want to force a SPECIFIC type regardless of auto-detection, e.g. '{\"id\": \"str\"}' for a column you want kept as text for reasons beyond zero-padding, or '{\"amount\": \"float64\"}' to force a type pandas wouldn't infer on its own. A pinned column always wins over the automatic null_value protection.",
       "required": false
     },
     "read_as_text": {
@@ -429,7 +429,7 @@
     "null_value": {
       "type": "string",
       "label": "Null Value",
-      "description": "CSV only: string pandas should treat as null (passed as na_values), in addition to pandas' own defaults. Only applies when read_as_text is false.",
+      "description": "CSV only: string pandas should treat as null (passed as na_values), in addition to pandas' own defaults when read_as_text is false. Still honored when read_as_text is true -- cells matching null_value become null; every other cell stays plain text, unretyped. FIXED INTERACTION (was a real bug, now auto-protected -- see dtype_mapping for the manual escape hatch): without read_as_text, setting null_value can itself change a column's inferred dtype, not just substitute nulls. A column like '001'/'002'/'MISSING' is kept as plain string (object dtype, leading zeros intact) by pandas' own default inference, because the non-numeric 'MISSING' token blocks it from being read as fully numeric -- but setting null_value='MISSING' turns that same token into NaN, which REMOVES the thing blocking numeric inference, so pandas converts the rest of the column to float and '001' becomes 1.0, silently losing the padding. This component now detects exactly that case at read time (re-reads the raw text and checks whether any cell pandas coerced to a number was actually zero-padded) and restores ONLY the affected column(s) to their original text -- every genuinely numeric column (no zero-padding, e.g. a plain '123' id) still gets pandas' normal numeric inference, unaffected. This is a narrower, safer fix than forcing dtype=str on every column (read_as_text's behavior), which would also silently re-type every OTHER, legitimately-numeric column to text. dtype_mapping remains available to pin a column explicitly (e.g. for a numeric-looking identifier with no leading zero that you still want kept as text for other reasons) and always wins over this automatic detection.",
       "required": false,
       "default": null
     },

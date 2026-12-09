@@ -181,6 +181,43 @@ def _resolve_db_url(context, resource_key, database_url, database_url_env_var):
     raise ValueError("Set 'resource_key', 'database_url', or 'database_url_env_var'.")
 
 
+def _restore_zero_padded_columns(df, content: bytes, csv_kwargs: dict, dtype_mapping):
+    """Fixes the real reported null_value/type-inference bug: pandas' na_values-aware dtype
+    inference can turn a zero-padded text column (e.g. '001') into a number once null_value
+    removes the non-numeric token that was blocking numeric inference (see null_value's own
+    field description for the full mechanism) -- silently losing the padding ('001' -> 1).
+
+    Re-reads the same bytes as plain text (dtype=str, keep_default_na=False, same na_values --
+    the exact combination read_as_text already proves pandas accepts) and, for every column NOT
+    already pinned by dtype_mapping, restores the ORIGINAL text whenever pandas coerced that
+    column to a number AND the raw text actually contains a zero-padded value ('0' followed by
+    another digit, optionally signed) that a numeric round-trip would lose. A genuinely numeric
+    column with no zero-padded values (e.g. plain '123') is left exactly as pandas inferred it --
+    this does NOT force every column to text the way read_as_text does, only the ones that would
+    otherwise silently lose data."""
+    import re
+    from io import BytesIO
+
+    import pandas as pd
+
+    raw_kwargs = dict(csv_kwargs)
+    raw_kwargs["dtype"] = str
+    raw_kwargs["keep_default_na"] = False
+    raw_df = pd.read_csv(BytesIO(content), **raw_kwargs)
+
+    zero_padded = re.compile(r"^[+-]?0\d+$")
+    pinned = set((dtype_mapping or {}).keys())
+    for col in df.columns:
+        if col in pinned or col not in raw_df.columns:
+            continue
+        if not pd.api.types.is_numeric_dtype(df[col].dtype):
+            continue  # pandas kept this column as text already -- nothing coerced, nothing to restore
+        raw_series = raw_df[col]
+        real_text = raw_series[raw_series.notna()].astype(str)
+        if real_text.str.match(zero_padded).any():
+            df[col] = raw_series
+    return df
+
 
 # BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
 from typing import Any, Dict, List, Optional, Union  # noqa: E402,F401
@@ -360,25 +397,22 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         description="CSV only: string pandas should treat as null (passed as na_values), in addition to pandas' "
                     "own defaults when read_as_text is false. Still honored when read_as_text is true -- cells "
                     "matching null_value become null; every other cell stays plain text, unretyped. "
-                    "INVESTIGATED INTERACTION (not a bug, documented -- see dtype_mapping): without read_as_text, "
-                    "setting null_value can itself change a column's inferred dtype, not just substitute nulls. "
-                    "Confirmed live: a column like '001'/'002'/'MISSING' is kept as plain string (object dtype, "
-                    "leading zeros intact) by pandas' own default inference, because the non-numeric 'MISSING' "
-                    "token blocks it from being read as fully numeric -- but setting null_value='MISSING' turns "
-                    "that same token into NaN, which REMOVES the thing blocking numeric inference, so pandas then "
-                    "converts the rest of the column to float and '001' becomes 1.0. This is pandas' own "
-                    "na_values/dtype-inference behavior (confirmed against the pandas version this component "
-                    "depends on), not something this component adds or can safely suppress for every column at "
-                    "once: forcing dtype=str here (read_as_text's own behavior) would also silently re-type every "
-                    "OTHER, legitimately-numeric column to text for every existing user who sets null_value today, "
-                    "which is a bigger behavior change than the bug itself. Use dtype_mapping to pin just the "
-                    "columns that need leading-zero-style text preserved (e.g. '{\"id\": \"str\"}') alongside "
-                    "null_value -- confirmed live that pandas accepts a per-column dtype dict together with "
-                    "na_values, protecting only those columns while every other column still gets normal type "
-                    "inference. Set read_as_text instead when EVERY column needs this protection. This interaction "
-                    "is now also surfaced proactively: a UserWarning fires at component-construction time when "
-                    "null_value is set with read_as_text=false and no dtype_mapping, instead of staying silent "
-                    "until a run quietly loses leading zeros.",
+                    "FIXED INTERACTION (was a real bug, now auto-protected -- see dtype_mapping for the manual "
+                    "escape hatch): without read_as_text, setting null_value can itself change a column's "
+                    "inferred dtype, not just substitute nulls. A column like '001'/'002'/'MISSING' is kept as "
+                    "plain string (object dtype, leading zeros intact) by pandas' own default inference, because "
+                    "the non-numeric 'MISSING' token blocks it from being read as fully numeric -- but setting "
+                    "null_value='MISSING' turns that same token into NaN, which REMOVES the thing blocking "
+                    "numeric inference, so pandas converts the rest of the column to float and '001' becomes "
+                    "1.0, silently losing the padding. This component now detects exactly that case at read "
+                    "time (re-reads the raw text and checks whether any cell pandas coerced to a number was "
+                    "actually zero-padded) and restores ONLY the affected column(s) to their original text -- "
+                    "every genuinely numeric column (no zero-padding, e.g. a plain '123' id) still gets pandas' "
+                    "normal numeric inference, unaffected. This is a narrower, safer fix than forcing dtype=str "
+                    "on every column (read_as_text's behavior), which would also silently re-type every OTHER, "
+                    "legitimately-numeric column to text. dtype_mapping remains available to pin a column "
+                    "explicitly (e.g. for a numeric-looking identifier with no leading zero that you still want "
+                    "kept as text for other reasons) and always wins over this automatic detection.",
     )
     encoding: Optional[str] = Field(
         default=None,
@@ -401,12 +435,12 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     "Applies to CSV and JSON reads (passed as pandas' own dtype= kwarg); has no effect on parquet, "
                     "which already carries its own column types. Same field name/shape as file_ingestion's and "
                     "s3_to_database_asset's dtype_mapping. Ignored when read_as_text is true (which forces dtype=str "
-                    "for every column instead). This is also the fix for null_value's own type-inference "
-                    "interaction (see null_value's description): pin a specific text-shaped column with "
-                    "'{\"id\": \"str\"}' to keep its leading zeros even while null_value substitutes nulls "
-                    "elsewhere in the same row -- confirmed live that pandas combines a per-column dtype dict with "
-                    "na_values correctly (the named column stays string, nulls still substitute, every other "
-                    "column still gets normal numeric inference).",
+                    "for every column instead). null_value's own zero-padding loss is now auto-detected and fixed "
+                    "without needing this field (see null_value's description) -- pin a column here only when you "
+                    "want to force a SPECIFIC type regardless of auto-detection, e.g. '{\"id\": \"str\"}' for a "
+                    "column you want kept as text for reasons beyond zero-padding, or '{\"amount\": \"float64\"}' "
+                    "to force a type pandas wouldn't infer on its own. A pinned column always wins over the "
+                    "automatic null_value protection.",
     )
     pre_copy_script: Optional[str] = Field(
         default=None,
@@ -605,29 +639,6 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError(
                 "ADLSToDatabaseAssetComponent: set azure_account_url_env_var, OR connection_string_env_var, OR "
                 "azure_account_name_env_var paired with EITHER azure_account_key_env_var OR azure_sas_token_env_var."
-            )
-        return self
-
-    @model_validator(mode="after")
-    def _warn_null_value_dtype_interaction(self):
-        """Surface the documented null_value/type-inference interaction (see null_value's own
-        description) at component-construction/defs-load time instead of leaving it silent until
-        a real run quietly loses leading zeros. CSV only -- JSON/parquet aren't affected (JSON's
-        own na_values interaction is the same mechanism, but this component doesn't currently
-        force dtype=str for JSON the way CSV's read_as_text branch does, so the same note applies
-        there too; parquet carries its own column types and ignores null_value/dtype_mapping
-        entirely)."""
-        if self.null_value is not None and not self.read_as_text and not self.dtype_mapping:
-            import warnings
-
-            warnings.warn(
-                f"ADLSToDatabaseAssetComponent({self.asset_name!r}): null_value={self.null_value!r} is set "
-                "with read_as_text=false and no dtype_mapping. Setting null_value can itself flip a "
-                "column's inferred dtype (e.g. '001' silently becomes 1.0) -- see null_value's own "
-                "description for why. Set dtype_mapping to pin just the columns that need leading-zero"
-                "-style text preserved (e.g. '{\"id\": \"str\"}'), or set read_as_text=true if EVERY "
-                "column needs this protection.",
-                stacklevel=2,
             )
         return self
 
@@ -887,6 +898,8 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     if _compression is not None:
                         csv_kwargs["compression"] = _compression
                     df = pd.read_csv(BytesIO(content), **csv_kwargs)
+                    if _self.null_value is not None and not _self.read_as_text:
+                        df = _restore_zero_padded_columns(df, content, csv_kwargs, dtype_mapping)
 
                 context.log.info(f"Loaded {len(df)} rows, {len(df.columns)} columns")
 

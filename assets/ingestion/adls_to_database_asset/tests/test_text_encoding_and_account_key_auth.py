@@ -2,7 +2,6 @@
 account-name+key auth alternative to connection_string_env_var. Same FakeBlobServiceClient /
 real-temp-file-SQLite conventions as test_adls_to_database_asset.py and test_adf_parity_options.py.
 """
-import warnings
 from unittest.mock import patch
 
 import dagster as dg
@@ -83,36 +82,6 @@ def test_null_value_without_read_as_text_becomes_a_real_null(mod, tmp_path, monk
     engine = create_engine(f"sqlite:///{db_path}")
     df = pd.read_sql("select * from sales", engine)
     assert pd.isna(df["code"].iloc[0])
-
-
-def test_null_value_without_dtype_protection_warns_at_construction_time(mod, tmp_path, monkeypatch):
-    """Real gap fixed: the null_value/type-inference interaction (a column like '001' silently
-    becoming 1.0) was previously documented in prose only -- a caller had to go read the README/
-    field description to find out. Now it's surfaced proactively as a warning the moment the
-    component is constructed (defs-load time), not just left silent until a real run loses data."""
-    with pytest.warns(UserWarning, match=r"null_value='MISSING' is set with read_as_text=false and no dtype_mapping"):
-        _make_component(mod, tmp_path / "t.db", monkeypatch, null_value="MISSING")
-
-
-def test_null_value_warning_suppressed_by_dtype_mapping(mod, tmp_path, monkeypatch):
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")  # any warning here fails the test
-        _make_component(
-            mod, tmp_path / "t.db", monkeypatch, null_value="MISSING",
-            dtype_mapping='{"id": "str"}',
-        )
-
-
-def test_null_value_warning_suppressed_by_read_as_text(mod, tmp_path, monkeypatch):
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        _make_component(mod, tmp_path / "t.db", monkeypatch, null_value="MISSING", read_as_text=True)
-
-
-def test_no_null_value_no_warning(mod, tmp_path, monkeypatch):
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        _make_component(mod, tmp_path / "t.db", monkeypatch)
 
 
 def test_encoding_decodes_a_non_utf8_file(mod, tmp_path, monkeypatch):

@@ -834,10 +834,30 @@ def _step_meta(state: Dict[str, Any], step_id: str, **fields):
     state["__step_metadata__"].setdefault(step_id, {}).update(fields)
 
 
+def _require_features(df, features: list, step: dict) -> None:
+    """Raise a clear, actionable error -- instead of a raw pandas KeyError deep inside
+    sklearn -- when feature_columns has drifted from the real columns reaching this step.
+    `feature_columns:` is a single static list frozen at component-definition time (see the
+    README's "Known limitations"); an upstream rename/select/drop step, or a feature-generating
+    op (date_features/pca/tfidf/polynomial_features/lag_features/hashing_vectorizer/...) that
+    produces differently-named columns, can silently leave feature_columns pointing at columns
+    that no longer exist by the time a train/predict/evaluate-style step runs."""
+    missing = [f for f in features if f not in df.columns]
+    if missing:
+        raise ValueError(
+            f"ml_pipeline step {step.get('id')!r} (op: {step.get('op')!r}): feature_columns "
+            f"{missing} are not present in the DataFrame reaching this step (available columns: "
+            f"{sorted(df.columns)}). feature_columns has likely drifted from what an upstream "
+            f"step actually produced -- update feature_columns to match, or add a `columns:` "
+            f"override on whichever step needs a different column set."
+        )
+
+
 def _do_train(df, step: dict, target: str, features: list, context):
     """Fit an estimator on the 'train' subset (or the whole df if no split column)."""
     output_col = step.get("split_column", "split")
     train_df = df[df[output_col] == "train"] if output_col in df.columns else df
+    _require_features(train_df, features, step)
 
     cls = _resolve_model_class(
         step.get("model_type"), step.get("sklearn_class"), step.get("task_type", "classification"),
@@ -853,6 +873,7 @@ def _do_train(df, step: dict, target: str, features: list, context):
 
 
 def _do_predict(model, df, step: dict, target: str, features: list, context):
+    _require_features(df, features, step)
     out = df.copy()
     out["predicted"] = model.predict(df[features])
     return out
@@ -860,6 +881,7 @@ def _do_predict(model, df, step: dict, target: str, features: list, context):
 
 def _do_predict_proba(model, df, step: dict, target: str, features: list, context):
     import pandas as pd
+    _require_features(df, features, step)
     proba = model.predict_proba(df[features])
     classes = list(getattr(model, "classes_", range(proba.shape[1])))
     proba_df = pd.DataFrame(proba, columns=[f"proba_{c}" for c in classes], index=df.index)
@@ -1042,6 +1064,7 @@ def _do_grid_search(df, step: dict, target: str, features: list, context):
     from sklearn.model_selection import GridSearchCV
     output_col = step.get("split_column", "split")
     train_df = df[df[output_col] == "train"] if output_col in df.columns else df
+    _require_features(train_df, features, step)
 
     cls = _resolve_model_class(step.get("model_type"), step.get("sklearn_class"), step.get("task_type", "classification"))
     base_params = step.get("base_params", {}) or {}
@@ -1067,6 +1090,7 @@ def _do_random_search(df, step: dict, target: str, features: list, context):
     from sklearn.model_selection import RandomizedSearchCV
     output_col = step.get("split_column", "split")
     train_df = df[df[output_col] == "train"] if output_col in df.columns else df
+    _require_features(train_df, features, step)
 
     cls = _resolve_model_class(step.get("model_type"), step.get("sklearn_class"), step.get("task_type", "classification"))
     base_params = step.get("base_params", {}) or {}
@@ -1111,6 +1135,7 @@ def _do_bayesian_search(df, step: dict, target: str, features: list, context):
 
     output_col = step.get("split_column", "split")
     train_df = df[df[output_col] == "train"] if output_col in df.columns else df
+    _require_features(train_df, features, step)
 
     cls = _resolve_model_class(step.get("model_type"), step.get("sklearn_class"), step.get("task_type", "classification"))
     base_params = step.get("base_params", {}) or {}
@@ -1168,6 +1193,8 @@ def _do_evaluate(model, df, step: dict, target: str, features: list, context):
     import pandas as pd
     task = step.get("task_type", "classification")
     y_true = df[target]
+    if "predicted" not in df.columns:
+        _require_features(df, features, step)
     y_pred = df["predicted"] if "predicted" in df.columns else model.predict(df[features])
     metrics = {}
     if task == "classification":
@@ -1203,6 +1230,8 @@ def _do_confusion_matrix(model, df, step: dict, target: str, features: list, con
     import pandas as pd
     from sklearn.metrics import confusion_matrix
     y_true = df[target]
+    if "predicted" not in df.columns:
+        _require_features(df, features, step)
     y_pred = df["predicted"] if "predicted" in df.columns else model.predict(df[features])
     labels = sorted(set(y_true) | set(y_pred))
     matrix = confusion_matrix(y_true, y_pred, labels=labels)
@@ -1216,6 +1245,7 @@ def _do_shap_values(model, df, step: dict, target: str, features: list, context)
         import shap
     except ImportError:
         raise ImportError("shap_values op requires `shap`: pip install shap")
+    _require_features(df, features, step)
     n_sample = step.get("sample_size", min(len(df), 500))
     df_sample = df.sample(n=n_sample, random_state=step.get("random_state", 42)) if len(df) > n_sample else df
     explainer_type = step.get("explainer", "tree")   # tree | kernel | linear
@@ -1614,6 +1644,7 @@ def _do_load_model(step: dict, target: str, features: list, context):
 def _do_cross_validate(df, step: dict, target: str, features: list, context):
     import pandas as pd
     from sklearn.model_selection import cross_validate
+    _require_features(df, features, step)
     cls = _resolve_model_class(
         step.get("model_type"), step.get("sklearn_class"), step.get("task_type", "classification"),
     )

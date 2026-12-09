@@ -49,7 +49,7 @@ def test_build_defs_emits_resource_and_inspection_asset(mod):
         mode="mcp_server", spec_url="x", operation_ids=["getPetById"],
         resource_key="my_mcp_server", inspection_asset_name="my_tools",
     )
-    defs = component.build_defs(None)
+    defs = component._dispatch_build_defs(SAMPLE_SPEC)
     assert len(defs.assets) == 1
     asset_def = defs.assets[0]
     key = next(iter(asset_def.keys))
@@ -67,7 +67,7 @@ def test_inspection_asset_materializes_with_tool_list_metadata(mod):
     component = mod.OpenApiToolServerComponent(
         mode="mcp_server", spec_url="x", operation_ids=["getPetById", "listPets"],
     )
-    defs = component.build_defs(None)
+    defs = component._dispatch_build_defs(SAMPLE_SPEC)
     result = dg.materialize(
         defs.assets,
         resources={"io_manager": dg.InMemoryIOManager(), component.resource_key: defs.resources[component.resource_key]},

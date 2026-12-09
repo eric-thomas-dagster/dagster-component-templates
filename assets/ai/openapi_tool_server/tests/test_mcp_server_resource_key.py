@@ -32,7 +32,7 @@ def test_requires_mcp_server_mode(mod):
 
 def test_unset_mcp_server_resource_key_registers_only_the_existing_resource(mod):
     component = _component(mod, resource_key="petstore_mcp")
-    defs = component.build_defs(None)
+    defs = component._dispatch_build_defs(SAMPLE_SPEC)
     assert set(defs.resources) == {"petstore_mcp"}
 
 
@@ -41,7 +41,7 @@ def test_mcp_server_resource_key_registers_stdio_mcp_shaped_resource(mod):
         mod, resource_key="petstore_mcp", mcp_server_resource_key="petstore_mcp_key",
         operation_ids=["getPetById", "listPets"], server_name="Petstore",
     )
-    defs = component.build_defs(None)
+    defs = component._dispatch_build_defs(SAMPLE_SPEC)
     assert set(defs.resources) == {"petstore_mcp", "petstore_mcp_key"}
 
     cfg = defs.resources["petstore_mcp_key"].model_dump()
@@ -57,7 +57,7 @@ def test_mcp_server_resource_key_registers_stdio_mcp_shaped_resource(mod):
 
 def test_mcp_server_resource_key_env_includes_api_key_env_var_name_when_set(mod):
     component = _component(mod, mcp_server_resource_key="x", api_key_env_var="PETSTORE_API_KEY")
-    cfg = component.build_defs(None).resources["x"].model_dump()
+    cfg = component._dispatch_build_defs(SAMPLE_SPEC).resources["x"].model_dump()
     assert cfg["env"]["OPENAPI_TOOL_SERVER_API_KEY_ENV_VAR"] == "PETSTORE_API_KEY"
 
 
@@ -70,7 +70,7 @@ def test_live_env_passthrough_reads_api_base_url_and_api_key_fresh_at_model_dump
     )
     monkeypatch.delenv("PETSTORE_BASE_URL", raising=False)
     monkeypatch.delenv("PETSTORE_API_KEY", raising=False)
-    resource = component.build_defs(None).resources["x"]
+    resource = component._dispatch_build_defs(SAMPLE_SPEC).resources["x"]
 
     assert "PETSTORE_BASE_URL" not in resource.model_dump()["env"]
     assert "PETSTORE_API_KEY" not in resource.model_dump()["env"]
@@ -91,7 +91,7 @@ def test_live_env_passthrough_reaches_a_spawned_process_with_no_inherited_env(mo
 
     monkeypatch.setenv("TEST_PASSTHROUGH_VAR", "reached-child")
     component = _component(mod, mcp_server_resource_key="x", api_key_env_var="TEST_PASSTHROUGH_VAR")
-    spec = component.build_defs(None).resources["x"].model_dump()
+    spec = component._dispatch_build_defs(SAMPLE_SPEC).resources["x"].model_dump()
     result = subprocess.run(
         [sys.executable, "-c", "import os, sys; sys.stdout.write(os.environ.get('TEST_PASSTHROUGH_VAR', ''))"],
         env=spec["env"], capture_output=True, text=True, timeout=10,
@@ -101,7 +101,7 @@ def test_live_env_passthrough_reaches_a_spawned_process_with_no_inherited_env(mo
 
 def test_live_env_passthrough_field_not_leaked_into_model_dump_output(mod):
     component = _component(mod, mcp_server_resource_key="x")
-    cfg = component.build_defs(None).resources["x"].model_dump()
+    cfg = component._dispatch_build_defs(SAMPLE_SPEC).resources["x"].model_dump()
     assert "live_env_passthrough" not in cfg
 
 

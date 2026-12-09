@@ -1,8 +1,9 @@
 """An unreachable spec_url (or missing/unparseable spec_path) must not crash the whole code
-location: build_defs runs eagerly on every code-server reload, so an uncaught exception there
-would take down every OTHER component sharing that location too -- the same bug class this repo
-fixed this session for terraform_cloud_asset/coalesce_workspace/polytomic_asset/etc. build_defs
-now catches the fetch failure and returns an empty Definitions() with a warning log instead.
+location. Caching moved the fetch into write_state_to_path/StateBackedComponent's refresh
+lifecycle (see test_state_backed_caching.py) -- write_state_to_path now falls back to a `null`
+cached state on a fetch failure (same pattern terraform_cloud_asset/coalesce_workspace use),
+and build_defs_from_state logs a clear warning and returns an empty Definitions() for that case,
+instead of raising and taking down every other component sharing the code location.
 """
 import dagster as dg
 import pytest
@@ -28,31 +29,43 @@ class _FakeContext:
         self.log = _FakeLog()
 
 
-def test_unreachable_spec_url_returns_empty_defs_not_a_crash(mod, monkeypatch):
+def test_unreachable_spec_url_caches_null_and_returns_empty_defs_not_a_crash(mod, monkeypatch, tmp_path):
     def _raise(*a, **k):
         raise ConnectionError("no route to host")
 
     monkeypatch.setattr(mod, "_fetch_spec", _raise)
     component = mod.OpenApiToolServerComponent(spec_url="https://unreachable.example.com/openapi.json")
-    context = _FakeContext()
+    state_path = tmp_path / "state.json"
 
-    defs = component.build_defs(context)
+    component.write_state_to_path(state_path)  # must not raise
+    context = _FakeContext()
+    defs = component.build_defs_from_state(context, state_path)
 
     assert isinstance(defs, dg.Definitions)
     assert not defs.assets
     assert context.log.warnings
 
 
-def test_unreachable_spec_url_safe_with_no_context_log(mod, monkeypatch):
-    """context=None (this repo's own test convention for build_defs) must not itself crash --
+def test_unreachable_spec_url_safe_with_no_context_log(mod, monkeypatch, tmp_path):
+    """context=None (this repo's own test convention) must not itself crash --
     `hasattr(context, "log")` guards the warning call."""
     def _raise(*a, **k):
         raise ConnectionError("no route to host")
 
     monkeypatch.setattr(mod, "_fetch_spec", _raise)
     component = mod.OpenApiToolServerComponent(spec_url="https://unreachable.example.com/openapi.json")
+    state_path = tmp_path / "state.json"
 
-    defs = component.build_defs(None)
+    component.write_state_to_path(state_path)
+    defs = component.build_defs_from_state(None, state_path)
 
+    assert isinstance(defs, dg.Definitions)
+    assert not defs.assets
+
+
+def test_missing_state_path_returns_empty_defs(mod, tmp_path):
+    """No cached state at all yet (never refreshed) -- same empty-but-safe outcome."""
+    component = mod.OpenApiToolServerComponent(spec_url="https://example.com/openapi.json")
+    defs = component.build_defs_from_state(None, tmp_path / "never-written.json")
     assert isinstance(defs, dg.Definitions)
     assert not defs.assets

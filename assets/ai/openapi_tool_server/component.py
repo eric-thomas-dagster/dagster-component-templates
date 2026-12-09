@@ -71,6 +71,7 @@ package directly (not guessed):
 """
 import re
 import sys
+from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional, Union
 
 import dagster as dg
@@ -78,7 +79,6 @@ from dagster import (
     AssetExecutionContext,
     AssetKey,
     BackfillPolicy,
-    Component,
     ComponentLoadContext,
     Definitions,
     MetadataValue,
@@ -87,6 +87,19 @@ from dagster import (
     asset,
 )
 from pydantic import ConfigDict, Field, model_validator
+
+# Lets build_defs read a cached spec from disk (write_state_to_path/build_defs_from_state)
+# instead of fetching + parsing it on every code-server reload -- same mechanism
+# openapi_ingestion/snowflake_workspace already use. Unconditional import, matching
+# snowflake_workspace's own precedent (not openapi_ingestion's try/except fallback): a
+# duplicated ~500-line fallback class for this much larger, two-mode component would be a much
+# bigger ongoing drift risk than requiring the Dagster version that ships StateBackedComponent.
+from dagster.components.component.state_backed_component import StateBackedComponent
+from dagster.components.utils.defs_state import (
+    DefsStateConfig,
+    DefsStateConfigArgs,
+    ResolvedDefsStateConfig,
+)
 
 
 def _require_env(name: str) -> str:
@@ -509,7 +522,7 @@ class OpenApiMcpServerResource(dg.ConfigurableResource):
         )
 
 
-class OpenApiToolServerComponent(Component, Model, Resolvable):
+class OpenApiToolServerComponent(StateBackedComponent, Model, Resolvable):
     """Turn an OpenAPI/Swagger spec's operations into agent-callable tools.
 
     Example (default `mode="assets"` — one asset per allow-listed operation):
@@ -663,24 +676,9 @@ class OpenApiToolServerComponent(Component, Model, Resolvable):
         from dagster.components.resolved.form_config import ComponentFormConfig
         return ComponentFormConfig(label="OpenAPI Tool Server", editable=True)
 
-    def build_defs(self, context: ComponentLoadContext) -> Definitions:
-        try:
-            spec = _fetch_spec(self.spec_url, self.spec_path)
-        except Exception as e:  # noqa: BLE001
-            # An unreachable spec_url (or a missing/unparseable spec_path) must not crash the
-            # whole code location -- build_defs runs eagerly on every code-server reload, and a
-            # transient network failure or a spec URL that changes would otherwise take down
-            # every OTHER component sharing this location too. Same fix pattern this repo
-            # already applies to other eager-discovery components (e.g. terraform_cloud_asset,
-            # coalesce_workspace): log a clear warning and return no assets/resources for this
-            # instance until the spec is reachable again, instead of propagating the exception.
-            if hasattr(context, "log"):
-                context.log.warning(
-                    f"openapi_tool_server: could not fetch OpenAPI spec (spec_url={self.spec_url!r}, "
-                    f"spec_path={self.spec_path!r}): {e}. No assets/resources will be created for "
-                    "this component until the spec is reachable and the code location is reloaded."
-                )
-            return Definitions()
+    def _dispatch_build_defs(self, spec: dict) -> Definitions:
+        """Shared by both variants once a spec dict is in hand (fetched fresh, below, or read
+        back from StateBackedComponent's cache)."""
         if self.mode == "mcp_server":
             return self._build_mcp_server_defs(spec)
         return self._build_asset_defs(spec)
@@ -986,6 +984,113 @@ class OpenApiToolServerComponent(Component, Model, Resolvable):
             assets.append(asset_def)
 
         return Definitions(assets=assets)
+
+
+    defs_state: ResolvedDefsStateConfig = Field(
+        default_factory=DefsStateConfigArgs.local_filesystem,
+        description=(
+            "State backend for the cached OpenAPI spec. Local filesystem by default; "
+            "override for Dagster+ Hybrid/prod deployments the same way other "
+            "StateBackedComponent-backed components in this repo do."
+        ),
+    )
+
+    @property
+    def defs_state_config(self) -> "DefsStateConfig":
+        key_part = (self.spec_url or self.spec_path or "openapi").replace("/", "_").replace(":", "")
+        return DefsStateConfig.from_args(
+            self.defs_state,
+            default_key=f"OpenApiToolServerComponent[{self.mode}:{key_part}]",
+        )
+
+    async def refresh_state(self, project_root: Path) -> str:
+        """Refresh LOCAL_FILESYSTEM state atomically -- copied verbatim from
+        openapi_ingestion's/snowflake_workspace's own identical override (same reasoning:
+        the stock StateBackedComponent.refresh_state does shutil.rmtree(state_path) and only
+        THEN runs write_state_to_path, so a concurrent reader sees missing/partial state for
+        the whole fetch. Here the new state is built beside the old and swapped in with a
+        rename, so the previous state stays readable until the new one is complete)."""
+        import os
+        import shutil
+        import uuid
+
+        from dagster._core.storage.defs_state.base import DefsStateStorage
+        from dagster.components.utils.project_paths import get_local_state_path
+        from dagster_shared.serdes.objects.models.defs_state_info import (
+            LOCAL_STATE_VERSION,
+            DefsStateManagementType,
+        )
+
+        config = self.defs_state_config
+        if config.management_type != DefsStateManagementType.LOCAL_FILESYSTEM:
+            return await super().refresh_state(project_root)
+        state_path = get_local_state_path(config.key, project_root)
+        state_path.parent.mkdir(parents=True, exist_ok=True)
+        token = f"{os.getpid()}-{uuid.uuid4().hex[:8]}"
+        work = state_path.parent / f".{state_path.name}.refresh-{token}"
+        old = state_path.parent / f".{state_path.name}.old-{token}"
+        try:
+            await self._write_state_to_path_async(work)
+            if work.exists():
+                if work.is_dir() and state_path.is_dir():
+                    try:
+                        os.rename(state_path, old)
+                        os.rename(work, state_path)
+                    except OSError:  # e.g. Windows: directory held open by another process
+                        shutil.rmtree(state_path, ignore_errors=True)
+                        os.rename(work, state_path)
+                else:
+                    if state_path.is_dir():
+                        shutil.rmtree(state_path, ignore_errors=True)
+                    elif work.is_dir() and state_path.exists():
+                        state_path.unlink()
+                    os.replace(work, state_path)
+        finally:
+            for _p in (work, old):
+                if _p.is_dir():
+                    shutil.rmtree(_p, ignore_errors=True)
+                else:
+                    _p.unlink(missing_ok=True)
+        state_storage = DefsStateStorage.get()
+        if state_storage:
+            state_storage.set_latest_version(config.key, LOCAL_STATE_VERSION)
+        return LOCAL_STATE_VERSION
+
+    def write_state_to_path(self, state_path: Path) -> None:
+        """Fetch the OpenAPI spec and cache it verbatim (both modes need the full spec, not
+        just extracted operations, unlike openapi_ingestion's narrower single-consumer
+        shape). An unreachable spec_url (or missing/unparseable spec_path) must not crash the
+        refresh -- same fallback-to-empty-state pattern terraform_cloud_asset/
+        coalesce_workspace use for their own StateBackedComponent write_state_to_path: cache
+        `null` instead of raising, so a transient failure doesn't take the whole code
+        location down. build_defs_from_state (below) logs a clear warning for this case."""
+        import json
+
+        try:
+            spec = _fetch_spec(self.spec_url, self.spec_path)
+        except Exception:  # noqa: BLE001
+            spec = None
+        state_path.write_text(json.dumps(spec))
+
+    def build_defs_from_state(
+        self, context: ComponentLoadContext, state_path: Optional[Path]
+    ) -> Definitions:
+        """Build from the cached spec -- no network call."""
+        import json
+
+        if state_path is None or not state_path.exists():
+            return Definitions()
+        spec = json.loads(state_path.read_text())
+        if spec is None:
+            if hasattr(context, "log"):
+                context.log.warning(
+                    f"openapi_tool_server: could not fetch OpenAPI spec (spec_url={self.spec_url!r}, "
+                    f"spec_path={self.spec_path!r}) on the last state refresh. No assets/resources "
+                    "will be created for this component until the spec is reachable and the state "
+                    "is refreshed (`dg utils refresh-defs-state` or a `dagster dev` reload)."
+                )
+            return Definitions()
+        return self._dispatch_build_defs(spec)
 
 
 # ── stdio MCP server entrypoint:  python -m <dotted.path.to.this.module>  ───────────────

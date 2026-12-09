@@ -52,21 +52,21 @@ def _patch_fetch_spec(mod, monkeypatch):
     monkeypatch.setattr(mod, "_fetch_spec", lambda *a, **k: SAMPLE_SPEC)
 
 
-def _run(component, resources=None, partition_key=None):
+def _run(component, resources=None, partition_key=None, spec=None):
     return dg.materialize(
-        component.build_defs(None).assets, partition_key=partition_key,
+        component._dispatch_build_defs(spec if spec is not None else SAMPLE_SPEC).assets, partition_key=partition_key,
         resources={"io_manager": dg.InMemoryIOManager(), **(resources or {})},
     )
 
 
 def test_one_asset_per_allowlisted_operation(mod):
-    defs = _component(mod).build_defs(None)
+    defs = _component(mod)._dispatch_build_defs(SAMPLE_SPEC)
     keys = {next(iter(a.keys)).to_user_string() for a in defs.assets}
     assert keys == {"getPetById", "listPets"}
 
 
 def test_excluded_operation_never_becomes_an_asset(mod):
-    defs = mod.OpenApiToolServerComponent(spec_url="x", operation_ids=["getPetById"]).build_defs(None)
+    defs = mod.OpenApiToolServerComponent(spec_url="x", operation_ids=["getPetById"])._dispatch_build_defs(SAMPLE_SPEC)
     keys = {next(iter(a.keys)).to_user_string() for a in defs.assets}
     assert keys == {"getPetById"}
     assert "createPet" not in keys and "listPets" not in keys
@@ -89,7 +89,7 @@ def test_query_param_goes_to_params_not_path(mod, calls):
 
 
 def test_tags_mark_tool_source_and_operation(mod):
-    defs = _component(mod).build_defs(None)
+    defs = _component(mod)._dispatch_build_defs(SAMPLE_SPEC)
     asset_def = next(a for a in defs.assets if next(iter(a.keys)).to_user_string() == "getPetById")
     key = next(iter(asset_def.keys))
     tags = asset_def.specs_by_key[key].tags
@@ -101,7 +101,7 @@ def test_kinds_always_include_api_and_openapi(mod):
     """mode='assets' always adds both 'api' and 'openapi' kinds, the way mcp_tool_call always
     adds 'mcp' -- so a UI can find every operation asset this component emits by kind alone,
     even if the user sets their own kinds list."""
-    defs = _component(mod, kinds=["custom"]).build_defs(None)
+    defs = _component(mod, kinds=["custom"])._dispatch_build_defs(SAMPLE_SPEC)
     asset_def = next(a for a in defs.assets if next(iter(a.keys)).to_user_string() == "getPetById")
     key = next(iter(asset_def.keys))
     tags = asset_def.specs_by_key[key].tags
@@ -111,7 +111,7 @@ def test_kinds_always_include_api_and_openapi(mod):
 
 
 def test_kinds_default_to_api_and_openapi_only(mod):
-    defs = _component(mod).build_defs(None)
+    defs = _component(mod)._dispatch_build_defs(SAMPLE_SPEC)
     asset_def = next(a for a in defs.assets if next(iter(a.keys)).to_user_string() == "getPetById")
     key = next(iter(asset_def.keys))
     tags = asset_def.specs_by_key[key].tags
@@ -120,7 +120,7 @@ def test_kinds_default_to_api_and_openapi_only(mod):
 
 
 def test_asset_name_prefix_applied(mod):
-    defs = _component(mod, asset_name_prefix="petstore").build_defs(None)
+    defs = _component(mod, asset_name_prefix="petstore")._dispatch_build_defs(SAMPLE_SPEC)
     keys = {next(iter(a.keys)).to_user_string() for a in defs.assets}
     assert keys == {"petstore_getPetById", "petstore_listPets"}
 
@@ -156,13 +156,12 @@ def test_relative_server_url_resolved_against_spec_url_not_doubled(mod, calls, m
     resolved against the host that served the spec -- not concatenated a second time on
     top of the operation path (which already produced '/api/v3/api/v3/pet/1' with no
     scheme at all)."""
-    monkeypatch.setattr(mod, "_fetch_spec", lambda *a, **k: SAMPLE_SPEC_RELATIVE_SERVER)
     component = mod.OpenApiToolServerComponent(
         spec_url="https://petstore3.swagger.io/api/v3/openapi.json",
         operation_ids=["getPetById"],
         operation_args={"getPetById": {"id": "1"}},
     )
-    _run(component)
+    _run(component, spec=SAMPLE_SPEC_RELATIVE_SERVER)
     assert len(calls) == 1
     assert calls[0]["url"] == "https://petstore3.swagger.io/api/v3/pet/1"
 

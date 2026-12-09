@@ -154,7 +154,7 @@ Every operation asset emits this metadata on each materialization, the same disc
 
 - **Required path/query params aren't validated.** If an operation declares a required `in: path` parameter and `operation_args` doesn't supply it, the call is made with the literal `{paramName}` segment still in the URL (which a real API will reject, loudly — not a silent wrong-data bug, just an unvalidated one).
 - **`$ref`-indirected parameters aren't resolved.** An operation whose parameters are declared via `$ref` (rather than inline) has those entries skipped during extraction; any arg you pass for them is sent as a request body field instead of being placed in path/query/header.
-- **`mode="assets"` fetches the spec at every `build_defs` call** (no state caching). `openapi_ingestion` uses `StateBackedComponent` to avoid re-fetching a large spec on every code-server reload; this component doesn't (yet) — a large remote spec means a slower reload. Worth adopting the same caching if this becomes a problem in practice.
+- ~~`mode="assets"` fetches the spec at every `build_defs` call (no state caching)~~ — fixed: this component now uses `StateBackedComponent` (same mechanism `openapi_ingestion`/`snowflake_workspace` use) to fetch the spec once and cache it to disk; later `build_defs` calls (every code-server reload, every `dg` command in dev mode) read the cache instead of re-fetching and re-parsing. An unreachable `spec_url` on a refresh falls back to an empty, safe `Definitions()` with a warning log, same as before, rather than crashing the whole code location. This does mean a Dagster version without `StateBackedComponent` (a recent addition) can't use this component at all — same tradeoff `snowflake_workspace` already accepts, chosen here over a second, fully-duplicated ~500-line fallback class for this much larger, two-mode component.
 - **A relative `servers[].url` only resolves when the spec was fetched via `spec_url`** (not `spec_path`). The real Swagger Petstore v3 spec is relative (`servers: [{url: "/api/v3"}]`, resolved against the host that served it) — this is now resolved correctly against `spec_url` in both modes; a spec loaded from `spec_path` with a relative `servers[].url` and no `spec_url` can't be resolved the same way and falls through to `api_base_url_env_var`.
 - **`validate_output: true` (the default) rejects a response that doesn't match the spec's declared output schema** — found live against the public Swagger Petstore demo: `findPetsByStatus`'s response schema marks `name` required, but real pets returned by that demo omit it, so every call fails validation even though the HTTP call itself succeeded. This is FastMCP's own behavior, not something this component works around. If you're pointing at an API whose real responses don't strictly match its own spec, set `validate_output: false` rather than treating every call as broken.
 
@@ -217,7 +217,7 @@ Verified by introspecting the installed `fastmcp==4.1.8` package directly, and l
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | RetryPolicy max retries. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries. |
-| `retry_policy_backoff` | `str` | `"exponential"` | 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. |
 
 ### Source / target
 
@@ -245,6 +245,7 @@ Verified by introspecting the installed `fastmcp==4.1.8` package directly, and l
 | `mcp_server_resource_key` | `str` | — | mode='mcp_server' only. If set, ALSO registers a stdio MCP-server-shaped resource (same name/type/command/env shape as MCPServerResource) under this key, built from this component's own settings -- python -m this module… _(full docs in schema.json + component README)_ |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. |
+| `defs_state` | `ResolvedDefsStateConfig` | `DefsStateConfigArgs.local_filesystem()` | State backend for the cached OpenAPI spec. Local filesystem by default; override for Dagster+ Hybrid/prod deployments the same way other StateBackedComponent-backed components in this repo do. |
 
 [//]: # (FIELDS:END)
 

@@ -793,14 +793,33 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
             # Inferred from partition_type (multi-dimension cadence is the
             # cadence of the time axis if present; otherwise skip the check).
             _cadence = self.partition_type if self.partition_type in (
-                "hourly", "daily", "weekly", "monthly"
+                "hourly", "daily", "weekly", "monthly", "cron"
             ) else None
             if _cadence is None and self.partition_dimensions:
                 _time_axes = [
                     d.get("type") for d in self.partition_dimensions
-                    if d.get("type") in ("hourly", "daily", "weekly", "monthly")
+                    if d.get("type") in ("hourly", "daily", "weekly", "monthly", "cron")
                 ]
                 _cadence = _time_axes[0] if _time_axes else None
+
+            # A cron-type partition axis's own cadence can't be decomposed into
+            # build_schedule_from_partitioned_job's minute_of_hour/hour_of_day offset kwargs
+            # below -- Dagster's own TimeWindowPartitionsDefinition.get_cron_schedule() only
+            # recognizes basic hourly/daily/weekly/monthly cron shapes via its schedule_type
+            # property (confirmed by reading that property's real regexes); a restricted cron
+            # like '0 0 * * 1-5' (weekdays only) has schedule_type=None, so get_cron_schedule()
+            # raises the moment any offset arg is passed. Before this fix, _cadence was always
+            # None for partition_type='cron' (it wasn't in the recognized-cadence tuple above),
+            # so the `if self.cron_expression and _cadence:` guard below never even fired --
+            # cron_expression was silently DROPPED, and the schedule ticked at the
+            # partitions_def's own native cadence (e.g. midnight) instead of the user's
+            # configured time: a real, reported bug. Now that _cadence can be 'cron', route
+            # this combination through the same _advanced ScheduleDefinition+execution_fn path
+            # already built for end_date/calendar_condition/etc instead of the decomposition
+            # path below: it uses cron_expression directly via ScheduleDefinition(cron_schedule=...),
+            # no decomposition, no rejection risk.
+            if _cadence == "cron" and self.cron_expression:
+                _advanced = True
 
             if self.cron_expression and _cadence and not self.calendar_condition:
                 # calendar_condition's whole point is a cron that fires on SEVERAL candidate days

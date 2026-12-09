@@ -136,6 +136,7 @@ _CLASS_PATHS: dict[str, str] = {
     "AmplitudeIngestionComponent": "assets/ingestion/amplitude_ingestion/component.py",
     "AmplitudeResource": "resources/amplitude_resource/component.py",
     "AmplitudeResourceComponent": "resources/amplitude_resource/component.py",
+    "AnomaloCheckComponent": "asset_checks/anomalo_check/component.py",
     "AnomalyDetectionComponent": "assets/analytics/anomaly_detection/component.py",
     "AnsibleAssetComponent": "assets/infrastructure/ansible_asset/component.py",
     "AnthropicAgentComponent": "assets/ai/anthropic_agent/component.py",

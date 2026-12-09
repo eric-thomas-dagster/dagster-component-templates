@@ -1,0 +1,9 @@
+type: dagster_community_components.AnomaloCheckComponent
+attributes:
+  asset_key: warehouse/orders
+  instance_host_env_var: ANOMALO_INSTANCE_HOST
+  api_token_env_var: ANOMALO_API_TOKEN
+  table_name: warehouse.orders
+  check_ids: ["1234", "5678"]
+  must_pass: true
+  timeout_seconds: 300

@@ -85347,9 +85347,56 @@
         "infra"
       ],
       "icon": "Copy"
+    },
+    {
+      "id": "anomalo_check",
+      "component_type": "dagster_community_components.AnomaloCheckComponent",
+      "name": "Anomalo Check",
+      "category": "check",
+      "description": "Trigger an Anomalo check run for a table and surface each configured check as its own Dagster asset check.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "asset_checks/anomalo_check",
+      "tags": [
+        "check",
+        "anomalo",
+        "data-quality"
+      ],
+      "dependencies": {
+        "pip": [
+          "requests"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/anomalo_check/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/anomalo_check/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/anomalo_check/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/anomalo_check/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/anomalo_check/requirements.txt",
+      "icon": "CheckCircle",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-09"
+      },
+      "produces": [
+        "asset_check"
+      ],
+      "agent_hints": {
+        "input_type": "pd.DataFrame",
+        "output_type": "AssetCheckResult",
+        "outputs": "Trigger an Anomalo check run for a table and surface each configured check as its own Dagster asset check.",
+        "requires_pip": [
+          "requests"
+        ]
+      },
+      "consumes": [],
+      "keywords": [
+        "data quality",
+        "assertion",
+        "anomalo"
+      ]
     }
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1545
+  "total": 1546
 }

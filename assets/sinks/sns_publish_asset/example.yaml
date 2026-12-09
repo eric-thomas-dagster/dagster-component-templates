@@ -1,0 +1,8 @@
+type: dagster_community_components.SnsPublishAssetComponent
+attributes:
+  asset_name: publish_order_events
+  upstream_asset_key: processed_orders
+  topic_arn: arn:aws:sns:us-east-1:123456789012:order-events
+  aws_region: us-east-1
+  attribute_columns: ["region"]
+  group_name: sinks

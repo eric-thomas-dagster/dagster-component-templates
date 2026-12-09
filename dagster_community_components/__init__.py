@@ -1490,6 +1490,7 @@ _CLASS_PATHS: dict[str, str] = {
     "SnowflakeTimeTravelAssetComponent": "integrations/snowflake_time_travel_asset/component.py",
     "SnowflakeWorkspaceComponent": "integrations/snowflake_workspace/component.py",
     "SnowparkPipelineComponent": "assets/transforms/snowpark_pipeline/component.py",
+    "SnsPublishAssetComponent": "assets/sinks/sns_publish_asset/component.py",
     "SodaCheckComponent": "asset_checks/soda_check/component.py",
     "SortComponent": "assets/transforms/sort/component.py",
     "SpannerQueryAssetComponent": "assets/source/spanner_query_asset/component.py",

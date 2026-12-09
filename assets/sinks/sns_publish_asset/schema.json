@@ -1,0 +1,270 @@
+{
+  "component_type": "dagster_community_components.SnsPublishAssetComponent",
+  "description": "Publish DataFrame rows to an AWS SNS topic, one message per row, via SNS's real PublishBatch API (up to 10 messages per call). Supports per-row message attributes, FIFO topic group/dedup ids, and a static subject line.",
+  "category": "sink",
+  "icon": "si:amazonsns",
+  "x-dagster-io": {
+    "inputs": {
+      "type": "dataframe",
+      "required": true,
+      "description": "DataFrame to publish, one row per SNS message."
+    },
+    "outputs": {
+      "type": "Output",
+      "description": "The input DataFrame plus sns_message_id (and _error, if any row failed)."
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Output asset name.",
+      "required": true
+    },
+    "upstream_asset_key": {
+      "type": "string",
+      "label": "Upstream Asset Key",
+      "description": "Upstream DataFrame asset key.",
+      "required": true
+    },
+    "topic_arn": {
+      "type": "string",
+      "label": "Topic Arn",
+      "description": "Full SNS topic ARN, e.g. 'arn:aws:sns:us-east-1:123456789012:my-topic' (or '...my-topic.fifo' for a FIFO topic).",
+      "required": true
+    },
+    "aws_region": {
+      "type": "string",
+      "label": "Aws Region",
+      "description": "AWS region. Should match the topic ARN's own region.",
+      "required": false
+    },
+    "aws_access_key_env_var": {
+      "type": "string",
+      "label": "Aws Access Key Env Var",
+      "description": "Environment variable containing AWS access key ID (uses the instance/task role if None).",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "aws_secret_key_env_var": {
+      "type": "string",
+      "label": "Aws Secret Key Env Var",
+      "description": "Environment variable containing AWS secret access key.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "subject": {
+      "type": "string",
+      "label": "Subject",
+      "description": "Static Subject line applied to every published message (used by email subscriptions; ignored by SMS/other protocols).",
+      "required": false
+    },
+    "attribute_columns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Attribute Columns",
+      "description": "Columns to attach as SNS message attributes (String-typed, string-coerced). Useful for subscription filter policies.",
+      "required": false,
+      "x-dagster-widget": "columns"
+    },
+    "batch_size": {
+      "type": "integer",
+      "label": "Batch Size",
+      "description": "Messages per PublishBatch call. AWS caps this at 10 for both SNS and SQS; a higher value is a validation error.",
+      "required": false,
+      "default": 10
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description shown in the Dagster catalog.",
+      "required": false
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Dagster asset group name.",
+      "required": false
+    },
+    "deps": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Deps",
+      "description": "Lineage-only upstream asset keys (no data passed at runtime).",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "owners": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Owners",
+      "description": "Asset owners \u2014 list of team names or email addresses, e.g. ['team:ops', 'user@company.com'].",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "kinds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Kinds",
+      "description": "Asset kinds for the Dagster catalog, e.g. ['aws', 'sns']. Auto-inferred from component name if not set.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "retry_policy_max_retries": {
+      "type": "integer",
+      "label": "Retry Policy Max Retries",
+      "description": "Max retries on asset failure. Useful for transient errors like network glitches or rate limits.",
+      "required": false
+    },
+    "retry_policy_delay_seconds": {
+      "type": "integer",
+      "label": "Retry Policy Delay Seconds",
+      "description": "Seconds between retries (default 1).",
+      "required": false
+    },
+    "retry_policy_backoff": {
+      "type": "string",
+      "label": "Retry Policy Backoff",
+      "description": "Backoff strategy: 'fixed' (default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'.",
+      "required": false,
+      "enum": [
+        "fixed",
+        "linear",
+        "exponential"
+      ],
+      "ui:widget": "select"
+    },
+    "backfill_policy": {
+      "type": "string",
+      "enum": [
+        "single_run",
+        "multi_run"
+      ],
+      "label": "Backfill Policy",
+      "description": "Backfill execution strategy for a partitioned asset. 'single_run' fires one write covering the whole backfill range. 'multi_run' launches one run per partition (optionally capped via backfill_policy_max_partitions_per_run). Leave unset for Dagster's default (one run per partition, uncapped). Ignored when partition_type is not set.",
+      "required": false,
+      "ui:widget": "select"
+    },
+    "backfill_policy_max_partitions_per_run": {
+      "type": "integer",
+      "label": "Backfill Policy Max Partitions Per Run",
+      "description": "For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run).",
+      "required": false
+    },
+    "freshness_max_lag_minutes": {
+      "type": "integer",
+      "label": "Freshness Max Lag Minutes",
+      "description": "Maximum acceptable lag in minutes before the asset is considered stale.",
+      "required": false
+    },
+    "freshness_cron": {
+      "type": "string",
+      "label": "Freshness Cron",
+      "description": "Cron schedule string for the freshness policy, e.g. '0 9 * * 1-5'.",
+      "required": false,
+      "x-dagster-widget": "cron"
+    },
+    "partition_type": {
+      "type": "string",
+      "label": "Partition Type",
+      "description": "Partition type: 'daily' / 'weekly' / 'monthly' / 'hourly' / 'static' / 'dynamic' / None for unpartitioned.",
+      "required": false,
+      "enum": [
+        "daily",
+        "weekly",
+        "monthly",
+        "hourly",
+        "static",
+        "dynamic"
+      ],
+      "ui:widget": "select"
+    },
+    "partition_start": {
+      "type": "string",
+      "label": "Partition Start",
+      "description": "Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types.",
+      "required": false
+    },
+    "partition_values": {
+      "type": "string",
+      "label": "Partition Values",
+      "description": "Comma-separated values for static partitioning, e.g. 'us,eu,asia'.",
+      "required": false
+    },
+    "partition_static_dim": {
+      "type": "string",
+      "label": "Partition Static Dim",
+      "description": "Name of the static axis in a multi-partition, e.g. 'customer' or 'region'.",
+      "required": false,
+      "x-dagster-widget": "column"
+    },
+    "dynamic_partition_name": {
+      "type": "string",
+      "label": "Dynamic Partition Name",
+      "description": "Name for DynamicPartitionsDefinition when partition_type='dynamic'.",
+      "required": false
+    },
+    "message_column": {
+      "type": "string",
+      "label": "Message Column",
+      "required": false,
+      "default": null,
+      "description": "If set, publish only this column's value per row as the message body. Default: JSON-serialize the whole row (drop attribute_columns/message_group_id_column/message_deduplication_id_column from the body).",
+      "x-dagster-widget": "column"
+    },
+    "message_group_id_column": {
+      "type": "string",
+      "label": "Message Group Id Column",
+      "required": false,
+      "default": null,
+      "description": "Column holding each row's MessageGroupId. Required when topic_arn ends in '.fifo'; ignored for standard topics.",
+      "x-dagster-widget": "column"
+    },
+    "message_deduplication_id_column": {
+      "type": "string",
+      "label": "Message Deduplication Id Column",
+      "required": false,
+      "default": null,
+      "description": "Column holding each row's MessageDeduplicationId. FIFO topics only; omit if the topic has content-based deduplication enabled.",
+      "x-dagster-widget": "column"
+    },
+    "partition_date_column": {
+      "type": "string",
+      "label": "Partition Date Column",
+      "required": false,
+      "default": null,
+      "description": "Column used to filter upstream rows to the current date partition (time partitions).",
+      "x-dagster-widget": "column"
+    },
+    "partition_static_column": {
+      "type": "string",
+      "label": "Partition Static Column",
+      "required": false,
+      "default": null,
+      "description": "Column used to filter upstream rows to the current static/dynamic partition key.",
+      "x-dagster-widget": "column"
+    },
+    "asset_tags": {
+      "type": "object",
+      "label": "Asset Tags",
+      "required": false,
+      "description": "Additional key-value tags to apply to the asset, e.g. {'domain': 'ops'}.",
+      "ui:widget": "key-value"
+    }
+  },
+  "tags": [
+    "sink",
+    "sns",
+    "aws",
+    "publish"
+  ],
+  "name": "SNS Publish Asset"
+}

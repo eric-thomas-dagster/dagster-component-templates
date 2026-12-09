@@ -40,6 +40,26 @@ The Enhanced Data Quality Checks component provides a powerful, flexible system 
 
 ## Check Types
 
+### Migrating from Airflow's `SQLColumnCheckOperator`
+
+Airflow's `common-sql` provider bundles several per-column checks under one `column_mapping`
+dict (`{"col": {"null_check": {...}, "min": ..., "max": ..., "unique_check": {...}, "distinct_check": {...}}}`).
+This component covers the same ground as separate, independently-configurable top-level check
+kinds instead of one bundled per-column mapping -- a `column_mapping`-shaped search won't find
+them by that name, so here's the direct mapping:
+
+| Airflow `column_mapping` check | Equivalent here | Notes |
+|---|---|---|
+| `null_check` | [`null_check`](#2-null-check) | Same semantics. |
+| `min` / `max` | [`range_check`](#4-range-check) | Also supports Airflow's `equal_to`/`geq_to`/`leq_to` + tolerance convention via `target_value`/`tolerance_pct`/`tolerance_check_type` -- see `RangeCheckColumnSpec`. |
+| `unique_check` | `uniqueness_check` | More flexible than Airflow's: also supports multi-column *combination* uniqueness (`columns: [a, b]`) and a tolerance (`max_duplicates`/`max_duplicate_pct`) instead of requiring zero duplicates. |
+| `distinct_check` | `distinct_check` | More flexible than Airflow's: supports a count range (`min_distinct_count`/`max_distinct_count`) *and* a percentage-of-rows range (`min_distinct_pct`/`max_distinct_pct`), not just one fixed expectation. |
+
+Each is its own check entry (with its own `name`/`blocking`), rather than one bundled
+per-column dict -- this follows this component's own convention (every check kind here is
+independently listed and independently blocking/non-blocking) instead of Airflow's single
+nested-dict shape.
+
 ### Basic Validation Checks
 
 #### 1. Row Count Check

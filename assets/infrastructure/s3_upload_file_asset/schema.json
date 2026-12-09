@@ -149,6 +149,28 @@
       "label": "Timeout Seconds",
       "description": "Kill the wait and fail the run if the upload hasn't finished after this many seconds. Enforced via a background-thread wrapper -- the underlying boto3 call may continue running past the deadline (Python threads can't be forcibly killed); this bounds the step's wait, not the call itself.",
       "required": false
+    },
+    "gzip": {
+      "type": "boolean",
+      "label": "Gzip",
+      "description": "Gzip-compress the file before uploading (a temp copy, local_path itself is never modified) and set ContentEncoding: gzip on the object so a gzip-aware downstream reader (or a browser) decompresses it transparently.",
+      "required": false
+    },
+    "server_side_encryption": {
+      "type": "string",
+      "enum": [
+        "AES256",
+        "aws:kms"
+      ],
+      "label": "Server Side Encryption",
+      "description": "Sets ExtraArgs['ServerSideEncryption'] -- boto3's own real PutObject enum ('AES256' for SSE-S3, 'aws:kms' for SSE-KMS; pair with sse_kms_key_id for a specific key).",
+      "required": false
+    },
+    "sse_kms_key_id": {
+      "type": "string",
+      "label": "Sse Kms Key Id",
+      "description": "Sets ExtraArgs['SSEKMSKeyId']. Only meaningful with server_side_encryption='aws:kms' -- the KMS key id/ARN/alias to encrypt with (omit to use the bucket's default KMS key).",
+      "required": false
     }
   },
   "tags": [

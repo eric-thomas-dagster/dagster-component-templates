@@ -92,13 +92,26 @@ The generated wrapper calls `extract(**pipes.extras)` and reports the return val
 | `asset_tags` | `Union[Dict[str, Any], List[str]]` | — | Additional key-value tags applied to the asset in the Dagster catalog. |
 | `kinds` | `List[str]` | — | Asset kinds for the catalog. |
 
+### Partitions
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `partition_type` | `str` | — | Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'cron', 'static', 'multi', 'dynamic', or None for unpartitioned. The resolved partition key (or, for a range, each key in turn) is passed to the subprocess via extras['partition_key']. |
+| `partition_start` | `str` | — | Partition start in ISO format. Required for time-based partition_type values. |
+| `partition_values` | `Union[str, List[str]]` | — | Comma-separated values (or a list) for partition_type='static' or 'multi'. |
+| `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partitioning (e.g. date x currency): a list of {name, type, ...same per-axis fields as the flat partition_type shape}. Mutually exclusive with partition_type. |
+| `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression for the date axis, e.g. '0 0 * * 1-5' for weekdays only. |
+| `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. |
+| `partition_end_offset` | `int` | `0` | 0 (default): a time-based partition set only ever holds COMPLETED windows. 1: include the current, still-in-progress window. |
+| `partition_timezone` | `str` | — | IANA timezone for the partitions definition (defaults to UTC when unset). |
+
 ### Retry policy
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. A retry re-runs the script (and, in mode='virtualenv', may rebuild the venv if reuse_venv=False). |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -120,7 +133,10 @@ The generated wrapper calls `extract(**pipes.extras)` and reports the return val
 | `args` | `List[str]` | — | Extra command-line arguments appended after the script path. |
 | `env_vars` | `Dict[str, str]` | — | Additional env vars for the script's process (merged with the parent process's own environment). |
 | `cwd` | `str` | — | Working directory for the script. |
-| `extras` | `Dict[str, Any]` | — | Arbitrary extra data passed through to the script via the Pipes context (PipesSubprocessClient.run(extras=...)). |
+| `extras` | `Dict[str, Any]` | — | Arbitrary extra data passed through to the script via the Pipes context (PipesSubprocessClient.run(extras=...)). Fixed in this component's own YAML -- for a value an operator should be able to override per run launch, us… _(full docs in schema.json + component README)_ |
+| `config_schema` | `Dict[str, Dict[str, Any]]` | — | Per-RUN config, editable in the Dagster launchpad/UI at launch time (unlike `extras`, which is fixed in this component's own YAML) -- e.g. for an on-demand run with operator-chosen parameters. Shape: {field_name: {type… _(full docs in schema.json + component README)_ |
+| `check_specs` | `List[Dict[str, Any]]` | — | Pre-declares checks so the script (or callable_path function) can report real AssetCheckResults through dagster_pipes' own report_asset_check(check_name=..., passed=...) protocol method -- Dagster requires a check to be… _(full docs in schema.json + component README)_ |
+| `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition. Required when partition_type='dynamic'. |
 | `pool` | `str` | — | Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.y… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)

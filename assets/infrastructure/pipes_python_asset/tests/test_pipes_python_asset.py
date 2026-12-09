@@ -14,7 +14,7 @@ import sys
 import dagster as dg
 import pytest
 
-from .conftest import FIXTURE_SCRIPT, FIXTURE_SLOW_SCRIPT, FIXTURES_CALLABLE_PATH, REPO_ROOT
+from .conftest import FIXTURE_CHECK_SCRIPT, FIXTURE_SCRIPT, FIXTURE_SLOW_SCRIPT, FIXTURES_CALLABLE_PATH, REPO_ROOT
 
 
 def _materialize(mod, **attrs):
@@ -260,3 +260,146 @@ def test_virtualenv_mode_real_end_to_end(mod, tmp_path):
     assert result.success
     md = result.asset_materializations_for_node("t")[0].metadata
     assert md["python_path"].value.startswith(str(tmp_path / "venv"))
+
+
+# --- partitions_def: the real reported gap (ZKB's FixedIncomeAnalyticsComponent subclass) ---
+
+def test_partition_key_reaches_the_subprocess_via_extras(mod):
+    component = mod.PipesPythonAssetComponent(
+        asset_name="t", callable_path=f"{FIXTURES_CALLABLE_PATH}:echo_partition_key",
+        mode="external_python", python_executable=sys.executable,
+        env_vars={"PYTHONPATH": REPO_ROOT},
+        partition_type="daily", partition_start="2024-01-01",
+    )
+    asset_def = component.build_defs(context=None).assets[0]
+    result = dg.materialize(
+        [asset_def], resources={"io_manager": dg.InMemoryIOManager()}, partition_key="2024-01-02",
+    )
+    assert result.success
+    md = result.asset_materializations_for_node("t")[0].metadata
+    assert md["result"].value["partition_key"] == "2024-01-02"
+
+
+def test_multi_axis_partitions_build_correctly(mod):
+    """date x currency, the exact shape ZKB needed (daily and date x ccy)."""
+    component = mod.PipesPythonAssetComponent(
+        asset_name="t", script_path=FIXTURE_SCRIPT,
+        partition_dimensions=[
+            {"name": "date", "type": "daily", "start": "2024-01-01"},
+            {"name": "ccy", "type": "static", "values": ["USD", "EUR"]},
+        ],
+    )
+    asset_def = component.build_defs(context=None).assets[0]
+    assert isinstance(asset_def.partitions_def, dg.MultiPartitionsDefinition)
+
+
+def test_unpartitioned_behavior_is_unchanged_when_no_partition_fields_set(mod):
+    result = _materialize(mod, mode="external_python", python_executable=sys.executable)
+    assert result.success
+    assert result.asset_materializations_for_node("t")[0].metadata["python_path"] is not None
+
+
+# --- check_specs: real Pipes-reported checks, from a hand-written script and from callable_path ---
+
+def test_hand_written_script_reports_a_real_check_via_report_asset_check(mod):
+    component = mod.PipesPythonAssetComponent(
+        asset_name="t", script_path=FIXTURE_CHECK_SCRIPT,
+        mode="external_python", python_executable=sys.executable,
+        check_specs=[{"name": "calibration_ok", "blocking": True}],
+        extras={"rmse": 0.1},
+    )
+    asset_def = component.build_defs(context=None).assets[0]
+    result = dg.materialize([asset_def], resources={"io_manager": dg.InMemoryIOManager()})
+    assert result.success
+    check_result = result.get_asset_check_evaluations()[0]
+    assert check_result.check_name == "calibration_ok"
+    assert check_result.passed is True
+
+
+def test_hand_written_script_reports_a_real_failing_check(mod):
+    component = mod.PipesPythonAssetComponent(
+        asset_name="t", script_path=FIXTURE_CHECK_SCRIPT,
+        mode="external_python", python_executable=sys.executable,
+        check_specs=[{"name": "calibration_ok", "blocking": False}],
+        extras={"rmse": 0.9},
+    )
+    asset_def = component.build_defs(context=None).assets[0]
+    result = dg.materialize([asset_def], resources={"io_manager": dg.InMemoryIOManager()}, raise_on_error=False)
+    check_result = result.get_asset_check_evaluations()[0]
+    assert check_result.passed is False
+
+
+def test_callable_path_checks_and_metadata_shape_reports_both(mod):
+    component = mod.PipesPythonAssetComponent(
+        asset_name="t", callable_path=f"{FIXTURES_CALLABLE_PATH}:report_checks_and_metadata",
+        mode="external_python", python_executable=sys.executable,
+        env_vars={"PYTHONPATH": REPO_ROOT},
+        check_specs=[{"name": "calibration_ok"}],
+        extras={"rmse": 0.1},
+    )
+    asset_def = component.build_defs(context=None).assets[0]
+    result = dg.materialize([asset_def], resources={"io_manager": dg.InMemoryIOManager()})
+    assert result.success
+    md = result.asset_materializations_for_node("t")[0].metadata
+    assert md["rmse"].value == 0.1
+    check_result = result.get_asset_check_evaluations()[0]
+    assert check_result.passed is True
+
+
+def test_callable_path_plain_dict_return_is_unchanged_back_compat(mod):
+    """A function returning a plain dict with no 'metadata'/'checks' keys must behave EXACTLY
+    as before: the whole dict becomes materialization metadata under 'result'."""
+    result = _materialize_callable(mod, f"{FIXTURES_CALLABLE_PATH}:add_one", extras={"n": 10})
+    assert result.success
+    md = result.asset_materializations_for_node("t")[0].metadata
+    assert md["result"].value == 11
+
+
+# --- config_schema: per-run config (editable at launch time), merged into extras ---
+
+def test_config_schema_values_merge_into_extras_reaching_the_subprocess(mod):
+    component = mod.PipesPythonAssetComponent(
+        asset_name="t", callable_path=f"{FIXTURES_CALLABLE_PATH}:echo_run_config",
+        mode="external_python", python_executable=sys.executable,
+        env_vars={"PYTHONPATH": REPO_ROOT},
+        config_schema={
+            "vol_shock": {"type": "float", "default": 0.0},
+            "scenario_id": {"type": "str", "default": "base"},
+        },
+    )
+    asset_def = component.build_defs(context=None).assets[0]
+    result = dg.materialize(
+        [asset_def], resources={"io_manager": dg.InMemoryIOManager()},
+        run_config={"ops": {"t": {"config": {"vol_shock": 0.25, "scenario_id": "stress"}}}},
+    )
+    assert result.success
+    md = result.asset_materializations_for_node("t")[0].metadata
+    assert md["result"].value == {"vol_shock": 0.25, "scenario_id": "stress"}
+
+
+def test_config_schema_defaults_apply_when_run_config_omitted(mod):
+    component = mod.PipesPythonAssetComponent(
+        asset_name="t", callable_path=f"{FIXTURES_CALLABLE_PATH}:echo_run_config",
+        mode="external_python", python_executable=sys.executable,
+        env_vars={"PYTHONPATH": REPO_ROOT},
+        config_schema={"vol_shock": {"type": "float", "default": 0.0}, "scenario_id": {"type": "str", "default": "base"}},
+    )
+    asset_def = component.build_defs(context=None).assets[0]
+    result = dg.materialize([asset_def], resources={"io_manager": dg.InMemoryIOManager()})
+    assert result.success
+    md = result.asset_materializations_for_node("t")[0].metadata
+    assert md["result"].value == {"vol_shock": 0.0, "scenario_id": "base"}
+
+
+def test_extras_key_is_overridden_by_a_same_named_config_schema_value(mod):
+    component = mod.PipesPythonAssetComponent(
+        asset_name="t", callable_path=f"{FIXTURES_CALLABLE_PATH}:echo_run_config",
+        mode="external_python", python_executable=sys.executable,
+        env_vars={"PYTHONPATH": REPO_ROOT},
+        extras={"scenario_id": "from_extras"},
+        config_schema={"scenario_id": {"type": "str", "default": "from_config_default"}},
+    )
+    asset_def = component.build_defs(context=None).assets[0]
+    result = dg.materialize([asset_def], resources={"io_manager": dg.InMemoryIOManager()})
+    md = result.asset_materializations_for_node("t")[0].metadata
+    assert md["result"].value["scenario_id"] == "from_config_default"

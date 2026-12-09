@@ -22,6 +22,7 @@ def mod():
 
 FIXTURE_SCRIPT = str(pathlib.Path(__file__).resolve().parent / "fixture_script.py")
 FIXTURE_SLOW_SCRIPT = str(pathlib.Path(__file__).resolve().parent / "fixture_slow_script.py")
+FIXTURE_CHECK_SCRIPT = str(pathlib.Path(__file__).resolve().parent / "fixture_check_script.py")
 
 # Dotted-import path convention matches wait_until_asset's callable_path tests exactly:
 # "module.path:function_name", resolved via importlib with the repo root on sys.path.

@@ -33,7 +33,159 @@ import tempfile
 from typing import Any, Dict, List, Literal, Optional, Union
 
 import dagster as dg
-from pydantic import Field, model_validator
+from pydantic import Field, create_model, model_validator
+
+
+def _build_config_cls(config_schema: Dict[str, Dict[str, Any]]) -> type:
+    """Dynamically build a Pydantic `dg.Config` class from the YAML shape:
+
+        config_schema:
+          vol_shock:    {type: float, default: 0.0}
+          scenario_id:  {type: str}
+
+    Fields without a `default` are required -- Dagster surfaces them as required in the
+    launchpad's config form. Resolved at RUN launch time (unlike `extras`, which is fixed in
+    this component's own YAML), so an on-demand run can override these per launch. Verbatim
+    copy of jobs/partitioned_asset_launcher_job's own `_build_config_cls` -- same shape, same
+    convention, inlined per this repo's no-shared-helper-files rule."""
+    TYPE_MAP: Dict[str, Any] = {
+        "str": str, "string": str,
+        "int": int, "integer": int,
+        "float": float, "number": float,
+        "bool": bool, "boolean": bool,
+    }
+    fields: Dict[str, Any] = {}
+    for name, spec in config_schema.items():
+        py_type = TYPE_MAP.get(str(spec.get("type", "str")).lower(), str)
+        if "default" in spec:
+            fields[name] = (py_type, spec["default"])
+        else:
+            fields[name] = (py_type, ...)
+    return create_model("PipesPythonRunConfig", __base__=dg.Config, **fields)
+
+
+# BEGIN partitions-def builder (inlined per component; keep copies identical, see tests/test_partition_port.py)
+def _build_partitions_def(
+    partition_type,
+    partition_start,
+    partition_values,
+    dynamic_partition_name,
+    partition_dimensions,
+    cron_schedule=None,
+    cron_fmt="%Y-%m-%d",
+    end_offset=0,
+    timezone=None,
+):
+    """Construct a Dagster partitions_def from the canonical partition fields.
+
+    Strict: raises ValueError on misconfigured combinations rather than
+    silently picking a default. Specifically:
+      - time-based partition_type without partition_start
+      - partition_type=multi without partition_values
+      - partition_type=dynamic without dynamic_partition_name
+      - both partition_dimensions AND flat fields set (ambiguous intent)
+    """
+    from dagster import (
+        DailyPartitionsDefinition, WeeklyPartitionsDefinition,
+        MonthlyPartitionsDefinition, HourlyPartitionsDefinition,
+        StaticPartitionsDefinition, MultiPartitionsDefinition,
+        DynamicPartitionsDefinition,
+    )
+
+    # Both shapes set: ambiguous. Pick one.
+    if partition_dimensions and partition_type:
+        raise ValueError(
+            "Set either partition_type (flat-fields shape) or "
+            "partition_dimensions (multi-axis shape), not both."
+        )
+
+    def _build_axis(spec):
+        t = spec.get("type")
+        _end_offset = spec.get("end_offset", 0)
+        _timezone = spec.get("timezone")
+        if t in ("daily", "weekly", "monthly", "hourly") and not spec.get("start"):
+            raise ValueError(f"partition dimension type={t!r} requires 'start' (ISO date)")
+        if t == "daily":
+            return DailyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "weekly":
+            return WeeklyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "monthly":
+            return MonthlyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "hourly":
+            return HourlyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "cron":
+            from dagster import TimeWindowPartitionsDefinition
+            if not spec.get("start"):
+                raise ValueError(f"partition dimension type={t!r} requires 'start' (ISO date)")
+            if not spec.get("cron_schedule"):
+                raise ValueError("partition dimension type='cron' requires 'cron_schedule'")
+            return TimeWindowPartitionsDefinition(start=spec["start"], fmt=spec.get("fmt") or "%Y-%m-%d", cron_schedule=spec["cron_schedule"], end_offset=_end_offset, timezone=_timezone)
+        if t == "static":
+            vals = spec.get("values") or []
+            if isinstance(vals, str):
+                vals = [v.strip() for v in vals.split(",") if v.strip()]
+            if not vals:
+                raise ValueError("partition dimension type='static' requires non-empty 'values'")
+            return StaticPartitionsDefinition(list(vals))
+        if t == "dynamic":
+            name = spec.get("dynamic_partition_name") or spec.get("name")
+            if not name:
+                raise ValueError("partition dimension type='dynamic' requires a name")
+            return DynamicPartitionsDefinition(name=name)
+        raise ValueError(f"unknown partition type: {t!r}")
+
+    if partition_dimensions:
+        if len(partition_dimensions) == 1:
+            return _build_axis(partition_dimensions[0])
+        axes = {d["name"]: _build_axis(d) for d in partition_dimensions}
+        return MultiPartitionsDefinition(axes)
+
+    if not partition_type:
+        return None
+    if isinstance(partition_values, (list, tuple)):
+        _values = [str(v).strip() for v in partition_values if str(v).strip()]
+    else:
+        _values = [v.strip() for v in (str(partition_values) if partition_values else "").split(",") if v.strip()]
+    if partition_type in ("daily", "weekly", "monthly", "hourly", "cron") and not partition_start:
+        raise ValueError(
+            f"partition_type={partition_type!r} requires partition_start (ISO date, e.g. '2024-01-01')."
+        )
+    if partition_type == "daily":
+        return DailyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "weekly":
+        return WeeklyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "monthly":
+        return MonthlyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "hourly":
+        return HourlyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "cron":
+        from dagster import TimeWindowPartitionsDefinition
+        if not cron_schedule:
+            raise ValueError(
+                "partition_type='cron' requires cron_schedule, e.g. '0 0 * * 1-5' for weekdays only."
+            )
+        return TimeWindowPartitionsDefinition(start=partition_start, fmt=cron_fmt, cron_schedule=cron_schedule, end_offset=end_offset, timezone=timezone)
+    if partition_type == "static":
+        if not _values:
+            raise ValueError("partition_type='static' requires partition_values (comma-separated).")
+        return StaticPartitionsDefinition(_values)
+    if partition_type == "dynamic":
+        if not dynamic_partition_name:
+            raise ValueError(
+                "partition_type='dynamic' requires dynamic_partition_name."
+            )
+        return DynamicPartitionsDefinition(name=dynamic_partition_name)
+    if partition_type == "multi":
+        if not _values:
+            raise ValueError("partition_type='multi' requires partition_values (comma-separated).")
+        if not partition_start:
+            raise ValueError("partition_type='multi' requires partition_start (the date axis start).")
+        return MultiPartitionsDefinition({
+            "date": DailyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone),
+            "static_dim": StaticPartitionsDefinition(_values),
+        })
+    raise ValueError(f"unknown partition_type: {partition_type!r}")
+# END partitions-def builder
 
 
 _WRAPPER_SCRIPT_TEMPLATE = '''"""Auto-generated by PipesPythonAssetComponent -- do not edit. See callable_path={callable_path!r}."""
@@ -47,11 +199,32 @@ _fn = getattr(importlib.import_module(_mod_path), _fn_name)
 
 with open_dagster_pipes() as pipes:
     _result = _fn(**pipes.extras)
-    try:
-        json.dumps(_result)
-        _metadata = {{"result": _result}}
-    except TypeError:
-        _metadata = {{"result": repr(_result)}}
+    # {{"metadata": {{...}}, "checks": [{{"name", "passed", "severity"?, "metadata"?}}, ...]}} lets the
+    # function report its OWN checks (e.g. a model's own calibration RMSE) through the real Pipes
+    # report_asset_check protocol, resolved against check_specs declared on the asset -- instead of
+    # the whole return value becoming one undifferentiated metadata blob. A plain dict with neither
+    # key (or any non-dict return) keeps the exact old behavior: back-compat, no regression.
+    if isinstance(_result, dict) and ("metadata" in _result or "checks" in _result):
+        _metadata = _result.get("metadata") or {{}}
+        for _chk in (_result.get("checks") or []):
+            pipes.report_asset_check(
+                check_name=_chk["name"], passed=_chk["passed"],
+                severity=_chk.get("severity", "ERROR"), metadata=_chk.get("metadata"),
+            )
+    else:
+        try:
+            json.dumps(_result)
+            if isinstance(_result, dict):
+                # Explicit {{raw_value, type}} schema: dagster_pipes' own metadata normalization
+                # treats ANY dict-typed metadata value as if it already WERE this schema, and
+                # rejects it otherwise -- a real, latent bug a dict-returning callable would have
+                # hit even before checks/config_schema existed (scalars/lists/strings were never
+                # affected -- only a bare dict return needs this).
+                _metadata = {{"result": {{"raw_value": _result, "type": "json"}}}}
+            else:
+                _metadata = {{"result": _result}}
+        except TypeError:
+            _metadata = {{"result": repr(_result)}}
     pipes.report_asset_materialization(metadata=_metadata)
 '''
 
@@ -152,7 +325,48 @@ class PipesPythonAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     args: Optional[List[str]] = Field(default=None, description="Extra command-line arguments appended after the script path.")
     env_vars: Optional[Dict[str, str]] = Field(default=None, description="Additional env vars for the script's process (merged with the parent process's own environment).")
     cwd: Optional[str] = Field(default=None, description="Working directory for the script.")
-    extras: Optional[Dict[str, Any]] = Field(default=None, description="Arbitrary extra data passed through to the script via the Pipes context (PipesSubprocessClient.run(extras=...)).")
+    extras: Optional[Dict[str, Any]] = Field(default=None, description="Arbitrary extra data passed through to the script via the Pipes context (PipesSubprocessClient.run(extras=...)). Fixed in this component's own YAML -- for a value an operator should be able to override per run launch, use config_schema instead.")
+
+    config_schema: Optional[Dict[str, Dict[str, Any]]] = Field(
+        default=None,
+        description=(
+            "Per-RUN config, editable in the Dagster launchpad/UI at launch time (unlike "
+            "`extras`, which is fixed in this component's own YAML) -- e.g. for an on-demand "
+            "run with operator-chosen parameters. Shape: {field_name: {type: str|int|float|bool, "
+            "default: ...}}; a field with no `default` is required at launch time. Resolved "
+            "values are merged into the same Pipes `extras` dict the subprocess receives, under "
+            "these field names (an `extras` key of the same name is overridden)."
+        ),
+    )
+    check_specs: Optional[List[Dict[str, Any]]] = Field(
+        default=None,
+        description=(
+            "Pre-declares checks so the script (or callable_path function) can report real "
+            "AssetCheckResults through dagster_pipes' own report_asset_check(check_name=..., "
+            "passed=...) protocol method -- Dagster requires a check to be declared via "
+            "check_specs before a Pipes-reported check result can resolve against it. Shape: "
+            "[{name: str, blocking: bool, description: str}, ...] (blocking defaults to False; "
+            "description is optional). Only resolved for a non-partitioned run or a single "
+            "partition key -- a partition-RANGE run (see partition_type) merges metadata only, "
+            "same limitation as this repo's other Pipes components."
+        ),
+    )
+
+    partition_type: Optional[str] = Field(
+        default=None,
+        description="Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'cron', 'static', 'multi', 'dynamic', or None for unpartitioned. The resolved partition key (or, for a range, each key in turn) is passed to the subprocess via extras['partition_key'].",
+    )
+    partition_start: Optional[str] = Field(default=None, description="Partition start in ISO format. Required for time-based partition_type values.")
+    partition_values: Optional[Union[str, List[str]]] = Field(default=None, description="Comma-separated values (or a list) for partition_type='static' or 'multi'.")
+    dynamic_partition_name: Optional[str] = Field(default=None, description="Name for DynamicPartitionsDefinition. Required when partition_type='dynamic'.")
+    partition_dimensions: Optional[List[Dict[str, Any]]] = Field(
+        default=None,
+        description="Multi-axis partitioning (e.g. date x currency): a list of {name, type, ...same per-axis fields as the flat partition_type shape}. Mutually exclusive with partition_type.",
+    )
+    partition_cron_schedule: Optional[str] = Field(default=None, description="Required when partition_type='cron'. A cron expression for the date axis, e.g. '0 0 * * 1-5' for weekdays only.")
+    partition_cron_fmt: Optional[str] = Field(default="%Y-%m-%d", description="strftime format for partition keys produced by partition_type='cron'.")
+    partition_end_offset: int = Field(default=0, description="0 (default): a time-based partition set only ever holds COMPLETED windows. 1: include the current, still-in-progress window.")
+    partition_timezone: Optional[str] = Field(default=None, description="IANA timezone for the partitions definition (defaults to UTC when unset).")
 
     group_name: str = Field(default="infrastructure", description="Dagster asset group name.")
     description: Optional[str] = Field(default=None, description="Asset description.")
@@ -225,6 +439,7 @@ class PipesPythonAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         component = self
         deps_keys = [dg.AssetKey.from_user_string(k) for k in (component.deps or [])]
         venv_path = component.venv_path or os.path.join(".pipes_venvs", component.asset_name)
+        asset_key = dg.AssetKey.from_user_string(component.asset_name)
 
         _retry_policy = None
         if component.retry_policy_max_retries is not None:
@@ -241,18 +456,25 @@ class PipesPythonAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 backoff=_backoff,
             )
 
-        @dg.asset(
-            key=dg.AssetKey.from_user_string(component.asset_name),
-            description=component.description,
-            group_name=component.group_name,
-            deps=deps_keys,
-            owners=component.owners or [],
-            tags=component.asset_tags or None,
-            kinds=set(component.kinds) if component.kinds else None,
-            retry_policy=_retry_policy,
-            pool=component.pool,
+        partitions_def = _build_partitions_def(
+            component.partition_type, component.partition_start, component.partition_values,
+            component.dynamic_partition_name, component.partition_dimensions,
+            cron_schedule=component.partition_cron_schedule,
+            cron_fmt=component.partition_cron_fmt or "%Y-%m-%d",
+            end_offset=component.partition_end_offset, timezone=component.partition_timezone,
         )
-        def _pipes_asset(context: dg.AssetExecutionContext):
+
+        check_specs = [
+            dg.AssetCheckSpec(
+                name=chk["name"], asset=asset_key,
+                blocking=chk.get("blocking", False), description=chk.get("description"),
+            )
+            for chk in (component.check_specs or [])
+        ]
+
+        ConfigCls = _build_config_cls(component.config_schema) if component.config_schema else None
+
+        def _asset_fn(context: dg.AssetExecutionContext, config=None):
             if component.mode == "virtualenv":
                 python_bin = _ensure_venv(venv_path, component.requirements or [], component.reuse_venv, context.log)
             elif component.python_executable_env_var:
@@ -268,10 +490,72 @@ class PipesPythonAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             command = [python_bin, script_path, *(component.args or [])]
             client = dg.PipesSubprocessClient(env=component.env_vars or None, cwd=component.cwd)
 
-            def _do_run():
-                invocation = client.run(context=context, command=command, extras=component.extras)
-                return invocation.get_materialize_result()
+            base_extras = dict(component.extras or {})
+            if config is not None:
+                base_extras.update(config.model_dump())
 
-            return _run_with_timeout(_do_run, component.timeout_seconds)
+            is_range = (not context.has_partition_key) and context.has_partition_key_range
+            if context.has_partition_key or is_range:
+                partition_keys: List[Optional[str]] = [str(k) for k in context.partition_keys]
+            else:
+                partition_keys = [None]
+
+            def _run_one(partition_key: Optional[str]):
+                extras = dict(base_extras)
+                if partition_key:
+                    extras.setdefault("partition_key", partition_key)
+
+                def _do_run():
+                    return client.run(context=context, command=command, extras=extras or None)
+                return _run_with_timeout(_do_run, component.timeout_seconds)
+
+            if not is_range:
+                invocation = _run_one(partition_keys[0])
+                yield from invocation.get_results()
+                return
+
+            # Range: one subprocess launch per partition, folded into one MaterializeResult.
+            # Pipes-reported checks are not evaluated per-partition in this path -- same
+            # documented limitation as ecs_pipes_asset's own metadata_checks range handling.
+            merged_metadata: Dict[str, Any] = {"partition_keys": dg.MetadataValue.json(partition_keys)}
+            for pk in partition_keys:
+                invocation = _run_one(pk)
+                for res in invocation.get_results():
+                    for mk, mv in (getattr(res, "metadata", None) or {}).items():
+                        merged_metadata[f"{pk}/{mk}"] = mv
+            yield dg.MaterializeResult(asset_key=asset_key, metadata=merged_metadata)
+
+        if ConfigCls is not None:
+            @dg.asset(
+                key=asset_key,
+                description=component.description,
+                group_name=component.group_name,
+                deps=deps_keys,
+                owners=component.owners or [],
+                tags=component.asset_tags or None,
+                kinds=set(component.kinds) if component.kinds else None,
+                retry_policy=_retry_policy,
+                pool=component.pool,
+                partitions_def=partitions_def,
+                check_specs=check_specs or None,
+            )
+            def _pipes_asset(context: dg.AssetExecutionContext, config: ConfigCls):  # type: ignore[valid-type]
+                yield from _asset_fn(context, config)
+        else:
+            @dg.asset(
+                key=asset_key,
+                description=component.description,
+                group_name=component.group_name,
+                deps=deps_keys,
+                owners=component.owners or [],
+                tags=component.asset_tags or None,
+                kinds=set(component.kinds) if component.kinds else None,
+                retry_policy=_retry_policy,
+                pool=component.pool,
+                partitions_def=partitions_def,
+                check_specs=check_specs or None,
+            )
+            def _pipes_asset(context: dg.AssetExecutionContext):
+                yield from _asset_fn(context, None)
 
         return dg.Definitions(assets=[_pipes_asset])

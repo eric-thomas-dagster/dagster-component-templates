@@ -39,7 +39,36 @@ Same fsspec-based abstraction as the other approval gates. `approval_dir` accept
 
 - SMTP: `smtp-mail.outlook.com` port 587 (TLS)
 - IMAP: `outlook.office365.com` port 993 (SSL)
-- Basic auth is being deprecated for enterprise tenants. Personal outlook.com accounts still allow App Passwords. Enterprise deployments should route through a service that fronts Microsoft Graph API (out of scope for this component's v1).
+- Personal outlook.com accounts: App Passwords still work with `auth_mode: basic`.
+- Enterprise tenants with Basic Auth disabled: use `auth_mode: oauth2` (see below) — no workaround needed anymore.
+
+### Office 365 / Exchange Online with Basic Auth disabled — `auth_mode: oauth2`
+
+Microsoft has been deprecating Basic Auth for Exchange Online; a tenant with it disabled can't log into IMAP/SMTP with a literal username+password at all. `auth_mode: oauth2` authenticates both protocols via **SASL XOAUTH2** — a delegated Azure AD access token presented as the login credential — instead of switching this component over to the Microsoft Graph REST API. This keeps the existing IMAP/SMTP connection (and this component's own reply-correlation logic — `In-Reply-To`/`References` header search) completely unchanged; only the login mechanism changes.
+
+**Why not rewrite around Graph's mail API instead?** Graph's message list/`$filter` semantics for matching an arbitrary reply to its parent message aren't confirmed equivalent to IMAP's header search, so that would be a far larger, riskier rewrite for uncertain benefit — XOAUTH2-over-IMAP/SMTP is Microsoft's own supported, non-deprecated modern-auth path for exactly this situation (confirmed against Microsoft's "Authenticate an IMAP, POP or SMTP connection using OAuth" documentation).
+
+Setup:
+
+1. Register an app at [portal.azure.com](https://portal.azure.com) → Entra ID → App registrations → New.
+2. Grant it these **delegated** API permissions under the **Office 365 Exchange Online** API (not Microsoft Graph — Graph's `Mail.Read`/`Mail.Send` scopes do NOT authorize a direct IMAP/SMTP connection):
+   - `IMAP.AccessAsUser.All`
+   - `SMTP.Send`
+   - `offline_access` (for a refresh token)
+3. Create a client secret for the app.
+4. Run a one-time interactive OAuth consent (e.g. MSAL's device-code flow) signed in as the dedicated mailbox account, to capture the first refresh token.
+5. Export the 4 env vars (or your own configured names): tenant id, client id, client secret, refresh token.
+
+```yaml
+auth_mode: oauth2
+oauth_tenant_id_env_var: EMAIL_OAUTH_TENANT_ID
+oauth_client_id_env_var: EMAIL_OAUTH_CLIENT_ID
+oauth_client_secret_env_var: EMAIL_OAUTH_CLIENT_SECRET
+oauth_refresh_token_env_var: EMAIL_OAUTH_REFRESH_TOKEN
+# smtp_password_env_var / imap_password_env_var are not needed (and ignored) in this mode.
+```
+
+Azure AD can rotate the refresh token on any use; the rotated value is persisted to `<approval_dir>/.email_oauth_state.json` and preferred over the env var's seed value from then on — same mechanism `teams_run_request_sensor` uses for its own Teams OAuth2 token.
 
 ### Zoho
 
@@ -62,13 +91,11 @@ Same fsspec-based abstraction as the other approval gates. `approval_dir` accept
 | `upstream_asset_key` | `Union[str, List[str]]` | Upstream asset whose text is emailed for approval. String (not AssetKey object); multi-part keys use slash notation. |
 | `approval_dir` | `str` | Where to write the standard JSON approval token on quorum, and where the outbound message sidecar lives. Plain path or fsspec URI. |
 | `smtp_server` | `str` | SMTP host, e.g. `smtp.gmail.com`. |
-| `smtp_username_env_var` | `str` | Env var holding the SMTP username (usually the from-email). |
-| `smtp_password_env_var` | `str` | Env var holding the SMTP password (app password for Gmail; account password elsewhere). |
+| `smtp_username_env_var` | `str` | Env var holding the SMTP username (usually the from-email). Required in both auth_mode values. |
 | `from_email` | `str` | `From:` address on the outbound approval request. |
 | `to_emails` | `List[str]` | Recipient emails. Everyone here gets the request. |
 | `imap_server` | `str` | IMAP host, e.g. `imap.gmail.com`. |
-| `imap_username_env_var` | `str` | Env var holding the IMAP username (often same as SMTP username). |
-| `imap_password_env_var` | `str` | Env var holding the IMAP password (often same as SMTP password). |
+| `imap_username_env_var` | `str` | Env var holding the IMAP username (often same as SMTP username). Required in both auth_mode values. |
 | `approver_allowlist` | `List[str]` | Email addresses allowed to vote. Replies from anyone else are ignored. Sender email is extracted from the `From:` header (case-insensitive). |
 
 ### Execution
@@ -95,6 +122,8 @@ Same fsspec-based abstraction as the other approval gates. `approval_dir` accept
 | `partition_type` | `str` | — | — |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | — |
 | `partition_values` | `Any` | — | — |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | — |
@@ -105,12 +134,19 @@ Same fsspec-based abstraction as the other approval gates. `approval_dir` accept
 |---|---|---|---|
 | `smtp_port` | `int` | `587` | SMTP port. 587=TLS, 465=SSL. |
 | `smtp_use_tls` | `bool` | `true` | Use STARTTLS after connect. |
+| `smtp_password_env_var` | `str` | — | auth_mode='basic' only -- env var holding the SMTP password (app password for Gmail; account password elsewhere). |
 | `cc_emails` | `List[str]` | — | Optional CC list (typically escalation contacts or auditors). |
 | `subject_template` | `str` | — | Outbound Subject template. Placeholders: `{partition_key}`. Default: `[Dagster] Approval needed: {partition_key}`. |
 | `body_template` | `str` | — | Outbound plain-text body template. Placeholders: `{upstream_text}` (truncated to 4000 chars), `{approve_keyword}`, `{reject_keyword}`, `{required_approvers}`, `{n_allowlisted}`, `{partition_key}`. Default explains how to reply. |
 | `imap_port` | `int` | `993` | IMAP port (993=SSL, 143=cleartext). |
 | `imap_use_ssl` | `bool` | `true` | Use IMAPS (SSL/TLS from connect). |
+| `imap_password_env_var` | `str` | — | auth_mode='basic' only -- env var holding the IMAP password (often same as SMTP password). |
 | `imap_mailbox` | `str` | `"INBOX"` | Mailbox to poll (folder name). Default `INBOX`. |
+| `auth_mode` | `Literal['basic', 'oauth2']` | `"basic"` | 'basic' (default): SMTP/IMAP login with smtp_password_env_var/imap_password_env_var (app password or account password). 'oauth2': Exchange Online / Office 365 modern auth -- authenticates both SMTP and IMAP via SASL XOAU… _(full docs in schema.json + component README)_ |
+| `oauth_tenant_id_env_var` | `str` | — | auth_mode='oauth2' only -- env var holding the Azure AD tenant id. |
+| `oauth_client_id_env_var` | `str` | — | auth_mode='oauth2' only -- env var holding the Azure AD app registration's client id. |
+| `oauth_client_secret_env_var` | `str` | — | auth_mode='oauth2' only -- env var holding the Azure AD app registration's client secret. |
+| `oauth_refresh_token_env_var` | `str` | — | auth_mode='oauth2' only -- env var holding the INITIAL refresh token, captured via a one-time interactive consent (e.g. MSAL device-code flow) as the dedicated mailbox account. Azure AD can rotate the refresh token on an… _(full docs in schema.json + component README)_ |
 | `approve_keyword` | `str` | `"APPROVE"` | Case-insensitive. Match in subject (`[APPROVE ...]`) or first body line. |
 | `reject_keyword` | `str` | `"REJECT"` | Case-insensitive. Match in subject (`[REJECT ...]`) or first body line. |
 | `required_approvers` | `int` | `1` | How many allowlisted approvers must reply approve before the token is written. |
@@ -169,6 +205,5 @@ Approvers reply "APPROVE — deploy looks good" (or subject-tag `[APPROVE us-eas
 
 ## What doesn't work in v1
 
-- **OAuth 2.0 / modern-auth email providers** — Office 365 tenants that have disabled Basic Auth can't use this component yet. Follow-up: MSAL device-flow auth against Graph API.
 - **HTML email replies** — v1 extracts plain-text body only; HTML-only replies get their tags stripped and the body scanned as text. Usually fine; occasionally an HTML-only "Approved!" click on a rich-text reply might not classify.
 - **Message threading without `In-Reply-To`** — some old mail clients don't set `In-Reply-To` on replies. The sensor searches both `In-Reply-To` and `References` headers; if neither is set, the reply won't match. Ask approvers to use "Reply" not "New message with subject".

@@ -52,9 +52,10 @@ Same fsspec-based abstraction as `SlackApprovalGate` / `TeamsApprovalGate`
   use `imap_server: imap.gmail.com`, port 993, SMTP `smtp.gmail.com`
   port 587 TLS.
 - **Office 365 / Outlook**: `imap-mail.outlook.com` / `smtp-mail.outlook.com`.
-  Basic auth is being deprecated; enterprise deployments should use
-  modern-auth-tenant-app-passwords or delegate to a service that fronts
-  Graph API (out of scope for this component's v1).
+  Personal accounts: App Passwords (`auth_mode: basic`, unchanged). Enterprise
+  tenants with Basic Auth disabled: `auth_mode: oauth2` -- SASL XOAUTH2 over the
+  SAME IMAP/SMTP connection via a delegated Azure AD token (see README,
+  "Office 365 / Exchange Online with Basic Auth disabled").
 - **Zoho**: `imap.zoho.com` / `smtp.zoho.com` (both port 465 SSL).
 - **Self-hosted Postfix + Dovecot**: standard IMAPS 993 / SMTP 587.
 """
@@ -232,6 +233,85 @@ def _extract_upstream_text(upstream: Any) -> str:
 _EMAIL_STATE_SUFFIX = ".email_state.json"
 
 
+def _xoauth2_string(username: str, access_token: str) -> bytes:
+    """SASL XOAUTH2 initial-response string, per Microsoft's own IMAP/POP/SMTP-via-OAuth
+    doc (learn.microsoft.com/.../how-to-authenticate-an-imap-pop-smtp-application-by-using-oauth):
+    `user=<email>\\x01auth=Bearer <token>\\x01\\x01`, raw (NOT base64-encoded -- imaplib's own
+    `authenticate()` base64-encodes whatever the callback returns; smtplib has no built-in
+    XOAUTH2 support, so the SMTP caller base64-encodes this itself before the raw AUTH command)."""
+    return f"user={username}\x01auth=Bearer {access_token}\x01\x01".encode("ascii")
+
+
+def _get_email_oauth2_bearer(
+    fs: "_ApprovalFS", tenant_id_env: str, client_id_env: str, client_secret_env: str, refresh_token_env: str,
+) -> str:
+    """OAuth2 refresh-token grant against Azure AD for Exchange Online PROTOCOL access
+    (IMAP4/SMTP AUTH via XOAUTH2) -- NOT Microsoft Graph. Confirmed against Microsoft's own
+    "Authenticate an IMAP, POP or SMTP connection using OAuth" doc: Exchange Online's IMAP/SMTP
+    XOAUTH2 path is still supported (no deprecation/retirement stated) and needs its OWN
+    resource-scoped permissions (`https://outlook.office.com/IMAP.AccessAsUser.All`,
+    `https://outlook.office.com/SMTP.Send`) -- Graph's `Mail.Read`/`Mail.Send` scopes authorize
+    Graph REST calls only and do NOT work for a direct IMAP/SMTP protocol connection. Keeping
+    IMAP/SMTP (rather than rewriting this component around the Graph mail API) preserves this
+    component's existing, proven reply-correlation logic (In-Reply-To/References header
+    search) unchanged -- Graph's message list/$filter semantics for matching an arbitrary reply
+    to its parent are not equivalent, and re-deriving them would be a far larger, riskier
+    rewrite for uncertain benefit.
+
+    Mirrors `teams_run_request_sensor`'s own `_get_teams_bearer`: a delegated token, re-fetched
+    fresh on every use (no access-token caching); Azure AD can rotate the refresh token on any
+    call, so the rotated value is persisted to `<approval_dir>/.email_oauth_state.json` and
+    preferred over the env var's seed value on every later call."""
+    import requests
+    tenant_id = os.environ.get(tenant_id_env)
+    client_id = os.environ.get(client_id_env)
+    client_secret = os.environ.get(client_secret_env)
+    seed_refresh_token = os.environ.get(refresh_token_env)
+    if not (tenant_id and client_id and client_secret and seed_refresh_token):
+        raise RuntimeError(
+            f"Email OAuth2 env vars not all set: "
+            f"{tenant_id_env}={'SET' if tenant_id else 'MISSING'}, "
+            f"{client_id_env}={'SET' if client_id else 'MISSING'}, "
+            f"{client_secret_env}={'SET' if client_secret else 'MISSING'}, "
+            f"{refresh_token_env}={'SET' if seed_refresh_token else 'MISSING'}. "
+            f"Register an app at https://portal.azure.com -> Entra ID -> App registrations -> "
+            f"New, grant it the Exchange-Online-resource delegated permissions "
+            f"IMAP.AccessAsUser.All + SMTP.Send (+ offline_access), and run a one-time "
+            f"interactive consent (e.g. MSAL device-code flow) to capture the first refresh "
+            f"token (see this component's README, 'OAuth2 auth')."
+        )
+    refresh_token = seed_refresh_token
+    state_path = fs.path(".email_oauth_state.json")
+    if fs.exists(state_path):
+        try:
+            saved = fs.read_json(state_path)
+            if saved.get("refresh_token"):
+                refresh_token = saved["refresh_token"]
+        except Exception:  # noqa: BLE001 -- a corrupt state file falls back to the seed token, not a crash
+            pass
+
+    r = requests.post(
+        f"https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token",
+        data={
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "scope": (
+                "https://outlook.office.com/IMAP.AccessAsUser.All "
+                "https://outlook.office.com/SMTP.Send offline_access"
+            ),
+            "grant_type": "refresh_token",
+            "refresh_token": refresh_token,
+        },
+        timeout=30,
+    )
+    r.raise_for_status()
+    body = r.json()
+    new_refresh_token = body.get("refresh_token")
+    if new_refresh_token and new_refresh_token != refresh_token:
+        fs.write_json(state_path, {"refresh_token": new_refresh_token, "rotated_at": _now_iso()})
+    return body["access_token"]
+
+
 def _make_message_id(from_email: str, safe_key: str) -> str:
     """Generate a deterministic-ish RFC 5322 message-id. Includes the
     safe_partition_key so replies can correlate even without In-Reply-To."""
@@ -249,7 +329,7 @@ def _send_email(
     smtp_server: str,
     smtp_port: int,
     username: str,
-    password: str,
+    password: Optional[str],
     use_tls: bool,
     from_email: str,
     to_emails: List[str],
@@ -257,7 +337,11 @@ def _send_email(
     subject: str,
     body: str,
     message_id: str,
+    access_token: Optional[str] = None,
 ) -> None:
+    """`access_token` set (OAuth2 mode) authenticates via SASL XOAUTH2 instead of
+    `password` (Basic Auth, `smtp.login`) -- exactly one of the two must be given by the
+    caller (enforced by the component's own auth_mode validation, not re-checked here)."""
     msg = EmailMessage()
     msg["From"] = from_email
     msg["To"] = ", ".join(to_emails)
@@ -272,7 +356,14 @@ def _send_email(
         if use_tls:
             smtp.starttls()
             smtp.ehlo()
-        smtp.login(username, password)
+        if access_token is not None:
+            import base64
+            auth_string = _xoauth2_string(username, access_token)
+            code, resp = smtp.docmd("AUTH", "XOAUTH2 " + base64.b64encode(auth_string).decode("ascii"))
+            if code != 235:
+                raise RuntimeError(f"SMTP XOAUTH2 auth failed: {code} {resp!r}")
+        else:
+            smtp.login(username, password)
         recipients = list(to_emails) + list(cc_emails)
         smtp.send_message(msg, from_addr=from_email, to_addrs=recipients)
 
@@ -282,16 +373,24 @@ def _connect_imap(
     imap_server: str,
     imap_port: int,
     username: str,
-    password: str,
+    password: Optional[str],
     use_ssl: bool,
     mailbox: str,
+    access_token: Optional[str] = None,
 ):
-    """Return a logged-in IMAP4 (or IMAP4_SSL) client selected on mailbox."""
+    """Return a logged-in IMAP4 (or IMAP4_SSL) client selected on mailbox. `access_token`
+    set (OAuth2 mode) authenticates via SASL XOAUTH2 (`conn.authenticate` -- imaplib
+    base64-encodes the callback's raw return value itself) instead of `password` (Basic
+    Auth, `conn.login`)."""
     if use_ssl:
         conn = imaplib.IMAP4_SSL(imap_server, imap_port, timeout=30)
     else:
         conn = imaplib.IMAP4(imap_server, imap_port, timeout=30)
-    conn.login(username, password)
+    if access_token is not None:
+        auth_string = _xoauth2_string(username, access_token)
+        conn.authenticate("XOAUTH2", lambda _challenge: auth_string)
+    else:
+        conn.login(username, password)
     typ, _ = conn.select(mailbox, readonly=True)
     if typ != "OK":
         conn.logout()
@@ -499,11 +598,12 @@ class EmailApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
     smtp_port: int = Field(default=587, description="SMTP port. 587=TLS, 465=SSL.")
     smtp_use_tls: bool = Field(default=True, description="Use STARTTLS after connect.")
     smtp_username_env_var: str = Field(
-        description="Env var holding the SMTP username (usually the from-email).",
+        description="Env var holding the SMTP username (usually the from-email). Required in both auth_mode values.",
         json_schema_extra={"ui:widget": "env_var"},
     )
-    smtp_password_env_var: str = Field(
-        description="Env var holding the SMTP password (app password for Gmail; account password elsewhere).",
+    smtp_password_env_var: Optional[str] = Field(
+        default=None,
+        description="auth_mode='basic' only -- env var holding the SMTP password (app password for Gmail; account password elsewhere).",
         json_schema_extra={"ui:widget": "env_var"},
     )
     from_email: str = Field(
@@ -538,16 +638,60 @@ class EmailApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
     imap_port: int = Field(default=993, description="IMAP port (993=SSL, 143=cleartext).")
     imap_use_ssl: bool = Field(default=True, description="Use IMAPS (SSL/TLS from connect).")
     imap_username_env_var: str = Field(
-        description="Env var holding the IMAP username (often same as SMTP username).",
+        description="Env var holding the IMAP username (often same as SMTP username). Required in both auth_mode values.",
         json_schema_extra={"ui:widget": "env_var"},
     )
-    imap_password_env_var: str = Field(
-        description="Env var holding the IMAP password (often same as SMTP password).",
+    imap_password_env_var: Optional[str] = Field(
+        default=None,
+        description="auth_mode='basic' only -- env var holding the IMAP password (often same as SMTP password).",
         json_schema_extra={"ui:widget": "env_var"},
     )
     imap_mailbox: str = Field(
         default="INBOX",
         description="Mailbox to poll (folder name). Default `INBOX`.",
+    )
+
+    auth_mode: Literal["basic", "oauth2"] = Field(
+        default="basic",
+        description=(
+            "'basic' (default): SMTP/IMAP login with smtp_password_env_var/imap_password_env_var "
+            "(app password or account password). 'oauth2': Exchange Online / Office 365 modern auth -- "
+            "authenticates both SMTP and IMAP via SASL XOAUTH2 using a delegated Azure AD token, for "
+            "tenants that have disabled Basic Auth (Microsoft has been deprecating it for Exchange "
+            "Online). Requires oauth_tenant_id_env_var/oauth_client_id_env_var/"
+            "oauth_client_secret_env_var/oauth_refresh_token_env_var; smtp_password_env_var/"
+            "imap_password_env_var are ignored. This keeps the existing IMAP/SMTP protocol (and this "
+            "component's reply-correlation logic) unchanged -- only the login mechanism changes -- "
+            "rather than rewriting around the Microsoft Graph mail API, whose message-matching "
+            "semantics for an arbitrary reply are not equivalent. Gmail/Zoho/self-hosted mailboxes "
+            "always use 'basic' (app passwords); 'oauth2' only applies to Exchange Online/Office 365."
+        ),
+    )
+    oauth_tenant_id_env_var: Optional[str] = Field(
+        default=None,
+        description="auth_mode='oauth2' only -- env var holding the Azure AD tenant id.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    oauth_client_id_env_var: Optional[str] = Field(
+        default=None,
+        description="auth_mode='oauth2' only -- env var holding the Azure AD app registration's client id.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    oauth_client_secret_env_var: Optional[str] = Field(
+        default=None,
+        description="auth_mode='oauth2' only -- env var holding the Azure AD app registration's client secret.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    oauth_refresh_token_env_var: Optional[str] = Field(
+        default=None,
+        description=(
+            "auth_mode='oauth2' only -- env var holding the INITIAL refresh token, captured via a "
+            "one-time interactive consent (e.g. MSAL device-code flow) as the dedicated mailbox "
+            "account. Azure AD can rotate the refresh token on any use; the rotated value is "
+            "persisted to '<approval_dir>/.email_oauth_state.json' and preferred over this env var "
+            "from then on."
+        ),
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     approve_keyword: str = Field(
@@ -660,6 +804,28 @@ class EmailApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
     def _coerce_upstream_asset_keys(cls, data):
         return coerce_upstream_input(data, component=cls.__name__, mode="single", optional=False)
 
+    @model_validator(mode="after")
+    def _validate_auth_mode(self):
+        if self.auth_mode == "basic":
+            missing = [f for f in ("smtp_password_env_var", "imap_password_env_var") if not getattr(self, f)]
+            if missing:
+                raise ValueError(
+                    f"EmailApprovalGateComponent: auth_mode='basic' requires {missing} to be set."
+                )
+        else:  # oauth2
+            missing = [
+                f for f in (
+                    "oauth_tenant_id_env_var", "oauth_client_id_env_var",
+                    "oauth_client_secret_env_var", "oauth_refresh_token_env_var",
+                )
+                if not getattr(self, f)
+            ]
+            if missing:
+                raise ValueError(
+                    f"EmailApprovalGateComponent: auth_mode='oauth2' requires {missing} to be set."
+                )
+        return self
+
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
@@ -686,6 +852,12 @@ class EmailApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
         imap_user_env = self.imap_username_env_var
         imap_pass_env = self.imap_password_env_var
         imap_mailbox = self.imap_mailbox
+
+        auth_mode = self.auth_mode
+        oauth_tenant_env = self.oauth_tenant_id_env_var
+        oauth_client_env = self.oauth_client_id_env_var
+        oauth_secret_env = self.oauth_client_secret_env_var
+        oauth_refresh_env = self.oauth_refresh_token_env_var
 
         approve_keyword = self.approve_keyword
         reject_keyword = self.reject_keyword
@@ -768,12 +940,16 @@ class EmailApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                 return state
 
             username = os.environ.get(smtp_user_env, "")
-            password = os.environ.get(smtp_pass_env, "")
-            if not username or not password:
-                raise RuntimeError(
-                    f"SMTP creds not set: {smtp_user_env!r}={'SET' if username else 'MISSING'}, "
-                    f"{smtp_pass_env!r}={'SET' if password else 'MISSING'}"
-                )
+            if not username:
+                raise RuntimeError(f"SMTP username not set: {smtp_user_env!r}=MISSING")
+            password: Optional[str] = None
+            access_token: Optional[str] = None
+            if auth_mode == "oauth2":
+                access_token = _get_email_oauth2_bearer(fs, oauth_tenant_env, oauth_client_env, oauth_secret_env, oauth_refresh_env)
+            else:
+                password = os.environ.get(smtp_pass_env, "")
+                if not password:
+                    raise RuntimeError(f"SMTP password not set: {smtp_pass_env!r}=MISSING")
 
             upstream_text = _extract_upstream_text(upstream)[:4000]
             subject = subject_template.format(partition_key=raw_key)
@@ -792,6 +968,7 @@ class EmailApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                 username=username, password=password, use_tls=smtp_use_tls,
                 from_email=from_email, to_emails=to_emails, cc_emails=cc_emails,
                 subject=subject, body=body, message_id=message_id,
+                access_token=access_token,
             )
 
             state = {
@@ -821,6 +998,11 @@ class EmailApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                 "smtp_use_tls": smtp_use_tls,
                 "smtp_user_env": smtp_user_env,
                 "smtp_pass_env": smtp_pass_env,
+                "auth_mode": auth_mode,
+                "oauth_tenant_env": oauth_tenant_env,
+                "oauth_client_env": oauth_client_env,
+                "oauth_secret_env": oauth_secret_env,
+                "oauth_refresh_env": oauth_refresh_env,
                 "approval_dir": fs.root,
                 "escalated_at": None,
             }
@@ -871,14 +1053,30 @@ class EmailApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                     continue  # already resolved
 
                 imap_user = os.environ.get(state["imap_user_env"], "")
-                imap_pass = os.environ.get(state["imap_pass_env"], "")
-                if not imap_user or not imap_pass:
-                    context.log.error(
-                        f"IMAP creds missing for {safe_key} "
-                        f"({state['imap_user_env']!r}/{state['imap_pass_env']!r}); "
-                        f"skipping this tick."
-                    )
-                    continue
+                state_auth_mode = state.get("auth_mode", "basic")  # old sidecars predate auth_mode -> basic
+                imap_pass: Optional[str] = None
+                imap_access_token: Optional[str] = None
+                if state_auth_mode == "oauth2":
+                    try:
+                        imap_access_token = _get_email_oauth2_bearer(
+                            fs, state["oauth_tenant_env"], state["oauth_client_env"],
+                            state["oauth_secret_env"], state["oauth_refresh_env"],
+                        )
+                    except Exception as e:  # noqa: BLE001
+                        context.log.error(f"OAuth2 token fetch failed for {safe_key}: {e}. Skipping this tick.")
+                        continue
+                    if not imap_user:
+                        context.log.error(f"IMAP username missing for {safe_key} ({state['imap_user_env']!r}); skipping this tick.")
+                        continue
+                else:
+                    imap_pass = os.environ.get(state["imap_pass_env"], "")
+                    if not imap_user or not imap_pass:
+                        context.log.error(
+                            f"IMAP creds missing for {safe_key} "
+                            f"({state['imap_user_env']!r}/{state['imap_pass_env']!r}); "
+                            f"skipping this tick."
+                        )
+                        continue
 
                 # Scan mailbox for candidate replies.
                 approvers: List[str] = []
@@ -890,6 +1088,7 @@ class EmailApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                         username=imap_user, password=imap_pass,
                         use_ssl=state["imap_use_ssl"],
                         mailbox=state["imap_mailbox"],
+                        access_token=imap_access_token,
                     )
                 except Exception as e:  # noqa: BLE001
                     context.log.error(
@@ -996,7 +1195,15 @@ class EmailApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                                         f"`{state['reject_keyword']}` still works)."
                                     )
                                     smtp_u = os.environ.get(state["smtp_user_env"], "")
-                                    smtp_p = os.environ.get(state["smtp_pass_env"], "")
+                                    smtp_p: Optional[str] = None
+                                    smtp_access_token: Optional[str] = None
+                                    if state_auth_mode == "oauth2":
+                                        smtp_access_token = imap_access_token or _get_email_oauth2_bearer(
+                                            fs, state["oauth_tenant_env"], state["oauth_client_env"],
+                                            state["oauth_secret_env"], state["oauth_refresh_env"],
+                                        )
+                                    else:
+                                        smtp_p = os.environ.get(state["smtp_pass_env"], "")
                                     _send_email(
                                         smtp_server=state["smtp_server"],
                                         smtp_port=state["smtp_port"],
@@ -1007,6 +1214,7 @@ class EmailApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                                         cc_emails=[state["escalate_email"]],
                                         subject=escalation_subject,
                                         body=escalation_body,
+                                        access_token=smtp_access_token,
                                         message_id=_make_message_id(
                                             state["from_email"], f"{safe_key}.esc"
                                         ),

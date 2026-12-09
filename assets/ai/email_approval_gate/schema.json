@@ -54,17 +54,17 @@
       "ui:widget": "checkbox"
     },
     "smtp_username_env_var": {
-      "description": "Env var holding the SMTP username (usually the from-email).",
+      "description": "Env var holding the SMTP username (usually the from-email). Required in both auth_mode values.",
       "type": "string",
       "label": "SMTP Username Env Var",
       "required": true,
       "ui:widget": "env_var"
     },
     "smtp_password_env_var": {
-      "description": "Env var holding the SMTP password (app password for Gmail; account password elsewhere).",
+      "description": "auth_mode='basic' only -- env var holding the SMTP password (app password for Gmail; account password elsewhere).",
       "type": "string",
       "label": "SMTP Password Env Var",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "from_email": {
@@ -130,17 +130,17 @@
       "ui:widget": "checkbox"
     },
     "imap_username_env_var": {
-      "description": "Env var holding the IMAP username (often same as SMTP username).",
+      "description": "Env var holding the IMAP username (often same as SMTP username). Required in both auth_mode values.",
       "type": "string",
       "label": "IMAP Username Env Var",
       "required": true,
       "ui:widget": "env_var"
     },
     "imap_password_env_var": {
-      "description": "Env var holding the IMAP password (often same as SMTP password).",
+      "description": "auth_mode='basic' only -- env var holding the IMAP password (often same as SMTP password).",
       "type": "string",
       "label": "IMAP Password Env Var",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "imap_mailbox": {
@@ -149,6 +149,45 @@
       "label": "IMAP Mailbox",
       "required": false,
       "default": "INBOX"
+    },
+    "auth_mode": {
+      "description": "'basic' (default): SMTP/IMAP login with smtp_password_env_var/imap_password_env_var (app password or account password). 'oauth2': Exchange Online / Office 365 modern auth -- authenticates both SMTP and IMAP via SASL XOAUTH2 using a delegated Azure AD token, for tenants that have disabled Basic Auth (Microsoft has been deprecating it for Exchange Online). Requires oauth_tenant_id_env_var/oauth_client_id_env_var/oauth_client_secret_env_var/oauth_refresh_token_env_var; smtp_password_env_var/imap_password_env_var are ignored. This keeps the existing IMAP/SMTP protocol (and this component's reply-correlation logic) unchanged -- only the login mechanism changes -- rather than rewriting around the Microsoft Graph mail API, whose message-matching semantics for an arbitrary reply are not equivalent. Gmail/Zoho/self-hosted mailboxes always use 'basic' (app passwords); 'oauth2' only applies to Exchange Online/Office 365.",
+      "type": "string",
+      "label": "Auth Mode",
+      "required": false,
+      "default": "basic",
+      "enum": [
+        "basic",
+        "oauth2"
+      ]
+    },
+    "oauth_tenant_id_env_var": {
+      "description": "auth_mode='oauth2' only -- env var holding the Azure AD tenant id.",
+      "type": "string",
+      "label": "Oauth Tenant Id Env Var",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "oauth_client_id_env_var": {
+      "description": "auth_mode='oauth2' only -- env var holding the Azure AD app registration's client id.",
+      "type": "string",
+      "label": "Oauth Client Id Env Var",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "oauth_client_secret_env_var": {
+      "description": "auth_mode='oauth2' only -- env var holding the Azure AD app registration's client secret.",
+      "type": "string",
+      "label": "Oauth Client Secret Env Var",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "oauth_refresh_token_env_var": {
+      "description": "auth_mode='oauth2' only -- env var holding the INITIAL refresh token, captured via a one-time interactive consent (e.g. MSAL device-code flow) as the dedicated mailbox account. Azure AD can rotate the refresh token on any use; the rotated value is persisted to '<approval_dir>/.email_oauth_state.json' and preferred over this env var from then on.",
+      "type": "string",
+      "label": "Oauth Refresh Token Env Var",
+      "required": false,
+      "ui:widget": "env_var"
     },
     "approve_keyword": {
       "description": "Case-insensitive. Match in subject (`[APPROVE ...]`) or first body line.",

@@ -1,6 +1,6 @@
 # ClickHouse
 
-[ClickHouse](https://clickhouse.com/) is the dominant open-source columnar OLAP database — wide install base, blazing-fast aggregations on TB-PB scale, HTTP + native binary protocols + MySQL wire protocol for interop. The community registry covers ClickHouse with **6 components** spanning resource, IO managers, sinks, external-asset declaration, and observation.
+[ClickHouse](https://clickhouse.com/) is the dominant open-source columnar OLAP database — wide install base, blazing-fast aggregations on TB-PB scale, HTTP + native binary protocols + MySQL wire protocol for interop. The community registry covers ClickHouse with **7 components** spanning resource, IO managers, sources, sinks, external-asset declaration, and observation.
 
 ## Components
 
@@ -17,10 +17,11 @@
 | [`clickhouse_io_manager`](https://dagster-component-ui.vercel.app/c/clickhouse_io_manager) | io_manager | Pandas → ClickHouse via clickhouse-connect | `code` |
 | [`clickhouse_polars_io_manager`](https://dagster-component-ui.vercel.app/c/clickhouse_polars_io_manager) | io_manager | Polars → ClickHouse | `code` |
 
-### Sinks + external
+### Sources + sinks + external
 
 | Component | Category | What it does | Validation |
 |---|---|---|---|
+| [`clickhouse_sql_query`](https://dagster-component-ui.vercel.app/c/clickhouse_sql_query) | source | `SELECT ... → DataFrame` over ClickHouse's HTTP interface (`FORMAT JSON` appended automatically); supports `{partition_key}`/`{partition_date}`/`{partition_start}`/`{partition_end}` token substitution on a partitioned run. | `code` |
 | [`dataframe_to_clickhouse`](https://dagster-component-ui.vercel.app/c/dataframe_to_clickhouse) | sink | Bulk-insert via clickhouse-connect's `client.insert_df()` — most efficient Pandas → ClickHouse path (RowBinary over HTTP; ~1M rows/sec per client). | `live` (Docker walkthrough below) |
 | [`external_clickhouse_table`](https://dagster-component-ui.vercel.app/c/external_clickhouse_table) | external | Declare-only `AssetSpec` for tables ClickHouse owns (Materialized Views, Distributed engines, Kafka engine tables, etc.). | `live` |
 
@@ -61,7 +62,6 @@ Default user is `default` with empty password on fresh installs. Production usua
 
 - **Kafka engine table sensor** — ClickHouse's Kafka engine consumes Kafka topics directly into MergeTree tables. A Routine-Load-style sensor would monitor the kafka_xxx system tables for lag + consumption rate.
 - **MV refresh observation** — ClickHouse MVs are incremental; observation sensor for refresh lag.
-- **Query asset (read source)** — `clickhouse_query_asset` for `SELECT ... → DataFrame`. Today you'd use `sql_transform` + the resource's connection_string.
 
 ## See also
 

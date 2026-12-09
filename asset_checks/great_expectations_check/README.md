@@ -28,6 +28,18 @@ If the suite JSON can't be pre-parsed (missing path, GE v2 layout, malformed JSO
 |---|---|---|---|
 | `severity_override` | `str` | — | Optional severity override: 'WARN' or 'ERROR'. When unset (default), each Dagster check inherits severity from the expectation's `meta.severity` field, defaulting to ERROR if not set. |
 | `data_connector_name` | `str` | `"default_inferred_data_connector_name"` | GE data connector name (rarely needs changing) |
+| `gx_version` | `Literal['legacy', 'v1']` | `"legacy"` | 'legacy' (default): the original 0.x-era data_connector-based path above, unchanged. 'v1': GX 1.x's real object model (Checkpoint/ValidationDefinition/BatchDefinition/ExpectationSuite) -- validates an upstream Dagster as… _(full docs in schema.json + component README)_ |
+| `v1_upstream_asset_key` | `str` | — | gx_version='v1' only, required. The upstream Dagster asset key whose materialized value (a pandas DataFrame) this check validates, consumed as a real declared check input (an AssetIn dependency) -- the actual output, not… _(full docs in schema.json + component README)_ |
+| `v1_context_mode` | `Literal['ephemeral', 'file', 'cloud']` | `"ephemeral"` | gx_version='v1' only. 'ephemeral' (default): a fresh in-memory GX DataContext per check run -- nothing persisted, the common case for direct dataframe validation with no pre-existing GX project. Requires v1_expectations… _(full docs in schema.json + component README)_ |
+| `v1_context_root_dir` | `str` | — | gx_version='v1' only. GX 1.x project root. Required when v1_context_mode='file'. |
+| `v1_cloud_organization_id` | `str` | — | gx_version='v1' only. GX Cloud organization id. Required when v1_context_mode='cloud'. |
+| `v1_cloud_access_token_env_var` | `str` | — | gx_version='v1' only. Env var holding the GX Cloud access token. Required when v1_context_mode='cloud'. |
+| `v1_cloud_base_url` | `str` | — | gx_version='v1' only. GX Cloud base URL override. Rarely needed -- omit to use GX's own default public Cloud API. |
+| `v1_datasource_name` | `str` | `"dagster_pandas_datasource"` | gx_version='v1' only. Name of the GX 1.x pandas DataSource to add-or-reuse. |
+| `v1_data_asset_name` | `str` | `"dagster_dataframe_asset"` | gx_version='v1' only. Name of the GX 1.x DataFrameAsset (within the pandas DataSource) to add-or-reuse. |
+| `v1_batch_definition_name` | `str` | `"whole_dataframe"` | gx_version='v1' only. Name of the whole-dataframe BatchDefinition (add_batch_definition_whole_dataframe) to add-or-reuse. |
+| `v1_expectation_suite_name` | `str` | `"dagster_suite"` | gx_version='v1' only. Name of the GX 1.x ExpectationSuite. When v1_expectations is set, a fresh in-memory suite of this name is built from it every run (works in every v1_context_mode, including 'ephemeral'). When v1_exp… _(full docs in schema.json + component README)_ |
+| `v1_expectations` | `List[Dict[str, Any]]` | — | gx_version='v1' only. Inline expectation definitions, e.g. [{type: 'expect_column_values_to_not_be_null', kwargs: {column: 'id'}}]. Builds a fresh ExpectationSuite at runtime -- the mechanism that makes gx_version='v1' u… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 

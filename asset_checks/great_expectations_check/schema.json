@@ -54,6 +54,81 @@
       "description": "GE data connector name (rarely needs changing)",
       "required": false,
       "default": "default_inferred_data_connector_name"
+    },
+    "gx_version": {
+      "type": "string",
+      "enum": [
+        "legacy",
+        "v1"
+      ],
+      "label": "Gx Version",
+      "description": "'legacy' (default): the original 0.x-era data_connector-based path above, unchanged. 'v1': GX 1.x's real object model (Checkpoint/ValidationDefinition/BatchDefinition/ExpectationSuite) -- validates an upstream Dagster asset's OWN materialized DataFrame directly in-process, no GX project/datasource config needed. See the v1_* fields below, which only apply when this is 'v1'.",
+      "required": false
+    },
+    "v1_upstream_asset_key": {
+      "type": "string",
+      "label": "V1 Upstream Asset Key",
+      "description": "gx_version='v1' only, required. The upstream Dagster asset key whose materialized value (a pandas DataFrame) this check validates, consumed as a real declared check input (an AssetIn dependency) -- the actual output, not just its metadata, and not the same thing as asset_key (the check's own attach point), which this may legitimately differ from.",
+      "required": false
+    },
+    "v1_context_mode": {
+      "type": "string",
+      "enum": [
+        "ephemeral",
+        "file",
+        "cloud"
+      ],
+      "label": "V1 Context Mode",
+      "description": "gx_version='v1' only. 'ephemeral' (default): a fresh in-memory GX DataContext per check run -- nothing persisted, the common case for direct dataframe validation with no pre-existing GX project. Requires v1_expectations (there is nothing to load a suite from). 'file': a real GX 1.x project on disk at v1_context_root_dir -- can load a pre-existing persisted suite by name. 'cloud': a GX Cloud-hosted context -- requires v1_cloud_organization_id and v1_cloud_access_token_env_var.",
+      "required": false
+    },
+    "v1_context_root_dir": {
+      "type": "string",
+      "label": "V1 Context Root Dir",
+      "description": "gx_version='v1' only. GX 1.x project root. Required when v1_context_mode='file'.",
+      "required": false
+    },
+    "v1_cloud_organization_id": {
+      "type": "string",
+      "label": "V1 Cloud Organization Id",
+      "description": "gx_version='v1' only. GX Cloud organization id. Required when v1_context_mode='cloud'.",
+      "required": false
+    },
+    "v1_cloud_access_token_env_var": {
+      "type": "string",
+      "label": "V1 Cloud Access Token Env Var",
+      "description": "gx_version='v1' only. Env var holding the GX Cloud access token. Required when v1_context_mode='cloud'.",
+      "required": false
+    },
+    "v1_cloud_base_url": {
+      "type": "string",
+      "label": "V1 Cloud Base Url",
+      "description": "gx_version='v1' only. GX Cloud base URL override. Rarely needed -- omit to use GX's own default public Cloud API.",
+      "required": false
+    },
+    "v1_datasource_name": {
+      "type": "string",
+      "label": "V1 Datasource Name",
+      "description": "gx_version='v1' only. Name of the GX 1.x pandas DataSource to add-or-reuse.",
+      "required": false
+    },
+    "v1_data_asset_name": {
+      "type": "string",
+      "label": "V1 Data Asset Name",
+      "description": "gx_version='v1' only. Name of the GX 1.x DataFrameAsset (within the pandas DataSource) to add-or-reuse.",
+      "required": false
+    },
+    "v1_batch_definition_name": {
+      "type": "string",
+      "label": "V1 Batch Definition Name",
+      "description": "gx_version='v1' only. Name of the whole-dataframe BatchDefinition (add_batch_definition_whole_dataframe) to add-or-reuse.",
+      "required": false
+    },
+    "v1_expectation_suite_name": {
+      "type": "string",
+      "label": "V1 Expectation Suite Name",
+      "description": "gx_version='v1' only. Name of the GX 1.x ExpectationSuite. When v1_expectations is set, a fresh in-memory suite of this name is built from it every run (works in every v1_context_mode, including 'ephemeral'). When v1_expectations is unset, a PRE-EXISTING persisted suite of this name is loaded instead -- only possible in 'file'/'cloud' mode, and reported as one aggregate check (not pre-parsed into one check per expectation the way v1_expectations/the legacy path are, since enumerating a persisted suite's real expectations needs a live GX connection at build_defs time across 3 different context modes -- a deliberate scope boundary, not a bug).",
+      "required": false
     }
   },
   "tags": [

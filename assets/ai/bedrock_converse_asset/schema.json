@@ -275,6 +275,89 @@
       "description": "For Backfill Policy = 'multi_run' only: maximum partitions materialized per run. Leave empty for Dagster's default (1).",
       "required": false,
       "default": null
+    },
+    "batch_mode": {
+      "type": "boolean",
+      "label": "Batch Mode",
+      "description": "If true, submit the whole upstream DataFrame as a single AWS Bedrock batch inference job (CreateModelInvocationJob) instead of calling Converse once per row. ~50% cheaper for large bulk runs; settles much slower than a synchronous call (Bedrock's own minimum job timeout is 24 hours). Requires batch_role_arn, batch_s3_input_uri, and batch_s3_output_uri. Only input_type='text' is supported in batch mode -- image/video batch inputs need their files already staged in S3 (a separate, larger scope not built here; see AWS's own 'Example video input for Amazon Nova' guide if you need that). Partitioning is not supported in batch mode -- each run submits the entire upstream DataFrame as one job.",
+      "required": false,
+      "default": false
+    },
+    "batch_role_arn": {
+      "type": "string",
+      "label": "Batch Role Arn",
+      "description": "batch_mode only -- IAM role ARN with permission to read batch_s3_input_uri and write batch_s3_output_uri (see AWS's 'Create a service role for batch inference').",
+      "required": false,
+      "default": null
+    },
+    "batch_s3_input_uri": {
+      "type": "string",
+      "label": "Batch S3 Input Uri",
+      "description": "batch_mode only -- s3://bucket/prefix the input JSONL manifest is uploaded to (a sub-path per asset_name is appended automatically).",
+      "required": false,
+      "default": null
+    },
+    "batch_s3_output_uri": {
+      "type": "string",
+      "label": "Batch S3 Output Uri",
+      "description": "batch_mode only -- s3://bucket/prefix the job's output files are written to (a sub-path per asset_name is appended automatically).",
+      "required": false,
+      "default": null
+    },
+    "batch_timeout_hours": {
+      "type": "integer",
+      "label": "Batch Timeout Hours",
+      "description": "batch_mode only -- hours after which Bedrock force-times-out the job. Bedrock's own valid range is 24-168; this is NOT how long this asset waits (see wait_for_completion/timeout_seconds for that).",
+      "required": false,
+      "default": 24
+    },
+    "id_column": {
+      "type": "string",
+      "label": "ID Column",
+      "description": "batch_mode only -- column used as each row's recordId (results are joined back by this, output order is not guaranteed to match input order). Unset = the row's positional index.",
+      "required": false,
+      "default": null,
+      "x-dagster-widget": "column"
+    },
+    "wait_for_completion": {
+      "type": "boolean",
+      "label": "Wait For Completion",
+      "description": "batch_mode only. If true, a single asset submits/reattaches, polls synchronously to a terminal status, and returns the fully joined results DataFrame directly -- blocking, no sensor created. If false (default), submit/reattach returns immediately as '{asset_name}__submit', and an auto-created '{asset_name}__batch_status_sensor' materializes '{asset_name}' once Bedrock finishes the job -- no worker blocks waiting (same two-mode shape as AnthropicLlmBatchComponent/OpenaiLlmBatchComponent).",
+      "required": false,
+      "default": false
+    },
+    "poll_interval_seconds": {
+      "type": "integer",
+      "label": "Poll Interval Seconds",
+      "description": "batch_mode only -- seconds between polls. Used when wait_for_completion=True (blocking) or by the status sensor's own live-status check.",
+      "required": false,
+      "default": 60
+    },
+    "timeout_seconds": {
+      "type": "integer",
+      "label": "Timeout Seconds",
+      "description": "batch_mode only -- max seconds to wait for a terminal status before raising. Only used when wait_for_completion=True. Default 4 hours -- batch inference jobs settle far slower than Anthropic's/OpenAI's batch APIs.",
+      "required": false,
+      "default": 14400
+    },
+    "sensor_minimum_interval_seconds": {
+      "type": "integer",
+      "label": "Sensor Minimum Interval Seconds",
+      "description": "batch_mode only -- minimum seconds between the auto-created status sensor's evaluations. Only used when wait_for_completion=False.",
+      "required": false,
+      "default": 300
+    },
+    "sensor_default_status": {
+      "type": "string",
+      "label": "Sensor Default Status",
+      "description": "batch_mode only -- 'running' or 'stopped', initial status of the auto-created sensor. Only used when wait_for_completion=False.",
+      "required": false,
+      "default": "running",
+      "ui:widget": "select",
+      "enum": [
+        "running",
+        "stopped"
+      ]
     }
   },
   "tags": [

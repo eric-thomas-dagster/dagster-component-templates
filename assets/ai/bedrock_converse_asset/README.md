@@ -42,8 +42,16 @@ Set `demo_mode: false` to call a real Bedrock endpoint via the default boto3 cre
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Dagster asset key emitted by this component. |
-| `upstream_asset_key` | `str` | Upstream asset key providing a DataFrame with one row per item to send to Bedrock. |
+| `upstream_asset_key` | `Union[str, List[str]]` | Upstream asset key providing a DataFrame with one row per item to send to Bedrock. |
 | `aws_region` | `str` | AWS region for the bedrock-runtime client. |
+
+### Execution
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `wait_for_completion` | `bool` | `false` | batch_mode only. If true, a single asset submits/reattaches, polls synchronously to a terminal status, and returns the fully joined results DataFrame directly -- blocking, no sensor created. If false (default), submit/re… _(full docs in schema.json + component README)_ |
+| `poll_interval_seconds` | `int` | `60` | batch_mode only -- seconds between polls. Used when wait_for_completion=True (blocking) or by the status sensor's own live-status check. |
+| `timeout_seconds` | `int` | `14400` | batch_mode only -- max seconds to wait for a terminal status before raising. Only used when wait_for_completion=True. Default 4 hours -- batch inference jobs settle far slower than Anthropic's/OpenAI's batch APIs. |
 
 ### Catalog metadata
 
@@ -88,7 +96,7 @@ Set `demo_mode: false` to call a real Bedrock endpoint via the default boto3 cre
 | `prompt_template` | `str` | `"{input}"` | Prompt sent to the model. For input_type='text', '{input}' is replaced with the row's input_column value; the literal text is used as-is otherwise (e.g. for input_type='image', where the image itself is the primary conte… _(full docs in schema.json + component README)_ |
 | `max_tokens` | `int` | `1024` | inferenceConfig.maxTokens for the Converse call. |
 | `temperature` | `float` | `0.0` | inferenceConfig.temperature for the Converse call. |
-| `min_valid_rate` | `float` | — | Only used when output_schema is set: minimum fraction of rows whose response must validate against output_schema. Emits a blocking (ERROR) or non-blocking (WARN) 'output_schema_valid_rate' check per min_valid_rate_severi… _(full docs in schema.json + component README)_ |
+| `min_valid_rate` | `float` | — | Sync mode (batch_mode=false) only. Only used when output_schema is set: minimum fraction of rows whose response must validate against output_schema. Emits a blocking (ERROR) or non-blocking (WARN) 'output_schema_valid_ra… _(full docs in schema.json + component README)_ |
 | `min_valid_rate_severity` | `Literal['ERROR', 'WARN']` | `"WARN"` | Severity of the output_schema_valid_rate check when min_valid_rate is set. |
 | `demo_mode` | `bool` | `true` | Return deterministic synthetic Converse responses instead of calling AWS Bedrock. Set false for a real account. |
 | `aws_access_key_id` | `str` | — | — |
@@ -96,6 +104,14 @@ Set `demo_mode: false` to call a real Bedrock endpoint via the default boto3 cre
 | `aws_session_token` | `str` | — | — |
 | `dynamic_partition_name` | `str` | — | — |
 | `backfill_policy_max_partitions_per_run` | `int` | — | — |
+| `batch_mode` | `bool` | `false` | If true, submit the whole upstream DataFrame as a single AWS Bedrock batch inference job (CreateModelInvocationJob) instead of calling Converse once per row. ~50% cheaper for large bulk runs; settles much slower than a s… _(full docs in schema.json + component README)_ |
+| `batch_role_arn` | `str` | — | batch_mode only -- IAM role ARN with permission to read batch_s3_input_uri and write batch_s3_output_uri (see AWS's 'Create a service role for batch inference'). |
+| `batch_s3_input_uri` | `str` | — | batch_mode only -- s3://bucket/prefix the input JSONL manifest is uploaded to (a sub-path per asset_name is appended automatically). |
+| `batch_s3_output_uri` | `str` | — | batch_mode only -- s3://bucket/prefix the job's output files are written to (a sub-path per asset_name is appended automatically). |
+| `batch_timeout_hours` | `int` | `24` | batch_mode only -- hours after which Bedrock force-times-out the job. Bedrock's own valid range is 24-168; this is NOT how long this asset waits (see wait_for_completion/timeout_seconds for that). |
+| `id_column` | `Union[str, int]` | — | batch_mode only -- column used as each row's recordId (results are joined back by this, output order is not guaranteed to match input order). Unset = the row's positional index. |
+| `sensor_minimum_interval_seconds` | `int` | `300` | batch_mode only -- minimum seconds between the auto-created status sensor's evaluations. Only used when wait_for_completion=False. |
+| `sensor_default_status` | `str` | `"running"` | batch_mode only -- 'running' or 'stopped', initial status of the auto-created sensor. Only used when wait_for_completion=False. |
 
 [//]: # (FIELDS:END)
 
@@ -135,5 +151,7 @@ attributes:
 
 ## What doesn't work in v1
 
-- **Batch/async Converse calls** — v1 calls Bedrock's synchronous `converse` once per row, sequentially. For very large row counts, consider `batch_size`-style chunking at the upstream asset level, or Bedrock's separate batch inference API (not wrapped by this component).
+- **Image/video batch inputs** — `batch_mode: true` only supports `input_type='text'`. Bedrock's batch inference API needs image/video inputs already staged as files in S3 (not raw bytes posted inline the way the synchronous `converse` path handles them) — a separate, larger scope not built here. See AWS's own "Example video input for Amazon Nova" guide if you need that.
+- **Partitioned batch runs** — `batch_mode: true` does not support `partition_type`/`partition_dimensions`; every run submits the entire upstream DataFrame as one Bedrock batch inference job.
+- **`min_valid_rate`/`output_schema_valid_rate` check in batch mode** — this asset check is only wired up for the synchronous (`batch_mode: false`) path today.
 - **Multi-turn conversations** — each row is a single-turn `messages=[{"role": "user", ...}]` call; no conversation history is carried between rows.

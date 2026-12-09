@@ -40,10 +40,11 @@ inferred from an unverified example. `model_id`'s default
 ID, verified against AWS's own Bedrock model-card page.
 """
 
+import hashlib
 import json
 import random
 import time
-from typing import Any, Dict, List, Literal, Optional, Union
+from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 
 import dagster as dg
 import pandas as pd
@@ -147,6 +148,265 @@ def _build_bedrock_client(region_name: str) -> Any:
     import boto3
 
     return boto3.client("bedrock-runtime", region_name=region_name)
+
+
+# ─── Batch inference (AWS Bedrock's native CreateModelInvocationJob API) ──────────────────────
+#
+# Real shapes confirmed directly against the installed boto3's own botocore service model for
+# `bedrock.create_model_invocation_job`/`get_model_invocation_job` (not guessed, not inferred from
+# the single-call Converse API): inputDataConfig/outputDataConfig are S3-manifest-based
+# (`{"s3InputDataConfig": {"s3Uri": ...}}` / `{"s3OutputDataConfig": {"s3Uri": ...}}`), status is
+# one of Submitted|Validating|Scheduled|InProgress|Stopping (non-terminal) or
+# Completed|PartiallyCompleted|Failed|Stopped|Expired (terminal) -- a fundamentally different,
+# slower-settling lifecycle than Anthropic's/OpenAI's simple submit-and-poll-by-id batch APIs.
+# With modelInvocationType="Converse" (matching this component's own single-call API), each input
+# JSONL line is {"recordId": str, "modelInput": {"messages": [...], "inferenceConfig": {...}}}
+# (the Converse request body) and each output line is {"recordId", "modelInput", "modelOutput"} or
+# {"recordId", "modelInput", "error": {"errorCode", "errorMessage"}} -- confirmed against AWS's own
+# "Format and upload your batch inference data" / "View the results of a batch inference job"
+# guide pages.
+
+_BEDROCK_BATCH_TERMINAL_STATUSES = {"Completed", "PartiallyCompleted", "Failed", "Stopped", "Expired"}
+_BEDROCK_BATCH_SUCCESS_STATUSES = {"Completed", "PartiallyCompleted"}
+
+
+def _build_bedrock_control_client(region_name: str) -> Any:
+    """The `bedrock` (control-plane) client -- distinct from `bedrock-runtime`, which only does
+    synchronous Converse/InvokeModel calls and has no batch-job API at all. Isolated for tests
+    the same way `_build_bedrock_client` is."""
+    import boto3
+
+    return boto3.client("bedrock", region_name=region_name)
+
+
+def _build_s3_client(region_name: str) -> Any:
+    """Isolated client construction for the input/output S3 manifest -- tests monkeypatch this
+    the same way as the other client builders."""
+    import boto3
+
+    return boto3.client("s3", region_name=region_name)
+
+
+def _parse_s3_uri(uri: str) -> Tuple[str, str]:
+    if not uri.startswith("s3://"):
+        raise ValueError(f"expected an s3:// URI, got {uri!r}")
+    rest = uri[len("s3://"):].rstrip("/")
+    bucket, _, key_prefix = rest.partition("/")
+    if not bucket:
+        raise ValueError(f"expected an s3://<bucket>/... URI, got {uri!r}")
+    return bucket, key_prefix
+
+
+def _build_batch_pairs(
+    df: pd.DataFrame,
+    prompt_template: str,
+    input_column: str,
+    id_column: Optional[Union[str, int]],
+) -> List[Tuple[str, str]]:
+    """(record_id, prompt_text) per row -- record_id is the row's id_column value (stringified)
+    when set, else its positional index, mirroring AnthropicLlmBatchComponent's own custom_id
+    convention (Bedrock's recordId has no documented character-pattern restriction, unlike
+    Anthropic's custom_id, so no validation beyond stringifying is needed)."""
+    columns = list(df.columns)
+    id_col_name = (columns[id_column] if isinstance(id_column, int) else id_column) if id_column is not None else None
+    pairs: List[Tuple[str, str]] = []
+    for idx, row in df.reset_index(drop=True).iterrows():
+        row_dict = row.to_dict()
+        text = prompt_template.format(input=row_dict.get(input_column)) if "{input}" in prompt_template else prompt_template
+        raw_id = row_dict.get(id_col_name, idx) if id_col_name else idx
+        pairs.append((str(raw_id), text))
+    return pairs
+
+
+def _compute_batch_hash(pairs: List[Tuple[str, str]]) -> str:
+    """sha256 over the sorted (record_id, prompt) pairs -- same idempotency-key convention as
+    AnthropicLlmBatchComponent's prompts_hash. A sha256 hexdigest (lowercase a-f0-9) also happens
+    to satisfy Bedrock's own clientRequestToken pattern (^[a-zA-Z0-9]{1,256}(-*[a-zA-Z0-9]){0,256}$)
+    with no further sanitizing needed."""
+    payload = json.dumps([list(p) for p in pairs], sort_keys=True).encode()
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _build_batch_jsonl_bytes(pairs: List[Tuple[str, str]], max_tokens: int, temperature: float) -> bytes:
+    lines = []
+    for record_id, text in pairs:
+        lines.append(json.dumps({
+            "recordId": record_id,
+            "modelInput": {
+                "messages": [{"role": "user", "content": [{"text": text}]}],
+                "inferenceConfig": {"maxTokens": max_tokens, "temperature": temperature},
+            },
+        }))
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
+
+def _list_output_jsonl_keys(s3_client: Any, bucket: str, prefix: str) -> List[str]:
+    """Lists (never guesses) the job's own output .jsonl.out file(s) under the output prefix --
+    robust to however many input files were split and whatever subfolder AWS nests job output
+    under, rather than assuming an exact filename."""
+    keys: List[str] = []
+    paginator = s3_client.get_paginator("list_objects_v2")
+    for page in paginator.paginate(Bucket=bucket, Prefix=prefix):
+        for obj in page.get("Contents", []) or []:
+            key = obj["Key"]
+            if key.endswith(".jsonl.out"):
+                keys.append(key)
+    return keys
+
+
+def _parse_completed_batch_job(s3_client: Any, bucket: str, output_prefix: str) -> pd.DataFrame:
+    """Reads every output .jsonl.out file under the job's output prefix into a flat
+    {record_id, raw_output, error} DataFrame. An output line's `error` field (when present)
+    replaces `modelOutput` entirely -- confirmed against AWS's own results-format guide."""
+    rows: List[Dict[str, Any]] = []
+    for key in _list_output_jsonl_keys(s3_client, bucket, output_prefix):
+        body = s3_client.get_object(Bucket=bucket, Key=key)["Body"].read().decode("utf-8")
+        for line in body.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            obj = json.loads(line)
+            record_id = obj.get("recordId")
+            err = obj.get("error")
+            if err is not None:
+                code = err.get("errorCode")
+                message = err.get("errorMessage")
+                rows.append({"record_id": record_id, "raw_output": None, "error": f"{code}: {message}"})
+                continue
+            model_output = obj.get("modelOutput") or {}
+            try:
+                text = model_output["output"]["message"]["content"][0]["text"]
+                rows.append({"record_id": record_id, "raw_output": text, "error": None})
+            except (KeyError, IndexError, TypeError) as e:
+                rows.append({"record_id": record_id, "raw_output": None, "error": f"malformed modelOutput: {e}"})
+    return pd.DataFrame(rows, columns=["record_id", "raw_output", "error"])
+
+
+def _merge_batch_results(
+    df: pd.DataFrame,
+    id_column: Optional[Union[str, int]],
+    results_df: pd.DataFrame,
+    output_schema: Optional[Dict[str, Any]],
+) -> pd.DataFrame:
+    """Joins results back onto the original rows by record_id (output order is NOT guaranteed to
+    match input order -- confirmed against AWS's own format guide -- so this must be a real join,
+    never a positional concat)."""
+    df = df.reset_index(drop=True)
+    columns = list(df.columns)
+    id_col_name = (columns[id_column] if isinstance(id_column, int) else id_column) if id_column is not None else None
+    key = df[id_col_name].astype(str) if id_col_name else pd.Series(df.index.astype(str), index=df.index)
+
+    indexed = results_df.set_index("record_id") if not results_df.empty else pd.DataFrame(columns=["raw_output", "error"])
+    raw_outputs = key.map(indexed.get("raw_output", pd.Series(dtype=object)))
+    errors = key.map(indexed.get("error", pd.Series(dtype=object)))
+
+    out = df.copy()
+    schema_props = list((output_schema or {}).get("properties", {}).keys())
+    if schema_props:
+        parsed_rows = []
+        invalid_flags = []
+        for raw, err in zip(raw_outputs, errors):
+            if err is not None or raw is None:
+                invalid_flags.append(False)
+                parsed_rows.append({p: None for p in schema_props})
+                continue
+            parsed, valid = _parse_and_validate(raw, output_schema)
+            invalid_flags.append(not valid)
+            parsed_rows.append({p: (parsed or {}).get(p) for p in schema_props})
+        parsed_df = pd.DataFrame(parsed_rows, index=out.index)
+        out = pd.concat([out, parsed_df], axis=1)
+        out["invalid_output"] = invalid_flags
+    else:
+        out["llm_response"] = raw_outputs.values
+    out["error"] = errors.values
+    return out
+
+
+def _latest_batch_materialization_metadata(instance, asset_key) -> Dict[str, Any]:
+    """Metadata of the latest materialization of `asset_key` -- same convention
+    AnthropicLlmBatchComponent/OpenaiLlmBatchComponent use for their own crash-recovery lookups.
+    batch_mode doesn't support partitioning (validated at build_defs time), so this is always the
+    overall-latest materialization, never a per-partition one."""
+    event = instance.get_latest_materialization_event(asset_key)
+    materialization = event.asset_materialization if event else None
+    return materialization.metadata if materialization is not None and materialization.metadata else {}
+
+
+def _build_batch_job_name(asset_name: str, prompts_hash: str) -> str:
+    """Bedrock's jobName pattern is ^[a-zA-Z0-9]{1,63}(-*[a-zA-Z0-9+\\-.]){0,63}$ (63 chars max,
+    no underscores) -- this repo's asset_name convention (snake_case) never satisfies that
+    directly."""
+    base = asset_name.replace("_", "-")[:40]
+    return f"{base}-{prompts_hash[:16]}"[:63]
+
+
+def _submit_or_reattach_batch_job(
+    context: Any,
+    df: pd.DataFrame,
+    *,
+    asset_name: str,
+    asset_key: Any,
+    model_id: str,
+    prompt_template: str,
+    input_column: str,
+    id_column: Optional[Union[str, int]],
+    max_tokens: int,
+    temperature: float,
+    batch_role_arn: str,
+    batch_s3_input_uri: str,
+    batch_s3_output_uri: str,
+    batch_timeout_hours: int,
+    bedrock_client: Any,
+    s3_client: Any,
+) -> Tuple[Optional[Dict[str, Any]], List[Tuple[str, str]], str, str, str]:
+    """Returns (job (a get_model_invocation_job-shaped dict), pairs, prompts_hash, output_bucket,
+    output_prefix). `job` is None when there are zero rows to submit.
+
+    Crash recovery: the submitting asset's own prior materialization metadata (batch_job_arn +
+    prompts_hash) is checked first -- same pattern AnthropicLlmBatchComponent/
+    OpenaiLlmBatchComponent use. If it matches the current prompts_hash, this run reattaches via
+    get_model_invocation_job instead of resubmitting. `clientRequestToken=prompts_hash` is ALSO
+    passed on every create call as a second, independent safety net: confirmed directly against
+    AWS's own CreateModelInvocationJob API reference ("If this token matches a previous request,
+    Amazon Bedrock ignores the request, but does not return an error") -- even if this asset's own
+    materialization record were somehow lost, a process-crash retry with the same deterministic
+    token cannot create a second, duplicate paid job server-side."""
+    pairs = _build_batch_pairs(df, prompt_template, input_column, id_column)
+    prompts_hash = _compute_batch_hash(pairs)
+    input_bucket, input_prefix = _parse_s3_uri(batch_s3_input_uri)
+    output_bucket, output_prefix_base = _parse_s3_uri(batch_s3_output_uri)
+    output_prefix = f"{output_prefix_base}/{asset_name}/" if output_prefix_base else f"{asset_name}/"
+
+    if not pairs:
+        return None, pairs, prompts_hash, output_bucket, output_prefix
+
+    md = _latest_batch_materialization_metadata(context.instance, asset_key)
+    prior_job_arn = md.get("batch_job_arn").text if md.get("batch_job_arn") else None
+    prior_hash = md.get("prompts_hash").text if md.get("prompts_hash") else None
+
+    if prior_job_arn and prior_hash == prompts_hash:
+        context.log.info(f"Reattaching to existing Bedrock batch inference job {prior_job_arn} (prompts_hash unchanged).")
+        job = bedrock_client.get_model_invocation_job(jobIdentifier=prior_job_arn)
+        return job, pairs, prompts_hash, output_bucket, output_prefix
+
+    input_key = f"{input_prefix}/{asset_name}/input.jsonl" if input_prefix else f"{asset_name}/input.jsonl"
+    jsonl_bytes = _build_batch_jsonl_bytes(pairs, max_tokens, temperature)
+    s3_client.put_object(Bucket=input_bucket, Key=input_key, Body=jsonl_bytes)
+
+    response = bedrock_client.create_model_invocation_job(
+        jobName=_build_batch_job_name(asset_name, prompts_hash),
+        roleArn=batch_role_arn,
+        modelId=model_id,
+        modelInvocationType="Converse",
+        clientRequestToken=prompts_hash,
+        inputDataConfig={"s3InputDataConfig": {"s3Uri": f"s3://{input_bucket}/{input_key}"}},
+        outputDataConfig={"s3OutputDataConfig": {"s3Uri": f"s3://{output_bucket}/{output_prefix}"}},
+        timeoutDurationInHours=batch_timeout_hours,
+    )
+    job_arn = response["jobArn"]
+    context.log.info(f"Submitted new Bedrock batch inference job {job_arn} ({len(pairs)} records).")
+    job = bedrock_client.get_model_invocation_job(jobIdentifier=job_arn)
+    return job, pairs, prompts_hash, output_bucket, output_prefix
 
 
 def _percentile(values: List[float], pct: float) -> Optional[float]:
@@ -278,7 +538,7 @@ class BedrockConverseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     temperature: float = Field(default=0.0, description="inferenceConfig.temperature for the Converse call.")
     min_valid_rate: Optional[float] = Field(
         default=None,
-        description="Only used when output_schema is set: minimum fraction of rows whose response must validate against output_schema. Emits a blocking (ERROR) or non-blocking (WARN) 'output_schema_valid_rate' check per min_valid_rate_severity. Leave unset for no check.",
+        description="Sync mode (batch_mode=false) only. Only used when output_schema is set: minimum fraction of rows whose response must validate against output_schema. Emits a blocking (ERROR) or non-blocking (WARN) 'output_schema_valid_rate' check per min_valid_rate_severity. Leave unset for no check. Ignored in batch_mode -- not yet wired there.",
     )
     min_valid_rate_severity: Literal["ERROR", "WARN"] = Field(default="WARN", description="Severity of the output_schema_valid_rate check when min_valid_rate is set.")
 
@@ -314,6 +574,59 @@ class BedrockConverseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     backfill_policy: Optional[Literal["single_run", "multi_run"]] = Field(default=None)
     backfill_policy_max_partitions_per_run: Optional[int] = Field(default=None)
 
+    # Batch inference (AWS Bedrock's native CreateModelInvocationJob API, ~50% cheaper than
+    # synchronous Converse calls for large bulk runs -- see anthropic_llm_batch/openai_llm_batch
+    # for this repo's equivalent integrations on other providers).
+    batch_mode: bool = Field(
+        default=False,
+        description=(
+            "If true, submit the whole upstream DataFrame as a single AWS Bedrock batch inference "
+            "job (CreateModelInvocationJob) instead of calling Converse once per row. ~50% cheaper "
+            "for large bulk runs; settles much slower than a synchronous call (Bedrock's own "
+            "minimum job timeout is 24 hours). Requires batch_role_arn, batch_s3_input_uri, and "
+            "batch_s3_output_uri. Only input_type='text' is supported in batch mode -- image/video "
+            "batch inputs need their files already staged in S3 (a separate, larger scope not "
+            "built here; see AWS's own 'Example video input for Amazon Nova' guide if you need "
+            "that). Partitioning is not supported in batch mode -- each run submits the entire "
+            "upstream DataFrame as one job."
+        ),
+    )
+    batch_role_arn: Optional[str] = Field(
+        default=None,
+        description="batch_mode only -- IAM role ARN with permission to read batch_s3_input_uri and write batch_s3_output_uri (see AWS's 'Create a service role for batch inference').",
+    )
+    batch_s3_input_uri: Optional[str] = Field(
+        default=None,
+        description="batch_mode only -- s3://bucket/prefix the input JSONL manifest is uploaded to (a sub-path per asset_name is appended automatically).",
+    )
+    batch_s3_output_uri: Optional[str] = Field(
+        default=None,
+        description="batch_mode only -- s3://bucket/prefix the job's output files are written to (a sub-path per asset_name is appended automatically).",
+    )
+    batch_timeout_hours: int = Field(
+        default=24,
+        description="batch_mode only -- hours after which Bedrock force-times-out the job. Bedrock's own valid range is 24-168; this is NOT how long this asset waits (see wait_for_completion/timeout_seconds for that).",
+    )
+    id_column: Optional[Union[str, int]] = Field(
+        default=None,
+        description="batch_mode only -- column used as each row's recordId (results are joined back by this, output order is not guaranteed to match input order). Unset = the row's positional index.",
+    )
+    wait_for_completion: bool = Field(
+        default=False,
+        description=(
+            "batch_mode only. If true, a single asset submits/reattaches, polls synchronously to a "
+            "terminal status, and returns the fully joined results DataFrame directly -- blocking, "
+            "no sensor created. If false (default), submit/reattach returns immediately as "
+            "'{asset_name}__submit', and an auto-created '{asset_name}__batch_status_sensor' "
+            "materializes '{asset_name}' once Bedrock finishes the job -- no worker blocks waiting "
+            "(same two-mode shape as AnthropicLlmBatchComponent/OpenaiLlmBatchComponent)."
+        ),
+    )
+    poll_interval_seconds: int = Field(default=60, description="batch_mode only -- seconds between polls. Used when wait_for_completion=True (blocking) or by the status sensor's own live-status check.")
+    timeout_seconds: int = Field(default=14400, description="batch_mode only -- max seconds to wait for a terminal status before raising. Only used when wait_for_completion=True. Default 4 hours -- batch inference jobs settle far slower than Anthropic's/OpenAI's batch APIs.")
+    sensor_minimum_interval_seconds: int = Field(default=300, description="batch_mode only -- minimum seconds between the auto-created status sensor's evaluations. Only used when wait_for_completion=False.")
+    sensor_default_status: str = Field(default="running", description="batch_mode only -- 'running' or 'stopped', initial status of the auto-created sensor. Only used when wait_for_completion=False.")
+
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
@@ -330,6 +643,12 @@ class BedrockConverseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             client._output_schema = self.output_schema
             return client
         return _build_bedrock_client(self.aws_region)
+
+    def _get_batch_control_client(self):
+        return _build_bedrock_control_client(self.aws_region)
+
+    def _get_s3_client(self):
+        return _build_s3_client(self.aws_region)
 
     def _build_content(self, row_value: Any) -> List[Dict[str, Any]]:
         if self.input_type == "image":
@@ -352,6 +671,9 @@ class BedrockConverseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label="Bedrock Converse Asset", editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if self.batch_mode:
+            return self._build_batch_defs(context)
+
         component = self
         asset_key = dg.AssetKey.from_user_string(self.asset_name)
         upstream_key = dg.AssetKey.from_user_string(self.upstream_asset_key)
@@ -467,6 +789,211 @@ class BedrockConverseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 )
 
         return dg.Definitions(assets=[_bedrock_converse_asset])
+
+    def _build_batch_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if self.input_type != "text":
+            raise ValueError(
+                "BedrockConverseAssetComponent: batch_mode only supports input_type='text' -- "
+                "image/video batch inputs need their files already staged in S3, a separate, "
+                "larger scope not built here (see AWS's own 'Example video input for Amazon Nova' "
+                "guide if you need that)."
+            )
+        if self.partition_type or self.partition_dimensions:
+            raise ValueError(
+                "BedrockConverseAssetComponent: batch_mode does not support partitioning -- each "
+                "run submits the entire upstream DataFrame as one Bedrock batch inference job."
+            )
+        if not (self.batch_role_arn and self.batch_s3_input_uri and self.batch_s3_output_uri):
+            raise ValueError(
+                "BedrockConverseAssetComponent: batch_mode requires batch_role_arn, "
+                "batch_s3_input_uri, and batch_s3_output_uri."
+            )
+
+        component = self
+        asset_name = self.asset_name
+        upstream_key = dg.AssetKey.from_user_string(self.upstream_asset_key)
+        kinds_set = set(self.kinds or []) | {"bedrock", "aws", "llm"}
+        tag_map = dict(self.tags or {})
+        for k in kinds_set:
+            tag_map[f"dagster/kind/{k}"] = ""
+
+        def _coerce_upstream_df(upstream: Any) -> pd.DataFrame:
+            if hasattr(upstream, "value") and hasattr(upstream, "metadata"):
+                upstream = upstream.value
+            if isinstance(upstream, dict):
+                frames = [v for v in upstream.values() if isinstance(v, pd.DataFrame)]
+                return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+            return upstream
+
+        def _submit(context: dg.AssetExecutionContext, asset_key: dg.AssetKey, upstream: Any):
+            df = _coerce_upstream_df(upstream)
+            bedrock_client = component._get_batch_control_client()
+            s3_client = component._get_s3_client()
+            return _submit_or_reattach_batch_job(
+                context, df,
+                asset_name=asset_name, asset_key=asset_key, model_id=component.model_id,
+                prompt_template=component.prompt_template, input_column=component.input_column,
+                id_column=component.id_column, max_tokens=component.max_tokens, temperature=component.temperature,
+                batch_role_arn=component.batch_role_arn, batch_s3_input_uri=component.batch_s3_input_uri,
+                batch_s3_output_uri=component.batch_s3_output_uri, batch_timeout_hours=component.batch_timeout_hours,
+                bedrock_client=bedrock_client, s3_client=s3_client,
+            ), df, bedrock_client, s3_client
+
+        if self.wait_for_completion:
+            @dg.asset(
+                key=dg.AssetKey.from_user_string(asset_name),
+                description=self.description or f"Bedrock batch inference job ({self.model_id}) — blocking.",
+                group_name=self.group_name, owners=self.owners or [], tags=tag_map, kinds=kinds_set,
+                ins={"upstream": dg.AssetIn(key=upstream_key)},
+            )
+            def _blocking_batch_asset(context: dg.AssetExecutionContext, upstream: Any) -> pd.DataFrame:
+                (job, pairs, prompts_hash, output_bucket, output_prefix), df, bedrock_client, s3_client = _submit(
+                    context, context.asset_key, upstream,
+                )
+                if not pairs:
+                    context.log.info("BedrockConverseAssetComponent: zero rows, nothing to submit.")
+                    context.add_output_metadata({"job_arn": dg.MetadataValue.text(""), "status": dg.MetadataValue.text("skipped_empty"), "record_count": dg.MetadataValue.int(0)})
+                    return pd.DataFrame(columns=list(df.columns) + ["llm_response", "error"])
+
+                job_arn = job["jobArn"]
+                status = job["status"]
+                deadline = time.time() + component.timeout_seconds
+                last_status = status
+                while status not in _BEDROCK_BATCH_TERMINAL_STATUSES:
+                    if time.time() >= deadline:
+                        raise Exception(f"Bedrock batch inference job {job_arn} did not reach a terminal status within {component.timeout_seconds}s (last status={status}).")
+                    time.sleep(component.poll_interval_seconds)
+                    job = bedrock_client.get_model_invocation_job(jobIdentifier=job_arn)
+                    status = job["status"]
+                    if status != last_status:
+                        context.log.info(f"job {job_arn} status: {last_status} -> {status}")
+                        last_status = status
+                if status not in _BEDROCK_BATCH_SUCCESS_STATUSES:
+                    raise Exception(f"Bedrock batch inference job {job_arn} ended with status={status!r}: {job.get('message')}")
+
+                results_df = _parse_completed_batch_job(s3_client, output_bucket, output_prefix)
+                merged = _merge_batch_results(df, component.id_column, results_df, component.output_schema)
+                context.add_output_metadata({
+                    "job_arn": dg.MetadataValue.text(job_arn),
+                    "prompts_hash": dg.MetadataValue.text(prompts_hash),
+                    "status": dg.MetadataValue.text(status),
+                    "record_count": dg.MetadataValue.int(len(pairs)),
+                    "row_count": dg.MetadataValue.int(len(merged)),
+                })
+                return merged
+
+            return dg.Definitions(assets=[_blocking_batch_asset])
+
+        # Deferred mode: submit asset + results asset + auto-wired sensor -- same shape as
+        # AnthropicLlmBatchComponent/OpenaiLlmBatchComponent.
+        submit_key = dg.AssetKey.from_user_string(f"{asset_name}__submit")
+        results_key = dg.AssetKey.from_user_string(asset_name)
+        sensor_name = f"{asset_name}__batch_status_sensor"
+        results_op_name = results_key.to_python_identifier()
+
+        class _BedrockBatchResultsConfig(dg.Config):
+            job_arn: Optional[str] = None
+
+        @dg.asset(
+            key=submit_key,
+            description=f"Bedrock batch inference job submission manifest ({self.model_id}). See {asset_name} for joined results.",
+            group_name=self.group_name, owners=self.owners or [], tags=tag_map, kinds=kinds_set,
+            ins={"upstream": dg.AssetIn(key=upstream_key)},
+        )
+        def _submit_asset(context: dg.AssetExecutionContext, upstream: Any) -> pd.DataFrame:
+            (job, pairs, prompts_hash, output_bucket, output_prefix), df, bedrock_client, s3_client = _submit(
+                context, submit_key, upstream,
+            )
+            if not pairs:
+                context.log.info("BedrockConverseAssetComponent: zero rows, nothing to submit.")
+                context.add_output_metadata({"job_arn": dg.MetadataValue.text(""), "prompts_hash": dg.MetadataValue.text(prompts_hash), "status": dg.MetadataValue.text("skipped_empty"), "record_count": dg.MetadataValue.int(0)})
+                return pd.DataFrame([{"job_arn": None, "status": "skipped_empty", "record_count": 0}])
+            job_arn = job["jobArn"]
+            status = job["status"]
+            context.add_output_metadata({
+                "job_arn": dg.MetadataValue.text(job_arn),
+                "batch_job_arn": dg.MetadataValue.text(job_arn),
+                "prompts_hash": dg.MetadataValue.text(prompts_hash),
+                "status": dg.MetadataValue.text(status),
+                "record_count": dg.MetadataValue.int(len(pairs)),
+            })
+            return pd.DataFrame([{"job_arn": job_arn, "status": status, "record_count": len(pairs)}])
+
+        @dg.asset(
+            key=results_key,
+            description=self.description or f"Joined results of a Bedrock batch inference job (see {submit_key.to_user_string()}).",
+            group_name=self.group_name, owners=self.owners or [], tags=tag_map, kinds=kinds_set,
+            ins={"upstream": dg.AssetIn(key=upstream_key)},
+        )
+        def _results_asset(context: dg.AssetExecutionContext, config: _BedrockBatchResultsConfig, upstream: Any) -> pd.DataFrame:
+            job_arn = config.job_arn
+            if not job_arn:
+                raise ValueError(
+                    f"BedrockConverseAssetComponent results asset: no job_arn in run_config. This "
+                    f"asset is meant to be materialized by {sensor_name} once the job completes, "
+                    "not run directly without a job_arn."
+                )
+            df = _coerce_upstream_df(upstream)
+            bedrock_client = component._get_batch_control_client()
+            s3_client = component._get_s3_client()
+            job = bedrock_client.get_model_invocation_job(jobIdentifier=job_arn)
+            status = job["status"]
+            if status not in _BEDROCK_BATCH_TERMINAL_STATUSES:
+                raise Exception(f"Bedrock batch inference job {job_arn} is not terminal (status={status!r}). This asset should only run once {sensor_name} confirms completion.")
+            if status not in _BEDROCK_BATCH_SUCCESS_STATUSES:
+                raise Exception(f"Bedrock batch inference job {job_arn} ended with status={status!r}: {job.get('message')}")
+
+            output_bucket, output_prefix_base = _parse_s3_uri(component.batch_s3_output_uri)
+            output_prefix = f"{output_prefix_base}/{asset_name}/" if output_prefix_base else f"{asset_name}/"
+            results_df = _parse_completed_batch_job(s3_client, output_bucket, output_prefix)
+            merged = _merge_batch_results(df, component.id_column, results_df, component.output_schema)
+            context.add_output_metadata({
+                "row_count": dg.MetadataValue.int(len(merged)),
+                "error_count": dg.MetadataValue.int(int(merged["error"].notna().sum())),
+            })
+            return merged
+
+        default_status = dg.DefaultSensorStatus.RUNNING if self.sensor_default_status == "running" else dg.DefaultSensorStatus.STOPPED
+        poll_interval_seconds = self.poll_interval_seconds
+
+        @dg.sensor(
+            name=sensor_name,
+            asset_selection=[results_key],
+            minimum_interval_seconds=self.sensor_minimum_interval_seconds,
+            default_status=default_status,
+        )
+        def _status_sensor(context: dg.SensorEvaluationContext):
+            event = context.instance.get_latest_materialization_event(submit_key)
+            if not event or not event.asset_materialization:
+                return dg.SensorResult(skip_reason=f"No materialization found for {submit_key.to_user_string()}.")
+            md = event.asset_materialization.metadata
+            job_arn_mv = md.get("job_arn")
+            if not job_arn_mv or not job_arn_mv.text:
+                return dg.SensorResult(skip_reason=f"Latest materialization of {submit_key.to_user_string()} has no job_arn.")
+            job_arn = job_arn_mv.text
+
+            bedrock_client = component._get_batch_control_client()
+            try:
+                job = bedrock_client.get_model_invocation_job(jobIdentifier=job_arn)
+            except Exception as e:
+                return dg.SensorResult(skip_reason=f"get_model_invocation_job({job_arn!r}) failed: {e}")
+            status = job["status"]
+            if status not in _BEDROCK_BATCH_TERMINAL_STATUSES:
+                return dg.SensorResult(skip_reason=f"job {job_arn} status={status!r} (not terminal yet).")
+
+            fingerprint = f"{job_arn}|{status}"
+            if fingerprint == (context.cursor or ""):
+                return dg.SensorResult(skip_reason=f"Already processed {fingerprint}.")
+
+            return dg.SensorResult(
+                run_requests=[dg.RunRequest(
+                    run_key=fingerprint, asset_selection=[results_key],
+                    run_config={"ops": {results_op_name: {"config": {"job_arn": job_arn}}}},
+                )],
+                cursor=fingerprint,
+            )
+
+        return dg.Definitions(assets=[_submit_asset, _results_asset], sensors=[_status_sensor])
 
 
 def _build_partitions_def(

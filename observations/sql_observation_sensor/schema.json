@@ -38,10 +38,25 @@
     "watermark_column": {
       "type": "string",
       "label": "Watermark Column",
-      "description": "Column for latest value metric (e.g. updated_at). Used to derive the DataVersion in the native path.",
+      "description": "Column for latest value metric (e.g. updated_at). Used to derive the DataVersion in the native path. Ignored when partition_column is set.",
       "required": false,
       "default": null,
       "x-dagster-widget": "column"
+    },
+    "partition_column": {
+      "type": "string",
+      "label": "Partition Column",
+      "description": "Native-SQLAlchemy-mode only (raises if combined with resource_key) -- a column whose DISTINCT values identify a logical partition (e.g. a business-date column on an EOD batch log). When set, each tick runs SELECT DISTINCT {partition_column} FROM {table_name}, compares the result against a cursor of every value already reported (not assumed monotonic), and emits one materialization/observation PER genuinely new value, oldest-first within a tick, each tagged partition=<value>. Requires dynamic_partition_name.",
+      "required": false,
+      "default": null,
+      "x-dagster-widget": "column"
+    },
+    "dynamic_partition_name": {
+      "type": "string",
+      "label": "Dynamic Partition Name",
+      "description": "Required when partition_column is set. Name of the DynamicPartitionsDefinition each newly-seen partition_column value is registered under.",
+      "required": false,
+      "default": null
     },
     "check_interval_seconds": {
       "type": "integer",
@@ -64,6 +79,43 @@
       "label": "Emit Materialization",
       "required": false,
       "type": "boolean"
+    },
+    "declare_asset": {
+      "type": "boolean",
+      "label": "Declare Asset",
+      "description": "When True, this component ALSO declares the external AssetSpec for asset_key (so a separate external_* component isn't needed just to declare it). When False (default), asset_key must be declared by a separate component elsewhere.",
+      "required": false,
+      "default": false
+    },
+    "asset_description": {
+      "type": "string",
+      "label": "Asset Description",
+      "description": "Asset description. Only used when declare_asset=True.",
+      "required": false,
+      "default": null
+    },
+    "asset_group_name": {
+      "type": "string",
+      "label": "Asset Group Name",
+      "description": "Dagster asset group name. Only used when declare_asset=True.",
+      "required": false,
+      "default": null
+    },
+    "asset_owners": {
+      "type": "array",
+      "items": {"type": "string"},
+      "label": "Asset Owners",
+      "description": "Asset owners — team names ('team:analytics') or email addresses. Only used when declare_asset=True.",
+      "required": false,
+      "default": null
+    },
+    "asset_kinds": {
+      "type": "array",
+      "items": {"type": "string"},
+      "label": "Asset Kinds",
+      "description": "Asset kinds for the catalog (e.g. ['sql']). Only used when declare_asset=True.",
+      "required": false,
+      "default": null
     }
   },
   "tags": [

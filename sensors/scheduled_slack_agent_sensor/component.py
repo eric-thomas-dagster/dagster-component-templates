@@ -155,6 +155,11 @@ def _resolve_selection(selection: Union[str, List[str]], discovered_keys: List[s
 
     if isinstance(selection, list):
         return selection
+    # Plain asset keys ("a", "a,b", "prefix/a, b") are an explicit list: use them as-is. Discovery
+    # only sees assets in this component's own folder, so it can't resolve keys defined elsewhere.
+    import re as _re_sel
+    if _re_sel.fullmatch(r"\s*[A-Za-z0-9_][\w/\-]*(\s*,\s*[A-Za-z0-9_][\w/\-]*)*\s*", selection):
+        return [s.strip() for s in selection.split(",")]
     if not discovered_keys:
         return []
     if selection == "*":

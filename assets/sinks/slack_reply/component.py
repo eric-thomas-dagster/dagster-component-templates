@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional, Union
 
 import dagster as dg
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 # BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
 from typing import Any, Dict, List, Optional, Union  # noqa: E402,F401
@@ -883,6 +883,18 @@ class SlackReplyComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     positive_reaction: str = Field(default="+1", description="Slack reaction name (as reactions.get returns it, e.g. '+1' for 👍) that records a thumbs_up outcome. Only used when watch_reactions is true.")
     negative_reaction: str = Field(default="-1", description="Slack reaction name (e.g. '-1' for 👎) that records a thumbs_down outcome. Only used when watch_reactions is true.")
+    @field_validator(
+        "ack_reaction", "done_reaction", "error_reaction", "positive_reaction", "negative_reaction",
+        mode="before",
+    )
+    @classmethod
+    def _reaction_name_as_str(cls, v):
+        # Dagster's YAML template resolution turns the string "+1" into the int 1 (and "-1" into -1,
+        # "100" into 100) even when quoted, so Slack's own reaction names arrive as numbers.
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            return v
+        return "+1" if v == 1 else str(int(v)) if float(v).is_integer() else str(v)
+
     rating_poll_interval_seconds: int = Field(default=30, description="Minimum seconds between rating_watcher ticks. Only used when watch_reactions is true.")
     rating_lookback_messages: int = Field(default=200, description="Most-recently-linked (channel, message_ts) pairs to keep polling for reactions, and the cursor's bound. Only used when watch_reactions is true.")
     resolve_rater_email: bool = Field(default=True, description="Resolve the reacting user's Slack user id to an email address (needs users:read.email) before using it as the outcome's outcome_ref. When false, the raw Slack user id is used instead. Only used when watch_reactions is true.")

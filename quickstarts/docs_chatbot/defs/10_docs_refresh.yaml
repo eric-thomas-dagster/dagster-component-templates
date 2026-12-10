@@ -1,0 +1,8 @@
+# 10. Re-crawl and rebuild every Sunday night; the eval runs last.
+type: dagster_community_components.CronScheduleComponent
+attributes:
+  schedule_name: docs_chatbot_weekly_refresh
+  cron_expression: "0 3 * * 0"
+  execution_timezone: America/Los_Angeles
+  asset_keys: [docs_pages, docs_kb_chunks, docs_kb_embedded, docs_kb_indexed, docs_kg, docs_kb_eval]
+  default_status: STOPPED

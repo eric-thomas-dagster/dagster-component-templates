@@ -1,0 +1,19 @@
+# 3. Knowledge graph over the SAME chunks: Dagster concepts and how they relate
+#    ("asset_sensor -> monitors -> asset", "IOManager -> stores -> asset output").
+type: dagster_community_components.KnowledgeGraphBuilderComponent
+attributes:
+  asset_name: docs_kg
+  upstream_asset_key: docs_kb_chunks
+  id_column: url
+  text_column: content
+  steps:
+    - id: triples
+      op: extract
+      method: llm
+      model: anthropic/claude-haiku-5-5
+      api_key_env_var: ANTHROPIC_API_KEY
+      entity_types: [concept, api, cli_command, integration, config_field, deployment_option]
+      relation_types: [is_a, part_of, configures, depends_on, replaces, integrates_with, defined_in]
+    - {id: resolved, op: resolve, min_mentions: 2}
+    - {id: graph, op: write_graph, provider: networkx, path: ./data/docs_kg.json, sync_mode: replace_sources}
+  group_name: docs_chatbot

@@ -24,6 +24,7 @@ env:
     assets/ai/agent_review_queue/tests
     assets/ai/receipt_outcome_ingestion/tests
     quickstarts/receipts_learning_loop/tests
+    quickstarts/docs_chatbot/tests
     assets/ai/dagster_instance_tools/tests
     assets/ai/dagster_evidence_tools/tests
     assets/ai/dagster_discovery_tools/tests

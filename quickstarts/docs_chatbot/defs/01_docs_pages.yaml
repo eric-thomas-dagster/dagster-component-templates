@@ -1,0 +1,13 @@
+# 1. Read every page in the Dagster docs sitemap (~730 pages): one row per page (url, title, content).
+#    Free, no API key; respects robots.txt and waits between requests.
+#    (docs.dagster.io redirects to dagster.io/docs, so point at the real sitemap.)
+type: dagster_community_components.SitemapCrawlerIngestionComponent
+attributes:
+  asset_name: docs_pages
+  sitemap_url: "https://dagster.io/docs/sitemap.xml"
+  include_patterns: "/docs/"
+  exclude_patterns: "/docs/search"
+  respect_robots_txt: true
+  request_delay_seconds: 0.5
+  user_agent: "dagster-docs-chatbot/1.0"
+  group_name: docs_chatbot

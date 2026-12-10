@@ -1,0 +1,21 @@
+# 6. The bot: reads the thread, searches the docs (vector + graph), answers with citations.
+type: dagster_community_components.AnthropicAgentComponent
+attributes:
+  asset_name: docs_bot_answer
+  model: claude-haiku-5-5
+  api_key_env_var: ANTHROPIC_API_KEY
+  max_iterations: 8
+  max_tokens: 2000
+  system_prompt: >-
+    You are the Dagster docs assistant in Slack. Answer ONLY from what the docs search returns.
+    Cite every claim with the docs page URL it came from, as Slack links (<url|page title>).
+    Prefer short answers with a YAML or Python snippet when it helps. If the docs don't cover it,
+    say so and point to the closest page. Never invent APIs, config fields or CLI flags.
+  prompt: >-
+    Read the Slack thread you were mentioned in (get_thread), then answer the latest question
+    in it. Search the docs first; use the graph tools to follow related concepts when a
+    question spans several (for example sensors and partitions).
+  mcp_servers:
+    - server_resource_key: slack_chat_mcp
+    - server_resource_key: docs_search_mcp
+  group_name: docs_chatbot_chat

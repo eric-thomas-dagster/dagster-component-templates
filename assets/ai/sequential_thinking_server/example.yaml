@@ -1,0 +1,6 @@
+type: dagster_community_components.SequentialThinkingServerComponent
+attributes:
+  resource_key: sequential_thinking
+  mcp_server_resource_key: thinking_mcp
+  max_thoughts: 30
+  thoughts_dir: /tmp/agent_thoughts

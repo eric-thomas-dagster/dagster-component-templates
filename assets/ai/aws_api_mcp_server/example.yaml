@@ -1,0 +1,4 @@
+type: dagster_community_components.AwsApiMcpServerComponent
+attributes:
+  resource_key: "aws_mcp"
+  region: "us-west-2"

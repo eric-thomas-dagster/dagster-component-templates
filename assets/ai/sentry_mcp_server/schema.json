@@ -1,0 +1,79 @@
+{
+  "component_type": "dagster_community_components.SentryMcpServerComponent",
+  "description": "Registers Sentry's official MCP server (@sentry/mcp-server, stdio) so agents can search issues and events, read stack traces, look up releases and projects in sentry.io or a self-hosted Sentry, authenticated with a user auth token from an env var.",
+  "summary": "Sentry issues, events, traces and releases as agent tools.",
+  "category": "ai",
+  "icon": "si:sentry",
+  "tags": [
+    "agentic",
+    "mcp",
+    "sentry",
+    "observability",
+    "errors"
+  ],
+  "x-dagster-io": {},
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Resource key agents reference via server_resource_key.",
+      "required": false,
+      "default": "sentry_mcp"
+    },
+    "access_token_env_var": {
+      "type": "string",
+      "label": "Access Token Env Var",
+      "description": "Env var holding a Sentry user auth token.",
+      "required": false,
+      "default": "SENTRY_ACCESS_TOKEN",
+      "ui:widget": "env_var"
+    },
+    "host": {
+      "type": "string",
+      "label": "Host",
+      "description": "Self-hosted Sentry host, e.g. sentry.example.com. Default: sentry.io.",
+      "required": false
+    },
+    "package_version": {
+      "type": "string",
+      "label": "Package Version",
+      "description": "@sentry/mcp-server version.",
+      "required": false,
+      "default": "latest"
+    },
+    "npx_command": {
+      "type": "string",
+      "label": "Npx Command",
+      "description": "npx to run (default: found on PATH).",
+      "required": false
+    },
+    "extra_args": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Extra Args",
+      "description": "Any other server flags, passed through as-is.",
+      "required": false
+    },
+    "env": {
+      "type": "object",
+      "label": "Env",
+      "description": "Extra literal environment variables for the server process (no secrets).",
+      "required": false
+    },
+    "env_from": {
+      "type": "object",
+      "label": "Env From",
+      "description": "More env vars for the server, as {VAR_THE_SERVER_READS: VAR_ON_YOUR_WORKER}; values are read at call time.",
+      "required": false
+    },
+    "instructions": {
+      "type": "string",
+      "label": "Instructions",
+      "description": "Usage guidance appended to the system prompt of every agent that references this server.",
+      "required": false,
+      "default": "Search issues by project and time range first; quote issue IDs and links in your answer."
+    }
+  }
+}

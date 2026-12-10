@@ -1,0 +1,3 @@
+type: dagster_community_components.KubernetesMcpServerComponent
+attributes:
+  resource_key: "kubernetes_mcp"

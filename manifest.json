@@ -1462,7 +1462,7 @@
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/agentic_pipeline/requirements.txt",
       "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/agentic_pipeline/schema.json",
       "agent_hints": {
-        "when_to_use": "User wants a standardized multi-step agentic workflow shape declared in ONE YAML. 26 ops available (llm_call | route | conditional_route | debate | critique_loop | synthesize | mcp_call | tool_use_loop | handoff | map | extract | classify | reduce | self_reflect | sub_pipeline | agent_call | delegate | invoke_component | filter | verify | eval | best_of_n | cascade | plan | decide | approve); `steps:` is a real, typed, discriminated union on `op` (schema.json/ops_schema.json carry one real per-op JSON Schema each, and the `agentic_pipeline_authoring_tools` MCP server's `describe_op`/`list_ops` expose the same schemas live). Supports typed named `inputs:` on every text-emitting op \u2014 any op can join from any prior op by port name (execution-plan graph shape). Sibling of ml_pipeline / polars_pipeline / warehouse_pipeline for the LLM domain. `partition_key_parser:` lets a composite partition key (like `dagster-io/dagster#30000`) unpack into `{partition.owner}` / `{partition.repo}` / `{partition.issue_number}` placeholders reachable in every string field (tool_args, prompt_template, system_prompt, source.text, sink paths). Pair with `PartitionedAssetLauncherJobComponent` for the config-driven-partition pattern. `tool_use_loop` \u2014 open-ended agent loop with MCP tools, LangGraph-style, bounded by max_iterations, materialized as ONE Dagster asset with the full tool-call trajectory in metadata. `handoff` composes with existing framework runtimes (LangGraph / AutoGen / CrewAI / DSPy) \u2014 user's callable becomes ONE step of the Dagster pipeline; adjacent steps stay Dagster-native. Framework's per-node lineage is inside that asset's metadata, not the Dagster graph. Every step asset also carries a `dagster-community/agentic-pipeline` tag + pipeline/step/op/reads/partition_type definition metadata, so a pipeline is recognizable in the catalog without running it. BRIEFS LIVE OUTSIDE THE YAML: when the request carries a goal, brief, spec, job description or target (\"grow the portfolio 2%/month\", \"enterprise campaign for product X\"), recommend `source: {kind: file, path: briefs/<name>.md}` (or `url` / `database`) and give the brief as its own file, so its owner edits a document, not Dagster YAML, and one pipeline serves many briefs (one per partition via `{partition_key}` in the path). A later step re-reads the original brief with `inputs: {brief: {from: source}}`. See examples/external_brief. Tools for tool_use_loop / mcp_call via mcp_servers: [{server_resource_key: ...}]: tavily_tool_server (live web search + page reading), report_tools_server (charts, PDF, Word, Excel, PowerPoint decks on the company template), alpaca_trading_tools (brokerage). To publish what a step writes, point linkedin_post_publish or x_post_publish at the step's output asset (upstream_asset_key: <prefix>/<step_id>, post_separator to split several posts) -- both dry-run by default. playwright_mcp_server gives a tool_use_loop a real browser (navigate, accessibility snapshots, click, type, fill forms, screenshots) for exploratory web tasks.",
+        "when_to_use": "User wants a standardized multi-step agentic workflow shape declared in ONE YAML. 26 ops available (llm_call | route | conditional_route | debate | critique_loop | synthesize | mcp_call | tool_use_loop | handoff | map | extract | classify | reduce | self_reflect | sub_pipeline | agent_call | delegate | invoke_component | filter | verify | eval | best_of_n | cascade | plan | decide | approve); `steps:` is a real, typed, discriminated union on `op` (schema.json/ops_schema.json carry one real per-op JSON Schema each, and the `agentic_pipeline_authoring_tools` MCP server's `describe_op`/`list_ops` expose the same schemas live). Supports typed named `inputs:` on every text-emitting op \u2014 any op can join from any prior op by port name (execution-plan graph shape). Sibling of ml_pipeline / polars_pipeline / warehouse_pipeline for the LLM domain. `partition_key_parser:` lets a composite partition key (like `dagster-io/dagster#30000`) unpack into `{partition.owner}` / `{partition.repo}` / `{partition.issue_number}` placeholders reachable in every string field (tool_args, prompt_template, system_prompt, source.text, sink paths). Pair with `PartitionedAssetLauncherJobComponent` for the config-driven-partition pattern. `tool_use_loop` \u2014 open-ended agent loop with MCP tools, LangGraph-style, bounded by max_iterations, materialized as ONE Dagster asset with the full tool-call trajectory in metadata. `handoff` composes with existing framework runtimes (LangGraph / AutoGen / CrewAI / DSPy) \u2014 user's callable becomes ONE step of the Dagster pipeline; adjacent steps stay Dagster-native. Framework's per-node lineage is inside that asset's metadata, not the Dagster graph. Every step asset also carries a `dagster-community/agentic-pipeline` tag + pipeline/step/op/reads/partition_type definition metadata, so a pipeline is recognizable in the catalog without running it. BRIEFS LIVE OUTSIDE THE YAML: when the request carries a goal, brief, spec, job description or target (\"grow the portfolio 2%/month\", \"enterprise campaign for product X\"), recommend `source: {kind: file, path: briefs/<name>.md}` (or `url` / `database`) and give the brief as its own file, so its owner edits a document, not Dagster YAML, and one pipeline serves many briefs (one per partition via `{partition_key}` in the path). A later step re-reads the original brief with `inputs: {brief: {from: source}}`. See examples/external_brief. Tools for tool_use_loop / mcp_call via mcp_servers: [{server_resource_key: ...}]: tavily_tool_server (live web search + page reading), report_tools_server (charts, PDF, Word, Excel, PowerPoint decks on the company template), alpaca_trading_tools (brokerage). To publish what a step writes, point linkedin_post_publish or x_post_publish at the step's output asset (upstream_asset_key: <prefix>/<step_id>, post_separator to split several posts) -- both dry-run by default. playwright_mcp_server gives a tool_use_loop a real browser (navigate, accessibility snapshots, click, type, fill forms, screenshots) for exploratory web tasks. Pair it with sequential_thinking_server (step-by-step planning tool) for multi-step tasks, and with the vendor MCP wrappers as needed: context7_mcp_server (current library docs), playwright_mcp_server (browser), mcp_toolbox_server (Postgres/MySQL/BigQuery...), supabase_mcp_server, mongodb_mcp_server, sentry_mcp_server, aws_api_mcp_server, kubernetes_mcp_server, docker_mcp_gateway, figma_mcp_server, notion/atlassian/cloudflare/stripe_mcp_server; hosted_mcp_server for OAuth-only hosted servers (Figma, Sentry, Prisma, Slack) and mcp_server_resource for any other URL/command.",
         "typical_upstream": "An external brief/goal document (file, one per partition via {partition_key}; a URL the owner edits; or a database row) -- preferred over pasting it into a literal. Also: a fetched URL / doc, another Dagster asset (via upstream_asset source), or a direct MCP tool call (via mcp_call op -- no upstream needed). Literal text only for fixed instructions/demos.",
         "typical_downstream": "Text sinks (files), JSON sinks (full step dicts w/ per-op metadata), or downstream Dagster assets that consume any of the emitted step-output asset keys \u2014 every step is a first-class asset.",
         "example_prompts": [
@@ -4892,7 +4892,7 @@
         "model_provider",
         "per_row_misuse"
       ],
-      "unavailable_reason": "pip install jsonschema litellm mcp (missing in the environment that generated this manifest)"
+      "unavailable_reason": "pip install litellm (missing in the environment that generated this manifest)"
     },
     {
       "id": "agentic_pipeline_authoring_tools",
@@ -6161,7 +6161,7 @@
     },
     {
       "id": "anthropic_agent",
-      "name": "Anthropic Agent",
+      "name": "anthropic_agent",
       "category": "ai",
       "description": "Single-shot LLM agent with MCP tool support, using the Anthropic SDK directly (no LiteLLM dependency). Runs a tool-calling loop until the model returns a final answer or max_iterations.",
       "path": "assets/ai/anthropic_agent",
@@ -6191,7 +6191,8 @@
         "asset"
       ],
       "agent_hints": {
-        "output_type": "pd.DataFrame"
+        "output_type": "pd.DataFrame",
+        "when_to_use": "Single-shot LLM agent with MCP tool support, using the Anthropic SDK directly (no LiteLLM dependency). Runs a tool-calling loop until the model returns a final answer or max_iterations. Pair it with sequential_thinking_server (step-by-step planning tool) for multi-step tasks, and with the vendor MCP wrappers as needed: context7_mcp_server (current library docs), playwright_mcp_server (browser), mcp_toolbox_server (Postgres/MySQL/BigQuery...), supabase_mcp_server, mongodb_mcp_server, sentry_mcp_server, aws_api_mcp_server, kubernetes_mcp_server, docker_mcp_gateway, figma_mcp_server, notion/atlassian/cloudflare/stripe_mcp_server; hosted_mcp_server for OAuth-only hosted servers (Figma, Sentry, Prisma, Slack) and mcp_server_resource for any other URL/command."
       },
       "consumes": [
         "resource:anthropic"
@@ -6207,7 +6208,8 @@
           "mcp>=1.30,<3"
         ]
       },
-      "vendor": "Anthropic"
+      "vendor": "Anthropic",
+      "unavailable_reason": "pip install anthropic (missing in the environment that generated this manifest)"
     },
     {
       "id": "anthropic_llm",
@@ -34736,7 +34738,7 @@
     },
     {
       "id": "gemini_agent",
-      "name": "Gemini Agent",
+      "name": "gemini_agent",
       "category": "ai",
       "description": "Single-shot LLM agent with MCP tool support, using the Google Gen AI SDK directly (no LiteLLM dependency). Runs a tool-calling loop until the model returns a final answer or max_iterations.",
       "path": "assets/ai/gemini_agent",
@@ -34766,7 +34768,8 @@
         "asset"
       ],
       "agent_hints": {
-        "output_type": "pd.DataFrame"
+        "output_type": "pd.DataFrame",
+        "when_to_use": "Single-shot LLM agent with MCP tool support, using the Google Gen AI SDK directly (no LiteLLM dependency). Runs a tool-calling loop until the model returns a final answer or max_iterations. Pair it with sequential_thinking_server (step-by-step planning tool) for multi-step tasks, and with the vendor MCP wrappers as needed: context7_mcp_server (current library docs), playwright_mcp_server (browser), mcp_toolbox_server (Postgres/MySQL/BigQuery...), supabase_mcp_server, mongodb_mcp_server, sentry_mcp_server, aws_api_mcp_server, kubernetes_mcp_server, docker_mcp_gateway, figma_mcp_server, notion/atlassian/cloudflare/stripe_mcp_server; hosted_mcp_server for OAuth-only hosted servers (Figma, Sentry, Prisma, Slack) and mcp_server_resource for any other URL/command."
       },
       "consumes": [
         "resource:gemini"
@@ -46352,7 +46355,7 @@
     },
     {
       "id": "litellm_agent",
-      "name": "LiteLLM Agent",
+      "name": "litellm_agent",
       "category": "ai",
       "description": "Single-shot LLM agent with MCP tool support (via LiteLLM \u2014 works against 100+ providers). Runs a tool-calling loop until the model returns a final answer or max_iterations is hit.",
       "path": "assets/ai/litellm_agent",
@@ -46382,7 +46385,8 @@
         "asset"
       ],
       "agent_hints": {
-        "output_type": "pd.DataFrame"
+        "output_type": "pd.DataFrame",
+        "when_to_use": "Single-shot LLM agent with MCP tool support (via LiteLLM \u2014 works against 100+ providers). Runs a tool-calling loop until the model returns a final answer or max_iterations is hit. Pair it with sequential_thinking_server (step-by-step planning tool) for multi-step tasks, and with the vendor MCP wrappers as needed: context7_mcp_server (current library docs), playwright_mcp_server (browser), mcp_toolbox_server (Postgres/MySQL/BigQuery...), supabase_mcp_server, mongodb_mcp_server, sentry_mcp_server, aws_api_mcp_server, kubernetes_mcp_server, docker_mcp_gateway, figma_mcp_server, notion/atlassian/cloudflare/stripe_mcp_server; hosted_mcp_server for OAuth-only hosted servers (Figma, Sentry, Prisma, Slack) and mcp_server_resource for any other URL/command."
       },
       "consumes": [
         "resource:litellm"
@@ -46400,7 +46404,8 @@
           "mcp>=1.30,<3"
         ]
       },
-      "vendor": "LiteLLM"
+      "vendor": "LiteLLM",
+      "unavailable_reason": "pip install litellm (missing in the environment that generated this manifest)"
     },
     {
       "id": "litellm_audio_transcription",
@@ -54785,7 +54790,7 @@
     },
     {
       "id": "openai_agent",
-      "name": "OpenAI Agent",
+      "name": "openai_agent",
       "category": "ai",
       "description": "Single-shot LLM agent with Model Context Protocol (MCP) tool support, using the OpenAI SDK directly (no LiteLLM dependency). Runs a tool-calling loop until the model returns a final answer or max_iterations is hit.",
       "path": "assets/ai/openai_agent",
@@ -54815,7 +54820,8 @@
         "asset"
       ],
       "agent_hints": {
-        "output_type": "pd.DataFrame"
+        "output_type": "pd.DataFrame",
+        "when_to_use": "Single-shot LLM agent with Model Context Protocol (MCP) tool support, using the OpenAI SDK directly (no LiteLLM dependency). Runs a tool-calling loop until the model returns a final answer or max_iterations is hit. Pair it with sequential_thinking_server (step-by-step planning tool) for multi-step tasks, and with the vendor MCP wrappers as needed: context7_mcp_server (current library docs), playwright_mcp_server (browser), mcp_toolbox_server (Postgres/MySQL/BigQuery...), supabase_mcp_server, mongodb_mcp_server, sentry_mcp_server, aws_api_mcp_server, kubernetes_mcp_server, docker_mcp_gateway, figma_mcp_server, notion/atlassian/cloudflare/stripe_mcp_server; hosted_mcp_server for OAuth-only hosted servers (Figma, Sentry, Prisma, Slack) and mcp_server_resource for any other URL/command."
       },
       "consumes": [
         "resource:openai"
@@ -54835,7 +54841,8 @@
           "mcp>=1.30,<3"
         ]
       },
-      "vendor": "OpenAI"
+      "vendor": "OpenAI",
+      "unavailable_reason": "pip install openai (missing in the environment that generated this manifest)"
     },
     {
       "id": "openai_llm",
@@ -86466,6 +86473,626 @@
         "mcp",
         "navigate website",
         "fill form"
+      ]
+    },
+    {
+      "id": "sequential_thinking_server",
+      "component_type": "dagster_community_components.SequentialThinkingServerComponent",
+      "name": "sequential_thinking_server",
+      "category": "ai",
+      "description": "Registers a sequentialthinking tool -- step-by-step reasoning with revisions and branches, the same contract as the reference Sequential Thinking MCP server -- as a resource and optionally a stdio MCP server, so agentic_pipeline tool_use_loop steps and the agent components plan, check and correct before they act. Pure-Python by default (no Node, a max_thoughts cap, optional JSONL reasoning trail), or the official npx server.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/ai/sequential_thinking_server",
+      "tags": [
+        "agentic",
+        "mcp",
+        "reasoning",
+        "planning"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pydantic",
+          "mcp>=1.30,<3"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/sequential_thinking_server/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/sequential_thinking_server/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/sequential_thinking_server/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/sequential_thinking_server/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/sequential_thinking_server/requirements.txt",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-10",
+        "evidence": "tests/ in the component dir: thought flow, revisions, branches, the max_thoughts limit and the JSONL trail; bad input returns errors; component resources; the python stdio MCP server end to end through an MCP client; and (SEQUENTIAL_THINKING_LIVE=1) the official npx server -- passed on Windows with Node 24."
+      },
+      "produces": [
+        "resource"
+      ],
+      "agent_hints": {
+        "when_to_use": "User wants an agent to plan, reason step by step, revise and branch before acting -- multi-step tool_use_loop steps (incident triage across logs/Sentry/Kubernetes, research that picks searches, drafting migrations or dbt models), or an agent that jumps to tool calls too early. Registers the sequentialthinking tool (same contract as the reference Sequential Thinking MCP server) as a resource (SequentialThinkingTools, call() never raises) and, with mcp_server_resource_key, a stdio MCP server referenced via mcp_servers: [{server_resource_key: thinking_mcp}]. implementation python (default: no Node, max_thoughts cap, optional JSONL trail in thoughts_dir) or official (npx @modelcontextprotocol/server-sequential-thinking).",
+        "inputs": "None. official implementation needs Node.js 18+.",
+        "outputs": "Resource under resource_key (SequentialThinkingTools with think()/call()); optional stdio MCP server resource under mcp_server_resource_key exposing one tool, sequentialthinking. Optional JSONL thought trail in thoughts_dir.",
+        "requires_resources": [],
+        "side_effects": "None beyond appending thoughts to thoughts_dir when set.",
+        "anti_uses": "Not a model or an agent by itself -- add it to an agent's mcp_servers. Fields: `resource_key`, `mcp_server_resource_key`, `implementation`, `max_thoughts`, `max_thought_chars`, `thoughts_dir`, `log_thoughts`, `package_version`, `instructions`.",
+        "example_prompts": [
+          "Make my agent think step by step before calling tools",
+          "Add the sequential thinking MCP server to the triage agent",
+          "Keep the agent's reasoning trail with each run"
+        ],
+        "requires_pip": [
+          "dagster",
+          "pydantic",
+          "mcp>=1.30,<3"
+        ]
+      },
+      "icon": "Brain",
+      "keywords": [
+        "sequential thinking",
+        "think tool",
+        "reasoning",
+        "planning",
+        "chain of thought",
+        "mcp",
+        "agent planning"
+      ]
+    },
+    {
+      "id": "context7_mcp_server",
+      "component_type": "dagster_community_components.Context7McpServerComponent",
+      "name": "context7_mcp_server",
+      "category": "ai",
+      "description": "Registers Upstash's Context7 MCP server so agents fetch current, version-specific documentation and code examples for libraries, frameworks and APIs (resolve-library-id, query-docs) instead of relying on training data. Hosted HTTP endpoint with an API key header, or the npx stdio server.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/ai/context7_mcp_server",
+      "tags": [
+        "agentic",
+        "mcp",
+        "documentation",
+        "coding"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pydantic"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/context7_mcp_server/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/context7_mcp_server/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/context7_mcp_server/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/context7_mcp_server/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/context7_mcp_server/requirements.txt",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-10",
+        "evidence": "tests/ in the component dir: the registered server command/URL for each option, env vars resolved from env_from at call time (never stored), validation, and the shared wrapper block identical across components. A live test (MCP_WRAPPERS_LIVE=1) starts the real npx server and lists its tools (resolve-library-id) -- passed on Windows with Node 24."
+      },
+      "produces": [
+        "resource"
+      ],
+      "agent_hints": {
+        "when_to_use": "User wants an agent that writes code, SQL, dbt models, YAML or configs against a library/API to use CURRENT documentation instead of training data -- e.g. an agentic_pipeline step that drafts a dbt model, a coding/review agent, a chat bot answering 'how do I X with library Y'. Registers Context7 (resolve-library-id, query-docs) as an MCP server resource referenced via mcp_servers: [{server_resource_key: context7}].",
+        "inputs": "None. Optional env var CONTEXT7_API_KEY (free key from context7.com; higher rate limits).",
+        "outputs": "MCP server resource (default key context7). Tools: resolve-library-id, query-docs (get-library-docs on older versions).",
+        "side_effects": "HTTP calls to Context7 (mcp.context7.com). Read-only.",
+        "anti_uses": "Not for your own private docs or a RAG corpus (use knowledge_search_server / document ingestion components). Fields: `resource_key`, `transport`, `api_key_env_var`, `url`, `package_version`, `instructions`.",
+        "example_prompts": [
+          "Give my coding agent up-to-date library docs",
+          "Let the agent look up the current dlt API before writing the pipeline",
+          "Use Context7 in the agentic pipeline"
+        ],
+        "requires_resources": [],
+        "requires_pip": [
+          "dagster",
+          "pydantic"
+        ]
+      },
+      "icon": "BookOpen",
+      "keywords": [
+        "agentic",
+        "mcp",
+        "documentation",
+        "coding",
+        "context7 mcp server"
+      ]
+    },
+    {
+      "id": "figma_mcp_server",
+      "component_type": "dagster_community_components.FigmaMcpServerComponent",
+      "name": "figma_mcp_server",
+      "category": "ai",
+      "description": "Registers a Figma MCP server so agents can read Figma files -- frames, layout, components, design tokens/variables and images -- to generate on-brand code, reports or slides. desktop mode uses Figma's own Dev Mode server in the Figma desktop app (http://127.0.0.1:3845/mcp); framelink mode runs the community figma-developer-mcp package with a personal access token.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/ai/figma_mcp_server",
+      "tags": [
+        "agentic",
+        "mcp",
+        "design",
+        "figma"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pydantic"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/figma_mcp_server/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/figma_mcp_server/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/figma_mcp_server/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/figma_mcp_server/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/figma_mcp_server/requirements.txt",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-10",
+        "evidence": "tests/ in the component dir: the registered server command/URL for each option, env vars resolved from env_from at call time (never stored), validation, and the shared wrapper block identical across components."
+      },
+      "produces": [
+        "resource"
+      ],
+      "agent_hints": {
+        "when_to_use": "User wants an agent to read Figma designs -- frames, layout, components, design tokens/variables, images -- e.g. to generate UI code or on-brand slides/reports from the company design system, or to check an implementation against the design. Registers a Figma MCP server resource referenced via mcp_servers: [{server_resource_key: figma}].",
+        "inputs": "mode desktop: the Figma desktop app running locally (Dev or Full seat). mode framelink: env var FIGMA_API_KEY (personal access token) and Node.js.",
+        "outputs": "MCP server resource (default key figma) exposing the server's Figma tools (file/node data, variables, image export).",
+        "side_effects": "Reads Figma files the token/user can access. Read-only.",
+        "anti_uses": "Figma's hosted remote server (mcp.figma.com) needs OAuth -- use hosted_mcp_server for that. Not for creating PowerPoint decks (report_tools_server make_pptx with the company template). Fields: `resource_key`, `mode`, `desktop_url`, `api_key_env_var`, `package_version`, `instructions`.",
+        "example_prompts": [
+          "Let my agent read our Figma design system",
+          "Generate React components from this Figma frame",
+          "Use our Figma tokens when the agent builds the report"
+        ],
+        "requires_resources": [],
+        "requires_pip": [
+          "dagster",
+          "pydantic"
+        ]
+      },
+      "icon": "Figma",
+      "keywords": [
+        "agentic",
+        "mcp",
+        "design",
+        "figma",
+        "figma mcp server"
+      ]
+    },
+    {
+      "id": "supabase_mcp_server",
+      "component_type": "dagster_community_components.SupabaseMcpServerComponent",
+      "name": "supabase_mcp_server",
+      "category": "ai",
+      "description": "Registers Supabase's official MCP server (@supabase/mcp-server-supabase) so agents can inspect and query a Supabase project: list tables, run SQL, read logs and advisors, search Supabase docs, and (when allowed) manage migrations, edge functions, storage and branches. Read-only and scoped to one project by default.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/ai/supabase_mcp_server",
+      "tags": [
+        "agentic",
+        "mcp",
+        "supabase",
+        "postgres",
+        "database"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pydantic"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/supabase_mcp_server/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/supabase_mcp_server/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/supabase_mcp_server/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/supabase_mcp_server/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/supabase_mcp_server/requirements.txt",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-10",
+        "evidence": "tests/ in the component dir: the registered server command/URL for each option, env vars resolved from env_from at call time (never stored), validation, and the shared wrapper block identical across components."
+      },
+      "produces": [
+        "resource"
+      ],
+      "agent_hints": {
+        "when_to_use": "User wants an agent to explore or query a Supabase project -- 'what tables do we have', ad-hoc SQL questions, reading logs/advisors while debugging, searching Supabase docs -- or (read_only: false) to manage migrations, edge functions and branches. Registers Supabase's official MCP server resource referenced via mcp_servers: [{server_resource_key: supabase_mcp}]. Read-only and project-scoped by default.",
+        "inputs": "Env var SUPABASE_ACCESS_TOKEN (personal access token); project_ref recommended. Node.js 18+.",
+        "outputs": "MCP server resource (default key supabase_mcp): list_tables, execute_sql, get_logs, get_advisors, search_docs, and more depending on features/read_only.",
+        "side_effects": "Queries the Supabase project. With read_only: false the agent can change schema, deploy functions and manage branches.",
+        "anti_uses": "Not for scheduled loads or vector search assets (use the supabase / postgres ingestion and supabase_vector_search_asset components). Fields: `resource_key`, `project_ref`, `read_only`, `features`, `access_token_env_var`, `package_version`.",
+        "example_prompts": [
+          "Let an agent answer questions about our Supabase database",
+          "Give the debugging agent access to Supabase logs",
+          "Connect Supabase's MCP server to the agentic pipeline"
+        ],
+        "requires_resources": [],
+        "requires_pip": [
+          "dagster",
+          "pydantic"
+        ]
+      },
+      "icon": "si:supabase",
+      "keywords": [
+        "agentic",
+        "mcp",
+        "supabase",
+        "postgres",
+        "database",
+        "supabase mcp server"
+      ]
+    },
+    {
+      "id": "mongodb_mcp_server",
+      "component_type": "dagster_community_components.MongodbMcpServerComponent",
+      "name": "mongodb_mcp_server",
+      "category": "ai",
+      "description": "Registers MongoDB's official MCP server (mongodb-mcp-server) so agents can explore and query MongoDB: list databases and collections, infer schemas, find, aggregate, count and explain. Read-only by default; the connection string comes from an env var at call time.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/ai/mongodb_mcp_server",
+      "tags": [
+        "agentic",
+        "mcp",
+        "mongodb",
+        "database",
+        "nosql"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pydantic"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/mongodb_mcp_server/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/mongodb_mcp_server/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/mongodb_mcp_server/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/mongodb_mcp_server/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/mongodb_mcp_server/requirements.txt",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-10",
+        "evidence": "tests/ in the component dir: the registered server command/URL for each option, env vars resolved from env_from at call time (never stored), validation, and the shared wrapper block identical across components. A live test (MCP_WRAPPERS_LIVE=1) starts the real npx server and lists its tools (find, aggregate) -- passed on Windows with Node 24."
+      },
+      "produces": [
+        "resource"
+      ],
+      "agent_hints": {
+        "when_to_use": "User wants an agent to explore or query MongoDB / Atlas data in natural language -- list collections, infer schemas, find, aggregate, count, explain plans. Registers MongoDB's official MCP server resource referenced via mcp_servers: [{server_resource_key: mongodb_mcp}]. Read-only by default.",
+        "inputs": "Env var holding the connection string (default MDB_MCP_CONNECTION_STRING). Node.js 18+.",
+        "outputs": "MCP server resource (default key mongodb_mcp): list-databases, list-collections, collection-schema, find, aggregate, count, explain and more.",
+        "side_effects": "Queries the database. With read_only: false, insert/update/delete/drop tools are available.",
+        "anti_uses": "Not for scheduled loads into a warehouse (use the MongoDB ingestion components). Fields: `resource_key`, `connection_string_env_var`, `read_only`, `package_version`.",
+        "example_prompts": [
+          "Let an agent query our MongoDB",
+          "Give the support bot read-only access to the orders collection",
+          "Connect MongoDB's MCP server to my agent"
+        ],
+        "requires_resources": [],
+        "requires_pip": [
+          "dagster",
+          "pydantic"
+        ]
+      },
+      "icon": "si:mongodb",
+      "keywords": [
+        "agentic",
+        "mcp",
+        "mongodb",
+        "database",
+        "nosql",
+        "mongodb mcp server"
+      ]
+    },
+    {
+      "id": "mcp_toolbox_server",
+      "component_type": "dagster_community_components.McpToolboxServerComponent",
+      "name": "mcp_toolbox_server",
+      "category": "ai",
+      "description": "Registers Google's MCP Toolbox for Databases (@toolbox-sdk/server) as a stdio MCP server, with a prebuilt toolset for a database (postgres, mysql, sqlserver, bigquery, alloydb-postgres, cloud-sql-postgres, spanner, ...) or your own tools.yaml of named, parameterized SQL tools. The maintained way to give agents Postgres access now that the reference Postgres MCP server is archived.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/ai/mcp_toolbox_server",
+      "tags": [
+        "agentic",
+        "mcp",
+        "database",
+        "postgres",
+        "bigquery",
+        "sql"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pydantic"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/mcp_toolbox_server/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/mcp_toolbox_server/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/mcp_toolbox_server/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/mcp_toolbox_server/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/mcp_toolbox_server/requirements.txt",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-10",
+        "evidence": "tests/ in the component dir: the registered server command/URL for each option, env vars resolved from env_from at call time (never stored), validation, and the shared wrapper block identical across components."
+      },
+      "produces": [
+        "resource"
+      ],
+      "agent_hints": {
+        "when_to_use": "User wants an agent to query or explore a SQL database -- Postgres (the reference Postgres MCP server is archived; this is the maintained route), MySQL, SQL Server, BigQuery, AlloyDB, Cloud SQL, Spanner and more -- via Google's MCP Toolbox for Databases. prebuilt gives ready-made tools; tools_file restricts the agent to your own named, parameterized SQL tools (safest for production). Registers an MCP server resource referenced via mcp_servers: [{server_resource_key: db_toolbox}].",
+        "inputs": "Database connection env vars on the worker (postgres: POSTGRES_HOST, POSTGRES_PORT, POSTGRES_DATABASE, POSTGRES_USER, POSTGRES_PASSWORD; env_from maps other names), or a tools.yaml. Node.js 18+.",
+        "outputs": "MCP server resource (default key db_toolbox) with the prebuilt or tools.yaml tools (e.g. list_tables, execute_sql).",
+        "side_effects": "Runs SQL against the database. Prebuilt toolsets can include execute_sql -- use a read-only database user, or tools_file with only the queries you allow.",
+        "anti_uses": "Not for scheduled transforms or loads (use the SQL/warehouse components). For Supabase use supabase_mcp_server; for MongoDB use mongodb_mcp_server. Fields: `resource_key`, `prebuilt`, `prebuilt_toolset`, `tools_file`, `package_version`, `env_from`.",
+        "example_prompts": [
+          "Let my agent query our Postgres database",
+          "Give the analyst agent read access to BigQuery",
+          "Postgres MCP server for the agentic pipeline"
+        ],
+        "requires_resources": [],
+        "requires_pip": [
+          "dagster",
+          "pydantic"
+        ]
+      },
+      "icon": "Database",
+      "keywords": [
+        "agentic",
+        "mcp",
+        "database",
+        "postgres",
+        "bigquery",
+        "sql",
+        "mcp toolbox for databases"
+      ]
+    },
+    {
+      "id": "sentry_mcp_server",
+      "component_type": "dagster_community_components.SentryMcpServerComponent",
+      "name": "sentry_mcp_server",
+      "category": "ai",
+      "description": "Registers Sentry's official MCP server (@sentry/mcp-server, stdio) so agents can search issues and events, read stack traces, look up releases and projects in sentry.io or a self-hosted Sentry, authenticated with a user auth token from an env var.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/ai/sentry_mcp_server",
+      "tags": [
+        "agentic",
+        "mcp",
+        "sentry",
+        "observability",
+        "errors"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pydantic"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/sentry_mcp_server/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/sentry_mcp_server/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/sentry_mcp_server/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/sentry_mcp_server/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/sentry_mcp_server/requirements.txt",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-10",
+        "evidence": "tests/ in the component dir: the registered server command/URL for each option, env vars resolved from env_from at call time (never stored), validation, and the shared wrapper block identical across components."
+      },
+      "produces": [
+        "resource"
+      ],
+      "agent_hints": {
+        "when_to_use": "User wants an agent to investigate application errors -- search Sentry issues and events, read stack traces, compare releases -- e.g. an incident-triage tool_use_loop that checks Sentry alongside Dagster run failures, or a daily 'new errors' summary. Registers Sentry's official MCP server resource referenced via mcp_servers: [{server_resource_key: sentry_mcp}].",
+        "inputs": "Env var SENTRY_ACCESS_TOKEN (user auth token). Optional host for self-hosted Sentry. Node.js 18+.",
+        "outputs": "MCP server resource (default key sentry_mcp) exposing Sentry's tools (issues, events, projects, releases, ...).",
+        "side_effects": "Reads Sentry data; some tools can update issues or projects if the token's scopes allow.",
+        "anti_uses": "Sentry's hosted OAuth endpoint (mcp.sentry.dev) -> hosted_mcp_server. Fields: `resource_key`, `access_token_env_var`, `host`, `package_version`.",
+        "example_prompts": [
+          "Let the triage agent look at Sentry errors",
+          "Summarize new Sentry issues every morning",
+          "Connect Sentry's MCP server to my agent"
+        ],
+        "requires_resources": [],
+        "requires_pip": [
+          "dagster",
+          "pydantic"
+        ]
+      },
+      "icon": "si:sentry",
+      "keywords": [
+        "agentic",
+        "mcp",
+        "sentry",
+        "observability",
+        "errors",
+        "sentry mcp server"
+      ]
+    },
+    {
+      "id": "aws_api_mcp_server",
+      "component_type": "dagster_community_components.AwsApiMcpServerComponent",
+      "name": "aws_api_mcp_server",
+      "category": "ai",
+      "description": "Registers AWS Labs' AWS API MCP server (awslabs.aws-api-mcp-server, run with uvx) so agents can inspect and operate AWS resources through validated AWS CLI commands. Read-only by default (READ_OPERATIONS_ONLY); credentials come from the worker's normal AWS credential chain or a named profile.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/ai/aws_api_mcp_server",
+      "tags": [
+        "agentic",
+        "mcp",
+        "aws",
+        "cloud",
+        "infrastructure"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pydantic"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/aws_api_mcp_server/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/aws_api_mcp_server/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/aws_api_mcp_server/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/aws_api_mcp_server/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/aws_api_mcp_server/requirements.txt",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-10",
+        "evidence": "tests/ in the component dir: the registered server command/URL for each option, env vars resolved from env_from at call time (never stored), validation, and the shared wrapper block identical across components."
+      },
+      "produces": [
+        "resource"
+      ],
+      "agent_hints": {
+        "when_to_use": "User wants an agent to inspect or operate AWS -- 'which S3 buckets are public', 'why is this Glue job failing', cost/infra questions, incident investigation -- through AWS Labs' AWS API MCP server (validated AWS CLI commands). Read-only by default. Registers an MCP server resource referenced via mcp_servers: [{server_resource_key: aws_mcp}].",
+        "inputs": "AWS credentials on the worker (boto3 chain) or a named profile; region. uv/uvx installed.",
+        "outputs": "MCP server resource (default key aws_mcp) exposing AWS CLI command tools (suggest and call aws commands).",
+        "side_effects": "Calls AWS APIs with the worker's credentials. With read_only: false, can change resources -- IAM is the real control.",
+        "anti_uses": "Not for moving data (use the S3/Glue/Athena components). Fields: `resource_key`, `region`, `profile`, `read_only`, `require_mutation_consent`, `package_version`.",
+        "example_prompts": [
+          "Let an agent investigate our AWS account",
+          "Give the incident agent read-only AWS access",
+          "Connect the AWS MCP server to the agentic pipeline"
+        ],
+        "requires_resources": [],
+        "requires_pip": [
+          "dagster",
+          "pydantic"
+        ]
+      },
+      "icon": "si:amazonaws",
+      "keywords": [
+        "agentic",
+        "mcp",
+        "aws",
+        "cloud",
+        "infrastructure",
+        "aws api mcp server"
+      ]
+    },
+    {
+      "id": "docker_mcp_gateway",
+      "component_type": "dagster_community_components.DockerMcpGatewayComponent",
+      "name": "docker_mcp_gateway",
+      "category": "ai",
+      "description": "Registers Docker's MCP Gateway (`docker mcp gateway run`) as one stdio MCP server that fronts any servers from the Docker MCP Catalog (each running in its own container), selected by servers, a profile or a custom catalog. One resource gives an agent many vetted, isolated tool servers.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/ai/docker_mcp_gateway",
+      "tags": [
+        "agentic",
+        "mcp",
+        "docker",
+        "containers",
+        "gateway"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pydantic"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/docker_mcp_gateway/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/docker_mcp_gateway/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/docker_mcp_gateway/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/docker_mcp_gateway/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/docker_mcp_gateway/requirements.txt",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-10",
+        "evidence": "tests/ in the component dir: the registered server command/URL for each option, env vars resolved from env_from at call time (never stored), validation, and the shared wrapper block identical across components."
+      },
+      "produces": [
+        "resource"
+      ],
+      "agent_hints": {
+        "when_to_use": "User wants to give an agent several MCP servers from the Docker MCP Catalog at once, each isolated in its own container -- e.g. search + fetch + a vendor server -- through one gateway resource. Registers `docker mcp gateway run` as a stdio MCP server resource referenced via mcp_servers: [{server_resource_key: docker_mcp}].",
+        "inputs": "Docker with the MCP Toolkit / docker-mcp plugin on the worker. servers / profile / catalog. Secrets set with `docker mcp secret set`.",
+        "outputs": "MCP server resource (default key docker_mcp) exposing the tools of every selected catalog server.",
+        "side_effects": "Starts containers on the worker for each selected server; their own side effects apply.",
+        "anti_uses": "Needs a Docker daemon on the worker (not on serverless workers without Docker). For one specific vendor, its own wrapper component is simpler. Fields: `resource_key`, `servers`, `profile`, `catalog`.",
+        "example_prompts": [
+          "Give my agent the Docker MCP catalog servers",
+          "Run MCP servers in containers for the agent",
+          "Use Docker's MCP gateway"
+        ],
+        "requires_resources": [],
+        "requires_pip": [
+          "dagster",
+          "pydantic"
+        ]
+      },
+      "icon": "si:docker",
+      "keywords": [
+        "agentic",
+        "mcp",
+        "docker",
+        "containers",
+        "gateway",
+        "docker mcp gateway"
+      ]
+    },
+    {
+      "id": "kubernetes_mcp_server",
+      "component_type": "dagster_community_components.KubernetesMcpServerComponent",
+      "name": "kubernetes_mcp_server",
+      "category": "ai",
+      "description": "Registers the containers/kubernetes-mcp-server (npm kubernetes-mcp-server) so agents can inspect a Kubernetes or OpenShift cluster: list and describe resources, read pod logs and events, check node and pod usage, and (when allowed) create, update or delete. Read-only by default.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/ai/kubernetes_mcp_server",
+      "tags": [
+        "agentic",
+        "mcp",
+        "kubernetes",
+        "infrastructure",
+        "devops"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pydantic"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/kubernetes_mcp_server/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/kubernetes_mcp_server/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/kubernetes_mcp_server/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/kubernetes_mcp_server/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/kubernetes_mcp_server/requirements.txt",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-10",
+        "evidence": "tests/ in the component dir: the registered server command/URL for each option, env vars resolved from env_from at call time (never stored), validation, and the shared wrapper block identical across components."
+      },
+      "produces": [
+        "resource"
+      ],
+      "agent_hints": {
+        "when_to_use": "User wants an agent to investigate a Kubernetes/OpenShift cluster -- why a pod is crash-looping, read logs and events, check resource usage -- e.g. triaging a failed Dagster run on k8s. Registers containers/kubernetes-mcp-server as an MCP server resource referenced via mcp_servers: [{server_resource_key: kubernetes_mcp}]. Read-only by default.",
+        "inputs": "A kubeconfig on the worker (or in-cluster service account). Node.js 18+.",
+        "outputs": "MCP server resource (default key kubernetes_mcp): resource list/get, pod logs/exec/top, events, namespaces, helm and more.",
+        "side_effects": "Reads cluster state. With read_only: false, can create/update (and delete unless disable_destructive).",
+        "anti_uses": "Not for deploying Dagster itself. Fields: `resource_key`, `read_only`, `disable_destructive`, `kubeconfig`, `package_version`.",
+        "example_prompts": [
+          "Let an agent debug our Kubernetes cluster",
+          "Why are the dagster run pods failing? give the agent cluster access",
+          "Connect a Kubernetes MCP server"
+        ],
+        "requires_resources": [],
+        "requires_pip": [
+          "dagster",
+          "pydantic"
+        ]
+      },
+      "icon": "si:kubernetes",
+      "keywords": [
+        "agentic",
+        "mcp",
+        "kubernetes",
+        "infrastructure",
+        "devops",
+        "kubernetes mcp server"
       ]
     }
   ],

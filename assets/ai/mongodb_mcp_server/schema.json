@@ -1,0 +1,80 @@
+{
+  "component_type": "dagster_community_components.MongodbMcpServerComponent",
+  "description": "Registers MongoDB's official MCP server (mongodb-mcp-server) so agents can explore and query MongoDB: list databases and collections, infer schemas, find, aggregate, count and explain. Read-only by default; the connection string comes from an env var at call time.",
+  "summary": "MongoDB / Atlas databases as agent tools (find, aggregate, schema, indexes).",
+  "category": "ai",
+  "icon": "si:mongodb",
+  "tags": [
+    "agentic",
+    "mcp",
+    "mongodb",
+    "database",
+    "nosql"
+  ],
+  "x-dagster-io": {},
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Resource key agents reference via server_resource_key.",
+      "required": false,
+      "default": "mongodb_mcp"
+    },
+    "connection_string_env_var": {
+      "type": "string",
+      "label": "Connection String Env Var",
+      "description": "Env var holding the MongoDB connection string.",
+      "required": false,
+      "default": "MDB_MCP_CONNECTION_STRING",
+      "ui:widget": "env_var"
+    },
+    "read_only": {
+      "type": "boolean",
+      "label": "Read Only",
+      "description": "Only read, connect and metadata tools (--readOnly).",
+      "required": false,
+      "default": true
+    },
+    "package_version": {
+      "type": "string",
+      "label": "Package Version",
+      "description": "mongodb-mcp-server version.",
+      "required": false,
+      "default": "latest"
+    },
+    "npx_command": {
+      "type": "string",
+      "label": "Npx Command",
+      "description": "npx to run (default: found on PATH).",
+      "required": false
+    },
+    "extra_args": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Extra Args",
+      "description": "Any other server flags, passed through as-is.",
+      "required": false
+    },
+    "env": {
+      "type": "object",
+      "label": "Env",
+      "description": "Extra literal environment variables for the server process (no secrets).",
+      "required": false
+    },
+    "env_from": {
+      "type": "object",
+      "label": "Env From",
+      "description": "More env vars for the server, as {VAR_THE_SERVER_READS: VAR_ON_YOUR_WORKER}; values are read at call time.",
+      "required": false
+    },
+    "instructions": {
+      "type": "string",
+      "label": "Instructions",
+      "description": "Usage guidance appended to the system prompt of every agent that references this server.",
+      "required": false,
+      "default": "Look at collection schemas before querying. Prefer aggregate pipelines with $limit; never return whole collections."
+    }
+  }
+}

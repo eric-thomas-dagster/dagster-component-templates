@@ -1,0 +1,5 @@
+type: dagster_community_components.McpToolboxServerComponent
+attributes:
+  resource_key: "db_toolbox"
+  prebuilt: "postgres"
+  env_from: {"POSTGRES_PASSWORD": "WAREHOUSE_PG_PASSWORD"}

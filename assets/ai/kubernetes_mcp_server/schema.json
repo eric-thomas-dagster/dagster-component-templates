@@ -1,0 +1,85 @@
+{
+  "component_type": "dagster_community_components.KubernetesMcpServerComponent",
+  "description": "Registers the containers/kubernetes-mcp-server (npm kubernetes-mcp-server) so agents can inspect a Kubernetes or OpenShift cluster: list and describe resources, read pod logs and events, check node and pod usage, and (when allowed) create, update or delete. Read-only by default.",
+  "summary": "Kubernetes / OpenShift clusters as agent tools (pods, logs, events, resources), read-only by default.",
+  "category": "ai",
+  "icon": "si:kubernetes",
+  "tags": [
+    "agentic",
+    "mcp",
+    "kubernetes",
+    "infrastructure",
+    "devops"
+  ],
+  "x-dagster-io": {},
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Resource key agents reference via server_resource_key.",
+      "required": false,
+      "default": "kubernetes_mcp"
+    },
+    "read_only": {
+      "type": "boolean",
+      "label": "Read Only",
+      "description": "Only read tools (--read-only).",
+      "required": false,
+      "default": true
+    },
+    "disable_destructive": {
+      "type": "boolean",
+      "label": "Disable Destructive",
+      "description": "Allow create/update but not delete (--disable-destructive). No effect with read_only.",
+      "required": false,
+      "default": false
+    },
+    "kubeconfig": {
+      "type": "string",
+      "label": "Kubeconfig",
+      "description": "Path to a kubeconfig. Default: the worker's (KUBECONFIG / ~/.kube/config / in-cluster).",
+      "required": false
+    },
+    "package_version": {
+      "type": "string",
+      "label": "Package Version",
+      "description": "kubernetes-mcp-server version.",
+      "required": false,
+      "default": "latest"
+    },
+    "npx_command": {
+      "type": "string",
+      "label": "Npx Command",
+      "description": "npx to run (default: found on PATH).",
+      "required": false
+    },
+    "extra_args": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Extra Args",
+      "description": "Any other server flags, passed through as-is.",
+      "required": false
+    },
+    "env": {
+      "type": "object",
+      "label": "Env",
+      "description": "Extra literal environment variables for the server process (no secrets).",
+      "required": false
+    },
+    "env_from": {
+      "type": "object",
+      "label": "Env From",
+      "description": "More env vars for the server, as {VAR_THE_SERVER_READS: VAR_ON_YOUR_WORKER}; values are read at call time.",
+      "required": false
+    },
+    "instructions": {
+      "type": "string",
+      "label": "Instructions",
+      "description": "Usage guidance appended to the system prompt of every agent that references this server.",
+      "required": false,
+      "default": "Start from namespaces, events and pod status; read logs of failing pods. Don't change resources unless the user asked."
+    }
+  }
+}

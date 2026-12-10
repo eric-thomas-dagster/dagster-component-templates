@@ -1,0 +1,141 @@
+{
+  "component_type": "dagster_community_components.MarketDataIngestionComponent",
+  "description": "Historical OHLCV price bars for a list of stock/ETF symbols from Yahoo Finance (no key) or Alpaca's Market Data API, as a partition-aware DataFrame asset.",
+  "summary": "Daily or intraday stock price bars from Yahoo Finance or Alpaca.",
+  "category": "ingestion",
+  "vertical": "finance",
+  "icon": "TrendingUp",
+  "tags": [
+    "finance",
+    "market-data",
+    "stocks"
+  ],
+  "x-dagster-io": {
+    "outputs": {
+      "type": "dataframe",
+      "description": "pandas DataFrame, one row per (symbol, bar): symbol, timestamp (UTC), open, high, low, close, volume, provider."
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Name of the output asset.",
+      "required": true
+    },
+    "symbols": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Symbols",
+      "description": "Ticker symbols to fetch, e.g. [AAPL, MSFT, SPY]. A comma-separated string also works.",
+      "required": true
+    },
+    "provider": {
+      "type": "string",
+      "enum": [
+        "yfinance",
+        "alpaca"
+      ],
+      "label": "Provider",
+      "description": "Data source. yfinance: Yahoo Finance, no key needed. alpaca: Alpaca Market Data API v2, needs a key pair.",
+      "required": false,
+      "default": "yfinance"
+    },
+    "interval": {
+      "type": "string",
+      "enum": [
+        "1m",
+        "5m",
+        "15m",
+        "1h",
+        "1d",
+        "1wk"
+      ],
+      "label": "Interval",
+      "description": "Bar size. Yahoo only serves intraday bars (1m-1h) for recent history (about 7 days for 1m, 60 for 5m-1h).",
+      "required": false,
+      "default": "1d"
+    },
+    "adjust": {
+      "type": "boolean",
+      "label": "Adjust",
+      "description": "Adjust prices for splits and dividends (yfinance auto_adjust / Alpaca adjustment=all).",
+      "required": false,
+      "default": true
+    },
+    "lookback_days": {
+      "type": "integer",
+      "label": "Lookback Days",
+      "description": "Unpartitioned only: fetch bars from this many days ago up to now.",
+      "required": false,
+      "default": 30
+    },
+    "partition_type": {
+      "type": "string",
+      "label": "Partition Type",
+      "required": false,
+      "ui:widget": "select",
+      "enum": [
+        "daily",
+        "trading_days",
+        "weekly",
+        "monthly"
+      ],
+      "description": "Time partitioning. Each partition fetches exactly its own window, so backfills reproduce history. trading_days = Monday-Friday."
+    },
+    "partition_start": {
+      "description": "First partition (ISO date, e.g. 2026-01-01). Required with partition_type.",
+      "label": "Partition Start Date",
+      "required": false,
+      "type": "string"
+    },
+    "fail_on_missing_symbols": {
+      "type": "boolean",
+      "label": "Fail On Missing Symbols",
+      "description": "Fail the run if any symbol returns no bars. Off by default: weekends, holidays and halted symbols legitimately return none.",
+      "required": false,
+      "default": false
+    },
+    "alpaca_key_id_env_var": {
+      "type": "string",
+      "label": "Alpaca Key Id Env Var",
+      "description": "alpaca only: env var holding the API key id.",
+      "required": false,
+      "default": "ALPACA_API_KEY_ID",
+      "ui:widget": "env_var"
+    },
+    "alpaca_secret_key_env_var": {
+      "type": "string",
+      "label": "Alpaca Secret Key Env Var",
+      "description": "alpaca only: env var holding the API secret key.",
+      "required": false,
+      "default": "ALPACA_API_SECRET_KEY",
+      "ui:widget": "env_var"
+    },
+    "alpaca_feed": {
+      "type": "string",
+      "enum": [
+        "iex",
+        "sip"
+      ],
+      "label": "Alpaca Feed",
+      "description": "alpaca only: 'iex' (free) or 'sip' (all US exchanges, paid plan).",
+      "required": false,
+      "default": "iex"
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Asset group name.",
+      "required": false
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false
+    }
+  }
+}

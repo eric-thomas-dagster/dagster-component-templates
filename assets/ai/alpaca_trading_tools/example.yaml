@@ -1,0 +1,13 @@
+type: dagster_community_components.AlpacaTradingToolsComponent
+attributes:
+  paper: true                        # Alpaca's simulated account; paper and live keys differ
+  key_id_env_var: ALPACA_API_KEY_ID
+  secret_key_env_var: ALPACA_API_SECRET_KEY
+  allowed_symbols: [SPY, QQQ, AAPL, MSFT, NVDA]
+  max_order_notional_usd: 1000
+  max_position_notional_usd: 5000
+  max_orders_per_day: 5
+  max_daily_loss_pct: 2
+  practice_mode_env_var: TRADING_PRACTICE   # set it to 1 to check orders without sending them
+  order_log_path: data/trading/orders.jsonl
+  mcp_server_resource_key: broker_paper_mcp # use from agentic_pipeline via server_resource_key

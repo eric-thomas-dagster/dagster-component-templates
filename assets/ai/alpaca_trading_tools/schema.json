@@ -1,0 +1,159 @@
+{
+  "component_type": "dagster_community_components.AlpacaTradingToolsComponent",
+  "description": "Brokerage tools for a trading agent on Alpaca (paper by default): account, positions, quotes, bars, fills, and place/cancel orders, with risk limits (order size, position size, orders per day, daily loss, no shorting, symbol allowlist) enforced in code. Registers a resource and optionally a stdio MCP server for agentic_pipeline.",
+  "summary": "Alpaca trading tools for agents, with code-enforced risk limits.",
+  "category": "ai",
+  "vertical": "finance",
+  "icon": "CandlestickChart",
+  "tags": [
+    "agentic",
+    "finance",
+    "trading",
+    "mcp"
+  ],
+  "x-dagster-io": {},
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Resource key the toolset is registered under.",
+      "required": false,
+      "default": "alpaca_trading_tools"
+    },
+    "paper": {
+      "type": "boolean",
+      "label": "Paper",
+      "description": "Trade against Alpaca's paper (simulated) account. Set false only for real money, after a paper track record.",
+      "required": false,
+      "default": true
+    },
+    "key_id_env_var": {
+      "type": "string",
+      "label": "Key Id Env Var",
+      "description": "Env var holding the Alpaca API key id (paper and live keys differ).",
+      "required": false,
+      "default": "ALPACA_API_KEY_ID",
+      "ui:widget": "env_var"
+    },
+    "secret_key_env_var": {
+      "type": "string",
+      "label": "Secret Key Env Var",
+      "description": "Env var holding the Alpaca API secret key.",
+      "required": false,
+      "default": "ALPACA_API_SECRET_KEY",
+      "ui:widget": "env_var"
+    },
+    "allowed_symbols": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Allowed Symbols",
+      "description": "If set, place_order refuses any other symbol.",
+      "required": false
+    },
+    "max_order_notional_usd": {
+      "type": "number",
+      "label": "Max Order Notional Usd",
+      "description": "place_order refuses an order worth more than this (estimated from the latest price or limit price).",
+      "required": false,
+      "default": 1000.0
+    },
+    "max_position_notional_usd": {
+      "type": "number",
+      "label": "Max Position Notional Usd",
+      "description": "place_order refuses a buy that would take one symbol's position over this value.",
+      "required": false,
+      "default": 5000.0
+    },
+    "max_orders_per_day": {
+      "type": "integer",
+      "label": "Max Orders Per Day",
+      "description": "place_order refuses once this many orders were placed in the current US/Eastern trading day.",
+      "required": false,
+      "default": 10
+    },
+    "max_daily_loss_pct": {
+      "type": "number",
+      "label": "Max Daily Loss Pct",
+      "description": "Once equity is down this many percent vs. the last close, new buys are refused for the day. Sells are still allowed.",
+      "required": false,
+      "default": 3.0
+    },
+    "allow_short": {
+      "type": "boolean",
+      "label": "Allow Short",
+      "description": "Allow selling more shares than held (short selling).",
+      "required": false,
+      "default": false
+    },
+    "allowed_order_types": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Allowed Order Types",
+      "description": "Order types place_order accepts.",
+      "required": false,
+      "default": [
+        "market",
+        "limit"
+      ]
+    },
+    "data_feed": {
+      "type": "string",
+      "enum": [
+        "iex",
+        "sip"
+      ],
+      "label": "Data Feed",
+      "description": "Market data feed for quotes and bars: iex (free) or sip (paid plan).",
+      "required": false,
+      "default": "iex"
+    },
+    "practice_mode_env_var": {
+      "type": "string",
+      "label": "Practice Mode Env Var",
+      "description": "Env var NAME read at call time; when it holds any value except '', 0, false, no or off, place_order runs every check but submits nothing.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "order_log_path": {
+      "type": "string",
+      "label": "Order Log Path",
+      "description": "JSON-lines file every place_order / cancel_order outcome is appended to (submitted, refused, practice).",
+      "required": false
+    },
+    "allow": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Allow",
+      "description": "`f\"Hard allow-list of tools (default: all). Valid: {', '.join(ALL_TOOLS)}.\"`",
+      "required": false
+    },
+    "max_result_chars": {
+      "type": "integer",
+      "label": "Max Result Chars",
+      "description": "Upper bound on the serialized size of any tool result.",
+      "required": false,
+      "default": 20000
+    },
+    "mcp_server_resource_key": {
+      "type": "string",
+      "label": "Mcp Server Resource Key",
+      "description": "If set, ALSO registers a stdio MCP-server resource under this key (python -m this module), so a tool_use_loop / mcp_call can use it via server_resource_key.",
+      "required": false
+    },
+    "mcp_extra_env_vars": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Mcp Extra Env Vars",
+      "description": "mcp_server_resource_key only: extra env var names to pass through to the MCP server process.",
+      "required": false
+    }
+  }
+}

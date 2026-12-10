@@ -110,6 +110,15 @@ real output (no LLM call involved); skip-after-deterministic-failure, the disk c
 fail-closed-on-error, and both off-switch paths (`judge_enabled=False` and `CHECKPOINT_JUDGE_ENABLED`) are each confirmed against the real
 `_verify_all`/`_verify_judge` functions. Mocked: only the `judge_verifiers` `litellm.completion` call itself (no free/local judge backend exists).
 
+**Validated against a real multi-component deployment, not just this repo's own fixtures:** `hooli-data-eng-pipelines`' `hooli_agents` Slack
+assistant (`eric-thomas-dagster/hooli-data-eng-pipelines` PR #267) wires `CheckpointComponent` in front of a real data-answering agent, backed
+by a real `context_analyst_corpus` (`DocumentCorpusComponent` reading a GitHub-hosted business-definitions repo) and a real
+`ContextSqlToolServerComponent` reproducing numbers against a warehouse. Its own test plan replayed the checkpoint against the live context
+repo and confirmed: a correct answer is **accepted**; a number 1,000 off, a stale context commit, a wrong definition file, and an unsupported
+claim (a judge-only failure, no deterministic verifier catches it) are each **rejected, with the specific reason** -- the exact "handles
+conflicting/stale claims, doesn't just rubber-stamp a plausible-sounding answer" property a benchmark for this kind of system needs to
+demonstrate, checked against a real agent and a real warehouse rather than only this component's own constructed test fixtures.
+
 **The `question` field:** `submit_artifact`'s own tool description instructs the calling agent to submit ONLY the data-relevant question when a
 turn mixed chatter with the question (e.g. "thanks, and what was Q3 revenue by region?" → submit just "what was Q3 revenue by region?"). This is
 the primary fix — it's docs/prompt-guidance, since there's no reliable way to validate from inside a tool call whether chatter got through. On

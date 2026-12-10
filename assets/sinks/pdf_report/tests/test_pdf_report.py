@@ -35,7 +35,7 @@ def test_report_html_from_document_and_dataframe(mod):
                                content_asset_key="doc", accent="#ff6600", colors={"panel": "#fff7ed"},
                                font_family="Georgia, serif", table_title="Spend by vendor", max_table_rows=2, page_size="A4")
     html = c.report_html(DF, {"text": "```json\n" + __import__("json").dumps(DOC) + "\n```"})
-    assert "<h1>Q3 Vendor Review</h1>" in html and "Prepared for Finance" in html
+    assert "<h1>Q3 Vendor Review</h1>" in html and "eyebrow\">Prepared for Finance" in html
     assert "<strong>12%</strong>" in html and '<a href="https://example.com/x">the dashboard</a>' in html
     assert 'kpi' in html and 'tone-negative">+12%' in html
     assert 'class="sec break"' in html and "size:A4" in html and "max-width:210mm" in html

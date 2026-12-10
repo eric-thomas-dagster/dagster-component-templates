@@ -1,0 +1,224 @@
+{
+  "component_type": "dagster_community_components.VeoVideoGenerationComponent",
+  "description": "Generate one short video (MP4) per DataFrame row with Google Veo via the native google-genai SDK (Gemini API key or Vertex AI): text-to-video from a prompt column or a template filled from each row, or image-to-video from a still. Polls each long-running generation, saves the file, and returns the rows with video_path / video_status / video_error / video_prompt. A max_videos cost guard (Veo bills per second), skip_existing for re-runs, and dry_run to plan prompts without calling the API.",
+  "summary": "Short AI videos per row with Google Veo (text- or image-to-video), with a cost guard.",
+  "category": "ai",
+  "icon": "Clapperboard",
+  "tags": [
+    "video",
+    "video generation",
+    "veo",
+    "google",
+    "gemini",
+    "text to video",
+    "image to video",
+    "marketing",
+    "social"
+  ],
+  "x-dagster-io": {
+    "inputs": {
+      "type": "dataframe",
+      "required": true,
+      "description": "One row per video: prompt column or template columns, optional image path"
+    },
+    "outputs": {
+      "type": "dataframe",
+      "description": "Rows plus video_path, video_status, video_error, video_prompt"
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Output asset name.",
+      "required": true
+    },
+    "upstream_asset_key": {
+      "type": "string",
+      "label": "Upstream Asset Key",
+      "description": "Upstream DataFrame; each row (up to max_videos) becomes one video.",
+      "required": true
+    },
+    "prompt_column": {
+      "type": "string",
+      "label": "Prompt Column",
+      "description": "Column holding each row's video prompt.",
+      "required": false
+    },
+    "prompt_template": {
+      "type": "string",
+      "label": "Prompt Template",
+      "description": "Prompt built from the row's columns, e.g. 'A slow drone shot over {city} at sunset, {style}'. Used when prompt_column is not set.",
+      "required": false
+    },
+    "image_column": {
+      "type": "string",
+      "label": "Image Column",
+      "description": "Optional column with a local image path or gs:// URI to use as the first frame (image-to-video).",
+      "required": false
+    },
+    "video_model": {
+      "type": "string",
+      "label": "Video Model",
+      "description": "Veo model id, e.g. veo-3.1-generate-001 or veo-3.1-fast-generate-001.",
+      "required": false,
+      "default": "veo-3.1-generate-001"
+    },
+    "backend": {
+      "type": "string",
+      "enum": [
+        "gemini_api",
+        "vertex_ai"
+      ],
+      "label": "Backend",
+      "description": "gemini_api (an API key from Google AI Studio) or vertex_ai (application-default credentials).",
+      "required": false,
+      "default": "gemini_api"
+    },
+    "api_key_env_var": {
+      "type": "string",
+      "label": "Api Key Env Var",
+      "description": "gemini_api: env var with the API key (GOOGLE_API_KEY also works).",
+      "required": false,
+      "default": "GEMINI_API_KEY",
+      "ui:widget": "env_var"
+    },
+    "project_env_var": {
+      "type": "string",
+      "label": "Project Env Var",
+      "description": "vertex_ai: env var with the Google Cloud project id.",
+      "required": false,
+      "default": "GOOGLE_CLOUD_PROJECT",
+      "ui:widget": "env_var"
+    },
+    "location": {
+      "type": "string",
+      "label": "Location",
+      "description": "vertex_ai: region.",
+      "required": false,
+      "default": "us-central1"
+    },
+    "aspect_ratio": {
+      "type": "string",
+      "enum": [
+        "16:9",
+        "9:16"
+      ],
+      "label": "Aspect Ratio",
+      "description": "16:9 (landscape) or 9:16 (portrait, for Reels / Shorts / TikTok).",
+      "required": false,
+      "default": "16:9"
+    },
+    "duration_seconds": {
+      "type": "integer",
+      "label": "Duration Seconds",
+      "description": "Clip length in seconds (the model decides the allowed values; Veo 3.x: 4, 6 or 8).",
+      "required": false,
+      "default": 8
+    },
+    "resolution": {
+      "type": "string",
+      "enum": [
+        "720p",
+        "1080p"
+      ],
+      "label": "Resolution",
+      "description": "720p or 1080p (model default when unset).",
+      "required": false
+    },
+    "generate_audio": {
+      "type": "boolean",
+      "label": "Generate Audio",
+      "description": "Generate a soundtrack with the video (models that support it).",
+      "required": false
+    },
+    "negative_prompt": {
+      "type": "string",
+      "label": "Negative Prompt",
+      "description": "What the video should not contain, e.g. 'text overlays, logos'.",
+      "required": false
+    },
+    "enhance_prompt": {
+      "type": "boolean",
+      "label": "Enhance Prompt",
+      "description": "Let the model rewrite the prompt for better results.",
+      "required": false
+    },
+    "person_generation": {
+      "type": "string",
+      "enum": [
+        "dont_allow",
+        "allow_adult"
+      ],
+      "label": "Person Generation",
+      "description": "Whether people may appear.",
+      "required": false
+    },
+    "seed": {
+      "type": "integer",
+      "label": "Seed",
+      "description": "Fixed seed for more repeatable results.",
+      "required": false
+    },
+    "output_dir": {
+      "type": "string",
+      "label": "Output Dir",
+      "description": "Folder for the MP4 files.",
+      "required": true
+    },
+    "filename_template": {
+      "type": "string",
+      "label": "Filename Template",
+      "description": "File name per row; any column, plus {index}, e.g. '{product_id}.mp4'.",
+      "required": false,
+      "default": "{index}.mp4"
+    },
+    "max_videos": {
+      "type": "integer",
+      "label": "Max Videos",
+      "description": "Most videos generated per run (Veo is billed per second); extra rows are marked skipped_max_videos.",
+      "required": false,
+      "default": 3
+    },
+    "skip_existing": {
+      "type": "boolean",
+      "label": "Skip Existing",
+      "description": "Skip a row whose output file already exists (re-runs don't pay twice).",
+      "required": false,
+      "default": true
+    },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "Plan only: fill video_prompt and status 'dry_run' without calling the API.",
+      "required": false,
+      "default": false
+    },
+    "poll_interval_seconds": {
+      "type": "number",
+      "label": "Poll Interval Seconds",
+      "description": "Seconds between status checks on a running generation.",
+      "required": false,
+      "default": 15.0
+    },
+    "timeout_seconds": {
+      "type": "number",
+      "label": "Timeout Seconds",
+      "description": "Give up on one video after this many seconds (status 'failed').",
+      "required": false,
+      "default": 900.0
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Asset group name.",
+      "required": false
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false
+    }
+  }
+}

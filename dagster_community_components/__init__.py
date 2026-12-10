@@ -1682,6 +1682,7 @@ _CLASS_PATHS: dict[str, str] = {
     "VectorIndexSnapshotComponent": "assets/ai/vector_index_snapshot/component.py",
     "VectorStoreQueryComponent": "assets/ai/vector_store_query/component.py",
     "VectorStoreWriterComponent": "assets/ai/vector_store_writer/component.py",
+    "VeoVideoGenerationComponent": "assets/ai/veo_video_generation/component.py",
     "VercelAIGatewayAgentComponent": "assets/ai/vercel_ai_gateway_agent/component.py",
     "VercelDeploymentSensorComponent": "sensors/vercel_deployment_sensor/component.py",
     "VercelIngestionComponent": "assets/ingestion/vercel_ingestion/component.py",

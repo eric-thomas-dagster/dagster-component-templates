@@ -1,0 +1,231 @@
+"""VeoVideoGenerationComponent -- generate one short video per DataFrame row with Google's Veo.
+
+Uses the native `google-genai` SDK (Gemini API key, or Vertex AI with application-default credentials).
+Each row's prompt (a column, or a template filled from the row) starts a Veo generation; the long-running
+operation is polled until done and the MP4 is saved to output_dir. An optional image column turns a still
+(e.g. from gemini_image_generation) into the video's first frame.
+
+Video generation is billed per second of output. `max_videos` (default 3) caps how many rows one run
+generates; rows past the cap are returned with status 'skipped_max_videos', never silently dropped.
+`dry_run: true` writes the planned prompts and settings without calling the API.
+
+Output: the upstream rows plus video_path, video_status ('generated' | 'failed' | 'filtered' |
+'skipped_max_videos' | 'dry_run'), video_error and video_prompt columns.
+
+Note: OpenAI's Sora 2 video models and Videos API were shut down on 2026-09-24, so this component targets Veo.
+"""
+import os
+import re
+import time
+from typing import Any, Dict, Literal, Optional
+
+import dagster as dg
+import pandas as pd
+from pydantic import Field, model_validator
+
+
+def make_client(backend: str, api_key_env_var: str, project_env_var: str, location: str):
+    """A google-genai client for the Gemini API (API key) or Vertex AI (application-default credentials)."""
+    try:
+        from google import genai
+    except ImportError as exc:
+        raise ImportError("google-genai is required: pip install 'google-genai>=1.0'") from exc
+    if backend == "vertex_ai":
+        project = os.environ.get(project_env_var)
+        if not project:
+            raise ValueError(f"backend vertex_ai needs a Google Cloud project id in env var {project_env_var}")
+        return genai.Client(vertexai=True, project=project, location=location)
+    key = os.environ.get(api_key_env_var) or os.environ.get("GOOGLE_API_KEY")
+    if not key:
+        raise ValueError(f"{api_key_env_var} is not set (GOOGLE_API_KEY also works)")
+    return genai.Client(api_key=key)
+
+
+def _slug(text: Any) -> str:
+    return re.sub(r"[^a-zA-Z0-9_-]+", "_", str(text)).strip("_")[:80] or "video"
+
+
+class VeoVideoGenerationComponent(dg.Component, dg.Model, dg.Resolvable):
+    """Generate a short video (MP4) per DataFrame row with Google Veo: text-to-video, or image-to-video from a still."""
+
+    asset_name: str = Field(description="Output asset name.")
+    upstream_asset_key: str = Field(description="Upstream DataFrame; each row (up to max_videos) becomes one video.")
+    prompt_column: Optional[str] = Field(default=None, description="Column holding each row's video prompt.")
+    prompt_template: Optional[str] = Field(
+        default=None, description="Prompt built from the row's columns, e.g. 'A slow drone shot over {city} at sunset, {style}'. "
+                                  "Used when prompt_column is not set.")
+    image_column: Optional[str] = Field(
+        default=None, description="Optional column with a local image path or gs:// URI to use as the first frame (image-to-video).")
+    video_model: str = Field(default="veo-3.1-generate-001", description="Veo model id, e.g. veo-3.1-generate-001 or veo-3.1-fast-generate-001.")
+    backend: Literal["gemini_api", "vertex_ai"] = Field(
+        default="gemini_api", description="gemini_api (an API key from Google AI Studio) or vertex_ai (application-default credentials).")
+    api_key_env_var: str = Field(
+        default="GEMINI_API_KEY", description="gemini_api: env var with the API key (GOOGLE_API_KEY also works).",
+        json_schema_extra={"ui:widget": "env_var"})
+    project_env_var: str = Field(
+        default="GOOGLE_CLOUD_PROJECT", description="vertex_ai: env var with the Google Cloud project id.",
+        json_schema_extra={"ui:widget": "env_var"})
+    location: str = Field(default="us-central1", description="vertex_ai: region.")
+    aspect_ratio: Literal["16:9", "9:16"] = Field(default="16:9", description="16:9 (landscape) or 9:16 (portrait, for Reels / Shorts / TikTok).")
+    duration_seconds: Optional[int] = Field(default=8, description="Clip length in seconds (the model decides the allowed values; Veo 3.x: 4, 6 or 8).")
+    resolution: Optional[Literal["720p", "1080p"]] = Field(default=None, description="720p or 1080p (model default when unset).")
+    generate_audio: Optional[bool] = Field(default=None, description="Generate a soundtrack with the video (models that support it).")
+    negative_prompt: Optional[str] = Field(default=None, description="What the video should not contain, e.g. 'text overlays, logos'.")
+    enhance_prompt: Optional[bool] = Field(default=None, description="Let the model rewrite the prompt for better results.")
+    person_generation: Optional[Literal["dont_allow", "allow_adult"]] = Field(default=None, description="Whether people may appear.")
+    seed: Optional[int] = Field(default=None, description="Fixed seed for more repeatable results.")
+    output_dir: str = Field(description="Folder for the MP4 files.")
+    filename_template: str = Field(
+        default="{index}.mp4", description="File name per row; any column, plus {index}, e.g. '{product_id}.mp4'.")
+    max_videos: int = Field(default=3, description="Most videos generated per run (Veo is billed per second); extra rows are marked skipped_max_videos.")
+    skip_existing: bool = Field(default=True, description="Skip a row whose output file already exists (re-runs don't pay twice).")
+    dry_run: bool = Field(default=False, description="Plan only: fill video_prompt and status 'dry_run' without calling the API.")
+    poll_interval_seconds: float = Field(default=15.0, description="Seconds between status checks on a running generation.")
+    timeout_seconds: float = Field(default=900.0, description="Give up on one video after this many seconds (status 'failed').")
+    group_name: Optional[str] = Field(default=None, description="Asset group name.")
+    description: Optional[str] = Field(default=None, description="Asset description.")
+
+    @model_validator(mode="after")
+    def _check(self):
+        if not (self.prompt_column or self.prompt_template):
+            raise ValueError("set prompt_column or prompt_template")
+        if self.max_videos < 0:
+            raise ValueError("max_videos must be >= 0")
+        if not self.filename_template.lower().endswith(".mp4"):
+            raise ValueError("filename_template must end in .mp4")
+        return self
+
+    @classmethod
+    def get_form_config(cls):
+        from dagster.components.resolved.form_config import ComponentFormConfig
+        return ComponentFormConfig(label="Veo Video Generation", editable=True)
+
+    # ------------------------------------------------------------------ helpers
+
+    def prompt_for(self, row: Dict[str, Any]) -> str:
+        if self.prompt_column:
+            if self.prompt_column not in row:
+                raise ValueError(f"prompt_column {self.prompt_column!r} not in columns {list(row)}")
+            return str(row[self.prompt_column])
+        try:
+            return self.prompt_template.format(**row)
+        except KeyError as exc:
+            raise ValueError(f"prompt_template uses missing column {exc}; columns: {list(row)}") from exc
+
+    def path_for(self, row: Dict[str, Any], index: int) -> str:
+        try:
+            name = self.filename_template.format(index=index, **{k: _slug(v) for k, v in row.items()})
+        except KeyError as exc:
+            raise ValueError(f"filename_template uses missing column {exc}") from exc
+        return os.path.join(self.output_dir, os.path.basename(name))
+
+    def _config(self, types):
+        kw = {"number_of_videos": 1, "aspect_ratio": self.aspect_ratio}
+        for name in ("duration_seconds", "resolution", "generate_audio", "negative_prompt", "enhance_prompt", "person_generation", "seed"):
+            v = getattr(self, name)
+            if v is not None:
+                kw[name] = v
+        return types.GenerateVideosConfig(**kw)
+
+    def _image(self, types, ref: Any):
+        if ref is None or (isinstance(ref, float) and ref != ref) or not str(ref).strip():
+            return None
+        ref = str(ref).strip()
+        if ref.startswith("gs://"):
+            mime = "image/png" if ref.lower().endswith(".png") else "image/jpeg"
+            return types.Image(gcs_uri=ref, mime_type=mime)
+        if not os.path.isfile(ref):
+            raise FileNotFoundError(f"image not found: {ref}")
+        return types.Image.from_file(location=ref)
+
+    def generate_one(self, client, types, prompt: str, image_ref: Any, path: str, log=None) -> Dict[str, Any]:
+        """Start one generation, poll it, save the MP4. Returns {status, error}."""
+        kwargs: Dict[str, Any] = {"model": self.video_model, "prompt": prompt, "config": self._config(types)}
+        image = self._image(types, image_ref) if self.image_column else None
+        if image is not None:
+            kwargs["image"] = image
+        op = client.models.generate_videos(**kwargs)
+        started = time.monotonic()
+        while not getattr(op, "done", False):
+            if time.monotonic() - started > self.timeout_seconds:
+                return {"status": "failed", "error": f"timed out after {self.timeout_seconds:.0f}s"}
+            time.sleep(self.poll_interval_seconds)
+            op = client.operations.get(op)
+        if getattr(op, "error", None):
+            return {"status": "failed", "error": str(op.error)}
+        resp = getattr(op, "response", None) or getattr(op, "result", None)
+        videos = list(getattr(resp, "generated_videos", None) or [])
+        if not videos:
+            reasons = getattr(resp, "rai_media_filtered_reasons", None) or []
+            return {"status": "filtered", "error": "; ".join(reasons) or "no video returned"}
+        video = videos[0].video
+        if getattr(video, "video_bytes", None) is None:
+            if self.backend != "gemini_api":
+                return {"status": "failed", "error": f"Veo returned no video bytes (uri: {getattr(video, 'uri', None)})"}
+            client.files.download(file=video)  # the Gemini API returns a URI; this fills video_bytes
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        video.save(path)
+        return {"status": "generated", "error": None}
+
+    def run(self, df: pd.DataFrame, client=None, log=None) -> pd.DataFrame:
+        """Generate videos for df's rows; usable without Dagster (pass a client to test)."""
+        out = df.copy().reset_index(drop=True)
+        cols = {"video_path": [], "video_status": [], "video_error": [], "video_prompt": []}
+        made = 0
+        types = None
+        for i, row in enumerate(out.to_dict(orient="records")):
+            prompt = self.prompt_for(row)
+            path = self.path_for(row, i)
+            cols["video_prompt"].append(prompt)
+            if self.dry_run:
+                status, err, p = "dry_run", None, None
+            elif self.skip_existing and os.path.isfile(path):
+                status, err, p = "generated", None, path
+            elif made >= self.max_videos:
+                status, err, p = "skipped_max_videos", f"max_videos={self.max_videos} reached", None
+            else:
+                if client is None:
+                    client = make_client(self.backend, self.api_key_env_var, self.project_env_var, self.location)
+                if types is None:
+                    from google.genai import types as _types
+                    types = _types
+                made += 1
+                try:
+                    res = self.generate_one(client, types, prompt, row.get(self.image_column) if self.image_column else None, path, log)
+                except Exception as exc:  # one bad row must not lose the others
+                    res = {"status": "failed", "error": f"{type(exc).__name__}: {exc}"}
+                status, err = res["status"], res["error"]
+                p = path if status == "generated" else None
+                if log:
+                    log.info(f"row {i}: {status}{' - ' + err if err else ''}")
+            cols["video_path"].append(p)
+            cols["video_status"].append(status)
+            cols["video_error"].append(err)
+        for k, v in cols.items():
+            out[k] = v
+        return out
+
+    def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        component = self
+
+        @dg.asset(name=self.asset_name, ins={"upstream": dg.AssetIn(key=dg.AssetKey.from_user_string(self.upstream_asset_key))},
+                  group_name=self.group_name, kinds={"google", "video"},
+                  description=self.description or f"Veo videos ({self.video_model}) written to {self.output_dir}.")
+        def _videos(context: dg.AssetExecutionContext, upstream: Any) -> pd.DataFrame:
+            if isinstance(upstream, list):
+                upstream = pd.DataFrame(upstream)
+            if not isinstance(upstream, pd.DataFrame):
+                raise TypeError(f"upstream must be a DataFrame, got {type(upstream).__name__}")
+            df = component.run(upstream, log=context.log)
+            counts = df["video_status"].value_counts().to_dict()
+            context.add_output_metadata({
+                "videos_generated": int(counts.get("generated", 0)), "status_counts": dg.MetadataValue.json(counts),
+                "output_dir": dg.MetadataValue.path(os.path.abspath(component.output_dir)),
+                "model": component.video_model, "dry_run": component.dry_run,
+            })
+            failed = int(counts.get("failed", 0))
+            if failed and failed == len(df) - int(counts.get("skipped_max_videos", 0)) and not component.dry_run:
+                raise RuntimeError(f"every attempted video failed: {df['video_error'].dropna().iloc[0]}")
+            return df
+
+        return dg.Definitions(assets=[_videos])

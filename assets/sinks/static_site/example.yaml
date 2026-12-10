@@ -1,0 +1,20 @@
+type: dagster_community_components.StaticSiteComponent
+attributes:
+  asset_name: camp_directory_site
+  site_type: directory
+  output_dir: out/camps_site
+  upstream_asset_key: camps
+  columns: {title: name, image: photo_url, url: website}
+  site_title: Bay Area Summer Camps
+  tagline: Updated daily
+  intro: Every camp with open spots this summer.
+  noun: camps
+  filters: [category, city]
+  sort_by: [rating, price]
+  fields: [price, weeks, rating]
+  detail_pages: true
+  theme: auto
+  theme_toggle: true
+  accent: "#0f766e"
+  base_url: https://example.github.io/camps/
+  group_name: camps_site

@@ -108,6 +108,192 @@
       "label": "Mcp Extra Env Vars",
       "description": "mcp_server_resource_key only. Extra env var NAMES to copy into the spawned MCP server's env.",
       "required": false
+    },
+    "snowflake_account_env_var": {
+      "type": "string",
+      "label": "Snowflake Account Env Var",
+      "description": "warehouse='snowflake': env var holding the account identifier.",
+      "required": false
+    },
+    "snowflake_user_env_var": {
+      "type": "string",
+      "label": "Snowflake User Env Var",
+      "description": "warehouse='snowflake': env var holding the username.",
+      "required": false
+    },
+    "snowflake_password_env_var": {
+      "type": "string",
+      "label": "Snowflake Password Env Var",
+      "description": "warehouse='snowflake': env var holding the password.",
+      "required": false
+    },
+    "snowflake_database": {
+      "type": "string",
+      "label": "Snowflake Database",
+      "description": "warehouse='snowflake': database name.",
+      "required": false
+    },
+    "snowflake_schema": {
+      "type": "string",
+      "label": "Snowflake Schema",
+      "description": "warehouse='snowflake': schema name.",
+      "required": false
+    },
+    "snowflake_warehouse": {
+      "type": "string",
+      "label": "Snowflake Warehouse",
+      "description": "warehouse='snowflake': virtual warehouse. Uses the user default if unset.",
+      "required": false
+    },
+    "bigquery_project_id": {
+      "type": "string",
+      "label": "Bigquery Project Id",
+      "description": "warehouse='bigquery': GCP project for the job. Defaults to the ambient credentials' project.",
+      "required": false
+    },
+    "databricks_host_env_var": {
+      "type": "string",
+      "label": "Databricks Host Env Var",
+      "description": "warehouse='databricks': env var holding the workspace URL.",
+      "required": false
+    },
+    "databricks_token_env_var": {
+      "type": "string",
+      "label": "Databricks Token Env Var",
+      "description": "warehouse='databricks': env var holding a personal access token.",
+      "required": false
+    },
+    "databricks_http_path": {
+      "type": "string",
+      "label": "Databricks Http Path",
+      "description": "warehouse='databricks': SQL warehouse HTTP path, e.g. /sql/1.0/warehouses/<id>.",
+      "required": false
+    },
+    "postgresql_host_env_var": {
+      "type": "string",
+      "label": "Postgresql Host Env Var",
+      "description": "warehouse='postgresql': env var holding the host.",
+      "required": false
+    },
+    "postgresql_port": {
+      "type": "integer",
+      "label": "Postgresql Port",
+      "description": "warehouse='postgresql': port. Default 5432.",
+      "required": false
+    },
+    "postgresql_database": {
+      "type": "string",
+      "label": "Postgresql Database",
+      "description": "warehouse='postgresql': database name.",
+      "required": false
+    },
+    "postgresql_user_env_var": {
+      "type": "string",
+      "label": "Postgresql User Env Var",
+      "description": "warehouse='postgresql': env var holding the username.",
+      "required": false
+    },
+    "postgresql_password_env_var": {
+      "type": "string",
+      "label": "Postgresql Password Env Var",
+      "description": "warehouse='postgresql': env var holding the password.",
+      "required": false
+    },
+    "redshift_host_env_var": {
+      "type": "string",
+      "label": "Redshift Host Env Var",
+      "description": "warehouse='redshift': env var holding the cluster endpoint. Redshift is Postgres-wire-compatible -- connects via the same psycopg2 driver this repo's dataframe_to_redshift already uses.",
+      "required": false
+    },
+    "redshift_port": {
+      "type": "integer",
+      "label": "Redshift Port",
+      "description": "warehouse='redshift': port. Default 5439.",
+      "required": false
+    },
+    "redshift_database": {
+      "type": "string",
+      "label": "Redshift Database",
+      "description": "warehouse='redshift': database name.",
+      "required": false
+    },
+    "redshift_user_env_var": {
+      "type": "string",
+      "label": "Redshift User Env Var",
+      "description": "warehouse='redshift': env var holding the username.",
+      "required": false
+    },
+    "redshift_password_env_var": {
+      "type": "string",
+      "label": "Redshift Password Env Var",
+      "description": "warehouse='redshift': env var holding the password.",
+      "required": false
+    },
+    "trino_host_env_var": {
+      "type": "string",
+      "label": "Trino Host Env Var",
+      "description": "warehouse='trino': env var holding the coordinator host.",
+      "required": false
+    },
+    "trino_port": {
+      "type": "integer",
+      "label": "Trino Port",
+      "description": "warehouse='trino': port. Default 8080.",
+      "required": false
+    },
+    "trino_user_env_var": {
+      "type": "string",
+      "label": "Trino User Env Var",
+      "description": "warehouse='trino': env var holding the username.",
+      "required": false
+    },
+    "trino_catalog": {
+      "type": "string",
+      "label": "Trino Catalog",
+      "description": "warehouse='trino': catalog name.",
+      "required": false
+    },
+    "trino_schema": {
+      "type": "string",
+      "label": "Trino Schema",
+      "description": "warehouse='trino': schema name.",
+      "required": false
+    },
+    "trino_http_scheme": {
+      "type": "string",
+      "label": "Trino Http Scheme",
+      "description": "warehouse='trino': 'http' or 'https'.",
+      "required": false
+    },
+    "athena_s3_staging_dir": {
+      "type": "string",
+      "label": "Athena S3 Staging Dir",
+      "description": "warehouse='athena': s3:// path Athena writes query results to.",
+      "required": false
+    },
+    "athena_region_env_var": {
+      "type": "string",
+      "label": "Athena Region Env Var",
+      "description": "warehouse='athena': env var holding the AWS region.",
+      "required": false
+    },
+    "athena_work_group": {
+      "type": "string",
+      "label": "Athena Work Group",
+      "description": "warehouse='athena': Athena workgroup.",
+      "required": false
+    },
+    "motherduck_database": {
+      "type": "string",
+      "label": "Motherduck Database",
+      "description": "warehouse='motherduck': database name within your MotherDuck account.",
+      "required": false
+    },
+    "motherduck_token_env_var": {
+      "type": "string",
+      "label": "Motherduck Token Env Var",
+      "description": "warehouse='motherduck': env var holding the MotherDuck service token.",
+      "required": false
     }
   }
 }

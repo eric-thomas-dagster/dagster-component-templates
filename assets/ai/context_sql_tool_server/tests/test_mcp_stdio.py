@@ -1,9 +1,12 @@
 """Launch component.py as a real stdio MCP server and call it through a real MCP client -- exactly how
 an mcp_servers-aware component spawns one in production. Same convention as
-assets/ai/github_pr_tools/tests/test_mcp_stdio.py. Uses context_local_dir + duckdb_path (the only backend
-combination main() supports standalone) against a tiny real fixture -- no network, no live warehouse."""
+assets/ai/github_pr_tools/tests/test_mcp_stdio.py. Uses context_local_dir + duckdb_path against a tiny
+real fixture -- no network, no live warehouse. (`warehouse` is main()'s OTHER standalone-capable backend,
+but every one of its 8 drivers needs a live/credentialed server to actually connect -- its env-var
+validation is covered directly in test_main_warehouse_env_var_validation below instead.)"""
 import asyncio
 import os
+import subprocess
 import sys
 
 import duckdb
@@ -64,3 +67,23 @@ def test_stdio_server_rejected_sql_is_a_real_isError_result(fixture_env):
     result = _run(body, env=fixture_env)
     assert getattr(result, "is_error", None) or getattr(result, "isError", None)
     assert "not defined in context" in result.content[0].text
+
+
+def test_main_warehouse_env_var_validation(tmp_path):
+    """main() must refuse to start (fail fast, before ever touching stdio) when neither or both of
+    DUCKDB_PATH / WAREHOUSE_CFG_JSON are set -- run as a real subprocess (not an in-process call,
+    since main() otherwise blocks forever on stdio) and confirmed via its exit code + stderr, not a
+    live MCP handshake (no credentialed warehouse is available in this test environment)."""
+    context_dir = tmp_path / "context"
+    (context_dir / "tables").mkdir(parents=True)
+    base_env = {**os.environ, "CONTEXT_SQL_TOOL_SERVER_CONTEXT_LOCAL_DIR": str(context_dir)}
+
+    neither = subprocess.run([sys.executable, SERVER], env=base_env, capture_output=True, text=True, timeout=15)
+    assert neither.returncode != 0
+    assert "exactly one" in neither.stderr
+
+    both_env = {**base_env, "CONTEXT_SQL_TOOL_SERVER_DUCKDB_PATH": str(tmp_path / "x.db"),
+                "CONTEXT_SQL_TOOL_SERVER_WAREHOUSE_CFG_JSON": '{"warehouse": "motherduck"}'}
+    both = subprocess.run([sys.executable, SERVER], env=both_env, capture_output=True, text=True, timeout=15)
+    assert both.returncode != 0
+    assert "exactly one" in both.stderr

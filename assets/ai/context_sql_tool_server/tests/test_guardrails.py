@@ -179,3 +179,34 @@ class TestRequiredFilterRewrite:
         r = validate(mod, "select order_id from orders", tables)
         assert r["error"] is None
         assert "WHERE" not in r["sql"]
+
+
+class TestDialectAwareGuardrail:
+    """`_sql_validate_and_rewrite(..., dialect=...)` exercised against each REAL sqlglot dialect the
+    `warehouse` field now supports -- not just the default 'duckdb' every earlier test above implicitly
+    uses. Confirms the guardrail's own logic (hidden-column rejection, select-* ban, required_filter
+    rewrite) isn't accidentally duckdb-syntax-specific."""
+
+    @pytest.mark.parametrize("dialect", ["snowflake", "bigquery", "databricks", "redshift", "postgres", "trino", "duckdb"])
+    def test_hidden_column_rejected_under_every_dialect(self, mod, tables, dialect):
+        r = mod._sql_validate_and_rewrite("select internal_notes from orders", tables, dialect=dialect)
+        assert r["error"] is not None
+        assert "hidden" in r["error"]
+
+    @pytest.mark.parametrize("dialect", ["snowflake", "bigquery", "databricks", "redshift", "postgres", "trino", "duckdb"])
+    def test_non_select_statement_rejected_under_every_dialect(self, mod, tables, dialect):
+        r = mod._sql_validate_and_rewrite("delete from orders", tables, dialect=dialect)
+        assert r["error"] is not None
+
+    @pytest.mark.parametrize("dialect", ["snowflake", "bigquery", "databricks", "redshift", "postgres", "trino", "duckdb"])
+    def test_required_filter_rewrite_applies_under_every_dialect(self, mod, tables, dialect):
+        r = mod._sql_validate_and_rewrite("select * from secure_orders", tables, dialect=dialect)
+        assert r["error"] is None
+        assert "tenant_id = 1" in r["sql"]
+
+    def test_warehouse_sqlglot_dialect_map_matches_real_sqlglot_dialects(self, mod):
+        import sqlglot
+        for warehouse, dialect in mod._WAREHOUSE_SQLGLOT_DIALECT.items():
+            # Every mapped dialect name must actually be one sqlglot accepts -- this would raise if a
+            # name were mistyped (e.g. 'postgresql' instead of 'postgres').
+            sqlglot.parse_one("SELECT 1", dialect=dialect)

@@ -68,9 +68,10 @@ Every parsed doc gets `_source` set to its own path -- this becomes `run_metric`
 
 Set exactly one of:
 - `duckdb_path` -- a DuckDB file, opened `duckdb.connect(path, read_only=True, config={"enable_external_access": False})`: no writes, no external file/HTTP access from SQL even if a query could otherwise reach it.
-- `sql_resource_key` -- the key of an **existing registered resource** exposing `.get_connection()` (a DBAPI connection, same contract `sql_asset`'s own `resource_key` uses -- matches `postgres_resource`, `mysql_resource`, `databricks_sql_resource`, `mssql_resource`, `duckdb_resource`, and friends) or `.get_engine()` (a SQLAlchemy engine, e.g. `sql_url_resource`). Using `sql_resource_key` means this component's `required_resource_keys` names it -- Dagster's own hard requirement for reading a resource dynamically by name -- so a project that hasn't registered that resource yet can't load until it is.
+- `sql_resource_key` -- the key of an **existing registered resource** exposing `.get_connection()` (a DBAPI connection, same contract `sql_asset`'s own `resource_key` uses -- matches `postgres_resource`, `mysql_resource`, `databricks_sql_resource`, `mssql_resource`, `duckdb_resource`, and friends) or `.get_engine()` (a SQLAlchemy engine, e.g. `sql_url_resource`). Using `sql_resource_key` means this component's `required_resource_keys` names it -- Dagster's own hard requirement for reading a resource dynamically by name -- so a project that hasn't registered that resource yet can't load until it is. **Needs a Dagster run to resolve** -- can't be used from the standalone MCP server (see "MCP server mode" below); use `warehouse` there instead.
+- `warehouse` -- connects directly to `snowflake` / `bigquery` / `athena` / `redshift` / `databricks` / `postgresql` / `trino` / `motherduck`, with that warehouse's own `{warehouse}_*` fields (credentials always env-var-indirected, never a plain-text field -- see each field's own description). Needs **no Dagster resource system at all**, so unlike `sql_resource_key` it works from the standalone MCP server subprocess too. Redshift reuses the same `psycopg2` driver as `postgresql` (Redshift is Postgres-wire-compatible, and the same driver this repo's own `dataframe_to_redshift` already uses) rather than a second Postgres-family driver. Athena has no dedicated sqlglot dialect; its guardrail parsing uses `trino` (Presto/Trino-compatible SQL), the closest real match. MotherDuck connects through the same `duckdb` package `duckdb_path` already uses, via a `md:<database>?motherduck_token=<token>` connection string.
 
-**SQL dialect note:** the guardrail always parses with `sqlglot(dialect="duckdb")`, regardless of which backend actually runs the (rewritten) SQL. Write context `sql`/`required_filter`/`expression`/`filter` text that's valid DuckDB SQL even when `sql_resource_key` points at a different warehouse (e.g. Postgres) -- there's no cross-dialect translation here. Most everyday SELECT SQL is identical across dialects; dialect-specific functions are the actual risk.
+**SQL dialect note:** `warehouse` parses the guardrail with the REAL matching sqlglot dialect (`snowflake`/`bigquery`/`databricks`/`redshift`/`postgres`/`trino` natively, `duckdb` for `motherduck`, `trino` for `athena`). `sql_resource_key` still always parses with `sqlglot(dialect="duckdb")` regardless of which backend actually runs the (rewritten) SQL -- that one limitation isn't closed by this build. Write context `sql`/`required_filter`/`expression`/`filter` text that's valid DuckDB SQL when using `sql_resource_key` against a different warehouse (e.g. Postgres) -- there's no cross-dialect translation there. Most everyday SELECT SQL is identical across dialects; dialect-specific functions are the actual risk.
 
 ## Guardrails (`sqlglot`, pinned `>=28.0.0,<31`)
 
@@ -92,7 +93,7 @@ Failures come back as `{"error": "..."}` from `call()`, never an exception.
 
 ## MCP server mode
 
-Same dual-mode shape as `github_pr_tools`/`agentic_pipeline_authoring_tools`: `component.py` is itself a stdio MCP server (`pip install mcp`; verified with mcp 1.30.0 and 2.3.0) -- **`duckdb_path` backend only**. A standalone subprocess has no Dagster resource system to resolve `sql_resource_key` against, so `mcp_server_resource_key` and `sql_resource_key` are mutually exclusive (enforced at config-validation time).
+Same dual-mode shape as `github_pr_tools`/`agentic_pipeline_authoring_tools`: `component.py` is itself a stdio MCP server (`pip install mcp`; verified with mcp 1.30.0 and 2.3.0) -- **`duckdb_path` or `warehouse` backend only**. A standalone subprocess has no Dagster resource system to resolve `sql_resource_key` against, so `mcp_server_resource_key` and `sql_resource_key` are mutually exclusive (enforced at config-validation time); `warehouse` has no such restriction, since it needs no Dagster resource system in the first place. `build_defs` passes `warehouse`'s own config through to the spawned subprocess as `CONTEXT_SQL_TOOL_SERVER_WAREHOUSE_CFG_JSON` (one JSON object holding the warehouse type and its connection fields -- the credential fields inside it are env var NAMES, resolved from the environment at connect time, same as everywhere else in this component, never literal secrets), with every one of its `*_env_var` fields' real env vars passed through to the subprocess's environment automatically.
 
 ```bash
 export CONTEXT_SQL_TOOL_SERVER_CONTEXT_REPO=your-org/your-context-repo
@@ -138,6 +139,7 @@ Every query result includes `context_sha`: a 7-char short SHA of the context rep
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `resource_key` | `str` | `"context_sql_tool_server"` | Resource key the toolset is registered under. |
+| `warehouse` | `Literal['snowflake', 'bigquery', 'athena', 'redshift', 'dat…` | — | Connect directly to a warehouse, needing no Dagster resource system -- unlike sql_resource_key, this DOES work from the standalone MCP server subprocess. Set exactly one of duckdb_path / sql_resource_key / warehouse, plu… _(full docs in schema.json + component README)_ |
 
 ### Other
 
@@ -153,9 +155,40 @@ Every query result includes `context_sha`: a 7-char short SHA of the context rep
 | `duckdb_path` | `str` | — | Path to a DuckDB database file, opened read-only (duckdb.connect(path, read_only=True, config={'enable_external_access': False})) -- no writes, no external file/HTTP access from SQL even if a query could otherwise reach… _(full docs in schema.json + component README)_ |
 | `seed_on_missing` | `Dict[str, List[Dict[str, Any]]]` | — | duckdb_path only. {table_name: [row dicts]} to build the file with if it doesn't exist yet when this starts, instead of failing -- e.g. on Dagster+ Hybrid, a run pod that hasn't run a real seed/build asset first (such as… _(full docs in schema.json + component README)_ |
 | `sql_resource_key` | `str` | — | Key of an existing registered resource exposing .get_connection() (a DBAPI connection, directly or via its own @contextmanager -- same contract as sql_asset's resource_key) or .get_engine() (a SQLAlchemy engine, e.g. sql… _(full docs in schema.json + component README)_ |
+| `snowflake_account_env_var` | `str` | `"SNOWFLAKE_ACCOUNT"` | warehouse='snowflake': env var holding the account identifier. |
+| `snowflake_user_env_var` | `str` | `"SNOWFLAKE_USER"` | warehouse='snowflake': env var holding the username. |
+| `snowflake_password_env_var` | `str` | `"SNOWFLAKE_PASSWORD"` | warehouse='snowflake': env var holding the password. |
+| `snowflake_database` | `str` | — | warehouse='snowflake': database name. |
+| `snowflake_schema` | `str` | — | warehouse='snowflake': schema name. |
+| `snowflake_warehouse` | `str` | — | warehouse='snowflake': virtual warehouse. Uses the user default if unset. |
+| `bigquery_project_id` | `str` | — | warehouse='bigquery': GCP project for the job. Defaults to the ambient credentials' project. |
+| `databricks_host_env_var` | `str` | `"DATABRICKS_HOST"` | warehouse='databricks': env var holding the workspace URL. |
+| `databricks_token_env_var` | `str` | `"DATABRICKS_TOKEN"` | warehouse='databricks': env var holding a personal access token. |
+| `databricks_http_path` | `str` | — | warehouse='databricks': SQL warehouse HTTP path, e.g. /sql/1.0/warehouses/<id>. |
+| `postgresql_host_env_var` | `str` | `"POSTGRESQL_HOST"` | warehouse='postgresql': env var holding the host. |
+| `postgresql_port` | `int` | — | warehouse='postgresql': port. Default 5432. |
+| `postgresql_database` | `str` | — | warehouse='postgresql': database name. |
+| `postgresql_user_env_var` | `str` | `"POSTGRESQL_USER"` | warehouse='postgresql': env var holding the username. |
+| `postgresql_password_env_var` | `str` | `"POSTGRESQL_PASSWORD"` | warehouse='postgresql': env var holding the password. |
+| `redshift_host_env_var` | `str` | `"REDSHIFT_HOST"` | warehouse='redshift': env var holding the cluster endpoint. Redshift is Postgres-wire-compatible -- connects via the same psycopg2 driver this repo's dataframe_to_redshift already uses. |
+| `redshift_port` | `int` | — | warehouse='redshift': port. Default 5439. |
+| `redshift_database` | `str` | — | warehouse='redshift': database name. |
+| `redshift_user_env_var` | `str` | `"REDSHIFT_USER"` | warehouse='redshift': env var holding the username. |
+| `redshift_password_env_var` | `str` | `"REDSHIFT_PASSWORD"` | warehouse='redshift': env var holding the password. |
+| `trino_host_env_var` | `str` | `"TRINO_HOST"` | warehouse='trino': env var holding the coordinator host. |
+| `trino_port` | `int` | — | warehouse='trino': port. Default 8080. |
+| `trino_user_env_var` | `str` | `"TRINO_USER"` | warehouse='trino': env var holding the username. |
+| `trino_catalog` | `str` | — | warehouse='trino': catalog name. |
+| `trino_schema` | `str` | — | warehouse='trino': schema name. |
+| `trino_http_scheme` | `str` | `"https"` | warehouse='trino': 'http' or 'https'. |
+| `athena_s3_staging_dir` | `str` | — | warehouse='athena': s3:// path Athena writes query results to. |
+| `athena_region_env_var` | `str` | `"AWS_REGION"` | warehouse='athena': env var holding the AWS region. |
+| `athena_work_group` | `str` | — | warehouse='athena': Athena workgroup. |
+| `motherduck_database` | `str` | — | warehouse='motherduck': database name within your MotherDuck account. |
+| `motherduck_token_env_var` | `str` | `"MOTHERDUCK_TOKEN"` | warehouse='motherduck': env var holding the MotherDuck service token. |
 | `allow` | `List[str]` | — | `f"Hard allow-list of tools (default: all). Valid: {', '.join(ALL_TOOLS)}."` |
 | `max_result_chars` | `int` | `20000` | Upper bound on the serialized size of any tool result. |
-| `mcp_server_resource_key` | `str` | — | If set, ALSO registers a stdio MCP-server-shaped resource under this key (python -m this module). Requires duckdb_path (not sql_resource_key) -- a standalone subprocess has no Dagster resource system to resolve sql_resou… _(full docs in schema.json + component README)_ |
+| `mcp_server_resource_key` | `str` | — | If set, ALSO registers a stdio MCP-server-shaped resource under this key (python -m this module). Requires duckdb_path or warehouse (not sql_resource_key) -- a standalone subprocess has no Dagster resource system to reso… _(full docs in schema.json + component README)_ |
 | `mcp_extra_env_vars` | `List[str]` | — | mcp_server_resource_key only. Extra env var NAMES to copy into the spawned MCP server's env (context_github_token_env_var, if set, is always passed through). |
 
 [//]: # (FIELDS:END)

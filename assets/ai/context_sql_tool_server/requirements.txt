@@ -8,3 +8,12 @@ duckdb
 # only for the stdio MCP server entrypoint (python -m <module>); verified with mcp 1.30.0 and 2.3.0. The
 # in-process resource + tool calls do not need it
 mcp>=1.30,<3
+
+# only needed for the `warehouse` field's matching value -- install just the one(s) you use.
+# snowflake-connector-python   # warehouse='snowflake'
+# google-cloud-bigquery        # warehouse='bigquery'
+# databricks-sql-connector     # warehouse='databricks'
+# psycopg2-binary              # warehouse='postgresql' or 'redshift' (Redshift is Postgres-wire-compatible)
+# trino                        # warehouse='trino'
+# pyathena                     # warehouse='athena'
+# (warehouse='motherduck' needs only the `duckdb` package already required above)

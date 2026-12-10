@@ -237,7 +237,14 @@ Added to the `attributes:` of the knowledge_graph_builder YAML above:
   for a provider path not exercised against a live server in this repo's
   own tests). `entities_with_fields_count` is reported in materialization
   metadata, and `knowledge_graph_search_server`'s `get_entity`/
-  `search_entities` surface `fields` on every entity.
+  `search_entities` surface `fields` on every entity. `timestamp_column`
+  (optional, same column a prior `detect_conflicts` step may already use):
+  read per mention and persisted onto every edge's new `timestamps` array
+  (its "valid_at"); when unset, every mention still gets a timestamp --
+  this write's own wall-clock time (its "created_at"). This is what lets a
+  later `detect_conflicts` run, or a live `knowledge_graph_capture_server`
+  call given an explicit `valid_at`, tell `'current'` from `'superseded'`
+  instead of only `'majority'`/`'minority'`.
 - **`provider: rdflib`** (quick, write-only addition -- `pip install rdflib`):
   real RDF (Turtle) at `path` instead of a property graph. `extract`'s native
   triples are already RDF-shaped (subject, relation, object); this provider

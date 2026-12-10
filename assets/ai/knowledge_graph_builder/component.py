@@ -1902,6 +1902,7 @@ def _normalize_entity_key(name: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", "", str(name).lower())).strip()
 
 
+# BEGIN embed-helpers (keep byte-identical across files -- see tests/test_knowledge_graph_helpers_drift.py)
 def _embed_texts(texts: List[str], provider: str, model: Optional[str], api_key_env_var: Optional[str]) -> List[List[float]]:
     if provider == "sentence_transformers":
         from sentence_transformers import SentenceTransformer
@@ -1922,6 +1923,7 @@ def _embed_texts(texts: List[str], provider: str, model: Optional[str], api_key_
         resp = litellm.embedding(model=model or "text-embedding-3-small", input=texts, api_key=api_key)
         return [d["embedding"] for d in resp.data]
     raise ValueError(f"resolve op: unsupported embed_provider {provider!r}. Valid: sentence_transformers, openai, cohere, litellm.")
+# END embed-helpers
 
 
 def _llm_adjudicate_merge(name_a: str, name_b: str, entity_type: Optional[str], model: str, api_key_env_var: Optional[str]) -> bool:
@@ -1936,11 +1938,13 @@ def _llm_adjudicate_merge(name_a: str, name_b: str, entity_type: Optional[str], 
     return "yes" in (resp.choices[0].message.content or "").strip().lower()
 
 
+# BEGIN cosine-helper (keep byte-identical across files -- see tests/test_knowledge_graph_helpers_drift.py)
 def _cosine(a: List[float], b: List[float]) -> float:
     import math
     dot = sum(x * y for x, y in zip(a, b))
     na, nb = math.sqrt(sum(x * x for x in a)) or 1.0, math.sqrt(sum(y * y for y in b)) or 1.0
     return dot / (na * nb)
+# END cosine-helper
 
 
 def _append_review_jsonl(path: str, record: Dict[str, Any]) -> None:
@@ -2679,11 +2683,15 @@ def _do_write_graph(df: pd.DataFrame, step: dict, id_column: str, context, parti
     has_conflict_cols = "conflict_status" in df.columns
     conflict_groups_seen: set = set()
     conflicting_edge_keys: set = set()
+    timestamp_column = step.get("timestamp_column")
+    if timestamp_column is not None and timestamp_column not in df.columns:
+        raise ValueError(f"write_graph op: timestamp_column={timestamp_column!r} not in upstream columns: {list(df.columns)}")
+    now_iso = datetime.now(timezone.utc).isoformat()
     for _, row in df.iterrows():
         s, r, o = row["subject"], row["relation"], row["object"]
         key = (s, r, o)
         e = edges.setdefault(key, {"confidence": None, "mention_count": 0, "chunk_ids": [], "source_ids": [], "content_hashes": [], "evidences": [],
-                                    "conflict_group_id": None, "conflict_status": None, "competing_objects": None})
+                                    "timestamps": [], "conflict_group_id": None, "conflict_status": None, "competing_objects": None})
         e["mention_count"] += 1
         conf = row.get("confidence")
         if conf is not None and (e["confidence"] is None or conf > e["confidence"]):
@@ -2694,6 +2702,18 @@ def _do_write_graph(df: pd.DataFrame, step: dict, id_column: str, context, parti
             e["source_ids"].append(sid)
             e["content_hashes"].append(chash)
             e["evidences"].append((str(ev)[:500] if ev is not None else None))
+        # `timestamps` is a parallel array like the others above, but it is NEVER left empty: a
+        # value is recorded for every mention, column-supplied ("valid_at" -- when the fact was
+        # actually true/relevant) when timestamp_column is set, else this write's own wall-clock
+        # time ("created_at" -- when it was recorded). This is what lets detect_conflicts and a
+        # live capture later tell 'current'/'superseded' apart instead of only 'majority'/
+        # 'minority' -- see the module docstring's "per-mention timestamps" note.
+        if timestamp_column is not None:
+            ts_val = row.get(timestamp_column)
+            ts = pd.to_datetime(ts_val, errors="coerce", utc=True) if ts_val is not None else None
+            e["timestamps"].append(ts.isoformat() if ts is not None and pd.notna(ts) else now_iso)
+        else:
+            e["timestamps"].append(now_iso)
         if sid is not None:
             source_ids_this_run.add(sid)
         if has_conflict_cols:
@@ -2761,7 +2781,7 @@ def _do_write_graph(df: pd.DataFrame, step: dict, id_column: str, context, parti
                 g.remove_edge(s, o, key=k)
             g.add_edge(s, o, relation=r, confidence=e["confidence"], mention_count=e["mention_count"],
                        chunk_ids=e["chunk_ids"], source_ids=e["source_ids"], content_hashes=e["content_hashes"],
-                       evidences=e["evidences"], conflict_group_id=e["conflict_group_id"],
+                       evidences=e["evidences"], timestamps=e["timestamps"], conflict_group_id=e["conflict_group_id"],
                        conflict_status=e["conflict_status"], competing_objects=e["competing_objects"])
         if prune_missing_sources and source_ids_this_run:
             for u, v, k, data in list(g.edges(keys=True, data=True)):
@@ -2830,11 +2850,11 @@ def _do_write_graph(df: pd.DataFrame, step: dict, id_column: str, context, parti
                 "MERGE (a)-[rel:RELATION {relation: $r, graph: $graph_name}]->(b) "
                 "SET rel.edge_key = $ekey, rel.confidence = $confidence, rel.mention_count = $mention_count, "
                 "rel.chunk_ids = $chunk_ids, rel.source_ids = $source_ids, rel.content_hashes = $content_hashes, "
-                "rel.evidences = $evidences, rel.conflict_group_id = $conflict_group_id, "
+                "rel.evidences = $evidences, rel.timestamps = $timestamps, rel.conflict_group_id = $conflict_group_id, "
                 "rel.conflict_status = $conflict_status, rel.competing_objects = $competing_objects",
                 {"s": s, "o": o, "r": r, "graph_name": graph_name, "ekey": ekey, "confidence": e["confidence"],
                  "mention_count": e["mention_count"], "chunk_ids": e["chunk_ids"], "source_ids": e["source_ids"],
-                 "content_hashes": e["content_hashes"], "evidences": e["evidences"],
+                 "content_hashes": e["content_hashes"], "evidences": e["evidences"], "timestamps": e["timestamps"],
                  "conflict_group_id": e["conflict_group_id"], "conflict_status": e["conflict_status"],
                  # Neo4j/FalkorDB properties can't hold a list of maps -- JSON-encode as a string.
                  "competing_objects": (json.dumps(e["competing_objects"]) if e["competing_objects"] else None)},
@@ -3103,7 +3123,12 @@ class KnowledgeGraphBuilderComponent(Component, Model, Resolvable):
             "is any fsspec URL, e.g. 's3://bucket/key.json', not only a local path; provider='rdflib' "
             "writes real RDF/Turtle instead of a property graph, write-only, no read/query support -- "
             "see the module docstring's Op coverage section; `rdf_namespace`: str, base URI namespace "
-            "entities/relations are minted under). "
+            "entities/relations are minted under; `timestamp_column`: Optional[str], same column a "
+            "prior detect_conflicts step may already use -- read per-mention and persisted onto every "
+            "edge's `timestamps` array (its own 'valid_at'); when unset, every mention still gets a "
+            "timestamp, this write's own wall-clock time ('created_at'). This is what lets a later "
+            "detect_conflicts run, or a live knowledge_graph_capture_server call, tell 'current' from "
+            "'superseded' instead of only 'majority'/'minority' -- see the module docstring). "
             "execution_mode='sql' instead requires exactly [extract, write_graph(provider=sql_tables)] "
             "-- see `execution_mode`."
         )

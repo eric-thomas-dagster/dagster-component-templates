@@ -244,6 +244,18 @@
       "label": "Auto Link Suggest Threshold",
       "description": "auto_discover only: raw-score floor for a candidate to appear as a suggestion when it didn't clear the z-floor.",
       "required": false
+    },
+    "embedding_similarity_threshold": {
+      "type": "number",
+      "label": "Embedding Similarity Threshold",
+      "description": "Off by default (exact-match-only entity resolution). See KnowledgeGraphCaptureResource's own field description.",
+      "required": false
+    },
+    "max_entities_for_embedding_resolve": {
+      "type": "integer",
+      "label": "Max Entities For Embedding Resolve",
+      "description": "embedding_similarity_threshold only: size cap before falling back to exact-match. See KnowledgeGraphCaptureResource's own field description.",
+      "required": false
     }
   }
 }

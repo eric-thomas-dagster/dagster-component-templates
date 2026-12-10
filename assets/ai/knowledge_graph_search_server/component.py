@@ -506,9 +506,9 @@ class KnowledgeGraphSearchResource(dg.ConfigurableResource):
             data = g.nodes[name]
             relations = []
             for u, v, edata in g.out_edges(name, data=True):
-                relations.append({"direction": "out", "relation": edata.get("relation"), "other": v, "confidence": edata.get("confidence"), "mention_count": edata.get("mention_count"), "evidence": (edata.get("evidences") or [None])[0], "conflict_status": edata.get("conflict_status"), "competing_objects": edata.get("competing_objects") or []})
+                relations.append({"direction": "out", "relation": edata.get("relation"), "other": v, "confidence": edata.get("confidence"), "mention_count": edata.get("mention_count"), "evidence": (edata.get("evidences") or [None])[0], "conflict_status": edata.get("conflict_status"), "competing_objects": edata.get("competing_objects") or [], "timestamps": edata.get("timestamps") or []})
             for u, v, edata in g.in_edges(name, data=True):
-                relations.append({"direction": "in", "relation": edata.get("relation"), "other": u, "confidence": edata.get("confidence"), "mention_count": edata.get("mention_count"), "evidence": (edata.get("evidences") or [None])[0], "conflict_status": edata.get("conflict_status"), "competing_objects": edata.get("competing_objects") or []})
+                relations.append({"direction": "in", "relation": edata.get("relation"), "other": u, "confidence": edata.get("confidence"), "mention_count": edata.get("mention_count"), "evidence": (edata.get("evidences") or [None])[0], "conflict_status": edata.get("conflict_status"), "competing_objects": edata.get("competing_objects") or [], "timestamps": edata.get("timestamps") or []})
             return {"name": name, "type": data.get("type"), "aliases": data.get("aliases"), "fields": (data.get("fields") or None), "mention_count": data.get("mention_count"), "relations": relations}
         out_rows = _run_graph_query(
             self.provider, self._cfg(),
@@ -516,7 +516,7 @@ class KnowledgeGraphSearchResource(dg.ConfigurableResource):
             "RETURN n.type AS type, n.aliases AS aliases, n.mention_count AS mention_count, n.fields AS fields, "
             "'out' AS direction, r.relation AS relation, m.name AS other, r.confidence AS confidence, "
             "r.mention_count AS rel_mention_count, r.evidences[0] AS evidence, "
-            "r.conflict_status AS conflict_status, r.competing_objects AS competing_objects",
+            "r.conflict_status AS conflict_status, r.competing_objects AS competing_objects, r.timestamps AS timestamps",
             {"name": name, "graph_name": self.graph_name},
         )
         in_rows = _run_graph_query(
@@ -524,14 +524,14 @@ class KnowledgeGraphSearchResource(dg.ConfigurableResource):
             "MATCH (n {name: $name, graph: $graph_name})<-[r]-(m) "
             "RETURN 'in' AS direction, r.relation AS relation, m.name AS other, r.confidence AS confidence, "
             "r.mention_count AS rel_mention_count, r.evidences[0] AS evidence, "
-            "r.conflict_status AS conflict_status, r.competing_objects AS competing_objects",
+            "r.conflict_status AS conflict_status, r.competing_objects AS competing_objects, r.timestamps AS timestamps",
             {"name": name, "graph_name": self.graph_name},
         )
         if not out_rows:
             return {"error": f"entity {name!r} not found"}
         base = out_rows[0]
         relations = [
-            {"direction": r["direction"], "relation": r["relation"], "other": r["other"], "confidence": r["confidence"], "mention_count": r.get("rel_mention_count"), "evidence": r["evidence"], "conflict_status": r.get("conflict_status"), "competing_objects": _maybe_json_list(r.get("competing_objects"))}
+            {"direction": r["direction"], "relation": r["relation"], "other": r["other"], "confidence": r["confidence"], "mention_count": r.get("rel_mention_count"), "evidence": r["evidence"], "conflict_status": r.get("conflict_status"), "competing_objects": _maybe_json_list(r.get("competing_objects")), "timestamps": (r.get("timestamps") or [])}
             for r in out_rows + in_rows if r.get("other") is not None
         ]
         return {"name": name, "type": base["type"], "aliases": base["aliases"], "fields": _maybe_json_dict(base.get("fields")), "mention_count": base["mention_count"], "relations": relations}

@@ -2267,3 +2267,47 @@ def test_sql_mode_rejects_bad_on_invalid_field(mod):
                                   {"id": "g", "op": "write_graph", "output_table": "kg"}],
             {"kind": "warehouse_query", "resource_key": "wh", "sql": SOURCE_SQL}, "snowflake_cortex", "doc_id", "chunk_text", False,
         )
+
+
+# ─── write_graph: timestamp_column / per-mention timestamps ────────────────────────────────
+
+def test_write_graph_timestamp_column_persists_per_mention_timestamps(mod, tmp_path):
+    path = str(tmp_path / "kg.json")
+    df = pd.DataFrame([
+        {"doc_id": "d1", "chunk_id": "c1", "content_hash": "h1", "subject": "Acme Corp", "subject_type": "ORG",
+         "relation": "headquarters", "object": "Seattle", "object_type": None, "confidence": 0.9, "evidence": "ev1",
+         "observed_at": "2024-01-01"},
+        {"doc_id": "d2", "chunk_id": "c2", "content_hash": "h2", "subject": "Acme Corp", "subject_type": "ORG",
+         "relation": "headquarters", "object": "Austin", "object_type": None, "confidence": 0.9, "evidence": "ev2",
+         "observed_at": "2024-06-01"},
+    ])
+    mod._do_write_graph(df, {"provider": "networkx", "path": path, "timestamp_column": "observed_at"}, "doc_id", _Logger(), partitioned=False)
+    g = mod._build_networkx_graph(path)
+    seattle_edge = list(g.get_edge_data("Acme Corp", "Seattle").values())[0]
+    austin_edge = list(g.get_edge_data("Acme Corp", "Austin").values())[0]
+    assert seattle_edge["timestamps"] == ["2024-01-01T00:00:00+00:00"]
+    assert austin_edge["timestamps"] == ["2024-06-01T00:00:00+00:00"]
+
+
+def test_write_graph_without_timestamp_column_still_stamps_wall_clock_time(mod, tmp_path):
+    path = str(tmp_path / "kg.json")
+    df = pd.DataFrame([
+        {"doc_id": "d1", "chunk_id": "c1", "content_hash": "h1", "subject": "Alice", "subject_type": "PERSON",
+         "relation": "works_at", "object": "Acme", "object_type": "ORG", "confidence": 0.9, "evidence": "ev1"},
+    ])
+    mod._do_write_graph(df, {"provider": "networkx", "path": path}, "doc_id", _Logger(), partitioned=False)
+    g = mod._build_networkx_graph(path)
+    edge_data = list(g.get_edge_data("Alice", "Acme").values())[0]
+    assert len(edge_data["timestamps"]) == 1
+    from datetime import datetime
+    datetime.fromisoformat(edge_data["timestamps"][0])  # must parse as a real ISO timestamp
+
+
+def test_write_graph_unknown_timestamp_column_raises(mod, tmp_path):
+    path = str(tmp_path / "kg.json")
+    df = pd.DataFrame([
+        {"doc_id": "d1", "chunk_id": "c1", "content_hash": "h1", "subject": "Alice", "subject_type": "PERSON",
+         "relation": "works_at", "object": "Acme", "object_type": "ORG", "confidence": 0.9, "evidence": "ev1"},
+    ])
+    with pytest.raises(ValueError, match="timestamp_column"):
+        mod._do_write_graph(df, {"provider": "networkx", "path": path, "timestamp_column": "nope"}, "doc_id", _Logger(), partitioned=False)

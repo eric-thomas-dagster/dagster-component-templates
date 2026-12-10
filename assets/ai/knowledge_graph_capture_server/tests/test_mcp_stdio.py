@@ -122,3 +122,35 @@ def test_stdio_server_missing_field_is_a_real_isError_result(graph_path):
     res = _run(body, {"KNOWLEDGE_GRAPH_CAPTURE_PROVIDER": "networkx", "KNOWLEDGE_GRAPH_CAPTURE_PATH": graph_path})
     assert getattr(res, "is_error", None) or getattr(res, "isError", None)
     assert "subject" in res.content[0].text
+
+
+def test_stdio_server_capture_triple_with_valid_at(graph_path):
+    """A real stdio round-trip exercising the new valid_at parameter -- Austin's explicit
+    valid_at is later than Seattle's implicit (no valid_at given anywhere upstream, so the
+    fixture's Seattle edge has no timestamps at all) -- missing timestamp data on one side of
+    the group means this still falls back to mention_count, not recency; this proves `valid_at`
+    is accepted and threaded through over the real stdio transport, not that it always wins."""
+    async def body(s):
+        return _json(await s.call_tool("capture_triple", {
+            "subject": "Acme Corp", "relation": "headquarters", "object": "Austin",
+            "valid_at": "2024-06-01T00:00:00+00:00",
+        }))
+
+    result = _run(body, {"KNOWLEDGE_GRAPH_CAPTURE_PROVIDER": "networkx", "KNOWLEDGE_GRAPH_CAPTURE_PATH": graph_path})
+    assert result["written"] is True
+    assert result["timestamp_basis"] == "mention_count"  # Seattle has no timestamps -> not all-present
+    with open(graph_path) as f:
+        data = json.load(f)
+    g = nx.node_link_graph(data, directed=True, multigraph=True, edges="edges")
+    assert g.get_edge_data("Acme Corp", "Austin")[0]["timestamps"] == ["2024-06-01T00:00:00+00:00"]
+
+
+def test_stdio_server_rejects_unparseable_valid_at(graph_path):
+    async def body(s):
+        return await s.call_tool("capture_triple", {
+            "subject": "Acme Corp", "relation": "headquarters", "object": "Austin", "valid_at": "not-a-date",
+        })
+
+    res = _run(body, {"KNOWLEDGE_GRAPH_CAPTURE_PROVIDER": "networkx", "KNOWLEDGE_GRAPH_CAPTURE_PATH": graph_path})
+    assert getattr(res, "is_error", None) or getattr(res, "isError", None)
+    assert "valid_at" in res.content[0].text

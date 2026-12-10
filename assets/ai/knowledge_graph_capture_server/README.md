@@ -26,7 +26,9 @@ attributes:
 ```
 
 `capture_triple(subject, relation, object, subject_type?, object_type?, confidence?, evidence?,
-source?)` writes one triple into the live graph:
+source?, valid_at?)` writes one triple into the live graph (`valid_at`: optional ISO-8601 string,
+when this fact was actually true/relevant -- no AI inference of temporal references from text,
+only an explicit caller-supplied value; omits to use this call's own wall-clock time instead):
 
 1. Loads the graph **fresh on every call** -- unlike `knowledge_graph_search_server`'s `networkx`
    mode, which loads once at server start for read performance, a write path can never read a
@@ -47,22 +49,31 @@ source?)` writes one triple into the live graph:
    where a run's node/edge count reflects that run's own row count (a batch run sees its full
    snapshot of triples each time; a capture sees exactly one new mention at a time, so accumulating
    is the only sensible semantics).
-5. Returns `{written, conflict_status, competing_objects, node_count, edge_count}` for the
-   just-captured triple, or `{"error": ...}` on failure (never raises -- the MCP tool wrapper
-   converts that into a real `ToolError` so an agent loop's failed-call accounting sees it).
+5. Returns `{written, conflict_status, timestamp_basis, competing_objects, node_count, edge_count}`
+   for the just-captured triple, or `{"error": ...}` on failure (never raises -- the MCP tool
+   wrapper converts that into a real `ToolError` so an agent loop's failed-call accounting sees it).
 
-## Two real limitations
+## Two real limitations (updated from an earlier version of this component)
 
-- **Exact string match only.** There is no `resolve` step at capture time, so entity matching is
-  plain string equality on `subject`/`object` -- no alias/case/punctuation merging, no embedding
-  similarity. Find the canonical name first via `knowledge_graph_search_server`'s
-  `search_entities`, or a capture creates a brand-new node instead of merging into an existing one.
-- **No timestamp-based `'current'`/`'superseded'` status.** `detect_conflicts`'s `timestamp_column`
-  path needs a per-object historical timestamp, which batch `write_graph` does not persist onto
-  edges today (only `mention_count`). A capture therefore only ever produces
-  `'sole'`/`'majority'`/`'minority'`, never `'current'`/`'superseded'` -- that distinction is only
-  reachable by re-running the batch pipeline with `detect_conflicts(timestamp_column=...)` over a
-  dataset that carries per-row timestamps.
+- **Exact string match only, by default.** `subject`/`object` still match an existing node by
+  plain string equality unless `embedding_similarity_threshold` is explicitly set (off by
+  default, to keep the common case fast and free). When set, a non-exact-matching name is
+  compared by embedding similarity (same `embed_provider`/`embed_model`/`embed_api_key_env_var`
+  shape, and the same cosine-similarity mechanism, as `knowledge_graph_builder`'s own `resolve`
+  op) against existing same-type nodes, bounded by `max_entities_for_embedding_resolve` (falls
+  back to exact-match, with a logged warning, past that cap). This re-embeds the candidate pool
+  on every qualifying call with no cross-call cache -- a real latency/cost tradeoff for opting
+  in, not something to flip on by default against a large graph.
+- **`'current'`/`'superseded'` works when a timestamp is actually supplied; mention-count is the
+  fallback, not the only path.** `write_graph` and a live capture both persist a per-mention
+  `timestamps` array onto every edge. A live capture only ranks by recency when THIS call passes
+  an explicit `valid_at` (a bare wall-clock "now" isn't a meaningful recency signal on its own --
+  two captures a millisecond apart aren't "one is more current"); when it does, and every
+  competing object in the `(subject, relation)` group has a timestamp, the newest wins
+  (`'current'`), the rest are `'superseded'`. Otherwise it falls back to
+  `'majority'`/`'minority'` by mention count. The response's `timestamp_basis` field
+  (`'recency'`, `'mention_count'`, or `'n/a'` for a non-conflicting `'sole'` group) reports which
+  rule actually decided it.
 
 ## Validating fields against `entity_schema`
 
@@ -168,9 +179,11 @@ at the same `provider`/`path`/`uri`/`graph_name` so an agent can `capture_triple
 | `min_entity_chars` | `int` | `3` | capture_text only, entity_filter='basic': minimum entity text length. |
 | `min_confidence` | `float` | `0.0` | capture_text only: drops an extracted triple below this confidence by default. |
 | `auto_discover` | `bool` | `false` | Runs auto-discovery after every successful capture -- see KnowledgeGraphCaptureResource's own field description. |
-| `embed_provider` | `Literal['sentence_transformers', 'openai', 'cohere', 'litel…` | `"sentence_transformers"` | auto_discover only: embedding provider for the similarity candidate channel. |
-| `embed_model` | `str` | — | auto_discover only: embedding model name. |
-| `embed_api_key_env_var` | `str` | — | auto_discover only: env var holding the embedding provider's API key. |
+| `embedding_similarity_threshold` | `float` | — | Off by default (exact-match-only entity resolution). See KnowledgeGraphCaptureResource's own field description. |
+| `max_entities_for_embedding_resolve` | `int` | `500` | embedding_similarity_threshold only: size cap before falling back to exact-match. See KnowledgeGraphCaptureResource's own field description. |
+| `embed_provider` | `Literal['sentence_transformers', 'openai', 'cohere', 'litel…` | `"sentence_transformers"` | auto_discover and/or embedding_similarity_threshold: embedding provider, shared by both features. |
+| `embed_model` | `str` | — | auto_discover and/or embedding_similarity_threshold: embedding model name. |
+| `embed_api_key_env_var` | `str` | — | auto_discover and/or embedding_similarity_threshold: env var holding the embedding provider's API key. |
 | `auto_link_min_similarity` | `float` | `0.65` | auto_discover only: minimum cosine similarity to become an embedding-channel candidate. |
 | `auto_link_candidate_pool` | `int` | `60` | auto_discover only: max candidates considered from the embedding channel. |
 | `auto_link_z_min` | `float` | `1.75` | auto_discover only: per-call z-score admission floor -- see KnowledgeGraphCaptureResource's own field description for why this is a relative z-score, not a calibrated probability. |

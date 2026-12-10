@@ -536,3 +536,29 @@ def test_top_entities_lens_filter(mod, tmp_path):
     r = cls(provider="networkx", path=path, graph_name="test_kg", lenses={"companies": ["ORG"]})
     res = r.top_entities(lens="companies")
     assert {e["name"] for e in res["entities"]} == {"Acme Corp", "Beta Inc"}
+
+
+def test_get_entity_surfaces_timestamps_when_present(mod, tmp_path):
+    import json
+    import networkx as nx
+    path = str(tmp_path / "kg.json")
+    g = nx.MultiDiGraph()
+    g.add_node("Acme Corp", type="ORG", aliases=["Acme Corp"], mention_count=2, fields={})
+    g.add_node("Seattle", type=None, aliases=["Seattle"], mention_count=2, fields={})
+    g.add_edge("Acme Corp", "Seattle", relation="headquarters", confidence=0.9, mention_count=2,
+               chunk_ids=["c1", "c2"], source_ids=["d1", "d2"], content_hashes=["h1", "h2"],
+               evidences=["ev1", "ev2"], timestamps=["2024-01-01T00:00:00+00:00", "2024-02-01T00:00:00+00:00"],
+               conflict_group_id=None, conflict_status=None, competing_objects=None)
+    with open(path, "w") as f:
+        json.dump(nx.node_link_data(g, edges="edges"), f)
+    r = _resource(mod, path)
+    res = r.get_entity("Acme Corp")
+    assert res["relations"][0]["timestamps"] == ["2024-01-01T00:00:00+00:00", "2024-02-01T00:00:00+00:00"]
+
+
+def test_get_entity_timestamps_defaults_to_empty_list_when_absent(mod, tmp_path):
+    path = str(tmp_path / "kg.json")
+    _write_graph_file(path)
+    r = _resource(mod, path)
+    res = r.get_entity("Alice")
+    assert res["relations"][0]["timestamps"] == []

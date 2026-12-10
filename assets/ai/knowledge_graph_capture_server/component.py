@@ -32,19 +32,27 @@ evidence?, source?)`. On each call it:
      contract as `knowledge_graph_search_server`'s own resource methods; the MCP tool wrapper (`_safe`)
      converts that into a real MCP `ToolError` so an agent loop's failed-call accounting sees it).
 
-Two real, documented limitations (not hidden):
+Two real, documented limitations (updated from an earlier version of this file -- not hidden):
 
-- **Exact string match only.** There is no `resolve` step at capture time, so entity matching is
-  plain string equality on `subject`/`object` -- no alias/case/punctuation merging, no embedding
-  similarity. Find the canonical name first via `knowledge_graph_search_server`'s `search_entities`,
-  or a capture creates a brand-new node instead of merging into an existing one.
-- **No timestamp-based `'current'`/`'superseded'` status.** `detect_conflicts`'s `timestamp_column`
-  path needs a per-object historical timestamp, which batch `write_graph` does not persist onto
-  edges today (only `mention_count`). A capture therefore only ever produces
-  `'sole'`/`'majority'`/`'minority'`, never `'current'`/`'superseded'` -- that distinction is only
-  reachable by re-running the batch pipeline with `detect_conflicts(timestamp_column=...)` over a
-  dataset that DOES carry per-row timestamps. A future `write_graph` enhancement that persists a
-  per-object `latest_seen_at` onto edges would close this; out of scope here.
+- **Exact string match only, by default.** There is still no `resolve`-equivalent merge pass run
+  automatically -- `subject`/`object` match an existing node by plain string equality unless
+  `embedding_similarity_threshold` is explicitly configured (off by default, to keep the common
+  case fast and free). When set, an incoming name that doesn't exactly match first compares by
+  embedding similarity (same `embed_provider`/`embed_model`/`embed_api_key_env_var` shape as
+  `knowledge_graph_builder`'s own `resolve` op) against existing same-type nodes, bounded by
+  `max_entities_for_embedding_resolve` (falls back to exact-match with a logged warning past that
+  cap, same safety valve `resolve` uses for the same reason). This re-embeds the candidate pool on
+  every qualifying call with no cross-call cache -- a real, accepted latency/cost tradeoff for
+  opting in, not something to enable by default on a large graph.
+- **`'current'`/`'superseded'` now works when timestamp data is available; mention-count is the
+  fallback, not the only path.** `write_graph` persists a `timestamps` array per edge (every
+  mention gets one -- the column-supplied value when `timestamp_column` is set, else that write's
+  own wall-clock time), and a live capture does the same. When EVERY competing object in a
+  `(subject, relation)` group has a timestamp, the newest wins (`'current'`) and the rest are
+  `'superseded'`; when any one is missing (most commonly an edge written before this existed),
+  it falls back to `'majority'`/`'minority'` by mention count. The response's `timestamp_basis`
+  field (`'recency'` or `'mention_count'`) reports which rule actually decided it, rather than
+  leaving that silent.
 
 Optional `entity_schema` (same declared `{TypeName: {fields: {field: {type, required?, values?}}}}`
 shape as `knowledge_graph_builder`'s own `extract.entity_schema`): validates `capture_triple`'s
@@ -75,7 +83,7 @@ Always emits one small inspection asset (`inspection_asset_name`), tagged
 inspection-asset precedent.
 
 A second MCP tool, `capture_text(text, lens?, min_confidence?, source?)`, closes what used to be
-the one real gap against comparable products (e.g. Ryzome): live, single-call structuring. Raw
+the one real gap against comparable products: live, single-call structuring. Raw
 text in, the SAME LLM extraction `knowledge_graph_builder`'s batch `extract` op uses (duplicated
 here, this repo's convention), one or more triples out, each written via `capture_triple` (so
 entity_schema/lens/closed_vocabulary/auto_discover all apply identically -- not reimplemented).
@@ -94,9 +102,8 @@ entities capture has nothing new to seed candidate search from, so it's skipped)
 channels (embedding similarity against every other node's name; shared 1-hop-neighbor overlap),
 admitted by a per-call z-score standardized against only THAT call's own candidate pool -- never
 a globally-fit/calibrated probability, and nothing is persisted across calls. This is a deliberate
-choice, not an oversight: a comparable product (Ryzome, `PrefectHQ/ryzome`) built and later
-publicly retired an isotonic-regression-calibrated version of this exact admission policy
-(`docs/experiments/2026-10-autolink-calibration.md` in that repo) after finding passive labels
+choice, not an oversight: a comparable product built and later publicly retired an
+isotonic-regression-calibrated version of this exact admission policy after finding passive labels
 (silence treated as implicit approval, an explicit human reject being rare) structurally cannot
 calibrate anything -- every fit degenerated to predicting near-certainty for any well-scoring
 candidate, because there were almost never real negative examples above the link threshold. Their
@@ -166,6 +173,67 @@ def _sha256(text: str) -> str:
 
 def _normalize_entity_key(name: str) -> str:
     return "".join(ch for ch in str(name).lower() if ch.isalnum())
+
+
+# BEGIN embed-helpers (keep byte-identical across files -- see tests/test_knowledge_graph_helpers_drift.py)
+def _embed_texts(texts: List[str], provider: str, model: Optional[str], api_key_env_var: Optional[str]) -> List[List[float]]:
+    if provider == "sentence_transformers":
+        from sentence_transformers import SentenceTransformer
+        return SentenceTransformer(model or "all-MiniLM-L6-v2").encode(texts, normalize_embeddings=True, show_progress_bar=False).tolist()
+    if provider == "openai":
+        import openai
+        client = openai.OpenAI(api_key=os.environ.get(api_key_env_var or "OPENAI_API_KEY"))
+        resp = client.embeddings.create(model=model or "text-embedding-3-small", input=texts)
+        return [d.embedding for d in resp.data]
+    if provider == "cohere":
+        import cohere
+        client = cohere.Client(api_key=os.environ.get(api_key_env_var or "COHERE_API_KEY"))
+        resp = client.embed(texts=texts, model=model or "embed-english-v3.0", input_type="clustering")
+        return list(resp.embeddings)
+    if provider == "litellm":
+        import litellm
+        api_key = os.environ.get(api_key_env_var) if api_key_env_var else None
+        resp = litellm.embedding(model=model or "text-embedding-3-small", input=texts, api_key=api_key)
+        return [d["embedding"] for d in resp.data]
+    raise ValueError(f"resolve op: unsupported embed_provider {provider!r}. Valid: sentence_transformers, openai, cohere, litellm.")
+# END embed-helpers
+
+
+# BEGIN cosine-helper (keep byte-identical across files -- see tests/test_knowledge_graph_helpers_drift.py)
+def _cosine(a: List[float], b: List[float]) -> float:
+    import math
+    dot = sum(x * y for x, y in zip(a, b))
+    na, nb = math.sqrt(sum(x * x for x in a)) or 1.0, math.sqrt(sum(y * y for y in b)) or 1.0
+    return dot / (na * nb)
+# END cosine-helper
+
+
+def _resolve_canonical_name(
+    name: str, type_: Optional[str], candidate_names: List[str], candidate_types: Dict[str, Optional[str]],
+    threshold: Optional[float], embed_provider: str, embed_model: Optional[str], embed_api_key_env_var: Optional[str],
+    max_entities: int,
+) -> str:
+    """Returns `name` unchanged if embedding-based resolution is off, over the size cap, or finds
+    no match above `threshold` -- otherwise returns the existing candidate name it resolves to.
+    Only compares within the same type bucket (mirroring knowledge_graph_builder's `resolve` op),
+    and only among names that do NOT already exactly match (an exact match is handled earlier,
+    for free, by the caller -- this is strictly the "didn't match exactly" fallback)."""
+    if threshold is None:
+        return name
+    bucket = [c for c in candidate_names if candidate_types.get(c) == type_ and _normalize_entity_key(c) != _normalize_entity_key(name)]
+    if not bucket:
+        return name
+    if len(bucket) > max_entities:
+        logging.getLogger(__name__).warning(
+            f"embedding-based entity resolution: {len(bucket)} same-type candidates exceeds "
+            f"max_entities_for_embedding_resolve={max_entities}; falling back to exact-match-only for this capture."
+        )
+        return name
+    vectors = _embed_texts([name] + bucket, embed_provider, embed_model, embed_api_key_env_var)
+    name_vec, bucket_vecs = vectors[0], vectors[1:]
+    scores = [(c, _cosine(name_vec, v)) for c, v in zip(bucket, bucket_vecs)]
+    best_name, best_score = max(scores, key=lambda kv: kv[1])
+    return best_name if best_score >= threshold else name
 
 
 def _build_networkx_graph(path: str):
@@ -435,9 +503,8 @@ def _cosine(a: List[float], b: List[float]) -> float:
 def _zscores(raw_scores: Dict[str, float]) -> Dict[str, float]:
     """Standardizes each candidate's raw score against the MEAN/POPULATION-STDEV of only this
     one call's own candidate pool -- never a globally-fit model, nothing persisted across
-    calls. This is deliberately the simpler of two designs we considered: Ryzome's own public
-    postmortem on an isotonic-regression-calibrated admission policy
-    (docs/experiments/2026-10-autolink-calibration.md in PrefectHQ/ryzome) found it had to be
+    calls. This is deliberately the simpler of two designs we considered: a comparable product's
+    own public postmortem on an isotonic-regression-calibrated admission policy found it had to be
     retired after months in production, because passive labels (silence = implicit yes, an
     explicit human reject is rare) can't produce real negative examples above the link
     threshold -- every fit degenerated to predicting probability 1.0 for anything that scored
@@ -461,7 +528,7 @@ def _resolve_entity_schema_for_lens(
     entity_schema: Optional[Dict[str, Any]], lenses: Optional[Dict[str, List[str]]], lens: Optional[str],
 ) -> Dict[str, Any]:
     """A lens is a NARROWER VIEW over the one shared entity_schema, never a separate ontology --
-    same "one ontology, many lenses" principle a comparable product (Ryzome) documents. When
+    same "one ontology, many lenses" principle a comparable product documents. When
     `lens` is given, this ALWAYS behaves as closed_vocabulary over just that lens's declared
     type subset, regardless of this server's own closed_vocabulary setting: "what the AI is
     allowed to find is governed by the active lens" only means something if an out-of-lens type
@@ -474,13 +541,36 @@ def _resolve_entity_schema_for_lens(
     return {t: spec for t, spec in entity_schema.items() if t in allowed}
 
 
-def _conflict_statuses(counts: Dict[str, int]) -> Dict[str, str]:
+def _parse_iso_ts(value: Optional[str]) -> Optional[datetime]:
+    """Stdlib-only ISO-8601 parse (no pandas dependency in this component) -- every timestamp
+    this repo writes comes from `datetime(...).isoformat()`, which `fromisoformat` always
+    accepts on Python >= 3.10 (this repo's floor). Returns None for anything else instead of
+    raising, since a malformed/foreign value should degrade to the mention_count fallback."""
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _conflict_statuses(counts: Dict[str, int], latest_ts: Optional[Dict[str, str]] = None) -> Tuple[Dict[str, str], str]:
     """Same majority/minority/sole decision rule as knowledge_graph_builder's own
-    `_do_detect_conflicts` -- the highest total mention_count wins."""
+    `_do_detect_conflicts` -- the highest total mention_count wins. When `latest_ts` has a
+    (parseable) timestamp for EVERY object in `counts`, uses recency instead -- the newest wins
+    ('current'), the rest are 'superseded' -- returning `timestamp_basis='recency'`. Falls back
+    to mention-count ('majority'/'minority', `timestamp_basis='mention_count'`) when any object
+    in the group is missing a timestamp (e.g. an edge written before per-mention timestamps
+    existed) -- this basis is reported in the caller's response rather than silently chosen."""
     if len(counts) <= 1:
-        return {o: "sole" for o in counts}
+        return {o: "sole" for o in counts}, "n/a"
+    if latest_ts:
+        parsed = {o: _parse_iso_ts(latest_ts.get(o)) for o in counts}
+        if all(v is not None for v in parsed.values()):
+            winner = max(parsed, key=lambda o: parsed[o])
+            return {o: ("current" if o == winner else "superseded") for o in counts}, "recency"
     winner = max(counts, key=lambda o: counts[o])
-    return {o: ("majority" if o == winner else "minority") for o in counts}
+    return {o: ("majority" if o == winner else "minority") for o in counts}, "mention_count"
 
 
 def _competing_objects(counts: Dict[str, int], statuses: Dict[str, str], for_object: str) -> List[Dict[str, Any]]:
@@ -559,9 +649,24 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
             "capture_triple directly instead."
         ),
     )
-    embed_provider: Literal["sentence_transformers", "openai", "cohere", "litellm"] = Field(default="sentence_transformers", description="auto_discover only: embedding provider for the similarity candidate channel.")
-    embed_model: Optional[str] = Field(default=None, description="auto_discover only: embedding model name (provider-specific default if unset).")
-    embed_api_key_env_var: Optional[str] = Field(default=None, description="auto_discover only: env var holding the embedding provider's API key.", json_schema_extra={"ui:widget": "env_var"})
+    embed_provider: Literal["sentence_transformers", "openai", "cohere", "litellm"] = Field(default="sentence_transformers", description="auto_discover and/or embedding_similarity_threshold: embedding provider, shared by both features.")
+    embed_model: Optional[str] = Field(default=None, description="auto_discover and/or embedding_similarity_threshold: embedding model name (provider-specific default if unset).")
+    embed_api_key_env_var: Optional[str] = Field(default=None, description="auto_discover and/or embedding_similarity_threshold: env var holding the embedding provider's API key.", json_schema_extra={"ui:widget": "env_var"})
+    embedding_similarity_threshold: Optional[float] = Field(
+        default=None,
+        description=(
+            "Off by default (exact-string-match-only entity resolution, same as today). When set, "
+            "an incoming subject/object that does NOT exactly match an existing node is compared by "
+            "embedding similarity (same embed_provider/embed_model/embed_api_key_env_var as "
+            "auto_discover, and the same cosine-similarity mechanism knowledge_graph_builder's own "
+            "`resolve` op uses) against existing nodes of the SAME type, and merged into the "
+            "best-matching one if its score clears this threshold -- the as-captured name is kept "
+            "as an alias of the resolved canonical node. This re-embeds the candidate pool on every "
+            "qualifying call with no cross-call cache -- a real latency/cost tradeoff for opting in, "
+            "not something to enable by default on a large graph."
+        ),
+    )
+    max_entities_for_embedding_resolve: int = Field(default=500, description="embedding_similarity_threshold only: skip the embedding comparison (fall back to exact-match, with a logged warning) when the same-type candidate pool exceeds this size -- same safety-valve purpose as knowledge_graph_builder's own resolve op field of this name.")
     auto_link_min_similarity: float = Field(default=0.65, description="auto_discover only: minimum cosine similarity for a node to even become an embedding-channel candidate.")
     auto_link_candidate_pool: int = Field(default=60, description="auto_discover only: max candidates considered from the embedding channel.")
     auto_link_z_min: float = Field(
@@ -570,7 +675,7 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
             "auto_discover only: a candidate links only if its score standardizes to at least this "
             "many standard deviations above this ONE call's own candidate pool mean -- a relative, "
             "per-call z-score, never a globally-fit/calibrated probability. See _zscores' own "
-            "docstring for why: a comparable product (Ryzome) built and then retired an isotonic-"
+            "docstring for why: a comparable product built and then retired an isotonic-"
             "regression-calibrated version of this exact admission policy after finding passive "
             "labels (silence treated as implicit approval) can't produce real negative examples, so "
             "every calibration fit degenerated to predicting near-certainty for anything that scored "
@@ -592,10 +697,12 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
         subject_type: Optional[str] = None, object_type: Optional[str] = None,
         confidence: Optional[float] = None, evidence: Optional[str] = None, source: Optional[str] = None,
         subject_fields: Optional[dict] = None, object_fields: Optional[dict] = None,
-        lens: Optional[str] = None,
+        lens: Optional[str] = None, valid_at: Optional[str] = None,
     ) -> dict:
         if not subject or not relation or not object:
             return {"error": "capture_triple: subject, relation, and object are all required and must be non-empty."}
+        if valid_at is not None and _parse_iso_ts(valid_at) is None:
+            return {"error": f"capture_triple: valid_at={valid_at!r} is not a parseable ISO-8601 timestamp."}
         effective_schema = self.entity_schema
         force_closed_vocab = self.closed_vocabulary
         if lens is not None:
@@ -620,9 +727,9 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
             cleaned_subject_fields = cleaned_s or None
             cleaned_object_fields = cleaned_o or None
         if self.provider == "networkx":
-            result = self._capture_networkx(subject, relation, object, subject_type, object_type, confidence, evidence, source, cleaned_subject_fields, cleaned_object_fields)
+            result = self._capture_networkx(subject, relation, object, subject_type, object_type, confidence, evidence, source, cleaned_subject_fields, cleaned_object_fields, valid_at)
         else:
-            result = self._capture_graph_query(subject, relation, object, subject_type, object_type, confidence, evidence, source, cleaned_subject_fields, cleaned_object_fields)
+            result = self._capture_graph_query(subject, relation, object, subject_type, object_type, confidence, evidence, source, cleaned_subject_fields, cleaned_object_fields, valid_at)
         new_node_names = result.pop("_new_node_names", [])
         if "error" in result:
             return result
@@ -634,9 +741,24 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
         return result
 
     def _capture_networkx(self, subject, relation, object_, subject_type, object_type, confidence, evidence, source,
-                           subject_fields=None, object_fields=None) -> dict:
+                           subject_fields=None, object_fields=None, valid_at=None) -> dict:
         path = self.path or f"./{self.graph_name}.json"
         g = _build_networkx_graph(path)
+
+        raw_subject, raw_object = subject, object_
+        if self.embedding_similarity_threshold is not None:
+            all_names = list(g.nodes())
+            types_by_name = {n: g.nodes[n].get("type") for n in all_names}
+            if not g.has_node(subject):
+                subject = _resolve_canonical_name(
+                    subject, subject_type, all_names, types_by_name, self.embedding_similarity_threshold,
+                    self.embed_provider, self.embed_model, self.embed_api_key_env_var, self.max_entities_for_embedding_resolve,
+                )
+            if not g.has_node(object_):
+                object_ = _resolve_canonical_name(
+                    object_, object_type, all_names, types_by_name, self.embedding_similarity_threshold,
+                    self.embed_provider, self.embed_model, self.embed_api_key_env_var, self.max_entities_for_embedding_resolve,
+                )
 
         existing_edges: Dict[str, Dict[str, Any]] = {}
         if g.has_node(subject):
@@ -646,12 +768,29 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
 
         counts = {o: int(info["data"].get("mention_count") or 0) for o, info in existing_edges.items()}
         counts[object_] = counts.get(object_, 0) + 1
-        statuses = _conflict_statuses(counts)
+        now_iso = datetime.now(timezone.utc).isoformat()
+        this_ts = valid_at or now_iso
+        # Recency-based ranking only kicks in when THIS call supplies an explicit valid_at --
+        # otherwise every capture's bare wall-clock "now" would always "win" over mention_count
+        # purely by being the most recent API call, which isn't a meaningful recency signal (two
+        # captures a millisecond apart aren't "this one is more current"). A batch write_graph
+        # run's own timestamp_column (an explicit, caller-chosen column) still counts here --
+        # only the auto-wall-clock fallback is excluded from ranking, though it's still stored in
+        # `timestamps` for provenance either way.
+        latest_ts = None
+        if valid_at is not None:
+            latest_ts = {
+                o: max((info["data"].get("timestamps") or []), default=None) for o, info in existing_edges.items()
+            }
+            latest_ts[object_] = this_ts
+        statuses, timestamp_basis = _conflict_statuses(counts, latest_ts)
         gid = _sha256(f"{_normalize_entity_key(subject)}\x1f{_normalize_entity_key(relation)}")[:16]
-        capture_id = f"capture:{_sha256(f'{subject}' + chr(31) + relation + chr(31) + object_ + chr(31) + str(evidence) + chr(31) + str(source) + chr(31) + datetime.now(timezone.utc).isoformat())[:12]}"
+        capture_id = f"capture:{_sha256(f'{subject}' + chr(31) + relation + chr(31) + object_ + chr(31) + str(evidence) + chr(31) + str(source) + chr(31) + now_iso)[:12]}"
 
         new_node_names: List[str] = []
-        for name, typ, fields in ((subject, subject_type, subject_fields), (object_, object_type, object_fields)):
+        for name, raw_name, typ, fields in (
+            (subject, raw_subject, subject_type, subject_fields), (object_, raw_object, object_type, object_fields),
+        ):
             if g.has_node(name):
                 nd = g.nodes[name]
                 nd["mention_count"] = int(nd.get("mention_count") or 0) + 1
@@ -659,6 +798,7 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
                     nd["type"] = typ
                 aliases = set(nd.get("aliases") or [])
                 aliases.add(name)
+                aliases.add(raw_name)  # the as-captured name, when embedding resolution mapped it to an existing canonical node
                 nd["aliases"] = sorted(aliases)
                 # Same first-non-null-wins rule as knowledge_graph_builder's write_graph: never
                 # clobber an already-persisted field with this capture's value for the same key.
@@ -691,6 +831,7 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
             data.setdefault("source_ids", []).append(source or capture_id)
             data.setdefault("content_hashes", []).append(capture_id)
             data.setdefault("evidences", []).append(evidence)
+            data.setdefault("timestamps", []).append(this_ts)
             data["conflict_group_id"] = gid
             data["conflict_status"] = statuses[object_]
             data["competing_objects"] = _competing_objects(counts, statuses, object_)
@@ -698,28 +839,49 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
             g.add_edge(
                 subject, object_, relation=relation, confidence=confidence, mention_count=1,
                 chunk_ids=[capture_id], source_ids=[source or capture_id],
-                content_hashes=[capture_id], evidences=[evidence],
+                content_hashes=[capture_id], evidences=[evidence], timestamps=[this_ts],
                 conflict_group_id=gid, conflict_status=statuses[object_],
                 competing_objects=_competing_objects(counts, statuses, object_),
             )
 
         _save_networkx_graph(g, path)
         return {
-            "written": True, "conflict_status": statuses[object_],
+            "written": True, "conflict_status": statuses[object_], "timestamp_basis": timestamp_basis,
             "competing_objects": _competing_objects(counts, statuses, object_),
             "node_count": g.number_of_nodes(), "edge_count": g.number_of_edges(),
             "_new_node_names": new_node_names,
         }
 
     def _capture_graph_query(self, subject, relation, object_, subject_type, object_type, confidence, evidence, source,
-                              subject_fields=None, object_fields=None) -> dict:
+                              subject_fields=None, object_fields=None, valid_at=None) -> dict:
         cfg = self._cfg()
         graph_name = self.graph_name
+        raw_subject, raw_object = subject, object_
+        if self.embedding_similarity_threshold is not None:
+            try:
+                all_rows = _run_graph_query(
+                    self.provider, cfg, "MATCH (n:Entity {graph: $graph_name}) RETURN n.name AS name, n.type AS type",
+                    {"graph_name": graph_name},
+                )
+            except Exception as e:  # noqa: BLE001
+                return {"error": f"{type(e).__name__}: {e}"}
+            all_names = [r["name"] for r in all_rows]
+            types_by_name = {r["name"]: r.get("type") for r in all_rows}
+            if subject not in all_names:
+                subject = _resolve_canonical_name(
+                    subject, subject_type, all_names, types_by_name, self.embedding_similarity_threshold,
+                    self.embed_provider, self.embed_model, self.embed_api_key_env_var, self.max_entities_for_embedding_resolve,
+                )
+            if object_ not in all_names:
+                object_ = _resolve_canonical_name(
+                    object_, object_type, all_names, types_by_name, self.embedding_similarity_threshold,
+                    self.embed_provider, self.embed_model, self.embed_api_key_env_var, self.max_entities_for_embedding_resolve,
+                )
         try:
             existing_rows = _run_graph_query(
                 self.provider, cfg,
                 "MATCH (a:Entity {name: $subject, graph: $graph_name})-[rel:RELATION {relation: $relation, graph: $graph_name}]->(b) "
-                "RETURN b.name AS object, rel.mention_count AS mention_count",
+                "RETURN b.name AS object, rel.mention_count AS mention_count, rel.timestamps AS timestamps",
                 {"subject": subject, "relation": relation, "graph_name": graph_name},
             )
         except Exception as e:  # noqa: BLE001 -- connection/driver errors surface as {"error": ...}, never raise (resource contract)
@@ -728,9 +890,18 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
         counts = {r["object"]: int(r.get("mention_count") or 0) for r in existing_rows}
         is_repeat = object_ in counts
         counts[object_] = counts.get(object_, 0) + 1
-        statuses = _conflict_statuses(counts)
+        now_iso = datetime.now(timezone.utc).isoformat()
+        this_ts = valid_at or now_iso
+        # Same "only rank by recency when THIS call gave an explicit valid_at" rule as the
+        # networkx path -- see its own comment for why a bare wall-clock "now" isn't a
+        # meaningful recency signal on its own.
+        latest_ts_by_object = None
+        if valid_at is not None:
+            latest_ts_by_object = {r["object"]: max((r.get("timestamps") or []), default=None) for r in existing_rows}
+            latest_ts_by_object[object_] = this_ts
+        statuses, timestamp_basis = _conflict_statuses(counts, latest_ts_by_object)
         gid = _sha256(f"{_normalize_entity_key(subject)}\x1f{_normalize_entity_key(relation)}")[:16]
-        capture_id = f"capture:{_sha256(f'{subject}' + chr(31) + relation + chr(31) + object_ + chr(31) + str(evidence) + chr(31) + str(source) + chr(31) + datetime.now(timezone.utc).isoformat())[:12]}"
+        capture_id = f"capture:{_sha256(f'{subject}' + chr(31) + relation + chr(31) + object_ + chr(31) + str(evidence) + chr(31) + str(source) + chr(31) + now_iso)[:12]}"
 
         try:
             existing_names = {
@@ -741,7 +912,13 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
                 )
             }
             new_node_names = [n for n in (subject, object_) if n not in existing_names]
-            for name, typ, fields in ((subject, subject_type, subject_fields), (object_, object_type, object_fields)):
+            for name, raw_name, typ, fields in (
+                (subject, raw_subject, subject_type, subject_fields), (object_, raw_object, object_type, object_fields),
+            ):
+                # `names_to_add` folds in raw_name too -- the as-captured name, when embedding
+                # resolution mapped it onto an existing canonical node (a no-op list when
+                # embedding_similarity_threshold is unset, since raw_name == name then).
+                names_to_add = sorted({name, raw_name})
                 if fields:
                     # Simplified vs. networkx's per-KEY merge above: whole-blob "first write wins"
                     # (coalesce never overwrites an existing n.fields with this capture's) -- same
@@ -751,22 +928,22 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
                     _run_graph_query(
                         self.provider, cfg,
                         "MERGE (n:Entity {name: $name, graph: $graph_name}) "
-                        "ON CREATE SET n.type = $type, n.aliases = [$name], n.mention_count = 1, n.fields = $fields "
+                        "ON CREATE SET n.type = $type, n.aliases = $names_to_add, n.mention_count = 1, n.fields = $fields "
                         "ON MATCH SET n.type = coalesce($type, n.type), "
-                        "n.aliases = CASE WHEN $name IN coalesce(n.aliases, []) THEN n.aliases ELSE coalesce(n.aliases, []) + $name END, "
+                        "n.aliases = coalesce(n.aliases, []) + [x IN $names_to_add WHERE NOT x IN coalesce(n.aliases, [])], "
                         "n.mention_count = coalesce(n.mention_count, 0) + 1, "
                         "n.fields = coalesce(n.fields, $fields)",
-                        {"name": name, "graph_name": graph_name, "type": typ, "fields": json.dumps(fields)},
+                        {"name": name, "graph_name": graph_name, "type": typ, "fields": json.dumps(fields), "names_to_add": names_to_add},
                     )
                 else:
                     _run_graph_query(
                         self.provider, cfg,
                         "MERGE (n:Entity {name: $name, graph: $graph_name}) "
-                        "ON CREATE SET n.type = $type, n.aliases = [$name], n.mention_count = 1 "
+                        "ON CREATE SET n.type = $type, n.aliases = $names_to_add, n.mention_count = 1 "
                         "ON MATCH SET n.type = coalesce($type, n.type), "
-                        "n.aliases = CASE WHEN $name IN coalesce(n.aliases, []) THEN n.aliases ELSE coalesce(n.aliases, []) + $name END, "
+                        "n.aliases = coalesce(n.aliases, []) + [x IN $names_to_add WHERE NOT x IN coalesce(n.aliases, [])], "
                         "n.mention_count = coalesce(n.mention_count, 0) + 1",
-                        {"name": name, "graph_name": graph_name, "type": typ},
+                        {"name": name, "graph_name": graph_name, "type": typ, "names_to_add": names_to_add},
                     )
 
             # rewrite status on every PRE-EXISTING edge in the group other than this capture's own
@@ -789,10 +966,11 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
                     "rel.confidence = CASE WHEN $confidence IS NOT NULL AND (rel.confidence IS NULL OR $confidence > rel.confidence) THEN $confidence ELSE rel.confidence END, "
                     "rel.chunk_ids = coalesce(rel.chunk_ids, []) + $capture_id, rel.source_ids = coalesce(rel.source_ids, []) + $source_id, "
                     "rel.content_hashes = coalesce(rel.content_hashes, []) + $capture_id, rel.evidences = coalesce(rel.evidences, []) + $evidence, "
+                    "rel.timestamps = coalesce(rel.timestamps, []) + $this_ts, "
                     "rel.conflict_group_id = $gid, rel.conflict_status = $status, rel.competing_objects = $competing",
                     {"subject": subject, "relation": relation, "object": object_, "graph_name": graph_name,
                      "confidence": confidence, "capture_id": capture_id, "source_id": (source or capture_id), "evidence": evidence,
-                     "gid": gid, "status": statuses[object_], "competing": json.dumps(_competing_objects(counts, statuses, object_))},
+                     "this_ts": this_ts, "gid": gid, "status": statuses[object_], "competing": json.dumps(_competing_objects(counts, statuses, object_))},
                 )
             else:
                 _run_graph_query(
@@ -801,10 +979,11 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
                     "MERGE (a)-[rel:RELATION {relation: $relation, graph: $graph_name}]->(b) "
                     "ON CREATE SET rel.mention_count = 1, rel.confidence = $confidence, "
                     "rel.chunk_ids = [$capture_id], rel.source_ids = [$source_id], rel.content_hashes = [$capture_id], rel.evidences = [$evidence], "
+                    "rel.timestamps = [$this_ts], "
                     "rel.conflict_group_id = $gid, rel.conflict_status = $status, rel.competing_objects = $competing",
                     {"subject": subject, "relation": relation, "object": object_, "graph_name": graph_name,
                      "confidence": confidence, "capture_id": capture_id, "source_id": (source or capture_id), "evidence": evidence,
-                     "gid": gid, "status": statuses[object_], "competing": json.dumps(_competing_objects(counts, statuses, object_))},
+                     "this_ts": this_ts, "gid": gid, "status": statuses[object_], "competing": json.dumps(_competing_objects(counts, statuses, object_))},
                 )
 
             counts_rows = _run_graph_query(
@@ -819,7 +998,7 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
         node_count = counts_rows[0]["nodes"] if counts_rows else None
         edge_count = counts_rows[0]["edges"] if counts_rows else None
         return {
-            "written": True, "conflict_status": statuses[object_],
+            "written": True, "conflict_status": statuses[object_], "timestamp_basis": timestamp_basis,
             "competing_objects": _competing_objects(counts, statuses, object_),
             "node_count": node_count, "edge_count": edge_count,
             "_new_node_names": new_node_names,
@@ -827,6 +1006,7 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
 
     def capture_text(
         self, text: str, lens: Optional[str] = None, min_confidence: Optional[float] = None, source: Optional[str] = None,
+        valid_at: Optional[str] = None,
     ) -> dict:
         """Live, single-call structuring: raw text in, graph updated out, synchronously -- the
         actual gap this build closes. Reuses knowledge_graph_builder's own extraction call
@@ -836,6 +1016,8 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
         limitation as `capture_triple` -- there is no `resolve` step at capture time."""
         if not text or not text.strip():
             return {"error": "capture_text: `text` must be non-empty."}
+        if valid_at is not None and _parse_iso_ts(valid_at) is None:
+            return {"error": f"capture_text: valid_at={valid_at!r} is not a parseable ISO-8601 timestamp."}
         if not self.model:
             return {"error": "capture_text: this server's `model` is not configured -- required for live extraction."}
         effective_schema = self.entity_schema
@@ -879,7 +1061,7 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
                 subject=subject_text, relation=str(t["relation"]).strip(), object=object_text,
                 subject_type=subject_type, object_type=object_type, confidence=confidence,
                 evidence=evidence, source=source, subject_fields=t.get("subject_fields"),
-                object_fields=t.get("object_fields"), lens=lens,
+                object_fields=t.get("object_fields"), lens=lens, valid_at=valid_at,
             )
             results.append(result)
 
@@ -1100,9 +1282,11 @@ class KnowledgeGraphCaptureServerComponent(dg.Component, dg.Model, dg.Resolvable
     min_entity_chars: int = Field(default=3, description="capture_text only, entity_filter='basic': minimum entity text length.")
     min_confidence: float = Field(default=0.0, description="capture_text only: drops an extracted triple below this confidence by default.")
     auto_discover: bool = Field(default=False, description="Runs auto-discovery after every successful capture -- see KnowledgeGraphCaptureResource's own field description.")
-    embed_provider: Literal["sentence_transformers", "openai", "cohere", "litellm"] = Field(default="sentence_transformers", description="auto_discover only: embedding provider for the similarity candidate channel.")
-    embed_model: Optional[str] = Field(default=None, description="auto_discover only: embedding model name.")
-    embed_api_key_env_var: Optional[str] = Field(default=None, description="auto_discover only: env var holding the embedding provider's API key.", json_schema_extra={"ui:widget": "env_var"})
+    embedding_similarity_threshold: Optional[float] = Field(default=None, description="Off by default (exact-match-only entity resolution). See KnowledgeGraphCaptureResource's own field description.")
+    max_entities_for_embedding_resolve: int = Field(default=500, description="embedding_similarity_threshold only: size cap before falling back to exact-match. See KnowledgeGraphCaptureResource's own field description.")
+    embed_provider: Literal["sentence_transformers", "openai", "cohere", "litellm"] = Field(default="sentence_transformers", description="auto_discover and/or embedding_similarity_threshold: embedding provider, shared by both features.")
+    embed_model: Optional[str] = Field(default=None, description="auto_discover and/or embedding_similarity_threshold: embedding model name.")
+    embed_api_key_env_var: Optional[str] = Field(default=None, description="auto_discover and/or embedding_similarity_threshold: env var holding the embedding provider's API key.", json_schema_extra={"ui:widget": "env_var"})
     auto_link_min_similarity: float = Field(default=0.65, description="auto_discover only: minimum cosine similarity to become an embedding-channel candidate.")
     auto_link_candidate_pool: int = Field(default=60, description="auto_discover only: max candidates considered from the embedding channel.")
     auto_link_z_min: float = Field(default=1.75, description="auto_discover only: per-call z-score admission floor -- see KnowledgeGraphCaptureResource's own field description for why this is a relative z-score, not a calibrated probability.")
@@ -1143,6 +1327,8 @@ class KnowledgeGraphCaptureServerComponent(dg.Component, dg.Model, dg.Resolvable
             entity_types=self.entity_types, relation_types=self.relation_types,
             entity_filter=self.entity_filter, min_entity_chars=self.min_entity_chars,
             min_confidence=self.min_confidence, auto_discover=self.auto_discover,
+            embedding_similarity_threshold=self.embedding_similarity_threshold,
+            max_entities_for_embedding_resolve=self.max_entities_for_embedding_resolve,
             embed_provider=self.embed_provider, embed_model=self.embed_model,
             embed_api_key_env_var=self.embed_api_key_env_var,
             auto_link_min_similarity=self.auto_link_min_similarity,
@@ -1190,18 +1376,22 @@ class KnowledgeGraphCaptureServerComponent(dg.Component, dg.Model, dg.Resolvable
                 mcp_env["KNOWLEDGE_GRAPH_CAPTURE_MIN_ENTITY_CHARS"] = str(self.min_entity_chars)
             if self.min_confidence:
                 mcp_env["KNOWLEDGE_GRAPH_CAPTURE_MIN_CONFIDENCE"] = str(self.min_confidence)
-            if self.auto_discover:
-                mcp_env["KNOWLEDGE_GRAPH_CAPTURE_AUTO_DISCOVER"] = "true"
+            if self.auto_discover or self.embedding_similarity_threshold is not None:
                 mcp_env["KNOWLEDGE_GRAPH_CAPTURE_EMBED_PROVIDER"] = self.embed_provider
                 if self.embed_model:
                     mcp_env["KNOWLEDGE_GRAPH_CAPTURE_EMBED_MODEL"] = self.embed_model
                 if self.embed_api_key_env_var:
                     mcp_env["KNOWLEDGE_GRAPH_CAPTURE_EMBED_API_KEY_ENV_VAR"] = self.embed_api_key_env_var
+            if self.auto_discover:
+                mcp_env["KNOWLEDGE_GRAPH_CAPTURE_AUTO_DISCOVER"] = "true"
                 mcp_env["KNOWLEDGE_GRAPH_CAPTURE_AUTO_LINK_MIN_SIMILARITY"] = str(self.auto_link_min_similarity)
                 mcp_env["KNOWLEDGE_GRAPH_CAPTURE_AUTO_LINK_CANDIDATE_POOL"] = str(self.auto_link_candidate_pool)
                 mcp_env["KNOWLEDGE_GRAPH_CAPTURE_AUTO_LINK_Z_MIN"] = str(self.auto_link_z_min)
                 mcp_env["KNOWLEDGE_GRAPH_CAPTURE_AUTO_LINK_MAX_LINKS"] = str(self.auto_link_max_links)
                 mcp_env["KNOWLEDGE_GRAPH_CAPTURE_AUTO_LINK_SUGGEST_THRESHOLD"] = str(self.auto_link_suggest_threshold)
+            if self.embedding_similarity_threshold is not None:
+                mcp_env["KNOWLEDGE_GRAPH_CAPTURE_EMBEDDING_SIMILARITY_THRESHOLD"] = str(self.embedding_similarity_threshold)
+                mcp_env["KNOWLEDGE_GRAPH_CAPTURE_MAX_ENTITIES_FOR_EMBEDDING_RESOLVE"] = str(self.max_entities_for_embedding_resolve)
             passthrough = [v for v in (self.username_env_var, self.password_env_var, self.api_key_env_var, self.embed_api_key_env_var) if v]
             resources[self.mcp_server_resource_key] = _McpServerShapeResource(
                 name=self.mcp_server_resource_key, type="stdio",
@@ -1253,45 +1443,54 @@ def build_mcp_server(resource: KnowledgeGraphCaptureResource, server_name: str =
         subject_type: Optional[str] = None, object_type: Optional[str] = None,
         confidence: Optional[float] = None, evidence: Optional[str] = None, source: Optional[str] = None,
         subject_fields: Optional[dict] = None, object_fields: Optional[dict] = None,
-        lens: Optional[str] = None,
+        lens: Optional[str] = None, valid_at: Optional[str] = None,
     ) -> dict:
         """Write one (subject, relation, object) triple into the live knowledge graph. Exact
         string match only -- find the canonical entity name first via
         knowledge_graph_search_server's search_entities, or this creates a new node. Returns
-        {written, conflict_status, competing_objects, node_count, edge_count}. conflict_status is
-        'sole' (no other source disagrees), 'majority' (this is the most-mentioned object for this
-        (subject, relation) pair), or 'minority' (a DIFFERENT object has more mentions -- check
-        competing_objects). There is no 'current'/'superseded' status here (see component
-        docstring) -- only knowledge_graph_builder's batch detect_conflicts step with
-        timestamp_column can produce those. subject_fields/object_fields are validated against
-        this server's own entity_schema (configured independently from knowledge_graph_builder's
-        -- keep both in sync by hand) when the entity's type matches a declared key; an
-        undeclared field is silently dropped, and a validation failure is governed by
-        on_invalid_field (may reject the whole capture). `lens` (a declared key in this server's
-        `lenses`) narrows subject_type/object_type to just that lens's subset of entity_schema --
-        always enforced as a closed vocabulary over that subset, regardless of this server's own
+        {written, conflict_status, timestamp_basis, competing_objects, node_count, edge_count}.
+        conflict_status is 'sole' (no other source disagrees); 'current'/'superseded' when every
+        competing object in this (subject, relation) group has a timestamp (timestamp_basis=
+        'recency' -- the newest wins); otherwise 'majority'/'minority' by mention count
+        (timestamp_basis='mention_count' -- an edge written before per-mention timestamps existed
+        is missing one, so this is the common case for older data). `valid_at` (optional ISO-8601
+        string) is when this fact was actually true/relevant, e.g. "I realized today that X
+        happened last Tuesday" passes last Tuesday's date -- there is no AI inference of temporal
+        references from text, only an explicit caller-supplied value; omit it to use this call's
+        own wall-clock time instead. subject_fields/object_fields are validated against this
+        server's own entity_schema (configured independently from knowledge_graph_builder's --
+        keep both in sync by hand) when the entity's type matches a declared key; an undeclared
+        field is silently dropped, and a validation failure is governed by on_invalid_field (may
+        reject the whole capture). `lens` (a declared key in this server's `lenses`) narrows
+        subject_type/object_type to just that lens's subset of entity_schema -- always enforced
+        as a closed vocabulary over that subset, regardless of this server's own
         closed_vocabulary setting. When this server's auto_discover is on, the response also
         includes an `auto_discovery` key for whichever of subject/object was brand-new in this
-        call. A failure (including an entity_schema/lens rejection) raises a tool error."""
-        return _safe(resource.capture_triple, subject, relation, object, subject_type, object_type, confidence, evidence, source, subject_fields, object_fields, lens)
+        call. A failure (including an entity_schema/lens rejection, or an unparseable valid_at)
+        raises a tool error."""
+        return _safe(resource.capture_triple, subject, relation, object, subject_type, object_type, confidence, evidence, source, subject_fields, object_fields, lens, valid_at)
 
     @mcp.tool()
     def capture_text(
         text: str, lens: Optional[str] = None, min_confidence: Optional[float] = None, source: Optional[str] = None,
+        valid_at: Optional[str] = None,
     ) -> dict:
         """Live, single-call structuring: raw text in, the live graph updated out, synchronously
         -- no separate extraction step, no batch run. Runs the same LLM-based extraction
         knowledge_graph_builder's batch `extract` op uses, then writes each resulting triple via
-        capture_triple (same conflict/provenance/entity_schema/lens/auto_discover handling).
+        capture_triple (same conflict/provenance/entity_schema/lens/auto_discover/timestamp
+        handling -- see capture_triple's own docstring for conflict_status/timestamp_basis).
         Requires this server's `model` to be configured. Exact-match-only entity resolution --
         same documented limitation as capture_triple, there is no `resolve` step at capture time;
         find the canonical entity name first via knowledge_graph_search_server's search_entities
-        if you want a new mention to merge into an existing node rather than create a new one. A
-        single call may extract and write several triples. Returns {triples_extracted,
-        triples_written, triples_errored, triples_skipped, results: [one capture_triple-shaped
-        result per extracted triple]}. A failure (e.g. the model call itself failing) raises a
-        tool error."""
-        return _safe(resource.capture_text, text, lens, min_confidence, source)
+        if you want a new mention to merge into an existing node rather than create a new one.
+        `valid_at` (optional ISO-8601 string, no AI inference from the text) applies to every
+        triple this call extracts, same semantics as capture_triple's own. A single call may
+        extract and write several triples. Returns {triples_extracted, triples_written,
+        triples_errored, triples_skipped, results: [one capture_triple-shaped result per
+        extracted triple]}. A failure (e.g. the model call itself failing, or an unparseable
+        valid_at) raises a tool error."""
+        return _safe(resource.capture_text, text, lens, min_confidence, source, valid_at)
 
     return mcp
 
@@ -1357,6 +1556,11 @@ def main(argv: Optional[List[str]] = None) -> None:
         min_entity_chars=int(os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_MIN_ENTITY_CHARS", "3")),
         min_confidence=float(os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_MIN_CONFIDENCE", "0.0")),
         auto_discover=(os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_AUTO_DISCOVER", "").strip().lower() == "true"),
+        embedding_similarity_threshold=(
+            float(os.environ["KNOWLEDGE_GRAPH_CAPTURE_EMBEDDING_SIMILARITY_THRESHOLD"])
+            if "KNOWLEDGE_GRAPH_CAPTURE_EMBEDDING_SIMILARITY_THRESHOLD" in os.environ else None
+        ),
+        max_entities_for_embedding_resolve=int(os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_MAX_ENTITIES_FOR_EMBEDDING_RESOLVE", "500")),
         embed_provider=os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_EMBED_PROVIDER", "sentence_transformers"),
         embed_model=os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_EMBED_MODEL"),
         embed_api_key_env_var=os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_EMBED_API_KEY_ENV_VAR"),

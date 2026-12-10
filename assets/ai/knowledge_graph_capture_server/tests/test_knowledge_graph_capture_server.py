@@ -55,7 +55,7 @@ def test_first_capture_into_empty_graph_is_sole(mod, resource):
     res, path = resource
     out = res.capture_triple(subject="Acme Corp", relation="headquarters", object="Seattle")
     assert out == {
-        "written": True, "conflict_status": "sole", "competing_objects": [],
+        "written": True, "conflict_status": "sole", "timestamp_basis": "n/a", "competing_objects": [],
         "node_count": 2, "edge_count": 1,
     }
     g = _load_graph(mod, path)
@@ -195,7 +195,7 @@ def test_capture_without_entity_schema_is_byte_identical_to_today(mod, resource)
     unasked-for)."""
     res, path = resource
     out = res.capture_triple(subject="Acme Corp", relation="headquarters", object="Seattle")
-    assert set(out.keys()) == {"written", "conflict_status", "competing_objects", "node_count", "edge_count"}
+    assert set(out.keys()) == {"written", "conflict_status", "timestamp_basis", "competing_objects", "node_count", "edge_count"}
     g = _load_graph(mod, path)
     assert g.nodes["Acme Corp"]["fields"] == {}
 
@@ -524,3 +524,102 @@ def test_auto_discover_with_real_embeddings_end_to_end(mod, tmp_path):
     discovery = out["auto_discovery"].get("Databricks", {})
     linked_or_suggested = {c["other"] for c in discovery.get("linked", []) + discovery.get("suggested_links", [])}
     assert "Pizza Recipe" not in linked_or_suggested
+
+
+# ─── per-mention timestamp tracking (timestamp_basis, 'current'/'superseded') ──────────────
+
+def test_timestamps_accumulate_and_default_to_mention_count_without_valid_at(resource):
+    """No valid_at anywhere -> every capture still gets a wall-clock timestamp stored (for
+    provenance/future batch use), but ranking stays mention-count-based -- a bare wall-clock
+    'now' is not a meaningful recency signal on its own (two captures a millisecond apart
+    aren't 'one is more current')."""
+    res, path = resource
+    res.capture_triple(subject="Acme Corp", relation="headquarters", object="Seattle")
+    res.capture_triple(subject="Acme Corp", relation="headquarters", object="Seattle")
+    out = res.capture_triple(subject="Acme Corp", relation="headquarters", object="Austin")
+    assert out["conflict_status"] == "minority"
+    assert out["timestamp_basis"] == "mention_count"
+    mod_ = __import__("networkx")
+    g = mod_.node_link_graph(json.load(open(path)), directed=True, multigraph=True, edges="edges")
+    seattle_edge = list(g.get_edge_data("Acme Corp", "Seattle").values())[0]
+    austin_edge = list(g.get_edge_data("Acme Corp", "Austin").values())[0]
+    assert len(seattle_edge["timestamps"]) == 2  # one per mention, even with no valid_at given
+    assert len(austin_edge["timestamps"]) == 1
+
+
+def test_explicit_valid_at_produces_current_superseded_by_recency(resource):
+    res, path = resource
+    res.capture_triple(subject="Acme Corp", relation="headquarters", object="Seattle", valid_at="2024-01-01T00:00:00+00:00")
+    res.capture_triple(subject="Acme Corp", relation="headquarters", object="Seattle", valid_at="2024-01-01T00:00:00+00:00")
+    out = res.capture_triple(subject="Acme Corp", relation="headquarters", object="Austin", valid_at="2024-06-01T00:00:00+00:00")
+    # Austin has fewer mentions (1 vs 2) but a later valid_at -- recency wins over mention_count
+    # once an explicit valid_at is supplied.
+    assert out["conflict_status"] == "current"
+    assert out["timestamp_basis"] == "recency"
+    assert out["competing_objects"][0]["status"] == "superseded"
+
+
+def test_invalid_valid_at_is_rejected(resource):
+    res, _ = resource
+    out = res.capture_triple(subject="Acme Corp", relation="headquarters", object="Seattle", valid_at="not-a-timestamp")
+    assert "error" in out
+
+
+def test_old_edge_with_no_timestamps_key_does_not_crash(mod, tmp_path):
+    """Backward compatibility: an edge written before this feature existed has no `timestamps`
+    key at all -- a capture into that group must not crash, and (since not every object in the
+    group has one) must fall back to mention_count rather than silently erroring."""
+    path = str(tmp_path / "kg.json")
+    g = nx.MultiDiGraph()
+    g.add_node("Acme Corp", type="ORG", aliases=["Acme Corp"], mention_count=1, fields={})
+    g.add_node("Seattle", type=None, aliases=["Seattle"], mention_count=1, fields={})
+    g.add_edge("Acme Corp", "Seattle", relation="headquarters", confidence=None, mention_count=3,
+               chunk_ids=[], source_ids=[], content_hashes=[], evidences=[],
+               conflict_group_id=None, conflict_status=None, competing_objects=None)  # no "timestamps" key
+    with open(path, "w") as f:
+        json.dump(nx.node_link_data(g, edges="edges"), f)
+    res = mod.KnowledgeGraphCaptureResource(provider="networkx", path=path)
+    out = res.capture_triple(subject="Acme Corp", relation="headquarters", object="Austin", valid_at="2024-01-01T00:00:00+00:00")
+    assert out["conflict_status"] == "minority"
+    assert out["timestamp_basis"] == "mention_count"
+
+
+# ─── optional embedding-based entity resolution (opt-in, off by default) ───────────────────
+
+def test_exact_match_behavior_is_unchanged_when_embedding_threshold_unset(resource):
+    res, _ = resource
+    res.capture_triple(subject="Acme Corp", relation="employs", object="Alice", subject_type="ORG")
+    out = res.capture_triple(subject="Acme Corporation", relation="employs", object="Bob", subject_type="ORG")
+    # No exact match for "Acme Corporation" and embedding resolution is off -> a brand-new node,
+    # not merged into "Acme Corp".
+    assert out["node_count"] == 4  # Acme Corp, Alice, Acme Corporation, Bob -- NOT merged
+
+
+@requires_sentence_transformers
+def test_embedding_similarity_threshold_merges_near_duplicate_into_existing_node(mod, tmp_path):
+    path = str(tmp_path / "kg.json")
+    res = mod.KnowledgeGraphCaptureResource(
+        provider="networkx", path=path, embedding_similarity_threshold=0.5,
+    )
+    res.capture_triple(subject="International Business Machines", relation="employs", object="Alice", subject_type="ORG")
+    out = res.capture_triple(subject="IBM", relation="employs", object="Bob", subject_type="ORG")
+    assert out["node_count"] == 3  # merged into the existing "International Business Machines" node, not a 4th
+    g = _load_graph(mod, path)
+    assert g.has_node("International Business Machines")
+    assert not g.has_node("IBM")
+    assert "IBM" in g.nodes["International Business Machines"]["aliases"]
+
+
+@requires_sentence_transformers
+def test_max_entities_for_embedding_resolve_falls_back_to_exact_match(mod, tmp_path):
+    path = str(tmp_path / "kg.json")
+    # A strict threshold so "Other Org" (capture #2) does NOT accidentally merge with
+    # "International Business Machines" on its own merits -- this test is about the CAP forcing
+    # a fallback regardless of similarity, not about the threshold itself being lenient.
+    res = mod.KnowledgeGraphCaptureResource(
+        provider="networkx", path=path, embedding_similarity_threshold=0.95, max_entities_for_embedding_resolve=1,
+    )
+    res.capture_triple(subject="International Business Machines", relation="employs", object="Alice", subject_type="ORG")
+    res.capture_triple(subject="Other Org", relation="employs", object="Carol", subject_type="ORG")  # 2nd same-type candidate -> over the cap
+    out = res.capture_triple(subject="IBM", relation="employs", object="Bob", subject_type="ORG")
+    assert out["node_count"] == 6  # cap exceeded -> exact-match-only fallback -> IBM is a new node

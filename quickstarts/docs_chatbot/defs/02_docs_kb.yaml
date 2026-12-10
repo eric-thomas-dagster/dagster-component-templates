@@ -1,0 +1,16 @@
+# 2. Context engineering: chunk once, embed locally, index in Chroma. per_step_ops makes the
+#    chunk step its own asset (docs_kb_chunks) so the knowledge graph reuses the same chunks.
+type: dagster_community_components.ContextEngineeringPipelineComponent
+attributes:
+  asset_name: docs_kb
+  upstream_asset_key: docs_pages
+  id_column: url
+  text_column: content
+  metadata_columns: [title]
+  include_preview_metadata: true
+  per_step_ops: true
+  steps:
+    - {id: chunks, op: chunk, chunk_size: 900, chunk_overlap: 120}
+    - {id: embedded, op: embed, provider: sentence_transformers, model: all-MiniLM-L6-v2}
+    - {id: indexed, op: write_vector_store, provider: chromadb, connection_string: ./data/chroma, collection_name: dagster_docs}
+  group_name: docs_chatbot

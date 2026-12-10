@@ -1,0 +1,22 @@
+# 9. After each refresh: does search still find the right pages for known questions?
+type: dagster_community_components.KnowledgeBaseEvalComponent
+attributes:
+  asset_name: docs_kb_eval
+  knowledge_base: docs_kb
+  search_resource_key: docs_search
+  upstream_asset_key: docs_kg
+  k: 5
+  min_score: 0.6
+  regression_pct: 10.0
+  golden_set:
+    - question: "How do I add a retry policy to an asset?"
+      expected_terms: ["RetryPolicy", "max_retries"]
+    - question: "What is a dynamic partition and how do I add keys?"
+      expected_terms: ["DynamicPartitionsDefinition", "add_dynamic_partitions"]
+    - question: "How do I trigger an asset when a file lands in S3?"
+      expected_terms: ["sensor", "RunRequest"]
+    - question: "How do I deploy to Dagster+ Serverless?"
+      expected_terms: ["Serverless", "dg plus deploy"]
+    - question: "What is a declarative automation condition?"
+      expected_terms: ["AutomationCondition", "eager"]
+  group_name: docs_chatbot

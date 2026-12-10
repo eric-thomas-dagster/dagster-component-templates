@@ -1,0 +1,8 @@
+# 7. Posts the answer back into the same Slack thread (and says so if a run fails).
+type: dagster_community_components.SlackReplyComponent
+attributes:
+  asset_name: docs_bot_reply
+  upstream_asset_key: docs_bot_answer
+  max_chars_per_message: 3000
+  on_long_answer: split
+  group_name: docs_chatbot_chat

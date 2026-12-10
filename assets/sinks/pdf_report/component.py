@@ -2,7 +2,13 @@
 
 Render an upstream DataFrame to a PDF report file.
 
-Two modes via `template`:
+Three modes via `template`:
+
+- `report` — a designed report (cover, summary, KPI tiles, sections, tables, page numbers) from the
+  built-in template (published next to this file as template.html.j2), filled from an optional
+  content document (e.g. an agentic_pipeline `op: extract` step) plus the upstream DataFrame as a
+  table. Style it with accent / colors / font_family / custom_css / logo_url, or replace the template
+  with your own copy via template_url (e.g. a raw GitHub URL, fetched every run).
 
 - `table` (default) — a plain tabular dump of the DataFrame using
   `reportlab`'s `Table` flowable. Good for "send me the rows as a PDF".
@@ -14,7 +20,11 @@ The file is written to `file_path` (local or any fsspec URL — `s3://`,
 `gs://`, `abfs://`). Set the path to an object-storage URL for
 Dagster+ Cloud deployments.
 """
+import datetime as _dt
+import html as _html
+import json
 import os
+import re
 from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 import pandas as pd
@@ -153,11 +163,35 @@ class PdfReportComponent(Component, Model, Resolvable):
     template: str = Field(
         default="table",
         description=(
-            "Rendering mode: 'table' (DataFrame as a tabular PDF via reportlab) or "
-            "'template_html' (render a Jinja2 HTML template + convert via weasyprint). "
-            "When template_html, set `html_template` to a path / inline string."
+            "Rendering mode: 'table' (DataFrame as a tabular PDF via reportlab), 'report' (designed report from the "
+            "built-in template, filled from content_asset_key and the DataFrame; via weasyprint), or "
+            "'template_html' (your own Jinja2 HTML template + weasyprint; set html_template or template_url)."
         ),
     )
+    content_asset_key: Optional[str] = Field(
+        default=None,
+        description="template='report': upstream asset with the report document (dict or JSON text, e.g. agentic_pipeline op: extract): "
+                    "title, subtitle, summary, metrics[{label,value,delta,tone}], sections[{heading,body,bullets,table{columns,rows},sources,page_break}], footer.",
+    )
+    subtitle: Optional[str] = Field(default=None, description="template='report': line under the title (the document's subtitle wins).")
+    summary: Optional[str] = Field(default=None, description="template='report': highlighted summary paragraph (the document's summary wins).")
+    footer: Optional[str] = Field(default=None, description="template='report': footer text, e.g. a disclaimer (the document's footer wins).")
+    table_title: Optional[str] = Field(default=None, description="template='report': heading over the upstream DataFrame's table. Empty = no heading.")
+    include_table: bool = Field(default=True, description="template='report': render the upstream DataFrame as a table after the sections.")
+    max_table_rows: int = Field(default=500, description="template='report': most DataFrame rows in the table (a note says how many were left out).")
+    accent: str = Field(default="#4f46e5", description="template='report': accent color (CSS hex).")
+    colors: Optional[Dict[str, str]] = Field(
+        default=None, description="template='report': override colors: text, muted, border, panel, accent, positive, negative, warning, neutral.")
+    font_family: Optional[str] = Field(default=None, description="template='report': CSS font-family, e.g. 'Georgia, serif'.")
+    custom_css: Optional[str] = Field(default=None, description="template='report': extra CSS appended to the built-in styles.")
+    logo_url: Optional[str] = Field(default=None, description="template='report': logo image URL (https or data:) shown above the title.")
+    timezone: str = Field(default="UTC", description="template='report': IANA timezone for the date under the title.")
+    template_url: Optional[str] = Field(
+        default=None, description="template='report' or 'template_html': fetch the template from this https URL every run "
+                                  "(e.g. a raw.githubusercontent.com link to your copy of template.html.j2).")
+    template_token_env_var: Optional[str] = Field(
+        default=None, description="template_url in a private repo: env var with a token sent as a Bearer header (e.g. GITHUB_TOKEN).",
+        json_schema_extra={"ui:widget": "env_var"})
     html_template: Optional[str] = Field(
         default=None,
         description="Jinja2 HTML template (file path OR inline string). Required when template='template_html'.",
@@ -258,6 +292,43 @@ class PdfReportComponent(Component, Model, Resolvable):
         description="For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run).",
     )
 
+    @model_validator(mode="after")
+    def _check_report(self):
+        if self.template not in ("table", "report", "template_html"):
+            raise ValueError("template must be 'table', 'report' or 'template_html'")
+        if self.template == "template_html" and not (self.html_template or self.template_url):
+            raise ValueError("template='template_html' needs html_template or template_url")
+        if self.template_url and not self.template_url.startswith("https://"):
+            raise ValueError("template_url must be an https:// URL")
+        bad = sorted(set(self.colors or {}) - set(REPORT_COLOR_KEYS))
+        if bad:
+            raise ValueError(f"unknown colors {bad}; use {list(REPORT_COLOR_KEYS)}")
+        for name in ("font_family", "custom_css"):
+            if "<" in (getattr(self, name) or ""):
+                raise ValueError(f"{name} can't contain '<'")
+        if self.content_asset_key and self.template != "report":
+            raise ValueError("content_asset_key is only used with template='report'")
+        return self
+
+    def report_style(self) -> Dict[str, Any]:
+        return {"accent": self.accent, "colors": self.colors or {}, "font_family": self.font_family,
+                "custom_css": self.custom_css, "logo_url": self.logo_url, "page_size": self.page_size}
+
+    def report_html(self, df: "pd.DataFrame", content: Any = None, now: Optional[_dt.datetime] = None) -> str:
+        """The report's HTML (what WeasyPrint turns into the PDF). Usable without Dagster or WeasyPrint."""
+        if now is None:
+            try:
+                from zoneinfo import ZoneInfo
+                now = _dt.datetime.now(ZoneInfo(self.timezone))
+            except Exception:
+                now = _dt.datetime.now(_dt.timezone.utc)
+        doc = parse_report_document(content)
+        ctx = build_report_context(doc, df, title=self.title, subtitle=self.subtitle, summary=self.summary, footer=self.footer,
+                                   include_table=self.include_table, table_title=self.table_title,
+                                   max_table_rows=self.max_table_rows, generated_at=now.strftime("%B %d, %Y").replace(" 0", " "))
+        source = fetch_template(self.template_url, self.template_token_env_var) if self.template_url else REPORT_TEMPLATE
+        return render_report(ctx, source, **self.report_style())
+
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
@@ -310,12 +381,20 @@ class PdfReportComponent(Component, Model, Resolvable):
                 max_partitions_per_run=self.backfill_policy_max_partitions_per_run or 1
             )
 
-        def _do_render(df: pd.DataFrame, context: AssetExecutionContext) -> str:
+        content_ins = (
+            {"content": AssetIn(key=AssetKey.from_user_string(self.content_asset_key))} if self.content_asset_key else {}
+        )
+
+        def _do_render(df: pd.DataFrame, context: AssetExecutionContext, content: Any = None) -> str:
             if _self.columns is not None:
                 df = df[[c for c in _self.columns if c in df.columns]]
             file_path = os.path.expanduser(_self.file_path)
-            if _self.template == "template_html":
-                _write_html_pdf(df, file_path, _self.title, _self.html_template, _self.page_size)
+            if _self.template == "report":
+                _write_pdf_from_html(_self.report_html(df, content), file_path)
+            elif _self.template == "template_html":
+                source = (fetch_template(_self.template_url, _self.template_token_env_var) if _self.template_url
+                          else _self.html_template)
+                _write_html_pdf(df, file_path, _self.title, source, _self.page_size)
             else:
                 _write_table_pdf(df, file_path, _self.title, _self.rows_per_page, _self.page_size)
             context.log.info(f"pdf_report: wrote {len(df)} rows × {len(df.columns)} cols to {file_path}")
@@ -330,7 +409,7 @@ class PdfReportComponent(Component, Model, Resolvable):
         if _has_upstream:
             @asset(partitions_def=partitions_def,
                 key=AssetKey.from_user_string(asset_name),
-                ins={"upstream": AssetIn(key=AssetKey.from_user_string(self.upstream_asset_key))},
+                ins={"upstream": AssetIn(key=AssetKey.from_user_string(self.upstream_asset_key)), **content_ins},
                 group_name=self.group_name,
                 description=self.description or f"Render {self.upstream_asset_key} to PDF at {self.file_path}.",
                 tags=tags,
@@ -338,7 +417,7 @@ class PdfReportComponent(Component, Model, Resolvable):
                 deps=[AssetKey.from_user_string(k) for k in (self.deps or [])],
                 backfill_policy=backfill_policy,
             )
-            def _asset(context: AssetExecutionContext, upstream: Any) -> str:
+            def _asset(context: AssetExecutionContext, upstream: Any, **inputs: Any) -> str:
                 # Defensive Output/MaterializeResult unwrap — see summarize for the rationale.
                 # Tolerates upstream authors who annotate `-> Output` or
                 # return `Output(value=df, ...)` / `MaterializeResult(value=df)`.
@@ -377,18 +456,19 @@ class PdfReportComponent(Component, Model, Resolvable):
                             _pk_filtered = True
                             _pk_keep.update(upstream.index)
                     upstream = _pk_base.iloc[sorted(_pk_keep)] if _pk_filtered else _pk_base
-                return _do_render(upstream, context)
+                return _do_render(upstream, context, inputs.get("content"))
         else:
             @asset(
                 key=AssetKey.from_user_string(asset_name),
+                ins=content_ins,
                 group_name=self.group_name,
                 description=self.description or f"Render (no upstream) to PDF at {self.file_path}.",
                 tags=tags,
                 owners=self.owners or [],
                 deps=[AssetKey.from_user_string(k) for k in (self.deps or [])],
             )
-            def _asset(context: AssetExecutionContext) -> str:
-                return _do_render(pd.DataFrame(), context)
+            def _asset(context: AssetExecutionContext, **inputs: Any) -> str:
+                return _do_render(pd.DataFrame(), context, inputs.get("content"))
 
         return Definitions(assets=[_asset])
 
@@ -520,6 +600,208 @@ def _write_html_pdf(df: "pd.DataFrame", file_path: str, title: str, html_templat
     else:
         os.makedirs(os.path.dirname(os.path.abspath(file_path)) or ".", exist_ok=True)
         HTML(string=html).write_pdf(file_path)
+
+
+# ---------------------------------------------------------------------------- report mode
+
+REPORT_COLOR_KEYS = ("text", "muted", "border", "panel", "accent", "positive", "negative", "warning", "neutral")
+
+
+def _strip_fences(text: str) -> str:
+    m = re.search(r"```(?:json)?\s*(.*?)```", text, re.S)
+    return m.group(1) if m else text
+
+
+def parse_report_document(value: Any) -> Dict[str, Any]:
+    """A report document from a dict, JSON text, or an agentic_pipeline step output ({"text": ..., "extracted": ...})."""
+    if value is None:
+        return {}
+    if isinstance(value, pd.DataFrame):
+        raise ValueError("content_asset_key points at a DataFrame; use upstream_asset_key for the table")
+    if isinstance(value, dict):
+        if isinstance(value.get("extracted"), dict):
+            return value["extracted"]
+        if any(k in value for k in ("sections", "summary", "metrics", "headline_metrics", "title")):
+            return value
+        for k in ("text", "output", "content"):
+            if isinstance(value.get(k), str):
+                return parse_report_document(value[k])
+        raise ValueError(f"content dict has no report keys (sections/summary/metrics) or text; keys: {sorted(value)}")
+    if isinstance(value, str):
+        text = _strip_fences(value).strip()
+        start, end = text.find("{"), text.rfind("}")
+        if start == -1 or end <= start:
+            return {"summary": text} if text else {}
+        doc = json.loads(text[start:end + 1])
+        if not isinstance(doc, dict):
+            raise ValueError("content JSON must be an object")
+        return doc
+    raise ValueError(f"unsupported content type {type(value).__name__}")
+
+
+def _cell(v: Any) -> str:
+    if v is None or (isinstance(v, float) and v != v):
+        return ""
+    if isinstance(v, float):
+        return f"{v:,.2f}" if abs(v) < 1e15 else str(v)
+    if isinstance(v, int) and not isinstance(v, bool):
+        return f"{v:,}"
+    return str(v)
+
+
+def build_report_context(doc: Dict[str, Any], df: "pd.DataFrame", *, title: str, subtitle: Optional[str] = None,
+                         summary: Optional[str] = None, footer: Optional[str] = None, include_table: bool = True,
+                         table_title: Optional[str] = None, max_table_rows: int = 500,
+                         generated_at: Optional[str] = None) -> Dict[str, Any]:
+    tables: List[Dict[str, Any]] = list(doc.get("tables") or [])
+    if include_table and df is not None and df.shape[1] > 0 and len(df) > 0:
+        shown = df.head(max_table_rows)
+        tables.append({
+            "title": table_title, "columns": [str(c) for c in shown.columns],
+            "rows": [[_cell(v) for v in r] for r in shown.itertuples(index=False, name=None)],
+            "note": f"Showing {len(shown):,} of {len(df):,} rows." if len(df) > len(shown) else None,
+        })
+    return {
+        "title": doc.get("title") or title, "subtitle": doc.get("subtitle") or subtitle,
+        "summary": doc.get("summary") or summary, "metrics": doc.get("metrics") or doc.get("headline_metrics") or [],
+        "sections": doc.get("sections") or [], "tables": tables, "footer": doc.get("footer") or footer,
+        "generated_at": generated_at,
+    }
+
+
+def rich(text: Any) -> str:
+    """Escape, then allow **bold**, [text](https://...) links and line breaks."""
+    if text is None:
+        return ""
+    out = _html.escape(str(text))
+    out = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", out)
+    out = re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", r'<a href="\2">\1</a>', out)
+    return out.replace("\n", "<br>")
+
+
+def fetch_template(url: str, token_env_var: Optional[str] = None) -> str:
+    """Download a template (e.g. a raw.githubusercontent.com URL); a token in token_env_var is sent as a Bearer header."""
+    import urllib.request
+    if not url.startswith("https://"):
+        raise ValueError("template_url must be an https:// URL")
+    req = urllib.request.Request(url, headers={"User-Agent": "dagster-pdf-report"})
+    token = os.environ.get(token_env_var) if token_env_var else None
+    if token_env_var and not token:
+        raise RuntimeError(f"template_url needs a token in env var {token_env_var}")
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
+    with urllib.request.urlopen(req, timeout=30) as r:  # noqa: S310 -- https only, checked above
+        return r.read().decode("utf-8")
+
+
+def render_report(context: Dict[str, Any], template_source: str, **style: Any) -> str:
+    try:
+        import jinja2
+    except ImportError as exc:
+        raise ImportError("jinja2 is required for pdf_report (template='report'): pip install jinja2") from exc
+    from markupsafe import Markup
+    env = jinja2.Environment(autoescape=True)
+    env.filters["rich"] = lambda v: Markup(rich(v))
+    env.filters["host"] = lambda u: re.sub(r"^https?://(www\.)?", "", str(u)).split("/")[0]
+    return env.from_string(template_source).render(**{**context, **style})
+
+
+def _write_pdf_from_html(html: str, file_path: str) -> None:
+    try:
+        from weasyprint import HTML
+    except ImportError as exc:
+        raise ImportError("weasyprint is required for pdf_report (template='report'): pip install weasyprint") from exc
+    if "://" in file_path:
+        import fsspec
+        with fsspec.open(file_path, "wb") as f:
+            HTML(string=html).write_pdf(f)
+    else:
+        os.makedirs(os.path.dirname(os.path.abspath(file_path)) or ".", exist_ok=True)
+        HTML(string=html).write_pdf(file_path)
+
+
+REPORT_TEMPLATE = r"""<!DOCTYPE html>
+{#- pdf_report built-in report template (template: report). Rendered to PDF by WeasyPrint, and unchanged by Nunjucks
+    for the DCC agent's live preview: keep to syntax both understand (no slices, no Python methods). Filters: rich, host.
+    Context: title subtitle summary metrics sections tables footer generated_at logo_url page_size accent colors
+    font_family custom_css preview_banner. -#}
+{%- set pages = {"LETTER": ["letter", "8.5in"], "A4": ["A4", "210mm"], "LEGAL": ["legal", "8.5in"], "TABLOID": ["11in 17in", "11in"]} -%}
+{%- set pg = pages[(page_size or "LETTER")|upper] or pages["LETTER"] -%}
+{%- set c = colors or {} -%}
+{%- set tones = ["positive", "negative", "neutral", "warning"] -%}
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ title }}</title>
+<style>
+@page{size:{{ pg[0] }};margin:18mm 16mm 20mm;@bottom-right{content:"Page " counter(page) " of " counter(pages);font-size:8pt;color:#8a90a0}}
+:root{--accent:{{ c.accent or accent or "#4f46e5" }};--text:{{ c.text or "#161a23" }};--muted:{{ c.muted or "#5d6474" }};
+--border:{{ c.border or "#e1e4ec" }};--panel:{{ c.panel or "#f5f6fa" }};--positive:{{ c.positive or "#15803d" }};
+--negative:{{ c.negative or "#dc2626" }};--warning:{{ c.warning or "#b45309" }};--neutral:{{ c.neutral or "#64748b" }};
+--font:{{ (font_family or '"Helvetica Neue",Helvetica,Arial,sans-serif')|safe }}}
+*{box-sizing:border-box}
+body{margin:0;color:var(--text);font:10.5pt/1.5 var(--font);background:#fff}
+@media screen{body{background:#e6e8ee;padding:24px 12px}.paper{background:#fff;max-width:{{ pg[1] }};margin:0 auto;padding:18mm 16mm;box-shadow:0 2px 14px rgba(0,0,0,.12)}}
+.preview-banner{background:#f59e0b;color:#111;text-align:center;font:600 12px/1.4 var(--font);padding:6px 10px;margin:-24px -12px 18px}
+a{color:var(--accent);text-decoration:none}
+.cover{border-bottom:3px solid var(--accent);padding-bottom:10px;margin-bottom:16px}
+.logo{max-height:34px;max-width:160px;display:block;margin-bottom:10px}
+h1{margin:0;font-size:22pt;line-height:1.15;letter-spacing:-.01em}
+.sub{color:var(--muted);font-size:11.5pt;margin-top:3px}.date{color:var(--muted);font-size:9pt;margin-top:6px}
+.summary{background:var(--panel);border-left:3px solid var(--accent);padding:10px 12px;margin:0 0 14px;font-size:11pt}
+.kpis{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.kpi{flex:1 1 120px;border:1px solid var(--border);border-radius:6px;padding:7px 10px;break-inside:avoid}
+.kpi .l{color:var(--muted);font-size:7.5pt;text-transform:uppercase;letter-spacing:.06em}.kpi .v{font-size:15pt;font-weight:700}
+.kpi .d{font-size:8.5pt}
+.tone-positive{color:var(--positive)}.tone-negative{color:var(--negative)}.tone-warning{color:var(--warning)}.tone-neutral{color:var(--neutral)}
+.sec{margin:0 0 14px}.sec.break{break-before:page}
+h2{font-size:13pt;margin:0 0 5px;color:var(--text);border-bottom:1px solid var(--border);padding-bottom:3px;break-after:avoid}
+p{margin:0 0 6px}ul{margin:2px 0 6px 18px;padding:0}li{margin:2px 0}
+table{width:100%;border-collapse:collapse;font-size:8.5pt;font-variant-numeric:tabular-nums;margin-top:4px}
+thead{display:table-header-group}tr{break-inside:avoid}
+th{background:var(--panel);color:var(--muted);text-align:left;font-weight:600;text-transform:uppercase;font-size:7.5pt;letter-spacing:.04em}
+th,td{padding:4px 6px;border-bottom:1px solid var(--border)}
+.note{color:var(--muted);font-size:8pt;margin-top:3px}
+footer{margin-top:18px;padding-top:8px;border-top:1px solid var(--border);color:var(--muted);font-size:8.5pt}
+{{ (custom_css or "")|safe }}
+</style>
+</head>
+<body>
+{% if preview_banner %}<div class="preview-banner">{{ preview_banner }}</div>{% endif %}
+<div class="paper">
+<header class="cover">
+  {% if logo_url %}<img class="logo" src="{{ logo_url }}" alt="">{% endif %}
+  <h1>{{ title }}</h1>
+  {% if subtitle %}<div class="sub">{{ subtitle }}</div>{% endif %}
+  {% if generated_at %}<div class="date">{{ generated_at }}</div>{% endif %}
+</header>
+{% if summary %}<div class="summary">{{ summary|rich }}</div>{% endif %}
+{% if metrics %}<div class="kpis">{% for m in metrics %}
+  {%- set mt = m.tone if m.tone in tones else "neutral" %}
+  <div class="kpi"><div class="l">{{ m.label }}</div><div class="v">{{ m.value }}</div>{% if m.delta %}<div class="d tone-{{ mt }}">{{ m.delta }}</div>{% endif %}</div>
+{% endfor %}</div>{% endif %}
+{% for s in sections or [] %}
+<section class="sec{% if s.page_break %} break{% endif %}">
+  {% if s.heading %}<h2{% if s.tone in tones %} class="tone-{{ s.tone }}"{% endif %}>{{ s.heading }}</h2>{% endif %}
+  {% if s.body %}<p>{{ s.body|rich }}</p>{% endif %}
+  {% if s.bullets %}<ul>{% for b in s.bullets %}<li>{{ b|rich }}</li>{% endfor %}</ul>{% endif %}
+  {% if s.table %}<table><thead><tr>{% for col in s.table.columns %}<th>{{ col }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for r in s.table.rows %}<tr>{% for v in r %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>{% endif %}
+  {% if s.sources %}<div class="note">Sources: {% for src in s.sources %}<a href="{{ src.url }}">{{ src.title or (src.url|host) }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}
+</section>
+{% endfor %}
+{% for tb in tables or [] %}
+<section class="sec{% if tb.page_break %} break{% endif %}">
+  {% if tb.title %}<h2>{{ tb.title }}</h2>{% endif %}
+  <table><thead><tr>{% for col in tb.columns %}<th>{{ col }}</th>{% endfor %}</tr></thead>
+  <tbody>{% for r in tb.rows %}<tr>{% for v in r %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
+  {% if tb.note %}<div class="note">{{ tb.note }}</div>{% endif %}
+</section>
+{% endfor %}
+{% if footer %}<footer>{{ footer|rich }}</footer>{% endif %}
+</div>
+</body>
+</html>"""
 
 
 # BEGIN scaffold partitions-def builder (inlined per component; keep copies identical, see tests/test_partition_port_scaffold.py)

@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+{#- pdf_report built-in report template (template: report). Rendered to PDF by WeasyPrint, and unchanged by Nunjucks
+    for the DCC agent's live preview: keep to syntax both understand (no slices, no Python methods). Filters: rich, host.
+    Context: title subtitle summary metrics sections tables footer generated_at logo_url page_size accent colors
+    font_family custom_css preview_banner. -#}
+{%- set pages = {"LETTER": ["letter", "8.5in"], "A4": ["A4", "210mm"], "LEGAL": ["legal", "8.5in"], "TABLOID": ["11in 17in", "11in"]} -%}
+{%- set pg = pages[(page_size or "LETTER")|upper] or pages["LETTER"] -%}
+{%- set c = colors or {} -%}
+{%- set tones = ["positive", "negative", "neutral", "warning"] -%}
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ title }}</title>
+<style>
+@page{size:{{ pg[0] }};margin:18mm 16mm 20mm;@bottom-right{content:"Page " counter(page) " of " counter(pages);font-size:8pt;color:#8a90a0}}
+:root{--accent:{{ c.accent or accent or "#4f46e5" }};--text:{{ c.text or "#161a23" }};--muted:{{ c.muted or "#5d6474" }};
+--border:{{ c.border or "#e1e4ec" }};--panel:{{ c.panel or "#f5f6fa" }};--positive:{{ c.positive or "#15803d" }};
+--negative:{{ c.negative or "#dc2626" }};--warning:{{ c.warning or "#b45309" }};--neutral:{{ c.neutral or "#64748b" }};
+--font:{{ (font_family or '"Helvetica Neue",Helvetica,Arial,sans-serif')|safe }}}
+*{box-sizing:border-box}
+body{margin:0;color:var(--text);font:10.5pt/1.5 var(--font);background:#fff}
+@media screen{body{background:#e6e8ee;padding:24px 12px}.paper{background:#fff;max-width:{{ pg[1] }};margin:0 auto;padding:18mm 16mm;box-shadow:0 2px 14px rgba(0,0,0,.12)}}
+.preview-banner{background:#f59e0b;color:#111;text-align:center;font:600 12px/1.4 var(--font);padding:6px 10px;margin:-24px -12px 18px}
+a{color:var(--accent);text-decoration:none}
+.cover{border-bottom:3px solid var(--accent);padding-bottom:10px;margin-bottom:16px}
+.logo{max-height:34px;max-width:160px;display:block;margin-bottom:10px}
+h1{margin:0;font-size:22pt;line-height:1.15;letter-spacing:-.01em}
+.sub{color:var(--muted);font-size:11.5pt;margin-top:3px}.date{color:var(--muted);font-size:9pt;margin-top:6px}
+.summary{background:var(--panel);border-left:3px solid var(--accent);padding:10px 12px;margin:0 0 14px;font-size:11pt}
+.kpis{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.kpi{flex:1 1 120px;border:1px solid var(--border);border-radius:6px;padding:7px 10px;break-inside:avoid}
+.kpi .l{color:var(--muted);font-size:7.5pt;text-transform:uppercase;letter-spacing:.06em}.kpi .v{font-size:15pt;font-weight:700}
+.kpi .d{font-size:8.5pt}
+.tone-positive{color:var(--positive)}.tone-negative{color:var(--negative)}.tone-warning{color:var(--warning)}.tone-neutral{color:var(--neutral)}
+.sec{margin:0 0 14px}.sec.break{break-before:page}
+h2{font-size:13pt;margin:0 0 5px;color:var(--text);border-bottom:1px solid var(--border);padding-bottom:3px;break-after:avoid}
+p{margin:0 0 6px}ul{margin:2px 0 6px 18px;padding:0}li{margin:2px 0}
+table{width:100%;border-collapse:collapse;font-size:8.5pt;font-variant-numeric:tabular-nums;margin-top:4px}
+thead{display:table-header-group}tr{break-inside:avoid}
+th{background:var(--panel);color:var(--muted);text-align:left;font-weight:600;text-transform:uppercase;font-size:7.5pt;letter-spacing:.04em}
+th,td{padding:4px 6px;border-bottom:1px solid var(--border)}
+.note{color:var(--muted);font-size:8pt;margin-top:3px}
+footer{margin-top:18px;padding-top:8px;border-top:1px solid var(--border);color:var(--muted);font-size:8.5pt}
+{{ (custom_css or "")|safe }}
+</style>
+</head>
+<body>
+{% if preview_banner %}<div class="preview-banner">{{ preview_banner }}</div>{% endif %}
+<div class="paper">
+<header class="cover">
+  {% if logo_url %}<img class="logo" src="{{ logo_url }}" alt="">{% endif %}
+  <h1>{{ title }}</h1>
+  {% if subtitle %}<div class="sub">{{ subtitle }}</div>{% endif %}
+  {% if generated_at %}<div class="date">{{ generated_at }}</div>{% endif %}
+</header>
+{% if summary %}<div class="summary">{{ summary|rich }}</div>{% endif %}
+{% if metrics %}<div class="kpis">{% for m in metrics %}
+  {%- set mt = m.tone if m.tone in tones else "neutral" %}
+  <div class="kpi"><div class="l">{{ m.label }}</div><div class="v">{{ m.value }}</div>{% if m.delta %}<div class="d tone-{{ mt }}">{{ m.delta }}</div>{% endif %}</div>
+{% endfor %}</div>{% endif %}
+{% for s in sections or [] %}
+<section class="sec{% if s.page_break %} break{% endif %}">
+  {% if s.heading %}<h2{% if s.tone in tones %} class="tone-{{ s.tone }}"{% endif %}>{{ s.heading }}</h2>{% endif %}
+  {% if s.body %}<p>{{ s.body|rich }}</p>{% endif %}
+  {% if s.bullets %}<ul>{% for b in s.bullets %}<li>{{ b|rich }}</li>{% endfor %}</ul>{% endif %}
+  {% if s.table %}<table><thead><tr>{% for col in s.table.columns %}<th>{{ col }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for r in s.table.rows %}<tr>{% for v in r %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>{% endif %}
+  {% if s.sources %}<div class="note">Sources: {% for src in s.sources %}<a href="{{ src.url }}">{{ src.title or (src.url|host) }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}
+</section>
+{% endfor %}
+{% for tb in tables or [] %}
+<section class="sec{% if tb.page_break %} break{% endif %}">
+  {% if tb.title %}<h2>{{ tb.title }}</h2>{% endif %}
+  <table><thead><tr>{% for col in tb.columns %}<th>{{ col }}</th>{% endfor %}</tr></thead>
+  <tbody>{% for r in tb.rows %}<tr>{% for v in r %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
+  {% if tb.note %}<div class="note">{{ tb.note }}</div>{% endif %}
+</section>
+{% endfor %}
+{% if footer %}<footer>{{ footer|rich }}</footer>{% endif %}
+</div>
+</body>
+</html>

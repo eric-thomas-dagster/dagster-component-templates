@@ -7,7 +7,7 @@
     "inputs": {
       "type": "dataframe",
       "required": true,
-      "description": "Source DataFrame"
+      "description": "Source DataFrame (rendered as a table); with template: report, also an optional content document via content_asset_key"
     },
     "outputs": {
       "type": "string",
@@ -44,6 +44,7 @@
       "type": "string",
       "enum": [
         "table",
+        "report",
         "template_html"
       ],
       "default": "table",
@@ -164,7 +165,7 @@
       "required": false
     },
     "owners": {
-      "description": "Asset owners \u2014 team names (team:analytics) or email addresses.",
+      "description": "Asset owners — team names (team:analytics) or email addresses.",
       "items": {
         "type": "string"
       },
@@ -209,7 +210,8 @@
       "type": "string",
       "label": "Partition Cron Fmt",
       "description": "strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule.",
-      "required": false
+      "required": false,
+      "default": "%Y-%m-%d"
     },
     "partition_end_offset": {
       "type": "integer",
@@ -243,6 +245,101 @@
       "description": "For Backfill Policy = 'multi_run' only: maximum partitions materialized per run. Leave empty for Dagster's default (1).",
       "required": false,
       "default": null
+    },
+    "content_asset_key": {
+      "type": "string",
+      "label": "Content Asset Key",
+      "description": "template='report': upstream asset with the report document (dict or JSON text, e.g. agentic_pipeline op: extract): title, subtitle, summary, metrics[{label,value,delta,tone}], sections[{heading,body,bullets,table{columns,rows},sources,page_break}], footer.",
+      "required": false
+    },
+    "subtitle": {
+      "type": "string",
+      "label": "Subtitle",
+      "description": "template='report': line under the title (the document's subtitle wins).",
+      "required": false
+    },
+    "summary": {
+      "type": "string",
+      "label": "Summary",
+      "description": "template='report': highlighted summary paragraph (the document's summary wins).",
+      "required": false
+    },
+    "footer": {
+      "type": "string",
+      "label": "Footer",
+      "description": "template='report': footer text, e.g. a disclaimer (the document's footer wins).",
+      "required": false
+    },
+    "table_title": {
+      "type": "string",
+      "label": "Table Title",
+      "description": "template='report': heading over the upstream DataFrame's table. Empty = no heading.",
+      "required": false
+    },
+    "include_table": {
+      "type": "boolean",
+      "label": "Include Table",
+      "description": "template='report': render the upstream DataFrame as a table after the sections.",
+      "required": false,
+      "default": true
+    },
+    "max_table_rows": {
+      "type": "integer",
+      "label": "Max Table Rows",
+      "description": "template='report': most DataFrame rows in the table (a note says how many were left out).",
+      "required": false,
+      "default": 500
+    },
+    "accent": {
+      "type": "string",
+      "label": "Accent",
+      "description": "template='report': accent color (CSS hex).",
+      "required": false,
+      "default": "#4f46e5"
+    },
+    "colors": {
+      "type": "object",
+      "label": "Colors",
+      "description": "template='report': override colors: text, muted, border, panel, accent, positive, negative, warning, neutral.",
+      "required": false
+    },
+    "font_family": {
+      "type": "string",
+      "label": "Font Family",
+      "description": "template='report': CSS font-family, e.g. 'Georgia, serif'.",
+      "required": false
+    },
+    "custom_css": {
+      "type": "string",
+      "label": "Custom Css",
+      "description": "template='report': extra CSS appended to the built-in styles.",
+      "required": false
+    },
+    "logo_url": {
+      "type": "string",
+      "label": "Logo Url",
+      "description": "template='report': logo image URL (https or data:) shown above the title.",
+      "required": false
+    },
+    "timezone": {
+      "type": "string",
+      "label": "Timezone",
+      "description": "template='report': IANA timezone for the date under the title.",
+      "required": false,
+      "default": "UTC"
+    },
+    "template_url": {
+      "type": "string",
+      "label": "Template Url",
+      "description": "template='report' or 'template_html': fetch the template from this https URL every run (e.g. a raw.githubusercontent.com link to your copy of template.html.j2).",
+      "required": false
+    },
+    "template_token_env_var": {
+      "type": "string",
+      "label": "Template Token Env Var",
+      "description": "template_url in a private repo: env var with a token sent as a Bearer header (e.g. GITHUB_TOKEN).",
+      "required": false,
+      "ui:widget": "env_var"
     }
   }
 }

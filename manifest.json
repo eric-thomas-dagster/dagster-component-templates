@@ -57326,7 +57326,7 @@
     },
     {
       "id": "pdf_report",
-      "name": "PDF Report",
+      "name": "pdf_report",
       "category": "sink",
       "description": "Render an upstream DataFrame to a PDF report (reportlab table mode or Jinja2/weasyprint HTML mode). Drop-in for Alteryx Render / Portfolio Composer.",
       "path": "assets/sinks/pdf_report",
@@ -57340,15 +57340,17 @@
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/pdf_report/requirements.txt",
       "validation": {
         "level": "code",
-        "last_validated": "2026-06-06"
+        "last_validated": "2026-06-06",
+        "evidence": "Report mode: HTML rendering from a content document + DataFrame, style overrides, template_url, escaping, and Dagster materialize with the content input tested (PDF writing mocked; WeasyPrint not installed on the test machine)."
       },
       "agent_hints": {
-        "inputs": "Any DataFrame (or multiple, via config).",
+        "inputs": "upstream_asset_key: DataFrame (\"\" for a document-only report); content_asset_key (template: report): document dict/JSON from agentic_pipeline op: extract.",
         "outputs": "None (sink \u2014 writes PDF file with formatted report).",
-        "side_effects": "Requires reportlab/weasyprint. Writes to `file_path` on disk.",
+        "side_effects": "template table needs reportlab; report/template_html need jinja2 + weasyprint (system Pango libs). Writes to file_path (local or fsspec URL).",
         "anti_uses": "For structured data output use dataframe_to_csv/parquet. For emails use smtp_send_asset.",
         "input_type": "pd.DataFrame",
-        "output_type": null
+        "output_type": null,
+        "when_to_use": "A PDF file people download, email or archive. template: report gives a designed report (cover, summary, KPI tiles, sections, tables, page numbers) from a built-in template: put the words in an agentic_pipeline op: extract step (content_asset_key; document shape in the README) and the numbers in the upstream DataFrame (rendered as a table). Style with accent, colors {text, muted, border, panel, accent, positive, negative, warning, neutral}, font_family, custom_css, logo_url, page_size; template_url fetches the user's own copy of template.html.j2 from GitHub every run. template: table is a plain dump with no extra deps. NEVER have an LLM write the HTML. For a web page, use html_dashboard + static_site_publish instead; to email the PDF, add smtp_send_asset."
       },
       "version": "1.0.0",
       "author": "Eric Thomas",
@@ -57363,8 +57365,13 @@
         "asset"
       ],
       "keywords": [
-        "write to",
-        "output"
+        "branded report",
+        "output",
+        "pdf",
+        "report",
+        "template",
+        "weasyprint",
+        "write to"
       ]
     },
     {

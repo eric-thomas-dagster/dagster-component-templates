@@ -9,12 +9,17 @@ Publishes a folder of static files so people can open them in a browser. Usually
 | `azure_blob` | `AZURE_STORAGE_CONNECTION_STRING` | Turn on the storage account's static website; `$web` is the default container. |
 | `github_pages` | `repo`, `GITHUB_TOKEN` (contents: write) | Commits each file to `branch` (default `gh-pages`). Turn on Pages for that branch. |
 | `netlify` | `site_id`, `NETLIFY_AUTH_TOKEN` | Deploys the whole folder as a zip. Each run is one atomic deploy. |
+| `vercel` | `vercel_project`, `VERCEL_TOKEN` (+ `vercel_team_id` for team projects) | One deployment per run with the whole folder: production by default, or a preview with `vercel_production: false`. Vercel creates the project on the first deploy. |
 | `local` | `dest_dir` | Copies the files into a web server's docroot or a mounted share. |
 
-- **Which files:** `only_changed` (default) uploads only the files the upstream wrote this run, e.g. `index.html`, today's archive page and `data.json`. Netlify always deploys the whole folder, because each deploy replaces the site.
+- **Which files:** `only_changed` (default) uploads only the files the upstream wrote this run, e.g. `index.html`, today's archive page and `data.json`. Netlify and Vercel always deploy the whole folder, because each deploy replaces the site.
 - **Where the files go:** `prefix` puts them under a sub-path.
 - **Where people open it:** `public_url` is shown in the asset metadata.
 - **Testing:** `dry_run: true` lists what would be published without uploading anything.
+
+**Other hosts:**
+- **Cloudflare Pages:** publish to a local folder and run `wrangler pages deploy`, or put Cloudflare in front of S3, GCS or GitHub Pages.
+- **Google Sites:** it has no API for uploading pages. Host with any target above, then add the URL to the site with **Insert → Embed → By URL**. That keeps the Sites page current every day.
 
 Credentials come from env vars or each cloud SDK's default chain, never from YAML. Install only the SDK for your target: `boto3`, `google-cloud-storage` or `azure-storage-blob`.
 
@@ -29,7 +34,7 @@ See `html_dashboard`'s README for a complete daily stock-dashboard recipe that e
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Name of the asset this component creates (one row per published file). |
-| `target` | `Literal['s3', 'gcs', 'azure_blob', 'github_pages', 'netlify…` | Where to publish: s3, gcs, azure_blob, github_pages, netlify, or local (copy to dest_dir). |
+| `target` | `Literal['s3', 'gcs', 'azure_blob', 'github_pages', 'netlify…` | Where to publish: s3, gcs, azure_blob, github_pages, netlify, vercel, or local (copy to dest_dir). |
 
 ### Connection
 
@@ -57,7 +62,7 @@ See `html_dashboard`'s README for a complete daily stock-dashboard recipe that e
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `upstream_asset_key` | `str` | — | Asset whose value is html_dashboard's {output_dir, files} or a folder path. |
-| `only_changed` | `bool` | `true` | Publish only the files the upstream wrote this run (ignored by netlify, which deploys the whole folder). |
+| `only_changed` | `bool` | `true` | Publish only the files the upstream wrote this run (ignored by netlify and vercel, which deploy the whole folder). |
 | `public_url` | `str` | — | Where people open the page, shown in metadata (e.g. https://stocks.example.com/). |
 | `cache_control` | `str` | `"max-age=300"` | Cache-Control for uploaded objects (s3, gcs, azure_blob). |
 | `dry_run` | `bool` | `false` | List what would be published without uploading anything. |
@@ -70,6 +75,10 @@ See `html_dashboard`'s README for a complete daily stock-dashboard recipe that e
 | `commit_message` | `str` | `"Update dashboard"` | github_pages: commit message. |
 | `site_id` | `str` | — | netlify: site ID (or name.netlify.app). |
 | `netlify_token_env_var` | `str` | `"NETLIFY_AUTH_TOKEN"` | netlify: env var with a personal access token. |
+| `vercel_project` | `str` | — | vercel: project name (created on first deploy if it doesn't exist). |
+| `vercel_team_id` | `str` | — | vercel: team ID, when the project belongs to a team. |
+| `vercel_token_env_var` | `str` | `"VERCEL_TOKEN"` | vercel: env var with an access token. |
+| `vercel_production` | `bool` | `true` | vercel: deploy to production (the project's domain); false makes a preview deployment. |
 | `dest_dir` | `str` | — | local: folder to copy into (e.g. a web server's docroot or a mounted share). |
 
 [//]: # (FIELDS:END)

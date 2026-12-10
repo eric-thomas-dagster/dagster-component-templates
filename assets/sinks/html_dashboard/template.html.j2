@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+{#- html_dashboard built-in template. Renders unchanged in Jinja2 (the Dagster asset) and Nunjucks (the DCC agent's
+    live preview): keep to the shared syntax (no slices, no Python methods). Filters provided by both: rich, host, json.
+    Context: title subtitle summary headline_metrics items sections tables footer generated_at history has_series
+    theme colors accent font_family custom_css max_width card_min_width max_sources preview_banner. -#}
+{%- set themes = {
+  "dark": {"bg": "#0b0d12", "panel": "#12151c", "panel2": "#181c25", "border": "#252a36", "text": "#e7e9ee", "muted": "#8b93a7",
+           "positive": "#22c55e", "negative": "#ef4444", "warning": "#f59e0b", "neutral": "#94a3b8", "chart_bg": "#ffffff"},
+  "light": {"bg": "#f6f7fb", "panel": "#ffffff", "panel2": "#f1f3f8", "border": "#e2e6ef", "text": "#141824", "muted": "#5b6478",
+            "positive": "#15803d", "negative": "#dc2626", "warning": "#b45309", "neutral": "#64748b", "chart_bg": "#ffffff"}
+} -%}
+{%- set t = themes[theme] or themes["dark"] -%}
+{%- set c = colors or {} -%}
+{%- set tones = ["positive", "negative", "neutral", "warning"] -%}
+{%- set badge_tones = {"buy": "positive", "strong buy": "positive", "bullish": "positive", "outperform": "positive",
+  "overweight": "positive", "accumulate": "positive", "sell": "negative", "strong sell": "negative", "bearish": "negative",
+  "underperform": "negative", "underweight": "negative", "trim": "warning", "reduce": "warning", "watch": "warning",
+  "hold": "neutral", "neutral": "neutral"} -%}
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }}</title>
+<style>
+:root{--bg:{{ c.bg or t.bg }};--panel:{{ c.panel or t.panel }};--panel2:{{ c.panel2 or t.panel2 }};--border:{{ c.border or t.border }};
+--text:{{ c.text or t.text }};--muted:{{ c.muted or t.muted }};--accent:{{ c.accent or accent or "#7c5cff" }};
+--positive:{{ c.positive or t.positive }};--negative:{{ c.negative or t.negative }};--warning:{{ c.warning or t.warning }};
+--neutral:{{ c.neutral or t.neutral }};--chart-bg:{{ c.chart_bg or t.chart_bg }};
+--font:{{ (font_family or '-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif')|safe }}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 var(--font)}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:{{ max_width or 1200 }}px;margin:0 auto;padding:28px 20px 40px}
+.preview-banner{background:var(--warning);color:#111;text-align:center;font-size:12px;font-weight:600;padding:6px 10px}
+header{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;border-bottom:1px solid var(--border);padding-bottom:16px;margin-bottom:20px}
+h1{margin:0;font-size:24px;letter-spacing:-.01em}.sub{color:var(--muted);margin-top:2px}
+.stamp{color:var(--muted);font-size:12px;text-align:right;white-space:nowrap}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--accent);margin-right:6px}
+.summary{background:var(--panel);border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:10px;padding:14px 16px;margin-bottom:16px;font-size:15px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:20px}
+.kpi{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:10px 12px}
+.kpi .l{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em}.kpi .v{font-size:20px;font-weight:650}
+.kpi .d{font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax({{ card_min_width or 380 }}px,1fr));gap:16px}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.card-h{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.card-h h2{margin:0;font-size:19px}.card-h .s{color:var(--muted);font-size:12px}
+.badge{padding:4px 10px;border-radius:999px;font-weight:700;font-size:12px;letter-spacing:.04em;white-space:nowrap;border:1px solid currentColor}
+.tone-positive{color:var(--positive)}.tone-negative{color:var(--negative)}.tone-warning{color:var(--warning)}.tone-neutral{color:var(--neutral)}
+.take{font-weight:550}
+.metrics{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:6px}
+.m{background:var(--panel2);border-radius:8px;padding:6px 8px}.m .l{color:var(--muted);font-size:10.5px;text-transform:uppercase;letter-spacing:.05em}
+.m .v{font-weight:600;font-variant-numeric:tabular-nums}
+.chart{width:100%;border-radius:8px;border:1px solid var(--border);background:var(--chart-bg)}
+.chart-box{position:relative;height:240px;background:var(--panel2);border-radius:8px;padding:8px}
+.sec{border-top:1px solid var(--border);padding-top:10px}.sec h3{margin:0 0 4px;font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
+.sec p{margin:0}.sec ul{margin:4px 0 0 18px;padding:0}.sec li{margin:2px 0}
+.src{font-size:12px;color:var(--muted)}.src a{display:inline-block;margin-right:10px}
+.page-sec{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-top:16px}
+.page-sec h2{margin:0 0 6px;font-size:16px}
+table{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums}
+th,td{padding:6px 8px;border-bottom:1px solid var(--border);text-align:left}th{color:var(--muted);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+.tablewrap{overflow-x:auto}
+footer{margin-top:24px;color:var(--muted);font-size:12px;border-top:1px solid var(--border);padding-top:12px}
+footer .hist a{margin-right:10px}
+{{ (custom_css or "")|safe }}
+</style>
+</head>
+<body>
+{% if preview_banner %}<div class="preview-banner">{{ preview_banner }}</div>{% endif %}
+<div class="wrap">
+<header>
+  <div><h1>{{ title }}</h1>{% if subtitle %}<div class="sub">{{ subtitle }}</div>{% endif %}</div>
+  <div class="stamp"><span class="dot"></span>Updated {{ generated_at }}</div>
+</header>
+{% if summary %}<div class="summary">{{ summary|rich }}</div>{% endif %}
+{% if headline_metrics %}<div class="kpis">{% for m in headline_metrics %}
+  {%- set mt = m.tone if m.tone in tones else "neutral" %}
+  <div class="kpi"><div class="l">{{ m.label }}</div><div class="v">{{ m.value }}</div>{% if m.delta %}<div class="d tone-{{ mt }}">{{ m.delta }}</div>{% endif %}</div>
+{% endfor %}</div>{% endif %}
+<div class="grid">
+{% for it in items %}
+  {%- set tone = it.tone if it.tone in tones else (badge_tones[(it.badge or "")|lower] or "neutral") %}
+  <section class="card">
+    <div class="card-h">
+      <div><h2>{{ it.title or it.key }}</h2>{% if it.subtitle %}<div class="s">{{ it.subtitle }}</div>{% endif %}</div>
+      {% if it.badge %}<span class="badge tone-{{ tone }}">{{ it.badge }}</span>{% endif %}
+    </div>
+    {% if it.summary %}<div class="take">{{ it.summary|rich }}</div>{% endif %}
+    {% if it.data_metrics %}<div class="metrics">{% for m in it.data_metrics %}
+      <div class="m"><div class="l">{{ m.label }}</div><div class="v{% if m.tone in tones and m.tone != 'neutral' %} tone-{{ m.tone }}{% endif %}">{{ m.value }}</div></div>
+    {% endfor %}</div>{% endif %}
+    {% if it.series %}<div class="chart-box"><canvas data-series-id="series-{{ loop.index }}" aria-label="{{ it.title }} chart"></canvas></div>
+    <script type="application/json" id="series-{{ loop.index }}">{{ it.series|json }}</script>
+    {% elif it.chart %}<img class="chart" src="{{ it.chart }}" alt="{{ it.title }} chart">{% endif %}
+    {% for s in it.sections or [] %}
+    <div class="sec"><h3{% if s.tone in tones %} class="tone-{{ s.tone }}"{% endif %}>{{ s.heading }}</h3>
+      {% if s.body %}<p>{{ s.body|rich }}</p>{% endif %}
+      {% if s.bullets %}<ul>{% for b in s.bullets %}<li>{{ b|rich }}</li>{% endfor %}</ul>{% endif %}
+    </div>
+    {% endfor %}
+    {% if it.sources %}<div class="sec src"><h3>Sources</h3>{% for s in it.sources %}{% if loop.index <= (max_sources or 6) %}<a href="{{ s.url }}" target="_blank" rel="noopener">{{ s.title or (s.url|host) }}</a>{% endif %}{% endfor %}</div>{% endif %}
+  </section>
+{% endfor %}
+</div>
+{% for s in sections or [] %}
+<section class="page-sec"><h2>{{ s.heading }}</h2>{% if s.body %}<p>{{ s.body|rich }}</p>{% endif %}
+  {% if s.bullets %}<ul>{% for b in s.bullets %}<li>{{ b|rich }}</li>{% endfor %}</ul>{% endif %}</section>
+{% endfor %}
+{% for tb in tables or [] %}
+<section class="page-sec"><h2>{{ tb.title }}</h2><div class="tablewrap"><table>
+  <thead><tr>{% for col in tb.columns %}<th>{{ col }}</th>{% endfor %}</tr></thead>
+  <tbody>{% for r in tb.rows %}<tr>{% for v in r %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+</table></div></section>
+{% endfor %}
+<footer>
+  {% if footer %}<div>{{ footer|rich }}</div>{% endif %}
+  {% if history %}<div class="hist">Previous: {% for h in history %}<a href="{{ h.href }}">{{ h.label }}</a>{% endfor %}</div>{% endif %}
+</footer>
+</div>
+{% if has_series %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script>
+(function () {
+  if (!window.Chart) return;
+  var css = getComputedStyle(document.documentElement);
+  var v = function (n) { return css.getPropertyValue(n).trim(); };
+  var palette = [v("--accent"), "#38bdf8", "#f59e0b", "#22c55e", "#f472b6", "#a3e635"];
+  Chart.defaults.color = v("--muted");
+  Chart.defaults.font.family = v("--font");
+  document.querySelectorAll("canvas[data-series-id]").forEach(function (canvas) {
+    var s = JSON.parse(document.getElementById(canvas.getAttribute("data-series-id")).textContent);
+    new Chart(canvas, {
+      type: s.type || "line",
+      data: {labels: s.labels, datasets: s.datasets.map(function (d, i) {
+        var col = d.color || palette[i % palette.length];
+        return {label: d.label, data: d.data, borderColor: col, backgroundColor: col + "33", borderWidth: i === 0 ? 2 : 1.3,
+                pointRadius: 0, tension: 0.2, fill: i === 0 && (s.type || "line") === "line" ? "origin" : false, spanGaps: true};
+      })},
+      options: {responsive: true, maintainAspectRatio: false, interaction: {mode: "index", intersect: false},
+                plugins: {legend: {labels: {boxWidth: 10}}},
+                scales: {x: {ticks: {maxTicksLimit: 6}, grid: {color: v("--border")}}, y: {grid: {color: v("--border")}}}}
+    });
+  });
+})();
+</script>
+{% endif %}
+</body>
+</html>

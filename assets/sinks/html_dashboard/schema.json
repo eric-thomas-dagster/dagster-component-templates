@@ -211,6 +211,81 @@
           }
         }
       }
+    },
+    "colors": {
+      "type": "object",
+      "label": "Colors",
+      "description": "Override any theme color: bg, panel, panel2, border, text, muted, accent, positive, negative, warning, neutral, chart_bg.",
+      "required": false
+    },
+    "font_family": {
+      "type": "string",
+      "label": "Font Family",
+      "description": "CSS font-family, e.g. 'Georgia, serif'.",
+      "required": false
+    },
+    "custom_css": {
+      "type": "string",
+      "label": "Custom Css",
+      "description": "Extra CSS appended to the built-in styles (e.g. '.card{border-radius:4px}').",
+      "required": false
+    },
+    "template_url": {
+      "type": "string",
+      "label": "Template Url",
+      "description": "Fetch the template from this https URL on every run, e.g. a raw.githubusercontent.com link to template.html.j2 in your own repo: edit it on GitHub and the next run uses it.",
+      "required": false
+    },
+    "template_token_env_var": {
+      "type": "string",
+      "label": "Template Token Env Var",
+      "description": "template_url in a private repo: env var with a token sent as a Bearer header (e.g. GITHUB_TOKEN).",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "item_series": {
+      "type": "object",
+      "label": "Item Series",
+      "required": false,
+      "description": "Interactive Chart.js chart per card from a long DataFrame (e.g. price + moving averages); replaces the static chart image.",
+      "properties": {
+        "upstream_asset_key": {
+          "type": "string",
+          "description": "Long DataFrame of points per item."
+        },
+        "key_column": {
+          "type": "string",
+          "default": "symbol"
+        },
+        "x_column": {
+          "type": "string",
+          "default": "timestamp"
+        },
+        "y_columns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "close"
+          ]
+        },
+        "labels": {
+          "type": "object"
+        },
+        "last_n": {
+          "type": "integer",
+          "default": 120
+        },
+        "chart_type": {
+          "type": "string",
+          "enum": [
+            "line",
+            "bar"
+          ],
+          "default": "line"
+        }
+      }
     }
   }
 }

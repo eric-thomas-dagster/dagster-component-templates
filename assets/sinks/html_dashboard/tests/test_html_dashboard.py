@@ -106,3 +106,48 @@ def test_materializes_from_upstream_assets(mod, tmp_path):
     assert result.success
     value = result.output_for_node("dashboard")
     assert value["items"] == 2 and (tmp_path / "site" / "index.html").exists()
+
+
+def test_template_file_is_the_builtin_template(mod):
+    import pathlib
+    published = pathlib.Path(mod.__file__).resolve().parent / "template.html.j2"
+    assert published.read_text(encoding="utf-8") == mod.BUILTIN_TEMPLATE, "regenerate template.html.j2 from BUILTIN_TEMPLATE"
+
+
+def test_style_overrides_and_interactive_series(mod, tmp_path):
+    bars = pd.DataFrame([{"symbol": "META", "timestamp": pd.Timestamp("2026-12-01") + pd.Timedelta(days=i), "close": 700 + i,
+                          "sma_20": 690 + i / 2} for i in range(5)])
+    c = mod.HtmlDashboardComponent(asset_name="d", output_dir=str(tmp_path), content_asset_key="a", theme="light",
+                                   colors={"bg": "#0a1f44", "accent": "#ff6600"}, font_family='"IBM Plex Sans", sans-serif',
+                                   custom_css=".card{border-radius:4px}",
+                                   item_series={"upstream_asset_key": "bars", "y_columns": ["close", "sma_20"], "last_n": 3})
+    c.write(DOC, series_rows=bars)
+    html = (tmp_path / "index.html").read_text(encoding="utf-8")
+    assert "--bg:#0a1f44" in html and "--accent:#ff6600" in html and "--panel:#ffffff" in html  # light theme + overrides
+    assert '--font:"IBM Plex Sans", sans-serif' in html and ".card{border-radius:4px}" in html
+    assert "chart.umd.min.js" in html and 'data-series-id="series-1"' in html
+    payload = html.split('id="series-1">')[1].split("</script>")[0]
+    series = json.loads(payload)
+    assert series["labels"] == ["2026-12-03", "2026-12-04", "2026-12-05"] and [d["label"] for d in series["datasets"]] == ["Close", "SMA 20"]
+    with pytest.raises(Exception, match="unknown colors"):
+        mod.HtmlDashboardComponent(asset_name="d", output_dir="x", content_asset_key="a", colors={"background": "#000"})
+    with pytest.raises(Exception, match="can't contain"):
+        mod.HtmlDashboardComponent(asset_name="d", output_dir="x", content_asset_key="a", custom_css="</style><script>")
+
+
+def test_template_url_fetched_each_run(mod, tmp_path, monkeypatch):
+    seen = []
+
+    def fake(url, token_env_var=None):
+        seen.append((url, token_env_var))
+        return "<p>{{ title }} from GitHub</p>"
+
+    monkeypatch.setattr(mod, "fetch_template", fake)
+    c = mod.HtmlDashboardComponent(asset_name="d", output_dir=str(tmp_path), content_asset_key="a", keep_history=False,
+                                   template_url="https://raw.githubusercontent.com/me/site/main/template.html.j2",
+                                   template_token_env_var="GITHUB_TOKEN")
+    c.write(DOC)
+    assert (tmp_path / "index.html").read_text(encoding="utf-8") == "<p>META &amp; NVDA Daily Insights from GitHub</p>"
+    assert seen == [("https://raw.githubusercontent.com/me/site/main/template.html.j2", "GITHUB_TOKEN")]
+    with pytest.raises(Exception, match="https"):
+        mod.HtmlDashboardComponent(asset_name="d", output_dir="x", content_asset_key="a", template_url="http://x/t.j2")

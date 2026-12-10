@@ -87128,19 +87128,19 @@
       "validation": {
         "level": "code",
         "last_validated": "2026-12-10",
-        "evidence": "tests/ in the component dir: document parsing (dict, fenced JSON text, agentic extract output), merge with per-item rows (metrics formatting, tones, embedded PNG chart, rows without a document item), HTML escaping, identical <style> across days, archive + previous-day links, custom Jinja2 template, and a real dg.materialize from upstream assets. A sample META/NVDA page with real technical_indicators charts was rendered and checked in a browser."
+        "evidence": "tests/ in the component dir: document parsing (dict, fenced JSON text, agentic extract output), merge with per-item rows (metrics formatting, tones, embedded PNG chart, rows without a document item), HTML escaping, identical <style> across days, archive + previous-day links, custom Jinja2 template, and a real dg.materialize from upstream assets. A sample META/NVDA page with real technical_indicators charts was rendered and checked in a browser. Also: theme/color/font/CSS overrides, interactive Chart.js series built from a long DataFrame, template_url fetched per run, and template.html.j2 kept identical to the built-in template."
       },
       "produces": [
         "file"
       ],
       "agent_hints": {
-        "when_to_use": "User wants a dashboard / report / insights WEB PAGE (sleek, easy to scan, refreshed on a schedule, consistent look day to day) -- e.g. a daily stock insights page, a KPI summary, a competitor or news digest page. Renders a FIXED template (built-in dark/light theme or a Jinja2 file) so the look never changes; content comes from an agentic_pipeline op: extract step emitting DOCUMENT_SCHEMA (summary, headline_metrics, items with badge/summary/sections/bullets/sources, page sections), deterministic numbers + charts come from item_data (a DataFrame with one row per card, e.g. technical_indicators output=latest joined on symbol), plus optional tables. Never ask an LLM to write the HTML. Writes index.html (images embedded), archive/<date>.html with previous-day links, and data.json. Chain static_site_publish to host it; ask the user where (S3/CloudFront, GCS, Azure, GitHub Pages, Netlify, or a local folder).",
+        "when_to_use": "User wants a dashboard / report / insights WEB PAGE (sleek, easy to scan, refreshed on a schedule, consistent look day to day) -- e.g. a daily stock insights page, a KPI summary, a competitor or news digest page. Renders a FIXED template (built-in dark/light theme or a Jinja2 file) so the look never changes; content comes from an agentic_pipeline op: extract step emitting DOCUMENT_SCHEMA (summary, headline_metrics, items with badge/summary/sections/bullets/sources, page sections), deterministic numbers + charts come from item_data (a DataFrame with one row per card, e.g. technical_indicators output=latest joined on symbol), plus optional tables. Never ask an LLM to write the HTML. Writes index.html (images embedded), archive/<date>.html with previous-day links, and data.json. Chain static_site_publish to host it; ask the user where (S3/CloudFront, GCS, Azure, GitHub Pages, Netlify, or a local folder). Styling: theme dark/light, accent, colors {bg, panel, panel2, border, text, muted, accent, positive, negative, warning, neutral, chart_bg}, font_family, custom_css -- when the user asks for a different look (e.g. 'navy background'), change these, not the template. item_series gives each card an interactive Chart.js chart (hover tooltips) from a long DataFrame such as technical_indicators output=all (y_columns [close, sma_20, sma_50]). template_url fetches the user's own copy of template.html.j2 from GitHub (raw URL) on every run so they can tweak the layout there; template_token_env_var for private repos.",
         "inputs": "content_asset_key: dict / JSON / agentic_pipeline step (op: extract, output_schema = DOCUMENT_SCHEMA from the README). item_data: DataFrame rows keyed by key_column (default symbol) with metric columns and chart_path. tables: DataFrames.",
         "outputs": "Files in output_dir (index.html, archive/<YYYY-MM-DD>.html, data.json); asset value {output_dir, index_path, files, items} for static_site_publish.",
         "output_type": "dict",
         "requires_resources": [],
         "side_effects": "Writes files to output_dir.",
-        "anti_uses": "Not for BI dashboards over a warehouse (use the Looker/Tableau/Superset/etc. components) or PDFs (pdf_report) / slides (report_tools_server make_pptx). Not hosting -- pair with static_site_publish. Fields: `asset_name`, `output_dir`, `content_asset_key`, `item_data` (upstream_asset_key, key_column, metrics_columns, metric_labels, chart_column, title_column), `tables` (upstream_asset_key, title, columns, max_rows), `title`, `subtitle`, `footer`, `theme`, `accent`, `max_width`, `card_min_width`, `max_sources`, `template_path`, `timezone`, `keep_history`, `history_links`, `write_json`.",
+        "anti_uses": "Not for BI dashboards over a warehouse (use the Looker/Tableau/Superset/etc. components) or PDFs (pdf_report) / slides (report_tools_server make_pptx). Not hosting -- pair with static_site_publish. Fields: `asset_name`, `output_dir`, `content_asset_key`, `item_data` (upstream_asset_key, key_column, metrics_columns, metric_labels, chart_column, title_column), `tables` (upstream_asset_key, title, columns, max_rows), `title`, `subtitle`, `footer`, `theme`, `accent`, `max_width`, `card_min_width`, `max_sources`, `template_path`, `template_url`, `template_token_env_var`, `colors`, `font_family`, `custom_css`, `item_series` (upstream_asset_key, key_column, x_column, y_columns, labels, last_n, chart_type), `timezone`, `keep_history`, `history_links`, `write_json`.",
         "example_prompts": [
           "Build a stock insights dashboard for META and NVDA refreshed every morning",
           "Make a daily KPI web page that looks the same every day",
@@ -87176,7 +87176,7 @@
       "component_type": "dagster_community_components.StaticSitePublishComponent",
       "name": "static_site_publish",
       "category": "sink",
-      "description": "Publish a folder of static files -- usually html_dashboard's output -- so people can open it: an S3 static website (optionally invalidating CloudFront), a GCS bucket, Azure Storage's $web container, GitHub Pages, Netlify, or a local/mounted folder. Uploads only the files changed this run (Netlify deploys the whole folder); credentials from env vars or the cloud SDK's default chain.",
+      "description": "Publish a folder of static files -- usually html_dashboard's output -- so people can open it: an S3 static website (optionally invalidating CloudFront), a GCS bucket, Azure Storage's $web container, GitHub Pages, Netlify, Vercel, or a local/mounted folder. Uploads only the files changed this run (Netlify deploys the whole folder); credentials from env vars or the cloud SDK's default chain.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/sinks/static_site_publish",
@@ -87204,19 +87204,19 @@
       "validation": {
         "level": "code",
         "last_validated": "2026-12-10",
-        "evidence": "tests/ in the component dir: every target with its SDK or HTTP API faked (S3 put_object + CloudFront paths, GCS, Azure $web, GitHub contents API create/update with sha, Netlify zip deploy of the whole folder), local copy with prefix, only_changed vs all files, dry_run, validation, missing token, and a real html_dashboard -> static_site_publish dg.materialize chain."
+        "evidence": "tests/ in the component dir: every target with its SDK or HTTP API faked (S3 put_object + CloudFront paths, GCS, Azure $web, GitHub contents API create/update with sha, Netlify zip deploy of the whole folder, Vercel deployment API with inline files and team id), local copy with prefix, only_changed vs all files, dry_run, validation, missing token, and a real html_dashboard -> static_site_publish dg.materialize chain."
       },
       "produces": [
         "dataframe"
       ],
       "agent_hints": {
-        "when_to_use": "User wants a generated page or report site HOSTED where people can open it (a URL), usually after html_dashboard: S3 static website (+ CloudFront invalidation), GCS bucket, Azure Storage $web, GitHub Pages (commits to gh-pages), Netlify (zip deploy) or a local/mounted folder (web server docroot). If the user didn't say where to host, ask (it's a blocking choice) with these options. Uploads only files changed this run.",
-        "inputs": "upstream_asset_key: html_dashboard's {output_dir, files} or a folder path (or source_dir). Credentials: AWS/GCP default chains, AZURE_STORAGE_CONNECTION_STRING, GITHUB_TOKEN, NETLIFY_AUTH_TOKEN (env vars).",
+        "when_to_use": "User wants a generated page or report site HOSTED where people can open it (a URL), usually after html_dashboard: S3 static website (+ CloudFront invalidation), GCS bucket, Azure Storage $web, GitHub Pages (commits to gh-pages), Netlify (zip deploy), Vercel (deployment API) or a local/mounted folder (web server docroot). If the user didn't say where to host, ask (it's a blocking choice) with these options. Uploads only files changed this run. Google Sites has no upload API: host with a target here, then embed the URL in the Site (Insert > Embed). Cloudflare Pages: local target + wrangler, or Cloudflare in front of S3/GCS/GitHub Pages.",
+        "inputs": "upstream_asset_key: html_dashboard's {output_dir, files} or a folder path (or source_dir). Credentials: AWS/GCP default chains, AZURE_STORAGE_CONNECTION_STRING, GITHUB_TOKEN, NETLIFY_AUTH_TOKEN, VERCEL_TOKEN (env vars).",
         "outputs": "DataFrame, one row per published file (file, target, published, url); metadata url, deploy_id / invalidation_id.",
         "output_type": "pd.DataFrame",
         "requires_resources": [],
         "side_effects": "Uploads files to the target (public web hosting). dry_run lists without uploading.",
-        "anti_uses": "Not for data exports (use dataframe_to_s3 / dataframe_to_gcs / object_store_copy_asset). Fields: `asset_name`, `target`, `upstream_asset_key`, `source_dir`, `only_changed`, `prefix`, `public_url`, `cache_control`, `dry_run`, `bucket`, `region`, `cloudfront_distribution_id`, `container`, `connection_string_env_var`, `repo`, `branch`, `github_token_env_var`, `commit_message`, `site_id`, `netlify_token_env_var`, `dest_dir`.",
+        "anti_uses": "Not for data exports (use dataframe_to_s3 / dataframe_to_gcs / object_store_copy_asset). Fields: `asset_name`, `target`, `upstream_asset_key`, `source_dir`, `only_changed`, `prefix`, `public_url`, `cache_control`, `dry_run`, `bucket`, `region`, `cloudfront_distribution_id`, `container`, `connection_string_env_var`, `repo`, `branch`, `github_token_env_var`, `commit_message`, `site_id`, `netlify_token_env_var`, `vercel_project`, `vercel_team_id`, `vercel_token_env_var`, `vercel_production`, `dest_dir`.",
         "example_prompts": [
           "Host the dashboard on S3 behind CloudFront",
           "Publish the daily report page to GitHub Pages",
@@ -87240,7 +87240,9 @@
         "netlify",
         "azure static website",
         "gcs website",
-        "deploy html"
+        "deploy html",
+        "vercel",
+        "google sites"
       ],
       "consumes": [
         "file"

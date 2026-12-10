@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.ReportToolsServerComponent",
-  "description": "Deterministic chart / PDF / Word / Excel file builders for the chat agent -- a component with mcp_server_resource_key that registers a stdio MCP server any agent (OpenAI/Anthropic/LiteLLM/Gemini) can call to make_chart / make_pdf / make_docx / make_xlsx from data it already has. No network, no credentials.",
+  "description": "Deterministic chart / PDF / Word / Excel / PowerPoint file builders for the chat agent -- a component with mcp_server_resource_key that registers a stdio MCP server any agent (OpenAI/Anthropic/LiteLLM/Gemini) can call to make_chart / make_pdf / make_docx / make_xlsx from data it already has. No network, no credentials.",
   "category": "ai",
   "icon": "ChartBar",
   "x-dagster-io": {},
@@ -9,7 +9,8 @@
       "type": "string",
       "label": "Resource Key",
       "description": "Resource key the toolset is registered under",
-      "required": false
+      "required": false,
+      "default": "report_tools"
     },
     "files_dir": {
       "type": "string",
@@ -30,25 +31,29 @@
       "type": "integer",
       "label": "Max File Bytes",
       "description": "Per-file size cap in bytes. A file over this is rejected, not truncated.",
-      "required": false
+      "required": false,
+      "default": 5000000
     },
     "max_files_per_run": {
       "type": "integer",
       "label": "Max Files Per Run",
       "description": "Max files a single run (dagster/run_id) may generate across all tools.",
-      "required": false
+      "required": false,
+      "default": 20
     },
     "file_retention_hours": {
       "type": "number",
       "label": "File Retention Hours",
       "description": "A run's generated files (and its manifest) are deleted this many hours after they were written -- swept opportunistically on each tool call, not a scheduled job.",
-      "required": false
+      "required": false,
+      "default": 24.0
     },
     "run_id_template": {
       "type": "string",
       "label": "Run Id Template",
       "description": "Template for the REPORT_TOOLS_RUN_ID env var set on the stdio MCP server (mcp_server_resource_key only) -- left as the literal string '{run_id}' here; the CALLING agent's own generic {run_id}/{tag.*} substitution resolves it to the real run id before the subprocess is spawned (same mechanism as knowledge_search_server's run_id_template). This is what scopes every generated file and its manifest to the run that made it, so slack_reply / teams_reply only ever post files from their OWN run.",
-      "required": false
+      "required": false,
+      "default": "{run_id}"
     },
     "mcp_server_resource_key": {
       "type": "string",
@@ -64,6 +69,25 @@
       "label": "Mcp Extra Env Vars",
       "description": "mcp_server_resource_key only. Extra env var NAMES to copy (read fresh every time a consumer resolves the resource) from this process into the spawned MCP server's env.",
       "required": false
+    },
+    "pptx_template_path": {
+      "type": "string",
+      "label": "Pptx Template Path",
+      "description": "make_pptx: path to your company's PowerPoint template (.pptx or .potx) on the machine that runs the tools. Slides are built on its masters and layouts, so they get your fonts, colours and logo. Unset: python-pptx's plain default template.",
+      "required": false
+    },
+    "pptx_templates": {
+      "type": "object",
+      "label": "Pptx Templates",
+      "description": "make_pptx: extra named templates, {name: path}. The model picks one with make_pptx's `template` argument (e.g. {board: /templates/board.potx, sales: /templates/sales.pptx}). pptx_template_path, if set, is the 'default' entry.",
+      "required": false
+    },
+    "keep_template_slides": {
+      "type": "boolean",
+      "label": "Keep Template Slides",
+      "description": "make_pptx: keep the template's own slides at the start of each deck. Off by default: most templates ship sample slides that should not appear in generated decks.",
+      "required": false,
+      "default": false
     }
   },
   "tags": [
@@ -75,6 +99,7 @@
     "docx",
     "xlsx",
     "reporting",
+    "pptx",
     "agentic"
   ],
   "name": "report_tools_server"

@@ -1,0 +1,10 @@
+type: dagster_community_components.LinkedInPostPublishComponent
+attributes:
+  asset_name: linkedin_launch_posts
+  upstream_asset_key: campaign/linkedin_posts   # e.g. an agentic_pipeline step that writes the posts
+  author_urn: urn:li:organization:12345          # or urn:li:person:<id>
+  access_token_env_var: LINKEDIN_ACCESS_TOKEN
+  post_separator: "\n---\n"
+  max_posts_per_run: 1
+  ledger_path: /var/dagster/social/linkedin_ledger.jsonl
+  dry_run: true                                  # flip to false to publish

@@ -3,6 +3,7 @@ pydantic
 matplotlib
 reportlab
 python-docx
+python-pptx>=1.0
 openpyxl
 
 # only for the stdio MCP server entrypoint (python -m ...component); the toolset + resource

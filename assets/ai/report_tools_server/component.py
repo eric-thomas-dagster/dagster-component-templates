@@ -38,7 +38,7 @@ import os
 import sys
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Literal, Optional, Union
+from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 
 import dagster as dg
 from pydantic import Field, model_validator
@@ -162,7 +162,7 @@ def sweep_old_report_runs(files_dir: str, retention_hours: float) -> int:
 
 _AUDIT = logging.getLogger("report_tools.audit")
 
-ALL_TOOLS = ("make_chart", "make_pdf", "make_docx", "make_xlsx")
+ALL_TOOLS = ("make_chart", "make_pdf", "make_docx", "make_xlsx", "make_pptx")
 
 # Okabe-Ito colour-blind-safe palette (black dropped -- reserved for axes/text, not data series).
 _PALETTE = ["#0072B2", "#E69F00", "#009E73", "#CC79A7", "#D55E00", "#56B4E9", "#F0E442"]
@@ -582,6 +582,260 @@ def _render_xlsx_bytes(sheets):
     return buf.getvalue()
 
 
+# ── PowerPoint ────────────────────────────────────────────────────────────────────────────────────────────────────
+_PPTX_MAX_SLIDES = 60
+_PPTX_MAX_TABLE_ROWS = 18
+# layout kind -> the standard Office layout names to look for, in order (templates usually keep these names)
+_PPTX_LAYOUT_NAMES = {
+    "title": ["Title Slide"],
+    "content": ["Title and Content", "Title, Content", "Content"],
+    "two_content": ["Two Content", "Comparison"],
+    "section": ["Section Header", "Section Title"],
+    "title_only": ["Title Only"],
+    "blank": ["Blank"],
+}
+
+
+def _validate_slides(slides: Optional[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
+    if not slides or not isinstance(slides, list):
+        raise ToolError("slides must be a non-empty list of {title, layout, text, bullets, table, chart_file_id, notes}")
+    if len(slides) > _PPTX_MAX_SLIDES:
+        raise ToolError(f"{len(slides)} slides requested; the limit is {_PPTX_MAX_SLIDES}")
+    for i, sl in enumerate(slides):
+        if not isinstance(sl, dict):
+            raise ToolError(f"slides[{i}] must be a dict")
+        rows = ((sl.get("table") or {}).get("rows")) or []
+        if len(rows) > _PPTX_MAX_TABLE_ROWS:
+            raise ToolError(f"slides[{i}].table has {len(rows)} rows; split it across slides "
+                            f"(max {_PPTX_MAX_TABLE_ROWS} per slide)")
+    return slides
+
+
+def _open_pptx_template(template_path: Optional[str], keep_template_slides: bool = False):
+    """A Presentation from the admin's template (.pptx or .potx), or python-pptx's plain default.
+    A .potx is a .pptx whose main part has the 'template' content type -- python-pptx only opens the
+    'presentation' one, so the content type is rewritten in memory (the file on disk is untouched).
+    The template's own example slides are dropped unless keep_template_slides is set."""
+    try:
+        from pptx import Presentation
+    except ImportError as exc:
+        raise ImportError("python-pptx is required for make_pptx: pip install python-pptx") from exc
+    if not template_path:
+        return Presentation()
+    if not os.path.isfile(template_path):
+        raise ToolError(f"the configured PowerPoint template was not found on the server: {os.path.basename(template_path)}")
+    import zipfile
+    with open(template_path, "rb") as f:
+        raw = f.read()
+    src = zipfile.ZipFile(io.BytesIO(raw))
+    ct = src.read("[Content_Types].xml")
+    template_ct = b"application/vnd.openxmlformats-officedocument.presentationml.template.main+xml"
+    if template_ct in ct:
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as dst:
+            for item in src.infolist():
+                data = src.read(item.filename)
+                if item.filename == "[Content_Types].xml":
+                    data = data.replace(template_ct, b"application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml")
+                dst.writestr(item, data)
+        raw = out.getvalue()
+    prs = Presentation(io.BytesIO(raw))
+    if not keep_template_slides:
+        sld_ids = prs.slides._sldIdLst
+        for sld_id in list(sld_ids):
+            prs.part.drop_rel(sld_id.rId)
+            sld_ids.remove(sld_id)
+    return prs
+
+
+def _pptx_layout(prs, layout: Optional[str], default_kind: str):
+    """Resolve `layout`: an exact layout name from the template (case-insensitive), else a kind
+    (title/content/two_content/section/title_only/blank) mapped to the template's standard layout names,
+    else a structural match on the layout's placeholders."""
+    from pptx.enum.shapes import PP_PLACEHOLDER as PH
+
+    layouts = list(prs.slide_layouts)
+    want = (layout or default_kind).strip()
+    for lo in layouts:
+        if lo.name.strip().lower() == want.lower():
+            return lo
+    kind = want.lower().replace(" ", "_").replace("-", "_")
+    if kind not in _PPTX_LAYOUT_NAMES:
+        raise ToolError(f"unknown layout {layout!r}; use one of {sorted(_PPTX_LAYOUT_NAMES)} or a layout name "
+                        f"from the template: {[lo.name for lo in layouts]}")
+    for name in _PPTX_LAYOUT_NAMES[kind]:
+        for lo in layouts:
+            if lo.name.strip().lower() == name.lower():
+                return lo
+
+    def types(lo):
+        return {ph.placeholder_format.type for ph in lo.placeholders}
+
+    def has_body(t):
+        return bool(t & {PH.BODY, PH.OBJECT})
+
+    checks = {
+        "title": lambda t: PH.CENTER_TITLE in t,
+        "content": lambda t: PH.TITLE in t and has_body(t),
+        "two_content": lambda t: PH.TITLE in t and has_body(t),
+        "section": lambda t: PH.TITLE in t,
+        "title_only": lambda t: PH.TITLE in t and not has_body(t),
+        "blank": lambda t: not t,
+    }
+    for lo in layouts:
+        if checks[kind](types(lo)):
+            return lo
+    return layouts[min(1, len(layouts) - 1)]
+
+
+def _pptx_fill_text(text_frame, text: Optional[str], bullets: Optional[List[Any]]):
+    lines: List[Tuple[str, int]] = []
+    if text:
+        lines += [(ln, 0) for ln in str(text).split("\n") if ln.strip()]
+    for b in bullets or []:
+        if isinstance(b, dict):  # {text, level} for a nested bullet
+            lines.append((str(b.get("text", "")), max(0, min(int(b.get("level", 0) or 0), 4))))
+        else:
+            lines.append((str(b), 0))
+    text_frame.word_wrap = True
+    for i, (ln, level) in enumerate(lines):
+        para = text_frame.paragraphs[0] if i == 0 else text_frame.add_paragraph()
+        para.text = ln
+        para.level = level
+
+
+def _pptx_add_table(slide, table: Dict[str, Any], box):
+    from pptx.util import Pt
+
+    cols = [str(c) for c in (table.get("columns") or [])]
+    rows = table.get("rows") or []
+    if not cols:
+        raise ToolError("a slide table needs 'columns'")
+    left, top, width, height = box
+    row_h = min(int(height / (len(rows) + 1)), Pt(30))
+    frame = slide.shapes.add_table(len(rows) + 1, len(cols), left, top, width, row_h * (len(rows) + 1))
+    size = Pt(14 if len(rows) <= 6 else 11 if len(rows) <= 12 else 9)
+    for c, name in enumerate(cols):
+        cell = frame.table.cell(0, c)
+        cell.text = name
+        for p in cell.text_frame.paragraphs:
+            for r in p.runs:
+                r.font.size, r.font.bold = size, True
+    for r_i, row in enumerate(rows, start=1):
+        for c in range(len(cols)):
+            cell = frame.table.cell(r_i, c)
+            cell.text = "" if c >= len(row) or row[c] is None else str(row[c])
+            for p in cell.text_frame.paragraphs:
+                for r in p.runs:
+                    r.font.size = size
+
+
+def _pptx_add_picture(slide, path: str, box):
+    """Fit the image inside `box` keeping its aspect ratio (a picture placeholder would crop a chart)."""
+    left, top, width, height = box
+    pic = slide.shapes.add_picture(path, left, top, width=width)
+    if pic.height > height:
+        ratio = height / pic.height
+        pic.height, pic.width = int(height), int(pic.width * ratio)
+    pic.left = int(left + (width - pic.width) / 2)
+    pic.top = int(top + (height - pic.height) / 2)
+
+
+def _render_pptx_bytes(title, subtitle, slides, files_dir, run_id, template_path=None, keep_template_slides=False):
+    from pptx.enum.shapes import PP_PLACEHOLDER as PH
+    from pptx.util import Emu, Inches, Pt
+
+    prs = _open_pptx_template(template_path, keep_template_slides)
+    sw, sh = prs.slide_width, prs.slide_height
+    warnings: List[str] = []
+
+    def remove(ph):
+        el = ph._element
+        el.getparent().remove(el)
+
+    if title:
+        s = prs.slides.add_slide(_pptx_layout(prs, "title", "title"))
+        if s.shapes.title is not None:
+            s.shapes.title.text = str(title)
+        for ph in list(s.placeholders):
+            if ph.placeholder_format.type == PH.SUBTITLE and subtitle:
+                ph.text_frame.text = str(subtitle)
+            elif ph.placeholder_format.type not in (PH.TITLE, PH.CENTER_TITLE):
+                remove(ph)
+
+    for i, spec in enumerate(slides):
+        text, bullets = spec.get("text"), spec.get("bullets")
+        table, chart_id = spec.get("table"), spec.get("chart_file_id")
+        has_words, has_visual = bool(text or bullets), bool(table or chart_id)
+        if table and chart_id:
+            raise ToolError(f"slides[{i}]: put a table and a chart on separate slides")
+        default_kind = "two_content" if has_words and has_visual else "content" if has_words else "title_only"
+        slide = prs.slides.add_slide(_pptx_layout(prs, spec.get("layout"), default_kind))
+
+        title_shape = slide.shapes.title
+        if spec.get("title"):
+            if title_shape is not None:
+                title_shape.text = str(spec["title"])
+            else:
+                tb = slide.shapes.add_textbox(Inches(0.5), Inches(0.3), sw - Inches(1), Inches(0.9))
+                tb.text_frame.text = str(spec["title"])
+                tb.text_frame.paragraphs[0].runs[0].font.size = Pt(28)
+
+        bodies = [ph for ph in slide.placeholders
+                  if ph.placeholder_format.type in (PH.BODY, PH.OBJECT, PH.SUBTITLE) and ph.placeholder_format.idx != 0]
+        bodies.sort(key=lambda ph: (ph.left or 0, ph.top or 0))
+        title_bottom = (title_shape.top + title_shape.height) if title_shape is not None and title_shape.top is not None else Inches(1.3)
+        full = (Inches(0.5), Emu(title_bottom + Inches(0.15)), Emu(sw - Inches(1)), Emu(sh - title_bottom - Inches(0.6)))
+
+        def box_of(ph):
+            return (ph.left, ph.top, ph.width, ph.height)
+
+        if has_words and has_visual:
+            if len(bodies) >= 2:
+                text_ph, visual_box = bodies[0], box_of(bodies[1])
+                remove(bodies[1])
+            else:
+                half = Emu(int((full[2] - Inches(0.3)) / 2))
+                visual_box = (Emu(full[0] + half + Inches(0.3)), full[1], half, full[3])
+                text_ph = bodies[0] if bodies else None
+                if text_ph is not None:
+                    text_ph.left, text_ph.top, text_ph.width, text_ph.height = full[0], full[1], half, full[3]
+            if text_ph is None:
+                text_ph = slide.shapes.add_textbox(full[0], full[1], Emu(int((full[2] - Inches(0.3)) / 2)), full[3])
+            _pptx_fill_text(text_ph.text_frame, text, bullets)
+            used = {id(text_ph)}
+        elif has_words:
+            target = bodies[0] if bodies else slide.shapes.add_textbox(*full)
+            _pptx_fill_text(target.text_frame, text, bullets)
+            used, visual_box = {id(target)}, None
+        else:
+            visual_box = box_of(bodies[0]) if bodies and bodies[0].width else full
+            used = set()
+
+        if table:
+            _pptx_add_table(slide, table, visual_box)
+        if chart_id:
+            _pptx_add_picture(slide, _resolve_chart_image_path(files_dir, run_id, chart_id), visual_box)
+
+        for ph in list(slide.placeholders):  # no empty "Click to add text" boxes left behind
+            if id(ph) in used or ph.placeholder_format.type in (PH.TITLE, PH.CENTER_TITLE):
+                continue
+            if not (ph.has_text_frame and ph.text_frame.text.strip()):
+                remove(ph)
+        if title_shape is not None and not spec.get("title"):
+            remove(title_shape)
+
+        if spec.get("notes"):
+            slide.notes_slide.notes_text_frame.text = str(spec["notes"])
+        n_lines = len(bullets or []) + len(str(text or "").split("\n"))
+        if n_lines > 10:
+            warnings.append(f"slides[{i}] has {n_lines} lines of text; consider splitting it")
+
+    buf = io.BytesIO()
+    prs.save(buf)
+    return buf.getvalue(), len(prs.slides), warnings
+
+
 # ── the toolset ───────────────────────────────────────────────────────────────────────────────────────────────────
 class ReportTools:
     """`call(tool, args)` is the one safe entry point (allow-list, per-run file/size caps, error shaping,
@@ -597,6 +851,8 @@ class ReportTools:
         max_files_per_run: int = 20,
         file_retention_hours: float = 24.0,
         audit: Optional[Any] = None,
+        pptx_templates: Optional[Dict[str, str]] = None,
+        keep_template_slides: bool = False,
     ):
         self.files_dir = files_dir
         self.run_id = run_id
@@ -610,6 +866,8 @@ class ReportTools:
         self.max_files_per_run = max(1, int(max_files_per_run))
         self.file_retention_hours = float(file_retention_hours)
         self._audit = audit or (lambda line: _AUDIT.info(line))
+        self.pptx_templates = {str(k): str(v) for k, v in (pptx_templates or {}).items() if v}
+        self.keep_template_slides = bool(keep_template_slides)
         try:
             sweep_old_report_runs(self.files_dir, self.file_retention_hours)
         except OSError:  # a sweep failure must never block a tool call
@@ -724,6 +982,30 @@ class ReportTools:
         }
 
 
+    def t_make_pptx(
+        self, title: Optional[str] = None, subtitle: Optional[str] = None,
+        slides: Optional[List[Dict[str, Any]]] = None, template: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        slides = _validate_slides(slides)
+        if template is not None and template not in self.pptx_templates:
+            raise ToolError(f"unknown template {template!r}; configured: {sorted(self.pptx_templates) or 'none'}")
+        name = template or ("default" if "default" in self.pptx_templates else next(iter(self.pptx_templates), None))
+        path = self.pptx_templates.get(name) if name else None
+        pptx_bytes, n, warnings = _render_pptx_bytes(title, subtitle, slides, self.files_dir, self.run_id,
+                                                      template_path=path, keep_template_slides=self.keep_template_slides)
+        entry = self._write_file(
+            "make_pptx", "presentation.pptx",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation", pptx_bytes,
+        )
+        result = {
+            "file_id": entry["file_id"], "name": entry["name"], "media_type": entry["media_type"],
+            "bytes": entry["size_bytes"], "slides": n, "template": name or "built-in default",
+        }
+        if warnings:
+            result["warnings"] = warnings
+        return result
+
+
 def _this_module_name() -> str:
     """The real importable dotted path for the `python -m <this>` stdio server invocation -- same fix/rationale
     as dagster_instance_tools' own `_this_module_name` (duplicated here, not imported, per this repo's
@@ -813,6 +1095,23 @@ class ReportToolsServerComponent(dg.Component, dg.Model, dg.Resolvable):
             "component load. Any mcp_servers-aware component can then reference it via server_resource_key."
         ),
     )
+    pptx_template_path: Optional[str] = Field(
+        default=None,
+        description="make_pptx: path to your company's PowerPoint template (.pptx or .potx) on the machine that runs "
+                    "the tools. Slides are built on its masters and layouts, so they get your fonts, colours and logo. "
+                    "Unset: python-pptx's plain default template.",
+    )
+    pptx_templates: Optional[Dict[str, str]] = Field(
+        default=None,
+        description="make_pptx: extra named templates, {name: path}. The model picks one with make_pptx's `template` "
+                    "argument (e.g. {board: /templates/board.potx, sales: /templates/sales.pptx}). pptx_template_path, "
+                    "if set, is the 'default' entry.",
+    )
+    keep_template_slides: bool = Field(
+        default=False,
+        description="make_pptx: keep the template's own slides at the start of each deck. Off by default: most "
+                    "templates ship sample slides that should not appear in generated decks.",
+    )
     mcp_extra_env_vars: Optional[List[str]] = Field(
         default=None,
         description="mcp_server_resource_key only. Extra env var NAMES to copy (read fresh every time a consumer "
@@ -838,15 +1137,20 @@ class ReportToolsServerComponent(dg.Component, dg.Model, dg.Resolvable):
         files_dir = self.files_dir
         max_bytes, max_files = int(self.max_file_bytes), int(self.max_files_per_run)
         retention = float(self.file_retention_hours)
+        templates: Dict[str, str] = dict(self.pptx_templates or {})
+        if self.pptx_template_path:
+            templates["default"] = self.pptx_template_path
+        keep_slides = bool(self.keep_template_slides)
 
         def _init(init_context):
             # Always run_id=None in-process -- there is no live Dagster run context this server-facing resource
             # can read a run id from any more reliably than knowledge_search_server's own equivalent field can
             # (see its own run_id Field docstring); real run-scoping only happens through the MCP server path
             # below, via REPORT_TOOLS_RUN_ID resolved by the calling agent.
-            return ReportTools(files_dir, run_id=None, allow=allow, max_file_bytes=max_bytes, max_files_per_run=max_files, file_retention_hours=retention)
+            return ReportTools(files_dir, run_id=None, allow=allow, max_file_bytes=max_bytes, max_files_per_run=max_files, file_retention_hours=retention,
+                               pptx_templates=templates, keep_template_slides=keep_slides)
 
-        res = dg.ResourceDefinition(resource_fn=_init, description="Deterministic chart/PDF/Word/Excel file builders for agents.")
+        res = dg.ResourceDefinition(resource_fn=_init, description="Deterministic chart/PDF/Word/Excel/PowerPoint file builders for agents.")
         resources: Dict[str, Any] = {self.resource_key: res}
 
         if self.mcp_server_resource_key:
@@ -858,6 +1162,10 @@ class ReportToolsServerComponent(dg.Component, dg.Model, dg.Resolvable):
             }
             if allow:
                 mcp_env["REPORT_TOOLS_ALLOW"] = ",".join(allow)
+            if templates:
+                mcp_env["REPORT_TOOLS_PPTX_TEMPLATES"] = json.dumps(templates)
+            if keep_slides:
+                mcp_env["REPORT_TOOLS_KEEP_TEMPLATE_SLIDES"] = "1"
             if self.run_id_template:
                 mcp_env["REPORT_TOOLS_RUN_ID"] = self.run_id_template
             resources[self.mcp_server_resource_key] = _McpServerShapeResource(
@@ -957,12 +1265,26 @@ def build_mcp_server(tools: ReportTools):
         rows}. Returns {file_id, name, media_type, bytes}."""
         return _mcp_call("make_xlsx", dict(sheets=sheets))
 
+    @_tool
+    def make_pptx(title: Optional[str] = None, subtitle: Optional[str] = None, slides: Optional[list] = None,
+                  template: Optional[str] = None) -> dict:
+        """Use this when the person asks for a presentation, slide deck, slides or a PowerPoint. `title` and
+        `subtitle` make the opening title slide (omit title to skip it). `slides` is a list of {title, layout,
+        text, bullets, table: {columns, rows}, chart_file_id, notes}: `bullets` items may be strings or
+        {text, level} for nested points; pass a chart_file_id from an earlier make_chart call IN THIS SAME RUN to
+        place that chart; `notes` become speaker notes. `layout` is optional: title, content, two_content,
+        section, title_only, blank, or a layout name from the company template (it is picked automatically from
+        what the slide holds). Keep to about 6 bullets per slide and one table or chart per slide. `template`
+        picks one of the configured company templates by name; omit it for the default. Returns {file_id, name,
+        media_type, bytes, slides, template}."""
+        return _mcp_call("make_pptx", dict(title=title, subtitle=subtitle, slides=slides, template=template))
+
     return mcp
 
 
 def main(argv: Optional[List[str]] = None) -> None:
     """Env: REPORT_TOOLS_FILES_DIR (required), REPORT_TOOLS_ALLOW (csv), _MAX_FILE_BYTES, _MAX_FILES_PER_RUN,
-    _RETENTION_HOURS, _RUN_ID (stamped per run by the calling agent's {run_id} substitution)."""
+    _RETENTION_HOURS, _PPTX_TEMPLATES (JSON {name: path}), _KEEP_TEMPLATE_SLIDES, _RUN_ID (stamped per run by the calling agent's {run_id} substitution)."""
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(message)s")  # stdout is the MCP channel
     files_dir = os.environ.get("REPORT_TOOLS_FILES_DIR")
     if not files_dir:
@@ -977,6 +1299,8 @@ def main(argv: Optional[List[str]] = None) -> None:
         max_file_bytes=int(os.environ.get("REPORT_TOOLS_MAX_FILE_BYTES", "5000000")),
         max_files_per_run=int(os.environ.get("REPORT_TOOLS_MAX_FILES_PER_RUN", "20")),
         file_retention_hours=float(os.environ.get("REPORT_TOOLS_RETENTION_HOURS", "24")),
+        pptx_templates=json.loads(os.environ.get("REPORT_TOOLS_PPTX_TEMPLATES") or "{}"),
+        keep_template_slides=os.environ.get("REPORT_TOOLS_KEEP_TEMPLATE_SLIDES") == "1",
     )
     build_mcp_server(tools).run(transport="stdio")
 

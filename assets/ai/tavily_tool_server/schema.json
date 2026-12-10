@@ -1,0 +1,133 @@
+{
+  "component_type": "dagster_community_components.TavilyToolServerComponent",
+  "description": "Live web search and page extraction (Tavily) as agent tools: web_search and extract_urls, with call budget, result cap, fixed search depth and domain allow/block lists enforced in code. Registers a resource and optionally a stdio MCP server that agentic_pipeline's tool_use_loop and the agent components use via server_resource_key.",
+  "summary": "Tavily web search as an MCP tool server for agents.",
+  "category": "ai",
+  "icon": "Search",
+  "tags": [
+    "agentic",
+    "search",
+    "mcp",
+    "web"
+  ],
+  "x-dagster-io": {},
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Resource key the toolset is registered under.",
+      "required": false,
+      "default": "tavily_tools"
+    },
+    "api_key_env_var": {
+      "type": "string",
+      "label": "Api Key Env Var",
+      "description": "Env var holding the Tavily API key.",
+      "required": false,
+      "default": "TAVILY_API_KEY",
+      "ui:widget": "env_var"
+    },
+    "search_depth": {
+      "type": "string",
+      "enum": [
+        "basic",
+        "advanced",
+        "fast",
+        "ultra-fast"
+      ],
+      "label": "Search Depth",
+      "description": "Fixed for every search (the model can't raise it): advanced costs 2 credits per search, the others 1.",
+      "required": false,
+      "default": "basic"
+    },
+    "max_results": {
+      "type": "integer",
+      "label": "Max Results",
+      "description": "Upper bound on results per web_search call (1-20).",
+      "required": false,
+      "default": 5
+    },
+    "allowed_topics": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Allowed Topics",
+      "description": "Topics web_search may use.",
+      "required": false,
+      "default": [
+        "general",
+        "news",
+        "finance"
+      ]
+    },
+    "allowed_domains": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Allowed Domains",
+      "description": "If set, search is restricted to these domains (and their subdomains) and extract_urls refuses any other site.",
+      "required": false
+    },
+    "blocked_domains": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Blocked Domains",
+      "description": "Always excluded from search results and refused by extract_urls.",
+      "required": false
+    },
+    "max_calls_per_server": {
+      "type": "integer",
+      "label": "Max Calls Per Server",
+      "description": "Search + extract calls allowed per server process (one per agent step run).",
+      "required": false,
+      "default": 30
+    },
+    "max_extract_urls": {
+      "type": "integer",
+      "label": "Max Extract Urls",
+      "description": "Max URLs per extract_urls call (1-20).",
+      "required": false,
+      "default": 5
+    },
+    "max_content_chars": {
+      "type": "integer",
+      "label": "Max Content Chars",
+      "description": "Each result's / page's content is clipped to this many characters.",
+      "required": false,
+      "default": 4000
+    },
+    "allow": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Allow",
+      "description": "`f\"Hard allow-list of tools (default: all). Valid: {', '.join(ALL_TOOLS)}.\"`",
+      "required": false
+    },
+    "max_result_chars": {
+      "type": "integer",
+      "label": "Max Result Chars",
+      "description": "Upper bound on the serialized size of any tool result.",
+      "required": false,
+      "default": 40000
+    },
+    "api_base_url": {
+      "type": "string",
+      "label": "Api Base Url",
+      "description": "Tavily API base URL. Change only for a proxy or gateway in front of Tavily.",
+      "required": false,
+      "default": "https://api.tavily.com"
+    },
+    "mcp_server_resource_key": {
+      "type": "string",
+      "label": "Mcp Server Resource Key",
+      "description": "If set, ALSO registers a stdio MCP-server resource under this key, so a tool_use_loop / agent component uses it via server_resource_key.",
+      "required": false
+    }
+  }
+}

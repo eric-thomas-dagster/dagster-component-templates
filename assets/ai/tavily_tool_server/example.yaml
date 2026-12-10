@@ -1,0 +1,8 @@
+type: dagster_community_components.TavilyToolServerComponent
+attributes:
+  api_key_env_var: TAVILY_API_KEY
+  search_depth: basic               # fixed for every search; advanced costs 2 credits
+  max_results: 5
+  max_calls_per_server: 20          # per agent step run
+  blocked_domains: [pinterest.com, quora.com]
+  mcp_server_resource_key: web_search_mcp   # use from agentic_pipeline / agent components via server_resource_key

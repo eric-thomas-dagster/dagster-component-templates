@@ -1060,7 +1060,7 @@ def build_mcp_server(tools: SlackChatTools):
 
     @mcp.tool()
     def upload_files(file_ids: list) -> dict:
-        """Posts one or more files report_tools_server already generated (by file_id, from its make_chart/make_pdf/make_docx/make_xlsx results) into the thread this run is answering, right now -- use this when the person wants a file posted mid-conversation rather than waiting for the run to finish."""
+        """Posts one or more files report_tools_server already generated (by file_id, from its make_chart/make_pdf/make_docx/make_xlsx/make_pptx results) into the thread this run is answering, right now -- use this when the person wants a file posted mid-conversation rather than waiting for the run to finish."""
         return _mcp_call("upload_files", {"file_ids": file_ids})
 
     @mcp.tool()

@@ -1045,7 +1045,7 @@ class TeamsReplyComponent(dg.Component, dg.Model, dg.Resolvable):
             "Local directory root -- the SAME files_dir a report_tools_server this agent calls "
             "is configured with. When set, after posting the answer, this asset reads this "
             "run's manifest (written by report_tools_server's make_chart/make_pdf/make_docx/"
-            "make_xlsx), uploads each file to the channel's own Files folder (Graph has no "
+            "make_xlsx/make_pptx), uploads each file to the channel's own Files folder (Graph has no "
             "inline file attachment on a channel message, unlike Slack), and posts a reply "
             "linking to it. Needs delegated Files.ReadWrite (or Files.ReadWrite.All) -- a "
             "DIFFERENT scope than ChannelMessage.Send, which only covers posting/reacting. "

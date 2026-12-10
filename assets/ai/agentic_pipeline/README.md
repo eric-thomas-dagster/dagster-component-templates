@@ -1516,13 +1516,17 @@ Each step (router, specialist, drafter, critic, proposer, arbitrator) picks its 
 
 | kind | When to use |
 |---|---|
-| `literal` | Static prompt, quick demos |
-| `file` | Prompt / doc from disk |
-| `url` | Fetch a public document / API response |
-| `database` | Run a SQL query and use the result (rendered as a markdown table) as context |
+| `literal` | Fixed instructions, quick demos |
+| `file` | A brief / prompt / doc from disk, optionally one per partition |
+| `url` | A brief someone edits elsewhere (raw GitHub file, published doc), or a public document / API response |
+| `database` | A brief row from a table, or a SQL query result (rendered as a markdown table) as context |
 | `upstream_asset` | Chain the pipeline downstream of any other Dagster asset |
 
 All string fields on sources support `{partition_key}` substitution — a partitioned pipeline reads a different file / URL / literal per partition.
+
+### Keep briefs and goals out of the YAML
+
+If the input is a brief, a goal or instructions that someone other than the pipeline author owns (a campaign brief, a trading goal, a job description, a spec), put it in a `file`, `url` or `database` source rather than in `kind: literal`. The owner then edits a document instead of YAML, needs no deploy to change it, and one pipeline serves many briefs, one per partition (`path: briefs/{partition_key}.md`). Each run's metadata records which brief it read (`source_path` / `source_url`). A later step can get the original brief back as a named input with `inputs: {brief: {from: source}}`. Keep `literal` for demos and fixed instructions. See [`examples/external_brief`](examples/external_brief/README.md).
 
 ### `kind: literal`
 

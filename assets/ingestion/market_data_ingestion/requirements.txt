@@ -1,0 +1,7 @@
+dagster
+pandas>=1.5.0
+requests
+# provider: yfinance (the default). Not needed for provider: alpaca.
+yfinance>=0.2.40
+# Optional: nicer markdown preview tables in the asset metadata
+tabulate

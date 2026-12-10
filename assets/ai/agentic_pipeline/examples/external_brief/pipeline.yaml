@@ -1,0 +1,49 @@
+type: dagster_community_components.AgenticPipelineComponent
+attributes:
+  asset_name_prefix: campaign
+  group_name: campaign_swarm
+
+  # The brief lives in its own file, not in this YAML. Edit
+  # briefs/campaign_brief.md (or point `url:` at a Google Doc export,
+  # a Notion page, a raw GitHub file...) and re-materialize: the
+  # pipeline definition never changes. See README.md for the url,
+  # database and per-partition variants.
+  source:
+    kind: file
+    path: briefs/campaign_brief.md
+
+  steps:
+    - id: strategy
+      op: llm_call
+      model: gpt-4o
+      api_key_env_var: OPENAI_API_KEY
+      system_prompt: You are a senior B2B demand-gen strategist for enterprise buyers.
+      prompt_template: |
+        Write a full-funnel campaign strategy (awareness / consideration / decision)
+        for the brief below: positioning, key messages, offers, KPIs and a cadence
+        that fits the brief's timeline. Use only the proof points the brief allows.
+
+        BRIEF:
+        {text}
+
+    - id: linkedin_posts
+      op: llm_call
+      model: gpt-4o-mini
+      api_key_env_var: OPENAI_API_KEY
+      system_prompt: You write platform-native B2B social copy. Never exceed platform limits.
+      inputs:
+        strategy: {from: strategy}
+        brief: {from: source}
+      prompt_template: |
+        Write 5 ready-to-publish LinkedIn posts (<=1,300 chars each: hook, body,
+        CTA, 3 hashtags) that follow this strategy:
+        {strategy}
+
+        Respect every "off limits" rule in the brief:
+        {brief}
+
+  outputs:
+    assets: [strategy, linkedin_posts]
+    text_sinks:
+      - {from: strategy, path: out/campaign/strategy.md}
+      - {from: linkedin_posts, path: out/campaign/linkedin_posts.md}

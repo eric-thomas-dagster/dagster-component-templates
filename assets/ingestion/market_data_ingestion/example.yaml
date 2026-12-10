@@ -1,0 +1,9 @@
+type: dagster_community_components.MarketDataIngestionComponent
+attributes:
+  asset_name: daily_prices
+  symbols: [AAPL, MSFT, NVDA, SPY]
+  provider: yfinance            # no API key needed; use `alpaca` for Alpaca's Market Data API
+  interval: 1d
+  partition_type: trading_days  # one partition per weekday; backfills re-fetch exactly that day
+  partition_start: "2026-01-01"
+  group_name: market_data

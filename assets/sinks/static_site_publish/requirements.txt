@@ -1,0 +1,8 @@
+dagster
+pydantic
+pandas
+requests
+# Only the one for your target:
+# boto3                  # s3 (+ CloudFront)
+# google-cloud-storage   # gcs
+# azure-storage-blob     # azure_blob

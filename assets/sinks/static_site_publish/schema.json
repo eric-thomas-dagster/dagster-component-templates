@@ -1,0 +1,187 @@
+{
+  "component_type": "dagster_community_components.StaticSitePublishComponent",
+  "description": "Publish a folder of static files -- usually html_dashboard's output -- so people can open it: an S3 static website (optionally invalidating CloudFront), a GCS bucket, Azure Storage's $web container, GitHub Pages, Netlify, or a local/mounted folder. Uploads only the files changed this run (Netlify deploys the whole folder); credentials from env vars or the cloud SDK's default chain.",
+  "summary": "Host a dashboard or report site on S3/CloudFront, GCS, Azure, GitHub Pages, Netlify or a folder.",
+  "category": "sink",
+  "icon": "Globe",
+  "tags": [
+    "static site",
+    "hosting",
+    "s3",
+    "github pages",
+    "netlify",
+    "publish"
+  ],
+  "x-dagster-io": {
+    "inputs": {
+      "type": "dict",
+      "required": false,
+      "description": "html_dashboard's {output_dir, files} or a folder path"
+    },
+    "outputs": {
+      "type": "dataframe",
+      "description": "One row per published file"
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Name of the asset this component creates.",
+      "required": true
+    },
+    "upstream_asset_key": {
+      "type": "string",
+      "label": "Upstream Asset Key",
+      "description": "Asset whose value is html_dashboard's {output_dir, files} or a folder path.",
+      "required": false
+    },
+    "source_dir": {
+      "type": "string",
+      "label": "Source Dir",
+      "description": "Folder to publish when there is no upstream asset (or to override it).",
+      "required": false
+    },
+    "only_changed": {
+      "type": "boolean",
+      "label": "Only Changed",
+      "description": "Publish only the files the upstream wrote this run (ignored by netlify, which deploys the whole folder).",
+      "required": false,
+      "default": true
+    },
+    "prefix": {
+      "type": "string",
+      "label": "Prefix",
+      "description": "Path inside the bucket / container / repo / folder, e.g. dashboards/stocks.",
+      "required": false,
+      "default": ""
+    },
+    "public_url": {
+      "type": "string",
+      "label": "Public Url",
+      "description": "Where people open the page, shown in metadata (e.g. https://stocks.example.com/).",
+      "required": false
+    },
+    "cache_control": {
+      "type": "string",
+      "label": "Cache Control",
+      "description": "Cache-Control for uploaded objects (s3, gcs, azure_blob).",
+      "required": false,
+      "default": "max-age=300"
+    },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "List what would be published without uploading anything.",
+      "required": false,
+      "default": false
+    },
+    "bucket": {
+      "type": "string",
+      "label": "Bucket",
+      "description": "s3 / gcs: bucket name.",
+      "required": false
+    },
+    "region": {
+      "type": "string",
+      "label": "Region",
+      "description": "s3: AWS region (default: the SDK's).",
+      "required": false
+    },
+    "cloudfront_distribution_id": {
+      "type": "string",
+      "label": "Cloudfront Distribution Id",
+      "description": "s3: CloudFront distribution to invalidate after upload.",
+      "required": false
+    },
+    "container": {
+      "type": "string",
+      "label": "Container",
+      "description": "azure_blob: container ($web serves the static website).",
+      "required": false,
+      "default": "$web"
+    },
+    "connection_string_env_var": {
+      "type": "string",
+      "label": "Connection String Env Var",
+      "description": "azure_blob: env var with the storage connection string.",
+      "required": false,
+      "default": "AZURE_STORAGE_CONNECTION_STRING",
+      "ui:widget": "env_var"
+    },
+    "repo": {
+      "type": "string",
+      "label": "Repo",
+      "description": "github_pages: owner/name of the repository.",
+      "required": false
+    },
+    "branch": {
+      "type": "string",
+      "label": "Branch",
+      "description": "github_pages: branch Pages serves from.",
+      "required": false,
+      "default": "gh-pages"
+    },
+    "github_token_env_var": {
+      "type": "string",
+      "label": "Github Token Env Var",
+      "description": "github_pages: env var with a token that can write contents.",
+      "required": false,
+      "default": "GITHUB_TOKEN",
+      "ui:widget": "env_var"
+    },
+    "commit_message": {
+      "type": "string",
+      "label": "Commit Message",
+      "description": "github_pages: commit message.",
+      "required": false,
+      "default": "Update dashboard"
+    },
+    "site_id": {
+      "type": "string",
+      "label": "Site Id",
+      "description": "netlify: site ID (or name.netlify.app).",
+      "required": false
+    },
+    "netlify_token_env_var": {
+      "type": "string",
+      "label": "Netlify Token Env Var",
+      "description": "netlify: env var with a personal access token.",
+      "required": false,
+      "default": "NETLIFY_AUTH_TOKEN",
+      "ui:widget": "env_var"
+    },
+    "dest_dir": {
+      "type": "string",
+      "label": "Dest Dir",
+      "description": "local: folder to copy into (e.g. a web server's docroot or a mounted share).",
+      "required": false
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Asset group name.",
+      "required": false
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false
+    },
+    "target": {
+      "type": "string",
+      "label": "Target",
+      "required": true,
+      "enum": [
+        "s3",
+        "gcs",
+        "azure_blob",
+        "github_pages",
+        "netlify",
+        "local"
+      ],
+      "description": "Where to publish: s3, gcs, azure_blob, github_pages, netlify, or local (copy to dest_dir)."
+    }
+  }
+}

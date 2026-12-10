@@ -1,0 +1,216 @@
+{
+  "component_type": "dagster_community_components.HtmlDashboardComponent",
+  "description": "Render a sleek, self-contained HTML dashboard with the SAME layout every run: a fixed template (built-in dark/light theme or your own Jinja2 file) filled from an agent's structured document (summary, KPI tiles, one card per item with a verdict badge, sections, bullets and sources), per-item DataFrame rows (deterministic metrics and embedded charts, e.g. from technical_indicators) and tables. Writes index.html, a dated archive with links to previous days, and data.json; pair with static_site_publish to host it.",
+  "summary": "Templated HTML dashboard (same look every day) from agent content, metrics and charts.",
+  "category": "sink",
+  "icon": "LayoutDashboard",
+  "tags": [
+    "dashboard",
+    "html",
+    "report",
+    "static site",
+    "agentic"
+  ],
+  "x-dagster-io": {
+    "inputs": {
+      "type": "any",
+      "required": true,
+      "description": "Dashboard document (dict / JSON / agentic_pipeline step), per-item DataFrame, tables"
+    },
+    "outputs": {
+      "type": "dict",
+      "description": "{output_dir, index_path, files, items}"
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Name of the asset this component creates.",
+      "required": true
+    },
+    "output_dir": {
+      "type": "string",
+      "label": "Output Dir",
+      "description": "Directory to write index.html (and archive/, data.json) into.",
+      "required": true
+    },
+    "content_asset_key": {
+      "type": "string",
+      "label": "Content Asset Key",
+      "description": "Asset holding the dashboard document: a dict, JSON text, or an agentic_pipeline step (op: extract with this component's DOCUMENT_SCHEMA as output_schema).",
+      "required": false
+    },
+    "title": {
+      "type": "string",
+      "label": "Title",
+      "description": "Page title (the document's title wins if it has one).",
+      "required": false,
+      "default": "Dashboard"
+    },
+    "subtitle": {
+      "type": "string",
+      "label": "Subtitle",
+      "description": "Line under the title.",
+      "required": false
+    },
+    "footer": {
+      "type": "string",
+      "label": "Footer",
+      "description": "Footer text, e.g. a 'not financial advice' disclaimer (the document's footer wins).",
+      "required": false
+    },
+    "theme": {
+      "type": "string",
+      "enum": [
+        "dark",
+        "light"
+      ],
+      "label": "Theme",
+      "description": "Built-in color theme.",
+      "required": false,
+      "default": "dark"
+    },
+    "accent": {
+      "type": "string",
+      "label": "Accent",
+      "description": "Accent color (CSS).",
+      "required": false,
+      "default": "#7c5cff"
+    },
+    "max_width": {
+      "type": "integer",
+      "label": "Max Width",
+      "description": "Page max width in px.",
+      "required": false,
+      "default": 1200
+    },
+    "card_min_width": {
+      "type": "integer",
+      "label": "Card Min Width",
+      "description": "Minimum card width in px; cards wrap into a responsive grid.",
+      "required": false,
+      "default": 380
+    },
+    "max_sources": {
+      "type": "integer",
+      "label": "Max Sources",
+      "description": "Most source links per card.",
+      "required": false,
+      "default": 6
+    },
+    "template_path": {
+      "type": "string",
+      "label": "Template Path",
+      "description": "Your own Jinja2 template, rendered with the same context as the built-in one.",
+      "required": false
+    },
+    "timezone": {
+      "type": "string",
+      "label": "Timezone",
+      "description": "IANA timezone for the 'Updated' stamp and archive file names, e.g. America/Los_Angeles.",
+      "required": false,
+      "default": "UTC"
+    },
+    "keep_history": {
+      "type": "boolean",
+      "label": "Keep History",
+      "description": "Also write archive/<YYYY-MM-DD>.html and link the last history_links days in the footer.",
+      "required": false,
+      "default": true
+    },
+    "history_links": {
+      "type": "integer",
+      "label": "History Links",
+      "description": "How many previous days to link in the footer.",
+      "required": false,
+      "default": 7
+    },
+    "write_json": {
+      "type": "boolean",
+      "label": "Write Json",
+      "description": "Also write data.json with the merged content.",
+      "required": false,
+      "default": true
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Asset group name.",
+      "required": false
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false
+    },
+    "item_data": {
+      "type": "object",
+      "label": "Item Data",
+      "required": false,
+      "description": "DataFrame with one row per card (e.g. technical_indicators output=latest): metrics and chart per item, joined on key_column.",
+      "properties": {
+        "upstream_asset_key": {
+          "type": "string",
+          "description": "DataFrame asset with one row per item."
+        },
+        "key_column": {
+          "type": "string",
+          "default": "symbol",
+          "description": "Column matched (case-insensitive) to each item's key."
+        },
+        "metrics_columns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Columns shown as card metrics, in order (default: numeric + short text columns)."
+        },
+        "metric_labels": {
+          "type": "object",
+          "description": "Display names, e.g. {change_pct: 'Change'}."
+        },
+        "chart_column": {
+          "type": "string",
+          "default": "chart_path",
+          "description": "Column with a PNG/SVG path to embed in the card."
+        },
+        "title_column": {
+          "type": "string",
+          "description": "Card title when there is no document item for a row."
+        }
+      },
+      "required_properties": [
+        "upstream_asset_key"
+      ]
+    },
+    "tables": {
+      "type": "array",
+      "label": "Tables",
+      "required": false,
+      "description": "DataFrames rendered as tables below the cards.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "upstream_asset_key": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "max_rows": {
+            "type": "integer",
+            "default": 50
+          }
+        }
+      }
+    }
+  }
+}

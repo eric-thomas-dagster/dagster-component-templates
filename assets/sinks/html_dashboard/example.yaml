@@ -1,0 +1,14 @@
+type: dagster_community_components.HtmlDashboardComponent
+attributes:
+  asset_name: stock_dashboard_page
+  output_dir: out/stock_dashboard
+  content_asset_key: stock_insights_document
+  item_data:
+    upstream_asset_key: stock_technicals
+    key_column: symbol
+    metrics_columns: [close, change_pct, signal, rsi, sma_20, sma_50]
+    metric_labels: {change_pct: Day change, rsi: RSI 14, sma_20: SMA 20, sma_50: SMA 50}
+  title: META & NVDA Daily Stock Insights
+  footer: Generated automatically from public web sources and price data. Not financial advice.
+  timezone: America/Los_Angeles
+  group_name: stock_dashboard

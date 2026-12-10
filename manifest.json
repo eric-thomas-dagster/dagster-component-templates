@@ -1462,7 +1462,7 @@
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/agentic_pipeline/requirements.txt",
       "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/agentic_pipeline/schema.json",
       "agent_hints": {
-        "when_to_use": "User wants a standardized multi-step agentic workflow shape declared in ONE YAML. 26 ops available (llm_call | route | conditional_route | debate | critique_loop | synthesize | mcp_call | tool_use_loop | handoff | map | extract | classify | reduce | self_reflect | sub_pipeline | agent_call | delegate | invoke_component | filter | verify | eval | best_of_n | cascade | plan | decide | approve); `steps:` is a real, typed, discriminated union on `op` (schema.json/ops_schema.json carry one real per-op JSON Schema each, and the `agentic_pipeline_authoring_tools` MCP server's `describe_op`/`list_ops` expose the same schemas live). Supports typed named `inputs:` on every text-emitting op \u2014 any op can join from any prior op by port name (execution-plan graph shape). Sibling of ml_pipeline / polars_pipeline / warehouse_pipeline for the LLM domain. `partition_key_parser:` lets a composite partition key (like `dagster-io/dagster#30000`) unpack into `{partition.owner}` / `{partition.repo}` / `{partition.issue_number}` placeholders reachable in every string field (tool_args, prompt_template, system_prompt, source.text, sink paths). Pair with `PartitionedAssetLauncherJobComponent` for the config-driven-partition pattern. `tool_use_loop` \u2014 open-ended agent loop with MCP tools, LangGraph-style, bounded by max_iterations, materialized as ONE Dagster asset with the full tool-call trajectory in metadata. `handoff` composes with existing framework runtimes (LangGraph / AutoGen / CrewAI / DSPy) \u2014 user's callable becomes ONE step of the Dagster pipeline; adjacent steps stay Dagster-native. Framework's per-node lineage is inside that asset's metadata, not the Dagster graph. Every step asset also carries a `dagster-community/agentic-pipeline` tag + pipeline/step/op/reads/partition_type definition metadata, so a pipeline is recognizable in the catalog without running it. BRIEFS LIVE OUTSIDE THE YAML: when the request carries a goal, brief, spec, job description or target (\"grow the portfolio 2%/month\", \"enterprise campaign for product X\"), recommend `source: {kind: file, path: briefs/<name>.md}` (or `url` / `database`) and give the brief as its own file, so its owner edits a document, not Dagster YAML, and one pipeline serves many briefs (one per partition via `{partition_key}` in the path). A later step re-reads the original brief with `inputs: {brief: {from: source}}`. See examples/external_brief. Tools for tool_use_loop / mcp_call via mcp_servers: [{server_resource_key: ...}]: tavily_tool_server (live web search + page reading), report_tools_server (charts, PDF, Word, Excel, PowerPoint decks on the company template), alpaca_trading_tools (brokerage). To publish what a step writes, point linkedin_post_publish or x_post_publish at the step's output asset (upstream_asset_key: <prefix>/<step_id>, post_separator to split several posts) -- both dry-run by default. playwright_mcp_server gives a tool_use_loop a real browser (navigate, accessibility snapshots, click, type, fill forms, screenshots) for exploratory web tasks. Pair it with sequential_thinking_server (step-by-step planning tool) for multi-step tasks, and with the vendor MCP wrappers as needed: context7_mcp_server (current library docs), playwright_mcp_server (browser), mcp_toolbox_server (Postgres/MySQL/BigQuery...), supabase_mcp_server, mongodb_mcp_server, sentry_mcp_server, aws_api_mcp_server, kubernetes_mcp_server, docker_mcp_gateway, figma_mcp_server, notion/atlassian/cloudflare/stripe_mcp_server; hosted_mcp_server for OAuth-only hosted servers (Figma, Sentry, Prisma, Slack) and mcp_server_resource for any other URL/command.",
+        "when_to_use": "User wants a standardized multi-step agentic workflow shape declared in ONE YAML. 26 ops available (llm_call | route | conditional_route | debate | critique_loop | synthesize | mcp_call | tool_use_loop | handoff | map | extract | classify | reduce | self_reflect | sub_pipeline | agent_call | delegate | invoke_component | filter | verify | eval | best_of_n | cascade | plan | decide | approve); `steps:` is a real, typed, discriminated union on `op` (schema.json/ops_schema.json carry one real per-op JSON Schema each, and the `agentic_pipeline_authoring_tools` MCP server's `describe_op`/`list_ops` expose the same schemas live). Supports typed named `inputs:` on every text-emitting op \u2014 any op can join from any prior op by port name (execution-plan graph shape). Sibling of ml_pipeline / polars_pipeline / warehouse_pipeline for the LLM domain. `partition_key_parser:` lets a composite partition key (like `dagster-io/dagster#30000`) unpack into `{partition.owner}` / `{partition.repo}` / `{partition.issue_number}` placeholders reachable in every string field (tool_args, prompt_template, system_prompt, source.text, sink paths). Pair with `PartitionedAssetLauncherJobComponent` for the config-driven-partition pattern. `tool_use_loop` \u2014 open-ended agent loop with MCP tools, LangGraph-style, bounded by max_iterations, materialized as ONE Dagster asset with the full tool-call trajectory in metadata. `handoff` composes with existing framework runtimes (LangGraph / AutoGen / CrewAI / DSPy) \u2014 user's callable becomes ONE step of the Dagster pipeline; adjacent steps stay Dagster-native. Framework's per-node lineage is inside that asset's metadata, not the Dagster graph. Every step asset also carries a `dagster-community/agentic-pipeline` tag + pipeline/step/op/reads/partition_type definition metadata, so a pipeline is recognizable in the catalog without running it. BRIEFS LIVE OUTSIDE THE YAML: when the request carries a goal, brief, spec, job description or target (\"grow the portfolio 2%/month\", \"enterprise campaign for product X\"), recommend `source: {kind: file, path: briefs/<name>.md}` (or `url` / `database`) and give the brief as its own file, so its owner edits a document, not Dagster YAML, and one pipeline serves many briefs (one per partition via `{partition_key}` in the path). A later step re-reads the original brief with `inputs: {brief: {from: source}}`. See examples/external_brief. Tools for tool_use_loop / mcp_call via mcp_servers: [{server_resource_key: ...}]: tavily_tool_server (live web search + page reading), report_tools_server (charts, PDF, Word, Excel, PowerPoint decks on the company template), alpaca_trading_tools (brokerage). To publish what a step writes, point linkedin_post_publish or x_post_publish at the step's output asset (upstream_asset_key: <prefix>/<step_id>, post_separator to split several posts) -- both dry-run by default. playwright_mcp_server gives a tool_use_loop a real browser (navigate, accessibility snapshots, click, type, fill forms, screenshots) for exploratory web tasks. Pair it with sequential_thinking_server (step-by-step planning tool) for multi-step tasks, and with the vendor MCP wrappers as needed: context7_mcp_server (current library docs), playwright_mcp_server (browser), mcp_toolbox_server (Postgres/MySQL/BigQuery...), supabase_mcp_server, mongodb_mcp_server, sentry_mcp_server, aws_api_mcp_server, kubernetes_mcp_server, docker_mcp_gateway, figma_mcp_server, notion/atlassian/cloudflare/stripe_mcp_server; hosted_mcp_server for OAuth-only hosted servers (Figma, Sentry, Prisma, Slack) and mcp_server_resource for any other URL/command. For a dashboard or report web page, have an op: extract step emit html_dashboard's DOCUMENT_SCHEMA and render it with html_dashboard (fixed template, same look every run) instead of asking the model to write HTML; host it with static_site_publish.",
         "typical_upstream": "An external brief/goal document (file, one per partition via {partition_key}; a URL the owner edits; or a database row) -- preferred over pasting it into a literal. Also: a fetched URL / doc, another Dagster asset (via upstream_asset source), or a direct MCP tool call (via mcp_call op -- no upstream needed). Literal text only for fixed instructions/demos.",
         "typical_downstream": "Text sinks (files), JSON sinks (full step dicts w/ per-op metadata), or downstream Dagster assets that consume any of the emitted step-output asset keys \u2014 every step is a first-class asset.",
         "example_prompts": [
@@ -4892,7 +4892,7 @@
         "model_provider",
         "per_row_misuse"
       ],
-      "unavailable_reason": "pip install litellm (missing in the environment that generated this manifest)"
+      "unavailable_reason": "pip install jsonschema litellm mcp (missing in the environment that generated this manifest)"
     },
     {
       "id": "agentic_pipeline_authoring_tools",
@@ -77254,7 +77254,7 @@
           "tabulate>=0.9.0"
         ],
         "anti_uses": "For an agent that decides what to search mid-task (research, fact-checking), use tavily_tool_server instead -- it exposes web_search / extract_urls as MCP tools for agentic_pipeline and the agent components. This component runs fixed queries on a schedule and lands rows.",
-        "when_to_use": " Per-row queries: upstream_asset_key + query_template (e.g. '{symbol} stock news') builds each row's query from its columns, and carry_columns: [symbol] copies those columns onto every result so news joins back to the upstream table on a real key (then top_n_per_group by symbol/score, summarize concat titles, dataframe_join)."
+        "when_to_use": " Per-row queries: upstream_asset_key + query_template (e.g. '{symbol} stock news') builds each row's query from its columns, and carry_columns: [symbol] copies those columns onto every result so news joins back to the upstream table on a real key (then top_n_per_group by symbol/score, summarize concat titles, dataframe_join). For a daily research dashboard: tavily_ingestion -> agentic_pipeline extract (html_dashboard document) -> html_dashboard -> static_site_publish."
       },
       "keywords": [
         "ingest",
@@ -86300,7 +86300,7 @@
         "dataframe"
       ],
       "agent_hints": {
-        "when_to_use": "User wants technical indicators, trading patterns or charts from price bars -- e.g. a daily trading report: SMA 20/50 golden/death cross, RSI overbought/oversold, 20-day breakouts, MACD and Bollinger crosses, volume spikes, a bullish/bearish/neutral signal and one PNG chart per symbol (chart_dir). Upstream is usually market_data_ingestion (unpartitioned, lookback_days >= ~1.5x the slowest window, e.g. 120). Use this instead of a custom PythonAsset for that logic. For news per symbol chain tavily_ingestion (query_template '{symbol} stock news', carry_columns [symbol]) -> top_n_per_group (group_by symbol, sort_by score, n 3) -> summarize (headlines: {col: title, agg: concat}) -> dataframe_join on symbol.",
+        "when_to_use": "User wants technical indicators, trading patterns or charts from price bars -- e.g. a daily trading report: SMA 20/50 golden/death cross, RSI overbought/oversold, 20-day breakouts, MACD and Bollinger crosses, volume spikes, a bullish/bearish/neutral signal and one PNG chart per symbol (chart_dir). Upstream is usually market_data_ingestion (unpartitioned, lookback_days >= ~1.5x the slowest window, e.g. 120). Use this instead of a custom PythonAsset for that logic. For news per symbol chain tavily_ingestion (query_template '{symbol} stock news', carry_columns [symbol]) -> top_n_per_group (group_by symbol, sort_by score, n 3) -> summarize (headlines: {col: title, agg: concat}) -> dataframe_join on symbol. For a hosted daily page, feed output=latest to html_dashboard as item_data (metrics + embedded charts) and publish with static_site_publish.",
         "inputs": "Upstream DataFrame of OHLCV bars, one row per (symbol, bar): symbol, timestamp, open, high, low, close, volume (map other names with price_columns).",
         "outputs": "output=latest (default): one row per symbol -- symbol, timestamp, close, change_pct, signal, patterns, indicator columns (sma_*, ema_*, rsi, macd*, bb_*, atr, volume_avg), chart_path, bars_available. output=all: every bar with every indicator and patterns.",
         "output_type": "pd.DataFrame",
@@ -86335,7 +86335,8 @@
       ],
       "consumes": [
         "dataframe"
-      ]
+      ],
+      "unavailable_reason": "pip install matplotlib (missing in the environment that generated this manifest)"
     },
     {
       "id": "playwright_site_audit",
@@ -87093,6 +87094,156 @@
         "infrastructure",
         "devops",
         "kubernetes mcp server"
+      ]
+    },
+    {
+      "id": "html_dashboard",
+      "component_type": "dagster_community_components.HtmlDashboardComponent",
+      "name": "html_dashboard",
+      "category": "sink",
+      "description": "Render a sleek, self-contained HTML dashboard with the SAME layout every run: a fixed template (built-in dark/light theme or your own Jinja2 file) filled from an agent's structured document (summary, KPI tiles, one card per item with a verdict badge, sections, bullets and sources), per-item DataFrame rows (deterministic metrics and embedded charts, e.g. from technical_indicators) and tables. Writes index.html, a dated archive with links to previous days, and data.json; pair with static_site_publish to host it.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/sinks/html_dashboard",
+      "tags": [
+        "dashboard",
+        "html",
+        "report",
+        "static site",
+        "agentic"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pydantic",
+          "jinja2",
+          "pandas"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/html_dashboard/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/html_dashboard/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/html_dashboard/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/html_dashboard/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/html_dashboard/requirements.txt",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-10",
+        "evidence": "tests/ in the component dir: document parsing (dict, fenced JSON text, agentic extract output), merge with per-item rows (metrics formatting, tones, embedded PNG chart, rows without a document item), HTML escaping, identical <style> across days, archive + previous-day links, custom Jinja2 template, and a real dg.materialize from upstream assets. A sample META/NVDA page with real technical_indicators charts was rendered and checked in a browser."
+      },
+      "produces": [
+        "file"
+      ],
+      "agent_hints": {
+        "when_to_use": "User wants a dashboard / report / insights WEB PAGE (sleek, easy to scan, refreshed on a schedule, consistent look day to day) -- e.g. a daily stock insights page, a KPI summary, a competitor or news digest page. Renders a FIXED template (built-in dark/light theme or a Jinja2 file) so the look never changes; content comes from an agentic_pipeline op: extract step emitting DOCUMENT_SCHEMA (summary, headline_metrics, items with badge/summary/sections/bullets/sources, page sections), deterministic numbers + charts come from item_data (a DataFrame with one row per card, e.g. technical_indicators output=latest joined on symbol), plus optional tables. Never ask an LLM to write the HTML. Writes index.html (images embedded), archive/<date>.html with previous-day links, and data.json. Chain static_site_publish to host it; ask the user where (S3/CloudFront, GCS, Azure, GitHub Pages, Netlify, or a local folder).",
+        "inputs": "content_asset_key: dict / JSON / agentic_pipeline step (op: extract, output_schema = DOCUMENT_SCHEMA from the README). item_data: DataFrame rows keyed by key_column (default symbol) with metric columns and chart_path. tables: DataFrames.",
+        "outputs": "Files in output_dir (index.html, archive/<YYYY-MM-DD>.html, data.json); asset value {output_dir, index_path, files, items} for static_site_publish.",
+        "output_type": "dict",
+        "requires_resources": [],
+        "side_effects": "Writes files to output_dir.",
+        "anti_uses": "Not for BI dashboards over a warehouse (use the Looker/Tableau/Superset/etc. components) or PDFs (pdf_report) / slides (report_tools_server make_pptx). Not hosting -- pair with static_site_publish. Fields: `asset_name`, `output_dir`, `content_asset_key`, `item_data` (upstream_asset_key, key_column, metrics_columns, metric_labels, chart_column, title_column), `tables` (upstream_asset_key, title, columns, max_rows), `title`, `subtitle`, `footer`, `theme`, `accent`, `max_width`, `card_min_width`, `max_sources`, `template_path`, `timezone`, `keep_history`, `history_links`, `write_json`.",
+        "example_prompts": [
+          "Build a stock insights dashboard for META and NVDA refreshed every morning",
+          "Make a daily KPI web page that looks the same every day",
+          "Turn the agent's research into a sleek dashboard page"
+        ],
+        "requires_pip": [
+          "dagster",
+          "pydantic",
+          "jinja2",
+          "pandas"
+        ]
+      },
+      "icon": "LayoutDashboard",
+      "keywords": [
+        "dashboard",
+        "html dashboard",
+        "web page",
+        "report page",
+        "static page",
+        "insights page",
+        "daily report",
+        "stock dashboard",
+        "kpi",
+        "cards"
+      ],
+      "consumes": [
+        "dataframe",
+        "text"
+      ]
+    },
+    {
+      "id": "static_site_publish",
+      "component_type": "dagster_community_components.StaticSitePublishComponent",
+      "name": "static_site_publish",
+      "category": "sink",
+      "description": "Publish a folder of static files -- usually html_dashboard's output -- so people can open it: an S3 static website (optionally invalidating CloudFront), a GCS bucket, Azure Storage's $web container, GitHub Pages, Netlify, or a local/mounted folder. Uploads only the files changed this run (Netlify deploys the whole folder); credentials from env vars or the cloud SDK's default chain.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/sinks/static_site_publish",
+      "tags": [
+        "static site",
+        "hosting",
+        "s3",
+        "github pages",
+        "netlify",
+        "publish"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pydantic",
+          "pandas",
+          "requests"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/static_site_publish/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/static_site_publish/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/static_site_publish/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/static_site_publish/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/static_site_publish/requirements.txt",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-10",
+        "evidence": "tests/ in the component dir: every target with its SDK or HTTP API faked (S3 put_object + CloudFront paths, GCS, Azure $web, GitHub contents API create/update with sha, Netlify zip deploy of the whole folder), local copy with prefix, only_changed vs all files, dry_run, validation, missing token, and a real html_dashboard -> static_site_publish dg.materialize chain."
+      },
+      "produces": [
+        "dataframe"
+      ],
+      "agent_hints": {
+        "when_to_use": "User wants a generated page or report site HOSTED where people can open it (a URL), usually after html_dashboard: S3 static website (+ CloudFront invalidation), GCS bucket, Azure Storage $web, GitHub Pages (commits to gh-pages), Netlify (zip deploy) or a local/mounted folder (web server docroot). If the user didn't say where to host, ask (it's a blocking choice) with these options. Uploads only files changed this run.",
+        "inputs": "upstream_asset_key: html_dashboard's {output_dir, files} or a folder path (or source_dir). Credentials: AWS/GCP default chains, AZURE_STORAGE_CONNECTION_STRING, GITHUB_TOKEN, NETLIFY_AUTH_TOKEN (env vars).",
+        "outputs": "DataFrame, one row per published file (file, target, published, url); metadata url, deploy_id / invalidation_id.",
+        "output_type": "pd.DataFrame",
+        "requires_resources": [],
+        "side_effects": "Uploads files to the target (public web hosting). dry_run lists without uploading.",
+        "anti_uses": "Not for data exports (use dataframe_to_s3 / dataframe_to_gcs / object_store_copy_asset). Fields: `asset_name`, `target`, `upstream_asset_key`, `source_dir`, `only_changed`, `prefix`, `public_url`, `cache_control`, `dry_run`, `bucket`, `region`, `cloudfront_distribution_id`, `container`, `connection_string_env_var`, `repo`, `branch`, `github_token_env_var`, `commit_message`, `site_id`, `netlify_token_env_var`, `dest_dir`.",
+        "example_prompts": [
+          "Host the dashboard on S3 behind CloudFront",
+          "Publish the daily report page to GitHub Pages",
+          "Deploy the generated site to Netlify every morning"
+        ],
+        "requires_pip": [
+          "dagster",
+          "pydantic",
+          "pandas",
+          "requests"
+        ]
+      },
+      "icon": "Globe",
+      "keywords": [
+        "host website",
+        "static site",
+        "publish dashboard",
+        "s3 website",
+        "cloudfront",
+        "github pages",
+        "netlify",
+        "azure static website",
+        "gcs website",
+        "deploy html"
+      ],
+      "consumes": [
+        "file"
       ]
     }
   ],

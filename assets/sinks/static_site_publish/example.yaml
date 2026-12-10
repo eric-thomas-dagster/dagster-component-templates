@@ -1,0 +1,10 @@
+type: dagster_community_components.StaticSitePublishComponent
+attributes:
+  asset_name: stock_dashboard_published
+  upstream_asset_key: stock_dashboard_page
+  target: s3
+  bucket: my-dashboards-bucket
+  prefix: stocks
+  cloudfront_distribution_id: E1234567890ABC
+  public_url: https://dashboards.example.com/stocks/
+  group_name: stock_dashboard

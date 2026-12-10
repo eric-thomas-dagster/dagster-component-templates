@@ -1,0 +1,229 @@
+"""StaticSitePublishComponent -- publish a folder of static files (a dashboard, a report site) to where people can
+open it: an S3 static website (optionally invalidating CloudFront), a GCS bucket, Azure Storage's $web container,
+GitHub Pages, Netlify, or a local/mounted folder.
+
+Upstream is usually html_dashboard (its value is {output_dir, files}); any asset whose value is a folder path, or
+`source_dir`, works too. `only_changed` uploads just the files the upstream wrote this run (e.g. index.html, today's
+archive page, data.json) instead of the whole folder; Netlify always deploys the whole folder (a deploy replaces the
+site). Credentials come from env vars or each cloud SDK's default chain, never from YAML.
+"""
+import base64
+import io
+import mimetypes
+import os
+import shutil
+import zipfile
+from typing import Any, Dict, List, Literal, Optional, Tuple
+
+import dagster as dg
+from pydantic import Field, model_validator
+
+
+def _http(method: str, url: str, **kwargs):
+    """The one HTTP call -- tests monkeypatch this."""
+    import requests
+    return requests.request(method, url, timeout=kwargs.pop("timeout", 60), **kwargs)
+
+
+def content_type(path: str) -> str:
+    if path.endswith(".html"):
+        return "text/html; charset=utf-8"
+    if path.endswith(".json"):
+        return "application/json"
+    return mimetypes.guess_type(path)[0] or "application/octet-stream"
+
+
+def resolve_source(upstream: Any, source_dir: Optional[str], only_changed: bool) -> Tuple[str, List[str]]:
+    """(folder, relative file paths to publish)."""
+    folder, listed = source_dir, None
+    if isinstance(upstream, dict):
+        folder = folder or upstream.get("output_dir") or upstream.get("path")
+        listed = upstream.get("files")
+    elif isinstance(upstream, str):
+        folder = folder or upstream
+    elif upstream is not None and folder is None:
+        raise ValueError(f"upstream must be a dict with output_dir (html_dashboard) or a folder path, got {type(upstream).__name__}")
+    if not folder or not os.path.isdir(folder):
+        raise ValueError(f"source folder not found: {folder!r}")
+    if only_changed and listed:
+        files = [f.replace("\\", "/") for f in listed]
+    else:
+        files = sorted(os.path.relpath(os.path.join(root, n), folder).replace("\\", "/")
+                       for root, _, names in os.walk(folder) for n in names)
+    missing = [f for f in files if not os.path.isfile(os.path.join(folder, f))]
+    if missing:
+        raise ValueError(f"files listed by upstream are missing from {folder}: {missing}")
+    return folder, files
+
+
+class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
+    """Publish a folder of static files (e.g. html_dashboard's output) to S3, GCS, Azure $web, GitHub Pages, Netlify or a folder."""
+
+    asset_name: str = Field(description="Name of the asset this component creates (one row per published file).")
+    target: Literal["s3", "gcs", "azure_blob", "github_pages", "netlify", "local"] = Field(
+        description="Where to publish: s3, gcs, azure_blob, github_pages, netlify, or local (copy to dest_dir).")
+    upstream_asset_key: Optional[str] = Field(default=None, description="Asset whose value is html_dashboard's {output_dir, files} or a folder path.")
+    source_dir: Optional[str] = Field(default=None, description="Folder to publish when there is no upstream asset (or to override it).")
+    only_changed: bool = Field(default=True, description="Publish only the files the upstream wrote this run (ignored by netlify, which deploys the whole folder).")
+    prefix: str = Field(default="", description="Path inside the bucket / container / repo / folder, e.g. dashboards/stocks.")
+    public_url: Optional[str] = Field(default=None, description="Where people open the page, shown in metadata (e.g. https://stocks.example.com/).")
+    cache_control: Optional[str] = Field(default="max-age=300", description="Cache-Control for uploaded objects (s3, gcs, azure_blob).")
+    dry_run: bool = Field(default=False, description="List what would be published without uploading anything.")
+    # s3
+    bucket: Optional[str] = Field(default=None, description="s3 / gcs: bucket name.")
+    region: Optional[str] = Field(default=None, description="s3: AWS region (default: the SDK's).")
+    cloudfront_distribution_id: Optional[str] = Field(default=None, description="s3: CloudFront distribution to invalidate after upload.")
+    # azure
+    container: str = Field(default="$web", description="azure_blob: container ($web serves the static website).")
+    connection_string_env_var: str = Field(default="AZURE_STORAGE_CONNECTION_STRING", description="azure_blob: env var with the storage connection string.", json_schema_extra={"ui:widget": "env_var"})
+    # github pages
+    repo: Optional[str] = Field(default=None, description="github_pages: owner/name of the repository.")
+    branch: str = Field(default="gh-pages", description="github_pages: branch Pages serves from.")
+    github_token_env_var: str = Field(default="GITHUB_TOKEN", description="github_pages: env var with a token that can write contents.", json_schema_extra={"ui:widget": "env_var"})
+    commit_message: str = Field(default="Update dashboard", description="github_pages: commit message.")
+    # netlify
+    site_id: Optional[str] = Field(default=None, description="netlify: site ID (or name.netlify.app).")
+    netlify_token_env_var: str = Field(default="NETLIFY_AUTH_TOKEN", description="netlify: env var with a personal access token.", json_schema_extra={"ui:widget": "env_var"})
+    # local
+    dest_dir: Optional[str] = Field(default=None, description="local: folder to copy into (e.g. a web server's docroot or a mounted share).")
+    group_name: Optional[str] = Field(default=None, description="Asset group name.")
+    description: Optional[str] = Field(default=None, description="Asset description.")
+
+    @model_validator(mode="after")
+    def _check(self):
+        if not (self.upstream_asset_key or self.source_dir):
+            raise ValueError("set upstream_asset_key or source_dir")
+        need = {"s3": "bucket", "gcs": "bucket", "github_pages": "repo", "netlify": "site_id", "local": "dest_dir"}.get(self.target)
+        if need and not getattr(self, need):
+            raise ValueError(f"target {self.target} needs {need}")
+        return self
+
+    @classmethod
+    def get_form_config(cls):
+        from dagster.components.resolved.form_config import ComponentFormConfig
+        return ComponentFormConfig(label="Static Site Publish", editable=True)
+
+    def _key(self, rel: str) -> str:
+        return "/".join(p for p in (self.prefix.strip("/"), rel) if p)
+
+    def _env(self, name: str) -> str:
+        value = os.environ.get(name)
+        if not value:
+            raise RuntimeError(f"target {self.target} needs env var {name}")
+        return value
+
+    # -- targets ---------------------------------------------------------------------------------------------
+    def _s3(self, folder: str, files: List[str]) -> Dict[str, Any]:
+        import boto3
+        s3 = boto3.client("s3", region_name=self.region) if self.region else boto3.client("s3")
+        for rel in files:
+            extra = {"ContentType": content_type(rel)}
+            if self.cache_control:
+                extra["CacheControl"] = self.cache_control
+            with open(os.path.join(folder, rel), "rb") as f:
+                s3.put_object(Bucket=self.bucket, Key=self._key(rel), Body=f.read(), **extra)
+        info: Dict[str, Any] = {}
+        if self.cloudfront_distribution_id:
+            import time
+            cf = boto3.client("cloudfront")
+            paths = ["/" + self._key(rel) for rel in files]
+            r = cf.create_invalidation(DistributionId=self.cloudfront_distribution_id, InvalidationBatch={
+                "Paths": {"Quantity": len(paths), "Items": paths}, "CallerReference": str(time.time())})
+            info["invalidation_id"] = r.get("Invalidation", {}).get("Id")
+        return info
+
+    def _gcs(self, folder: str, files: List[str]) -> Dict[str, Any]:
+        from google.cloud import storage
+        bucket = storage.Client().bucket(self.bucket)
+        for rel in files:
+            blob = bucket.blob(self._key(rel))
+            if self.cache_control:
+                blob.cache_control = self.cache_control
+            blob.upload_from_filename(os.path.join(folder, rel), content_type=content_type(rel))
+        return {}
+
+    def _azure(self, folder: str, files: List[str]) -> Dict[str, Any]:
+        from azure.storage.blob import BlobServiceClient, ContentSettings
+        client = BlobServiceClient.from_connection_string(self._env(self.connection_string_env_var)).get_container_client(self.container)
+        for rel in files:
+            with open(os.path.join(folder, rel), "rb") as f:
+                client.upload_blob(self._key(rel), f.read(), overwrite=True, content_settings=ContentSettings(
+                    content_type=content_type(rel), cache_control=self.cache_control))
+        return {}
+
+    def _github(self, folder: str, files: List[str]) -> Dict[str, Any]:
+        headers = {"Authorization": f"Bearer {self._env(self.github_token_env_var)}", "Accept": "application/vnd.github+json",
+                   "X-GitHub-Api-Version": "2022-11-28"}
+        commits = []
+        for rel in files:
+            url = f"https://api.github.com/repos/{self.repo}/contents/{self._key(rel)}"
+            existing = _http("GET", url, headers=headers, params={"ref": self.branch})
+            sha = existing.json().get("sha") if existing.status_code == 200 else None
+            with open(os.path.join(folder, rel), "rb") as f:
+                body = {"message": f"{self.commit_message}: {rel}", "branch": self.branch,
+                        "content": base64.b64encode(f.read()).decode("ascii")}
+            if sha:
+                body["sha"] = sha
+            r = _http("PUT", url, headers=headers, json=body)
+            if r.status_code not in (200, 201):
+                raise RuntimeError(f"GitHub upload of {rel} failed: HTTP {r.status_code} {r.text[:300]}")
+            commits.append(r.json().get("commit", {}).get("sha"))
+        return {"commits": commits}
+
+    def _netlify(self, folder: str, files: List[str]) -> Dict[str, Any]:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            for rel in files:
+                z.write(os.path.join(folder, rel), rel)
+        r = _http("POST", f"https://api.netlify.com/api/v1/sites/{self.site_id}/deploys", data=buf.getvalue(),
+                  headers={"Authorization": f"Bearer {self._env(self.netlify_token_env_var)}", "Content-Type": "application/zip"})
+        if r.status_code not in (200, 201):
+            raise RuntimeError(f"Netlify deploy failed: HTTP {r.status_code} {r.text[:300]}")
+        d = r.json()
+        return {"deploy_id": d.get("id"), "url": d.get("ssl_url") or d.get("url"), "deploy_url": d.get("deploy_ssl_url")}
+
+    def _local(self, folder: str, files: List[str]) -> Dict[str, Any]:
+        for rel in files:
+            dest = os.path.join(self.dest_dir, *self._key(rel).split("/"))
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            shutil.copy2(os.path.join(folder, rel), dest)
+        return {}
+
+    def publish(self, upstream: Any = None) -> Dict[str, Any]:
+        """Publish and return {target, files, url, ...}. Usable without Dagster."""
+        folder, files = resolve_source(upstream, self.source_dir, self.only_changed and self.target != "netlify")
+        if not files:
+            raise ValueError(f"nothing to publish in {folder}")
+        info: Dict[str, Any] = {}
+        if not self.dry_run:
+            info = {"s3": self._s3, "gcs": self._gcs, "azure_blob": self._azure, "github_pages": self._github,
+                    "netlify": self._netlify, "local": self._local}[self.target](folder, files)
+        return {"target": self.target, "source_dir": folder, "files": [self._key(f) for f in files], "dry_run": self.dry_run,
+                "url": self.public_url or info.get("url"), **{k: v for k, v in info.items() if k != "url"}}
+
+    def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        component = self
+        ins = {"upstream": dg.AssetIn(key=dg.AssetKey.from_user_string(self.upstream_asset_key))} if self.upstream_asset_key else {}
+
+        @dg.asset(name=self.asset_name, ins=ins, group_name=self.group_name, kinds={self.target.replace("_", "")},
+                  description=self.description or f"Static files published to {self.target}.")
+        def _publish(context: dg.AssetExecutionContext, **kwargs):
+            import pandas as pd
+            result = component.publish(kwargs.get("upstream"))
+            meta = {"target": result["target"], "files": dg.MetadataValue.json(result["files"]), "dry_run": result["dry_run"]}
+            if result.get("url"):
+                meta["url"] = dg.MetadataValue.url(result["url"])
+            for k in ("deploy_id", "invalidation_id"):
+                if result.get(k):
+                    meta[k] = result[k]
+            context.add_output_metadata(meta)
+            if result["dry_run"]:
+                context.log.info(f"dry_run: would publish {result['files']} to {result['target']}")
+            return pd.DataFrame([{"file": f, "target": result["target"], "published": not result["dry_run"],
+                                  "url": result.get("url")} for f in result["files"]])
+
+        return dg.Definitions(assets=[_publish])
+
+    @classmethod
+    def get_description(cls) -> str:
+        return cls.__doc__ or ""

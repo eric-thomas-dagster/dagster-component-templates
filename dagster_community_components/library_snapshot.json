@@ -319255,7 +319255,7 @@
               "type": "string"
             }
           ],
-          "description": "Ordered list of {id, op, ...op-specific fields} dicts. Each step's `source:` names a prior step's id to read from; defaults to the immediately preceding step. The first step must be op='chunk'. Valid ops: 'chunk', 'extract' (method: llm|spacy), 'resolve' (embedding_similarity_threshold: Optional[float] cosine cutoff for near-duplicate name merging; review_margin: Optional[float], requires embedding_similarity_threshold -- logs every candidate pair whose cosine score falls within [threshold - review_margin, threshold + review_margin] to review_output_path, regardless of merge outcome, for human belongs/doesn't/can't-tell labeling and later calibration via the embedding_merge_calibration_check component; review_output_path: str, required when review_margin is set -- JSONL file path, appended to), 'write_graph' (provider: networkx|neo4j|falkordb, sync_mode: upsert|replace_sources|replace_all, prune_missing_sources: bool -- unlike replace_sources, also deletes edges whose sources have vanished from this run entirely; refused when partitioned; provider='networkx's `path` is any fsspec URL, e.g. 's3://bucket/key.json', not only a local path). execution_mode='sql' instead requires exactly [extract, write_graph(provider=sql_tables)] -- see `execution_mode`.",
+          "description": "Ordered list of {id, op, ...op-specific fields} dicts. Each step's `source:` names a prior step's id to read from; defaults to the immediately preceding step. The first step must be op='chunk'. Valid ops: 'chunk', 'extract' (method: llm|spacy), 'resolve' (embedding_similarity_threshold: Optional[float] cosine cutoff for near-duplicate name merging; review_margin: Optional[float], requires embedding_similarity_threshold -- logs every candidate pair whose cosine score falls within [threshold - review_margin, threshold + review_margin] to review_output_path, regardless of merge outcome, for human belongs/doesn't/can't-tell labeling and later calibration via the embedding_merge_calibration_check component; review_output_path: str, required when review_margin is set -- JSONL file path, appended to), 'detect_conflicts' (optional, between resolve and write_graph -- flags any (subject, relation) group that asserts more than one distinct object: timestamp_column: Optional[str] marks the newest object 'current' and the rest 'superseded', else the most-mentioned object is 'majority' and the rest 'minority'; min_support: int, default 1, mentions a competing object needs to count; on_conflict: 'annotate' (default, keeps every row, adds conflict_group_id/conflict_status/competing_objects columns) or 'drop_minority' (keeps only the winning row per group)), 'write_graph' (provider: networkx|neo4j|falkordb, sync_mode: upsert|replace_sources|replace_all, prune_missing_sources: bool -- unlike replace_sources, also deletes edges whose sources have vanished from this run entirely; refused when partitioned; provider='networkx's `path` is any fsspec URL, e.g. 's3://bucket/key.json', not only a local path). execution_mode='sql' instead requires exactly [extract, write_graph(provider=sql_tables)] -- see `execution_mode`.",
           "title": "Steps"
         },
         "text_column": {
@@ -319329,6 +319329,218 @@
         "partition_dimensions",
         "backfill_policy",
         "backfill_policy_max_partitions_per_run"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "KnowledgeGraphCaptureServerComponent": {
+    "deps_missing": false,
+    "doc": "Registers a `KnowledgeGraphCaptureResource` (default key `knowledge_graph_capture`) and,\nalways, a small inspection asset reporting its settings. Run THIS FILE as the stdio MCP\nserver (`python -m dagster_community_components.assets.ai.knowledge_graph_capture_server.\ncomponent`) -- see README.md.",
+    "module": "dagster_community_components.assets.ai.knowledge_graph_capture_server.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_tags": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Tags"
+        },
+        "database": {
+          "default": "neo4j",
+          "title": "Database",
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "graph_name": {
+          "default": "knowledge_graph",
+          "title": "Graph Name",
+          "type": "string"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Group Name"
+        },
+        "host": {
+          "default": "localhost",
+          "title": "Host",
+          "type": "string"
+        },
+        "inspection_asset_name": {
+          "default": "knowledge_graph_capture_tools",
+          "title": "Inspection Asset Name",
+          "type": "string"
+        },
+        "mcp_server_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mcp Server Resource Key"
+        },
+        "owners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owners"
+        },
+        "password_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Password Env Var",
+          "ui:widget": "env_var"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Path"
+        },
+        "port": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 6379,
+          "title": "Port"
+        },
+        "provider": {
+          "anyOf": [
+            {
+              "enum": [
+                "networkx",
+                "neo4j",
+                "falkordb"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "networkx",
+          "title": "Provider"
+        },
+        "resource_key": {
+          "default": "knowledge_graph_capture",
+          "title": "Resource Key",
+          "type": "string"
+        },
+        "uri": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Uri"
+        },
+        "username_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Username Env Var",
+          "ui:widget": "env_var"
+        }
+      },
+      "title": "Knowledge Graph Capture Server",
+      "type": "object",
+      "ui:order": [
+        "resource_key",
+        "mcp_server_resource_key",
+        "provider",
+        "path",
+        "uri",
+        "username_env_var",
+        "password_env_var",
+        "database",
+        "host",
+        "port",
+        "graph_name",
+        "inspection_asset_name",
+        "group_name",
+        "description",
+        "owners",
+        "asset_tags"
       ],
       "x-app-managed": true
     },

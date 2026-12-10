@@ -43886,6 +43886,60 @@
       }
     },
     {
+      "id": "knowledge_graph_capture_server",
+      "component_type": "dagster_community_components.KnowledgeGraphCaptureServerComponent",
+      "name": "knowledge_graph_capture_server",
+      "category": "ai",
+      "description": "Live, conversational write path into a knowledge graph built by KnowledgeGraphBuilderComponent via a single capture_triple MCP tool.",
+      "path": "assets/ai/knowledge_graph_capture_server",
+      "tags": [],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/knowledge_graph_capture_server/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/knowledge_graph_capture_server/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/knowledge_graph_capture_server/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/knowledge_graph_capture_server/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/knowledge_graph_capture_server/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pydantic",
+          "networkx",
+          "mcp>=1.30,<3"
+        ]
+      },
+      "icon": "Edit",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-09"
+      },
+      "agent_hints": {
+        "inputs": "Reads/writes the graph store directly (a networkx JSON file, or a live neo4j/falkordb query) -- not a Dagster asset input.",
+        "outputs": "Registers a KnowledgeGraphCaptureResource (and, optionally, an MCP-server-shaped resource) plus a small inspection asset; no data asset output.",
+        "side_effects": "Mutates the SAME graph store knowledge_graph_builder's write_graph step writes -- every call reloads fresh (no in-memory cache) and persists immediately. Rewrites conflict_status/competing_objects on every edge in the affected (subject, relation) group, not just the new one.",
+        "anti_uses": "Exact subject/object string match only -- no alias resolution (there's no resolve step at capture time). No timestamp-based current/superseded status -- only sole/majority/minority. Pair with knowledge_graph_search_server's search_entities to find the canonical entity name first.",
+        "input_type": "none",
+        "output_type": "none"
+      },
+      "produces": [
+        "asset",
+        "resource"
+      ],
+      "keywords": [
+        "graph",
+        "capture",
+        "write",
+        "mcp",
+        "agent-tools",
+        "neo4j",
+        "networkx",
+        "falkordb",
+        "conflict-detection",
+        "llm",
+        "genai"
+      ]
+    },
+    {
       "id": "knowledge_graph_search_query",
       "component_type": "dagster_community_components.KnowledgeGraphSearchQueryComponent",
       "name": "knowledge_graph_search_query",
@@ -85737,5 +85791,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1569
+  "total": 1570
 }

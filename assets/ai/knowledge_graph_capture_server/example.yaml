@@ -1,0 +1,7 @@
+type: dagster_community_components.KnowledgeGraphCaptureServerComponent
+attributes:
+  resource_key: support_kg_capture
+  mcp_server_resource_key: support_kg_capture_mcp
+  provider: networkx
+  path: /tmp/support_kg.json
+  graph_name: support_kg

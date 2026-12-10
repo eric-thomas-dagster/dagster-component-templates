@@ -899,6 +899,7 @@ _CLASS_PATHS: dict[str, str] = {
     "KlaviyoResourceComponent": "resources/klaviyo_resource/component.py",
     "KnowledgeBaseEvalComponent": "assets/ai/knowledge_base_eval/component.py",
     "KnowledgeGraphBuilderComponent": "assets/ai/knowledge_graph_builder/component.py",
+    "KnowledgeGraphCaptureServerComponent": "assets/ai/knowledge_graph_capture_server/component.py",
     "KnowledgeGraphSearchQueryComponent": "assets/ai/knowledge_graph_search_query/component.py",
     "KnowledgeGraphSearchServerComponent": "assets/ai/knowledge_graph_search_server/component.py",
     "KnowledgeSearchServerComponent": "assets/ai/knowledge_search_server/component.py",

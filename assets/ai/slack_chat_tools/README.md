@@ -87,7 +87,7 @@ from -- see `slack_reply`'s own README ("Closing the loop") for the full design.
 `get_thread()` never posts anything -- but when `report_files_dir` is set (to the SAME
 `files_dir` a [`report_tools_server`](../report_tools_server) the agent calls is configured
 with), this component ALSO registers an `upload_files(file_ids)` tool: the agent passes one or
-more `file_id`s a `make_chart`/`make_pdf`/`make_docx`/`make_xlsx` call already returned, and
+more `file_id`s a `make_chart`/`make_pdf`/`make_docx`/`make_xlsx`/`make_pptx` call already returned, and
 this posts each one into the SAME thread `get_thread()` reads -- never a channel/thread_ts
 argument the model could redirect. This is for a file the person wants to see mid-conversation;
 [`slack_reply`](../../sinks/slack_reply) already posts every file a run generated at the end of

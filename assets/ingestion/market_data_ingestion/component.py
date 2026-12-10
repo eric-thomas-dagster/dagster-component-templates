@@ -94,6 +94,35 @@ def _fetch_alpaca(symbols: List[str], start: datetime, end: datetime, interval: 
     return df
 
 
+def _load_with_dlt(component, df, dataset_name: str, table_name: str, write_disposition: str, context) -> Dict[str, Any]:
+    """Load this run's bars into `component.destination` with dlt. 'merge' upserts on (symbol, timestamp)."""
+    import dlt
+
+    rows = []
+    for rec in df.to_dict(orient="records"):
+        ts = rec["timestamp"]
+        rec["timestamp"] = ts.to_pydatetime() if hasattr(ts, "to_pydatetime") else ts
+        rows.append(rec)
+    hints: Dict[str, Any] = {"name": table_name, "write_disposition": write_disposition}
+    if write_disposition == "merge":
+        hints["primary_key"] = ["symbol", "timestamp"]
+    resource = dlt.resource(rows, **hints)
+    pipeline = dlt.pipeline(pipeline_name=f"{component.asset_name}_pipeline", destination=component._resolve_destination(),
+                            staging=component._resolve_staging(), dataset_name=dataset_name)
+    context.log.info(f"Loading {len(rows)} bars into {component.destination}:{dataset_name}.{table_name} ({write_disposition})")
+    load_info = pipeline.run(resource)
+    load_id = load_info.loads_ids[0] if getattr(load_info, "loads_ids", None) else None
+    return {
+        "destination": dg.MetadataValue.text(component.destination),
+        "dataset_name": dg.MetadataValue.text(dataset_name),
+        "destination_table_name": dg.MetadataValue.text(table_name),
+        "pipeline_name": dg.MetadataValue.text(f"{component.asset_name}_pipeline"),
+        "write_disposition": dg.MetadataValue.text(write_disposition),
+        "rows_loaded": dg.MetadataValue.int(len(rows)),
+        "load_id": dg.MetadataValue.text(load_id) if load_id else dg.MetadataValue.null(),
+    }
+
+
 def _partitions_def(partition_type: Optional[str], partition_start: Optional[str]):
     if not partition_type:
         return None
@@ -155,6 +184,45 @@ class MarketDataIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
     alpaca_secret_key_env_var: str = Field(default="ALPACA_API_SECRET_KEY", description="alpaca only: env var holding the API secret key.",
                                            json_schema_extra={"ui:widget": "env_var"})
     alpaca_feed: Literal["iex", "sip"] = Field(default="iex", description="alpaca only: 'iex' (free) or 'sip' (all US exchanges, paid plan).")
+    # ── persistence: the same seven dlt destination fields every ingestion component exposes (see
+    #    assets/ingestion/DESTINATIONS.md), plus table_name / write_disposition ──────────────────────────────────
+    destination: Optional[str] = Field(
+        default=None,
+        description="dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', "
+                    "'duckdb', 'databricks', 'athena', 'clickhouse', 'motherduck'). Unset: no dlt load; the asset just "
+                    "returns the DataFrame.",
+    )
+    dataset_name: Optional[str] = Field(default=None, description="Target dataset/schema in the destination. Defaults to the asset name.")
+    table_name: Optional[str] = Field(default=None, description="Destination table name (under dataset_name). Defaults to the asset name.")
+    write_disposition: Literal["merge", "append", "replace"] = Field(
+        default="merge",
+        description="dlt write disposition. 'merge' (default) upserts on (symbol, timestamp), so re-running or backfilling a "
+                    "window updates its bars instead of duplicating them. 'append' adds rows. 'replace' overwrites the table "
+                    "with this run's window only.",
+    )
+    persist_only: bool = Field(
+        default=False,
+        description="If True with destination set: emit a MaterializeResult and skip returning the DataFrame (nothing goes "
+                    "through the IO manager). If False: also return this run's bars as a DataFrame for downstream assets.",
+    )
+    destination_credentials_url: Optional[str] = Field(
+        default=None,
+        description="Inline connection string passed to dlt's destination factory. Useful when one Dagster project ingests "
+                    "into multiple accounts of the same destination type.",
+    )
+    destination_credentials_env_var: Optional[str] = Field(
+        default=None,
+        description="Alternative to destination_credentials_url: name of an env var holding the connection string.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    bucket_url: Optional[str] = Field(
+        default=None,
+        description="Bucket/path URL (s3://, gs://, az://, or local). Required when destination='filesystem'. Also used as "
+                    "the staging area when destination='databricks' or 'athena'.",
+    )
+    athena_query_result_bucket: Optional[str] = Field(
+        default=None, description="S3 URL for Athena query results. Only used when destination='athena'.",
+    )
     group_name: Optional[str] = Field(default=None, description="Asset group name.")
     description: Optional[str] = Field(default=None, description="Asset description.")
 
@@ -174,6 +242,37 @@ class MarketDataIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
         _partitions_def(self.partition_type, self.partition_start)  # fail at load, not at run time
         return self
 
+    def _creds(self):
+        if self.destination_credentials_url:
+            return self.destination_credentials_url
+        if self.destination_credentials_env_var:
+            return dg.EnvVar(self.destination_credentials_env_var).get_value()
+        return None
+
+    def _resolve_destination(self):
+        """The dlt `destination` argument -- same resolution as the other ingestion components (DESTINATIONS.md)."""
+        import dlt
+        creds = self._creds()
+        if self.destination == "filesystem" and self.bucket_url:
+            return dlt.destinations.filesystem(bucket_url=self.bucket_url, credentials=creds)
+        if self.destination == "athena" and self.athena_query_result_bucket:
+            kwargs = {"query_result_bucket": self.athena_query_result_bucket}
+            if creds:
+                kwargs["credentials"] = creds
+            return dlt.destinations.athena(**kwargs)
+        if creds:
+            factory = getattr(dlt.destinations, self.destination, None)
+            if factory is not None:
+                return factory(credentials=creds)
+        return self.destination
+
+    def _resolve_staging(self):
+        """Databricks and Athena only load through a filesystem stage, which dlt never enables on its own."""
+        import dlt
+        if self.destination not in ("databricks", "athena"):
+            return None
+        return dlt.destinations.filesystem(bucket_url=self.bucket_url) if self.bucket_url else "filesystem"
+
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
@@ -184,13 +283,19 @@ class MarketDataIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
         provider, interval, adjust, lookback = self.provider, self.interval, self.adjust, self.lookback_days
         fail_on_missing = self.fail_on_missing_symbols
         key_env, secret_env, feed = self.alpaca_key_id_env_var, self.alpaca_secret_key_env_var, self.alpaca_feed
+        component = self
+        destination, persist_only = self.destination, self.persist_only
+        dataset_name = self.dataset_name or self.asset_name
+        table_name = self.table_name or self.asset_name
+        write_disposition = self.write_disposition
+        kinds = {"python", "pandas", provider} | ({destination} if destination else set())
 
         @dg.asset(
             name=self.asset_name,
             group_name=self.group_name,
             description=self.description or f"{interval} OHLCV bars for {', '.join(symbols)} from {provider}.",
             partitions_def=_partitions_def(self.partition_type, self.partition_start),
-            kinds={"python", "pandas", provider},
+            kinds=kinds,
         )
         def _market_data(context: dg.AssetExecutionContext):
             start, end = _window(context, lookback)
@@ -210,7 +315,7 @@ class MarketDataIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
             if missing:
                 context.log.info(f"no bars for {missing} in this window (weekend, holiday, halt or bad symbol)")
 
-            context.add_output_metadata({
+            metadata: Dict[str, Any] = {
                 "row_count": len(df),
                 "provider": provider,
                 "window_start": start.isoformat(),
@@ -218,7 +323,12 @@ class MarketDataIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
                 "symbols_returned": returned,
                 "symbols_missing": missing,
                 "preview": dg.MetadataValue.md(_to_markdown(df.tail(10))) if len(df) else dg.MetadataValue.md("_no bars_"),
-            })
+            }
+            if destination:
+                metadata.update(_load_with_dlt(component, df, dataset_name, table_name, write_disposition, context))
+            if destination and persist_only:
+                return dg.MaterializeResult(metadata=metadata)
+            context.add_output_metadata(metadata)
             return df
 
         return dg.Definitions(assets=[_market_data])

@@ -154,3 +154,44 @@ def test_partition_type_without_start_is_rejected_at_load(mod):
 def test_empty_symbols_rejected(mod):
     with pytest.raises(Exception, match="at least one"):
         mod.MarketDataIngestionComponent(asset_name="prices", symbols=" , ")
+
+
+# ── persistence (dlt) ────────────────────────────────────────────────────────────────────────────────────────────────
+
+def _duckdb_rows(path, table):
+    import duckdb
+    with duckdb.connect(str(path), read_only=True) as con:
+        return con.execute(f"SELECT symbol, close FROM market.{table} ORDER BY symbol, timestamp").fetchall()
+
+
+def test_destination_loads_with_dlt_and_merge_upserts_on_rerun(mod, fake_yf, tmp_path, monkeypatch):
+    pytest.importorskip("dlt")
+    pytest.importorskip("duckdb")
+    monkeypatch.chdir(tmp_path)                                   # dlt's local state lands here, not in the repo
+    db = tmp_path / "warehouse.duckdb"
+    c = mod.MarketDataIngestionComponent(asset_name="prices", symbols=["AAPL"], partition_type="trading_days",
+                                         partition_start="2026-03-02", destination="duckdb",
+                                         destination_credentials_url=str(db), dataset_name="market")
+    for _ in range(2):                                            # re-running a partition must not duplicate bars
+        result = materialize(c, partition_key="2026-03-04")
+        assert result.success
+    assert _duckdb_rows(db, "prices") == [("AAPL", 11.0)]
+    df, meta = output_and_metadata(result, "prices")
+    assert len(df) == 1                                           # persist_only=false still returns the DataFrame
+    assert meta["destination"] == "duckdb" and meta["rows_loaded"] == 1 and meta["write_disposition"] == "merge"
+
+
+def test_persist_only_returns_materialize_result_and_append_appends(mod, fake_yf, tmp_path, monkeypatch):
+    pytest.importorskip("dlt")
+    pytest.importorskip("duckdb")
+    monkeypatch.chdir(tmp_path)
+    db = tmp_path / "warehouse.duckdb"
+    c = mod.MarketDataIngestionComponent(asset_name="prices", symbols=["AAPL"], destination="duckdb",
+                                         destination_credentials_url=str(db), dataset_name="market",
+                                         table_name="bars", write_disposition="append", persist_only=True)
+    for _ in range(2):
+        result = materialize(c)
+        assert result.success
+    assert _duckdb_rows(db, "bars") == [("AAPL", 11.0), ("AAPL", 11.0)]
+    mats = result.asset_materializations_for_node("prices")
+    assert mats and mats[0].metadata["destination_table_name"].value == "bars"

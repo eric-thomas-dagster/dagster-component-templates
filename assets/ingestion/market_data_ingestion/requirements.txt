@@ -1,6 +1,8 @@
 dagster
 pandas>=1.5.0
 requests
+# persistence (destination set): the dlt destination extra you use, e.g. dlt[snowflake], dlt[bigquery]
+dlt>=1.0.0
 # provider: yfinance (the default). Not needed for provider: alpaca.
 yfinance>=0.2.40
 # Optional: nicer markdown preview tables in the asset metadata

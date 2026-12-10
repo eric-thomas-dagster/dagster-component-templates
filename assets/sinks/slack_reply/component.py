@@ -862,7 +862,7 @@ class SlackReplyComponent(dg.Component, dg.Model, dg.Resolvable):
             "Local directory root -- the SAME files_dir a report_tools_server this agent calls "
             "is configured with. When set, after posting the answer, this asset reads this "
             "run's manifest (written by report_tools_server's make_chart/make_pdf/make_docx/"
-            "make_xlsx) and uploads every file it recorded into the same thread with "
+            "make_xlsx/make_pptx) and uploads every file it recorded into the same thread with "
             "files_upload_v2 (needs the `files:write` bot scope). Files may contain data the "
             "agent read, so the same people who can see the channel can see them -- posted "
             "filenames are recorded in this asset's own materialization metadata. Best-effort: "

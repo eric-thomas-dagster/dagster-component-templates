@@ -1,0 +1,9 @@
+type: dagster_community_components.XPostPublishComponent
+attributes:
+  asset_name: x_launch_posts
+  upstream_asset_key: campaign/x_posts   # e.g. an agentic_pipeline step that writes the posts
+  post_separator: "\n---\n"              # the agent puts a line with --- between posts
+  max_posts_per_run: 1
+  ledger_path: /var/dagster/social/x_ledger.jsonl
+  auth_mode: oauth1                       # X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN, X_ACCESS_TOKEN_SECRET
+  dry_run: true                           # flip to false to publish

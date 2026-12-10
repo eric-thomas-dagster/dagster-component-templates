@@ -1,0 +1,153 @@
+{
+  "component_type": "dagster_community_components.XPostPublishComponent",
+  "description": "Publish posts and threads to X (Twitter) from an upstream asset: DataFrame rows, an agentic_pipeline step's text split on a separator, or a list. Dry run by default, per-run post cap, weighted length check before anything is sent, and an optional ledger so retries never double-post.",
+  "summary": "Publish posts and threads to X.",
+  "category": "sink",
+  "icon": "si:x",
+  "tags": [
+    "social",
+    "x",
+    "twitter",
+    "publish",
+    "marketing",
+    "sink"
+  ],
+  "x-dagster-io": {
+    "inputs": {
+      "type": "any",
+      "required": true
+    },
+    "outputs": {
+      "type": "dataframe"
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Name of the asset this component creates.",
+      "required": true
+    },
+    "upstream_asset_key": {
+      "type": "string",
+      "label": "Upstream Asset Key",
+      "description": "Asset holding the posts: a DataFrame, a string (e.g. an agentic_pipeline step), a list of strings, or a dict.",
+      "required": true
+    },
+    "text_column": {
+      "type": "string",
+      "label": "Text Column",
+      "description": "DataFrame upstream: the column with the post text. Dict upstream: the key (default: text/output/content).",
+      "required": false
+    },
+    "post_separator": {
+      "type": "string",
+      "label": "Post Separator",
+      "description": "Split upstream text into several posts on this string, e.g. '\\n---\\n' when an agent writes 5 posts in one answer.",
+      "required": false
+    },
+    "thread_separator": {
+      "type": "string",
+      "label": "Thread Separator",
+      "description": "If set, each post is split on this string and published as a thread (each part a reply to the previous).",
+      "required": false
+    },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "Validate and log every post but send nothing. On by default: set false to publish.",
+      "required": false,
+      "default": true
+    },
+    "max_posts_per_run": {
+      "type": "integer",
+      "label": "Max Posts Per Run",
+      "description": "Most posts (threads count once) one run may publish. Extra posts are reported as skipped_cap.",
+      "required": false,
+      "default": 1
+    },
+    "max_chars": {
+      "type": "integer",
+      "label": "Max Chars",
+      "description": "Weighted length limit per post. 280 for standard accounts; Premium accounts may raise it.",
+      "required": false,
+      "default": 280
+    },
+    "ledger_path": {
+      "type": "string",
+      "label": "Ledger Path",
+      "description": "JSONL file recording everything published. Posts already in it are skipped, so retries and re-runs never double-post.",
+      "required": false
+    },
+    "fail_on_error": {
+      "type": "boolean",
+      "label": "Fail On Error",
+      "description": "Fail the run if any post fails to publish (after trying the rest).",
+      "required": false,
+      "default": true
+    },
+    "auth_mode": {
+      "type": "string",
+      "enum": [
+        "oauth1",
+        "oauth2"
+      ],
+      "label": "Auth Mode",
+      "description": "oauth1: four app/user keys (don't expire). oauth2: a user access token (expires in 2 hours).",
+      "required": false,
+      "default": "oauth1"
+    },
+    "api_key_env_var": {
+      "type": "string",
+      "label": "Api Key Env Var",
+      "description": "oauth1: env var with the app's API key (consumer key).",
+      "required": false,
+      "default": "X_API_KEY",
+      "ui:widget": "env_var"
+    },
+    "api_secret_env_var": {
+      "type": "string",
+      "label": "Api Secret Env Var",
+      "description": "oauth1: env var with the app's API key secret.",
+      "required": false,
+      "default": "X_API_SECRET",
+      "ui:widget": "env_var"
+    },
+    "access_token_env_var": {
+      "type": "string",
+      "label": "Access Token Env Var",
+      "description": "oauth1: env var with the user's access token.",
+      "required": false,
+      "default": "X_ACCESS_TOKEN",
+      "ui:widget": "env_var"
+    },
+    "access_token_secret_env_var": {
+      "type": "string",
+      "label": "Access Token Secret Env Var",
+      "description": "oauth1: env var with the user's access token secret.",
+      "required": false,
+      "default": "X_ACCESS_TOKEN_SECRET",
+      "ui:widget": "env_var"
+    },
+    "oauth2_token_env_var": {
+      "type": "string",
+      "label": "Oauth2 Token Env Var",
+      "description": "oauth2: env var with an OAuth 2.0 user access token (tweet.write scope).",
+      "required": false,
+      "default": "X_USER_ACCESS_TOKEN",
+      "ui:widget": "env_var"
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Asset group name.",
+      "required": false
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false
+    }
+  }
+}

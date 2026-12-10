@@ -66,6 +66,31 @@ attributes:
   partition_start: "2026-01-01"
 ```
 
+## Persisting to a warehouse
+
+Like the other ingestion components, this one loads with [dlt](https://dlthub.com) when `destination` is set. It exposes the same seven destination fields: `destination`, `dataset_name`, `persist_only`, `destination_credentials_url`, `destination_credentials_env_var`, `bucket_url` and `athena_query_result_bucket`. [DESTINATIONS.md](../DESTINATIONS.md) covers credentials, staging for Databricks and Athena, and multi-account setups.
+
+| `destination` | `persist_only` | Result |
+|---|---|---|
+| unset | — | Returns the DataFrame (through the IO manager). |
+| set | `false` | Loads the bars with dlt, **and** returns this run's bars as a DataFrame for downstream assets. |
+| set | `true` | Loads the bars with dlt and returns only metadata. |
+
+`write_disposition` defaults to `merge`, which upserts on `(symbol, timestamp)`. Re-running or backfilling a partition updates its bars rather than duplicating them. `table_name` defaults to the asset name.
+
+```yaml
+type: dagster_community_components.MarketDataIngestionComponent
+attributes:
+  asset_name: daily_prices
+  symbols: [AAPL, MSFT, NVDA, SPY]
+  partition_type: trading_days
+  partition_start: "2026-01-01"
+  destination: snowflake          # credentials from DESTINATION__SNOWFLAKE__CREDENTIALS__* env vars
+  dataset_name: market_data
+  table_name: daily_bars
+  persist_only: true
+```
+
 ## Feeding an agent
 
 To give a research agent today's prices, use the asset as an `agentic_pipeline` source. A DataFrame source reaches the model as JSON records:
@@ -103,6 +128,14 @@ To let the agent look up and trade symbols itself, pair this with [`alpaca_tradi
 | `partition_type` | `Literal['daily', 'trading_days', 'weekly', 'monthly']` | — | Time partitioning. Each partition fetches exactly its own window, so backfills reproduce history. trading_days = Monday-Friday. |
 | `partition_start` | `str` | — | First partition (ISO date). Required with partition_type. |
 
+### Source / target
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `table_name` | `str` | — | Destination table name (under dataset_name). Defaults to the asset name. |
+| `write_disposition` | `Literal['merge', 'append', 'replace']` | `"merge"` | dlt write disposition. 'merge' (default) upserts on (symbol, timestamp), so re-running or backfilling a window updates its bars instead of duplicating them. 'append' adds rows. 'replace' overwrites the table with this run's window only. |
+| `bucket_url` | `str` | — | Bucket/path URL (s3://, gs://, az://, or local). Required when destination='filesystem'. Also used as the staging area when destination='databricks' or 'athena'. |
+
 ### Other
 
 | Field | Type | Default | Description |
@@ -115,9 +148,15 @@ To let the agent look up and trade symbols itself, pair this with [`alpaca_tradi
 | `alpaca_key_id_env_var` | `str` | `"ALPACA_API_KEY_ID"` | alpaca only: env var holding the API key id. |
 | `alpaca_secret_key_env_var` | `str` | `"ALPACA_API_SECRET_KEY"` | alpaca only: env var holding the API secret key. |
 | `alpaca_feed` | `Literal['iex', 'sip']` | `"iex"` | alpaca only: 'iex' (free) or 'sip' (all US exchanges, paid plan). |
+| `destination` | `str` | — | dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena', 'clickhouse', 'motherduck'). Unset: no dlt load; the asset just returns the DataFrame. |
+| `dataset_name` | `str` | — | Target dataset/schema in the destination. Defaults to the asset name. |
+| `persist_only` | `bool` | `false` | If True with destination set: emit a MaterializeResult and skip returning the DataFrame (nothing goes through the IO manager). If False: also return this run's bars as a DataFrame for downstream assets. |
+| `destination_credentials_url` | `str` | — | Inline connection string passed to dlt's destination factory. Useful when one Dagster project ingests into multiple accounts of the same destination type. |
+| `destination_credentials_env_var` | `str` | — | Alternative to destination_credentials_url: name of an env var holding the connection string. |
+| `athena_query_result_bucket` | `str` | — | S3 URL for Athena query results. Only used when destination='athena'. |
 
 [//]: # (FIELDS:END)
 
 ## Requirements
 
-`dagster`, `pandas`, `requests`, plus `yfinance` for the default provider. `tabulate` is optional and gives a nicer metadata preview.
+`dagster`, `pandas`, `requests`, plus `yfinance` for the default provider. `dlt` (with your destination's extra, e.g. `dlt[snowflake]`) is needed only when `destination` is set. `tabulate` is optional and gives a nicer metadata preview.

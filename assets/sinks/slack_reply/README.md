@@ -71,7 +71,7 @@ A model can forget to post a file it made, the same way it can forget to post an
 -- so this is handled the same deterministic way. Point `report_files_dir` at the SAME
 `files_dir` a [`report_tools_server`](../../ai/report_tools_server) the agent calls is
 configured with, and after posting the answer, `{asset_name}` reads that run's manifest (every
-`make_chart`/`make_pdf`/`make_docx`/`make_xlsx` file the run produced) and uploads each one into
+`make_chart`/`make_pdf`/`make_docx`/`make_xlsx`/`make_pptx` file the run produced) and uploads each one into
 the same thread with `files_upload_v2` -- needs the `files:write` bot scope. A file may contain
 data the agent read while answering, so it's visible to whoever can already see the channel, same
 as the answer text itself. Posted filenames land in this asset's own materialization metadata

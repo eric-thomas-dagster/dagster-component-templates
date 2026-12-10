@@ -1,0 +1,5 @@
+dagster
+pandas
+requests
+# auth_mode: oauth1 (the default)
+requests-oauthlib

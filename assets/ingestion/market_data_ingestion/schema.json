@@ -136,6 +136,68 @@
       "label": "Description",
       "description": "Asset description.",
       "required": false
+    },
+    "destination": {
+      "type": "string",
+      "label": "Destination",
+      "description": "dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena', 'clickhouse', 'motherduck'). Unset: no dlt load; the asset just returns the DataFrame.",
+      "required": false
+    },
+    "dataset_name": {
+      "type": "string",
+      "label": "Dataset Name",
+      "description": "Target dataset/schema in the destination. Defaults to the asset name.",
+      "required": false
+    },
+    "table_name": {
+      "type": "string",
+      "label": "Table Name",
+      "description": "Destination table name (under dataset_name). Defaults to the asset name.",
+      "required": false
+    },
+    "write_disposition": {
+      "type": "string",
+      "enum": [
+        "merge",
+        "append",
+        "replace"
+      ],
+      "label": "Write Disposition",
+      "description": "dlt write disposition. 'merge' (default) upserts on (symbol, timestamp), so re-running or backfilling a window updates its bars instead of duplicating them. 'append' adds rows. 'replace' overwrites the table with this run's window only.",
+      "required": false,
+      "default": "merge"
+    },
+    "persist_only": {
+      "type": "boolean",
+      "label": "Persist Only",
+      "description": "If True with destination set: emit a MaterializeResult and skip returning the DataFrame (nothing goes through the IO manager). If False: also return this run's bars as a DataFrame for downstream assets.",
+      "required": false,
+      "default": false
+    },
+    "destination_credentials_url": {
+      "type": "string",
+      "label": "Destination Credentials Url",
+      "description": "Inline connection string passed to dlt's destination factory. Useful when one Dagster project ingests into multiple accounts of the same destination type.",
+      "required": false
+    },
+    "destination_credentials_env_var": {
+      "type": "string",
+      "label": "Destination Credentials Env Var",
+      "description": "Alternative to destination_credentials_url: name of an env var holding the connection string.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "bucket_url": {
+      "type": "string",
+      "label": "Bucket Url",
+      "description": "Bucket/path URL (s3://, gs://, az://, or local). Required when destination='filesystem'. Also used as the staging area when destination='databricks' or 'athena'.",
+      "required": false
+    },
+    "athena_query_result_bucket": {
+      "type": "string",
+      "label": "Athena Query Result Bucket",
+      "description": "S3 URL for Athena query results. Only used when destination='athena'.",
+      "required": false
     }
   }
 }

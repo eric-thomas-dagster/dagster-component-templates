@@ -1,6 +1,6 @@
 # report_tools_server
 
-Deterministic chart / PDF / Word / Excel file builders for a chat agent. Someone asks the Slack
+Deterministic chart / PDF / Word / Excel / PowerPoint file builders for a chat agent. Someone asks the Slack
 (or Teams) bot to "chart failures over the last week" or "put this in a PDF", and gets the file
 in the thread -- the model never writes plotting or document code, it fills in a schema and this
 server renders it.
@@ -11,6 +11,7 @@ server renders it.
 | `make_pdf(title, sections, ...)` | a PDF report |
 | `make_docx(title, sections, ...)` | a Word document (same `sections` shape as make_pdf) |
 | `make_xlsx(sheets)` | an Excel workbook |
+| `make_pptx(title, slides, template, ...)` | a PowerPoint deck, built on your company's template if one is configured |
 
 No network, no credentials: every tool's output is a pure function of its own arguments.
 Generated files are written under `files_dir/<dagster_run_id>/`, with a `manifest.json`
@@ -71,6 +72,52 @@ sections:
 `chart_file_id` embeds a chart made earlier in the same run -- this component looks it up in
 that run's own manifest, so the id only ever has to travel through the model's own context
 between tool calls, never a file path.
+
+## `make_pptx`: slide decks on your company's template
+
+```yaml
+title: "Q3 Review"                 # makes the cover slide; omit to skip it
+subtitle: "Prepared by the data team"
+slides:
+  - title: "Highlights"
+    bullets: ["Revenue up 12%", {text: "EMEA led", level: 1}]
+    notes: "Speaker notes go here"
+  - title: "Revenue by region"
+    bullets: ["EMEA overtook NA in August"]
+    chart_file_id: "a1b2c3d4e5f6"  # from an earlier make_chart call in the same run
+  - title: "Detail"
+    table: {columns: ["region", "revenue"], rows: [["EMEA", 120], ["NA", 95]]}
+```
+
+Each slide takes `title`, `text`, `bullets` (strings, or `{text, level}` for nested points), one `table` **or** one `chart_file_id`, `notes` (speaker notes), and an optional `layout`. Without a `layout`, one is picked from what the slide holds:
+
+| Slide holds | Layout used |
+|---|---|
+| text or bullets | `content` (Title and Content) |
+| text and a chart or table | `two_content`: text on the left, the visual on the right |
+| only a chart or table | `title_only` |
+
+`layout` can also be `title`, `section` or `blank`, or the exact name of a layout in your template (for example `"Acme Quote"`). An unknown name returns an error that lists the template's real layout names, so the agent can correct itself. Charts are scaled to fit their area, never cropped. Unused placeholders are removed, so no "Click to add text" boxes are left on a slide.
+
+Limits: 60 slides per deck and 18 table rows per slide. Over the row limit, the error tells the agent to split the table across slides.
+
+### Using your company's design
+
+Set `pptx_template_path` to your brand template: a `.potx` or `.pptx` exported from PowerPoint or Google Slides, or a deck exported from Claude Design as PPTX. Every generated deck is built on its slide masters and layouts, so it gets your fonts, colours, logo and footer. The template's own sample slides are dropped unless `keep_template_slides: true`.
+
+```yaml
+attributes:
+  files_dir: /var/dagster/report_tools_files
+  mcp_server_resource_key: report_tools_mcp
+  pptx_template_path: /opt/brand/acme_master.potx
+  pptx_templates:                    # optional: more templates the agent picks by name
+    board: /opt/brand/acme_board.potx
+    sales: /opt/brand/acme_sales.pptx
+```
+
+The template path is set by whoever configures the component. The agent can pick a configured template by name, but it can never pass a file path.
+
+Template layouts named in the standard Office way ("Title Slide", "Title and Content", "Two Content", "Section Header", "Title Only", "Blank") are matched automatically. If your brand template renames them, layouts are matched by their placeholders instead, or the agent can use the template's own names.
 
 ## Setup
 
@@ -180,6 +227,9 @@ retention exists for the shared `files_dir` persisting across runs, not for clea
 | `file_retention_hours` | `float` | `24.0` | A run's generated files (and its manifest) are deleted this many hours after they were written -- swept opportunistically on each tool call, not a scheduled job. |
 | `run_id_template` | `str` | `"{run_id}"` | Template for the REPORT_TOOLS_RUN_ID env var set on the stdio MCP server (mcp_server_resource_key only) -- left as the literal string '{run_id}' here; the CALLING agent's own generic {run_id}/{tag.*} substitution resolve… _(full docs in schema.json + component README)_ |
 | `mcp_server_resource_key` | `str` | — | If set, ALSO registers a stdio MCP-server-shaped resource (same name/type/command/env shape as MCPServerResource) under this key, built from this component's own settings -- python -m this module, with REPORT_TOOLS_* env… _(full docs in schema.json + component README)_ |
+| `pptx_template_path` | `str` | — | make_pptx: path to your company's PowerPoint template (.pptx or .potx) on the machine that runs the tools. Slides are built on its masters and layouts, so they get your fonts, colours and logo. Unset: python-pptx's plain default template. |
+| `pptx_templates` | `Dict[str, str]` | — | make_pptx: extra named templates, {name: path}. The model picks one with make_pptx's `template` argument (e.g. {board: /templates/board.potx, sales: /templates/sales.pptx}). pptx_template_path, if set, is the 'default' entry. |
+| `keep_template_slides` | `bool` | `false` | make_pptx: keep the template's own slides at the start of each deck. Off by default: most templates ship sample slides that should not appear in generated decks. |
 | `mcp_extra_env_vars` | `List[str]` | — | mcp_server_resource_key only. Extra env var NAMES to copy (read fresh every time a consumer resolves the resource) from this process into the spawned MCP server's env. |
 
 [//]: # (FIELDS:END)

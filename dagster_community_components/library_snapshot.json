@@ -100258,7 +100258,7 @@
   },
   "ContextSqlToolServerComponent": {
     "deps_missing": false,
-    "doc": "Governed, read-only SQL access to a warehouse for an AI agent, gated by a context repo of table/metric\nYAML definitions. Registers a resource (default key `context_sql_tool_server`); set\n`mcp_server_resource_key` to also register a stdio MCP-server resource (duckdb_path backend only).",
+    "doc": "Governed, read-only SQL access to a warehouse for an AI agent, gated by a context repo of table/metric\nYAML definitions. Registers a resource (default key `context_sql_tool_server`); set\n`mcp_server_resource_key` to also register a stdio MCP-server resource (duckdb_path or warehouse\nbackend only -- sql_resource_key can't run standalone, see its own field description).",
     "module": "dagster_community_components.assets.ai.context_sql_tool_server.component",
     "schema": {
       "additionalProperties": false,
@@ -100280,6 +100280,55 @@
           ],
           "default": null,
           "title": "Allow"
+        },
+        "athena_region_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "AWS_REGION",
+          "title": "Athena Region Env Var",
+          "ui:widget": "env_var"
+        },
+        "athena_s3_staging_dir": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Athena S3 Staging Dir"
+        },
+        "athena_work_group": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Athena Work Group"
+        },
+        "bigquery_project_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bigquery Project Id"
         },
         "context_github_token_env_var": {
           "anyOf": [
@@ -100340,6 +100389,44 @@
           "default": 15.0,
           "title": "Context Ttl Seconds"
         },
+        "databricks_host_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "DATABRICKS_HOST",
+          "title": "Databricks Host Env Var",
+          "ui:widget": "env_var"
+        },
+        "databricks_http_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Databricks Http Path"
+        },
+        "databricks_token_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "DATABRICKS_TOKEN",
+          "title": "Databricks Token Env Var",
+          "ui:widget": "env_var"
+        },
         "duckdb_path": {
           "anyOf": [
             {
@@ -100394,6 +100481,163 @@
           "default": null,
           "title": "Mcp Server Resource Key"
         },
+        "motherduck_database": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Motherduck Database"
+        },
+        "motherduck_token_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "MOTHERDUCK_TOKEN",
+          "title": "Motherduck Token Env Var",
+          "ui:widget": "env_var"
+        },
+        "postgresql_database": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Postgresql Database"
+        },
+        "postgresql_host_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "POSTGRESQL_HOST",
+          "title": "Postgresql Host Env Var",
+          "ui:widget": "env_var"
+        },
+        "postgresql_password_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "POSTGRESQL_PASSWORD",
+          "title": "Postgresql Password Env Var",
+          "ui:widget": "env_var"
+        },
+        "postgresql_port": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Postgresql Port"
+        },
+        "postgresql_user_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "POSTGRESQL_USER",
+          "title": "Postgresql User Env Var",
+          "ui:widget": "env_var"
+        },
+        "redshift_database": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Redshift Database"
+        },
+        "redshift_host_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "REDSHIFT_HOST",
+          "title": "Redshift Host Env Var",
+          "ui:widget": "env_var"
+        },
+        "redshift_password_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "REDSHIFT_PASSWORD",
+          "title": "Redshift Password Env Var",
+          "ui:widget": "env_var"
+        },
+        "redshift_port": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Redshift Port"
+        },
+        "redshift_user_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "REDSHIFT_USER",
+          "title": "Redshift User Env Var",
+          "ui:widget": "env_var"
+        },
         "resource_key": {
           "default": "context_sql_tool_server",
           "title": "Resource Key",
@@ -100421,6 +100665,81 @@
           "default": null,
           "title": "Seed On Missing"
         },
+        "snowflake_account_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "SNOWFLAKE_ACCOUNT",
+          "title": "Snowflake Account Env Var",
+          "ui:widget": "env_var"
+        },
+        "snowflake_database": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Snowflake Database"
+        },
+        "snowflake_password_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "SNOWFLAKE_PASSWORD",
+          "title": "Snowflake Password Env Var",
+          "ui:widget": "env_var"
+        },
+        "snowflake_schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Snowflake Schema"
+        },
+        "snowflake_user_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "SNOWFLAKE_USER",
+          "title": "Snowflake User Env Var",
+          "ui:widget": "env_var"
+        },
+        "snowflake_warehouse": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Snowflake Warehouse"
+        },
         "sql_resource_key": {
           "anyOf": [
             {
@@ -100432,6 +100751,108 @@
           ],
           "default": null,
           "title": "Sql Resource Key"
+        },
+        "trino_catalog": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Trino Catalog"
+        },
+        "trino_host_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "TRINO_HOST",
+          "title": "Trino Host Env Var",
+          "ui:widget": "env_var"
+        },
+        "trino_http_scheme": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "https",
+          "title": "Trino Http Scheme"
+        },
+        "trino_port": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Trino Port"
+        },
+        "trino_schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Trino Schema"
+        },
+        "trino_user_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "TRINO_USER",
+          "title": "Trino User Env Var",
+          "ui:widget": "env_var"
+        },
+        "warehouse": {
+          "anyOf": [
+            {
+              "enum": [
+                "snowflake",
+                "bigquery",
+                "athena",
+                "redshift",
+                "databricks",
+                "postgresql",
+                "trino",
+                "motherduck"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Warehouse"
         },
         "warehouse_max_rows": {
           "anyOf": [
@@ -100460,6 +100881,38 @@
         "duckdb_path",
         "seed_on_missing",
         "sql_resource_key",
+        "warehouse",
+        "snowflake_account_env_var",
+        "snowflake_user_env_var",
+        "snowflake_password_env_var",
+        "snowflake_database",
+        "snowflake_schema",
+        "snowflake_warehouse",
+        "bigquery_project_id",
+        "databricks_host_env_var",
+        "databricks_token_env_var",
+        "databricks_http_path",
+        "postgresql_host_env_var",
+        "postgresql_port",
+        "postgresql_database",
+        "postgresql_user_env_var",
+        "postgresql_password_env_var",
+        "redshift_host_env_var",
+        "redshift_port",
+        "redshift_database",
+        "redshift_user_env_var",
+        "redshift_password_env_var",
+        "trino_host_env_var",
+        "trino_port",
+        "trino_user_env_var",
+        "trino_catalog",
+        "trino_schema",
+        "trino_http_scheme",
+        "athena_s3_staging_dir",
+        "athena_region_env_var",
+        "athena_work_group",
+        "motherduck_database",
+        "motherduck_token_env_var",
         "allow",
         "max_result_chars",
         "mcp_server_resource_key",
@@ -320055,7 +320508,9 @@
               "enum": [
                 "networkx",
                 "neo4j",
-                "falkordb"
+                "falkordb",
+                "memgraph",
+                "arcadedb"
               ],
               "type": "string"
             },
@@ -320560,7 +321015,9 @@
                 "networkx",
                 "neo4j",
                 "falkordb",
-                "sql_tables"
+                "sql_tables",
+                "memgraph",
+                "arcadedb"
               ],
               "type": "string"
             },
@@ -382877,7 +383334,7 @@
     }
   },
   "Neo4jResource": {
-    "deps_missing": true,
+    "deps_missing": false,
     "doc": null,
     "module": "dagster_community_components.resources.neo4j_resource.component",
     "schema": null,
@@ -382890,10 +383347,73 @@
     }
   },
   "Neo4jResourceComponent": {
-    "deps_missing": true,
+    "deps_missing": false,
     "doc": "Register a Neo4j resource for use by other components.",
     "module": "dagster_community_components.resources.neo4j_resource.component",
-    "schema": null,
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "database": {
+          "default": "neo4j",
+          "title": "Database",
+          "type": "string"
+        },
+        "password": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Password"
+        },
+        "password_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Password Env Var",
+          "ui:widget": "env_var"
+        },
+        "resource_key": {
+          "default": "neo4j_resource",
+          "title": "Resource Key",
+          "type": "string"
+        },
+        "uri": {
+          "description": "Neo4j connection URI, e.g. 'neo4j+s://abc123.databases.neo4j.io' or 'bolt://localhost:7687'",
+          "title": "Uri",
+          "type": "string"
+        },
+        "username": {
+          "default": "neo4j",
+          "title": "Username",
+          "type": "string"
+        }
+      },
+      "required": [
+        "uri"
+      ],
+      "title": "Neo4j Resource",
+      "type": "object",
+      "ui:order": [
+        "resource_key",
+        "uri",
+        "username",
+        "password",
+        "password_env_var",
+        "database"
+      ],
+      "x-app-managed": true
+    },
     "spec": {
       "description": null,
       "metadata": {},

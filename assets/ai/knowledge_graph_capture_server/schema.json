@@ -138,6 +138,112 @@
       "label": "On Invalid Field",
       "description": "Governs a subject_fields/object_fields validation failure -- see KnowledgeGraphCaptureResource's own field description.",
       "required": false
+    },
+    "lenses": {
+      "type": "object",
+      "label": "Lenses",
+      "description": "{lens_name: [entity_schema type keys it includes]}. See KnowledgeGraphCaptureResource's own field description.",
+      "required": false
+    },
+    "model": {
+      "type": "string",
+      "label": "Model",
+      "description": "capture_text only: litellm model string for live extraction. Required to use capture_text.",
+      "required": false
+    },
+    "api_key_env_var": {
+      "type": "string",
+      "label": "Api Key Env Var",
+      "description": "capture_text only: env var holding the model's API key.",
+      "required": false
+    },
+    "entity_types": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Entity Types",
+      "description": "capture_text only: closed-vocabulary hint for the extractor.",
+      "required": false
+    },
+    "relation_types": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Relation Types",
+      "description": "capture_text only: closed-vocabulary hint for the extractor.",
+      "required": false
+    },
+    "entity_filter": {
+      "type": "string",
+      "enum": [
+        "basic",
+        "none"
+      ],
+      "label": "Entity Filter",
+      "description": "capture_text only: 'basic' drops noisy entities before writing.",
+      "required": false
+    },
+    "min_entity_chars": {
+      "type": "integer",
+      "label": "Min Entity Chars",
+      "description": "capture_text only, entity_filter='basic': minimum entity text length.",
+      "required": false
+    },
+    "min_confidence": {
+      "type": "number",
+      "label": "Min Confidence",
+      "description": "capture_text only: drops an extracted triple below this confidence by default.",
+      "required": false
+    },
+    "auto_discover": {
+      "type": "boolean",
+      "label": "Auto Discover",
+      "description": "Runs auto-discovery after every successful capture -- see KnowledgeGraphCaptureResource's own field description.",
+      "required": false
+    },
+    "embed_model": {
+      "type": "string",
+      "label": "Embed Model",
+      "description": "auto_discover only: embedding model name.",
+      "required": false
+    },
+    "embed_api_key_env_var": {
+      "type": "string",
+      "label": "Embed Api Key Env Var",
+      "description": "auto_discover only: env var holding the embedding provider's API key.",
+      "required": false
+    },
+    "auto_link_min_similarity": {
+      "type": "number",
+      "label": "Auto Link Min Similarity",
+      "description": "auto_discover only: minimum cosine similarity to become an embedding-channel candidate.",
+      "required": false
+    },
+    "auto_link_candidate_pool": {
+      "type": "integer",
+      "label": "Auto Link Candidate Pool",
+      "description": "auto_discover only: max candidates considered from the embedding channel.",
+      "required": false
+    },
+    "auto_link_z_min": {
+      "type": "number",
+      "label": "Auto Link Z Min",
+      "description": "auto_discover only: per-call z-score admission floor -- see KnowledgeGraphCaptureResource's own field description for why this is a relative z-score, not a calibrated probability.",
+      "required": false
+    },
+    "auto_link_max_links": {
+      "type": "integer",
+      "label": "Auto Link Max Links",
+      "description": "auto_discover only: hard cap on admitted links per call, best z-score first.",
+      "required": false
+    },
+    "auto_link_suggest_threshold": {
+      "type": "number",
+      "label": "Auto Link Suggest Threshold",
+      "description": "auto_discover only: raw-score floor for a candidate to appear as a suggestion when it didn't clear the z-floor.",
+      "required": false
     }
   }
 }

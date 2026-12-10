@@ -59,7 +59,15 @@ Op coverage:
                 immediately, naming the violation). `closed_vocabulary`
                 (requires entity_schema): drops any triple whose subject_type
                 or object_type isn't a declared key, counted in
-                extraction_settings.schema_violations.
+                extraction_settings.schema_violations. `lens` (requires
+                `lenses: {lens_name: [entity_schema type keys]}` also set,
+                and each named key to be a real entity_schema key): narrows
+                this step to just that lens's type subset for this run --
+                always enforced as closed_vocabulary over the subset,
+                regardless of this step's own closed_vocabulary setting. A
+                lens is a view over the one shared entity_schema, never a
+                second ontology -- the same "one ontology, many lenses"
+                knowledge_graph_capture_server's own `lenses` field uses.
 - resolve:      always normalizes case/punctuation and merges exact aliases
                 within the same entity type; optionally also merges near-
                 duplicate names above `embedding_similarity_threshold`
@@ -1544,6 +1552,25 @@ def _do_extract(df: pd.DataFrame, step: dict, id_column: str, context) -> pd.Dat
         )
     if step.get("closed_vocabulary") and not entity_schema:
         raise ValueError("extract op: closed_vocabulary=True requires entity_schema to also be set.")
+    lens = step.get("lens")
+    if lens is not None:
+        # A lens is a NARROWER VIEW over the one shared entity_schema, never a separate
+        # ontology ("one ontology, many lenses") -- it always acts as closed_vocabulary over
+        # just that lens's declared type subset, regardless of this step's own
+        # closed_vocabulary setting, the same rule knowledge_graph_capture_server's
+        # `_resolve_entity_schema_for_lens` applies.
+        if not entity_schema:
+            raise ValueError("extract op: `lens` requires `entity_schema` to also be set.")
+        lenses = step.get("lenses")
+        if not lenses or lens not in lenses:
+            raise ValueError(f"extract op: lens {lens!r} is not a declared key in `lenses`.")
+        bad = [t for t in lenses[lens] if t not in entity_schema]
+        if bad:
+            raise ValueError(f"extract op: lens {lens!r} names type(s) {bad!r} not declared in `entity_schema`.")
+        entity_schema = {t: spec for t, spec in entity_schema.items() if t in set(lenses[lens])}
+        step = dict(step)
+        step["entity_schema"] = entity_schema
+        step["closed_vocabulary"] = True
     on_invalid_field = step.get("on_invalid_field", "drop_field")
     if on_invalid_field not in ("drop_field", "drop_entity", "fail"):
         raise ValueError(f"extract op: on_invalid_field must be 'drop_field', 'drop_entity', or 'fail', got {on_invalid_field!r}")
@@ -2550,7 +2577,9 @@ class KnowledgeGraphBuilderComponent(Component, Model, Resolvable):
             "method='llm' only -- declared {TypeName: {fields: {field: {type, required?, values?}}}}, "
             "enforced on every extracted entity whose type matches a declared key (field types: string/"
             "number/boolean/enum); on_invalid_field: 'drop_field' (default)|'drop_entity'|'fail'; "
-            "closed_vocabulary: bool, requires entity_schema, drops any triple whose type isn't declared), "
+            "closed_vocabulary: bool, requires entity_schema, drops any triple whose type isn't declared; "
+            "lens: Optional[str], requires lenses: {lens_name: [entity_schema type keys]} also set -- "
+            "narrows this step to just that lens's type subset, always as closed_vocabulary over it), "
             "'resolve' (embedding_similarity_"
             "threshold: Optional[float] cosine cutoff for near-duplicate name merging; review_margin: "
             "Optional[float], requires embedding_similarity_threshold -- logs every candidate pair whose "

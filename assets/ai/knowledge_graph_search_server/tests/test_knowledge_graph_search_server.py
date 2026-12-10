@@ -447,3 +447,54 @@ def test_databricks_connection_requires_host_token_and_http_path(mod, monkeypatc
     monkeypatch.delenv("DATABRICKS_TOKEN", raising=False)
     with pytest.raises(ValueError, match="databricks_http_path"):
         mod._build_databricks_connection({"databricks_host_env_var": "DATABRICKS_HOST", "databricks_token_env_var": "DATABRICKS_TOKEN"})
+
+
+# ─── lens (narrows a type filter to "any of these declared types") ────────────────────────
+
+def _lens_graph_file(path: str) -> None:
+    g = nx.MultiDiGraph()
+    g.add_node("Alice", type="PERSON", aliases=["Alice"], mention_count=3)
+    g.add_node("Acme Corp", type="ORG", aliases=["Acme Corp"], mention_count=2)
+    g.add_node("Beta Inc", type="ORG", aliases=["Beta Inc"], mention_count=1)
+    g.add_node("Hyp1", type="Hypothesis", aliases=["Hyp1"], mention_count=1)
+    data = nx.node_link_data(g, edges="edges")
+    with open(path, "w") as f:
+        json.dump(data, f)
+
+
+def test_lens_must_be_a_declared_key(mod, tmp_path):
+    path = str(tmp_path / "kg.json")
+    _lens_graph_file(path)
+    cls = getattr(mod, RESOURCE_CLS)
+    r = cls(provider="networkx", path=path, graph_name="test_kg", lenses={"companies": ["ORG"]})
+    out = r.search_entities("a", lens="nope")
+    assert "error" in out
+
+
+def test_lens_expands_to_any_of_its_declared_types(mod, tmp_path):
+    path = str(tmp_path / "kg.json")
+    _lens_graph_file(path)
+    cls = getattr(mod, RESOURCE_CLS)
+    r = cls(provider="networkx", path=path, graph_name="test_kg", lenses={"people_and_orgs": ["PERSON", "ORG"]})
+    res = r.search_entities("a", lens="people_and_orgs")
+    names = {e["name"] for e in res["entities"]}
+    assert names == {"Alice", "Acme Corp", "Beta Inc"}
+    assert "Hyp1" not in names  # Hypothesis isn't in this lens
+
+
+def test_lens_combined_with_type_must_be_consistent(mod, tmp_path):
+    path = str(tmp_path / "kg.json")
+    _lens_graph_file(path)
+    cls = getattr(mod, RESOURCE_CLS)
+    r = cls(provider="networkx", path=path, graph_name="test_kg", lenses={"people_only": ["PERSON"]})
+    out = r.search_entities("a", type="ORG", lens="people_only")  # ORG isn't in the "people_only" lens
+    assert "error" in out
+
+
+def test_top_entities_lens_filter(mod, tmp_path):
+    path = str(tmp_path / "kg.json")
+    _lens_graph_file(path)
+    cls = getattr(mod, RESOURCE_CLS)
+    r = cls(provider="networkx", path=path, graph_name="test_kg", lenses={"companies": ["ORG"]})
+    res = r.top_entities(lens="companies")
+    assert {e["name"] for e in res["entities"]} == {"Acme Corp", "Beta Inc"}

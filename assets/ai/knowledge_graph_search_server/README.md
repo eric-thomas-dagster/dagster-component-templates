@@ -122,6 +122,7 @@ configured or the entity's type isn't a declared key.
 | `databricks_token_env_var` | `str` | `"DATABRICKS_TOKEN"` | sql_tables + sql_dialect='databricks': env var holding a personal access token. |
 | `databricks_http_path` | `str` | — | sql_tables + sql_dialect='databricks': SQL warehouse HTTP path, e.g. /sql/1.0/warehouses/<id>. |
 | `bigquery_project_id` | `str` | — | sql_tables + sql_dialect='bigquery': GCP project for the BQ job. Defaults to the ambient credentials' project. |
+| `lenses` | `Dict[str, List[str]]` | — | {lens_name: [entity_schema type keys it includes]}. See KnowledgeGraphSearchResource's own field description. |
 | `inspection_asset_name` | `str` | `"knowledge_graph_search_tools"` | Asset key for the inspection asset reporting this server's configured settings. |
 
 [//]: # (FIELDS:END)

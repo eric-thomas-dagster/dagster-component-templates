@@ -1,11 +1,33 @@
-"""Committed tests for KnowledgeGraphCaptureServerComponent. Real networkx throughout -- no
-mocking (no LLM/paid call is involved in a capture)."""
+"""Committed tests for KnowledgeGraphCaptureServerComponent. Real networkx throughout.
+capture_triple/auto-discovery involve no paid call; capture_text's own LLM extraction call
+(litellm.completion) is monkeypatched -- the only paid call in this file."""
 import json
 
 import networkx as nx
 import pytest
 
 from .conftest import load_component_module
+
+
+def _sentence_transformers_available() -> bool:
+    try:
+        import sentence_transformers  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+requires_sentence_transformers = pytest.mark.skipif(not _sentence_transformers_available(), reason="sentence-transformers not installed")
+
+
+class _FakeChoice:
+    def __init__(self, content):
+        self.message = type("M", (), {"content": content})()
+
+
+class _FakeResponse:
+    def __init__(self, content):
+        self.choices = [_FakeChoice(content)]
 
 
 @pytest.fixture()
@@ -224,3 +246,281 @@ def test_capture_second_capture_does_not_clobber_already_persisted_field(mod, re
                         subject_fields={"domain": "chemistry", "confidence_level": "high"})
     g = _load_graph(mod, path)
     assert g.nodes["Hyp1"]["fields"] == {"domain": "biology", "confidence_level": "high"}  # domain NOT clobbered
+
+
+# ─── lens (narrows entity_schema to a declared type subset) ────────────────────────────────
+
+def _lens_schema():
+    return {
+        "Hypothesis": {"fields": {"domain": {"type": "string", "required": True}}},
+        "Evidence": {"fields": {"strength": {"type": "number"}}},
+    }
+
+
+def test_lens_requires_entity_schema(mod, tmp_path):
+    res = mod.KnowledgeGraphCaptureResource(provider="networkx", path=str(tmp_path / "kg.json"))
+    out = res.capture_triple(subject="A", relation="r", object="B", subject_type="Hypothesis", object_type="Evidence", lens="research")
+    assert "error" in out and "entity_schema" in out["error"]
+
+
+def test_lens_must_be_a_declared_key(mod, tmp_path):
+    res = mod.KnowledgeGraphCaptureResource(provider="networkx", path=str(tmp_path / "kg.json"), entity_schema=_lens_schema(), lenses={"research": ["Hypothesis", "Evidence"]})
+    out = res.capture_triple(subject="A", relation="r", object="B", subject_type="Hypothesis", object_type="Evidence", lens="nope")
+    assert "error" in out and "nope" in out["error"]
+
+
+def test_lens_rejects_a_type_outside_its_subset(mod, tmp_path):
+    path = str(tmp_path / "kg.json")
+    res = mod.KnowledgeGraphCaptureResource(provider="networkx", path=path, entity_schema=_lens_schema(), lenses={"hyp_only": ["Hypothesis"]})
+    out = res.capture_triple(subject="A", relation="r", object="B", subject_type="Hypothesis", object_type="Evidence", lens="hyp_only")
+    assert "error" in out
+    g = mod._build_networkx_graph(path)
+    assert not g.has_node("A")  # nothing written -- closed-vocabulary-style rejection
+
+
+def test_lens_accepts_types_within_its_subset_and_validates_their_fields(mod, tmp_path):
+    path = str(tmp_path / "kg.json")
+    res = mod.KnowledgeGraphCaptureResource(provider="networkx", path=path, entity_schema=_lens_schema(), lenses={"research": ["Hypothesis", "Evidence"]})
+    out = res.capture_triple(subject="Hyp1", relation="tested_by", object="Ev1", subject_type="Hypothesis", object_type="Evidence",
+                              subject_fields={"domain": "biology"}, object_fields={"strength": 0.8}, lens="research")
+    assert out["written"] is True
+    g = mod._build_networkx_graph(path)
+    assert g.nodes["Hyp1"]["fields"] == {"domain": "biology"}
+    assert g.nodes["Ev1"]["fields"] == {"strength": 0.8}
+
+
+def test_component_build_defs_rejects_lens_referencing_undeclared_type(mod):
+    comp = mod.KnowledgeGraphCaptureServerComponent(entity_schema=_lens_schema(), lenses={"bad": ["NotAType"]})
+    with pytest.raises(ValueError, match="NotAType"):
+        comp.build_defs(context=None)
+
+
+def test_component_build_defs_rejects_lens_without_entity_schema(mod):
+    comp = mod.KnowledgeGraphCaptureServerComponent(lenses={"research": ["Hypothesis"]})
+    with pytest.raises(ValueError, match="entity_schema"):
+        comp.build_defs(context=None)
+
+
+# ─── capture_text (live, single-call structuring) ──────────────────────────────────────────
+
+def test_capture_text_requires_model(mod, tmp_path):
+    res = mod.KnowledgeGraphCaptureResource(provider="networkx", path=str(tmp_path / "kg.json"))
+    out = res.capture_text("Acme Corp is headquartered in Seattle.")
+    assert "error" in out and "model" in out["error"]
+
+
+def test_capture_text_extracts_and_writes_multiple_triples(mod, tmp_path, monkeypatch):
+    import litellm
+    path = str(tmp_path / "kg.json")
+    res = mod.KnowledgeGraphCaptureResource(provider="networkx", path=path, model="gpt-4o-mini")
+    payload = [
+        {"subject": "Acme Corp", "relation": "headquarters", "object": "Seattle", "confidence": 0.9, "evidence": "e1"},
+        {"subject": "Acme Corp", "relation": "founded_by", "object": "Jane Doe", "confidence": 0.8, "evidence": "e2"},
+    ]
+    monkeypatch.setattr(litellm, "completion", lambda **kwargs: _FakeResponse(json.dumps(payload)))
+    out = res.capture_text("Acme Corp, headquartered in Seattle, was founded by Jane Doe.")
+    assert out["triples_extracted"] == 2
+    assert out["triples_written"] == 2
+    assert out["triples_errored"] == 0
+    g = mod._build_networkx_graph(path)
+    assert g.has_edge("Acme Corp", "Seattle")
+    assert g.has_edge("Acme Corp", "Jane Doe")
+
+
+def test_capture_text_min_confidence_skips_low_confidence_triples(mod, tmp_path, monkeypatch):
+    import litellm
+    path = str(tmp_path / "kg.json")
+    res = mod.KnowledgeGraphCaptureResource(provider="networkx", path=path, model="gpt-4o-mini")
+    payload = [{"subject": "A", "relation": "r", "object": "B", "confidence": 0.1}]
+    monkeypatch.setattr(litellm, "completion", lambda **kwargs: _FakeResponse(json.dumps(payload)))
+    out = res.capture_text("some text", min_confidence=0.5)
+    assert out["triples_extracted"] == 1
+    assert out["triples_written"] == 0
+    assert out["triples_skipped"] == 1
+
+
+def test_capture_text_entity_filter_basic_drops_noisy_entities(mod, tmp_path, monkeypatch):
+    import litellm
+    path = str(tmp_path / "kg.json")
+    res = mod.KnowledgeGraphCaptureResource(provider="networkx", path=path, model="gpt-4o-mini")
+    payload = [{"subject": "it", "relation": "r", "object": "B", "confidence": 0.9}]
+    monkeypatch.setattr(litellm, "completion", lambda **kwargs: _FakeResponse(json.dumps(payload)))
+    out = res.capture_text("some text")
+    assert out["triples_written"] == 0
+    assert out["triples_skipped"] == 1
+
+
+def test_capture_text_with_lens_restricts_extraction_schema(mod, tmp_path, monkeypatch):
+    import litellm
+    path = str(tmp_path / "kg.json")
+    res = mod.KnowledgeGraphCaptureResource(
+        provider="networkx", path=path, model="gpt-4o-mini",
+        entity_schema=_lens_schema(), lenses={"hyp_only": ["Hypothesis"]},
+    )
+    seen = {}
+
+    def fake_completion(**kwargs):
+        seen["prompt"] = kwargs["messages"][0]["content"]
+        return _FakeResponse(json.dumps([{"subject": "Ev1", "relation": "r", "object": "Hyp1", "subject_type": "Evidence", "object_type": "Hypothesis"}]))
+
+    monkeypatch.setattr(litellm, "completion", fake_completion)
+    out = res.capture_text("text", lens="hyp_only")
+    assert "Hypothesis" in seen["prompt"]
+    assert "Evidence" not in seen["prompt"]  # the prompt's own schema hint is narrowed to the lens
+    # Evidence isn't in the lens -> closed-vocabulary rejection of this triple (subject_type=Evidence)
+    assert out["triples_written"] == 0
+    assert "error" in out["results"][0]
+
+
+def test_capture_text_bad_lens_returns_error_without_calling_the_model(mod, tmp_path, monkeypatch):
+    import litellm
+    path = str(tmp_path / "kg.json")
+    res = mod.KnowledgeGraphCaptureResource(provider="networkx", path=path, model="gpt-4o-mini", entity_schema=_lens_schema(), lenses={"research": ["Hypothesis"]})
+    called = []
+    monkeypatch.setattr(litellm, "completion", lambda **kwargs: called.append(1) or _FakeResponse("[]"))
+    out = res.capture_text("text", lens="nope")
+    assert "error" in out
+    assert not called
+
+
+# ─── auto-discovery (z-score-against-own-pool; see _zscores' own docstring) ────────────────
+
+def test_zscores_single_candidate_pool_is_always_zero(mod):
+    assert mod._zscores({"a": 0.9}) == {"a": 0.0}
+
+
+def test_zscores_zero_variance_pool_is_all_zero(mod):
+    assert mod._zscores({"a": 0.5, "b": 0.5, "c": 0.5}) == {"a": 0.0, "b": 0.0, "c": 0.0}
+
+
+def test_zscores_standardizes_against_the_pool(mod):
+    z = mod._zscores({"a": 0.9, "b": 0.5, "c": 0.1})
+    assert z["a"] > 0 > z["c"]
+    assert z["b"] == pytest.approx(0.0, abs=1e-9)
+
+
+def _seed_graph_for_discovery(mod, path, *, with_neighbor_overlap=False):
+    g = __import__("networkx").MultiDiGraph()
+    g.add_node("NewThing", type=None, aliases=["NewThing"], mention_count=1, fields={})
+    g.add_node("CloseMatch", type=None, aliases=["CloseMatch"], mention_count=1, fields={})
+    g.add_node("FarMatch", type=None, aliases=["FarMatch"], mention_count=1, fields={})
+    g.add_node("Unrelated", type=None, aliases=["Unrelated"], mention_count=1, fields={})
+    if with_neighbor_overlap:
+        g.add_node("SharedNeighbor", type=None, aliases=["SharedNeighbor"], mention_count=1, fields={})
+        g.add_edge("NewThing", "SharedNeighbor", relation="relates_to", mention_count=1)
+        g.add_edge("CloseMatch", "SharedNeighbor", relation="relates_to", mention_count=1)
+    data = __import__("networkx").node_link_data(g, edges="edges")
+    with open(path, "w") as f:
+        json.dump(data, f)
+
+
+def _patch_fixed_embeddings(monkeypatch, mod, vectors: dict):
+    """vectors: {name: [float, ...]}. _embed_texts is patched to return each requested name's
+    vector in order, so _cosine's real math still runs against controlled inputs -- same
+    pattern knowledge_graph_builder's own resolve tests use for _embed_texts/_cosine."""
+    def fake_embed(texts, provider, model, api_key_env_var):
+        return [vectors[t] for t in texts]
+    monkeypatch.setattr(mod, "_embed_texts", fake_embed)
+
+
+def test_auto_discover_embedding_channel_admits_a_close_match_above_z_floor(mod, tmp_path, monkeypatch):
+    path = str(tmp_path / "kg.json")
+    _seed_graph_for_discovery(mod, path)
+    _patch_fixed_embeddings(monkeypatch, mod, {
+        "NewThing": [1.0, 0.0], "CloseMatch": [0.99, 0.01], "FarMatch": [0.7, 0.3], "Unrelated": [0.0, 1.0],
+    })
+    res = mod.KnowledgeGraphCaptureResource(provider="networkx", path=path, auto_discover=True, auto_link_z_min=0.5)
+    out = res._run_auto_discovery("NewThing", None)
+    linked_names = {c["other"] for c in out["linked"]}
+    assert "CloseMatch" in linked_names
+    assert "Unrelated" not in linked_names
+    g = mod._build_networkx_graph(path)
+    assert g.has_edge("NewThing", "CloseMatch")
+    edge = list(g.get_edge_data("NewThing", "CloseMatch").values())[0]
+    assert edge["method"] == "auto-discovered"
+    assert edge["channel"] == "embedding"
+
+
+def test_auto_discover_shared_neighbor_channel(mod, tmp_path, monkeypatch):
+    path = str(tmp_path / "kg.json")
+    _seed_graph_for_discovery(mod, path, with_neighbor_overlap=True)
+    # No embedding similarity signal at all (below min_similarity for everyone) -- isolates the
+    # shared-neighbor channel. Only one candidate (CloseMatch) is generated at all, and a
+    # singleton pool always standardizes to z=0 (see _zscores) -- auto_link_z_min must be <= 0
+    # for a lone candidate to ever admit, which is itself correct, intended behavior: a
+    # candidate can't "stand out from its own pool" when it IS the whole pool.
+    _patch_fixed_embeddings(monkeypatch, mod, {
+        "NewThing": [1.0, 0.0], "CloseMatch": [0.0, 1.0], "FarMatch": [0.0, 1.0],
+        "Unrelated": [0.0, 1.0], "SharedNeighbor": [0.0, 1.0],
+    })
+    res = mod.KnowledgeGraphCaptureResource(provider="networkx", path=path, auto_discover=True, auto_link_z_min=-1.0, auto_link_min_similarity=0.99)
+    out = res._run_auto_discovery("NewThing", None)
+    linked_names = {c["other"] for c in out["linked"]}
+    assert "CloseMatch" in linked_names  # shares "SharedNeighbor" with NewThing
+    assert "FarMatch" not in linked_names
+    for c in out["linked"]:
+        if c["other"] == "CloseMatch":
+            assert c["source"] == "neighbor"
+
+
+def test_auto_discover_path_redundancy_skips_already_connected_candidate(mod, tmp_path, monkeypatch):
+    path = str(tmp_path / "kg.json")
+    _seed_graph_for_discovery(mod, path, with_neighbor_overlap=True)
+    _patch_fixed_embeddings(monkeypatch, mod, {
+        "NewThing": [1.0, 0.0], "CloseMatch": [0.99, 0.01], "FarMatch": [0.0, 1.0],
+        "Unrelated": [0.0, 1.0], "SharedNeighbor": [1.0, 0.0],
+    })
+    res = mod.KnowledgeGraphCaptureResource(provider="networkx", path=path, auto_discover=True, auto_link_z_min=0.5)
+    # SharedNeighbor is already directly connected to NewThing -- must never be (re-)linked,
+    # even though its embedding similarity is a perfect match.
+    out = res._run_auto_discovery("NewThing", None)
+    all_candidates = {c["other"] for c in out["linked"] + out["suggested_links"]}
+    assert "SharedNeighbor" not in all_candidates
+
+
+def test_auto_discover_cap_trims_excess_admits_by_worst_z_first(mod, tmp_path, monkeypatch):
+    path = str(tmp_path / "kg.json")
+    g = __import__("networkx").MultiDiGraph()
+    g.add_node("NewThing", type=None, aliases=["NewThing"], mention_count=1, fields={})
+    vectors = {"NewThing": [1.0, 0.0]}
+    for i in range(5):
+        name = f"Match{i}"
+        g.add_node(name, type=None, aliases=[name], mention_count=1, fields={})
+        # Decreasing similarity so each candidate gets a distinct, ordered z-score.
+        vectors[name] = [1.0 - (i + 1) * 0.05, (i + 1) * 0.05]
+    data = __import__("networkx").node_link_data(g, edges="edges")
+    with open(path, "w") as f:
+        json.dump(data, f)
+    monkeypatch.setattr(mod, "_embed_texts", lambda texts, provider, model, api_key_env_var: [vectors[t] for t in texts])
+    res = mod.KnowledgeGraphCaptureResource(provider="networkx", path=path, auto_discover=True, auto_link_z_min=-10.0, auto_link_max_links=2, auto_link_min_similarity=0.0)
+    out = res._run_auto_discovery("NewThing", None)
+    assert len(out["linked"]) == 2
+    # the best two (Match0, Match1 -- highest similarity) are admitted; the rest suggested.
+    assert {c["other"] for c in out["linked"]} == {"Match0", "Match1"}
+    assert out["dropped_count"] + len(out["linked"]) + len(out["suggested_links"]) == 5
+
+
+def test_auto_discover_runs_only_for_brand_new_nodes(mod, tmp_path, monkeypatch):
+    path = str(tmp_path / "kg.json")
+    res = mod.KnowledgeGraphCaptureResource(provider="networkx", path=path, auto_discover=True)
+    res.capture_triple(subject="Alice", relation="works_at", object="Acme Corp")  # both new
+    out = res.capture_triple(subject="Alice", relation="works_at", object="Acme Corp")  # repeat -- neither new
+    assert out["auto_discovery"] == {}
+
+
+@requires_sentence_transformers
+def test_auto_discover_with_real_embeddings_end_to_end(mod, tmp_path):
+    path = str(tmp_path / "kg.json")
+    g = __import__("networkx").MultiDiGraph()
+    g.add_node("Snowflake", type="ORG", aliases=["Snowflake"], mention_count=3, fields={})
+    g.add_node("Pizza Recipe", type=None, aliases=["Pizza Recipe"], mention_count=1, fields={})
+    data = __import__("networkx").node_link_data(g, edges="edges")
+    with open(path, "w") as f:
+        json.dump(data, f)
+    res = mod.KnowledgeGraphCaptureResource(provider="networkx", path=path, auto_discover=True, auto_link_z_min=0.3, auto_link_min_similarity=0.1)
+    out = res.capture_triple(subject="Databricks", relation="competes_with", object="Snowflake", subject_type="ORG")
+    # Databricks (brand-new) is semantically much closer to "Snowflake" than to "Pizza Recipe" --
+    # real embeddings should reflect that, whatever the exact score.
+    discovery = out["auto_discovery"].get("Databricks", {})
+    linked_or_suggested = {c["other"] for c in discovery.get("linked", []) + discovery.get("suggested_links", [])}
+    assert "Pizza Recipe" not in linked_or_suggested

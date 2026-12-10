@@ -73,11 +73,45 @@ warehouse-native SQL execution mode the way batch reads do.
 Always emits one small inspection asset (`inspection_asset_name`), tagged
 `dagster-community/knowledge-graph-capture`, mirroring `knowledge_graph_search_server`'s own
 inspection-asset precedent.
+
+A second MCP tool, `capture_text(text, lens?, min_confidence?, source?)`, closes what used to be
+the one real gap against comparable products (e.g. Ryzome): live, single-call structuring. Raw
+text in, the SAME LLM extraction `knowledge_graph_builder`'s batch `extract` op uses (duplicated
+here, this repo's convention), one or more triples out, each written via `capture_triple` (so
+entity_schema/lens/closed_vocabulary/auto_discover all apply identically -- not reimplemented).
+Requires `model` (a litellm model string) to be configured. Same exact-match-only entity
+resolution limitation as `capture_triple` -- there is still no `resolve` step at capture time.
+
+`lenses` (`{lens_name: [entity_schema type keys it includes]}`, validated at build time -- every
+listed type must be a declared `entity_schema` key) narrows which types a given call may use,
+without creating a second ontology: "one ontology, many lenses." Pass `lens` to `capture_triple`
+or `capture_text` to activate one; it always behaves as closed_vocabulary over just that lens's
+subset, regardless of this server's own `closed_vocabulary` setting.
+
+`auto_discover` (bool, default off) runs after every successful capture, for whichever of
+subject/object was BRAND-NEW in that call (a pure new-relationship-between-two-already-known-
+entities capture has nothing new to seed candidate search from, so it's skipped): two candidate
+channels (embedding similarity against every other node's name; shared 1-hop-neighbor overlap),
+admitted by a per-call z-score standardized against only THAT call's own candidate pool -- never
+a globally-fit/calibrated probability, and nothing is persisted across calls. This is a deliberate
+choice, not an oversight: a comparable product (Ryzome, `PrefectHQ/ryzome`) built and later
+publicly retired an isotonic-regression-calibrated version of this exact admission policy
+(`docs/experiments/2026-10-autolink-calibration.md` in that repo) after finding passive labels
+(silence treated as implicit approval, an explicit human reject being rare) structurally cannot
+calibrate anything -- every fit degenerated to predicting near-certainty for any well-scoring
+candidate, because there were almost never real negative examples above the link threshold. Their
+own replay data showed the simpler per-call relative z-score performs BETTER. Admitted candidates
+get a neutral, untyped `relates_to` edge (`method='auto-discovered'`) -- never a typed discourse
+relation; call `capture_triple` directly for that. A candidate already directly connected to the
+new node by any edge is skipped (path-redundancy guard). The neo4j/falkordb path re-embeds every
+existing node's name on every call to compute the embedding channel -- fine for a small graph, a
+real cost at scale, documented, not optimized in this build.
 """
 import hashlib
 import json
 import logging
 import os
+import re
 import sys
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional, Tuple
@@ -272,6 +306,174 @@ def _validate_entity_fields(
 # END entity_schema-validation
 
 
+# Duplicated from knowledge_graph_builder's own extract-op machinery -- this repo's
+# standalone-component convention, not imported across components. Powers capture_text's
+# live, single-call structuring (raw text -> triples), the one piece this server didn't have
+# until this build: knowledge_graph_builder's batch `extract` op was the only place real LLM
+# extraction happened, and only over a scheduled document corpus, never inline in one call.
+def _extract_json_block(text: str) -> Any:
+    text = (text or "").strip()
+    try:
+        return json.loads(text)
+    except Exception:
+        pass
+    m = re.search(r"```(?:json)?\s*(.*?)```", text, re.DOTALL)
+    if m:
+        return json.loads(m.group(1).strip())
+    raise ValueError(f"no valid JSON found in text: {text[:200]!r}")
+
+
+_STOPWORD_ENTITY_BLOCKLIST = {
+    "i", "you", "he", "she", "it", "we", "they", "me", "him", "her", "us", "them",
+    "this", "that", "these", "those", "who", "whom", "which", "what",
+    "a", "an", "the", "some", "any", "no", "all", "each", "every", "either", "neither",
+    "my", "your", "his", "its", "our", "their", "mine", "yours", "ours", "theirs",
+    "here", "there", "something", "someone", "anything", "anyone", "nothing", "everything",
+}
+
+
+def _entity_text_is_noisy(text: Optional[str], min_entity_chars: int) -> bool:
+    stripped = (text or "").strip()
+    if not stripped:
+        return True
+    if not any(c.isalpha() for c in stripped):
+        return True
+    if len(stripped) < min_entity_chars:
+        return True
+    return stripped.lower() in _STOPWORD_ENTITY_BLOCKLIST
+
+
+_EXTRACT_PROMPT_TEMPLATE = """Extract factual relationship triples from the text below. Return ONLY a \
+JSON array, no prose, no markdown fence. Each element: {{"subject": str, "subject_type": str, \
+"relation": str, "object": str, "object_type": str, "confidence": float between 0 and 1, \
+"evidence": a short verbatim quote from the text supporting this triple}}.
+{entity_hint}{relation_hint}{schema_hint}
+If nothing qualifies, return [].
+
+Text:
+\"\"\"
+{text}
+\"\"\""""
+
+_ENTITY_SCHEMA_HINT_TEMPLATE = """
+This text may also describe entities of these declared types, each with declared fields. For \
+every subject/object whose type matches one of these, ALSO return "subject_fields"/"object_fields" \
+(JSON objects) with values for any of that type's fields you find evidence for in the text -- \
+omit a field entirely (don't guess) if the text doesn't support a value for it. Entities of other \
+types need no subject_fields/object_fields (use {{}} or omit).
+
+Declared types and fields:
+{schema_description}"""
+
+
+def _describe_entity_schema(entity_schema: Dict[str, Dict[str, Any]]) -> str:
+    lines = []
+    for etype, spec in (entity_schema or {}).items():
+        fields = (spec or {}).get("fields") or {}
+        field_descs = []
+        for fname, fspec in fields.items():
+            fspec = fspec or {}
+            ftype = fspec.get("type", "string")
+            bits = [f"enum: {', '.join(str(v) for v in fspec['values'])}"] if ftype == "enum" and fspec.get("values") else [ftype]
+            if fspec.get("required"):
+                bits.append("required")
+            field_descs.append(f"{fname} ({', '.join(bits)})")
+        lines.append(f"- {etype}: {', '.join(field_descs) if field_descs else '(no fields declared)'}")
+    return "\n".join(lines)
+
+
+def _extract_llm_call(text: str, *, model: str, api_key_env_var: Optional[str], entity_types: Optional[List[str]],
+                       relation_types: Optional[List[str]], entity_schema: Optional[Dict[str, Any]] = None,
+                       temperature: float = 0.0) -> List[Dict[str, Any]]:
+    import litellm
+    entity_hint = f"\nUse only these entity types (or 'OTHER' if none fit): {entity_types}." if entity_types else ""
+    relation_hint = f"\nUse only these relation types (or your own short verb-phrase if none fit): {relation_types}." if relation_types else ""
+    schema_hint = _ENTITY_SCHEMA_HINT_TEMPLATE.format(schema_description=_describe_entity_schema(entity_schema)) if entity_schema else ""
+    prompt = _EXTRACT_PROMPT_TEMPLATE.format(entity_hint=entity_hint, relation_hint=relation_hint, schema_hint=schema_hint, text=text)
+    api_key = os.environ.get(api_key_env_var) if api_key_env_var else None
+    resp = litellm.completion(
+        model=model, messages=[{"role": "user", "content": prompt}], api_key=api_key, temperature=temperature,
+    )
+    content = resp.choices[0].message.content or "[]"
+    parsed = _extract_json_block(content)
+    if not isinstance(parsed, list):
+        raise ValueError(f"capture_text (llm): model did not return a JSON array: {content[:200]!r}")
+    return parsed
+
+
+# Duplicated from knowledge_graph_builder's own resolve-op embedding helper -- powers
+# auto-discovery's embedding-similarity candidate channel.
+def _embed_texts(texts: List[str], provider: str, model: Optional[str], api_key_env_var: Optional[str]) -> List[List[float]]:
+    if provider == "sentence_transformers":
+        from sentence_transformers import SentenceTransformer
+        return SentenceTransformer(model or "all-MiniLM-L6-v2").encode(texts, normalize_embeddings=True, show_progress_bar=False).tolist()
+    if provider == "openai":
+        import openai
+        client = openai.OpenAI(api_key=os.environ.get(api_key_env_var or "OPENAI_API_KEY"))
+        resp = client.embeddings.create(model=model or "text-embedding-3-small", input=texts)
+        return [d.embedding for d in resp.data]
+    if provider == "cohere":
+        import cohere
+        client = cohere.Client(api_key=os.environ.get(api_key_env_var or "COHERE_API_KEY"))
+        resp = client.embed(texts=texts, model=model or "embed-english-v3.0", input_type="clustering")
+        return list(resp.embeddings)
+    if provider == "litellm":
+        import litellm
+        api_key = os.environ.get(api_key_env_var) if api_key_env_var else None
+        resp = litellm.embedding(model=model or "text-embedding-3-small", input=texts, api_key=api_key)
+        return [d["embedding"] for d in resp.data]
+    raise ValueError(f"auto_discover: unsupported embed_provider {provider!r}. Valid: sentence_transformers, openai, cohere, litellm.")
+
+
+def _cosine(a: List[float], b: List[float]) -> float:
+    import math
+    dot = sum(x * y for x, y in zip(a, b))
+    na, nb = math.sqrt(sum(x * x for x in a)) or 1.0, math.sqrt(sum(y * y for y in b)) or 1.0
+    return dot / (na * nb)
+
+
+def _zscores(raw_scores: Dict[str, float]) -> Dict[str, float]:
+    """Standardizes each candidate's raw score against the MEAN/POPULATION-STDEV of only this
+    one call's own candidate pool -- never a globally-fit model, nothing persisted across
+    calls. This is deliberately the simpler of two designs we considered: Ryzome's own public
+    postmortem on an isotonic-regression-calibrated admission policy
+    (docs/experiments/2026-10-autolink-calibration.md in PrefectHQ/ryzome) found it had to be
+    retired after months in production, because passive labels (silence = implicit yes, an
+    explicit human reject is rare) can't produce real negative examples above the link
+    threshold -- every fit degenerated to predicting probability 1.0 for anything that scored
+    well. They replaced it with exactly this -- a per-call relative z-score against the
+    call's own pool -- and their own replay data showed it performs BETTER (higher precision,
+    far fewer links) than the calibrated version it replaced. A pool of fewer than 2 candidates,
+    or one with zero variance, has no meaningful "background" to stand out from -- every member
+    standardizes to z=0."""
+    if len(raw_scores) < 2:
+        return {k: 0.0 for k in raw_scores}
+    values = list(raw_scores.values())
+    mean = sum(values) / len(values)
+    variance = sum((v - mean) ** 2 for v in values) / len(values)
+    if variance <= 0:
+        return {k: 0.0 for k in raw_scores}
+    stdev = variance ** 0.5
+    return {k: (v - mean) / stdev for k, v in raw_scores.items()}
+
+
+def _resolve_entity_schema_for_lens(
+    entity_schema: Optional[Dict[str, Any]], lenses: Optional[Dict[str, List[str]]], lens: Optional[str],
+) -> Dict[str, Any]:
+    """A lens is a NARROWER VIEW over the one shared entity_schema, never a separate ontology --
+    same "one ontology, many lenses" principle a comparable product (Ryzome) documents. When
+    `lens` is given, this ALWAYS behaves as closed_vocabulary over just that lens's declared
+    type subset, regardless of this server's own closed_vocabulary setting: "what the AI is
+    allowed to find is governed by the active lens" only means something if an out-of-lens type
+    is actually rejected, not merely unused."""
+    if not entity_schema:
+        raise ValueError("a `lens` requires `entity_schema` to be configured on this server.")
+    if not lenses or lens not in lenses:
+        raise ValueError(f"lens {lens!r} is not a declared key in this server's `lenses`.")
+    allowed = set(lenses[lens])
+    return {t: spec for t, spec in entity_schema.items() if t in allowed}
+
+
 def _conflict_statuses(counts: Dict[str, int]) -> Dict[str, str]:
     """Same majority/minority/sole decision rule as knowledge_graph_builder's own
     `_do_detect_conflicts` -- the highest total mention_count wins."""
@@ -327,6 +529,56 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
             "many)."
         ),
     )
+    lenses: Optional[Dict[str, List[str]]] = Field(
+        default=None,
+        description=(
+            "{lens_name: [entity_schema type keys it includes]}. A lens narrows which of the "
+            "one shared entity_schema's types a given capture_triple/capture_text call may use -- "
+            "it is never a separate ontology. Every type name listed must be a declared "
+            "entity_schema key (validated at component build time)."
+        ),
+    )
+    model: Optional[str] = Field(default=None, description="capture_text only: litellm model string for live extraction. Required to use capture_text.")
+    api_key_env_var: Optional[str] = Field(default=None, description="capture_text only: env var holding the model's API key.", json_schema_extra={"ui:widget": "env_var"})
+    entity_types: Optional[List[str]] = Field(default=None, description="capture_text only: closed-vocabulary hint for the extractor (same meaning as knowledge_graph_builder's extract.entity_types).")
+    relation_types: Optional[List[str]] = Field(default=None, description="capture_text only: closed-vocabulary hint for the extractor (same meaning as knowledge_graph_builder's extract.relation_types).")
+    entity_filter: Literal["basic", "none"] = Field(default="basic", description="capture_text only: 'basic' drops noisy entities (pronouns, stopwords, empty/too-short text) before writing, same rule as knowledge_graph_builder's own extract.entity_filter.")
+    min_entity_chars: int = Field(default=3, description="capture_text only, entity_filter='basic': minimum entity text length.")
+    min_confidence: float = Field(default=0.0, description="capture_text only: drops an extracted triple whose own reported confidence is below this (a per-call min_confidence argument overrides this default).")
+    auto_discover: bool = Field(
+        default=False,
+        description=(
+            "When true, every successful capture_triple/capture_text call also runs auto-discovery: "
+            "look for EXISTING, DIFFERENT nodes worth linking to (not duplicates -- that's entity "
+            "resolution, which this component doesn't do beyond exact-match; auto-discovery finds "
+            "genuinely distinct-but-related nodes) for whichever of subject/object was brand-new "
+            "in this call (a pure new-relationship-between-two-already-known-entities call has "
+            "nothing new to seed candidate search from, so it's skipped). Writes a neutral, untyped "
+            "'relates_to' edge (method='auto-discovered') for admitted candidates -- never a typed "
+            "discourse relation; an agent that wants a specific relationship should call "
+            "capture_triple directly instead."
+        ),
+    )
+    embed_provider: Literal["sentence_transformers", "openai", "cohere", "litellm"] = Field(default="sentence_transformers", description="auto_discover only: embedding provider for the similarity candidate channel.")
+    embed_model: Optional[str] = Field(default=None, description="auto_discover only: embedding model name (provider-specific default if unset).")
+    embed_api_key_env_var: Optional[str] = Field(default=None, description="auto_discover only: env var holding the embedding provider's API key.", json_schema_extra={"ui:widget": "env_var"})
+    auto_link_min_similarity: float = Field(default=0.65, description="auto_discover only: minimum cosine similarity for a node to even become an embedding-channel candidate.")
+    auto_link_candidate_pool: int = Field(default=60, description="auto_discover only: max candidates considered from the embedding channel.")
+    auto_link_z_min: float = Field(
+        default=1.75,
+        description=(
+            "auto_discover only: a candidate links only if its score standardizes to at least this "
+            "many standard deviations above this ONE call's own candidate pool mean -- a relative, "
+            "per-call z-score, never a globally-fit/calibrated probability. See _zscores' own "
+            "docstring for why: a comparable product (Ryzome) built and then retired an isotonic-"
+            "regression-calibrated version of this exact admission policy after finding passive "
+            "labels (silence treated as implicit approval) can't produce real negative examples, so "
+            "every calibration fit degenerated to predicting near-certainty for anything that scored "
+            "well. Their own replay data showed the simpler z-score approach performs better."
+        ),
+    )
+    auto_link_max_links: int = Field(default=10, description="auto_discover only: hard cap on admitted links per call, best z-score first.")
+    auto_link_suggest_threshold: float = Field(default=0.65, description="auto_discover only: raw score (not z-score) floor for a candidate to appear in the response's suggested_links list when it didn't clear auto_link_z_min -- never written as an edge, just returned for a human/agent to decide.")
 
     def _cfg(self) -> dict:
         return {
@@ -340,16 +592,26 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
         subject_type: Optional[str] = None, object_type: Optional[str] = None,
         confidence: Optional[float] = None, evidence: Optional[str] = None, source: Optional[str] = None,
         subject_fields: Optional[dict] = None, object_fields: Optional[dict] = None,
+        lens: Optional[str] = None,
     ) -> dict:
         if not subject or not relation or not object:
             return {"error": "capture_triple: subject, relation, and object are all required and must be non-empty."}
+        effective_schema = self.entity_schema
+        force_closed_vocab = self.closed_vocabulary
+        if lens is not None:
+            try:
+                effective_schema = _resolve_entity_schema_for_lens(self.entity_schema, self.lenses, lens)
+            except ValueError as e:
+                return {"error": f"capture_triple: {e}"}
+            force_closed_vocab = True
         cleaned_subject_fields: Optional[Dict[str, Any]] = None
         cleaned_object_fields: Optional[Dict[str, Any]] = None
-        if self.entity_schema:
-            if self.closed_vocabulary and (subject_type not in self.entity_schema or object_type not in self.entity_schema):
-                return {"error": f"capture_triple: closed_vocabulary=True requires both subject_type ({subject_type!r}) and object_type ({object_type!r}) to be declared entity_schema keys."}
-            cleaned_s, violations_s = _validate_entity_fields(subject_type, subject_fields, self.entity_schema)
-            cleaned_o, violations_o = _validate_entity_fields(object_type, object_fields, self.entity_schema)
+        if effective_schema:
+            if force_closed_vocab and (subject_type not in effective_schema or object_type not in effective_schema):
+                reason = f"lens {lens!r}" if lens is not None else "closed_vocabulary=True"
+                return {"error": f"capture_triple: {reason} requires both subject_type ({subject_type!r}) and object_type ({object_type!r}) to be declared types."}
+            cleaned_s, violations_s = _validate_entity_fields(subject_type, subject_fields, effective_schema)
+            cleaned_o, violations_o = _validate_entity_fields(object_type, object_fields, effective_schema)
             violations = violations_s + violations_o
             if violations:
                 if self.on_invalid_field in ("drop_entity", "fail"):
@@ -358,8 +620,18 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
             cleaned_subject_fields = cleaned_s or None
             cleaned_object_fields = cleaned_o or None
         if self.provider == "networkx":
-            return self._capture_networkx(subject, relation, object, subject_type, object_type, confidence, evidence, source, cleaned_subject_fields, cleaned_object_fields)
-        return self._capture_graph_query(subject, relation, object, subject_type, object_type, confidence, evidence, source, cleaned_subject_fields, cleaned_object_fields)
+            result = self._capture_networkx(subject, relation, object, subject_type, object_type, confidence, evidence, source, cleaned_subject_fields, cleaned_object_fields)
+        else:
+            result = self._capture_graph_query(subject, relation, object, subject_type, object_type, confidence, evidence, source, cleaned_subject_fields, cleaned_object_fields)
+        new_node_names = result.pop("_new_node_names", [])
+        if "error" in result:
+            return result
+        if self.auto_discover:
+            type_by_name = {subject: subject_type, object: object_type}
+            result["auto_discovery"] = {
+                name: self._run_auto_discovery(name, type_by_name.get(name)) for name in new_node_names
+            }
+        return result
 
     def _capture_networkx(self, subject, relation, object_, subject_type, object_type, confidence, evidence, source,
                            subject_fields=None, object_fields=None) -> dict:
@@ -378,6 +650,7 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
         gid = _sha256(f"{_normalize_entity_key(subject)}\x1f{_normalize_entity_key(relation)}")[:16]
         capture_id = f"capture:{_sha256(f'{subject}' + chr(31) + relation + chr(31) + object_ + chr(31) + str(evidence) + chr(31) + str(source) + chr(31) + datetime.now(timezone.utc).isoformat())[:12]}"
 
+        new_node_names: List[str] = []
         for name, typ, fields in ((subject, subject_type, subject_fields), (object_, object_type, object_fields)):
             if g.has_node(name):
                 nd = g.nodes[name]
@@ -397,6 +670,7 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
                 nd["fields"] = existing_fields
             else:
                 g.add_node(name, type=typ, aliases=[name], mention_count=1, fields=dict(fields or {}))
+                new_node_names.append(name)
 
         # rewrite status on every PRE-EXISTING edge in the group (this capture's own edge is
         # handled separately below, whether it's new or a repeat)
@@ -434,6 +708,7 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
             "written": True, "conflict_status": statuses[object_],
             "competing_objects": _competing_objects(counts, statuses, object_),
             "node_count": g.number_of_nodes(), "edge_count": g.number_of_edges(),
+            "_new_node_names": new_node_names,
         }
 
     def _capture_graph_query(self, subject, relation, object_, subject_type, object_type, confidence, evidence, source,
@@ -458,6 +733,14 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
         capture_id = f"capture:{_sha256(f'{subject}' + chr(31) + relation + chr(31) + object_ + chr(31) + str(evidence) + chr(31) + str(source) + chr(31) + datetime.now(timezone.utc).isoformat())[:12]}"
 
         try:
+            existing_names = {
+                r["name"] for r in _run_graph_query(
+                    self.provider, cfg,
+                    "MATCH (n:Entity {graph: $graph_name}) WHERE n.name IN $names RETURN n.name AS name",
+                    {"graph_name": graph_name, "names": [subject, object_]},
+                )
+            }
+            new_node_names = [n for n in (subject, object_) if n not in existing_names]
             for name, typ, fields in ((subject, subject_type, subject_fields), (object_, object_type, object_fields)):
                 if fields:
                     # Simplified vs. networkx's per-KEY merge above: whole-blob "first write wins"
@@ -539,7 +822,202 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
             "written": True, "conflict_status": statuses[object_],
             "competing_objects": _competing_objects(counts, statuses, object_),
             "node_count": node_count, "edge_count": edge_count,
+            "_new_node_names": new_node_names,
         }
+
+    def capture_text(
+        self, text: str, lens: Optional[str] = None, min_confidence: Optional[float] = None, source: Optional[str] = None,
+    ) -> dict:
+        """Live, single-call structuring: raw text in, graph updated out, synchronously -- the
+        actual gap this build closes. Reuses knowledge_graph_builder's own extraction call
+        (duplicated here, this repo's convention) to turn `text` into triples, then writes each
+        one via `capture_triple` (so entity_schema/lens/closed_vocabulary/auto_discover all
+        apply identically, not reimplemented). Same exact-match-only entity resolution
+        limitation as `capture_triple` -- there is no `resolve` step at capture time."""
+        if not text or not text.strip():
+            return {"error": "capture_text: `text` must be non-empty."}
+        if not self.model:
+            return {"error": "capture_text: this server's `model` is not configured -- required for live extraction."}
+        effective_schema = self.entity_schema
+        if lens is not None:
+            try:
+                effective_schema = _resolve_entity_schema_for_lens(self.entity_schema, self.lenses, lens)
+            except ValueError as e:
+                return {"error": f"capture_text: {e}"}
+        try:
+            triples = _extract_llm_call(
+                text, model=self.model, api_key_env_var=self.api_key_env_var,
+                entity_types=self.entity_types, relation_types=self.relation_types,
+                entity_schema=effective_schema,
+            )
+        except Exception as e:  # noqa: BLE001 -- never raises, same resource contract as capture_triple
+            return {"error": f"capture_text: extraction failed: {type(e).__name__}: {e}"}
+
+        min_conf = self.min_confidence if min_confidence is None else float(min_confidence)
+        results: List[dict] = []
+        skipped = 0
+        for t in triples:
+            if not isinstance(t, dict) or not t.get("subject") or not t.get("object") or not t.get("relation"):
+                skipped += 1
+                continue
+            confidence = t.get("confidence")
+            try:
+                confidence = float(confidence) if confidence is not None else None
+            except (TypeError, ValueError):
+                confidence = None
+            if confidence is not None and confidence < min_conf:
+                skipped += 1
+                continue
+            subject_text, object_text = str(t["subject"]).strip(), str(t["object"]).strip()
+            if self.entity_filter == "basic" and (_entity_text_is_noisy(subject_text, self.min_entity_chars) or _entity_text_is_noisy(object_text, self.min_entity_chars)):
+                skipped += 1
+                continue
+            subject_type = (str(t["subject_type"]).strip() if t.get("subject_type") else None)
+            object_type = (str(t["object_type"]).strip() if t.get("object_type") else None)
+            evidence = (str(t.get("evidence")).strip() if t.get("evidence") else text[:300])
+            result = self.capture_triple(
+                subject=subject_text, relation=str(t["relation"]).strip(), object=object_text,
+                subject_type=subject_type, object_type=object_type, confidence=confidence,
+                evidence=evidence, source=source, subject_fields=t.get("subject_fields"),
+                object_fields=t.get("object_fields"), lens=lens,
+            )
+            results.append(result)
+
+        written = sum(1 for r in results if r.get("written"))
+        errored = sum(1 for r in results if "error" in r)
+        return {
+            "triples_extracted": len(triples), "triples_written": written,
+            "triples_errored": errored, "triples_skipped": skipped, "results": results,
+        }
+
+    # ── auto-discovery (z-score-against-own-pool; see _zscores' docstring for why not a
+    # calibrated model) ──────────────────────────────────────────────────────────────────────
+
+    def _networkx_discovery_corpus(self, name: str) -> Tuple[List[str], Dict[str, set]]:
+        path = self.path or f"./{self.graph_name}.json"
+        g = _build_networkx_graph(path)
+        if not g.has_node(name):
+            return [], {}
+        all_names = list(g.nodes())
+        undirected = g.to_undirected(as_view=True)
+        neighbor_map = {n: set(undirected.neighbors(n)) for n in all_names}
+        return all_names, neighbor_map
+
+    def _graph_query_discovery_corpus(self, name: str) -> Tuple[List[str], Dict[str, set]]:
+        cfg = self._cfg()
+        graph_name = self.graph_name
+        name_rows = _run_graph_query(self.provider, cfg, "MATCH (n:Entity {graph: $graph_name}) RETURN n.name AS name", {"graph_name": graph_name})
+        all_names = [r["name"] for r in name_rows]
+        neighbor_map: Dict[str, set] = {}
+        for n in all_names:
+            rows = _run_graph_query(
+                self.provider, cfg,
+                "MATCH (a:Entity {name: $name, graph: $graph_name})-[r {graph: $graph_name}]-(b) RETURN DISTINCT b.name AS other",
+                {"name": n, "graph_name": graph_name},
+            )
+            neighbor_map[n] = {r["other"] for r in rows}
+        return all_names, neighbor_map
+
+    def _write_auto_discovered_edge(self, a: str, b: str, score: float, zscore: float, channel: str) -> None:
+        # The edge attribute is named `channel`, NOT `source` -- networkx's own node_link_data
+        # format already uses "source"/"target" as the structural edge-endpoint keys, so an
+        # attribute literally named "source" gets silently clobbered on the next save/load
+        # round-trip (this file's capture_triple code already avoids this the same way, via
+        # `source_ids` rather than `source`, for the same reason).
+        if self.provider == "networkx":
+            path = self.path or f"./{self.graph_name}.json"
+            g = _build_networkx_graph(path)
+            g.add_edge(a, b, relation="relates_to", method="auto-discovered", score=score, zscore=zscore, channel=channel, mention_count=1)
+            _save_networkx_graph(g, path)
+        else:
+            _run_graph_query(
+                self.provider, self._cfg(),
+                "MATCH (a:Entity {name: $a, graph: $graph_name}), (b:Entity {name: $b, graph: $graph_name}) "
+                "MERGE (a)-[rel:RELATION {relation: 'relates_to', graph: $graph_name}]->(b) "
+                "ON CREATE SET rel.method = 'auto-discovered', rel.score = $score, rel.zscore = $zscore, rel.channel = $channel, rel.mention_count = 1",
+                {"a": a, "b": b, "graph_name": self.graph_name, "score": score, "zscore": zscore, "channel": channel},
+            )
+
+    def _run_auto_discovery(self, name: str, entity_type: Optional[str]) -> dict:
+        """Looks for EXISTING, DIFFERENT nodes worth linking to `name` (not duplicates -- that's
+        entity resolution, out of scope here). Two candidate channels (embedding similarity,
+        shared 1-hop neighbors); admission is a z-score standardized against only THIS call's
+        own candidate pool (see `_zscores`), never a globally-fit/calibrated probability.
+        Writes a neutral 'relates_to' edge for admitted candidates; returns suggested (cleared
+        the raw suggest floor but not the z-floor) and a dropped count. A candidate already
+        directly connected to `name` by any edge (1-hop, any relation) is skipped entirely
+        (path-redundancy guard) -- never double-linked."""
+        if self.provider == "networkx":
+            all_names, neighbor_map = self._networkx_discovery_corpus(name)
+        else:
+            all_names, neighbor_map = self._graph_query_discovery_corpus(name)
+        other_names = [n for n in all_names if n != name]
+        if not other_names:
+            return {"linked": [], "suggested_links": [], "dropped_count": 0}
+
+        already_connected = neighbor_map.get(name, set())
+        candidates: Dict[str, Dict[str, Any]] = {}
+
+        try:
+            vectors = _embed_texts([name] + other_names, self.embed_provider, self.embed_model, self.embed_api_key_env_var)
+            name_vec, other_vecs = vectors[0], vectors[1:]
+            scored = []
+            for other, vec in zip(other_names, other_vecs):
+                if other in already_connected:
+                    continue
+                sim = _cosine(name_vec, vec)
+                if sim >= self.auto_link_min_similarity:
+                    scored.append((other, sim))
+            scored.sort(key=lambda kv: -kv[1])
+            for other, sim in scored[: self.auto_link_candidate_pool]:
+                candidates[other] = {"cosine": sim, "shared_neighbors": 0, "source": "embedding"}
+        except Exception:  # noqa: BLE001 -- embeddings are best-effort; degrades to the neighbor channel alone
+            pass
+
+        my_neighbors = neighbor_map.get(name, set())
+        for other in other_names:
+            if other in already_connected:
+                continue
+            shared = len(my_neighbors & neighbor_map.get(other, set()))
+            if shared <= 0:
+                continue
+            if other in candidates:
+                candidates[other]["shared_neighbors"] = shared
+                candidates[other]["source"] = "both"
+            else:
+                candidates[other] = {"cosine": None, "shared_neighbors": shared, "source": "neighbor"}
+
+        if not candidates:
+            return {"linked": [], "suggested_links": [], "dropped_count": 0}
+
+        raw_scores: Dict[str, float] = {}
+        for other, info in candidates.items():
+            if info["cosine"] is not None:
+                raw_scores[other] = min(info["cosine"] + info["shared_neighbors"] * 0.03, 0.99)
+            else:
+                # Neighbor-only candidate: no embedding score available. Scored on a separate,
+                # smaller scale (0.15 per shared neighbor, same 0.99 cap) -- not directly
+                # comparable to a cosine score, but z-standardization (the only thing
+                # admission reads) makes that comparability unnecessary.
+                raw_scores[other] = min(info["shared_neighbors"] * 0.15, 0.99)
+
+        zscores = _zscores(raw_scores)
+        ranked = sorted(raw_scores.keys(), key=lambda o: zscores[o], reverse=True)
+
+        linked: List[dict] = []
+        suggested: List[dict] = []
+        for other in ranked:
+            z, score, info = zscores[other], raw_scores[other], candidates[other]
+            if z >= self.auto_link_z_min and len(linked) < self.auto_link_max_links:
+                self._write_auto_discovered_edge(name, other, score, z, info["source"])
+                linked.append({"other": other, "score": score, "zscore": z, "source": info["source"], "reason": "z_prefix"})
+            elif score >= self.auto_link_suggest_threshold:
+                suggested.append({
+                    "other": other, "score": score, "zscore": z, "source": info["source"],
+                    "reason": "cap_cut" if z >= self.auto_link_z_min else "z_floor_cut",
+                })
+        dropped_count = len(candidates) - len(linked) - len(suggested)
+        return {"linked": linked, "suggested_links": suggested, "dropped_count": dropped_count}
 
 
 class _McpServerShapeResource(dg.ConfigurableResource):
@@ -613,6 +1091,23 @@ class KnowledgeGraphCaptureServerComponent(dg.Component, dg.Model, dg.Resolvable
     )
     closed_vocabulary: bool = Field(default=False, description="Requires entity_schema. Rejects a capture whose subject_type/object_type isn't a declared entity_schema key.")
     on_invalid_field: Literal["drop_field", "drop_entity", "fail"] = Field(default="drop_field", description="Governs a subject_fields/object_fields validation failure -- see KnowledgeGraphCaptureResource's own field description.")
+    lenses: Optional[Dict[str, List[str]]] = Field(default=None, description="{lens_name: [entity_schema type keys it includes]}. See KnowledgeGraphCaptureResource's own field description.")
+    model: Optional[str] = Field(default=None, description="capture_text only: litellm model string for live extraction. Required to use capture_text.")
+    api_key_env_var: Optional[str] = Field(default=None, description="capture_text only: env var holding the model's API key.", json_schema_extra={"ui:widget": "env_var"})
+    entity_types: Optional[List[str]] = Field(default=None, description="capture_text only: closed-vocabulary hint for the extractor.")
+    relation_types: Optional[List[str]] = Field(default=None, description="capture_text only: closed-vocabulary hint for the extractor.")
+    entity_filter: Literal["basic", "none"] = Field(default="basic", description="capture_text only: 'basic' drops noisy entities before writing.")
+    min_entity_chars: int = Field(default=3, description="capture_text only, entity_filter='basic': minimum entity text length.")
+    min_confidence: float = Field(default=0.0, description="capture_text only: drops an extracted triple below this confidence by default.")
+    auto_discover: bool = Field(default=False, description="Runs auto-discovery after every successful capture -- see KnowledgeGraphCaptureResource's own field description.")
+    embed_provider: Literal["sentence_transformers", "openai", "cohere", "litellm"] = Field(default="sentence_transformers", description="auto_discover only: embedding provider for the similarity candidate channel.")
+    embed_model: Optional[str] = Field(default=None, description="auto_discover only: embedding model name.")
+    embed_api_key_env_var: Optional[str] = Field(default=None, description="auto_discover only: env var holding the embedding provider's API key.", json_schema_extra={"ui:widget": "env_var"})
+    auto_link_min_similarity: float = Field(default=0.65, description="auto_discover only: minimum cosine similarity to become an embedding-channel candidate.")
+    auto_link_candidate_pool: int = Field(default=60, description="auto_discover only: max candidates considered from the embedding channel.")
+    auto_link_z_min: float = Field(default=1.75, description="auto_discover only: per-call z-score admission floor -- see KnowledgeGraphCaptureResource's own field description for why this is a relative z-score, not a calibrated probability.")
+    auto_link_max_links: int = Field(default=10, description="auto_discover only: hard cap on admitted links per call, best z-score first.")
+    auto_link_suggest_threshold: float = Field(default=0.65, description="auto_discover only: raw-score floor for a candidate to appear as a suggestion when it didn't clear the z-floor.")
     inspection_asset_name: str = Field(default="knowledge_graph_capture_tools", description="Asset key for the inspection asset reporting this server's configured settings.")
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name.")
     description: Optional[str] = Field(default=None, description="Asset description.")
@@ -622,7 +1117,7 @@ class KnowledgeGraphCaptureServerComponent(dg.Component, dg.Model, dg.Resolvable
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
-        return coerce_field_shapes(data, lists=("owners",), csv=(), tags=("asset_tags",))
+        return coerce_field_shapes(data, lists=("owners", "entity_types", "relation_types"), csv=(), tags=("asset_tags",))
 
     @classmethod
     def get_form_config(cls):
@@ -632,12 +1127,28 @@ class KnowledgeGraphCaptureServerComponent(dg.Component, dg.Model, dg.Resolvable
     def build_defs(self, context: dg.ComponentLoadContext) -> Definitions:
         if self.provider == "neo4j" and not self.uri:
             raise ValueError("KnowledgeGraphCaptureServerComponent: provider='neo4j' requires `uri`.")
+        for lens_name, types in (self.lenses or {}).items():
+            if not self.entity_schema:
+                raise ValueError(f"KnowledgeGraphCaptureServerComponent: lens {lens_name!r} requires `entity_schema` to be configured.")
+            bad = [t for t in types if t not in self.entity_schema]
+            if bad:
+                raise ValueError(f"KnowledgeGraphCaptureServerComponent: lens {lens_name!r} names type(s) {bad!r} not declared in `entity_schema`.")
 
         resource = KnowledgeGraphCaptureResource(
             provider=self.provider, path=self.path, uri=self.uri, username_env_var=self.username_env_var,
             password_env_var=self.password_env_var, database=self.database, host=self.host, port=self.port,
             graph_name=self.graph_name, entity_schema=self.entity_schema,
             closed_vocabulary=self.closed_vocabulary, on_invalid_field=self.on_invalid_field,
+            lenses=self.lenses, model=self.model, api_key_env_var=self.api_key_env_var,
+            entity_types=self.entity_types, relation_types=self.relation_types,
+            entity_filter=self.entity_filter, min_entity_chars=self.min_entity_chars,
+            min_confidence=self.min_confidence, auto_discover=self.auto_discover,
+            embed_provider=self.embed_provider, embed_model=self.embed_model,
+            embed_api_key_env_var=self.embed_api_key_env_var,
+            auto_link_min_similarity=self.auto_link_min_similarity,
+            auto_link_candidate_pool=self.auto_link_candidate_pool,
+            auto_link_z_min=self.auto_link_z_min, auto_link_max_links=self.auto_link_max_links,
+            auto_link_suggest_threshold=self.auto_link_suggest_threshold,
         )
         resources: Dict[str, Any] = {self.resource_key: resource}
 
@@ -663,7 +1174,35 @@ class KnowledgeGraphCaptureServerComponent(dg.Component, dg.Model, dg.Resolvable
                 mcp_env["KNOWLEDGE_GRAPH_CAPTURE_CLOSED_VOCABULARY"] = "true"
             if self.on_invalid_field != "drop_field":
                 mcp_env["KNOWLEDGE_GRAPH_CAPTURE_ON_INVALID_FIELD"] = self.on_invalid_field
-            passthrough = [v for v in (self.username_env_var, self.password_env_var) if v]
+            if self.lenses:
+                mcp_env["KNOWLEDGE_GRAPH_CAPTURE_LENSES"] = json.dumps(self.lenses)
+            if self.model:
+                mcp_env["KNOWLEDGE_GRAPH_CAPTURE_MODEL"] = self.model
+            if self.api_key_env_var:
+                mcp_env["KNOWLEDGE_GRAPH_CAPTURE_API_KEY_ENV_VAR"] = self.api_key_env_var
+            if self.entity_types:
+                mcp_env["KNOWLEDGE_GRAPH_CAPTURE_ENTITY_TYPES"] = json.dumps(self.entity_types)
+            if self.relation_types:
+                mcp_env["KNOWLEDGE_GRAPH_CAPTURE_RELATION_TYPES"] = json.dumps(self.relation_types)
+            if self.entity_filter != "basic":
+                mcp_env["KNOWLEDGE_GRAPH_CAPTURE_ENTITY_FILTER"] = self.entity_filter
+            if self.min_entity_chars != 3:
+                mcp_env["KNOWLEDGE_GRAPH_CAPTURE_MIN_ENTITY_CHARS"] = str(self.min_entity_chars)
+            if self.min_confidence:
+                mcp_env["KNOWLEDGE_GRAPH_CAPTURE_MIN_CONFIDENCE"] = str(self.min_confidence)
+            if self.auto_discover:
+                mcp_env["KNOWLEDGE_GRAPH_CAPTURE_AUTO_DISCOVER"] = "true"
+                mcp_env["KNOWLEDGE_GRAPH_CAPTURE_EMBED_PROVIDER"] = self.embed_provider
+                if self.embed_model:
+                    mcp_env["KNOWLEDGE_GRAPH_CAPTURE_EMBED_MODEL"] = self.embed_model
+                if self.embed_api_key_env_var:
+                    mcp_env["KNOWLEDGE_GRAPH_CAPTURE_EMBED_API_KEY_ENV_VAR"] = self.embed_api_key_env_var
+                mcp_env["KNOWLEDGE_GRAPH_CAPTURE_AUTO_LINK_MIN_SIMILARITY"] = str(self.auto_link_min_similarity)
+                mcp_env["KNOWLEDGE_GRAPH_CAPTURE_AUTO_LINK_CANDIDATE_POOL"] = str(self.auto_link_candidate_pool)
+                mcp_env["KNOWLEDGE_GRAPH_CAPTURE_AUTO_LINK_Z_MIN"] = str(self.auto_link_z_min)
+                mcp_env["KNOWLEDGE_GRAPH_CAPTURE_AUTO_LINK_MAX_LINKS"] = str(self.auto_link_max_links)
+                mcp_env["KNOWLEDGE_GRAPH_CAPTURE_AUTO_LINK_SUGGEST_THRESHOLD"] = str(self.auto_link_suggest_threshold)
+            passthrough = [v for v in (self.username_env_var, self.password_env_var, self.api_key_env_var, self.embed_api_key_env_var) if v]
             resources[self.mcp_server_resource_key] = _McpServerShapeResource(
                 name=self.mcp_server_resource_key, type="stdio",
                 command=[sys.executable, "-m", _this_module_name()], env=mcp_env,
@@ -686,9 +1225,10 @@ class KnowledgeGraphCaptureServerComponent(dg.Component, dg.Model, dg.Resolvable
             md = {
                 "provider": MetadataValue.text(provider),
                 "graph_name": MetadataValue.text(graph_name),
-                "tool_names": MetadataValue.json(["capture_triple"]),
+                "tool_names": MetadataValue.json(["capture_triple", "capture_text"]),
                 "tool_descriptions": MetadataValue.json({
-                    "capture_triple": "Writes one (subject, relation, object) triple into the live graph, recomputing conflict_status/competing_objects across the whole (subject, relation) group. Validates subject_fields/object_fields against entity_schema when configured.",
+                    "capture_triple": "Writes one (subject, relation, object) triple into the live graph, recomputing conflict_status/competing_objects across the whole (subject, relation) group. Validates subject_fields/object_fields against entity_schema when configured; an optional lens narrows that to a declared type subset.",
+                    "capture_text": "Live, single-call structuring: raw text in, graph updated out. Extracts triples the same way knowledge_graph_builder's batch extract op does, then writes each via capture_triple. Requires `model` to be configured.",
                 }),
             }
             if path_:
@@ -713,6 +1253,7 @@ def build_mcp_server(resource: KnowledgeGraphCaptureResource, server_name: str =
         subject_type: Optional[str] = None, object_type: Optional[str] = None,
         confidence: Optional[float] = None, evidence: Optional[str] = None, source: Optional[str] = None,
         subject_fields: Optional[dict] = None, object_fields: Optional[dict] = None,
+        lens: Optional[str] = None,
     ) -> dict:
         """Write one (subject, relation, object) triple into the live knowledge graph. Exact
         string match only -- find the canonical entity name first via
@@ -726,9 +1267,31 @@ def build_mcp_server(resource: KnowledgeGraphCaptureResource, server_name: str =
         this server's own entity_schema (configured independently from knowledge_graph_builder's
         -- keep both in sync by hand) when the entity's type matches a declared key; an
         undeclared field is silently dropped, and a validation failure is governed by
-        on_invalid_field (may reject the whole capture). A failure (including an entity_schema
-        rejection) raises a tool error."""
-        return _safe(resource.capture_triple, subject, relation, object, subject_type, object_type, confidence, evidence, source, subject_fields, object_fields)
+        on_invalid_field (may reject the whole capture). `lens` (a declared key in this server's
+        `lenses`) narrows subject_type/object_type to just that lens's subset of entity_schema --
+        always enforced as a closed vocabulary over that subset, regardless of this server's own
+        closed_vocabulary setting. When this server's auto_discover is on, the response also
+        includes an `auto_discovery` key for whichever of subject/object was brand-new in this
+        call. A failure (including an entity_schema/lens rejection) raises a tool error."""
+        return _safe(resource.capture_triple, subject, relation, object, subject_type, object_type, confidence, evidence, source, subject_fields, object_fields, lens)
+
+    @mcp.tool()
+    def capture_text(
+        text: str, lens: Optional[str] = None, min_confidence: Optional[float] = None, source: Optional[str] = None,
+    ) -> dict:
+        """Live, single-call structuring: raw text in, the live graph updated out, synchronously
+        -- no separate extraction step, no batch run. Runs the same LLM-based extraction
+        knowledge_graph_builder's batch `extract` op uses, then writes each resulting triple via
+        capture_triple (same conflict/provenance/entity_schema/lens/auto_discover handling).
+        Requires this server's `model` to be configured. Exact-match-only entity resolution --
+        same documented limitation as capture_triple, there is no `resolve` step at capture time;
+        find the canonical entity name first via knowledge_graph_search_server's search_entities
+        if you want a new mention to merge into an existing node rather than create a new one. A
+        single call may extract and write several triples. Returns {triples_extracted,
+        triples_written, triples_errored, triples_skipped, results: [one capture_triple-shaped
+        result per extracted triple]}. A failure (e.g. the model call itself failing) raises a
+        tool error."""
+        return _safe(resource.capture_text, text, lens, min_confidence, source)
 
     return mcp
 
@@ -761,9 +1324,17 @@ def main(argv: Optional[List[str]] = None) -> None:
     (networkx), KNOWLEDGE_GRAPH_CAPTURE_URI/_USERNAME_ENV_VAR/_PASSWORD_ENV_VAR/_DATABASE (neo4j),
     KNOWLEDGE_GRAPH_CAPTURE_HOST/_PORT (falkordb), KNOWLEDGE_GRAPH_CAPTURE_GRAPH_NAME,
     KNOWLEDGE_GRAPH_CAPTURE_ENTITY_SCHEMA (JSON-encoded), KNOWLEDGE_GRAPH_CAPTURE_CLOSED_VOCABULARY
-    ('true' to enable), KNOWLEDGE_GRAPH_CAPTURE_ON_INVALID_FIELD."""
+    ('true' to enable), KNOWLEDGE_GRAPH_CAPTURE_ON_INVALID_FIELD, KNOWLEDGE_GRAPH_CAPTURE_LENSES
+    (JSON-encoded), KNOWLEDGE_GRAPH_CAPTURE_MODEL/_API_KEY_ENV_VAR/_ENTITY_TYPES (JSON-encoded)/
+    _RELATION_TYPES (JSON-encoded)/_ENTITY_FILTER/_MIN_ENTITY_CHARS/_MIN_CONFIDENCE (capture_text),
+    KNOWLEDGE_GRAPH_CAPTURE_AUTO_DISCOVER ('true' to enable) and its own
+    _EMBED_PROVIDER/_EMBED_MODEL/_EMBED_API_KEY_ENV_VAR/_AUTO_LINK_MIN_SIMILARITY/
+    _AUTO_LINK_CANDIDATE_POOL/_AUTO_LINK_Z_MIN/_AUTO_LINK_MAX_LINKS/_AUTO_LINK_SUGGEST_THRESHOLD."""
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(message)s")
     entity_schema_env = os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_ENTITY_SCHEMA")
+    lenses_env = os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_LENSES")
+    entity_types_env = os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_ENTITY_TYPES")
+    relation_types_env = os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_RELATION_TYPES")
     resource = KnowledgeGraphCaptureResource(
         provider=os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_PROVIDER", "networkx"),
         path=os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_PATH"),
@@ -777,6 +1348,23 @@ def main(argv: Optional[List[str]] = None) -> None:
         entity_schema=(json.loads(entity_schema_env) if entity_schema_env else None),
         closed_vocabulary=(os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_CLOSED_VOCABULARY", "").strip().lower() == "true"),
         on_invalid_field=os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_ON_INVALID_FIELD", "drop_field"),
+        lenses=(json.loads(lenses_env) if lenses_env else None),
+        model=os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_MODEL"),
+        api_key_env_var=os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_API_KEY_ENV_VAR"),
+        entity_types=(json.loads(entity_types_env) if entity_types_env else None),
+        relation_types=(json.loads(relation_types_env) if relation_types_env else None),
+        entity_filter=os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_ENTITY_FILTER", "basic"),
+        min_entity_chars=int(os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_MIN_ENTITY_CHARS", "3")),
+        min_confidence=float(os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_MIN_CONFIDENCE", "0.0")),
+        auto_discover=(os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_AUTO_DISCOVER", "").strip().lower() == "true"),
+        embed_provider=os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_EMBED_PROVIDER", "sentence_transformers"),
+        embed_model=os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_EMBED_MODEL"),
+        embed_api_key_env_var=os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_EMBED_API_KEY_ENV_VAR"),
+        auto_link_min_similarity=float(os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_AUTO_LINK_MIN_SIMILARITY", "0.65")),
+        auto_link_candidate_pool=int(os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_AUTO_LINK_CANDIDATE_POOL", "60")),
+        auto_link_z_min=float(os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_AUTO_LINK_Z_MIN", "1.75")),
+        auto_link_max_links=int(os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_AUTO_LINK_MAX_LINKS", "10")),
+        auto_link_suggest_threshold=float(os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_AUTO_LINK_SUGGEST_THRESHOLD", "0.65")),
     )
     build_mcp_server(resource).run(transport="stdio")
 

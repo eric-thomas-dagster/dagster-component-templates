@@ -58,7 +58,7 @@ def test_stdio_server_lists_and_serves_capture_triple(graph_path):
         return names, result
 
     names, result = _run(body, {"KNOWLEDGE_GRAPH_CAPTURE_PROVIDER": "networkx", "KNOWLEDGE_GRAPH_CAPTURE_PATH": graph_path})
-    assert names == ["capture_triple"]
+    assert names == ["capture_text", "capture_triple"]
     assert result["written"] is True
     # Seattle already had 1 mention (from the fixture); this capture is Austin's 1st -- tie,
     # Seattle (seen first in the existing lookup) keeps majority.
@@ -92,6 +92,25 @@ def test_stdio_server_validates_entity_schema_fields_via_env_var(graph_path):
         data = json.load(f)
     g = nx.node_link_graph(data, directed=True, multigraph=True, edges="edges")
     assert g.nodes["Hyp1"]["fields"] == {"domain": "biology"}  # "unused" silently dropped
+
+
+def test_stdio_server_lists_and_serves_capture_text(graph_path):
+    """Real stdio round-trip for capture_text. Doesn't exercise the live LLM extraction call
+    itself (that would need a real paid API call from inside the spawned subprocess, which
+    in-process monkeypatching can't reach) -- instead proves the tool is genuinely wired into
+    the stdio server end to end by exercising its real, deterministic `model` config-validation
+    path, the same way test_stdio_server_missing_field_is_a_real_isError_result below proves
+    capture_triple's own validation is live. capture_text's own LLM-extraction logic is unit
+    tested directly (in-process, litellm.completion mocked) in
+    test_knowledge_graph_capture_server.py."""
+    async def body(s):
+        names = sorted(t.name for t in (await s.list_tools()).tools)
+        return names, await s.call_tool("capture_text", {"text": "Acme Corp is headquartered in Austin."})
+
+    names, res = _run(body, {"KNOWLEDGE_GRAPH_CAPTURE_PROVIDER": "networkx", "KNOWLEDGE_GRAPH_CAPTURE_PATH": graph_path})
+    assert names == ["capture_text", "capture_triple"]
+    assert getattr(res, "is_error", None) or getattr(res, "isError", None)
+    assert "model" in res.content[0].text
 
 
 def test_stdio_server_missing_field_is_a_real_isError_result(graph_path):

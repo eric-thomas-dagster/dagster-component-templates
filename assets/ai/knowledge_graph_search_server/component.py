@@ -25,6 +25,7 @@ Always emits one small inspection asset (`inspection_asset_name`), tagged
 `dagster-community/knowledge-graph-search`, reporting the configured provider/graph settings,
 mirroring `knowledge_search_server`'s own inspection-asset precedent.
 """
+import json
 import logging
 import os
 import sys
@@ -357,6 +358,30 @@ class KnowledgeGraphSearchResource(dg.ConfigurableResource):
     databricks_token_env_var: str = Field(default="DATABRICKS_TOKEN", description="sql_tables + sql_dialect='databricks': env var holding a personal access token.", json_schema_extra={"ui:widget": "env_var"})
     databricks_http_path: Optional[str] = Field(default=None, description="sql_tables + sql_dialect='databricks': SQL warehouse HTTP path, e.g. /sql/1.0/warehouses/<id>.")
     bigquery_project_id: Optional[str] = Field(default=None, description="sql_tables + sql_dialect='bigquery': GCP project for the BQ job. Defaults to the ambient credentials' project.")
+    lenses: Optional[Dict[str, List[str]]] = Field(
+        default=None,
+        description=(
+            "{lens_name: [entity_schema type keys it includes]} -- same declared lenses as "
+            "knowledge_graph_builder's/knowledge_graph_capture_server's own `lenses` (configured "
+            "independently here, not shared). Pass `lens` to search_entities/top_entities to "
+            "narrow results to that lens's type subset; it expands to 'any of these types', the "
+            "same filtering code path the single `type` argument already uses -- not a second "
+            "filtering mechanism."
+        ),
+    )
+
+    def _resolve_lens(self, type_: Optional[str], lens: Optional[str]) -> Tuple[Optional[str], Optional[set]]:
+        """Returns (type_, allowed_types): allowed_types is a set ('any of these') when `lens`
+        narrows the candidate types, else None (no lens-driven constraint). Raises if `lens`
+        isn't a declared key, or if `type_` is given but isn't itself inside that lens."""
+        if lens is None:
+            return type_, None
+        if not self.lenses or lens not in self.lenses:
+            raise ValueError(f"lens {lens!r} is not a declared key in this server's `lenses`.")
+        allowed = set(self.lenses[lens])
+        if type_ is not None and type_ not in allowed:
+            raise ValueError(f"type {type_!r} is not in lens {lens!r}'s declared type list.")
+        return type_, allowed
 
     def _sql_cfg(self) -> dict:
         return {
@@ -390,13 +415,20 @@ class KnowledgeGraphSearchResource(dg.ConfigurableResource):
             raise ValueError(f"KnowledgeGraphSearch: provider='sql_tables' requires sql_dialect to be one of 'snowflake_cortex', 'bigquery', 'databricks'; got {self.sql_dialect!r}.")
         return _sql_tables_names(self.output_table, self.sql_dialect)
 
-    def search_entities(self, query: str, type: Optional[str] = None) -> dict:
+    def search_entities(self, query: str, type: Optional[str] = None, lens: Optional[str] = None) -> dict:
+        try:
+            type, allowed_types = self._resolve_lens(type, lens)
+        except ValueError as e:
+            return {"error": str(e)}
         q = query.lower()
         if self.provider == "sql_tables":
             nodes_tbl, _ = self._sql_tables()
             sql = _build_sql_search_entities_query(nodes_tbl, query, type, self.max_results)
             rows = _run_sql_tables_query(self._sql_cfg(), sql)
-            return {"entities": [{"name": r["name"], "type": r["type"], "mention_count": r["mentions"], "aliases": None, "fields": None} for r in rows]}
+            entities = [{"name": r["name"], "type": r["type"], "mention_count": r["mentions"], "aliases": None, "fields": None} for r in rows]
+            if allowed_types is not None:
+                entities = [e for e in entities if e["type"] in allowed_types]
+            return {"entities": entities}
         if self.provider == "networkx":
             g = self._graph()
             hits = []
@@ -405,14 +437,17 @@ class KnowledgeGraphSearchResource(dg.ConfigurableResource):
                 if q in name.lower() or any(q in a.lower() for a in aliases):
                     if type is not None and data.get("type") != type:
                         continue
+                    if allowed_types is not None and data.get("type") not in allowed_types:
+                        continue
                     hits.append({"name": name, "type": data.get("type"), "mention_count": data.get("mention_count"), "aliases": aliases, "fields": (data.get("fields") or None)})
             return {"entities": hits[: self.max_results]}
         records = _run_graph_query(
             self.provider, self._cfg(),
             "MATCH (n {graph: $graph_name}) WHERE (toLower(n.name) CONTAINS $q "
             "OR any(a IN n.aliases WHERE toLower(a) CONTAINS $q)) AND ($type IS NULL OR n.type = $type) "
+            "AND ($types IS NULL OR n.type IN $types) "
             "RETURN n.name AS name, n.type AS type, n.mention_count AS mention_count, n.aliases AS aliases, n.fields AS fields LIMIT $limit",
-            {"graph_name": self.graph_name, "q": q, "type": type, "limit": self.max_results},
+            {"graph_name": self.graph_name, "q": q, "type": type, "types": (list(allowed_types) if allowed_types is not None else None), "limit": self.max_results},
         )
         for r in records:
             r["fields"] = _maybe_json_dict(r.get("fields"))
@@ -553,26 +588,35 @@ class KnowledgeGraphSearchResource(dg.ConfigurableResource):
             return {"path": None}
         return {"path": records[0]["path"], "relations": records[0]["relations"]}
 
-    def top_entities(self, type: Optional[str] = None) -> dict:
+    def top_entities(self, type: Optional[str] = None, lens: Optional[str] = None) -> dict:
+        try:
+            type, allowed_types = self._resolve_lens(type, lens)
+        except ValueError as e:
+            return {"error": str(e)}
         if self.provider == "sql_tables":
             nodes_tbl, _ = self._sql_tables()
             sql = _build_sql_top_entities_query(nodes_tbl, type, self.max_results)
             rows = _run_sql_tables_query(self._sql_cfg(), sql)
-            return {"entities": [{"name": r["name"], "type": r["type"], "mention_count": r["mentions"]} for r in rows]}
+            entities = [{"name": r["name"], "type": r["type"], "mention_count": r["mentions"]} for r in rows]
+            if allowed_types is not None:
+                entities = [e for e in entities if e["type"] in allowed_types]
+            return {"entities": entities}
         if self.provider == "networkx":
             g = self._graph()
             rows = [
                 {"name": n, "type": data.get("type"), "mention_count": data.get("mention_count", 0)}
-                for n, data in g.nodes(data=True) if type is None or data.get("type") == type
+                for n, data in g.nodes(data=True)
+                if (type is None or data.get("type") == type) and (allowed_types is None or data.get("type") in allowed_types)
             ]
             rows.sort(key=lambda r: -(r["mention_count"] or 0))
             return {"entities": rows[: self.max_results]}
         records = _run_graph_query(
             self.provider, self._cfg(),
-            "MATCH (n {graph: $graph_name}) WHERE $type IS NULL OR n.type = $type "
+            "MATCH (n {graph: $graph_name}) WHERE ($type IS NULL OR n.type = $type) "
+            "AND ($types IS NULL OR n.type IN $types) "
             "RETURN n.name AS name, n.type AS type, n.mention_count AS mention_count "
             "ORDER BY n.mention_count DESC LIMIT $limit",
-            {"graph_name": self.graph_name, "type": type, "limit": self.max_results},
+            {"graph_name": self.graph_name, "type": type, "types": (list(allowed_types) if allowed_types is not None else None), "limit": self.max_results},
         )
         return {"entities": records}
 
@@ -655,6 +699,7 @@ class KnowledgeGraphSearchServerComponent(dg.Component, dg.Model, dg.Resolvable)
     databricks_token_env_var: str = Field(default="DATABRICKS_TOKEN", description="sql_tables + sql_dialect='databricks': env var holding a personal access token.", json_schema_extra={"ui:widget": "env_var"})
     databricks_http_path: Optional[str] = Field(default=None, description="sql_tables + sql_dialect='databricks': SQL warehouse HTTP path, e.g. /sql/1.0/warehouses/<id>.")
     bigquery_project_id: Optional[str] = Field(default=None, description="sql_tables + sql_dialect='bigquery': GCP project for the BQ job. Defaults to the ambient credentials' project.")
+    lenses: Optional[Dict[str, List[str]]] = Field(default=None, description="{lens_name: [entity_schema type keys it includes]}. See KnowledgeGraphSearchResource's own field description.")
     inspection_asset_name: str = Field(default="knowledge_graph_search_tools", description="Asset key for the inspection asset reporting this server's configured settings.")
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name.")
     description: Optional[str] = Field(default=None, description="Asset description.")
@@ -689,6 +734,7 @@ class KnowledgeGraphSearchServerComponent(dg.Component, dg.Model, dg.Resolvable)
             snowflake_schema=self.snowflake_schema, snowflake_warehouse=self.snowflake_warehouse,
             databricks_host_env_var=self.databricks_host_env_var, databricks_token_env_var=self.databricks_token_env_var,
             databricks_http_path=self.databricks_http_path, bigquery_project_id=self.bigquery_project_id,
+            lenses=self.lenses,
         )
         resources: Dict[str, Any] = {self.resource_key: resource}
 
@@ -728,6 +774,8 @@ class KnowledgeGraphSearchServerComponent(dg.Component, dg.Model, dg.Resolvable)
                     mcp_env["KNOWLEDGE_GRAPH_SEARCH_DATABRICKS_HTTP_PATH"] = self.databricks_http_path
                 if self.bigquery_project_id:
                     mcp_env["KNOWLEDGE_GRAPH_SEARCH_BIGQUERY_PROJECT_ID"] = self.bigquery_project_id
+            if self.lenses:
+                mcp_env["KNOWLEDGE_GRAPH_SEARCH_LENSES"] = json.dumps(self.lenses)
             passthrough = [v for v in (
                 self.username_env_var, self.password_env_var,
                 self.snowflake_account_env_var if self.provider == "sql_tables" else None,
@@ -760,11 +808,11 @@ class KnowledgeGraphSearchServerComponent(dg.Component, dg.Model, dg.Resolvable)
                 "graph_name": MetadataValue.text(graph_name),
                 "tool_names": MetadataValue.json(["search_entities", "get_entity", "get_neighbors", "find_path", "top_entities"]),
                 "tool_descriptions": MetadataValue.json({
-                    "search_entities": "Fuzzy name/alias search over entities, optionally filtered by type. Includes entity_schema fields when configured.",
+                    "search_entities": "Fuzzy name/alias search over entities, optionally filtered by type and/or lens. Includes entity_schema fields when configured.",
                     "get_entity": "Exact-name lookup: an entity's attributes (incl. entity_schema fields), relations, and evidence.",
                     "get_neighbors": "Entities within N hops (<=3) of a given entity, optionally filtered by relation.",
                     "find_path": "Shortest path (<=6 hops) between two entities.",
-                    "top_entities": "Entities ranked by mention_count, optionally filtered by type.",
+                    "top_entities": "Entities ranked by mention_count, optionally filtered by type and/or lens.",
                 }),
             }
             if path_:
@@ -784,13 +832,16 @@ def build_mcp_server(resource: KnowledgeGraphSearchResource, server_name: str = 
     mcp = _Server(server_name)
 
     @mcp.tool()
-    def search_entities(query: str, type: Optional[str] = None) -> dict:
+    def search_entities(query: str, type: Optional[str] = None, lens: Optional[str] = None) -> dict:
         """Fuzzy name/alias search over entities. Returns {"entities": [{name, type, mention_count,
         aliases, fields}, ...]} on success; a failure raises a tool error. fields is set only when
         the source knowledge_graph_builder pipeline configured entity_schema for this entity's
         type (null otherwise) -- the validated, declared field values for that entity (e.g. a
-        Hypothesis's domain/confidence_level)."""
-        return _safe(resource.search_entities, query, type)
+        Hypothesis's domain/confidence_level). `lens` (a declared key in this server's own
+        `lenses`) narrows results to that lens's type subset -- 'any of these types', using the
+        exact same filtering as `type` (which may be combined with `lens` as long as `type` is
+        itself one of the lens's types)."""
+        return _safe(resource.search_entities, query, type, lens)
 
     @mcp.tool()
     def get_entity(name: str) -> dict:
@@ -820,9 +871,10 @@ def build_mcp_server(resource: KnowledgeGraphSearchResource, server_name: str = 
         return _safe(resource.find_path, source, target, max_hops)
 
     @mcp.tool()
-    def top_entities(type: Optional[str] = None) -> dict:
-        """Entities ranked by mention_count, optionally filtered by type. Returns {"entities": [...]}."""
-        return _safe(resource.top_entities, type)
+    def top_entities(type: Optional[str] = None, lens: Optional[str] = None) -> dict:
+        """Entities ranked by mention_count, optionally filtered by type and/or lens (same
+        narrowing rule as search_entities' own `lens`). Returns {"entities": [...]}."""
+        return _safe(resource.top_entities, type, lens)
 
     return mcp
 
@@ -869,8 +921,9 @@ def main(argv: Optional[List[str]] = None) -> None:
     KNOWLEDGE_GRAPH_SEARCH_MAX_RESULTS (default 50). provider='sql_tables':
     KNOWLEDGE_GRAPH_SEARCH_SQL_DIALECT, _OUTPUT_TABLE, _SNOWFLAKE_ACCOUNT_ENV_VAR/_USER_ENV_VAR/
     _PASSWORD_ENV_VAR/_DATABASE/_SCHEMA/_WAREHOUSE, _DATABRICKS_HOST_ENV_VAR/_TOKEN_ENV_VAR/
-    _HTTP_PATH, _BIGQUERY_PROJECT_ID."""
+    _HTTP_PATH, _BIGQUERY_PROJECT_ID. KNOWLEDGE_GRAPH_SEARCH_LENSES (JSON-encoded)."""
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(message)s")
+    lenses_env = os.environ.get("KNOWLEDGE_GRAPH_SEARCH_LENSES")
     resource = KnowledgeGraphSearchResource(
         provider=os.environ.get("KNOWLEDGE_GRAPH_SEARCH_PROVIDER", "networkx"),
         path=os.environ.get("KNOWLEDGE_GRAPH_SEARCH_PATH"),
@@ -894,6 +947,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         databricks_token_env_var=os.environ.get("KNOWLEDGE_GRAPH_SEARCH_DATABRICKS_TOKEN_ENV_VAR", "DATABRICKS_TOKEN"),
         databricks_http_path=os.environ.get("KNOWLEDGE_GRAPH_SEARCH_DATABRICKS_HTTP_PATH"),
         bigquery_project_id=os.environ.get("KNOWLEDGE_GRAPH_SEARCH_BIGQUERY_PROJECT_ID"),
+        lenses=(json.loads(lenses_env) if lenses_env else None),
     )
     build_mcp_server(resource).run(transport="stdio")
 

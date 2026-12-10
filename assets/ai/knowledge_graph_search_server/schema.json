@@ -198,6 +198,12 @@
       "label": "Bigquery Project Id",
       "description": "sql_tables + sql_dialect='bigquery': GCP project for the BQ job. Defaults to the ambient credentials' project.",
       "required": false
+    },
+    "lenses": {
+      "type": "object",
+      "label": "Lenses",
+      "description": "{lens_name: [entity_schema type keys it includes]}. See KnowledgeGraphSearchResource's own field description.",
+      "required": false
     }
   }
 }

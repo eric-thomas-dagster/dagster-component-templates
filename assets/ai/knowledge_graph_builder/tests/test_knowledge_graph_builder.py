@@ -278,6 +278,59 @@ def test_extract_llm_entity_schema_requires_method_llm_not_spacy(mod):
         mod._do_extract(_single_chunk_df(), {"method": "spacy", "entity_schema": _entity_schema()}, "doc_id", _Logger())
 
 
+# ─── extract: lens (narrows entity_schema to a declared type subset) ──────────────────────
+
+def test_extract_lens_requires_entity_schema(mod):
+    with pytest.raises(ValueError, match="`lens` requires `entity_schema`"):
+        mod._do_extract(_single_chunk_df(), {"method": "llm", "model": "x", "lens": "research"}, "doc_id", _Logger())
+
+
+def test_extract_lens_must_be_a_declared_key(mod):
+    with pytest.raises(ValueError, match="not a declared key in `lenses`"):
+        mod._do_extract(_single_chunk_df(), {
+            "method": "llm", "model": "x", "entity_schema": _entity_schema(), "lens": "nope",
+        }, "doc_id", _Logger())
+
+
+def test_extract_lens_rejects_a_type_not_in_entity_schema(mod):
+    with pytest.raises(ValueError, match="not declared in `entity_schema`"):
+        mod._do_extract(_single_chunk_df(), {
+            "method": "llm", "model": "x", "entity_schema": _entity_schema(),
+            "lenses": {"bad": ["NotAType"]}, "lens": "bad",
+        }, "doc_id", _Logger())
+
+
+def test_extract_lens_narrows_prompt_and_acts_as_closed_vocabulary(mod, monkeypatch):
+    captured_prompts = []
+
+    def fake_completion(model, messages, api_key, temperature):
+        captured_prompts.append(messages[0]["content"])
+        payload = [
+            # Both endpoints in-lens (lens always acts as closed_vocabulary, so BOTH subject_type
+            # and object_type must be declared keys, same as closed_vocabulary=True elsewhere) --
+            # kept, fields validated against the (narrowed) schema.
+            {"subject": "Hyp1", "subject_type": "Hypothesis", "relation": "r", "object": "Hyp2", "object_type": "Hypothesis",
+             "confidence": 0.9, "evidence": "e", "subject_fields": {"domain": "biology"}, "object_fields": {"domain": "chemistry"}},
+            # Out-of-lens type (Evidence is in entity_schema but not in this lens) -- dropped,
+            # the same way closed_vocabulary drops an undeclared type.
+            {"subject": "Evi1", "subject_type": "Evidence", "relation": "r", "object": "Hyp2", "object_type": "Hypothesis",
+             "confidence": 0.9, "evidence": "e"},
+        ]
+        return _FakeResponse(json.dumps(payload))
+
+    import litellm
+    monkeypatch.setattr(litellm, "completion", fake_completion)
+    out = mod._do_extract(_single_chunk_df(), {
+        "method": "llm", "model": "gpt-4o-mini", "entity_schema": _entity_schema(),
+        "lenses": {"hyp_only": ["Hypothesis"]}, "lens": "hyp_only",
+    }, "doc_id", _Logger())
+    assert len(out) == 1
+    assert out.iloc[0]["subject"] == "Hyp1"
+    assert "Hypothesis" in captured_prompts[0]
+    assert "Evidence" not in captured_prompts[0]  # the prompt's schema hint is narrowed to the lens
+    assert out.attrs["filter_counts"]["schema_violations"] == 1  # the Evidence triple's closed-vocabulary rejection
+
+
 def test_extract_llm_on_invalid_field_must_be_a_valid_value(mod):
     with pytest.raises(ValueError, match="on_invalid_field must be"):
         mod._do_extract(_single_chunk_df(), {"method": "llm", "model": "x", "entity_schema": _entity_schema(), "on_invalid_field": "bogus"}, "doc_id", _Logger())

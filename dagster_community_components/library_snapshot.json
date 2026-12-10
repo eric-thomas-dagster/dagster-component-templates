@@ -319255,7 +319255,7 @@
               "type": "string"
             }
           ],
-          "description": "Ordered list of {id, op, ...op-specific fields} dicts. Each step's `source:` names a prior step's id to read from; defaults to the immediately preceding step. The first step must be op='chunk'. Valid ops: 'chunk', 'extract' (method: llm|spacy; entity_schema: Optional[Dict] -- method='llm' only -- declared {TypeName: {fields: {field: {type, required?, values?}}}}, enforced on every extracted entity whose type matches a declared key (field types: string/number/boolean/enum); on_invalid_field: 'drop_field' (default)|'drop_entity'|'fail'; closed_vocabulary: bool, requires entity_schema, drops any triple whose type isn't declared), 'resolve' (embedding_similarity_threshold: Optional[float] cosine cutoff for near-duplicate name merging; review_margin: Optional[float], requires embedding_similarity_threshold -- logs every candidate pair whose cosine score falls within [threshold - review_margin, threshold + review_margin] to review_output_path, regardless of merge outcome, for human belongs/doesn't/can't-tell labeling and later calibration via the embedding_merge_calibration_check component; review_output_path: str, required when review_margin is set -- JSONL file path, appended to), 'detect_conflicts' (optional, between resolve and write_graph -- flags any (subject, relation) group that asserts more than one distinct object: timestamp_column: Optional[str] marks the newest object 'current' and the rest 'superseded', else the most-mentioned object is 'majority' and the rest 'minority'; min_support: int, default 1, mentions a competing object needs to count; on_conflict: 'annotate' (default, keeps every row, adds conflict_group_id/conflict_status/competing_objects columns) or 'drop_minority' (keeps only the winning row per group)), 'write_graph' (provider: networkx|neo4j|falkordb, sync_mode: upsert|replace_sources|replace_all, prune_missing_sources: bool -- unlike replace_sources, also deletes edges whose sources have vanished from this run entirely; refused when partitioned; provider='networkx's `path` is any fsspec URL, e.g. 's3://bucket/key.json', not only a local path). execution_mode='sql' instead requires exactly [extract, write_graph(provider=sql_tables)] -- see `execution_mode`.",
+          "description": "Ordered list of {id, op, ...op-specific fields} dicts. Each step's `source:` names a prior step's id to read from; defaults to the immediately preceding step. The first step must be op='chunk'. Valid ops: 'chunk', 'extract' (method: llm|spacy; entity_schema: Optional[Dict] -- method='llm' only -- declared {TypeName: {fields: {field: {type, required?, values?}}}}, enforced on every extracted entity whose type matches a declared key (field types: string/number/boolean/enum); on_invalid_field: 'drop_field' (default)|'drop_entity'|'fail'; closed_vocabulary: bool, requires entity_schema, drops any triple whose type isn't declared; lens: Optional[str], requires lenses: {lens_name: [entity_schema type keys]} also set -- narrows this step to just that lens's type subset, always as closed_vocabulary over it), 'resolve' (embedding_similarity_threshold: Optional[float] cosine cutoff for near-duplicate name merging; review_margin: Optional[float], requires embedding_similarity_threshold -- logs every candidate pair whose cosine score falls within [threshold - review_margin, threshold + review_margin] to review_output_path, regardless of merge outcome, for human belongs/doesn't/can't-tell labeling and later calibration via the embedding_merge_calibration_check component; review_output_path: str, required when review_margin is set -- JSONL file path, appended to), 'detect_conflicts' (optional, between resolve and write_graph -- flags any (subject, relation) group that asserts more than one distinct object: timestamp_column: Optional[str] marks the newest object 'current' and the rest 'superseded', else the most-mentioned object is 'majority' and the rest 'minority'; min_support: int, default 1, mentions a competing object needs to count; on_conflict: 'annotate' (default, keeps every row, adds conflict_group_id/conflict_status/competing_objects columns) or 'drop_minority' (keeps only the winning row per group)), 'write_graph' (provider: networkx|neo4j|falkordb, sync_mode: upsert|replace_sources|replace_all, prune_missing_sources: bool -- unlike replace_sources, also deletes edges whose sources have vanished from this run entirely; refused when partitioned; provider='networkx's `path` is any fsspec URL, e.g. 's3://bucket/key.json', not only a local path). execution_mode='sql' instead requires exactly [extract, write_graph(provider=sql_tables)] -- see `execution_mode`.",
           "title": "Steps"
         },
         "text_column": {
@@ -319347,6 +319347,19 @@
     "schema": {
       "additionalProperties": false,
       "properties": {
+        "api_key_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Api Key Env Var",
+          "ui:widget": "env_var"
+        },
         "asset_tags": {
           "anyOf": [
             {
@@ -319362,6 +319375,78 @@
           ],
           "default": null,
           "title": "Asset Tags"
+        },
+        "auto_discover": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Auto Discover"
+        },
+        "auto_link_candidate_pool": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 60,
+          "title": "Auto Link Candidate Pool"
+        },
+        "auto_link_max_links": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 10,
+          "title": "Auto Link Max Links"
+        },
+        "auto_link_min_similarity": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0.65,
+          "title": "Auto Link Min Similarity"
+        },
+        "auto_link_suggest_threshold": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0.65,
+          "title": "Auto Link Suggest Threshold"
+        },
+        "auto_link_z_min": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 1.75,
+          "title": "Auto Link Z Min"
         },
         "closed_vocabulary": {
           "anyOf": [
@@ -319392,6 +319477,65 @@
           "default": null,
           "title": "Description"
         },
+        "embed_api_key_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Embed Api Key Env Var",
+          "ui:widget": "env_var"
+        },
+        "embed_model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Embed Model"
+        },
+        "embed_provider": {
+          "anyOf": [
+            {
+              "enum": [
+                "sentence_transformers",
+                "openai",
+                "cohere",
+                "litellm"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "sentence_transformers",
+          "title": "Embed Provider"
+        },
+        "entity_filter": {
+          "anyOf": [
+            {
+              "enum": [
+                "basic",
+                "none"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "basic",
+          "title": "Entity Filter"
+        },
         "entity_schema": {
           "anyOf": [
             {
@@ -319410,6 +319554,24 @@
           ],
           "default": null,
           "title": "Entity Schema"
+        },
+        "entity_types": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Entity Types"
         },
         "graph_name": {
           "default": "knowledge_graph",
@@ -319438,6 +319600,27 @@
           "title": "Inspection Asset Name",
           "type": "string"
         },
+        "lenses": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Lenses"
+        },
         "mcp_server_resource_key": {
           "anyOf": [
             {
@@ -319449,6 +319632,42 @@
           ],
           "default": null,
           "title": "Mcp Server Resource Key"
+        },
+        "min_confidence": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0.0,
+          "title": "Min Confidence"
+        },
+        "min_entity_chars": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 3,
+          "title": "Min Entity Chars"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model"
         },
         "on_invalid_field": {
           "anyOf": [
@@ -319539,6 +319758,24 @@
           "default": "networkx",
           "title": "Provider"
         },
+        "relation_types": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Relation Types"
+        },
         "resource_key": {
           "default": "knowledge_graph_capture",
           "title": "Resource Key",
@@ -319587,6 +319824,23 @@
         "entity_schema",
         "closed_vocabulary",
         "on_invalid_field",
+        "lenses",
+        "model",
+        "api_key_env_var",
+        "entity_types",
+        "relation_types",
+        "entity_filter",
+        "min_entity_chars",
+        "min_confidence",
+        "auto_discover",
+        "embed_provider",
+        "embed_model",
+        "embed_api_key_env_var",
+        "auto_link_min_similarity",
+        "auto_link_candidate_pool",
+        "auto_link_z_min",
+        "auto_link_max_links",
+        "auto_link_suggest_threshold",
         "inspection_asset_name",
         "group_name",
         "description",
@@ -319877,6 +320131,27 @@
           "title": "Inspection Asset Name",
           "type": "string"
         },
+        "lenses": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Lenses"
+        },
         "max_results": {
           "anyOf": [
             {
@@ -320117,6 +320392,7 @@
         "databricks_token_env_var",
         "databricks_http_path",
         "bigquery_project_id",
+        "lenses",
         "inspection_asset_name",
         "group_name",
         "description",

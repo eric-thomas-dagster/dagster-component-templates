@@ -132,6 +132,7 @@ at the same `provider`/`path`/`uri`/`graph_name` so an agent can `capture_triple
 | `database` | `str` | `"neo4j"` | neo4j only: database name. |
 | `host` | `str` | `"localhost"` | falkordb only: Redis host. |
 | `port` | `int` | `6379` | falkordb only: Redis port. |
+| `api_key_env_var` | `str` | — | capture_text only: env var holding the model's API key. |
 
 ### Catalog metadata
 
@@ -141,6 +142,12 @@ at the same `provider`/`path`/`uri`/`graph_name` so an agent can `capture_triple
 | `description` | `str` | — | Asset description. |
 | `owners` | `List[str]` | — | Asset owners. |
 | `asset_tags` | `Dict[str, Any]` | — | Extra asset tags, applied to the inspection asset. |
+
+### Source / target
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `model` | `str` | — | capture_text only: litellm model string for live extraction. Required to use capture_text. |
 
 ### Other
 
@@ -154,6 +161,21 @@ at the same `provider`/`path`/`uri`/`graph_name` so an agent can `capture_triple
 | `entity_schema` | `Dict[str, Dict[str, Any]]` | — | Declared {TypeName: {fields: {field: {type, required?, values?}}}} schema, same shape as knowledge_graph_builder's extract.entity_schema -- configured INDEPENDENTLY, not shared with the batch pipeline. Validates capture_… _(full docs in schema.json + component README)_ |
 | `closed_vocabulary` | `bool` | `false` | Requires entity_schema. Rejects a capture whose subject_type/object_type isn't a declared entity_schema key. |
 | `on_invalid_field` | `Literal['drop_field', 'drop_entity', 'fail']` | `"drop_field"` | Governs a subject_fields/object_fields validation failure -- see KnowledgeGraphCaptureResource's own field description. |
+| `lenses` | `Dict[str, List[str]]` | — | {lens_name: [entity_schema type keys it includes]}. See KnowledgeGraphCaptureResource's own field description. |
+| `entity_types` | `List[str]` | — | capture_text only: closed-vocabulary hint for the extractor. |
+| `relation_types` | `List[str]` | — | capture_text only: closed-vocabulary hint for the extractor. |
+| `entity_filter` | `Literal['basic', 'none']` | `"basic"` | capture_text only: 'basic' drops noisy entities before writing. |
+| `min_entity_chars` | `int` | `3` | capture_text only, entity_filter='basic': minimum entity text length. |
+| `min_confidence` | `float` | `0.0` | capture_text only: drops an extracted triple below this confidence by default. |
+| `auto_discover` | `bool` | `false` | Runs auto-discovery after every successful capture -- see KnowledgeGraphCaptureResource's own field description. |
+| `embed_provider` | `Literal['sentence_transformers', 'openai', 'cohere', 'litel…` | `"sentence_transformers"` | auto_discover only: embedding provider for the similarity candidate channel. |
+| `embed_model` | `str` | — | auto_discover only: embedding model name. |
+| `embed_api_key_env_var` | `str` | — | auto_discover only: env var holding the embedding provider's API key. |
+| `auto_link_min_similarity` | `float` | `0.65` | auto_discover only: minimum cosine similarity to become an embedding-channel candidate. |
+| `auto_link_candidate_pool` | `int` | `60` | auto_discover only: max candidates considered from the embedding channel. |
+| `auto_link_z_min` | `float` | `1.75` | auto_discover only: per-call z-score admission floor -- see KnowledgeGraphCaptureResource's own field description for why this is a relative z-score, not a calibrated probability. |
+| `auto_link_max_links` | `int` | `10` | auto_discover only: hard cap on admitted links per call, best z-score first. |
+| `auto_link_suggest_threshold` | `float` | `0.65` | auto_discover only: raw-score floor for a candidate to appear as a suggestion when it didn't clear the z-floor. |
 | `inspection_asset_name` | `str` | `"knowledge_graph_capture_tools"` | Asset key for the inspection asset reporting this server's configured settings. |
 
 [//]: # (FIELDS:END)

@@ -454,6 +454,21 @@ class TavilyIngestionComponent(Component, Model, Resolvable):
         default="query",
         description="Column in the upstream DataFrame holding each row's search query text. Only used when `upstream_asset_key` is set.",
     )
+    query_template: Optional[str] = Field(
+        default=None,
+        description=(
+            "Build each upstream row's query from its columns instead of reading query_column, e.g. "
+            "'{symbol} stock news' over a DataFrame of symbols. Only used when `upstream_asset_key` is set."
+        ),
+    )
+    carry_columns: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Upstream columns copied onto every result row of that row's query (e.g. [symbol]), so results "
+            "join back to the upstream data on a real key instead of matching query text. Each carried value "
+            "is also part of doc_id, so one article found for two symbols lands as two rows."
+        ),
+    )
 
     search_depth: Literal["basic", "advanced", "fast", "ultra-fast"] = Field(
         default="basic",
@@ -857,6 +872,10 @@ class TavilyIngestionComponent(Component, Model, Resolvable):
         static_queries = [q.strip() for q in (self.queries or "").split(",") if q.strip()]
         upstream_asset_key = self.upstream_asset_key
         query_column = self.query_column
+        query_template = self.query_template
+        carry_columns = list(self.carry_columns or [])
+        if carry_columns and not upstream_asset_key:
+            raise ValueError("TavilyIngestionComponent: carry_columns needs upstream_asset_key (columns are copied from the upstream rows).")
         search_depth = self.search_depth
         max_results = self.max_results
         topic = self.topic
@@ -957,24 +976,41 @@ class TavilyIngestionComponent(Component, Model, Resolvable):
             resp.raise_for_status()
             return resp.json()
 
+        carry_by_query: Dict[str, Dict[str, Any]] = {}
+
         def _build_query_list(context, input_df):
             queries = list(static_queries)
+            carry_by_query.clear()
             if upstream_asset_key:
                 if input_df is None:
                     raise ValueError(
                         f"TavilyIngestionComponent: upstream_asset_key={upstream_asset_key!r} is set "
                         "but no upstream input was provided."
                     )
+                if query_template:
+                    for rec in input_df.to_dict(orient="records"):
+                        try:
+                            v = query_template.format(**rec).strip()
+                        except KeyError as e:
+                            raise ValueError(
+                                f"TavilyIngestionComponent: query_template refers to column {e} that the upstream "
+                                f"DataFrame doesn't have. Available columns: {list(input_df.columns)}"
+                            ) from None
+                        if v and v not in queries:
+                            queries.append(v)
+                            carry_by_query[v] = {c: rec.get(c) for c in carry_columns}
+                    return queries
                 if query_column not in input_df.columns:
                     raise ValueError(
                         f"TavilyIngestionComponent: query_column={query_column!r} not found in the "
                         f"upstream DataFrame from {upstream_asset_key!r}. Available columns: "
                         f"{list(input_df.columns)}"
                     )
-                for v in input_df[query_column].dropna().tolist():
-                    v = str(v).strip()
+                for rec in input_df.dropna(subset=[query_column]).to_dict(orient="records"):
+                    v = str(rec[query_column]).strip()
                     if v and v not in queries:
                         queries.append(v)
+                        carry_by_query[v] = {c: rec.get(c) for c in carry_columns}
             return queries
 
         def _make_tavily_resource(context, queries, api_key):
@@ -988,15 +1024,18 @@ class TavilyIngestionComponent(Component, Model, Resolvable):
                     data = _run_search(api_key, query)
                     answer = data.get("answer")
                     fetched_at = dt.datetime.now(dt.timezone.utc).isoformat()
+                    carried = carry_by_query.get(query, {})
                     for r in data.get("results", []) or []:
                         result_id = r.get("id")
                         url = r.get("url")
                         content = r.get("content") or ""
+                        base_id = result_id or url or hashlib.sha256((query + content).encode("utf-8")).hexdigest()
                         row = {
+                            **carried,
                             # Document source contract (shared by every document-source
                             # ingestion component feeding document_chunker): doc_id/
                             # content/title/url/source_type/updated_at/content_hash.
-                            "doc_id": result_id or url or hashlib.sha256((query + content).encode("utf-8")).hexdigest(),
+                            "doc_id": base_id + "".join(f"|{carried[c]}" for c in carry_columns if c in carried),
                             "source_type": "tavily",
                             "updated_at": fetched_at,
                             "content_hash": hashlib.sha256(content.encode("utf-8")).hexdigest(),

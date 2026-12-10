@@ -33,6 +33,19 @@ to persist directly to any dlt-supported destination. See `../DESTINATIONS.md`.
 | `include_answer` | optional | `none` (default) / `basic` / `advanced` -- Tavily-generated LLM answer per query |
 | `include_raw_content` | optional | `none` (default) / `markdown` / `text` -- full page content per result |
 
+## Per-row queries that join back
+
+Upstream rows don't need a ready-made query column. `query_template` builds each query from the row's columns, and `carry_columns` copies chosen columns onto every result of that row's query. The results then join back to the upstream data on a real key:
+
+```yaml
+upstream_asset_key: daily_signals        # one row per symbol
+query_template: "{symbol} stock news"
+carry_columns: [symbol]
+topic: news
+```
+
+Every result row has a `symbol` column. If the same article comes back for two symbols, it lands as two rows, because the carried value is part of `doc_id`. Use `top_n_per_group` (group by `symbol`, sort by `score`) to keep the best few per symbol. The full chain is in `technical_indicators`' README.
+
 ## Re-running without duplicating rows
 
 `write_disposition` (default `"replace"`) controls what a rerun does to the destination table: `"replace"` (default) makes each run's search fully replace the table -- the right default, since dlt's own default (`"append"`) has no notion of a previous run's results going stale and keeps adding another full copy of every result on top of the last. `"merge"` upserts keyed on `doc_id` (the Tavily result id, falling back to the URL or a content hash) instead, keeping results from a prior run this run didn't re-return. `"append"` is the old behavior, kept as an explicit opt-in for a deliberate historical log of every search.
@@ -94,7 +107,7 @@ As a safety net independent of `write_disposition`, the returned DataFrame is al
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -112,6 +125,8 @@ As a safety net independent of `write_disposition`, the returned DataFrame is al
 | `queries` | `str` | — | Comma-separated list of search queries to run, e.g. 'dagster asset checks, snowflake dynamic tables'. Set this, `upstream_asset_key`, or both -- at least one is required. |
 | `upstream_asset_key` | `Union[str, List[str]]` | — | Optional upstream asset providing a DataFrame with one search query per row (column named by `query_column`). Combined with `queries` when both are set (deduplicated, order preserved: static queries first). |
 | `query_column` | `str` | `"query"` | Column in the upstream DataFrame holding each row's search query text. Only used when `upstream_asset_key` is set. |
+| `query_template` | `str` | — | Build each upstream row's query from its columns instead of reading query_column, e.g. '{symbol} stock news' over a DataFrame of symbols. Only used when `upstream_asset_key` is set. |
+| `carry_columns` | `List[str]` | — | Upstream columns copied onto every result row of that row's query (e.g. [symbol]), so results join back to the upstream data on a real key instead of matching query text. Each carried value is also part of doc_id, so one… _(full docs in schema.json + component README)_ |
 | `search_depth` | `Literal['basic', 'advanced', 'fast', 'ultra-fast']` | `"basic"` | Tavily search depth. 'basic' (default) and 'fast'/'ultra-fast' cost 1 API credit per query; 'advanced' costs 2 credits but returns more relevant, better-ranked results. 'ultra-fast' returns one summary result per URL ins… _(full docs in schema.json + component README)_ |
 | `max_results` | `int` | `10` | Maximum number of results Tavily returns per query (0-20). |
 | `include_answer` | `Literal['none', 'basic', 'advanced']` | `"none"` | Have Tavily generate an LLM answer summarizing each query's results. 'basic' for a quick answer, 'advanced' for a more detailed one. When set, the answer is duplicated into an `answer` column on every row from that query… _(full docs in schema.json + component README)_ |

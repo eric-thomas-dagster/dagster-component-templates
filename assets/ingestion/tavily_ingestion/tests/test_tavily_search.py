@@ -173,3 +173,37 @@ def test_upstream_asset_key_missing_query_column_raises(mod, monkeypatch):
     tavily_asset = component.build_defs(context=None).assets[0]
     with pytest.raises(Exception, match="query_column"):
         dg.materialize([search_terms, tavily_asset])
+
+
+def test_query_template_and_carry_columns_tag_results_with_the_upstream_key(mod, monkeypatch):
+    monkeypatch.setenv("TAVILY_API_KEY", "test-key")
+    install_fake_tavily_search(monkeypatch, lambda url, headers, payload: _two_result_responder(None, headers, payload))
+    fake_pipeline = install_fake_dlt(monkeypatch, mod, consume=True)
+
+    @dg.asset(key=dg.AssetKey("watchlist"))
+    def watchlist():
+        return pd.DataFrame({"symbol": ["AAPL", "NVDA", "AAPL"], "sector": ["tech", "semis", "tech"]})
+
+    component = _build(mod, queries="", upstream_asset_key="watchlist", query_template="{symbol} stock news",
+                       carry_columns=["symbol"])
+    dg.materialize([watchlist, component.build_defs(context=None).assets[0]])
+
+    rows = fake_pipeline.captured_rows
+    assert {(r["symbol"], r["query"]) for r in rows} == {("AAPL", "AAPL stock news"), ("NVDA", "NVDA stock news")}
+    assert len(rows) == 4                                         # duplicate AAPL row searched once
+    assert len({r["doc_id"] for r in rows}) == 4                  # same URL under two symbols -> two docs
+    assert "sector" not in rows[0]
+
+
+def test_query_template_unknown_column_is_a_clear_error(mod, monkeypatch):
+    monkeypatch.setenv("TAVILY_API_KEY", "test-key")
+    install_fake_dlt(monkeypatch, mod)
+
+    @dg.asset(key=dg.AssetKey("watchlist"))
+    def watchlist():
+        return pd.DataFrame({"symbol": ["AAPL"]})
+
+    component = _build(mod, queries="", upstream_asset_key="watchlist", query_template="{ticker} news")
+    result = dg.materialize([watchlist, component.build_defs(context=None).assets[0]], raise_on_error=False)
+    msg = result.get_step_failure_events()[0].event_specific_data.error.cause.message
+    assert "'ticker'" in msg and "symbol" in msg

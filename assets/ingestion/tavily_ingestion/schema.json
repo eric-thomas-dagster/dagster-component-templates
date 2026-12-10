@@ -145,7 +145,8 @@
       ],
       "label": "On Schema Change",
       "description": "What to do when incoming data's shape differs from the destination table's established schema (new columns, or a column's data type changing). 'allow_all' (default, today's behavior): accept any change. 'allow_new_columns': accept new columns, but reject (fail the run) a column whose data type would change. 'block_all': reject both new columns and data type changes. A resource's own first materialization can always create its initial schema in every mode -- 'block_all' only locks down an ALREADY-established table's columns/types. A rejected change fails the run with a clear error naming the table and column -- it is never silently dropped.",
-      "required": false
+      "required": false,
+      "default": "allow_all"
     },
     "exclude_columns": {
       "type": "array",
@@ -657,7 +658,8 @@
       "type": "string",
       "label": "Partition Cron Fmt",
       "description": "strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule.",
-      "required": false
+      "required": false,
+      "default": "%Y-%m-%d"
     },
     "partition_end_offset": {
       "x-dagster-group": "partitions",
@@ -697,7 +699,7 @@
       "label": "Retry Policy Backoff",
       "description": "Backoff strategy.",
       "required": false,
-      "default": "exponential",
+      "default": "fixed",
       "enum": [
         "exponential",
         "linear"
@@ -720,6 +722,22 @@
       ],
       "label": "Write Disposition",
       "description": "dlt write disposition for the destination table. 'replace' (default): each run's search fully replaces the table. dlt's own default is 'append', which has no notion of a previous run's rows becoming stale -- every re-run keeps adding another full copy of every result on top of the last (a real, previously-shipped bug: row_count doubled on every rerun of the same queries, with no way to tell the loads apart downstream). 'merge': upserts keyed on `doc_id` (the Tavily result id, falling back to the URL or a content hash) -- keeps results from a prior run this run didn't re-return, unlike 'replace' which drops them. 'append': the old behavior, kept as an explicit opt-in for anyone who deliberately wants a historical log of every search rather than current-state results.",
+      "required": false,
+      "default": "replace"
+    },
+    "query_template": {
+      "type": "string",
+      "label": "Query Template",
+      "description": "Build each upstream row's query from its columns instead of reading query_column, e.g. '{symbol} stock news' over a DataFrame of symbols. Only used when `upstream_asset_key` is set.",
+      "required": false
+    },
+    "carry_columns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Carry Columns",
+      "description": "Upstream columns copied onto every result row of that row's query (e.g. [symbol]), so results join back to the upstream data on a real key instead of matching query text. Each carried value is also part of doc_id, so one article found for two symbols lands as two rows.",
       "required": false
     }
   },

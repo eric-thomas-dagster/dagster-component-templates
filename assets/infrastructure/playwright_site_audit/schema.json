@@ -1,0 +1,361 @@
+{
+  "component_type": "dagster_community_components.PlaywrightSiteAuditComponent",
+  "description": "Audit a website in a real headless browser (Playwright): crawl JS-rendered pages, find broken pages and links, dead ends, slow pages, console and JS errors, mixed content, redirect chains, SEO and accessibility issues (optionally a full axe-core scan), and run scripted multi-step user journeys across emulated devices with screenshots, traces and videos. Findings land as a DataFrame with asset checks.",
+  "summary": "Browser-based site crawl, link check and user-journey tests with Playwright.",
+  "category": "infrastructure",
+  "icon": "Globe",
+  "tags": [
+    "playwright",
+    "browser",
+    "testing",
+    "monitoring",
+    "seo",
+    "accessibility",
+    "links"
+  ],
+  "x-dagster-io": {
+    "outputs": {
+      "type": "dataframe",
+      "description": "One row per finding: type, severity, url, source_url, status, detail, journey, device, step, screenshot, trace. Optional second asset (pages_asset_name): one row per crawled page with status and timings."
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Name of the asset this component creates (one row per finding).",
+      "required": true
+    },
+    "start_urls": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Start Urls",
+      "description": "Where crawling starts; the first is also the base for relative journey goto steps.",
+      "required": true
+    },
+    "crawl": {
+      "type": "boolean",
+      "label": "Crawl",
+      "description": "Crawl and link-check the site. Off: run journeys only.",
+      "required": false,
+      "default": true
+    },
+    "max_pages": {
+      "type": "integer",
+      "label": "Max Pages",
+      "description": "Most pages the crawl opens in the browser.",
+      "required": false,
+      "default": 100
+    },
+    "max_depth": {
+      "type": "integer",
+      "label": "Max Depth",
+      "description": "Most clicks away from a start URL the crawl goes.",
+      "required": false,
+      "default": 5
+    },
+    "same_origin_only": {
+      "type": "boolean",
+      "label": "Same Origin Only",
+      "description": "Only open pages on the start URLs' origins (links elsewhere are still checked).",
+      "required": false,
+      "default": true
+    },
+    "include_patterns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Include Patterns",
+      "description": "If set, only crawl URLs matching one of these regexes.",
+      "required": false
+    },
+    "exclude_patterns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Exclude Patterns",
+      "description": "Never open or check URLs matching these regexes (e.g. logout, /admin, \\?sort=).",
+      "required": false
+    },
+    "sitemap_url": {
+      "type": "string",
+      "label": "Sitemap Url",
+      "description": "Also seed the crawl from this sitemap.xml (sitemap indexes are followed one level).",
+      "required": false
+    },
+    "respect_robots_txt": {
+      "type": "boolean",
+      "label": "Respect Robots Txt",
+      "description": "Skip pages robots.txt disallows for robots_user_agent.",
+      "required": false,
+      "default": false
+    },
+    "robots_user_agent": {
+      "type": "string",
+      "label": "Robots User Agent",
+      "description": "User agent matched against robots.txt rules.",
+      "required": false,
+      "default": "*"
+    },
+    "check_links": {
+      "type": "boolean",
+      "label": "Check Links",
+      "description": "Check every link seen but not opened with a direct HTTP request.",
+      "required": false,
+      "default": true
+    },
+    "check_external_links": {
+      "type": "boolean",
+      "label": "Check External Links",
+      "description": "Include links to other sites in the link check.",
+      "required": false,
+      "default": true
+    },
+    "max_link_checks": {
+      "type": "integer",
+      "label": "Max Link Checks",
+      "description": "Upper bound on direct link checks per run.",
+      "required": false,
+      "default": 500
+    },
+    "page_checks": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Page Checks",
+      "description": "`f\"Extra checks on every crawled page. Valid: {', '.join(PAGE_CHECKS)}.\"`",
+      "required": false,
+      "default": [
+        "seo",
+        "accessibility",
+        "mixed_content",
+        "redirects",
+        "performance"
+      ]
+    },
+    "require_canonical": {
+      "type": "boolean",
+      "label": "Require Canonical",
+      "description": "seo: report pages without a canonical link.",
+      "required": false,
+      "default": false
+    },
+    "axe_script_path": {
+      "type": "string",
+      "label": "Axe Script Path",
+      "description": "accessibility: path to a local axe-core build (axe.min.js) to run a full WCAG scan on every page.",
+      "required": false
+    },
+    "crawl_device": {
+      "type": "string",
+      "label": "Crawl Device",
+      "description": "Emulate this Playwright device while crawling (e.g. 'iPhone 14'). Default: desktop.",
+      "required": false
+    },
+    "journey_devices": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Journey Devices",
+      "description": "Run every journey once per device (Playwright device names, e.g. ['Desktop Chrome', 'iPhone 14', 'Pixel 7']). A journey's own `devices` wins.",
+      "required": false
+    },
+    "browser": {
+      "type": "string",
+      "enum": [
+        "chromium",
+        "firefox",
+        "webkit"
+      ],
+      "label": "Browser",
+      "description": "Browser engine (install it once with `python -m playwright install <browser>`).",
+      "required": false,
+      "default": "chromium"
+    },
+    "headless": {
+      "type": "boolean",
+      "label": "Headless",
+      "description": "Run without a visible window.",
+      "required": false,
+      "default": true
+    },
+    "locale": {
+      "type": "string",
+      "label": "Locale",
+      "description": "Browser locale, e.g. de-DE, to audit a localized site.",
+      "required": false
+    },
+    "timezone_id": {
+      "type": "string",
+      "label": "Timezone Id",
+      "description": "Browser time zone, e.g. Europe/Berlin.",
+      "required": false
+    },
+    "wait_until": {
+      "type": "string",
+      "enum": [
+        "load",
+        "domcontentloaded",
+        "networkidle",
+        "commit"
+      ],
+      "label": "Wait Until",
+      "description": "When a navigation counts as done. 'networkidle' waits for JS-heavy pages but can hang on sites that poll.",
+      "required": false,
+      "default": "load"
+    },
+    "settle_ms": {
+      "type": "integer",
+      "label": "Settle Ms",
+      "description": "Extra wait after each navigation or click, for client-side rendering.",
+      "required": false,
+      "default": 300
+    },
+    "page_timeout_ms": {
+      "type": "integer",
+      "label": "Page Timeout Ms",
+      "description": "Timeout for a page load or a journey step (a step's timeout_ms wins).",
+      "required": false,
+      "default": 30000
+    },
+    "link_timeout_ms": {
+      "type": "integer",
+      "label": "Link Timeout Ms",
+      "description": "Timeout for each direct link check.",
+      "required": false,
+      "default": 15000
+    },
+    "slow_page_ms": {
+      "type": "integer",
+      "label": "Slow Page Ms",
+      "description": "Pages slower than this are reported as slow_page.",
+      "required": false,
+      "default": 5000
+    },
+    "block_resource_types": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Block Resource Types",
+      "description": "Don't load these resource types (e.g. [image, media, font]) -- a faster link crawl.",
+      "required": false
+    },
+    "dialogs": {
+      "type": "string",
+      "enum": [
+        "accept",
+        "dismiss",
+        "ignore"
+      ],
+      "label": "Dialogs",
+      "description": "What to do with alert/confirm/prompt dialogs.",
+      "required": false,
+      "default": "accept"
+    },
+    "report_js_errors": {
+      "type": "boolean",
+      "label": "Report Js Errors",
+      "description": "Report console errors and uncaught JS exceptions.",
+      "required": false,
+      "default": true
+    },
+    "storage_state_path": {
+      "type": "string",
+      "label": "Storage State Path",
+      "description": "Playwright storage-state JSON (cookies/local storage) to audit as a logged-in user.",
+      "required": false
+    },
+    "http_username_env_var": {
+      "type": "string",
+      "label": "Http Username Env Var",
+      "description": "HTTP basic-auth user (e.g. a password-protected staging site).",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "http_password_env_var": {
+      "type": "string",
+      "label": "Http Password Env Var",
+      "description": "HTTP basic-auth password.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "extra_http_headers": {
+      "type": "object",
+      "label": "Extra Http Headers",
+      "description": "Headers sent with every request. A value 'env:VAR' is read from that env var.",
+      "required": false
+    },
+    "user_agent": {
+      "type": "string",
+      "label": "User Agent",
+      "description": "Custom User-Agent, e.g. to identify the audit in your logs.",
+      "required": false
+    },
+    "ignore_https_errors": {
+      "type": "boolean",
+      "label": "Ignore Https Errors",
+      "description": "Allow self-signed / invalid certificates (staging sites).",
+      "required": false,
+      "default": false
+    },
+    "artifacts_dir": {
+      "type": "string",
+      "label": "Artifacts Dir",
+      "description": "Where screenshots, traces, videos and downloads go. Failed journey steps always get a screenshot here when set.",
+      "required": false
+    },
+    "screenshot_all_pages": {
+      "type": "boolean",
+      "label": "Screenshot All Pages",
+      "description": "Full-page screenshot of every crawled page (needs artifacts_dir).",
+      "required": false,
+      "default": false
+    },
+    "trace_on_failure": {
+      "type": "boolean",
+      "label": "Trace On Failure",
+      "description": "Save a Playwright trace for each failed journey (needs artifacts_dir); open it with `playwright show-trace`.",
+      "required": false,
+      "default": true
+    },
+    "record_video": {
+      "type": "boolean",
+      "label": "Record Video",
+      "description": "Record a video of every journey (needs artifacts_dir).",
+      "required": false,
+      "default": false
+    },
+    "pages_asset_name": {
+      "type": "string",
+      "label": "Pages Asset Name",
+      "description": "If set, also create this asset: one row per crawled page with status, timings (TTFB, DCL, LCP) and links.",
+      "required": false
+    },
+    "asset_checks": {
+      "type": "boolean",
+      "label": "Asset Checks",
+      "description": "Add asset checks: no_broken_links, journeys_pass (ERROR); no_js_errors, no_a11y_issues (WARN).",
+      "required": false,
+      "default": true
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Asset group name.",
+      "required": false
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false
+    }
+  }
+}

@@ -1,0 +1,9 @@
+type: dagster_community_components.TechnicalIndicatorsComponent
+attributes:
+  asset_name: daily_signals
+  upstream_asset_key: market_bars          # e.g. a market_data_ingestion asset
+  sma_windows: [20, 50]                    # 20/50 drive golden_cross / death_cross
+  rsi_period: 14
+  breakout_lookback: 20
+  chart_dir: ./charts                      # one PNG per symbol, path in chart_path
+  group_name: trading

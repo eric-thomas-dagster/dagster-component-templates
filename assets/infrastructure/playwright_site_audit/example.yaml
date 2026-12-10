@@ -1,0 +1,29 @@
+type: dagster_community_components.PlaywrightSiteAuditComponent
+attributes:
+  asset_name: website_audit
+  pages_asset_name: website_pages
+  start_urls: [https://www.example.com/]
+  sitemap_url: https://www.example.com/sitemap.xml
+  max_pages: 200
+  exclude_patterns: ["/logout", "\\?sort="]
+  artifacts_dir: ./audit_artifacts
+  journey_devices: [Desktop Chrome, iPhone 14]
+  journeys:
+    - name: signup
+      steps:
+        - goto: /pricing
+        - click_text: Start free trial
+        - fill: "#email"
+          value_env: AUDIT_TEST_EMAIL
+        - click: "button[type=submit]"
+        - expect_url: /welcome
+        - expect_text: Check your inbox
+    - name: search
+      steps:
+        - goto: /
+        - fill: "input[type=search]"
+          value: dagster
+        - press: Enter
+        - expect_count: ".search-result"
+          count: 10
+  group_name: monitoring

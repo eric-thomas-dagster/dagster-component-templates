@@ -160,6 +160,25 @@ Added to the `attributes:` of the knowledge_graph_builder YAML above:
   nodes exist than expected. `review_margin` + `review_output_path` log
   uncertain-band candidate pairs for human calibration review -- see
   "Calibrating the embedding-similarity threshold" below.
+- **`detect_conflicts`** (optional, between `resolve` and `write_graph`):
+  groups triples by `(subject, relation)` and flags any group asserting
+  more than one distinct `object` -- two sources disagreeing about the
+  same fact -- instead of silently writing whichever triple happened to be
+  extracted. `write_graph` already keys edges on the full `(subject,
+  relation, object)`, so disagreeing triples already coexist as separate
+  edges today; this op is what tells a consumer they disagree.
+  `timestamp_column` (optional): the object with the latest value wins
+  (`conflict_status: current`), the rest are `superseded`. Without it, the
+  most-mentioned object wins (`majority`/`minority`). A group with one
+  object is `sole`. `min_support` (default 1) ignores a competing object
+  with too few mentions to count as a real conflict. `on_conflict:
+  annotate` (default, keeps every row, adds `conflict_group_id`/
+  `conflict_status`/`competing_objects` columns) or `drop_minority` (keeps
+  only the winning row per group). `write_graph` persists these three
+  columns onto the edge itself when the step ran, and reports
+  `conflict_groups_count`/`conflicting_edges_count` in its materialization
+  metadata; `knowledge_graph_search_server`'s `get_entity` surfaces them on
+  every relation it returns.
 - **`write_graph`**: `provider: networkx` (a local JSON file), `neo4j`, or
   `falkordb`. `sync_mode`: `upsert` (default), `replace_sources` (also
   removes triples whose source rows are in this run but that this run no

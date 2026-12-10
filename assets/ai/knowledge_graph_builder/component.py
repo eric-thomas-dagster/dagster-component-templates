@@ -53,6 +53,27 @@ Op coverage:
                 by an LLM adjudication call per candidate pair before
                 merging. `min_mentions` drops entities (and their triples)
                 seen fewer times than this across the whole run.
+- detect_conflicts: optional, goes between resolve and write_graph. Groups
+                triples by (subject, relation) and flags any group that
+                asserts more than one distinct object -- two sources
+                disagreeing about the same fact -- instead of silently
+                writing whichever triple happened to be extracted.
+                write_graph already keys edges on the full (subject,
+                relation, object), so disagreeing triples already coexist as
+                separate edges today; this op is what tells you they
+                disagree. `timestamp_column` (optional): the most recent
+                object per group is marked 'current', older ones
+                'superseded'. Without it, the most-mentioned object is
+                'majority', the rest 'minority'. A group with one object is
+                'sole'. `min_support` (default 1) ignores a competing object
+                with fewer than this many mentions. `on_conflict`:
+                'annotate' (default, keeps every row, adds
+                conflict_group_id/conflict_status/competing_objects
+                columns) or 'drop_minority' (keeps only the winning object
+                per group). write_graph persists these three columns onto
+                the edge itself when present, and reports
+                conflict_groups_count/conflicting_edges_count in its
+                materialization metadata.
 - write_graph:  provider='networkx' (a JSON file at `path`, any fsspec URL --
                 's3://bucket/key.json', 'file:///...', or a plain local path,
                 so the graph store can live on S3/GCS/etc on Dagster+ Hybrid,
@@ -1620,6 +1641,137 @@ def _do_resolve(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
     return out
 
 
+# ─── conflict detection (op: detect_conflicts) ──────────────────────────────────────────────
+
+def _do_detect_conflicts(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
+    """Groups triples by (subject, relation) and flags any group asserting more than one distinct
+    object -- two sources disagreeing about the same fact (e.g. two support tickets naming a
+    different region for the same customer) -- instead of silently keeping whichever triple
+    happened to be extracted. write_graph already keys edges on the full (subject, relation,
+    object), so disagreeing triples already coexist as separate edges today; this op is what
+    marks them as disagreeing, so a consumer (knowledge_graph_search_server, an agent) can see it
+    instead of picking one at random.
+
+    `timestamp_column` (optional): a column holding when each row's source was authored/updated,
+    parsed with `pandas.to_datetime`. When set, the object with the latest timestamp in a
+    conflicting group is marked 'current' and every other distinct object in that group is
+    'superseded'. Without it (or when no row in the group has a parseable timestamp), the
+    most-mentioned object is 'majority' and the rest are 'minority' (ties keep the first-seen
+    object as the winner). A group with exactly one distinct object (after `min_support`
+    filtering) is 'sole' -- today's implicit behavior, now labeled explicitly.
+
+    `min_support` (default 1): a competing object needs at least this many mentions within its
+    group to count toward whether the group conflicts at all. A group where every other object
+    falls below this is still 'sole' -- raise this to ignore a single noisy extraction outvoted
+    by everything else, without dropping it from the graph entirely (it's still written, with
+    whatever status the group resolves to, just excluded from the support tally).
+
+    `on_conflict`: 'annotate' (default) keeps every row and adds the three columns below.
+    'drop_minority' instead keeps only the winning ('sole'/'current'/'majority') rows per group
+    and drops the rest -- use this when write_graph should only ever store one answer per
+    (subject, relation), at the cost of losing the disagreement itself from the graph.
+
+    Added columns: `conflict_group_id` (stable sha256 of the normalized subject+relation, so
+    write_graph's edge upsert sees the same id across runs), `conflict_status` ('sole' | 'current'
+    | 'superseded' | 'majority' | 'minority'), `competing_objects` (list of the OTHER distinct
+    objects in this row's group, each `{object, mention_count, status}` -- empty for 'sole').
+    """
+    required = ("subject", "relation", "object")
+    for col in required:
+        if col not in df.columns:
+            raise ValueError(f"detect_conflicts op: column {col!r} not in upstream columns: {list(df.columns)}")
+
+    timestamp_column = step.get("timestamp_column")
+    min_support = int(step.get("min_support", 1))
+    on_conflict = step.get("on_conflict", "annotate")
+    if on_conflict not in ("annotate", "drop_minority"):
+        raise ValueError(f"detect_conflicts op: on_conflict must be 'annotate' or 'drop_minority', got {on_conflict!r}")
+    if timestamp_column is not None and timestamp_column not in df.columns:
+        raise ValueError(f"detect_conflicts op: timestamp_column={timestamp_column!r} not in upstream columns: {list(df.columns)}")
+
+    work = df.reset_index(drop=True).copy()
+    if work.empty:
+        work["conflict_group_id"] = pd.Series(dtype="object")
+        work["conflict_status"] = pd.Series(dtype="object")
+        work["competing_objects"] = pd.Series(dtype="object")
+        work.attrs["stats"] = {"conflict_groups": 0, "conflicting_edges": 0, "dropped_minority_rows": 0}
+        if "entities" in df.attrs:
+            work.attrs["entities"] = df.attrs["entities"]
+        return work
+
+    # (normalized subject, normalized relation) -> {rows: [row index,...], object_counts: {object: n},
+    # object_latest_ts: {object: Timestamp}}
+    groups: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    for i, row in work.iterrows():
+        gk = (_normalize_entity_key(row["subject"]), _normalize_entity_key(row["relation"]))
+        g = groups.setdefault(gk, {"rows": [], "object_counts": {}, "object_latest_ts": {}})
+        g["rows"].append(i)
+        obj = row["object"]
+        g["object_counts"][obj] = g["object_counts"].get(obj, 0) + 1
+        if timestamp_column is not None:
+            ts = pd.to_datetime(row.get(timestamp_column), errors="coerce", utc=True)
+            if pd.notna(ts):
+                prev = g["object_latest_ts"].get(obj)
+                if prev is None or ts > prev:
+                    g["object_latest_ts"][obj] = ts
+
+    statuses: List[Optional[str]] = [None] * len(work)
+    competing: List[Any] = [None] * len(work)
+    group_id_col: List[Optional[str]] = [None] * len(work)
+    conflict_groups = 0
+    conflicting_edges = 0
+
+    for gk, g in groups.items():
+        gid = _sha256(f"{gk[0]}\x1f{gk[1]}")[:16]
+        object_counts = g["object_counts"]
+        qualifying = {o: c for o, c in object_counts.items() if c >= min_support}
+
+        if len(qualifying) <= 1:
+            for i in g["rows"]:
+                statuses[i], competing[i], group_id_col[i] = "sole", [], gid
+            continue
+
+        conflict_groups += 1
+        latest_ts = g["object_latest_ts"]
+        if timestamp_column is not None and latest_ts:
+            winner = max(latest_ts, key=lambda o: latest_ts[o])
+            winner_status, loser_status = "current", "superseded"
+        else:
+            winner = max(qualifying, key=lambda o: qualifying[o])
+            winner_status, loser_status = "majority", "minority"
+
+        for i in g["rows"]:
+            obj = work.at[i, "object"]
+            group_id_col[i] = gid
+            if obj == winner:
+                statuses[i] = winner_status
+            else:
+                statuses[i] = loser_status
+                conflicting_edges += 1
+            competing[i] = [
+                {"object": o, "mention_count": c, "status": (winner_status if o == winner else loser_status)}
+                for o, c in object_counts.items() if o != obj
+            ]
+
+    work["conflict_group_id"] = group_id_col
+    work["conflict_status"] = statuses
+    work["competing_objects"] = competing
+
+    dropped = 0
+    if on_conflict == "drop_minority":
+        before = len(work)
+        work = work[work["conflict_status"].isin(("sole", "current", "majority"))].reset_index(drop=True)
+        dropped = before - len(work)
+
+    work.attrs["stats"] = {
+        "conflict_groups": conflict_groups, "conflicting_edges": conflicting_edges,
+        "dropped_minority_rows": dropped,
+    }
+    if "entities" in df.attrs:
+        work.attrs["entities"] = df.attrs["entities"]
+    return work
+
+
 # ─── graph store I/O (networkx / neo4j / falkordb) ────────────────────────────────────────
 
 def _edge_key(subject: str, relation: str, obj: str) -> str:
@@ -1825,10 +1977,14 @@ def _do_write_graph(df: pd.DataFrame, step: dict, id_column: str, context, parti
     edges: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
     nodes: Dict[str, Dict[str, Any]] = {}
     source_ids_this_run: set = set()
+    has_conflict_cols = "conflict_status" in df.columns
+    conflict_groups_seen: set = set()
+    conflicting_edge_keys: set = set()
     for _, row in df.iterrows():
         s, r, o = row["subject"], row["relation"], row["object"]
         key = (s, r, o)
-        e = edges.setdefault(key, {"confidence": None, "mention_count": 0, "chunk_ids": [], "source_ids": [], "content_hashes": [], "evidences": []})
+        e = edges.setdefault(key, {"confidence": None, "mention_count": 0, "chunk_ids": [], "source_ids": [], "content_hashes": [], "evidences": [],
+                                    "conflict_group_id": None, "conflict_status": None, "competing_objects": None})
         e["mention_count"] += 1
         conf = row.get("confidence")
         if conf is not None and (e["confidence"] is None or conf > e["confidence"]):
@@ -1841,6 +1997,17 @@ def _do_write_graph(df: pd.DataFrame, step: dict, id_column: str, context, parti
             e["evidences"].append((str(ev)[:500] if ev is not None else None))
         if sid is not None:
             source_ids_this_run.add(sid)
+        if has_conflict_cols:
+            cstatus, cgid, comp = row.get("conflict_status"), row.get("conflict_group_id"), row.get("competing_objects")
+            if cstatus is not None:
+                e["conflict_status"] = cstatus
+                e["conflict_group_id"] = cgid
+                if comp:
+                    e["competing_objects"] = comp
+                if cgid and cstatus != "sole":
+                    conflict_groups_seen.add(cgid)
+                if cstatus in ("minority", "superseded"):
+                    conflicting_edge_keys.add(key)
         for name, etype in ((s, row.get("subject_type")), (o, row.get("object_type"))):
             if name not in nodes:
                 seed_aliases = set(resolved_entities.get(name, {}).get("aliases") or [name])
@@ -1876,7 +2043,8 @@ def _do_write_graph(df: pd.DataFrame, step: dict, id_column: str, context, parti
                 g.remove_edge(s, o, key=k)
             g.add_edge(s, o, relation=r, confidence=e["confidence"], mention_count=e["mention_count"],
                        chunk_ids=e["chunk_ids"], source_ids=e["source_ids"], content_hashes=e["content_hashes"],
-                       evidences=e["evidences"])
+                       evidences=e["evidences"], conflict_group_id=e["conflict_group_id"],
+                       conflict_status=e["conflict_status"], competing_objects=e["competing_objects"])
         if prune_missing_sources and source_ids_this_run:
             for u, v, k, data in list(g.edges(keys=True, data=True)):
                 sids = set(data.get("source_ids") or [])
@@ -1912,10 +2080,14 @@ def _do_write_graph(df: pd.DataFrame, step: dict, id_column: str, context, parti
                 "MERGE (a)-[rel:RELATION {relation: $r, graph: $graph_name}]->(b) "
                 "SET rel.edge_key = $ekey, rel.confidence = $confidence, rel.mention_count = $mention_count, "
                 "rel.chunk_ids = $chunk_ids, rel.source_ids = $source_ids, rel.content_hashes = $content_hashes, "
-                "rel.evidences = $evidences",
+                "rel.evidences = $evidences, rel.conflict_group_id = $conflict_group_id, "
+                "rel.conflict_status = $conflict_status, rel.competing_objects = $competing_objects",
                 {"s": s, "o": o, "r": r, "graph_name": graph_name, "ekey": ekey, "confidence": e["confidence"],
                  "mention_count": e["mention_count"], "chunk_ids": e["chunk_ids"], "source_ids": e["source_ids"],
-                 "content_hashes": e["content_hashes"], "evidences": e["evidences"]},
+                 "content_hashes": e["content_hashes"], "evidences": e["evidences"],
+                 "conflict_group_id": e["conflict_group_id"], "conflict_status": e["conflict_status"],
+                 # Neo4j/FalkorDB properties can't hold a list of maps -- JSON-encode as a string.
+                 "competing_objects": (json.dumps(e["competing_objects"]) if e["competing_objects"] else None)},
             )
         if sync_mode == "replace_sources" and source_ids_this_run:
             _run_graph_query(
@@ -1970,6 +2142,7 @@ def _do_write_graph(df: pd.DataFrame, step: dict, id_column: str, context, parti
         "chunk_count": len(chunk_ids_this_run), "entities_linked_to_chunks": len(entities_this_run),
         "graph_preview": {"nodes": graph_preview["nodes"], "edges": graph_preview["edges"]},
         "preview_truncated": graph_preview["truncated"],
+        "conflict_groups_count": len(conflict_groups_seen), "conflicting_edges_count": len(conflicting_edge_keys),
     }
     return out
 
@@ -2159,6 +2332,12 @@ class KnowledgeGraphBuilderComponent(Component, Model, Resolvable):
             "review_output_path, regardless of merge outcome, for human belongs/doesn't/can't-tell "
             "labeling and later calibration via the embedding_merge_calibration_check component; "
             "review_output_path: str, required when review_margin is set -- JSONL file path, appended to), "
+            "'detect_conflicts' (optional, between resolve and write_graph -- flags any (subject, relation) "
+            "group that asserts more than one distinct object: timestamp_column: Optional[str] marks the "
+            "newest object 'current' and the rest 'superseded', else the most-mentioned object is 'majority' "
+            "and the rest 'minority'; min_support: int, default 1, mentions a competing object needs to count; "
+            "on_conflict: 'annotate' (default, keeps every row, adds conflict_group_id/conflict_status/"
+            "competing_objects columns) or 'drop_minority' (keeps only the winning row per group)), "
             "'write_graph' (provider: networkx|neo4j|falkordb, sync_mode: upsert|replace_sources|replace_all, "
             "prune_missing_sources: bool -- unlike replace_sources, also deletes edges whose sources "
             "have vanished from this run entirely; refused when partitioned; provider='networkx's `path` "
@@ -2278,7 +2457,7 @@ class KnowledgeGraphBuilderComponent(Component, Model, Resolvable):
                     "`upstream_asset_key` already points at a pre-chunked asset (e.g. context_engineering_pipeline's "
                     "own chunk step with per_step_ops=True) -- see the module docstring's shared chunk-id contract."
                 )
-            valid_ops = {"chunk", "extract", "resolve", "write_graph"}
+            valid_ops = {"chunk", "extract", "resolve", "detect_conflicts", "write_graph"}
             for s in steps_cfg:
                 if "id" not in s or "op" not in s:
                     raise ValueError(f"every step needs {{id, op}}; got: {s}")
@@ -2399,6 +2578,8 @@ class KnowledgeGraphBuilderComponent(Component, Model, Resolvable):
                     }
                 elif op == "resolve":
                     df_out = _do_resolve(df_in, step, context)
+                elif op == "detect_conflicts":
+                    df_out = _do_detect_conflicts(df_in, step, context)
                 else:  # write_graph
                     df_out = _do_write_graph(df_in, step, id_column, context, partitioned)
                 state[step_id] = df_out
@@ -2424,6 +2605,8 @@ class KnowledgeGraphBuilderComponent(Component, Model, Resolvable):
                 metadata["prune_missing_sources"] = MetadataValue.bool(bool(final_stats.get("prune_missing_sources")))
                 metadata["graph_preview"] = MetadataValue.json(final_stats.get("graph_preview"))
                 metadata["preview_truncated"] = MetadataValue.bool(bool(final_stats.get("preview_truncated")))
+                metadata["conflict_groups_count"] = MetadataValue.int(final_stats.get("conflict_groups_count", 0))
+                metadata["conflicting_edges_count"] = MetadataValue.int(final_stats.get("conflicting_edges_count", 0))
             sample_cols = [c for c in ("subject", "relation", "object", "confidence") if c in final_df.columns]
             if sample_cols:
                 metadata["sample_triples"] = MetadataValue.json(final_df[sample_cols].head(10).to_dict("records"))

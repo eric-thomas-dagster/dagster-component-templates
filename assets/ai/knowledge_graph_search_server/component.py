@@ -419,30 +419,32 @@ class KnowledgeGraphSearchResource(dg.ConfigurableResource):
             data = g.nodes[name]
             relations = []
             for u, v, edata in g.out_edges(name, data=True):
-                relations.append({"direction": "out", "relation": edata.get("relation"), "other": v, "confidence": edata.get("confidence"), "mention_count": edata.get("mention_count"), "evidence": (edata.get("evidences") or [None])[0]})
+                relations.append({"direction": "out", "relation": edata.get("relation"), "other": v, "confidence": edata.get("confidence"), "mention_count": edata.get("mention_count"), "evidence": (edata.get("evidences") or [None])[0], "conflict_status": edata.get("conflict_status"), "competing_objects": edata.get("competing_objects") or []})
             for u, v, edata in g.in_edges(name, data=True):
-                relations.append({"direction": "in", "relation": edata.get("relation"), "other": u, "confidence": edata.get("confidence"), "mention_count": edata.get("mention_count"), "evidence": (edata.get("evidences") or [None])[0]})
+                relations.append({"direction": "in", "relation": edata.get("relation"), "other": u, "confidence": edata.get("confidence"), "mention_count": edata.get("mention_count"), "evidence": (edata.get("evidences") or [None])[0], "conflict_status": edata.get("conflict_status"), "competing_objects": edata.get("competing_objects") or []})
             return {"name": name, "type": data.get("type"), "aliases": data.get("aliases"), "mention_count": data.get("mention_count"), "relations": relations}
         out_rows = _run_graph_query(
             self.provider, self._cfg(),
             "MATCH (n {name: $name, graph: $graph_name}) OPTIONAL MATCH (n)-[r]->(m) "
             "RETURN n.type AS type, n.aliases AS aliases, n.mention_count AS mention_count, "
             "'out' AS direction, r.relation AS relation, m.name AS other, r.confidence AS confidence, "
-            "r.mention_count AS rel_mention_count, r.evidences[0] AS evidence",
+            "r.mention_count AS rel_mention_count, r.evidences[0] AS evidence, "
+            "r.conflict_status AS conflict_status, r.competing_objects AS competing_objects",
             {"name": name, "graph_name": self.graph_name},
         )
         in_rows = _run_graph_query(
             self.provider, self._cfg(),
             "MATCH (n {name: $name, graph: $graph_name})<-[r]-(m) "
             "RETURN 'in' AS direction, r.relation AS relation, m.name AS other, r.confidence AS confidence, "
-            "r.mention_count AS rel_mention_count, r.evidences[0] AS evidence",
+            "r.mention_count AS rel_mention_count, r.evidences[0] AS evidence, "
+            "r.conflict_status AS conflict_status, r.competing_objects AS competing_objects",
             {"name": name, "graph_name": self.graph_name},
         )
         if not out_rows:
             return {"error": f"entity {name!r} not found"}
         base = out_rows[0]
         relations = [
-            {"direction": r["direction"], "relation": r["relation"], "other": r["other"], "confidence": r["confidence"], "mention_count": r.get("rel_mention_count"), "evidence": r["evidence"]}
+            {"direction": r["direction"], "relation": r["relation"], "other": r["other"], "confidence": r["confidence"], "mention_count": r.get("rel_mention_count"), "evidence": r["evidence"], "conflict_status": r.get("conflict_status"), "competing_objects": _maybe_json_list(r.get("competing_objects"))}
             for r in out_rows + in_rows if r.get("other") is not None
         ]
         return {"name": name, "type": base["type"], "aliases": base["aliases"], "mention_count": base["mention_count"], "relations": relations}
@@ -770,8 +772,13 @@ def build_mcp_server(resource: KnowledgeGraphSearchResource, server_name: str = 
     @mcp.tool()
     def get_entity(name: str) -> dict:
         """Exact-name lookup. Returns {name, type, aliases, mention_count, relations: [{direction,
-        relation, other, confidence, mention_count, evidence}, ...]} on success; a failure (e.g. an
-        unknown name) raises a tool error."""
+        relation, other, confidence, mention_count, evidence, conflict_status, competing_objects},
+        ...]} on success; a failure (e.g. an unknown name) raises a tool error. conflict_status is
+        set only when the source pipeline ran a `detect_conflicts` step: 'sole' means no other
+        source disagrees; 'current'/'majority' means this is the accepted answer for that
+        (subject, relation) pair; 'superseded'/'minority' means a DIFFERENT object won for the
+        same relation -- check competing_objects (and consider the 'other' entity on the winning
+        relation instead) before treating this one as fact. Otherwise null/empty (not evaluated)."""
         return _safe(resource.get_entity, name)
 
     @mcp.tool()

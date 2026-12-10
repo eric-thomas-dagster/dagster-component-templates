@@ -645,6 +645,143 @@ def test_resolve_review_log_appends_across_multiple_runs(mod, monkeypatch, tmp_p
     assert len(records) == 4  # 2 in-band pairs x 2 runs -- appended, not overwritten
 
 
+# ─── detect_conflicts ───────────────────────────────────────────────────────
+
+def _conflict_df():
+    """Two sources disagree on Acme Corp's headquarters (Seattle x2, Austin x1); Bob's title has
+    no disagreement at all."""
+    return pd.DataFrame([
+        {"subject": "Acme Corp", "relation": "headquarters", "object": "Seattle", "chunk_id": "c1", "doc_id": "d1", "updated_at": "2024-01-01"},
+        {"subject": "Acme Corp", "relation": "headquarters", "object": "Seattle", "chunk_id": "c2", "doc_id": "d2", "updated_at": "2024-02-01"},
+        {"subject": "Acme Corp", "relation": "headquarters", "object": "Austin", "chunk_id": "c3", "doc_id": "d3", "updated_at": "2024-06-01"},
+        {"subject": "Bob", "relation": "title", "object": "Engineer", "chunk_id": "c4", "doc_id": "d4", "updated_at": "2024-01-01"},
+    ])
+
+
+def test_detect_conflicts_requires_subject_relation_object(mod):
+    with pytest.raises(ValueError, match="subject"):
+        mod._do_detect_conflicts(pd.DataFrame({"foo": [1]}), {}, _Logger())
+
+
+def test_detect_conflicts_single_object_group_is_sole(mod):
+    out = mod._do_detect_conflicts(_conflict_df(), {}, _Logger())
+    bob_rows = out[out["subject"] == "Bob"]
+    assert (bob_rows["conflict_status"] == "sole").all()
+    assert bob_rows.iloc[0]["competing_objects"] == []
+
+
+def test_detect_conflicts_without_timestamp_uses_mention_count_majority(mod):
+    out = mod._do_detect_conflicts(_conflict_df(), {}, _Logger())
+    acme = out[out["subject"] == "Acme Corp"]
+    seattle_status = set(acme[acme["object"] == "Seattle"]["conflict_status"])
+    austin_status = set(acme[acme["object"] == "Austin"]["conflict_status"])
+    assert seattle_status == {"majority"}  # 2 mentions beats Austin's 1
+    assert austin_status == {"minority"}
+    austin_row = acme[acme["object"] == "Austin"].iloc[0]
+    assert {c["object"] for c in austin_row["competing_objects"]} == {"Seattle"}
+    assert out.attrs["stats"]["conflict_groups"] == 1
+    assert out.attrs["stats"]["conflicting_edges"] == 1  # only the Austin (minority) rows count
+
+
+def test_detect_conflicts_with_timestamp_marks_newest_current(mod):
+    out = mod._do_detect_conflicts(_conflict_df(), {"timestamp_column": "updated_at"}, _Logger())
+    acme = out[out["subject"] == "Acme Corp"]
+    # Austin (2024-06-01) is newer than both Seattle rows -- current/superseded, not majority/minority,
+    # even though Seattle has more mentions.
+    assert set(acme[acme["object"] == "Austin"]["conflict_status"]) == {"current"}
+    assert set(acme[acme["object"] == "Seattle"]["conflict_status"]) == {"superseded"}
+
+
+def test_detect_conflicts_min_support_ignores_low_mention_outlier(mod):
+    df = _conflict_df()
+    # Add 3 more Seattle mentions so Austin's single mention falls below min_support=2 and the
+    # group is no longer treated as a genuine conflict at all.
+    extra = pd.DataFrame([
+        {"subject": "Acme Corp", "relation": "headquarters", "object": "Seattle", "chunk_id": f"c{i}", "doc_id": f"d{i}", "updated_at": "2024-03-01"}
+        for i in range(5, 8)
+    ])
+    df = pd.concat([df, extra], ignore_index=True)
+    out = mod._do_detect_conflicts(df, {"min_support": 2}, _Logger())
+    acme = out[out["subject"] == "Acme Corp"]
+    assert set(acme["conflict_status"]) == {"sole"}
+    assert out.attrs["stats"]["conflict_groups"] == 0
+
+
+def test_detect_conflicts_on_conflict_drop_minority_removes_losing_rows(mod):
+    out = mod._do_detect_conflicts(_conflict_df(), {"on_conflict": "drop_minority"}, _Logger())
+    acme = out[out["subject"] == "Acme Corp"]
+    assert "Austin" not in set(acme["object"])  # minority dropped
+    assert set(acme["object"]) == {"Seattle"}
+    assert out.attrs["stats"]["dropped_minority_rows"] == 1
+
+
+def test_detect_conflicts_on_conflict_must_be_annotate_or_drop_minority(mod):
+    with pytest.raises(ValueError, match="on_conflict"):
+        mod._do_detect_conflicts(_conflict_df(), {"on_conflict": "bogus"}, _Logger())
+
+
+def test_detect_conflicts_group_id_stable_across_runs(mod):
+    out1 = mod._do_detect_conflicts(_conflict_df(), {}, _Logger())
+    out2 = mod._do_detect_conflicts(_conflict_df(), {}, _Logger())
+    assert set(out1["conflict_group_id"]) == set(out2["conflict_group_id"])
+
+
+def test_detect_conflicts_empty_input_is_a_no_op(mod):
+    df = pd.DataFrame(columns=["subject", "relation", "object"])
+    out = mod._do_detect_conflicts(df, {}, _Logger())
+    assert list(out.columns) >= ["conflict_group_id", "conflict_status", "competing_objects"]
+    assert out.attrs["stats"] == {"conflict_groups": 0, "conflicting_edges": 0, "dropped_minority_rows": 0}
+
+
+def test_detect_conflicts_carries_forward_resolve_entities_attr(mod):
+    df = _conflict_df()
+    df.attrs["entities"] = {"Acme Corp": {"type": "ORG", "aliases": ["Acme"], "mention_count": 3}}
+    out = mod._do_detect_conflicts(df, {}, _Logger())
+    assert out.attrs["entities"] == df.attrs["entities"]
+
+
+# ─── write_graph: conflict columns persisted onto edges ────────────────────
+
+def test_write_graph_persists_conflict_columns_onto_networkx_edges(mod, tmp_path):
+    path = str(tmp_path / "kg.json")
+    triples = mod._do_detect_conflicts(_conflict_df(), {}, _Logger())
+    mod._do_write_graph(triples, {"provider": "networkx", "path": path}, "doc_id", _Logger(), partitioned=False)
+    g = mod._build_networkx_graph(path)
+    seattle_edge = list(g.get_edge_data("Acme Corp", "Seattle").values())[0]
+    austin_edge = list(g.get_edge_data("Acme Corp", "Austin").values())[0]
+    assert seattle_edge["conflict_status"] == "majority"
+    assert austin_edge["conflict_status"] == "minority"
+    assert {c["object"] for c in austin_edge["competing_objects"]} == {"Seattle"}
+    assert seattle_edge["conflict_group_id"] == austin_edge["conflict_group_id"]
+
+    bob_edge = list(g.get_edge_data("Bob", "Engineer").values())[0]
+    assert bob_edge["conflict_status"] == "sole"
+
+
+def test_write_graph_reports_conflict_counts_in_stats(mod, tmp_path):
+    path = str(tmp_path / "kg.json")
+    triples = mod._do_detect_conflicts(_conflict_df(), {}, _Logger())
+    out = mod._do_write_graph(triples, {"provider": "networkx", "path": path}, "doc_id", _Logger(), partitioned=False)
+    assert out.attrs["stats"]["conflict_groups_count"] == 1
+    assert out.attrs["stats"]["conflicting_edges_count"] == 1
+
+
+def test_write_graph_without_detect_conflicts_step_has_no_conflict_fields(mod, tmp_path):
+    """Backward compatibility: a pipeline with no detect_conflicts step still writes a graph with
+    zero conflict counts and null conflict fields on every edge, not a crash."""
+    path = str(tmp_path / "kg.json")
+    df = pd.DataFrame([
+        {"doc_id": "d1", "chunk_id": "c1", "content_hash": "h1", "subject": "Alice", "subject_type": "PERSON",
+         "relation": "works_at", "object": "Acme", "object_type": "ORG", "confidence": 0.9, "evidence": "ev1"},
+    ])
+    out = mod._do_write_graph(df, {"provider": "networkx", "path": path}, "doc_id", _Logger(), partitioned=False)
+    assert out.attrs["stats"]["conflict_groups_count"] == 0
+    assert out.attrs["stats"]["conflicting_edges_count"] == 0
+    g = mod._build_networkx_graph(path)
+    edge_data = list(g.get_edge_data("Alice", "Acme").values())[0]
+    assert edge_data["conflict_status"] is None
+
+
 # ─── write_graph (networkx) ────────────────────────────────────────────────
 
 def test_write_graph_networkx_upsert_creates_file_with_expected_shape(mod, tmp_path):

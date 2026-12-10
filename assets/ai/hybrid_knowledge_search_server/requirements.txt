@@ -22,3 +22,4 @@ mcp>=1.30,<3
 # faiss-cpu
 # boto3  # s3vectors (not needed for demo_mode)
 # lancedb>=0.41.0
+# psycopg[binary]  # pgvector

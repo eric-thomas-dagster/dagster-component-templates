@@ -212,7 +212,7 @@ def _query_vector_store(
     vector_bucket_name: Optional[str] = None, aws_region: Optional[str] = None, demo_mode: bool = False,
     lancedb_storage_options: Optional[dict] = None,
 ) -> list[dict[str, Any]]:
-    """Queries chromadb/pinecone/qdrant/faiss/s3vectors/lancedb for the nearest `top_k` vectors. Returns a list of
+    """Queries chromadb/pinecone/qdrant/faiss/s3vectors/lancedb/pgvector for the nearest `top_k` vectors. Returns a list of
     `{"id", "metadata", "distance_or_score"}` dicts -- the raw provider result, not yet
     quarantine-filtered or reranked (`KnowledgeSearch.search` does that)."""
     import os
@@ -289,7 +289,33 @@ def _query_vector_store(
             })
         return out
 
-    raise ValueError(f"KnowledgeSearch: unsupported provider {provider!r}. Valid: chromadb, pinecone, qdrant, faiss, s3vectors, lancedb.")
+    if provider == "pgvector":
+        # Postgres + the pgvector extension, in the table context_engineering_pipeline's write_vector_store op
+        # creates (provider='pgvector'): chunk_id, document, metadata JSONB, embedding vector. collection_name is
+        # the table ("schema.table" works); api_key_env_var names the env var holding the Postgres URL.
+        import json
+        try:
+            import psycopg
+            from psycopg import sql
+        except ImportError:
+            raise ImportError("provider='pgvector' requires: pip install 'psycopg[binary]'")
+        url_var = api_key_env_var or "DATABASE_URL"
+        url = os.environ.get(url_var)
+        if not url:
+            raise ValueError(f"KnowledgeSearch: provider='pgvector' reads the Postgres URL from env var {url_var!r}, which is not set.")
+        vec = "[" + ",".join(repr(float(x)) for x in embedding) + "]"
+        with psycopg.connect(url) as conn:
+            rows = conn.execute(
+                sql.SQL("SELECT chunk_id, document, metadata, embedding <=> %s::vector AS distance FROM {} ORDER BY distance LIMIT %s")
+                .format(sql.Identifier(*collection_name.split("."))),
+                (vec, top_k),
+            ).fetchall()
+        return [
+            {"id": r[0], "metadata": r[2] if isinstance(r[2], dict) else json.loads(r[2] or "{}"), "document": r[1], "score": float(r[3])}
+            for r in rows
+        ]
+
+    raise ValueError(f"KnowledgeSearch: unsupported provider {provider!r}. Valid: chromadb, pinecone, qdrant, faiss, s3vectors, lancedb, pgvector.")
 # END knowledge-search core
 
 
@@ -1082,8 +1108,8 @@ class KnowledgeSearchResource(dg.ConfigurableResource):
     chunk); `doc_id` is its `source_id` metadata (which upstream document/row the chunk came
     from -- distinct from `chunk_id` when one document produced multiple chunks)."""
 
-    provider: Literal["chromadb", "pinecone", "qdrant", "faiss", "s3vectors", "lancedb"] = Field(default="chromadb", description="Vector store the knowledge base lives in.")
-    connection_string: Optional[str] = Field(default=None, description="chromadb: local path (default './chroma_db'). qdrant: server URL (default 'localhost'). faiss: local .faiss index path (default './{collection_name}.faiss'). s3vectors demo_mode: local JSON demo-file path. lancedb: database URI (default './lancedb_data'; a remote URI works with lancedb_storage_options). Unused for pinecone/s3vectors (non-demo).")
+    provider: Literal["chromadb", "pinecone", "qdrant", "faiss", "s3vectors", "lancedb", "pgvector"] = Field(default="chromadb", description="Vector store the knowledge base lives in.")
+    connection_string: Optional[str] = Field(default=None, description="chromadb: local path (default './chroma_db'). qdrant: server URL (default 'localhost'). faiss: local .faiss index path (default './{collection_name}.faiss'). s3vectors demo_mode: local JSON demo-file path. pgvector: unused (the URL comes from api_key_env_var; collection_name is the table). lancedb: database URI (default './lancedb_data'; a remote URI works with lancedb_storage_options). Unused for pinecone/s3vectors (non-demo).")
     vector_bucket_name: Optional[str] = Field(default=None, description="S3 Vectors bucket name. Required when provider='s3vectors'. Ignored by every other provider.")
     aws_region: Optional[str] = Field(default=None, description="AWS region for the s3vectors client. Required when provider='s3vectors' and demo_mode=false. Ignored by every other provider.")
     demo_mode: bool = Field(
@@ -1112,7 +1138,7 @@ class KnowledgeSearchResource(dg.ConfigurableResource):
             "by. Falls back to collection_name when unset."
         ),
     )
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the vector store's API key (pinecone/qdrant).", json_schema_extra={"ui:widget": "env_var"})
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the vector store's credential: the API key (pinecone/qdrant), or the Postgres connection URL (pgvector; default DATABASE_URL).", json_schema_extra={"ui:widget": "env_var"})
     embed_provider: Literal["sentence_transformers", "openai", "cohere", "litellm"] = Field(default="sentence_transformers", description="Must match the embed provider the knowledge base was built with.")
     embed_model: Optional[str] = Field(default=None, description="Must match the embed model the knowledge base was built with.")
     embed_api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the embed provider's API key (openai/cohere/litellm).", json_schema_extra={"ui:widget": "env_var"})
@@ -1371,8 +1397,8 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
             "no way to read another component's step config across component boundaries at build time."
         ),
     )
-    provider: Literal["chromadb", "pinecone", "qdrant", "faiss", "s3vectors", "lancedb"] = Field(default="chromadb", description="Vector store the knowledge base lives in.")
-    connection_string: Optional[str] = Field(default=None, description="chromadb: local path (default './chroma_db'). qdrant: server URL (default 'localhost'). faiss: local .faiss index path (default './{collection_name}.faiss'). s3vectors demo_mode: local JSON demo-file path. lancedb: database URI (default './lancedb_data'). Unused for pinecone/s3vectors (non-demo).")
+    provider: Literal["chromadb", "pinecone", "qdrant", "faiss", "s3vectors", "lancedb", "pgvector"] = Field(default="chromadb", description="Vector store the knowledge base lives in.")
+    connection_string: Optional[str] = Field(default=None, description="chromadb: local path (default './chroma_db'). qdrant: server URL (default 'localhost'). faiss: local .faiss index path (default './{collection_name}.faiss'). s3vectors demo_mode: local JSON demo-file path. pgvector: unused (the URL comes from api_key_env_var; collection_name is the table). lancedb: database URI (default './lancedb_data'). Unused for pinecone/s3vectors (non-demo).")
     vector_bucket_name: Optional[str] = Field(default=None, description="S3 Vectors bucket name. Required when provider='s3vectors'. Ignored by every other provider.")
     aws_region: Optional[str] = Field(default=None, description="AWS region for the s3vectors client. Required when provider='s3vectors' and demo_mode=false. Ignored by every other provider.")
     demo_mode: bool = Field(
@@ -1398,7 +1424,7 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
     collection_name: str = Field(description="Collection/index name the knowledge base was written to (write_vector_store's own collection_name).")
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the vector store's API key (pinecone/qdrant).", json_schema_extra={"ui:widget": "env_var"})
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the vector store's credential: the API key (pinecone/qdrant), or the Postgres connection URL (pgvector; default DATABASE_URL).", json_schema_extra={"ui:widget": "env_var"})
     embed_provider: Literal["sentence_transformers", "openai", "cohere", "litellm"] = Field(default="sentence_transformers", description="Must match the embed provider the knowledge base was built with (the embed step's own provider).")
     embed_model: Optional[str] = Field(default=None, description="Must match the embed model the knowledge base was built with (the embed step's own model).")
     embed_api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the embed provider's API key (openai/cohere/litellm).", json_schema_extra={"ui:widget": "env_var"})

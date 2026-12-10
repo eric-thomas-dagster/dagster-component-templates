@@ -4896,7 +4896,7 @@ def _query_vector_store(
     vector_bucket_name: Optional[str] = None, aws_region: Optional[str] = None, demo_mode: bool = False,
     lancedb_storage_options: Optional[dict] = None,
 ) -> list[dict[str, Any]]:
-    """Queries chromadb/pinecone/qdrant/faiss/s3vectors/lancedb for the nearest `top_k` vectors. Returns a list of
+    """Queries chromadb/pinecone/qdrant/faiss/s3vectors/lancedb/pgvector for the nearest `top_k` vectors. Returns a list of
     `{"id", "metadata", "distance_or_score"}` dicts -- the raw provider result, not yet
     quarantine-filtered or reranked (`KnowledgeSearch.search` does that)."""
     import os
@@ -4973,7 +4973,33 @@ def _query_vector_store(
             })
         return out
 
-    raise ValueError(f"KnowledgeSearch: unsupported provider {provider!r}. Valid: chromadb, pinecone, qdrant, faiss, s3vectors, lancedb.")
+    if provider == "pgvector":
+        # Postgres + the pgvector extension, in the table context_engineering_pipeline's write_vector_store op
+        # creates (provider='pgvector'): chunk_id, document, metadata JSONB, embedding vector. collection_name is
+        # the table ("schema.table" works); api_key_env_var names the env var holding the Postgres URL.
+        import json
+        try:
+            import psycopg
+            from psycopg import sql
+        except ImportError:
+            raise ImportError("provider='pgvector' requires: pip install 'psycopg[binary]'")
+        url_var = api_key_env_var or "DATABASE_URL"
+        url = os.environ.get(url_var)
+        if not url:
+            raise ValueError(f"KnowledgeSearch: provider='pgvector' reads the Postgres URL from env var {url_var!r}, which is not set.")
+        vec = "[" + ",".join(repr(float(x)) for x in embedding) + "]"
+        with psycopg.connect(url) as conn:
+            rows = conn.execute(
+                sql.SQL("SELECT chunk_id, document, metadata, embedding <=> %s::vector AS distance FROM {} ORDER BY distance LIMIT %s")
+                .format(sql.Identifier(*collection_name.split("."))),
+                (vec, top_k),
+            ).fetchall()
+        return [
+            {"id": r[0], "metadata": r[2] if isinstance(r[2], dict) else json.loads(r[2] or "{}"), "document": r[1], "score": float(r[3])}
+            for r in rows
+        ]
+
+    raise ValueError(f"KnowledgeSearch: unsupported provider {provider!r}. Valid: chromadb, pinecone, qdrant, faiss, s3vectors, lancedb, pgvector.")
 
 
 class KnowledgeSearch:

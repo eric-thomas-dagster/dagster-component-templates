@@ -1732,7 +1732,7 @@ def _per_step_tags(all_tags: Dict[str, str], asset_name: str, step_id: str, is_l
 
 
 def _do_write_vector_store(df: pd.DataFrame, step: dict, id_column: str, context, stamp: Optional[Dict[str, Any]] = None) -> pd.DataFrame:
-    """Index chunks. Knobs: provider (chromadb|pinecone|qdrant|s3vectors|lancedb), sync_mode
+    """Index chunks. Knobs: provider (chromadb|pinecone|qdrant|s3vectors|lancedb|pgvector), sync_mode
     (replace_sources default | upsert | replace_all), batch_size, metadata_columns. `stamp` (see
     the component's stamp_provenance) writes source_asset_key / source_version / source_partition /
     chunk_id / content_hash / embedding_model / source_id onto every chunk so a retrieval gateway
@@ -2009,8 +2009,68 @@ def _do_write_vector_store(df: pd.DataFrame, step: dict, id_column: str, context
             f"write_vector_store: upserted {len(df)} chunks into lancedb table {table_name!r} at "
             f"{connection_string!r} ({sync_mode}); removed {orphans_deleted} stale chunk(s)"
         )
+    elif provider == "pgvector":
+        # Postgres + pgvector: one table (collection_name; "schema.table" works) with chunk_id, document,
+        # metadata JSONB and an embedding vector sized from the first chunk. Created on first write, along with
+        # the extension. api_key_env_var names the env var holding the Postgres URL (default DATABASE_URL), so
+        # the knowledge base can live in the same database as the receipts. Real sync, like chromadb.
+        try:
+            import psycopg
+            from psycopg import sql
+        except ImportError:
+            raise ImportError("write_vector_store op provider='pgvector' requires: pip install 'psycopg[binary]'")
+        import json
+        import os
+        url_var = step.get("api_key_env_var") or "DATABASE_URL"
+        url = os.environ.get(url_var)
+        if not url:
+            raise ValueError(f"write_vector_store op: provider='pgvector' reads the Postgres URL from env var {url_var!r}, which is not set.")
+        table = sql.Identifier(*step["collection_name"].split("."))
+        asset_key = (stamp or {}).get("source_asset_key")
+        rows = []
+        for pos in range(len(df)):
+            meta = dict(metadatas[pos])
+            meta[text_column] = str(df[text_column].iloc[pos])
+            vec = "[" + ",".join(repr(float(x)) for x in df[embedding_column].iloc[pos]) + "]"
+            rows.append((ids[pos], meta[text_column], json.dumps(meta, default=str), vec))
+        orphans_deleted = 0
+        with psycopg.connect(url) as conn:
+            conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
+            if rows:
+                dim = rows[0][3].count(",") + 1
+                conn.execute(sql.SQL(
+                    "CREATE TABLE IF NOT EXISTS {} (chunk_id TEXT PRIMARY KEY, document TEXT, "
+                    "metadata JSONB NOT NULL DEFAULT '{{}}'::jsonb, embedding vector({}))"
+                ).format(table, sql.Literal(dim)))
+            with conn.cursor() as cur:
+                upsert = sql.SQL(
+                    "INSERT INTO {} (chunk_id, document, metadata, embedding) VALUES (%s, %s, %s::jsonb, %s::vector) "
+                    "ON CONFLICT (chunk_id) DO UPDATE SET document = EXCLUDED.document, "
+                    "metadata = EXCLUDED.metadata, embedding = EXCLUDED.embedding"
+                ).format(table)
+                for i in range(0, len(rows), batch_size):
+                    cur.executemany(upsert, rows[i:i + batch_size])
+                # With provenance stamped, only this asset's chunks are ever deleted.
+                scope = sql.SQL(" AND metadata->>'source_asset_key' = %s") if asset_key else sql.SQL("")
+                scope_args = [asset_key] if asset_key else []
+                if sync_mode == "replace_sources" and source_ids:
+                    cur.execute(
+                        sql.SQL("DELETE FROM {} WHERE metadata->>'source_id' = ANY(%s) AND NOT (chunk_id = ANY(%s))").format(table) + scope,
+                        [[str(x) for x in source_ids], list(new_ids), *scope_args],
+                    )
+                    orphans_deleted = cur.rowcount
+                elif sync_mode == "replace_all":
+                    cur.execute(
+                        sql.SQL("DELETE FROM {} WHERE NOT (chunk_id = ANY(%s))").format(table) + scope,
+                        [list(new_ids), *scope_args],
+                    )
+                    orphans_deleted = cur.rowcount
+        context.log.info(
+            f"write_vector_store: upserted {len(df)} chunks into pgvector table {step['collection_name']!r} "
+            f"({sync_mode}); removed {orphans_deleted} stale chunk(s)"
+        )
     else:
-        raise ValueError(f"write_vector_store op: unsupported provider {provider!r}. Valid: chromadb, pinecone, qdrant, s3vectors, lancedb.")
+        raise ValueError(f"write_vector_store op: unsupported provider {provider!r}. Valid: chromadb, pinecone, qdrant, s3vectors, lancedb, pgvector.")
 
     out = df.copy()
     out.attrs["stats"] = stats

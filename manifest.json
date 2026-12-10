@@ -582,7 +582,7 @@
     },
     {
       "id": "adaptive_research_brief",
-      "name": "adaptive_research_brief",
+      "name": "Adaptive Research Brief",
       "category": "ai",
       "description": "Adaptive research pipeline where the planner LLM decides N sub-topics at runtime. Row-wise researcher writes one note per subtopic; synthesizer combines into a markdown brief. Where DynamicOutput / dynamic partitions fits \u2014 N is truly runtime-decided.",
       "path": "assets/ai/adaptive_research_brief",
@@ -623,7 +623,7 @@
     },
     {
       "id": "address_standardize",
-      "name": "address_standardize",
+      "name": "Address Standardize",
       "category": "transformation",
       "description": "Parse messy address strings into structured components (street, city, state, ZIP, ZIP+4, country) using libpostal / Geoapify / Nominatim / regex.",
       "path": "assets/transforms/address_standardize",
@@ -665,7 +665,7 @@
     {
       "id": "adls_cleanup_job",
       "component_type": "dagster_community_components.AdlsCleanupJobComponent",
-      "name": "adls_cleanup_job",
+      "name": "ADLS Cleanup Job",
       "category": "jobs",
       "description": "Delete Azure ADLS Gen2 / Blob objects older than N days under a prefix.",
       "version": "1.0.0",
@@ -1216,7 +1216,7 @@
     },
     {
       "id": "agent_fixture_check",
-      "name": "agent_fixture_check",
+      "name": "Agent Fixture Check",
       "category": "ai",
       "description": "Grade an agent's structured outcome against owner-written fixtures (word/phrase groups) -- an asset check attached to the agent's own outcome asset, reporting recall/precision as metadata.",
       "version": "1.1.0",
@@ -1329,7 +1329,7 @@
     {
       "id": "agent_result_to_dataframe",
       "component_type": "dagster_community_components.AgentResultToDataFrameComponent",
-      "name": "agent_result_to_dataframe",
+      "name": "Agent Result to DataFrame",
       "category": "transformation",
       "description": "Turn an agent/agentic_pipeline-step dict result into a DataFrame.",
       "path": "assets/transforms/agent_result_to_dataframe",
@@ -1374,7 +1374,7 @@
     {
       "id": "agent_review_queue",
       "component_type": "dagster_community_components.AgentReviewQueueComponent",
-      "name": "agent_review_queue",
+      "name": "Agent Review Queue",
       "category": "ai",
       "description": "The review queue for agentic pipelines: aggregates the pending human-review records written by agentic_pipeline's `approve` op (local or s3:// gs:// abfs:// approval dirs) into a DataFrame asset, with an asset check that flags overdue reviews and an optional refresh schedule. Read-only.",
       "version": "1.0.0",
@@ -1434,7 +1434,7 @@
     {
       "id": "agentic_pipeline",
       "component_type": "dagster_community_components.AgenticPipelineComponent",
-      "name": "agentic_pipeline",
+      "name": "Agentic Pipeline",
       "path": "assets/ai/agentic_pipeline",
       "category": "ai",
       "author": "Eric Thomas",
@@ -4865,7 +4865,7 @@
     {
       "id": "agentic_pipeline_authoring_tools",
       "component_type": "dagster_community_components.AgenticPipelineAuthoringToolsComponent",
-      "name": "agentic_pipeline_authoring_tools",
+      "name": "Agentic Pipeline Authoring Tools",
       "category": "ai",
       "description": "Read-only authoring/introspection tools for agentic_pipeline: list_ops, describe_op (real per-op JSON Schema), list_examples, get_example, validate_pipeline (agentic_pipeline's own load-time validation), preview_pipeline (assets/edges/partitioning/env-vars-and-servers-needed, without running a step). Registers a resource and ships a stdio MCP server (python -m this module) that works identically from Claude Code (claude mcp add) and from an agent running inside a code location.",
       "path": "assets/ai/agentic_pipeline_authoring_tools",
@@ -5147,7 +5147,7 @@
     {
       "id": "airbyte_sync_trigger_job",
       "component_type": "dagster_community_components.AirbyteSyncTriggerJobComponent",
-      "name": "airbyte_sync_trigger_job",
+      "name": "Airbyte Sync Trigger Job",
       "category": "jobs",
       "description": "Trigger an Airbyte connection sync via REST API \u2014 fire-and-forget or wait for completion.",
       "version": "1.0.0",
@@ -5250,7 +5250,7 @@
     {
       "id": "airflow_trigger_job",
       "component_type": "dagster_community_components.AirflowTriggerJobComponent",
-      "name": "airflow_trigger_job",
+      "name": "Airflow Trigger Job",
       "category": "jobs",
       "description": "Trigger an Airflow DAG run via the Airflow REST API as a Dagster job.",
       "version": "1.0.0",
@@ -5499,7 +5499,7 @@
     {
       "id": "alation_export_job",
       "component_type": "dagster_community_components.AlationExportJobComponent",
-      "name": "alation_export_job",
+      "name": "Alation Export Job",
       "category": "jobs",
       "description": "Op-shaped job that walks the live Dagster asset graph and pushes lineage to Alation Data Catalog via the Integration v2 lineage endpoint.",
       "version": "1.0.0",
@@ -5674,7 +5674,7 @@
     {
       "id": "alter_row",
       "component_type": "dagster_community_components.AlterRowComponent",
-      "name": "alter_row",
+      "name": "Alter Row",
       "category": "transformation",
       "description": "Mark each row with a CDC operation (insert / update / delete / upsert) based on conditions \u2014 same semantics as ADF Alter Row.",
       "version": "1.0.0",
@@ -5714,7 +5714,7 @@
     {
       "id": "amazon_ads_ingestion",
       "component_type": "dagster_community_components.AmazonAdsIngestionComponent",
-      "name": "amazon_ads_ingestion",
+      "name": "Amazon Ads Ingestion",
       "category": "ingestion",
       "description": "Ingest Amazon Advertising profiles and Sponsored Products/Brands/Display campaigns using dlt's generic REST API source.",
       "path": "assets/ingestion/amazon_ads_ingestion",
@@ -5765,7 +5765,7 @@
     {
       "id": "amazon_sp_api_ingestion",
       "component_type": "dagster_community_components.AmazonSpApiIngestionComponent",
-      "name": "amazon_sp_api_ingestion",
+      "name": "Amazon SP API Ingestion",
       "category": "ingestion",
       "description": "Ingest Amazon Selling Partner API data (orders, catalog items, FBA inventory) using dlt's generic REST API source, LWA-only auth (no AWS SigV4/IAM required as of Amazon's October 2023 change).",
       "path": "assets/ingestion/amazon_sp_api_ingestion",
@@ -6129,7 +6129,7 @@
     },
     {
       "id": "anthropic_agent",
-      "name": "anthropic_agent",
+      "name": "Anthropic Agent",
       "category": "ai",
       "description": "Single-shot LLM agent with MCP tool support, using the Anthropic SDK directly (no LiteLLM dependency). Runs a tool-calling loop until the model returns a final answer or max_iterations.",
       "path": "assets/ai/anthropic_agent",
@@ -6227,7 +6227,7 @@
     },
     {
       "id": "anthropic_llm_batch",
-      "name": "anthropic_llm_batch",
+      "name": "Anthropic LLM Batch",
       "component_type": "dagster_community_components.AnthropicLlmBatchComponent",
       "path": "assets/ai/anthropic_llm_batch",
       "category": "ai",
@@ -6589,7 +6589,7 @@
     },
     {
       "id": "approval_audit_asset",
-      "name": "approval_audit_asset",
+      "name": "Approval Audit Asset",
       "component_type": "dagster_community_components.ApprovalAuditAssetComponent",
       "path": "assets/ai/approval_audit_asset",
       "category": "ai",
@@ -6738,7 +6738,7 @@
     {
       "id": "argo_workflow_sensor",
       "component_type": "dagster_community_components.ArgoWorkflowSensorComponent",
-      "name": "argo_workflow_sensor",
+      "name": "Argo Workflow Sensor",
       "category": "sensor",
       "description": "Fire a Dagster job when an Argo Workflow reaches a terminal success phase.\n\nTwo modes \u2014 set exactly one of ``workflow_name`` or\n``workflow_template_label``:\n\n  - ``workflow_name`` \u2014 watch one specific Workflow by name. Useful\n    when Dagster knows the workflow's name (e.g. it triggered it).\n\n  - ``workflow_template_label`` \u2014 list workflows by a label selector\n    like ``workflows.argoproj.io/workflow-template=nightly-agg``\n    and watch the most-recently-completed one. Useful when Argo's\n    scheduler creates workflows on its own cadence and Dagster\n    wants to react to the latest finish.\n\nExample:\n    ```yaml\n    type: dagster_community_components.ArgoWorkflowSensorComponent\n    attributes:\n      sensor_name: argo_nightly_done\n      workflow_template_label: workflows.argoproj.io/workflow-template=nightly-aggregation\n      namespace: argo\n      host_env_var: ARGO_SERVER_URL\n      token_env_var: ARGO_TOKEN\n      job_name: downstream_processing_job\n      asset_key: argo/etl/nightly_aggregation\n    ```",
       "path": "sensors/argo_workflow_sensor",
@@ -6785,7 +6785,7 @@
     {
       "id": "argo_workflow_trigger",
       "component_type": "dagster_community_components.ArgoWorkflowTriggerComponent",
-      "name": "argo_workflow_trigger",
+      "name": "Argo Workflow Trigger",
       "category": "infrastructure",
       "description": "Trigger an Argo Workflow run via the Argo Server REST API. Supports partitions_def (daily/weekly/monthly/hourly/cron/static/dynamic/multi-axis) with {partition_key}/{date}/{partition.<dim>} substitution in parameters values. wait_for_completion polls GET /api/v1/workflows/{namespace}/{name} to a terminal phase, fails on Failed/Error/Omitted, and surfaces status.outputs.parameters as materialization metadata. demo_mode=true (default) simulates the whole submit/poll lifecycle on stdout with zero external dependencies.",
       "path": "assets/infrastructure/argo_workflow_trigger",
@@ -6882,7 +6882,7 @@
     {
       "id": "arm_template_asset",
       "component_type": "dagster_community_components.ArmTemplateAssetComponent",
-      "name": "arm_template_asset",
+      "name": "Arm Template Asset",
       "category": "infrastructure",
       "description": "Deploy an Azure Resource Manager (ARM) template as a Dagster asset.",
       "version": "1.0.0",
@@ -7407,7 +7407,7 @@
     {
       "id": "atlassian_mcp_server",
       "component_type": "dagster_community_components.AtlassianMcpServerComponent",
-      "name": "atlassian_mcp_server",
+      "name": "Atlassian MCP Server",
       "category": "ai",
       "description": "Registers a local stdio MCP server proxying arbitrary Jira/Confluence/JSM MCP tools to Atlassian's hosted MCP server, authenticated with a static personal API token or service-account key -- no OAuth. Requires an org admin to have enabled token-based MCP auth.",
       "path": "assets/ai/atlassian_mcp_server",
@@ -7661,7 +7661,7 @@
     {
       "id": "audit_columns",
       "component_type": "dagster_community_components.AuditColumnsComponent",
-      "name": "audit_columns",
+      "name": "Audit Columns",
       "category": "transformation",
       "description": "Add system-audit columns to every row \u2014 run_id, dagster_run_id, asset_key, materialization_time, optional username/git_sha.",
       "version": "1.0.0",
@@ -7701,7 +7701,7 @@
     {
       "id": "audit_logs_to_chronicle",
       "component_type": "dagster_community_components.AuditLogsToChronicleComponent",
-      "name": "audit_logs_to_chronicle",
+      "name": "Audit Logs to Chronicle",
       "category": "security",
       "description": "Ship audit-log DataFrame to Google Chronicle (SecOps) via the unstructuredlogentries ingestion API.",
       "version": "1.0.0",
@@ -7746,7 +7746,7 @@
     {
       "id": "audit_logs_to_datadog_logs",
       "component_type": "dagster_community_components.AuditLogsToDatadogLogsComponent",
-      "name": "audit_logs_to_datadog_logs",
+      "name": "Audit Logs to Datadog Logs",
       "category": "security",
       "description": "Ship audit-log DataFrame to Datadog Logs via /api/v2/logs.",
       "version": "1.0.0",
@@ -7791,7 +7791,7 @@
     {
       "id": "audit_logs_to_elastic_security",
       "component_type": "dagster_community_components.AuditLogsToElasticSecurityComponent",
-      "name": "audit_logs_to_elastic_security",
+      "name": "Audit Logs to Elastic Security",
       "category": "security",
       "description": "Ship audit-log DataFrame to Elastic Security via the bulk indexing API.",
       "version": "1.0.0",
@@ -7837,7 +7837,7 @@
     {
       "id": "audit_logs_to_qradar",
       "component_type": "dagster_community_components.AuditLogsToQradarComponent",
-      "name": "audit_logs_to_qradar",
+      "name": "Audit Logs to Qradar",
       "category": "security",
       "description": "Ship audit-log DataFrame to IBM QRadar via Syslog (TCP) \u2014 events go to a configured Log Source.",
       "version": "1.0.0",
@@ -7880,7 +7880,7 @@
     {
       "id": "audit_logs_to_sentinel",
       "component_type": "dagster_community_components.AuditLogsToSentinelComponent",
-      "name": "audit_logs_to_sentinel",
+      "name": "Audit Logs to Sentinel",
       "category": "security",
       "description": "Ship audit-log DataFrame to Microsoft Sentinel via the Log Analytics Data Collector API.",
       "version": "1.0.0",
@@ -7926,7 +7926,7 @@
     {
       "id": "audit_logs_to_splunk",
       "component_type": "dagster_community_components.AuditLogsToSplunkComponent",
-      "name": "audit_logs_to_splunk",
+      "name": "Audit Logs to Splunk",
       "category": "security",
       "description": "Ship audit-log DataFrame to Splunk via the HTTP Event Collector (HEC).",
       "version": "1.0.0",
@@ -7973,7 +7973,7 @@
     {
       "id": "audit_logs_to_sumo_logic",
       "component_type": "dagster_community_components.AuditLogsToSumoLogicComponent",
-      "name": "audit_logs_to_sumo_logic",
+      "name": "Audit Logs to Sumo Logic",
       "category": "security",
       "description": "Ship audit-log DataFrame to Sumo Logic via an HTTP Hosted Collector.",
       "version": "1.0.0",
@@ -8017,7 +8017,7 @@
     {
       "id": "auth0_logs_ingestion",
       "component_type": "dagster_community_components.Auth0LogsIngestionComponent",
-      "name": "auth0_logs_ingestion",
+      "name": "Auth0 Logs Ingestion",
       "category": "security",
       "description": "Pull Auth0 tenant logs via the Management API /api/v2/logs endpoint.",
       "version": "1.0.0",
@@ -8628,7 +8628,7 @@
     {
       "id": "aws_cloudtrail_ingestion",
       "component_type": "dagster_community_components.AwsCloudTrailIngestionComponent",
-      "name": "aws_cloudtrail_ingestion",
+      "name": "AWS Cloudtrail Ingestion",
       "category": "security",
       "description": "Pull AWS CloudTrail events via the LookupEvents API. Returns a DataFrame per asset materialization.",
       "version": "1.0.0",
@@ -8675,7 +8675,7 @@
     },
     {
       "id": "aws_cloudwatch_logs_insights_query",
-      "name": "aws_cloudwatch_logs_insights_query",
+      "name": "AWS Cloudwatch Logs Insights Query",
       "category": "source",
       "description": "Run a Logs Insights query against CloudWatch Logs and materialize the result as a DataFrame.",
       "path": "assets/sources/aws_cloudwatch_logs_insights_query",
@@ -8729,7 +8729,7 @@
     },
     {
       "id": "aws_cloudwatch_metrics_query",
-      "name": "aws_cloudwatch_metrics_query",
+      "name": "AWS Cloudwatch Metrics Query",
       "category": "source",
       "description": "Run a CloudWatch GetMetricData query and materialize the result as a DataFrame asset. Counterpart to azure_log_analytics_query but for AWS.",
       "path": "assets/sources/aws_cloudwatch_metrics_query",
@@ -9086,7 +9086,7 @@
     {
       "id": "azure_activity_log_ingestion",
       "component_type": "dagster_community_components.AzureActivityLogIngestionComponent",
-      "name": "azure_activity_log_ingestion",
+      "name": "Azure Activity Log Ingestion",
       "category": "security",
       "description": "Pull Azure Activity Log entries (control-plane audit) via the Monitor REST API.",
       "version": "1.0.0",
@@ -9246,7 +9246,7 @@
     },
     {
       "id": "azure_log_analytics_query",
-      "name": "azure_log_analytics_query",
+      "name": "Azure Log Analytics Query",
       "category": "source",
       "description": "Materialize a DataFrame from a KQL query against an Azure Log Analytics workspace. Read-side counterpart to audit_logs_to_sentinel \u2014 write logs, then query them back.",
       "path": "assets/sources/azure_log_analytics_query",
@@ -9302,7 +9302,7 @@
     },
     {
       "id": "azure_openai_resource",
-      "name": "azure_openai_resource",
+      "name": "Azure OpenAI Resource",
       "category": "resource",
       "description": "Azure OpenAI Service client (distinct from generic OpenAI). Supports Azure deployment IDs, regional endpoints, api_version, and Microsoft Entra OAuth (or API key) auth.",
       "path": "resources/azure_openai_resource",
@@ -9355,7 +9355,7 @@
     },
     {
       "id": "azure_search_indexer",
-      "name": "azure_search_indexer",
+      "name": "Azure Search Indexer",
       "category": "sink",
       "description": "Push DataFrame rows as documents to an Azure AI Search index. Backbone of RAG, semantic search, enterprise knowledge bases. Each row = one document; the DataFrame must include the index's key field.",
       "path": "assets/sinks/azure_search_indexer",
@@ -9408,7 +9408,7 @@
     },
     {
       "id": "azure_search_query",
-      "name": "azure_search_query",
+      "name": "Azure Search Query",
       "category": "source",
       "description": "Query an Azure AI Search index and materialize results as a DataFrame. Supports keyword search, OData filters, semantic ranker, and (with index config) vector search.",
       "path": "assets/sources/azure_search_query",
@@ -9559,7 +9559,7 @@
     },
     {
       "id": "azure_table_reader",
-      "name": "azure_table_reader",
+      "name": "Azure Table Reader",
       "category": "source",
       "description": "Read entities from an Azure Table as a DataFrame. Supports OData filters for partition-scoped, RowKey-scoped, or property filtering.",
       "path": "assets/sources/azure_table_reader",
@@ -9702,7 +9702,7 @@
     {
       "id": "base64_transform",
       "component_type": "dagster_community_components.Base64TransformComponent",
-      "name": "base64_transform",
+      "name": "Base64 Transform",
       "category": "transform",
       "description": "Base64 encode or decode one or more DataFrame columns, StreamSets Base64-stage compatible (field pairs, URL-safe variant, string-field record-error semantics).",
       "version": "1.0.0",
@@ -9791,7 +9791,7 @@
     {
       "id": "basecamp_resource",
       "component_type": "dagster_community_components.BasecampResourceComponent",
-      "name": "basecamp_resource",
+      "name": "Basecamp Resource",
       "category": "resource",
       "description": "Basecamp 3/4 REST API client wrapper. Every request is scoped under a per-account URL (https://3.basecampapi.com/<account_id>/...); auth is an OAuth2 Bearer access token obtained via a 3-legged authorization-code grant.",
       "version": "1.0.0",
@@ -10026,7 +10026,7 @@
     {
       "id": "bicep_asset",
       "component_type": "dagster_community_components.BicepAssetComponent",
-      "name": "bicep_asset",
+      "name": "Bicep Asset",
       "category": "infrastructure",
       "description": "Deploy a Bicep template as a Dagster asset (compiles via `az bicep build` then deploys via ARM).",
       "version": "1.0.0",
@@ -11234,7 +11234,7 @@
     },
     {
       "id": "blob_convert",
-      "name": "blob_convert",
+      "name": "Blob Convert",
       "category": "transformation",
       "description": "Convert a bytes/text column between common encodings: base64 (encode/decode), hex (encode/decode), text/bytes (utf-8). Drop-in for Alteryx Blob Convert tool.",
       "path": "assets/transforms/blob_convert",
@@ -11802,7 +11802,7 @@
     {
       "id": "cache_invalidation_job",
       "component_type": "dagster_community_components.CacheInvalidationJobComponent",
-      "name": "cache_invalidation_job",
+      "name": "Cache Invalidation Job",
       "category": "jobs",
       "description": "Flush keys from a Redis (or compatible) cache as a job \u2014 pattern-based or full FLUSHDB.",
       "version": "1.0.0",
@@ -12163,7 +12163,7 @@
     {
       "id": "castordoc_export_job",
       "component_type": "dagster_community_components.CastordocExportJobComponent",
-      "name": "castordoc_export_job",
+      "name": "Castordoc Export Job",
       "category": "jobs",
       "description": "Op-shaped job that walks the live Dagster asset graph and enriches existing Castor (CastorDoc / Coalesce Catalog) tables with Dagster-sourced descriptions, tags, data-quality signal, and lineage edges.",
       "path": "jobs/castordoc_export_job",
@@ -12210,7 +12210,7 @@
     },
     {
       "id": "catalog_agent",
-      "name": "catalog_agent",
+      "name": "Catalog Agent",
       "category": "ai",
       "description": "Iterative + catalog. Planner runs per step, sees REAL columns/preview from prior step's materialization, picks next component from the live registry. Handles customer-built data with unknown schemas \u2014 schema is discovered at runtime from the actual output.",
       "path": "assets/ai/catalog_agent",
@@ -13330,7 +13330,7 @@
     {
       "id": "clickhouse_resource",
       "component_type": "dagster_community_components.ClickHouseResourceComponent",
-      "name": "clickhouse_resource",
+      "name": "ClickHouse Resource",
       "category": "resource",
       "description": "Register a ClickHouse resource for use by other components.\n\nExample:\n\n    ```yaml\n    type: dagster_community_components.ClickHouseResourceComponent\n    attributes:\n      resource_key: clickhouse_resource\n      host: clickhouse.mycompany.com\n      port: 8443\n      database: analytics\n      username: dagster_runner\n      password_env_var: CLICKHOUSE_PASSWORD\n      secure: true\n    ```\n\nPairs with:\n  - ``clickhouse_io_manager`` \u2014 Pandas asset persistence\n  - ``dataframe_to_clickhouse`` \u2014 bulk insert\n  - ``external_clickhouse_table`` \u2014 catalog declaration\n  - Generic SQL components via ``connection_string``",
       "path": "resources/clickhouse_resource",
@@ -13539,7 +13539,7 @@
     {
       "id": "clickup_resource",
       "component_type": "dagster_community_components.ClickUpResourceComponent",
-      "name": "clickup_resource",
+      "name": "ClickUp Resource",
       "category": "resource",
       "description": "ClickUp REST API v2 client wrapper. Personal API token or OAuth2 access token, sent raw (no Bearer prefix) in the Authorization header.",
       "version": "1.0.0",
@@ -14217,7 +14217,7 @@
     },
     {
       "id": "cloud_storage_copy_asset",
-      "name": "cloud_storage_copy_asset",
+      "name": "Cloud Storage Copy Asset",
       "category": "ingestion",
       "description": "A generic Copy-activity stand-in: moves data from one cloud-storage (or local) path to another (single file, or every file matching a wildcard pattern), or into a warehouse table. copy_mode=binary does a raw byte-stream copy; copy_mode=dataframe reads/writes with format conversion or loads a warehouse table.",
       "version": "1.0.0",
@@ -14364,7 +14364,7 @@
     {
       "id": "cloudflare_mcp_server",
       "component_type": "dagster_community_components.CloudflareMcpServerComponent",
-      "name": "cloudflare_mcp_server",
+      "name": "Cloudflare MCP Server",
       "category": "ai",
       "description": "Registers a local stdio MCP server proxying arbitrary Cloudflare MCP tools to Cloudflare's hosted MCP server, authenticated with a static Cloudflare API token -- no OAuth, no token refresh.",
       "path": "assets/ai/cloudflare_mcp_server",
@@ -14673,7 +14673,7 @@
     },
     {
       "id": "cognos_report_run_job",
-      "name": "cognos_report_run_job",
+      "name": "Cognos Report Run Job",
       "component_type": "dagster_community_components.CognosReportRunJobComponent",
       "path": "jobs/cognos_report_run_job",
       "category": "jobs",
@@ -14725,7 +14725,7 @@
     },
     {
       "id": "cognos_report_status_sensor",
-      "name": "cognos_report_status_sensor",
+      "name": "Cognos Report Status Sensor",
       "component_type": "dagster_community_components.CognosReportStatusSensorComponent",
       "path": "sensors/cognos_report_status_sensor",
       "category": "sensor",
@@ -14775,7 +14775,7 @@
     },
     {
       "id": "cognos_resource",
-      "name": "cognos_resource",
+      "name": "Cognos Resource",
       "component_type": "dagster_community_components.CognosResourceComponent",
       "path": "resources/cognos_resource",
       "category": "resource",
@@ -14824,7 +14824,7 @@
     },
     {
       "id": "cognos_workspace",
-      "name": "cognos_workspace",
+      "name": "Cognos Workspace",
       "component_type": "dagster_community_components.CognosWorkspaceComponent",
       "path": "integrations/cognos_workspace",
       "category": "integration",
@@ -14924,7 +14924,7 @@
     {
       "id": "collibra_export_job",
       "component_type": "dagster_community_components.CollibraExportJobComponent",
-      "name": "collibra_export_job",
+      "name": "Collibra Export Job",
       "category": "jobs",
       "description": "Op-shaped job that walks the live Dagster asset graph and pushes lineage to Collibra Data Intelligence Platform via the import/json-job endpoint.",
       "version": "1.0.0",
@@ -15637,7 +15637,7 @@
     {
       "id": "context_receipt_sync",
       "component_type": "dagster_community_components.ContextReceiptSyncComponent",
-      "name": "context_receipt_sync",
+      "name": "Context Receipt Sync",
       "category": "ai",
       "description": "Ships context receipts (retrievals, items, exclusions, and outcome/evidence/output events) from the local SQLite ContextReceiptStore into a warehouse -- BigQuery (default) or any SQLAlchemy-reachable SQL backend (Snowflake, Postgres, MySQL, Databricks, DuckDB) via backend: 'sql'. Incremental with cursors stored in the destination, idempotent on replay, so receipts can be joined with warehouse data and item feedback computed in SQL.",
       "version": "1.0.0",
@@ -15749,7 +15749,7 @@
     {
       "id": "context_sql_tool_server",
       "component_type": "dagster_community_components.ContextSqlToolServerComponent",
-      "name": "context_sql_tool_server",
+      "name": "Context SQL Tool Server",
       "category": "ai",
       "description": "Governed, read-only SQL access to a warehouse for an AI agent, gated by a context repo of table/metric YAML definitions fetched from GitHub (or a local dev-mode directory). sqlglot-based guardrails: single-statement SELECT/CTE/UNION only, a table allowlist from the context's own definitions, hidden-column rejection, masked-column redaction, and required_filter AST rewriting. Registers a resource and (DuckDB-backend only) a stdio MCP server.",
       "version": "1.0.0",
@@ -16828,7 +16828,7 @@
     },
     {
       "id": "criteo_ingestion",
-      "name": "criteo_ingestion",
+      "name": "Criteo Ingestion",
       "category": "ingestion",
       "description": "Ingest advertiser data and campaign performance statistics from the Criteo Marketing Solutions API using dlt's generic REST API source.",
       "path": "assets/ingestion/criteo_ingestion",
@@ -16970,7 +16970,7 @@
     {
       "id": "cross_join",
       "component_type": "dagster_community_components.CrossJoinComponent",
-      "name": "cross_join",
+      "name": "Cross Join",
       "category": "transformation",
       "description": "Cartesian product of two DataFrames. Optional row-count guard to prevent memory blowups.",
       "version": "1.0.0",
@@ -17106,7 +17106,7 @@
     },
     {
       "id": "cube_query_asset",
-      "name": "cube_query_asset",
+      "name": "Cube Query Asset",
       "vendor": "Cube",
       "category": "analytics",
       "description": "Run a Cube semantic-layer query (REST /v1/load) and materialize as a Dagster asset (pandas DataFrame). Great for landing governed metrics in the warehouse or feeding downstream AI/reporting.",
@@ -17584,7 +17584,7 @@
     {
       "id": "dagster_api_check_tools",
       "component_type": "dagster_community_components.DagsterApiCheckToolsComponent",
-      "name": "dagster_api_check_tools",
+      "name": "Dagster API Check Tools",
       "category": "ai",
       "description": "Confirms Dagster names exist in the installed version (with real signatures) and scans source for removed/deprecated/superseded Dagster API usage. Registers a resource and ships a stdio MCP server.",
       "version": "1.0.0",
@@ -17638,7 +17638,7 @@
     {
       "id": "dagster_asset_materialization_prune_job",
       "component_type": "dagster_community_components.DagsterAssetMaterializationPruneJobComponent",
-      "name": "dagster_asset_materialization_prune_job",
+      "name": "Dagster Asset Materialization Prune Job",
       "category": "jobs",
       "description": "Op-shaped job that wipes asset materialization history for configured assets, preserving the last N via synthetic re-emission tagged _re_emitted_by_prune_job=true.",
       "version": "1.0.0",
@@ -17672,7 +17672,7 @@
     {
       "id": "dagster_audit_to_warehouse_job",
       "component_type": "dagster_community_components.DagsterAuditToWarehouseJobComponent",
-      "name": "dagster_audit_to_warehouse_job",
+      "name": "Dagster Audit to Warehouse Job",
       "category": "jobs",
       "description": "Op-shaped job that pulls Dagster+ audit log entries (who did what, when) via GraphQL and MERGEs them into a warehouse table for compliance / SOC2 retention queries. Dagster+ only.",
       "version": "1.0.0",
@@ -17709,7 +17709,7 @@
     {
       "id": "dagster_check_results_prune_job",
       "component_type": "dagster_community_components.DagsterCheckResultsPruneJobComponent",
-      "name": "dagster_check_results_prune_job",
+      "name": "Dagster Check Results Prune Job",
       "category": "jobs",
       "description": "Op-shaped job that deletes old AssetCheckResult events from the event log. Filters by max_age_days and optional per-asset scoping.",
       "version": "1.0.0",
@@ -17743,7 +17743,7 @@
     {
       "id": "dagster_compute_logs_archive_job",
       "component_type": "dagster_community_components.DagsterComputeLogsArchiveJobComponent",
-      "name": "dagster_compute_logs_archive_job",
+      "name": "Dagster Compute Logs Archive Job",
       "category": "jobs",
       "description": "Op-shaped job that gzips + archives old Dagster compute log files to S3/GCS/local, then optionally deletes them from primary storage. Frees primary storage without losing audit trail.",
       "version": "1.0.0",
@@ -17783,7 +17783,7 @@
     },
     {
       "id": "dagster_discovery_tools",
-      "name": "dagster_discovery_tools",
+      "name": "Dagster Discovery Tools",
       "category": "ai",
       "description": "Read-only 'what exists in this deployment' tools for agents over the Dagster+ GraphQL API: code locations, assets, UI-created components, agents, MCP servers, schedules/sensors, runs, alert policies. Registers a resource and ships a stdio MCP server.",
       "version": "1.0.0",
@@ -17840,7 +17840,7 @@
     },
     {
       "id": "dagster_evidence_tools",
-      "name": "dagster_evidence_tools",
+      "name": "Dagster Evidence Tools",
       "category": "ai",
       "description": "Read-only deployment-health evidence tools for an improvement-advisor agent over the Dagster+ GraphQL API, GitHub, PyPI and OSV.dev: project overview (assets/freshness/automation/schedules/code refs, retries, partition+check health, runtime changes, dependency/package risk, incidents), deprecated-API scan, latest Dagster release. Registers a resource and ships a stdio MCP server.",
       "version": "1.0.0",
@@ -17902,7 +17902,7 @@
     {
       "id": "dagster_failures_to_otlp_sensor",
       "component_type": "dagster_community_components.DagsterFailuresToOtlpSensorComponent",
-      "name": "dagster_failures_to_otlp_sensor",
+      "name": "Dagster Failures to OTLP Sensor",
       "category": "sensor",
       "description": "Push Dagster run failure events as OTLP/HTTP log records. Targets Honeycomb, Datadog OTel-ingest, OTel Collector / Grafana Loki, AWS CloudWatch OTel, etc.",
       "version": "1.0.0",
@@ -17949,7 +17949,7 @@
     {
       "id": "dagster_instance_tools",
       "component_type": "dagster_community_components.DagsterInstanceToolsComponent",
-      "name": "dagster_instance_tools",
+      "name": "Dagster Instance Tools",
       "category": "ai",
       "description": "'Ask the pipeline': read-only tools over the Dagster instance (recent failures, run summary, redacted run logs, asset status, lineage, stale assets, receipt stats) for agents. Registers a resource and ships a stdio MCP server (python component.py) for agentic_pipeline's tool_use_loop / mcp_call.",
       "version": "1.0.0",
@@ -18009,7 +18009,7 @@
     {
       "id": "dagster_materializations_to_prometheus_sensor",
       "component_type": "dagster_community_components.DagsterMaterializationsToPrometheusSensorComponent",
-      "name": "dagster_materializations_to_prometheus_sensor",
+      "name": "Dagster Materializations to Prometheus Sensor",
       "category": "sensor",
       "description": "Push per-asset materialization metrics (counter + last-materialized timestamp) to Prometheus Push Gateway / VictoriaMetrics. Workspace-wide or filtered to specific asset keys.",
       "version": "1.0.0",
@@ -18059,7 +18059,7 @@
     {
       "id": "dagster_plus_asset_events_ingestion",
       "component_type": "dagster_community_components.DagsterPlusAssetEventsIngestionComponent",
-      "name": "dagster_plus_asset_events_ingestion",
+      "name": "Dagster Plus Asset Events Ingestion",
       "category": "ingestion",
       "description": "Pull Dagster+ asset materialization / observation events via the GraphQL API.",
       "version": "1.0.0",
@@ -18106,7 +18106,7 @@
     {
       "id": "dagster_plus_audit_log_ingestion",
       "component_type": "dagster_community_components.DagsterPlusAuditLogIngestionComponent",
-      "name": "dagster_plus_audit_log_ingestion",
+      "name": "Dagster Plus Audit Log Ingestion",
       "category": "security",
       "description": "Pull Dagster+ audit-log entries (logins, deployment changes, permission edits) via the Dagster+ GraphQL API.",
       "version": "1.0.0",
@@ -18153,7 +18153,7 @@
     {
       "id": "dagster_plus_run_events_ingestion",
       "component_type": "dagster_community_components.DagsterPlusRunEventsIngestionComponent",
-      "name": "dagster_plus_run_events_ingestion",
+      "name": "Dagster Plus Run Events Ingestion",
       "category": "ingestion",
       "description": "Pull Dagster+ run records (every job run, status, duration, tags) via the Dagster+ GraphQL API.",
       "version": "1.0.0",
@@ -18199,7 +18199,7 @@
     {
       "id": "dagster_plus_to_siem_job",
       "component_type": "dagster_community_components.DagsterPlusToSiemJobComponent",
-      "name": "dagster_plus_to_siem_job",
+      "name": "Dagster Plus to SIEM Job",
       "category": "jobs",
       "description": "Compound op job: pull Dagster+ events (audit-log/runs/asset-events) \u2192 optionally normalize \u2192 ship to SIEM (Splunk/Sentinel/Datadog/Sumo/S3) on cron.",
       "version": "1.0.0",
@@ -18242,7 +18242,7 @@
     {
       "id": "dagster_run_prune_job",
       "component_type": "dagster_community_components.DagsterRunPruneJobComponent",
-      "name": "dagster_run_prune_job",
+      "name": "Dagster Run Prune Job",
       "category": "jobs",
       "description": "Op-shaped job that deletes old Dagster runs (+ their event log entries) beyond a configurable retention window. Prunes based on max_age_days AND a keep_last_n_per_job safety net.",
       "version": "1.0.0",
@@ -18276,7 +18276,7 @@
     {
       "id": "dagster_runs_to_influxdb_sensor",
       "component_type": "dagster_community_components.DagsterRunsToInfluxdbSensorComponent",
-      "name": "dagster_runs_to_influxdb_sensor",
+      "name": "Dagster Runs to InfluxDB Sensor",
       "category": "sensor",
       "description": "Push Dagster run lifecycle metrics (duration / count / run_id) to InfluxDB 2.x / 3.x (and AWS Timestream for InfluxDB) as line protocol on every run completion.",
       "version": "1.0.0",
@@ -18319,7 +18319,7 @@
     },
     {
       "id": "dagster_runs_to_otlp_metrics_sensor",
-      "name": "dagster_runs_to_otlp_metrics_sensor",
+      "name": "Dagster Runs to OTLP Metrics Sensor",
       "category": "sensor",
       "description": "Push Dagster run lifecycle events as OTLP/HTTP metrics (Sum + Gauge). Distinct from dagster_runs_to_otlp_sensor which emits OTel logs.",
       "path": "sensors/dagster_runs_to_otlp_metrics_sensor",
@@ -18367,7 +18367,7 @@
     {
       "id": "dagster_runs_to_otlp_sensor",
       "component_type": "dagster_community_components.DagsterRunsToOtlpSensorComponent",
-      "name": "dagster_runs_to_otlp_sensor",
+      "name": "Dagster Runs to OTLP Sensor",
       "category": "sensor",
       "description": "Push Dagster run lifecycle events (success + failure) as OTLP/HTTP log records to any OTel-compatible backend (Splunk via Splunk OTC, Datadog OTel ingest, Honeycomb, Sumo, Grafana Loki via OTC).",
       "version": "1.0.0",
@@ -18414,7 +18414,7 @@
     {
       "id": "dagster_runs_to_prometheus_sensor",
       "component_type": "dagster_community_components.DagsterRunsToPrometheusSensorComponent",
-      "name": "dagster_runs_to_prometheus_sensor",
+      "name": "Dagster Runs to Prometheus Sensor",
       "category": "sensor",
       "description": "Push Dagster run lifecycle metrics (duration / count / last-finished) to a Prometheus-compatible endpoint on every run completion. Targets Push Gateway, VictoriaMetrics import, or remote_write.",
       "version": "1.0.0",
@@ -18461,7 +18461,7 @@
     {
       "id": "dagster_runs_to_splunk_hec_sensor",
       "component_type": "dagster_community_components.DagsterRunsToSplunkHecSensorComponent",
-      "name": "dagster_runs_to_splunk_hec_sensor",
+      "name": "Dagster Runs to Splunk HEC Sensor",
       "category": "sensor",
       "description": "Push Dagster run lifecycle events (success + failure) directly to Splunk via HTTP Event Collector (HEC). One hop, no OTel Collector required.",
       "version": "1.0.0",
@@ -18503,7 +18503,7 @@
     },
     {
       "id": "dagster_runs_to_statsd_sensor",
-      "name": "dagster_runs_to_statsd_sensor",
+      "name": "Dagster Runs to Statsd Sensor",
       "category": "sensor",
       "description": "Push Dagster run lifecycle events (SUCCESS / FAILURE) as StatsD/DogStatsD UDP metrics. No external Python deps. Targets the Datadog Agent, local statsd, or any DogStatsD-compatible receiver.",
       "path": "sensors/dagster_runs_to_statsd_sensor",
@@ -18543,7 +18543,7 @@
     {
       "id": "dagster_stale_partition_cleanup_job",
       "component_type": "dagster_community_components.DagsterStalePartitionCleanupJobComponent",
-      "name": "dagster_stale_partition_cleanup_job",
+      "name": "Dagster Stale Partition Cleanup Job",
       "category": "jobs",
       "description": "Op-shaped job that detects orphaned partition materialization events for assets whose PartitionsDefinition has been re-shaped. Reports by default; opt-in wipe when threshold exceeded.",
       "version": "1.0.0",
@@ -18577,7 +18577,7 @@
     {
       "id": "dagster_workflow_tools",
       "component_type": "dagster_community_components.DagsterWorkflowToolsComponent",
-      "name": "dagster_workflow_tools",
+      "name": "Dagster Workflow Tools",
       "category": "ai",
       "description": "\"Workflow as tool\": WRITE-capable tools over the Dagster instance (materialize_assets, run_job) for agents -- each a real, synchronous dagster.execute_job run, not a read-only query. Registers a resource and ships a stdio MCP server (python -m <module>) for agentic_pipeline's tool_use_loop / mcp_call. A deliberately separate component from the read-only dagster_instance_tools.",
       "path": "assets/ai/dagster_workflow_tools",
@@ -18671,7 +18671,7 @@
     {
       "id": "data360_export_job",
       "component_type": "dagster_community_components.Data360ExportJobComponent",
-      "name": "data360_export_job",
+      "name": "Data360 Export Job",
       "category": "jobs",
       "description": "Op-shaped job that walks the live Dagster asset graph and pushes lineage to Precisely Data360 Govern via the Catalog REST endpoint (OAuth2 client-credentials auth).",
       "version": "1.0.0",
@@ -18864,7 +18864,7 @@
     {
       "id": "data_masking",
       "component_type": "dagster_community_components.DataMaskingComponent",
-      "name": "data_masking",
+      "name": "Data Masking",
       "category": "transformation",
       "description": "Rule-based PII masking \u2014 hash, partial-mask (last 4 only), full-redact, or character-substitute. Per-column policies.",
       "version": "1.0.0",
@@ -18904,7 +18904,7 @@
     },
     {
       "id": "data_remediation_asset",
-      "name": "data_remediation_asset",
+      "name": "Data Remediation Asset",
       "category": "ai",
       "description": "Apply an agent-produced remediation plan to an upstream DataFrame. Bounded action set (drop_nulls, fill_nulls, dedup, cast_type, clip_outliers, filter_range, strip_whitespace, ...) \u2014 the LLM picks by name, this component executes safely. Full audit trail in asset metadata.",
       "path": "assets/ai/data_remediation_asset",
@@ -18942,7 +18942,7 @@
     },
     {
       "id": "data_vault_hub_link_satellite",
-      "name": "data_vault_hub_link_satellite",
+      "name": "Data Vault Hub Link Satellite",
       "component_type": "dagster_community_components.DataVaultHubLinkSatelliteComponent",
       "path": "assets/transforms/data_vault_hub_link_satellite",
       "category": "transformation",
@@ -19554,7 +19554,7 @@
     },
     {
       "id": "databricks_genie_query",
-      "name": "databricks_genie_query",
+      "name": "Databricks Genie Query",
       "category": "ai",
       "description": "Natural-language \u2192 SQL \u2192 result via Databricks AI/BI Genie spaces. Two modes: single question (one Genie call per materialization, returns DataFrame) or per-row (each upstream row's question gets a Genie call, output adds sql + result + genie_message_id columns).",
       "path": "assets/ai/databricks_genie_query",
@@ -20277,7 +20277,7 @@
     },
     {
       "id": "dataframe_from_kusto",
-      "name": "dataframe_from_kusto",
+      "name": "DataFrame from Kusto",
       "category": "source",
       "description": "Run a KQL query against an Azure Data Explorer (ADX) cluster and materialize the result as a DataFrame asset. Distinct from azure_log_analytics_query (different SDK + service).",
       "path": "assets/sources/dataframe_from_kusto",
@@ -20327,7 +20327,7 @@
     },
     {
       "id": "dataframe_from_prometheus",
-      "name": "dataframe_from_prometheus",
+      "name": "DataFrame from Prometheus",
       "category": "source",
       "description": "Run a PromQL query against any Prometheus-compatible server's HTTP API and return results as a DataFrame. Works against open-source Prometheus, Cortex, Thanos, Mimir, VictoriaMetrics, Azure Managed Prometheus, Grafana Cloud.",
       "path": "assets/sources/dataframe_from_prometheus",
@@ -20482,7 +20482,7 @@
     },
     {
       "id": "dataframe_from_yxdb",
-      "name": "dataframe_from_yxdb",
+      "name": "DataFrame from Yxdb",
       "category": "source",
       "description": "Read an Alteryx .yxdb file as a pandas DataFrame asset. Wraps the import-yxdb package (preferred \u2014 whole-file \u2192 DataFrame) with a fallback to the lower-level yxdb iterator.",
       "path": "assets/sources/dataframe_from_yxdb",
@@ -20682,7 +20682,7 @@
     },
     {
       "id": "dataframe_to_azure_table",
-      "name": "dataframe_to_azure_table",
+      "name": "DataFrame to Azure Table",
       "category": "sink",
       "description": "Write DataFrame rows as entities to Azure Table Storage. NoSQL key-value store, way cheaper than Cosmos for simple structured data ($0.045/GB/mo + $0.00036 per 10K transactions).",
       "path": "assets/sinks/dataframe_to_azure_table",
@@ -20792,7 +20792,7 @@
     {
       "id": "dataframe_to_clickhouse",
       "component_type": "dagster_community_components.DataframeToClickHouseComponent",
-      "name": "dataframe_to_clickhouse",
+      "name": "DataFrame to ClickHouse",
       "category": "sink",
       "description": "Insert a Pandas DataFrame into a ClickHouse table.\n\nExample:\n    ```yaml\n    type: dagster_community_components.DataframeToClickHouseComponent\n    attributes:\n      asset_name: clickhouse_events_load\n      upstream_asset_key: events_clean\n      table: events\n      database: analytics\n      host_env_var: CLICKHOUSE_HOST\n      port: 8443\n      secure: true\n      username_env_var: CLICKHOUSE_USER\n      password_env_var: CLICKHOUSE_PASSWORD\n    ```",
       "path": "assets/sinks/dataframe_to_clickhouse",
@@ -21016,7 +21016,7 @@
     {
       "id": "dataframe_to_doris",
       "component_type": "dagster_community_components.DataframeToDorisComponent",
-      "name": "dataframe_to_doris",
+      "name": "DataFrame to Doris",
       "category": "sink",
       "description": "Bulk-ingest a Pandas DataFrame into Apache Doris via Stream Load.\n\nExample:\n\n    ```yaml\n    type: dagster_community_components.DataframeToDorisComponent\n    attributes:\n      asset_name: doris_orders_load\n      upstream_asset_key: orders_clean\n      table: orders                          # Doris table (database from resource)\n      host_env_var: DORIS_FE_HOST            # OR use resource_key\n      http_port: 8030\n      username_env_var: DORIS_USER\n      password_env_var: DORIS_PASSWORD\n      database: analytics\n      mode: append                           # 'append' or 'replace' (DELETE+INSERT pattern)\n      format: csv\n    ```",
       "path": "assets/sinks/dataframe_to_doris",
@@ -21066,7 +21066,7 @@
     },
     {
       "id": "dataframe_to_dynatrace_events",
-      "name": "dataframe_to_dynatrace_events",
+      "name": "DataFrame to Dynatrace Events",
       "category": "sink",
       "description": "Push DataFrame rows as Dynatrace events via the v2 Events API. Use for batch-job markers (deployments, ETL completions, anomalies) that should annotate Dynatrace's timeline.",
       "path": "assets/sinks/dataframe_to_dynatrace_events",
@@ -21118,7 +21118,7 @@
     {
       "id": "dataframe_to_eventhub",
       "component_type": "dagster_community_components.DataframeToEventHubComponent",
-      "name": "dataframe_to_eventhub",
+      "name": "DataFrame to EventHub",
       "category": "sink",
       "description": "Send each DataFrame row to an Azure Event Hub as a JSON event. Composes with synthetic_data_generator to inject test events into a queue without writing custom asset code.",
       "path": "assets/sinks/dataframe_to_eventhub",
@@ -21215,7 +21215,7 @@
     },
     {
       "id": "dataframe_to_fabric_lakehouse",
-      "name": "dataframe_to_fabric_lakehouse",
+      "name": "DataFrame to Fabric Lakehouse",
       "category": "sink",
       "description": "Write a DataFrame to a Microsoft Fabric Lakehouse table as Delta on OneLake. Auto-registers in the Fabric SQL endpoint for use from Fabric Data Warehouse / Power BI / Synapse Serverless.",
       "path": "assets/sinks/dataframe_to_fabric_lakehouse",
@@ -21329,7 +21329,7 @@
     {
       "id": "dataframe_to_http",
       "component_type": "dagster_community_components.DataframeToHttpComponent",
-      "name": "dataframe_to_http",
+      "name": "DataFrame to HTTP",
       "category": "sink",
       "description": "Sink \u2014 write a pandas DataFrame to an HTTP/REST endpoint via POST / PUT, per-record or batched.",
       "path": "assets/sinks/dataframe_to_http",
@@ -21432,7 +21432,7 @@
     {
       "id": "dataframe_to_influxdb",
       "component_type": "dagster_community_components.DataframeToInfluxDBComponent",
-      "name": "dataframe_to_influxdb",
+      "name": "DataFrame to InfluxDB",
       "category": "sink",
       "description": "Bulk-write a Pandas DataFrame to InfluxDB as line-protocol points.\n\nExample:\n    ```yaml\n    type: dagster_community_components.DataframeToInfluxDBComponent\n    attributes:\n      asset_name: influxdb_metrics_write\n      upstream_asset_key: service_throughput_per_region\n      measurement: service_throughput\n      bucket: metrics\n      url_env_var: INFLUXDB_URL\n      token_env_var: INFLUXDB_TOKEN\n      org_env_var: INFLUXDB_ORG\n      timestamp_column: ts\n      tag_columns: [region, service]\n      field_columns: [throughput, errors]\n    ```",
       "path": "assets/sinks/dataframe_to_influxdb",
@@ -21530,7 +21530,7 @@
     {
       "id": "dataframe_to_kafka",
       "component_type": "dagster_community_components.DataframeToKafkaComponent",
-      "name": "dataframe_to_kafka",
+      "name": "DataFrame to Kafka",
       "category": "sink",
       "description": "Send each DataFrame row to a Kafka topic as a JSON message. Destination-side counterpart to kafka_monitor / kafka_to_database_asset, which only consume from Kafka.",
       "path": "assets/sinks/dataframe_to_kafka",
@@ -21583,7 +21583,7 @@
     },
     {
       "id": "dataframe_to_kusto",
-      "name": "dataframe_to_kusto",
+      "name": "DataFrame to Kusto",
       "category": "sink",
       "description": "Push a DataFrame to a Kusto table on an ADX cluster. Queued ingestion (durable) by default; streaming ingestion (low latency) optional.",
       "path": "assets/sinks/dataframe_to_kusto",
@@ -21684,7 +21684,7 @@
     },
     {
       "id": "dataframe_to_newrelic_logs",
-      "name": "dataframe_to_newrelic_logs",
+      "name": "DataFrame to Newrelic Logs",
       "category": "sink",
       "description": "Push DataFrame rows as log events to New Relic. Each row becomes one log entry; configurable timestamp + message fields, with logtype for downstream parsing.",
       "path": "assets/sinks/dataframe_to_newrelic_logs",
@@ -21782,7 +21782,7 @@
     },
     {
       "id": "dataframe_to_otlp_logs",
-      "name": "dataframe_to_otlp_logs",
+      "name": "DataFrame to OTLP Logs",
       "category": "sink",
       "description": "Push DataFrame rows as OpenTelemetry log records via OTLP/HTTP. Same universal-backend story as the metrics sink.",
       "path": "assets/sinks/dataframe_to_otlp_logs",
@@ -21835,7 +21835,7 @@
     },
     {
       "id": "dataframe_to_otlp_metrics",
-      "name": "dataframe_to_otlp_metrics",
+      "name": "DataFrame to OTLP Metrics",
       "category": "sink",
       "description": "Push DataFrame rows as OpenTelemetry metrics via OTLP/HTTP. ONE sink, ANY backend (OTel collector, Honeycomb, Lightstep, Datadog, Splunk Observability, Grafana Cloud, etc.).",
       "path": "assets/sinks/dataframe_to_otlp_metrics",
@@ -21887,7 +21887,7 @@
     },
     {
       "id": "dataframe_to_otlp_traces",
-      "name": "dataframe_to_otlp_traces",
+      "name": "DataFrame to OTLP Traces",
       "category": "sink",
       "description": "Push DataFrame rows as OpenTelemetry spans via OTLP/HTTP. Emit synthetic spans for batch jobs / ETL stages so they show up in tracing UIs alongside live application traces.",
       "path": "assets/sinks/dataframe_to_otlp_traces",
@@ -21987,7 +21987,7 @@
     },
     {
       "id": "dataframe_to_prometheus",
-      "name": "dataframe_to_prometheus",
+      "name": "DataFrame to Prometheus",
       "category": "sink",
       "description": "Push DataFrame rows as Prometheus metrics via a pushgateway. Each row becomes a metric sample with labels from configured columns. Useful for batch-job metrics that surface in operational dashboards.",
       "path": "assets/sinks/dataframe_to_prometheus",
@@ -22158,7 +22158,7 @@
     {
       "id": "dataframe_to_security_lake",
       "component_type": "dagster_community_components.DataframeToSecurityLakeComponent",
-      "name": "dataframe_to_security_lake",
+      "name": "DataFrame to Security Lake",
       "category": "security",
       "description": "Write an OCSF DataFrame to AWS Security Lake \u2014 Parquet with snappy compression and the canonical region/accountId/eventDay partition layout.",
       "version": "1.0.0",
@@ -22202,7 +22202,7 @@
       "vertical": "security"
     },
     {
-      "name": "dataframe_to_sentry",
+      "name": "DataFrame to Sentry",
       "category": "sink",
       "description": "Send each row of an upstream DataFrame to Sentry as an event via the official sentry-sdk. Supports level, tags, extras, and grouping fingerprints per row. Common use: pipe Dagster+ run-failure events into Sentry so on-call sees data-pipeline health alongside application errors.",
       "path": "assets/sinks/dataframe_to_sentry",
@@ -22258,7 +22258,7 @@
     },
     {
       "id": "dataframe_to_servicebus",
-      "name": "dataframe_to_servicebus",
+      "name": "DataFrame to Servicebus",
       "category": "sink",
       "description": "Send each DataFrame row to an Azure Service Bus queue or topic as a JSON message. Mirrors dataframe_to_eventhub for SB workloads \u2014 completes the registry's existing servicebus_monitor + servicebus_to_database_asset (consumer) pair.",
       "path": "assets/sinks/dataframe_to_servicebus",
@@ -22425,7 +22425,7 @@
     {
       "id": "dataframe_to_starrocks",
       "component_type": "dagster_community_components.DataframeToStarRocksComponent",
-      "name": "dataframe_to_starrocks",
+      "name": "DataFrame to StarRocks",
       "category": "sink",
       "description": "Bulk-ingest a Pandas DataFrame into StarRocks via Stream Load.\n\nMirrors ``dataframe_to_doris`` \u2014 same wire protocol, same response\nshape. Use this when your tables live on StarRocks instead of Doris.\n\nExample:\n    ```yaml\n    type: dagster_community_components.DataframeToStarRocksComponent\n    attributes:\n      asset_name: starrocks_orders_load\n      upstream_asset_key: orders_clean\n      table: orders\n      database: analytics\n      host_env_var: STARROCKS_FE_HOST\n      username_env_var: STARROCKS_USER\n      password_env_var: STARROCKS_PASSWORD\n    ```",
       "path": "assets/sinks/dataframe_to_starrocks",
@@ -22585,7 +22585,7 @@
     {
       "id": "dataframe_to_victoriametrics",
       "component_type": "dagster_community_components.DataframeToVictoriaMetricsComponent",
-      "name": "dataframe_to_victoriametrics",
+      "name": "DataFrame to VictoriaMetrics",
       "category": "sink",
       "description": "Bulk-ingest a Pandas DataFrame as VictoriaMetrics time-series.\n\nExample:\n    ```yaml\n    type: dagster_community_components.DataframeToVictoriaMetricsComponent\n    attributes:\n      asset_name: vm_orders_throughput\n      upstream_asset_key: orders_throughput_per_region\n      metric_name: orders_throughput\n      base_url_env_var: VM_BASE_URL\n      timestamp_column: ts\n      value_column: throughput\n      # All other columns become labels:\n      # (region, source) on every emitted series\n    ```",
       "path": "assets/sinks/dataframe_to_victoriametrics",
@@ -22731,7 +22731,7 @@
     {
       "id": "datahub_export_job",
       "component_type": "dagster_community_components.DataHubExportJobComponent",
-      "name": "datahub_export_job",
+      "name": "DataHub Export Job",
       "category": "jobs",
       "description": "Op-shaped job that walks the live Dagster asset graph and pushes lineage to DataHub via the Rest.li ingestProposal endpoint.",
       "version": "1.1.0",
@@ -22968,7 +22968,7 @@
     {
       "id": "db2_resource",
       "component_type": "dagster_community_components.Db2ResourceComponent",
-      "name": "db2_resource",
+      "name": "Db2 Resource",
       "path": "resources/db2_resource",
       "category": "resource",
       "author": "Eric Thomas",
@@ -23255,7 +23255,7 @@
     {
       "id": "dbt_run_job",
       "component_type": "dagster_community_components.DbtRunJobComponent",
-      "name": "dbt_run_job",
+      "name": "Dbt Run Job",
       "category": "jobs",
       "description": "Run a `dbt` command (run, build, test, snapshot) as a Dagster job \u2014 no asset modeling.",
       "version": "1.0.0",
@@ -23302,7 +23302,7 @@
     {
       "id": "dbt_state_reuse_patch",
       "component_type": "dagster_community_components.DbtStateReusePatchComponent",
-      "name": "dbt_state_reuse_patch",
+      "name": "Dbt State Reuse Patch",
       "category": "integration",
       "description": "Bridge patch \u2014 monkey-patches dagster-dbt to treat `no-op` (dbt Cloud state-reuse) and `partial success` (incremental microbatch) statuses as materialization-yielding. Remove once dagster-io/dagster#34010 merges + releases.",
       "version": "1.0.0",
@@ -23976,7 +23976,7 @@
     {
       "id": "detect_changes",
       "component_type": "dagster_community_components.DetectChangesComponent",
-      "name": "detect_changes",
+      "name": "Detect Changes",
       "category": "transformation",
       "description": "Diff incoming DataFrame against a prior snapshot \u2014 emit rows with a change_type column (insert/update/delete/unchanged).",
       "version": "1.0.0",
@@ -24519,7 +24519,7 @@
     {
       "id": "document_corpus",
       "component_type": "dagster_community_components.DocumentCorpusComponent",
-      "name": "document_corpus",
+      "name": "Document Corpus",
       "category": "source",
       "description": "Materialize a directory of documents as a versioned corpus asset \u2014 first-class corpus state, not implicit input.",
       "version": "1.0.0",
@@ -24617,7 +24617,7 @@
     {
       "id": "document_intake_status_ledger",
       "component_type": "dagster_community_components.DocumentIntakeStatusLedgerComponent",
-      "name": "document_intake_status_ledger",
+      "name": "Document Intake Status Ledger",
       "category": "ai",
       "description": "A durable, queryable per-file status ledger for batch document intake: a local JSONL store (append-only on disk, latest-write-per-key on read) tracking each file through discovered/processing/extracted/failed/reviewed, keyed by a content hash (e.g. an S3 etag). Registers a DocumentIntakeStatusLedger resource other asset/sensor code reads and writes, plus a summary asset with per-status counts and an optional stuck-processing check. Composes with sensors/s3_monitor without modifying it.",
       "version": "1.0.0",
@@ -24674,7 +24674,7 @@
     },
     {
       "id": "document_intelligence_tools",
-      "name": "document_intelligence_tools",
+      "name": "Document Intelligence Tools",
       "category": "ai",
       "description": "Document-intelligence tools for an agent: extract named fields from ONE document, or suggest a field schema from ONE sample document. Registers a resource and ships a stdio MCP server.",
       "version": "1.0.0",
@@ -25374,7 +25374,7 @@
     {
       "id": "doris_query_asset",
       "component_type": "dagster_community_components.DorisQueryAssetComponent",
-      "name": "doris_query_asset",
+      "name": "Doris Query Asset",
       "category": "source",
       "description": "Run a SQL query against Apache Doris and emit the result as a DataFrame asset.\n\nExample:\n\n    ```yaml\n    type: dagster_community_components.DorisQueryAssetComponent\n    attributes:\n      asset_name: doris_orders_recent\n      query: |\n        SELECT order_id, customer_id, total, order_date\n          FROM analytics.orders\n         WHERE order_date >= CURRENT_DATE - INTERVAL 7 DAY\n      host_env_var: DORIS_FE_HOST\n      query_port: 9030\n      database: analytics\n      username_env_var: DORIS_USER\n      password_env_var: DORIS_PASSWORD\n    ```\n\nPair with ``doris_resource`` if you have multiple Doris assets \u2014 they\ncan share one connection via ``connection_string_env_var``. For a\nsingle asset, the env-var fields below are enough.",
       "path": "assets/sources/doris_query_asset",
@@ -25423,7 +25423,7 @@
     {
       "id": "doris_resource",
       "component_type": "dagster_community_components.DorisResourceComponent",
-      "name": "doris_resource",
+      "name": "Doris Resource",
       "category": "resource",
       "description": "Register an Apache Doris resource for use by other components.\n\nPairs with the generic SQL components (``sql_transform``,\n``dataframe_to_table``, ``database_schema_inventory``) by exposing\nits SQLAlchemy URL, and with ``dataframe_to_doris`` for Stream-Load-\nbased bulk ingestion via the HTTP frontend.\n\nExample:\n\n    ```yaml\n    type: dagster_community_components.DorisResourceComponent\n    attributes:\n      resource_key: doris_resource\n      host: doris-fe.mycompany.com\n      query_port: 9030\n      http_port: 8030\n      database: analytics\n      username: dagster_runner\n      password_env_var: DORIS_PASSWORD\n    ```",
       "path": "resources/doris_resource",
@@ -25471,7 +25471,7 @@
     {
       "id": "doris_routine_load_sensor",
       "component_type": "dagster_community_components.DorisRoutineLoadSensorComponent",
-      "name": "doris_routine_load_sensor",
+      "name": "Doris Routine Load Sensor",
       "category": "sensor",
       "description": "Watch Apache Doris Routine Load jobs for state changes.\n\nExample:\n\n    ```yaml\n    type: dagster_community_components.DorisRoutineLoadSensorComponent\n    attributes:\n      sensor_name: doris_orders_rl_health\n      database: analytics\n      job_name: orders_rl                  # or omit to watch all jobs in db\n      host_env_var: DORIS_FE_HOST\n      query_port: 9030\n      username_env_var: DORIS_USER\n      password_env_var: DORIS_PASSWORD\n      job_name_target: alert_oncall_job\n      asset_key: doris/analytics/events_realtime\n    ```",
       "path": "sensors/doris_routine_load_sensor",
@@ -25520,7 +25520,7 @@
     {
       "id": "doris_workspace",
       "component_type": "dagster_community_components.DorisWorkspaceComponent",
-      "name": "doris_workspace",
+      "name": "Doris Workspace",
       "category": "integration",
       "description": "Auto-discover tables / views / MVs in an Apache Doris database; emit one observable Dagster asset per entity.",
       "version": "1.0.0",
@@ -25761,7 +25761,7 @@
     },
     {
       "id": "drive_time",
-      "name": "drive_time",
+      "name": "Drive Time",
       "category": "transformation",
       "description": "Drive-time isochrone polygons per row via openrouteservice / google / mapbox / OSRM. Drop-in for Alteryx's Drive Time / Trade Area tools.",
       "path": "assets/transforms/drive_time",
@@ -26439,7 +26439,7 @@
     },
     {
       "id": "durable_openai_agent",
-      "name": "durable_openai_agent",
+      "name": "Durable OpenAI Agent",
       "category": "ai",
       "description": "Single-shot openai-agents SDK agent with a retry-safe replay journal -- a retry_policy retry after a mid-run crash doesn't re-bill completed LLM calls or re-fire hosted tool side effects.",
       "path": "assets/ai/durable_openai_agent",
@@ -26489,7 +26489,7 @@
     {
       "id": "dv360_ingestion",
       "component_type": "dagster_community_components.Dv360IngestionComponent",
-      "name": "dv360_ingestion",
+      "name": "Dv360 Ingestion",
       "category": "ingestion",
       "description": "Ingest Google Display & Video 360 (DV360) entities using dlt's generic REST API source.",
       "path": "assets/ingestion/dv360_ingestion",
@@ -26539,7 +26539,7 @@
     {
       "id": "dynamic_fanout_asset",
       "component_type": "dagster_community_components.DynamicFanoutAssetComponent",
-      "name": "dynamic_fanout_asset",
+      "name": "Dynamic Fanout Asset",
       "category": "transformation",
       "description": "Generic DynamicOut fan-out AS AN ASSET: discover \u2192 map \u2192 collect.",
       "version": "1.0.0",
@@ -26581,7 +26581,7 @@
     {
       "id": "dynamic_fanout_job",
       "component_type": "dagster_community_components.DynamicFanoutJobComponent",
-      "name": "dynamic_fanout_job",
+      "name": "Dynamic Fanout Job",
       "category": "jobs",
       "description": "Generic DynamicOut op job \u2014 discover\u2192map\u2192collect via Python callables. Parallel fan-out without catalog overhead.",
       "version": "1.0.0",
@@ -26617,7 +26617,7 @@
     {
       "id": "dynamic_partition_mapping_sensor",
       "component_type": "dagster_community_components.DynamicPartitionMappingSensorComponent",
-      "name": "dynamic_partition_mapping_sensor",
+      "name": "Dynamic Partition Mapping Sensor",
       "category": "sensor",
       "description": "Derives a downstream DynamicPartitionsDefinition's keys from one or more upstream DynamicPartitionsDefinition(s) each tick -- the dynamic-to-dynamic partition mapping sensor (identity/product/allowed_keys/fan_out/rollup/custom).",
       "version": "1.0.0",
@@ -26661,7 +26661,7 @@
     },
     {
       "id": "dynamic_rename",
-      "name": "dynamic_rename",
+      "name": "Dynamic Rename",
       "category": "transformation",
       "description": "Pattern-based column renaming with several modes (first_row / add_prefix / add_suffix / replace / mapping / mapping_from_column). Drop-in for Alteryx Dynamic Rename.",
       "path": "assets/transforms/dynamic_rename",
@@ -27055,7 +27055,7 @@
     },
     {
       "id": "dynatrace_metrics_query",
-      "name": "dynatrace_metrics_query",
+      "name": "Dynatrace Metrics Query",
       "category": "source",
       "description": "Query Dynatrace metrics via the v2 Metrics API \u2192 DataFrame. Returns per-series rows with timestamps + dimensions.",
       "path": "assets/sources/dynatrace_metrics_query",
@@ -27106,7 +27106,7 @@
     },
     {
       "id": "dynatrace_resource",
-      "name": "dynatrace_resource",
+      "name": "Dynatrace Resource",
       "category": "resource",
       "description": "Dynatrace API client wrapper (Environment API v2 + Metrics API v2). Works with SaaS and Managed environments.",
       "path": "resources/dynatrace_resource",
@@ -27154,7 +27154,7 @@
     {
       "id": "ebay_ingestion",
       "component_type": "dagster_community_components.EbayIngestionComponent",
-      "name": "ebay_ingestion",
+      "name": "Ebay Ingestion",
       "category": "ingestion",
       "description": "Ingest eBay seller data (orders, inventory, fulfillment policies) using dlt's generic REST API source against eBay's REST Sell APIs.",
       "path": "assets/ingestion/ebay_ingestion",
@@ -27209,7 +27209,7 @@
     {
       "id": "eclinicalworks_ingestion",
       "component_type": "dagster_community_components.EClinicalWorksIngestionComponent",
-      "name": "eclinicalworks_ingestion",
+      "name": "Eclinicalworks Ingestion",
       "category": "ingestion",
       "description": "Ingest FHIR R4 resources from eClinicalWorks using dlt's generic REST API source.",
       "version": "1.0.0",
@@ -27740,7 +27740,7 @@
     {
       "id": "email_send_asset",
       "component_type": "dagster_community_components.EmailSendAssetComponent",
-      "name": "email_send_asset",
+      "name": "Email Send Asset",
       "category": "integration",
       "description": "Send one email through a registered smtp_resource or sendgrid_resource -- a mid-chain notification step, not a bulk per-row campaign tool.",
       "path": "assets/sinks/email_send_asset",
@@ -27992,7 +27992,7 @@
     },
     {
       "id": "enriched_databricks_workspace",
-      "name": "enriched_databricks_workspace",
+      "name": "Enriched Databricks Workspace",
       "category": "integration",
       "description": "A true Python subclass of the native dagster_databricks.DatabricksWorkspaceComponent (0.29.31, verified against its installed source) adding per-task execution (the native component builds one step per JOB, not per task), partition-aware job_parameters (never passed to run_now by the native component), and SQL-warehouse checks (no check surface at all natively).",
       "path": "integrations/enriched_databricks_workspace",
@@ -28195,7 +28195,7 @@
     },
     {
       "id": "enriched_powerbi_workspace",
-      "name": "enriched_powerbi_workspace",
+      "name": "Enriched Powerbi Workspace",
       "category": "integration",
       "description": "Wraps the native dagster_powerbi.PowerBIWorkspaceComponent (0.29.31, verified against its installed source) unchanged and adds the one capability it doesn't have: a real observation sensor polling each refreshable semantic model's REAL Power BI refresh history, emitting AssetObservation for refreshes Power BI's own schedule or a human triggered that Dagster otherwise can't see.",
       "path": "integrations/enriched_powerbi_workspace",
@@ -28356,7 +28356,7 @@
     {
       "id": "etsy_ingestion",
       "component_type": "dagster_community_components.EtsyIngestionComponent",
-      "name": "etsy_ingestion",
+      "name": "Etsy Ingestion",
       "category": "ingestion",
       "description": "Ingest Etsy shop data (listings, receipts/orders, reviews) using dlt's generic REST API source.",
       "path": "assets/ingestion/etsy_ingestion",
@@ -28410,7 +28410,7 @@
     {
       "id": "event_automation",
       "component_type": "dagster_community_components.EventAutomationComponent",
-      "name": "event_automation",
+      "name": "Event Automation",
       "category": "sensor",
       "description": "35 declarative triggers \u2192 27 actions in one YAML component. Prefect-Automations analog on top of real Dagster sensors + Dagster+ GraphQL mutations.",
       "version": "1.0.0",
@@ -28555,7 +28555,7 @@
     {
       "id": "event_log_to_bigquery_job",
       "component_type": "dagster_community_components.EventLogToBigQueryJobComponent",
-      "name": "event_log_to_bigquery_job",
+      "name": "Event Log to BigQuery Job",
       "category": "jobs",
       "description": "Op-shaped job that streams new Dagster event log entries into a BigQuery table via insert_rows_json. Cursor-based; only sends new events.",
       "version": "1.0.0",
@@ -28597,7 +28597,7 @@
     {
       "id": "event_log_to_datadog_job",
       "component_type": "dagster_community_components.EventLogToDatadogJobComponent",
-      "name": "event_log_to_datadog_job",
+      "name": "Event Log to Datadog Job",
       "category": "jobs",
       "description": "Op-shaped job that ships new Dagster event log entries to Datadog as log entries via the HTTP intake API. Batches up to 1000 events per POST.",
       "version": "1.0.0",
@@ -28635,7 +28635,7 @@
     {
       "id": "event_log_to_s3_job",
       "component_type": "dagster_community_components.EventLogToS3JobComponent",
-      "name": "event_log_to_s3_job",
+      "name": "Event Log to S3 Job",
       "category": "jobs",
       "description": "Op-shaped job that streams new Dagster event log entries to S3 as gzipped JSONL batches, partitioned by hour. Cursor-based; only sends new events since prior successful run.",
       "version": "1.0.0",
@@ -28678,7 +28678,7 @@
     {
       "id": "event_log_to_snowflake_job",
       "component_type": "dagster_community_components.EventLogToSnowflakeJobComponent",
-      "name": "event_log_to_snowflake_job",
+      "name": "Event Log to Snowflake Job",
       "category": "jobs",
       "description": "Op-shaped job that streams new Dagster event log entries into a Snowflake table via INSERT batches. Cursor-based; only sends new events.",
       "version": "1.0.0",
@@ -28718,7 +28718,7 @@
     {
       "id": "event_log_to_splunk_job",
       "component_type": "dagster_community_components.EventLogToSplunkJobComponent",
-      "name": "event_log_to_splunk_job",
+      "name": "Event Log to Splunk Job",
       "category": "jobs",
       "description": "Op-shaped job that ships new Dagster event log entries to Splunk via the HTTP Event Collector (HEC). Simpler than dagster_plus_to_siem_job: OSS event log only, single-destination.",
       "version": "1.0.0",
@@ -29077,7 +29077,7 @@
     {
       "id": "external_argo_workflow",
       "component_type": "dagster_community_components.ExternalArgoWorkflowAsset",
-      "name": "external_argo_workflow",
+      "name": "External Argo Workflow",
       "category": "external",
       "description": "Declare an Argo Workflow as an external Dagster asset.\n\nExample:\n    ```yaml\n    type: dagster_community_components.ExternalArgoWorkflowAsset\n    attributes:\n      asset_key: argo/etl/nightly_aggregation\n      workflow_template: nightly-aggregation\n      namespace: argo\n      argo_ui_url: https://argo.mycompany.com\n      group_name: argo\n    ```",
       "path": "external_assets/external_argo_workflow",
@@ -29285,7 +29285,7 @@
     },
     {
       "id": "external_cube_metric",
-      "name": "external_cube_metric",
+      "name": "External Cube Metric",
       "vendor": "Cube",
       "category": "external",
       "description": "Declare a Cube semantic-layer measure or dimension as an external Dagster asset. Pair with cube_query_asset.",
@@ -29433,7 +29433,7 @@
     {
       "id": "external_doris_table",
       "component_type": "dagster_community_components.ExternalDorisTableAsset",
-      "name": "external_doris_table",
+      "name": "External Doris Table",
       "category": "external",
       "description": "Declare an Apache Doris table as an external Dagster asset.\n\nExample:\n    ```yaml\n    type: dagster_community_components.ExternalDorisTableAsset\n    attributes:\n      asset_key: doris/analytics/events_realtime\n      database: analytics\n      table: events_realtime\n      fe_host: doris-fe.mycompany.com\n      group_name: doris\n      description: |\n        Real-time events table populated by Routine Load from Kafka.\n    ```",
       "path": "external_assets/external_doris_table",
@@ -30609,7 +30609,7 @@
     {
       "id": "external_starrocks_table",
       "component_type": "dagster_community_components.ExternalStarRocksTableAsset",
-      "name": "external_starrocks_table",
+      "name": "External StarRocks Table",
       "category": "external",
       "description": "Declare a StarRocks table as an external Dagster asset.\n\nExample:\n    ```yaml\n    type: dagster_community_components.ExternalStarRocksTableAsset\n    attributes:\n      asset_key: starrocks/analytics/events_realtime\n      database: analytics\n      table: events_realtime\n      fe_host: starrocks-fe.mycompany.com\n      group_name: starrocks\n    ```",
       "path": "external_assets/external_starrocks_table",
@@ -30655,7 +30655,7 @@
     },
     {
       "id": "external_temporal_workflow",
-      "name": "external_temporal_workflow",
+      "name": "External Temporal Workflow",
       "vendor": "Temporal",
       "category": "external",
       "description": "Declare a Temporal Workflow as an external Dagster asset. Pair with temporal_workflow_sensor when Temporal owns the schedule.",
@@ -30695,7 +30695,7 @@
     },
     {
       "id": "external_vercel_deployment",
-      "name": "external_vercel_deployment",
+      "name": "External Vercel Deployment",
       "vendor": "Vercel",
       "category": "external",
       "description": "Declare a Vercel project's deployment stream as an external Dagster asset. Pair with vercel_deployment_sensor.",
@@ -30735,7 +30735,7 @@
     },
     {
       "id": "fabric_capacity_admin_job",
-      "name": "fabric_capacity_admin_job",
+      "name": "Fabric Capacity Admin Job",
       "category": "jobs",
       "description": "Pause / resume / scale a Microsoft Fabric capacity via the management REST API. Op-job \u2014 schedule it nightly + weekends to halve Fabric capacity spend.",
       "path": "jobs/fabric_capacity_admin_job",
@@ -30781,7 +30781,7 @@
     },
     {
       "id": "fabric_lakehouse_io_manager",
-      "name": "fabric_lakehouse_io_manager",
+      "name": "Fabric Lakehouse IO Manager",
       "category": "io_manager",
       "description": "ConfigurableIOManager: auto-serializes asset DataFrames as Delta tables in a Fabric Lakehouse on OneLake. Asset key becomes the table name (sanitized). Tables auto-register in the Fabric SQL endpoint.",
       "path": "io_managers/fabric_lakehouse_io_manager",
@@ -30833,7 +30833,7 @@
     },
     {
       "id": "fabric_lakehouse_resource",
-      "name": "fabric_lakehouse_resource",
+      "name": "Fabric Lakehouse Resource",
       "category": "resource",
       "description": "OneLake URL helper + storage credentials for Fabric Lakehouse access. Use from custom ops via resource.table_path('orders') / resource.storage_options() to read/write Delta tables without re-deriving the abfss URL pattern.",
       "path": "resources/fabric_lakehouse_resource",
@@ -30878,7 +30878,7 @@
     },
     {
       "id": "fabric_pipeline_trigger_job",
-      "name": "fabric_pipeline_trigger_job",
+      "name": "Fabric Pipeline Trigger Job",
       "category": "jobs",
       "description": "Op-job that triggers a Microsoft Fabric Data Pipeline / Notebook / Dataflow Gen2 run via the Fabric REST API. For workspace-wide imports use fabric_workspace; use this when you want one specific item run as a Dagster job (with optional schedule).",
       "path": "jobs/fabric_pipeline_trigger_job",
@@ -30925,7 +30925,7 @@
     },
     {
       "id": "fabric_workspace",
-      "name": "fabric_workspace",
+      "name": "Fabric Workspace",
       "category": "integration",
       "description": "Import Microsoft Fabric workspace items (Lakehouse, Warehouse, Notebook, DataPipeline, Dataflow) as Dagster assets via the Fabric REST API.",
       "path": "integrations/fabric_workspace",
@@ -30973,7 +30973,7 @@
     },
     {
       "id": "fabric_workspace_resource",
-      "name": "fabric_workspace_resource",
+      "name": "Fabric Workspace Resource",
       "category": "resource",
       "description": "Reusable Microsoft Fabric REST API client (token caching, list_items, trigger_item_run, wait_for_run helpers). Inject as a resource into custom ops that need ad-hoc Fabric API access.",
       "path": "resources/fabric_workspace_resource",
@@ -31171,7 +31171,7 @@
     {
       "id": "failed_run_agent_sensor",
       "component_type": "dagster_community_components.FailedRunAgentSensorComponent",
-      "name": "failed_run_agent_sensor",
+      "name": "Failed Run Agent Sensor",
       "category": "sensor",
       "description": "On a failed run, launch an agent asset selection with the failed run id on the launched run's tags, and announce it in Slack -- the thread stays open for slack_reply. Rate-limited per (job, error signature).",
       "version": "1.2.0",
@@ -31363,7 +31363,7 @@
     {
       "id": "field_encryption",
       "component_type": "dagster_community_components.FieldEncryptionComponent",
-      "name": "field_encryption",
+      "name": "Field Encryption",
       "category": "transformation",
       "description": "Field-level encrypt/decrypt using the real AWS Encryption SDK \u2014 raw-key or KMS-backed, type-preserving, per-field encryption-context binding.",
       "version": "1.0.0",
@@ -31460,7 +31460,7 @@
     {
       "id": "field_merger",
       "component_type": "dagster_community_components.FieldMergerComponent",
-      "name": "field_merger",
+      "name": "Field Merger",
       "category": "transformation",
       "description": "Merge one field's list/map value into another's, per row -- source field is moved, not copied (StreamSets Field Merger semantics).",
       "path": "assets/transforms/field_merger",
@@ -32689,7 +32689,7 @@
     {
       "id": "fivetran_sync_trigger_job",
       "component_type": "dagster_community_components.FivetranSyncTriggerJobComponent",
-      "name": "fivetran_sync_trigger_job",
+      "name": "Fivetran Sync Trigger Job",
       "category": "jobs",
       "description": "Trigger a Fivetran connector sync via REST API.",
       "version": "1.0.0",
@@ -32840,7 +32840,7 @@
     },
     {
       "id": "flagsmith_ingestion",
-      "name": "flagsmith_ingestion",
+      "name": "Flagsmith Ingestion",
       "category": "ingestion",
       "description": "Ingest Flagsmith feature-flag and project data using dlt's generic REST API source.",
       "path": "assets/ingestion/flagsmith_ingestion",
@@ -34001,7 +34001,7 @@
     {
       "id": "gcp_audit_log_ingestion",
       "component_type": "dagster_community_components.GcpAuditLogIngestionComponent",
-      "name": "gcp_audit_log_ingestion",
+      "name": "Gcp Audit Log Ingestion",
       "category": "security",
       "description": "Pull GCP audit logs via the Cloud Logging API. Returns a DataFrame.",
       "version": "1.0.0",
@@ -34049,7 +34049,7 @@
     {
       "id": "gcp_deployment_manager_asset",
       "component_type": "dagster_community_components.GcpDeploymentManagerAssetComponent",
-      "name": "gcp_deployment_manager_asset",
+      "name": "Gcp Deployment Manager Asset",
       "category": "infrastructure",
       "description": "Deploy a GCP Deployment Manager configuration (.yaml or jinja) as a Dagster asset.",
       "version": "1.0.0",
@@ -34145,7 +34145,7 @@
     {
       "id": "gcs_cleanup_job",
       "component_type": "dagster_community_components.GcsCleanupJobComponent",
-      "name": "gcs_cleanup_job",
+      "name": "GCS Cleanup Job",
       "category": "jobs",
       "description": "Delete GCS objects older than N days under a prefix.",
       "version": "1.0.0",
@@ -34649,7 +34649,7 @@
     },
     {
       "id": "gemini_agent",
-      "name": "gemini_agent",
+      "name": "Gemini Agent",
       "category": "ai",
       "description": "Single-shot LLM agent with MCP tool support, using the Google Gen AI SDK directly (no LiteLLM dependency). Runs a tool-calling loop until the model returns a final answer or max_iterations.",
       "path": "assets/ai/gemini_agent",
@@ -34912,7 +34912,7 @@
     },
     {
       "id": "geo_buffer",
-      "name": "geo_buffer",
+      "name": "Geo Buffer",
       "category": "transformation",
       "description": "Expand each geometry by a distance, producing a polygon buffer. Drop-in for Alteryx's Buffer / Trade Area tools.",
       "path": "assets/transforms/geo_buffer",
@@ -34961,7 +34961,7 @@
     },
     {
       "id": "geo_overlay",
-      "name": "geo_overlay",
+      "name": "Geo Overlay",
       "category": "transformation",
       "description": "Set-theoretic overlay of two (Geo)DataFrames \u2014 intersection / union / difference / symmetric_difference / identity. Drop-in for Alteryx's Spatial Process tool.",
       "path": "assets/transforms/geo_overlay",
@@ -35007,7 +35007,7 @@
     },
     {
       "id": "geo_simplify",
-      "name": "geo_simplify",
+      "name": "Geo Simplify",
       "category": "transformation",
       "description": "Douglas-Peucker simplification of a geometry column \u2014 reduce vertex count for plotting / tiling / faster joins. Drop-in for Alteryx's Generalize tool.",
       "path": "assets/transforms/geo_simplify",
@@ -35222,7 +35222,7 @@
     {
       "id": "github_audit_log_ingestion",
       "component_type": "dagster_community_components.GithubAuditLogIngestionComponent",
-      "name": "github_audit_log_ingestion",
+      "name": "GitHub Audit Log Ingestion",
       "category": "security",
       "description": "Pull GitHub Enterprise / Org audit log via /orgs/:org/audit-log.",
       "version": "1.0.0",
@@ -35481,7 +35481,7 @@
     {
       "id": "github_pr_tools",
       "component_type": "dagster_community_components.GithubPrToolsComponent",
-      "name": "github_pr_tools",
+      "name": "GitHub Pr Tools",
       "category": "ai",
       "description": "Repo-scoped GitHub pull-request tools for engineering agents: read a PR, assess its deterministic risk level, propose a targeted-edit fix, and review (COMMENT or risk-gated APPROVE under a second identity). Registers a resource and ships a stdio MCP server.",
       "version": "1.4.0",
@@ -35541,7 +35541,7 @@
     {
       "id": "github_pull_request_agent_sensor",
       "component_type": "dagster_community_components.GithubPullRequestAgentSensorComponent",
-      "name": "github_pull_request_agent_sensor",
+      "name": "GitHub Pull Request Agent Sensor",
       "category": "sensor",
       "description": "On each new or updated pull request, launch an agent asset selection with the PR number on the run's tags and announce it in Slack with approve/reject reactions seeded.",
       "version": "1.0.0",
@@ -37847,7 +37847,7 @@
     },
     {
       "id": "growthbook_ingestion",
-      "name": "growthbook_ingestion",
+      "name": "Growthbook Ingestion",
       "category": "ingestion",
       "description": "Ingest GrowthBook feature-flag and experiment data using dlt's generic REST API source.",
       "path": "assets/ingestion/growthbook_ingestion",
@@ -37945,7 +37945,7 @@
     {
       "id": "hash",
       "component_type": "dagster_community_components.HashComponent",
-      "name": "hash",
+      "name": "Hash",
       "category": "transformation",
       "description": "Compute MD5/SHA-1/SHA-256 of one or more columns (or the whole row) \u2014 useful for change detection, anonymization, surrogate keys.",
       "version": "1.0.0",
@@ -38803,7 +38803,7 @@
     {
       "id": "hosted_mcp_server",
       "component_type": "dagster_community_components.HostedMcpServerComponent",
-      "name": "hosted_mcp_server",
+      "name": "Hosted MCP Server",
       "category": "ai",
       "description": "Local stdio MCP server proxying an allow-listed subset of tools from any hosted MCP server that uses OAuth, refreshing the signed-in person's token as needed.",
       "path": "assets/ai/hosted_mcp_server",
@@ -39152,7 +39152,7 @@
     {
       "id": "http_webhook_job",
       "component_type": "dagster_community_components.HttpWebhookJobComponent",
-      "name": "http_webhook_job",
+      "name": "HTTP Webhook Job",
       "category": "jobs",
       "description": "POST/GET to an HTTP endpoint as a job \u2014 heartbeats, status pings, fire-and-forget triggers.",
       "version": "1.0.0",
@@ -39715,7 +39715,7 @@
     {
       "id": "human_approval_gate",
       "component_type": "dagster_community_components.HumanApprovalGateComponent",
-      "name": "human_approval_gate",
+      "name": "Human Approval Gate",
       "category": "ai",
       "description": "Gate a downstream asset on a JSON approval token file \u2014 the human-in-the-loop primitive. Missing token = approval_pending; approved:false = approval_rejected; approved:true = passthrough of upstream payload plus approver metadata. Pair with FilesystemMonitorSensorComponent for auto-progression.",
       "version": "1.0.0",
@@ -39764,7 +39764,7 @@
     },
     {
       "id": "hvr_hub_workspace",
-      "name": "hvr_hub_workspace",
+      "name": "Hvr Hub Workspace",
       "component_type": "dagster_community_components.HvrHubWorkspaceComponent",
       "path": "integrations/hvr_hub_workspace",
       "category": "integration",
@@ -39816,7 +39816,7 @@
     {
       "id": "hybrid_knowledge_search_query",
       "component_type": "dagster_community_components.HybridKnowledgeSearchQueryComponent",
-      "name": "hybrid_knowledge_search_query",
+      "name": "Hybrid Knowledge Search Query",
       "category": "ai",
       "description": "Ask-a-question run against a hybrid (vector + graph) knowledge base, via an already-registered HybridKnowledgeSearchResource.",
       "path": "assets/ai/hybrid_knowledge_search_query",
@@ -39865,7 +39865,7 @@
     {
       "id": "hybrid_knowledge_search_server",
       "component_type": "dagster_community_components.HybridKnowledgeSearchServerComponent",
-      "name": "hybrid_knowledge_search_server",
+      "name": "Hybrid Knowledge Search Server",
       "category": "ai",
       "description": "Combined vector + graph retrieval over one corpus joined by chunk_id -- search_entities/get_entity/get_neighbors/find_path/get_chunks_for_entity/get_graph_context plus a combined search tool.",
       "path": "assets/ai/hybrid_knowledge_search_server",
@@ -40177,7 +40177,7 @@
     {
       "id": "iceberg_maintenance_job",
       "component_type": "dagster_community_components.IcebergMaintenanceJobComponent",
-      "name": "iceberg_maintenance_job",
+      "name": "Iceberg Maintenance Job",
       "category": "jobs",
       "description": "Cron-driven Iceberg maintenance \u2014 OPTIMIZE (compaction), expire snapshots, remove orphans, rewrite manifests. Engine support: Spark, Trino, Athena.",
       "version": "1.0.0",
@@ -40792,7 +40792,7 @@
     {
       "id": "influxdb_resource",
       "component_type": "dagster_community_components.InfluxDBResourceComponent",
-      "name": "influxdb_resource",
+      "name": "InfluxDB Resource",
       "category": "resource",
       "description": "Register an InfluxDB resource.\n\nExample (local Docker InfluxDB 2.x):\n\n    ```yaml\n    type: dagster_community_components.InfluxDBResourceComponent\n    attributes:\n      resource_key: influxdb_resource\n      url: http://localhost:8086\n      token_env_var: INFLUXDB_TOKEN\n      org: my-org\n      bucket: metrics\n    ```\n\nExample (InfluxDB Cloud 3.x):\n\n    ```yaml\n    type: dagster_community_components.InfluxDBResourceComponent\n    attributes:\n      resource_key: influxdb_resource\n      url: https://us-east-1-1.aws.cloud2.influxdata.com\n      token_env_var: INFLUXDB_TOKEN\n      org: my-org\n      bucket: events\n    ```",
       "path": "resources/influxdb_resource",
@@ -40991,7 +40991,7 @@
     },
     {
       "id": "inline_dataframe",
-      "name": "inline_dataframe",
+      "name": "Inline DataFrame",
       "category": "source",
       "description": "Materialize a small literal DataFrame from inline YAML rows + optional per-column dtypes. For reference tables, fixtures, or Alteryx Text Input ports \u2014 where bundling a CSV is overkill.",
       "path": "assets/sources/inline_dataframe",
@@ -41208,7 +41208,7 @@
     {
       "id": "insights_custom_metrics_sync",
       "component_type": "dagster_community_components.InsightsCustomMetricsSyncComponent",
-      "name": "insights_custom_metrics_sync",
+      "name": "Insights Custom Metrics Sync",
       "category": "ai",
       "description": "Idempotently registers Dagster+ Insights custom metrics (by metadata_key) via the Dagster+ GraphQL API: presets for this repo's components, `presets: auto` discovery from asset tags, explicit metrics, safelisted prune, dry-run by default.",
       "version": "1.0.0",
@@ -41444,7 +41444,7 @@
     },
     {
       "id": "intercom_resource",
-      "name": "intercom_resource",
+      "name": "Intercom Resource",
       "category": "resource",
       "description": "Intercom REST API client for support data ingestion.",
       "path": "resources/intercom_resource",
@@ -41742,7 +41742,7 @@
     },
     {
       "id": "iterative_supervisor_agent",
-      "name": "iterative_supervisor_agent",
+      "name": "Iterative Supervisor Agent",
       "category": "ai",
       "description": "Iterative / chained supervisor agent. Planner runs once per step, sees prior steps' tool outputs, and picks the NEXT tool call \u2014 or declares done. Each step is its own Dagster asset (full ReAct-loop lineage). Static DAG shape via pre-declared max_iterations, dynamic termination via short-circuit.",
       "path": "assets/ai/iterative_supervisor_agent",
@@ -41983,7 +41983,7 @@
     },
     {
       "id": "jde_orchestration_status_sensor",
-      "name": "jde_orchestration_status_sensor",
+      "name": "JDE Orchestration Status Sensor",
       "component_type": "dagster_community_components.JDEOrchestrationStatusSensorComponent",
       "path": "sensors/jde_orchestration_status_sensor",
       "category": "sensor",
@@ -42035,7 +42035,7 @@
     },
     {
       "id": "jde_orchestration_trigger_job",
-      "name": "jde_orchestration_trigger_job",
+      "name": "JDE Orchestration Trigger Job",
       "component_type": "dagster_community_components.JDEOrchestrationTriggerJobComponent",
       "path": "jobs/jde_orchestration_trigger_job",
       "category": "jobs",
@@ -42089,7 +42089,7 @@
     },
     {
       "id": "jde_orchestrator_resource",
-      "name": "jde_orchestrator_resource",
+      "name": "JDE Orchestrator Resource",
       "component_type": "dagster_community_components.JDEOrchestratorResourceComponent",
       "path": "resources/jde_orchestrator_resource",
       "category": "resource",
@@ -42139,7 +42139,7 @@
     },
     {
       "id": "jde_orchestrator_workspace",
-      "name": "jde_orchestrator_workspace",
+      "name": "JDE Orchestrator Workspace",
       "component_type": "dagster_community_components.JDEOrchestratorWorkspaceComponent",
       "path": "integrations/jde_orchestrator_workspace",
       "category": "integration",
@@ -42840,7 +42840,7 @@
     },
     {
       "id": "jupyter_notebook",
-      "name": "jupyter_notebook",
+      "name": "Jupyter Notebook",
       "category": "transformation",
       "description": "Execute a Jupyter notebook (.ipynb) or inline Python code against an upstream DataFrame. Two backends: papermill (notebook-as-pipeline) or exec (inline body).",
       "path": "assets/transforms/jupyter_notebook",
@@ -43316,7 +43316,7 @@
     },
     {
       "id": "key_vault_resource",
-      "name": "key_vault_resource",
+      "name": "Key Vault Resource",
       "category": "resource",
       "description": "Azure Key Vault client for runtime secret retrieval. Replaces per-component *_env_var fields with centralized secret management following Azure RBAC.",
       "path": "resources/key_vault_resource",
@@ -43753,7 +43753,7 @@
     {
       "id": "knowledge_base_eval",
       "component_type": "dagster_community_components.KnowledgeBaseEvalComponent",
-      "name": "knowledge_base_eval",
+      "name": "Knowledge Base Eval",
       "category": "ai",
       "description": "Golden-set retrieval quality eval against a LIVE knowledge-search resource (KnowledgeSearchResource or HybridKnowledgeSearchResource), not a vector-index snapshot. Asset check fails below min_score or on regression vs the prior real eval.",
       "version": "1.0.0",
@@ -43803,7 +43803,7 @@
     {
       "id": "knowledge_graph_builder",
       "component_type": "dagster_community_components.KnowledgeGraphBuilderComponent",
-      "name": "knowledge_graph_builder",
+      "name": "Knowledge Graph Builder",
       "category": "ai",
       "description": "Chunk text, extract (subject, relation, object) triples, resolve entity aliases, and write a provenance-carrying knowledge graph.",
       "path": "assets/ai/knowledge_graph_builder",
@@ -43888,7 +43888,7 @@
     {
       "id": "knowledge_graph_capture_server",
       "component_type": "dagster_community_components.KnowledgeGraphCaptureServerComponent",
-      "name": "knowledge_graph_capture_server",
+      "name": "Knowledge Graph Capture Server",
       "category": "ai",
       "description": "Live, conversational write path into a knowledge graph built by KnowledgeGraphBuilderComponent via a single capture_triple MCP tool.",
       "path": "assets/ai/knowledge_graph_capture_server",
@@ -43942,7 +43942,7 @@
     {
       "id": "knowledge_graph_search_query",
       "component_type": "dagster_community_components.KnowledgeGraphSearchQueryComponent",
-      "name": "knowledge_graph_search_query",
+      "name": "Knowledge Graph Search Query",
       "category": "ai",
       "description": "Ask-a-question run against a knowledge graph, via an already-registered KnowledgeGraphSearchResource -- no vector-store settings required.",
       "path": "assets/ai/knowledge_graph_search_query",
@@ -43990,7 +43990,7 @@
     {
       "id": "knowledge_graph_search_server",
       "component_type": "dagster_community_components.KnowledgeGraphSearchServerComponent",
-      "name": "knowledge_graph_search_server",
+      "name": "Knowledge Graph Search Server",
       "category": "ai",
       "description": "Lets an agent search a knowledge graph built by KnowledgeGraphBuilderComponent via search_entities/get_entity/get_neighbors/find_path/top_entities.",
       "path": "assets/ai/knowledge_graph_search_server",
@@ -44041,7 +44041,7 @@
     },
     {
       "id": "knowledge_search_server",
-      "name": "knowledge_search_server",
+      "name": "Knowledge Search Server",
       "category": "ai",
       "description": "Lets an agent search a knowledge base built by context_engineering_pipeline (an embed + write_vector_store step pair), via a search_knowledge(query, top_k=5) tool returning each chunk's text, score, source, doc id, and chunk id as JSON. Registers a resource and ships a stdio MCP server (python -m <module>) for agentic_pipeline's tool_use_loop / mcp_call.",
       "path": "assets/ai/knowledge_search_server",
@@ -44616,7 +44616,7 @@
     },
     {
       "id": "langgraph_agent",
-      "name": "langgraph_agent",
+      "name": "Langgraph Agent",
       "category": "ai",
       "description": "Multi-step LangGraph StateGraph as a Dagster asset. Either a declarative prompt-chain DSL (`steps`) or a bring-your-own pre-built graph (`graph_fn`) -- exactly one of the two must be set.",
       "path": "assets/ai/langgraph_agent",
@@ -45279,7 +45279,7 @@
     },
     {
       "id": "lineage_graph_extractor",
-      "name": "lineage_graph_extractor",
+      "name": "Lineage Graph Extractor",
       "category": "source",
       "description": "Materialize the canonical Dagster asset lineage graph (nodes + edges + source system identity) as an asset. Downstream lineage_to_<catalog> components fan out from this single source so multiple catalogs stay in lock-step.",
       "path": "assets/sources/lineage_graph_extractor",
@@ -45323,7 +45323,7 @@
     },
     {
       "id": "lineage_to_alation",
-      "name": "lineage_to_alation",
+      "name": "Lineage to Alation",
       "category": "sink",
       "description": "Sink that pushes the upstream lineage_graph to Alation Data Catalog.",
       "path": "assets/sinks/lineage_to_alation",
@@ -45372,7 +45372,7 @@
     },
     {
       "id": "lineage_to_castordoc",
-      "name": "lineage_to_castordoc",
+      "name": "Lineage to Castordoc",
       "category": "sink",
       "description": "Sink that enriches existing Castor (CastorDoc / Coalesce Catalog) tables with Dagster-sourced descriptions, tags, data-quality signal, and lineage edges from the upstream lineage_graph.",
       "path": "assets/sinks/lineage_to_castordoc",
@@ -45427,7 +45427,7 @@
     },
     {
       "id": "lineage_to_collibra",
-      "name": "lineage_to_collibra",
+      "name": "Lineage to Collibra",
       "category": "sink",
       "description": "Sink that pushes the upstream lineage_graph to Collibra Data Intelligence Platform.",
       "path": "assets/sinks/lineage_to_collibra",
@@ -45477,7 +45477,7 @@
     {
       "id": "lineage_to_data360",
       "component_type": "dagster_community_components.LineageToData360Component",
-      "name": "lineage_to_data360",
+      "name": "Lineage to Data360",
       "category": "sink",
       "description": "Lineage \u2192 Precisely Data360 Govern \u2014 sink asset that depends on lineage_graph.\n\nExample:\n    ```yaml\n    type: dagster_community_components.LineageToData360Component\n    attributes:\n      asset_name: lineage_to_data360\n      upstream_asset_key: lineage_graph\n      catalog_url: https://api.data.precisely.com/data360/catalog\n      client_id_env: PRECISELY_DIS_CLIENT_ID\n      client_secret_env: PRECISELY_DIS_CLIENT_SECRET\n    ```\n\nPair with the registry's ``lineage_graph_extractor`` component as\nthe upstream \u2014 it produces the canonical lineage payload every\n``lineage_to_*`` sink consumes.",
       "version": "1.0.0",
@@ -45524,7 +45524,7 @@
     },
     {
       "id": "lineage_to_datahub",
-      "name": "lineage_to_datahub",
+      "name": "Lineage to DataHub",
       "category": "sink",
       "description": "Sink that pushes the upstream lineage_graph to DataHub via Rest.li ingestProposal.",
       "path": "assets/sinks/lineage_to_datahub",
@@ -45574,7 +45574,7 @@
     },
     {
       "id": "lineage_to_file",
-      "name": "lineage_to_file",
+      "name": "Lineage to File",
       "category": "sink",
       "description": "Sink that writes the upstream lineage_graph as JSON to a local or mounted path. For demos / debugging / audit trails.",
       "path": "assets/sinks/lineage_to_file",
@@ -45617,7 +45617,7 @@
     {
       "id": "lineage_to_openmetadata",
       "component_type": "dagster_community_components.LineageToOpenMetadataComponent",
-      "name": "lineage_to_openmetadata",
+      "name": "Lineage to OpenMetadata",
       "category": "sink",
       "description": "Lineage \u2192 OpenMetadata sink. Pushes the upstream lineage_graph payload to OpenMetadata via REST API (service \u2192 database \u2192 schema \u2192 table hierarchy + lineage edges).",
       "version": "1.0.0",
@@ -45663,7 +45663,7 @@
     },
     {
       "id": "lineage_to_purview",
-      "name": "lineage_to_purview",
+      "name": "Lineage to Purview",
       "category": "sink",
       "description": "Sink that pushes the upstream lineage_graph to Microsoft Purview Data Map (Apache Atlas v2 entity bulk API).",
       "path": "assets/sinks/lineage_to_purview",
@@ -45713,7 +45713,7 @@
     },
     {
       "id": "lineage_to_webhook",
-      "name": "lineage_to_webhook",
+      "name": "Lineage to Webhook",
       "category": "sink",
       "description": "Sink that POSTs the raw upstream lineage_graph to any HTTP webhook (Slack, internal endpoint, n8n). Optional Bearer auth.",
       "path": "assets/sinks/lineage_to_webhook",
@@ -45979,7 +45979,7 @@
     {
       "id": "linear_resource",
       "component_type": "dagster_community_components.LinearResourceComponent",
-      "name": "linear_resource",
+      "name": "Linear Resource",
       "category": "resource",
       "description": "Linear GraphQL API client wrapper. Personal API key or OAuth2 access token, sent raw (no Bearer prefix) in the Authorization header.",
       "version": "1.0.0",
@@ -46028,7 +46028,7 @@
     },
     {
       "id": "linear_ticket_tools",
-      "name": "linear_ticket_tools",
+      "name": "Linear Ticket Tools",
       "category": "ai",
       "description": "Team-scoped Linear ticket tools for engineering agents (find_issues/create_issue/list_agent_issues), with a duplicate-check before filing and an optional practice mode. Registers a resource and ships a stdio MCP server.",
       "version": "1.2.0",
@@ -46265,7 +46265,7 @@
     },
     {
       "id": "litellm_agent",
-      "name": "litellm_agent",
+      "name": "LiteLLM Agent",
       "category": "ai",
       "description": "Single-shot LLM agent with MCP tool support (via LiteLLM \u2014 works against 100+ providers). Runs a tool-calling loop until the model returns a final answer or max_iterations is hit.",
       "path": "assets/ai/litellm_agent",
@@ -46733,7 +46733,7 @@
     },
     {
       "id": "llamaparse_document_extractor",
-      "name": "llamaparse_document_extractor",
+      "name": "Llamaparse Document Extractor",
       "category": "ai",
       "description": "Parse documents via LlamaParse (LlamaIndex's hosted document-parsing API) into a DataFrame batch -- a drop-in alternative to document_text_extractor/structured_document_extractor specifically for scanned/complex documents those pdfplumber-based extractors return nothing useful on.",
       "path": "assets/ai/llamaparse_document_extractor",
@@ -46892,7 +46892,7 @@
     },
     {
       "id": "llm_evaluator",
-      "name": "llm_evaluator",
+      "name": "LLM Evaluator",
       "category": "ai",
       "description": "LLM-as-judge evaluator. Pass-through asset that takes an upstream agent / LLM output and scores it on configurable feedbacks (answer_relevance, groundedness, context_relevance, harmfulness, helpfulness, coherence). Same conceptual model as TruLens \u2014 without the framework dep.",
       "path": "assets/ai/llm_evaluator",
@@ -47031,7 +47031,7 @@
     {
       "id": "llm_multi_path_router",
       "component_type": "dagster_community_components.LlmMultiPathRouterComponent",
-      "name": "llm_multi_path_router",
+      "name": "LLM Multi Path Router",
       "category": "ai",
       "description": "Router agent as a single graph-backed multi-asset per case \u2014 ReAct steps are ops visible in the run view; per-branch outputs are separate downstream assets. Only branches the classifier picks are emitted per partition, so downstream lineage stays honest (a voucher-sink only shows partitions for cases that actually issued a voucher).",
       "version": "1.0.0",
@@ -47567,7 +47567,7 @@
     {
       "id": "loop_gate_asset",
       "component_type": "dagster_community_components.LoopGateAssetComponent",
-      "name": "loop_gate_asset",
+      "name": "Loop Gate Asset",
       "category": "infrastructure",
       "description": "Repeat a step's work until a condition is met -- Airflow 3.4's task-loop (@task_group.loop(max_iterations=, until=)).",
       "version": "1.0.0",
@@ -48231,7 +48231,7 @@
     {
       "id": "map_values",
       "component_type": "dagster_community_components.MapValuesComponent",
-      "name": "map_values",
+      "name": "Map Values",
       "category": "transformation",
       "description": "Replace values in a column according to a lookup dict \u2014 country code \u2192 country name, status code \u2192 status text, etc.",
       "version": "1.0.0",
@@ -48491,7 +48491,7 @@
     },
     {
       "id": "marketo_resource",
-      "name": "marketo_resource",
+      "name": "Marketo Resource",
       "category": "resource",
       "description": "Marketo REST API client wrapper. OAuth client_credentials grant.",
       "path": "resources/marketo_resource",
@@ -48678,7 +48678,7 @@
     },
     {
       "id": "mcp_server_resource",
-      "name": "mcp_server_resource",
+      "name": "MCP Server Resource",
       "category": "resource",
       "description": "Register one MCP server connection once, referenced by name (server_resource_key) from mcp_tool_call/mcp_tool_picker and the MCP-capable agent components instead of repeating the same connection fields inline in every one of them.",
       "path": "resources/mcp_server_resource",
@@ -48719,7 +48719,7 @@
     {
       "id": "mcp_token_refresher",
       "component_type": "dagster_community_components.McpTokenRefresherComponent",
-      "name": "mcp_token_refresher",
+      "name": "MCP Token Refresher",
       "category": "ai",
       "description": "The one writer for a token_store='state' hosted-MCP OAuth token: refreshes via the stored refresh_token and uploads a new version to Dagster's defs_state_storage. Emits a job (not an asset), with an optional inline cron schedule.",
       "path": "assets/ai/mcp_token_refresher",
@@ -48766,7 +48766,7 @@
     },
     {
       "id": "mcp_tool_call",
-      "name": "mcp_tool_call",
+      "name": "MCP Tool Call",
       "category": "source",
       "description": "Deterministic single-shot call to one MCP tool \u2014 no LLM in the loop. Args templating supports {partition_key}, {partition_keys.<dim>}, {run_id}.",
       "path": "assets/sources/mcp_tool_call",
@@ -48810,7 +48810,7 @@
     },
     {
       "id": "mcp_tool_picker",
-      "name": "mcp_tool_picker",
+      "name": "MCP Tool Picker",
       "category": "ai",
       "description": "Planner LLM picks MCP tools + args to invoke from a bounded YAML-declared set. Each pick becomes a Dagster asset that actually calls the MCP server; a synthesizer LLM writes the grounded final answer. The 'agent picks MCPs' pattern with full lineage.",
       "path": "assets/ai/mcp_tool_picker",
@@ -48901,7 +48901,7 @@
     {
       "id": "meltano_sync_trigger_job",
       "component_type": "dagster_community_components.MeltanoSyncTriggerJobComponent",
-      "name": "meltano_sync_trigger_job",
+      "name": "Meltano Sync Trigger Job",
       "category": "jobs",
       "description": "Trigger a Meltano Cloud pipeline run via REST API \u2014 fire-and-forget or wait for completion.",
       "path": "jobs/meltano_sync_trigger_job",
@@ -48950,7 +48950,7 @@
     {
       "id": "memcached_cache_flush_job",
       "component_type": "dagster_community_components.MemcachedCacheFlushJobComponent",
-      "name": "memcached_cache_flush_job",
+      "name": "Memcached Cache Flush Job",
       "category": "jobs",
       "description": "Flush Memcached \u2014 entire cache or a key list \u2014 as a Dagster job.",
       "version": "1.0.0",
@@ -49364,7 +49364,7 @@
     },
     {
       "id": "microsoft_advertising_ingestion",
-      "name": "microsoft_advertising_ingestion",
+      "name": "Microsoft Advertising Ingestion",
       "category": "ingestion",
       "description": "Ingest Microsoft Advertising (Bing Ads) Campaign Management data (campaigns, ad groups, ads) using dlt's generic REST API source against Microsoft's RPC-over-HTTP REST surface.",
       "path": "assets/ingestion/microsoft_advertising_ingestion",
@@ -49841,7 +49841,7 @@
     {
       "id": "ml_pipeline",
       "component_type": "dagster_community_components.MLPipelineComponent",
-      "name": "ml_pipeline",
+      "name": "ML Pipeline",
       "path": "assets/analytics/ml_pipeline",
       "category": "analytics",
       "author": "Eric Thomas",
@@ -49912,7 +49912,7 @@
     {
       "id": "mlflow_experiment_sensor",
       "component_type": "dagster_community_components.MLflowExperimentSensorComponent",
-      "name": "mlflow_experiment_sensor",
+      "name": "MLflow Experiment Sensor",
       "category": "sensor",
       "description": "Polls an MLflow experiment for new runs and fires a Dagster RunRequest per new run. Cursor-based dedup on run_id.",
       "version": "1.0.0",
@@ -49959,7 +49959,7 @@
     {
       "id": "mlflow_model_inference",
       "component_type": "dagster_community_components.MLflowModelInferenceComponent",
-      "name": "mlflow_model_inference",
+      "name": "MLflow Model Inference",
       "category": "ai",
       "description": "Loads a registered MLflow model version (any pyfunc flavor) and scores an upstream DataFrame. Per-run metadata: model URI, row count, latency.",
       "version": "1.0.0",
@@ -50009,7 +50009,7 @@
     {
       "id": "mlflow_model_promotion",
       "component_type": "dagster_community_components.MLflowModelPromotionComponent",
-      "name": "mlflow_model_promotion",
+      "name": "MLflow Model Promotion",
       "category": "integration",
       "description": "Materializable asset that transitions an MLflow model version between stages (e.g. Staging \u2192 Production). Auditable ML CD step in the Dagster asset graph.",
       "version": "1.0.0",
@@ -50107,7 +50107,7 @@
     {
       "id": "mlflow_model_version_check",
       "component_type": "dagster_community_components.MLflowModelVersionCheckComponent",
-      "name": "mlflow_model_version_check",
+      "name": "MLflow Model Version Check",
       "category": "check",
       "description": "Asset check that verifies an MLflow registered model's state (exists / at required stage / within a freshness window).",
       "version": "1.0.0",
@@ -50210,7 +50210,7 @@
     },
     {
       "id": "mlflow_workspace",
-      "name": "mlflow_workspace",
+      "name": "MLflow Workspace",
       "component_type": "dagster_community_components.MLflowWorkspaceComponent",
       "path": "integrations/mlflow_workspace",
       "category": "integration",
@@ -50487,7 +50487,7 @@
     },
     {
       "id": "model_provider",
-      "name": "model_provider",
+      "name": "Model Provider",
       "category": "ai",
       "description": "Declare an LLM provider credential and surface its health as a Dagster asset -- an api-key-presence check (always on) and an opt-in live models-list API call, plus the models the provider offers.",
       "version": "1.1.0",
@@ -51485,7 +51485,7 @@
     {
       "id": "mssql_resource",
       "component_type": "dagster_community_components.MssqlResourceComponent",
-      "name": "mssql_resource",
+      "name": "Mssql Resource",
       "category": "resource",
       "description": "Register a SQL Server / Azure SQL Database resource for use by other components.",
       "version": "1.0.0",
@@ -51952,7 +51952,7 @@
     {
       "id": "mysql_cdc_monitor",
       "component_type": "dagster_community_components.MySQLCDCMonitorSensorComponent",
-      "name": "mysql_cdc_monitor",
+      "name": "MySQL CDC Monitor",
       "category": "sensor",
       "description": "Micro-batch change-data-capture sensor that reads MySQL's binary log (binlog), resuming from a stored position, classifying each row change as insert/update/delete, and batching a tick's changes into one run until it catches up to the server's current position.",
       "version": "1.0.0",
@@ -52124,7 +52124,7 @@
     },
     {
       "id": "n8n_resource",
-      "name": "n8n_resource",
+      "name": "N8n Resource",
       "category": "resource",
       "description": "Register an N8nResource (trigger an n8n workflow via its real webhook, poll execution status, activate/deactivate workflows) for use by other components, ops, or assets.",
       "path": "resources/n8n_resource",
@@ -53017,7 +53017,7 @@
     },
     {
       "id": "newrelic_nrql_query",
-      "name": "newrelic_nrql_query",
+      "name": "Newrelic Nrql Query",
       "category": "source",
       "description": "Run an NRQL query via NerdGraph \u2192 DataFrame. Use for ops dashboards, anomaly detection, capacity planning, alerting trends.",
       "path": "assets/sources/newrelic_nrql_query",
@@ -53068,7 +53068,7 @@
     },
     {
       "id": "newrelic_resource",
-      "name": "newrelic_resource",
+      "name": "Newrelic Resource",
       "category": "resource",
       "description": "New Relic API client wrapper (NerdGraph + Logs/Metrics/Events ingestion endpoints). Supports US + EU regions.",
       "path": "resources/newrelic_resource",
@@ -53403,7 +53403,7 @@
     {
       "id": "notion_mcp_documents",
       "component_type": "dagster_community_components.NotionMcpDocumentsComponent",
-      "name": "notion_mcp_documents",
+      "name": "Notion MCP Documents",
       "category": "ingestion",
       "description": "Extract Notion page body text via Notion's hosted MCP server (OAuth as the signed-in person -- no admin-created integration token needed).",
       "path": "assets/ingestion/notion_mcp_documents",
@@ -53456,7 +53456,7 @@
     {
       "id": "notion_mcp_server",
       "component_type": "dagster_community_components.NotionMcpServerComponent",
-      "name": "notion_mcp_server",
+      "name": "Notion MCP Server",
       "category": "ai",
       "description": "Registers a local stdio MCP server proxying notion-search/notion-fetch to Notion's hosted MCP server, refreshing the signed-in person's OAuth token as needed.",
       "path": "assets/ai/notion_mcp_server",
@@ -53602,7 +53602,7 @@
     {
       "id": "o365_audit_log_ingestion",
       "component_type": "dagster_community_components.O365AuditLogIngestionComponent",
-      "name": "o365_audit_log_ingestion",
+      "name": "O365 Audit Log Ingestion",
       "category": "security",
       "description": "Pull Microsoft 365 / Office 365 Unified Audit Log entries via the Management Activity API.",
       "version": "1.0.0",
@@ -53753,7 +53753,7 @@
     {
       "id": "observability_heartbeat_job",
       "component_type": "dagster_community_components.ObservabilityHeartbeatJobComponent",
-      "name": "observability_heartbeat_job",
+      "name": "Observability Heartbeat Job",
       "category": "jobs",
       "description": "Compound op job: send a heartbeat to multiple destinations (Slack + PagerDuty + HTTP) on cron \u2014 single YAML config.",
       "version": "1.0.0",
@@ -53844,7 +53844,7 @@
     {
       "id": "ocsf_normalizer",
       "component_type": "dagster_community_components.OcsfNormalizerComponent",
-      "name": "ocsf_normalizer",
+      "name": "Ocsf Normalizer",
       "category": "transformation",
       "description": "Normalize source events to OCSF v1.1 with class_uid / category_uid / activity_id \u2014 per-source mapping tables for dagster_plus, cloudtrail, okta, github, azure_activity, slack.",
       "version": "1.0.0",
@@ -53886,7 +53886,7 @@
     {
       "id": "ocsf_validator",
       "component_type": "dagster_community_components.OcsfValidatorComponent",
-      "name": "ocsf_validator",
+      "name": "Ocsf Validator",
       "category": "check",
       "description": "Asset check: validates OCSF v1.x conformance \u2014 required fields, severity range, known class_uid set.",
       "version": "1.0.0",
@@ -54193,7 +54193,7 @@
     {
       "id": "okta_system_log_ingestion",
       "component_type": "dagster_community_components.OktaSystemLogIngestionComponent",
-      "name": "okta_system_log_ingestion",
+      "name": "Okta System Log Ingestion",
       "category": "security",
       "description": "Pull Okta System Log events (every authentication, MFA challenge, admin action) via /api/v1/logs.",
       "version": "1.0.0",
@@ -54698,7 +54698,7 @@
     },
     {
       "id": "openai_agent",
-      "name": "openai_agent",
+      "name": "OpenAI Agent",
       "category": "ai",
       "description": "Single-shot LLM agent with Model Context Protocol (MCP) tool support, using the OpenAI SDK directly (no LiteLLM dependency). Runs a tool-calling loop until the model returns a final answer or max_iterations is hit.",
       "path": "assets/ai/openai_agent",
@@ -54807,7 +54807,7 @@
     },
     {
       "id": "openai_llm_batch",
-      "name": "openai_llm_batch",
+      "name": "OpenAI LLM Batch",
       "component_type": "dagster_community_components.OpenaiLlmBatchComponent",
       "path": "assets/ai/openai_llm_batch",
       "category": "ai",
@@ -55100,7 +55100,7 @@
     {
       "id": "openlineage_emitter",
       "component_type": "dagster_community_components.OpenlineageEmitterComponent",
-      "name": "openlineage_emitter",
+      "name": "Openlineage Emitter",
       "category": "check",
       "description": "Asset check that emits OpenLineage START/COMPLETE events to OL-compatible backends (Marquez, DataHub, OpenMetadata) when an upstream asset materializes.",
       "version": "1.1.0",
@@ -55143,7 +55143,7 @@
     },
     {
       "id": "openlineage_export_job",
-      "name": "openlineage_export_job",
+      "name": "Openlineage Export Job",
       "category": "jobs",
       "description": "Op-shaped job that walks the live Dagster asset graph and emits one OpenLineage RunEvent per asset to a collector (Marquez, OpenLineage Proxy, Datakin).",
       "version": "1.2.0",
@@ -55186,7 +55186,7 @@
     {
       "id": "openmetadata_export_job",
       "component_type": "dagster_community_components.OpenMetadataExportJobComponent",
-      "name": "openmetadata_export_job",
+      "name": "OpenMetadata Export Job",
       "category": "jobs",
       "description": "Op-shaped job that walks the live Dagster asset graph and pushes lineage + metadata to OpenMetadata's REST API (service \u2192 database \u2192 schemas \u2192 tables \u2192 lineage edges). Idempotent PUTs.",
       "version": "1.0.0",
@@ -55563,7 +55563,7 @@
     {
       "id": "oracle_cdc_monitor",
       "component_type": "dagster_community_components.OracleCDCMonitorSensorComponent",
-      "name": "oracle_cdc_monitor",
+      "name": "Oracle CDC Monitor",
       "category": "sensor",
       "description": "Micro-batch change-data-capture sensor that reads Oracle's redo/archive logs via LogMiner, resuming from a stored SCN, classifying each row change as insert/update/delete with column-level before/after values, and batching a tick's changes into one run until it catches up to the database's current SCN.",
       "version": "1.0.0",
@@ -55621,7 +55621,7 @@
     {
       "id": "oracle_resource",
       "component_type": "dagster_community_components.OracleResourceComponent",
-      "name": "oracle_resource",
+      "name": "Oracle Resource",
       "path": "resources/oracle_resource",
       "category": "resource",
       "author": "Eric Thomas",
@@ -56050,7 +56050,7 @@
     {
       "id": "pagerduty_heartbeat_job",
       "component_type": "dagster_community_components.PagerdutyHeartbeatJobComponent",
-      "name": "pagerduty_heartbeat_job",
+      "name": "PagerDuty Heartbeat Job",
       "category": "jobs",
       "description": "Send a PagerDuty heartbeat (resolve event) \u2014 confirms a job is alive on a cadence.",
       "version": "1.0.0",
@@ -56454,7 +56454,7 @@
     {
       "id": "pandas_pipeline",
       "component_type": "dagster_community_components.PandasPipelineComponent",
-      "name": "pandas_pipeline",
+      "name": "Pandas Pipeline",
       "category": "transformation",
       "description": "Multi-step pandas DataFrame pipeline in a single Dagster asset \u2014 the pandas-engine sibling to polars_pipeline.",
       "version": "1.0.0",
@@ -56787,7 +56787,7 @@
     {
       "id": "partition_window_sensor",
       "component_type": "dagster_community_components.PartitionWindowSensorComponent",
-      "name": "partition_window_sensor",
+      "name": "Partition Window Sensor",
       "category": "sensor",
       "description": "Waits for a window of an upstream asset's partitions (categorical or time-based), then triggers a downstream job -- Airflow 3.3's RollupMapper/FanOutMapper + Day/Week/MonthWindow/SegmentWindow + WaitForAll/MinimumCount.",
       "version": "1.0.0",
@@ -57232,7 +57232,7 @@
     },
     {
       "id": "pdf_report",
-      "name": "pdf_report",
+      "name": "PDF Report",
       "category": "sink",
       "description": "Render an upstream DataFrame to a PDF report (reportlab table mode or Jinja2/weasyprint HTML mode). Drop-in for Alteryx Render / Portfolio Composer.",
       "path": "assets/sinks/pdf_report",
@@ -57326,7 +57326,7 @@
     },
     {
       "id": "pearson_correlation",
-      "name": "pearson_correlation",
+      "name": "Pearson Correlation",
       "category": "analytics",
       "description": "Pearson / Spearman / Kendall correlation matrix across numeric columns, emitted as a long-form or wide-form DataFrame asset.",
       "path": "assets/analytics/pearson_correlation",
@@ -57418,7 +57418,7 @@
     {
       "id": "per_file_processor_job",
       "component_type": "dagster_community_components.PerFileProcessorJobComponent",
-      "name": "per_file_processor_job",
+      "name": "Per File Processor Job",
       "category": "jobs",
       "description": "List files in S3/GCS/ADLS matching a pattern, run a callable per file in parallel via DynamicOut. Optional archive-after-success.",
       "version": "1.0.0",
@@ -57466,7 +57466,7 @@
     {
       "id": "per_partition_backfill_job",
       "component_type": "dagster_community_components.PerPartitionBackfillJobComponent",
-      "name": "per_partition_backfill_job",
+      "name": "Per Partition Backfill Job",
       "category": "jobs",
       "description": "Cron-driven parallel backfill of N partitions of an existing partitioned asset. Complements Dagster's first-class backfill machinery for predictable recurring rebuilds.",
       "version": "1.0.0",
@@ -57502,7 +57502,7 @@
     },
     {
       "id": "per_row_http_fetcher",
-      "name": "per_row_http_fetcher",
+      "name": "Per Row HTTP Fetcher",
       "category": "transformation",
       "description": "Per-row HTTP request whose URL comes from a column; appends body / status / parsed JSON. Drop-in for Alteryx's Download tool.",
       "path": "assets/transforms/per_row_http_fetcher",
@@ -58633,7 +58633,7 @@
     {
       "id": "pivot",
       "component_type": "dagster_community_components.PivotComponent",
-      "name": "pivot",
+      "name": "Pivot",
       "category": "transformation",
       "description": "Pivot a DataFrame from long to wide \u2014 rotate row values into column headers with a chosen aggregation.",
       "version": "1.0.0",
@@ -58672,7 +58672,7 @@
     },
     {
       "id": "plaid_resource",
-      "name": "plaid_resource",
+      "name": "Plaid Resource",
       "category": "resource",
       "description": "Plaid REST API client for fintech data: accounts, transactions, identity, balance.",
       "path": "resources/plaid_resource",
@@ -58715,7 +58715,7 @@
     },
     {
       "id": "planned_catalog_agent",
-      "name": "planned_catalog_agent",
+      "name": "Planned Catalog Agent",
       "category": "ai",
       "description": "StateBackedComponent \u2014 runs the LLM planner + real materializations once at prepare time (write_state_to_path) and caches the full plan. build_defs_from_state builds REAL Dagster assets from the cached plan on every subsequent load. Zero LLM cost after prepare. Perfect for the 'input a task in Dagster+ UI, real assets appear' UX.",
       "path": "assets/ai/planned_catalog_agent",
@@ -58815,7 +58815,7 @@
     },
     {
       "id": "points_from_latlon",
-      "name": "points_from_latlon",
+      "name": "Points from Latlon",
       "category": "transformation",
       "description": "Build Shapely Point geometries from lat/lon columns. Drop-in for Alteryx's Create Points tool.",
       "path": "assets/transforms/points_from_latlon",
@@ -58916,7 +58916,7 @@
     {
       "id": "polars_pipeline",
       "component_type": "dagster_community_components.PolarsPipelineComponent",
-      "name": "polars_pipeline",
+      "name": "Polars Pipeline",
       "category": "transformation",
       "description": "Multi-step polars LazyFrame pipeline in a single Dagster asset (query-plan fusion across all steps).",
       "version": "1.2.0",
@@ -58971,7 +58971,7 @@
     {
       "id": "polars_read_database",
       "component_type": "dagster_community_components.PolarsReadDatabaseComponent",
-      "name": "polars_read_database",
+      "name": "Polars Read Database",
       "category": "source",
       "description": "Execute SQL against a database, return polars (compute pushed down via the SQL query itself).",
       "version": "1.0.0",
@@ -59017,7 +59017,7 @@
     {
       "id": "polars_scan_parquet",
       "component_type": "dagster_community_components.PolarsScanParquetComponent",
-      "name": "polars_scan_parquet",
+      "name": "Polars Scan Parquet",
       "category": "source",
       "description": "Read parquet via polars's lazy scanner with predicate + column pushdown.",
       "version": "1.0.0",
@@ -59060,7 +59060,7 @@
     },
     {
       "id": "poly_build",
-      "name": "poly_build",
+      "name": "Poly Build",
       "category": "transformation",
       "description": "Construct polygon (or polyline) geometries from a points DataFrame by grouping rows into rings and ordering them by a sequence column. Drop-in for Alteryx's Poly-Build tool. Accepts either lat/lng coords OR an existing Shapely Point column.",
       "path": "assets/transforms/poly_build",
@@ -59164,7 +59164,7 @@
     {
       "id": "postgres_backup_job",
       "component_type": "dagster_community_components.PostgresBackupJobComponent",
-      "name": "postgres_backup_job",
+      "name": "Postgres Backup Job",
       "category": "jobs",
       "description": "Run pg_dump \u2192 upload to S3/GCS/local \u2014 backup as a job, no asset materialized.",
       "version": "1.0.0",
@@ -59212,7 +59212,7 @@
     {
       "id": "postgres_cdc_monitor",
       "component_type": "dagster_community_components.PostgresCDCMonitorSensorComponent",
-      "name": "postgres_cdc_monitor",
+      "name": "Postgres CDC Monitor",
       "category": "sensor",
       "description": "Micro-batch change-data-capture sensor that decodes a PostgreSQL logical replication slot via the built-in pgoutput protocol, classifying each row change as insert/update/delete and batching a tick's changes into one run with no server-side plugin required.",
       "version": "1.0.0",
@@ -59390,7 +59390,7 @@
       "vendor": "PostgreSQL"
     },
     {
-      "name": "posthog_events_ingestion",
+      "name": "Posthog Events Ingestion",
       "category": "source",
       "description": "Ingest events from a PostHog project via the /events REST API. Cursor-paginated. Returns a DataFrame with flattened event fields.",
       "path": "assets/ingestion/posthog_events_ingestion",
@@ -59564,7 +59564,7 @@
     {
       "id": "precisely_address_verify",
       "component_type": "dagster_community_components.PreciselyAddressVerifyComponent",
-      "name": "precisely_address_verify",
+      "name": "Precisely Address Verify",
       "category": "transformation",
       "description": "Verify + standardize an address column via Precisely Address Verify.\n\nExample:\n    ```yaml\n    type: dagster_community_components.PreciselyAddressVerifyComponent\n    attributes:\n      asset_name: verified_customer_addresses\n      upstream_asset_key: customer_raw_addresses\n      address_column: full_address\n      country_column: country_code        # optional; defaults to USA\n      output_prefix: av_\n      client_id_env_var: PRECISELY_CLIENT_ID\n      client_secret_env_var: PRECISELY_CLIENT_SECRET\n    ```",
       "version": "1.0.0",
@@ -59611,7 +59611,7 @@
     {
       "id": "precisely_connect_job_trigger",
       "component_type": "dagster_community_components.PreciselyConnectJobTriggerComponent",
-      "name": "precisely_connect_job_trigger",
+      "name": "Precisely Connect Job Trigger",
       "category": "infrastructure",
       "description": "Trigger a Precisely Connect ETL job-run via the ``/runtask`` endpoint.\n\nExample:\n    ```yaml\n    type: dagster_community_components.PreciselyConnectJobTriggerComponent\n    attributes:\n      asset_name: precisely_load_customers_run\n      job_id: \"abc-123-xyz\"\n      host_env_var: PRECISELY_HOST\n      api_token_env_var: PRECISELY_API_TOKEN\n      parameters:\n        INPUT_FILE: /data/customers.csv\n        BATCH_DATE: \"2026-05-27\"\n    ```\n\nThe returned jobRunId is captured as asset metadata so a paired\n``precisely_job_sensor`` can read it from the latest materialization\nand watch for terminal SUCCESS \u2014 closing the submit + watch loop.",
       "version": "1.0.0",
@@ -59656,7 +59656,7 @@
     {
       "id": "precisely_dis_dq_check",
       "component_type": "dagster_community_components.PreciselyDISDQCheckComponent",
-      "name": "precisely_dis_dq_check",
+      "name": "Precisely Dis Dq Check",
       "category": "check",
       "description": "Wrap a Precisely DIS Data Quality rule set as N Dagster asset checks.\n\nExample:\n    ```yaml\n    type: dagster_community_components.PreciselyDISDQCheckComponent\n    attributes:\n      asset_key: warehouse/orders\n      dataset_id: \"ds-abc-123\"\n      rule_ids: [\"rule-001\", \"rule-002\", \"rule-003\"]\n      client_id_env_var: PRECISELY_DIS_CLIENT_ID\n      client_secret_env_var: PRECISELY_DIS_CLIENT_SECRET\n    ```\n\nThe DIS dataset is referenced by ``dataset_id`` (the DIS-side\nidentifier, not the Dagster asset key). Each rule becomes its own\nDagster asset check named ``dis_dq__{rule_id}`` on the target asset.",
       "version": "1.0.0",
@@ -59799,7 +59799,7 @@
     {
       "id": "prefect_background_task",
       "component_type": "dagster_community_components.PrefectBackgroundTaskAssetComponent",
-      "name": "prefect_background_task",
+      "name": "Prefect Background Task",
       "category": "infrastructure",
       "description": "Submit a Prefect background task (.delay()) as a Dagster asset. Requires a task worker serving the task. task_import_path must be importable from wherever this component runs \u2014 background tasks have no by-name trigger API.",
       "version": "1.0.0",
@@ -59836,7 +59836,7 @@
     {
       "id": "prefect_flow_run",
       "component_type": "dagster_community_components.PrefectFlowRunAssetComponent",
-      "name": "prefect_flow_run",
+      "name": "Prefect Flow Run",
       "category": "infrastructure",
       "description": "Trigger a Prefect deployment as a Dagster asset. Optionally waits for the flow run to complete. Materialization metadata carries the Prefect flow_run_id, state, state message, and parameters. Works with local Prefect server and Prefect Cloud.",
       "version": "1.1.0",
@@ -59878,7 +59878,7 @@
     {
       "id": "prefect_flow_run_sensor",
       "component_type": "dagster_community_components.PrefectFlowRunSensorComponent",
-      "name": "prefect_flow_run_sensor",
+      "name": "Prefect Flow Run Sensor",
       "category": "sensor",
       "description": "Dagster sensor that polls the Prefect API for flow runs entering a terminal state and launches a Dagster job for each new one. Filters on flow_name / deployment_name / state types. Optionally registers each flow_run as a dynamic partition on a downstream asset.",
       "version": "1.1.0",
@@ -59921,7 +59921,7 @@
     {
       "id": "prefect_resource",
       "component_type": "dagster_community_components.PrefectResourceComponent",
-      "name": "prefect_resource",
+      "name": "Prefect Resource",
       "category": "resource",
       "description": "Dagster resource that configures the Prefect Python SDK for a specific Prefect instance (local server or Prefect Cloud).",
       "version": "1.1.0",
@@ -59962,7 +59962,7 @@
     },
     {
       "id": "prefect_workspace",
-      "name": "prefect_workspace",
+      "name": "Prefect Workspace",
       "component_type": "dagster_community_components.PrefectWorkspaceComponent",
       "path": "integrations/prefect_workspace",
       "category": "integration",
@@ -61131,7 +61131,7 @@
     {
       "id": "purview_export_job",
       "component_type": "dagster_community_components.PurviewExportJobComponent",
-      "name": "purview_export_job",
+      "name": "Purview Export Job",
       "category": "jobs",
       "description": "Op-shaped job that walks the live Dagster asset graph and pushes lineage to Microsoft Purview Data Map (Apache Atlas v2 entity bulk API).",
       "version": "1.0.0",
@@ -61242,7 +61242,7 @@
     {
       "id": "pyspark_pipeline",
       "component_type": "dagster_community_components.PySparkPipelineComponent",
-      "name": "pyspark_pipeline",
+      "name": "PySpark Pipeline",
       "category": "transformation",
       "description": "Multi-step PySpark DataFrame pipeline in a single Dagster asset (Catalyst-optimized across all steps).",
       "version": "1.0.0",
@@ -61437,7 +61437,7 @@
     {
       "id": "python_callable_job",
       "component_type": "dagster_community_components.PythonCallableJobComponent",
-      "name": "python_callable_job",
+      "name": "Python Callable Job",
       "category": "jobs",
       "description": "Run an arbitrary Python callable as a Dagster job \u2014 Airflow PythonOperator equivalent.",
       "version": "1.0.0",
@@ -61473,7 +61473,7 @@
     {
       "id": "python_sensor",
       "component_type": "dagster_community_components.PythonSensorComponent",
-      "name": "python_sensor",
+      "name": "Python Sensor",
       "category": "sensor",
       "description": "Wraps an arbitrary Python callable in a Dagster sensor -- mirrors Airflow's PythonSensor (trigger mode) and serves as the generic 'discover items via a callable' dynamic-task-mapping source (discover_partitions mode).",
       "version": "1.0.0",
@@ -61682,7 +61682,7 @@
     },
     {
       "id": "qlik_compose_resource",
-      "name": "qlik_compose_resource",
+      "name": "Qlik Compose Resource",
       "component_type": "dagster_community_components.QlikComposeResourceComponent",
       "path": "resources/qlik_compose_resource",
       "category": "resource",
@@ -61732,7 +61732,7 @@
     },
     {
       "id": "qlik_compose_workflow_metrics_ingestion",
-      "name": "qlik_compose_workflow_metrics_ingestion",
+      "name": "Qlik Compose Workflow Metrics Ingestion",
       "component_type": "dagster_community_components.QlikComposeWorkflowMetricsIngestionComponent",
       "path": "assets/ingestion/qlik_compose_workflow_metrics_ingestion",
       "category": "source",
@@ -61794,7 +61794,7 @@
     },
     {
       "id": "qlik_compose_workflow_status_sensor",
-      "name": "qlik_compose_workflow_status_sensor",
+      "name": "Qlik Compose Workflow Status Sensor",
       "component_type": "dagster_community_components.QlikComposeWorkflowStatusSensorComponent",
       "path": "sensors/qlik_compose_workflow_status_sensor",
       "category": "sensor",
@@ -61845,7 +61845,7 @@
     },
     {
       "id": "qlik_compose_workflow_trigger_job",
-      "name": "qlik_compose_workflow_trigger_job",
+      "name": "Qlik Compose Workflow Trigger Job",
       "component_type": "dagster_community_components.QlikComposeWorkflowTriggerJobComponent",
       "path": "jobs/qlik_compose_workflow_trigger_job",
       "category": "jobs",
@@ -61897,7 +61897,7 @@
     },
     {
       "id": "qlik_compose_workspace",
-      "name": "qlik_compose_workspace",
+      "name": "Qlik Compose Workspace",
       "component_type": "dagster_community_components.QlikComposeWorkspaceComponent",
       "path": "integrations/qlik_compose_workspace",
       "category": "integration",
@@ -61946,7 +61946,7 @@
     },
     {
       "id": "qlik_replicate_resource",
-      "name": "qlik_replicate_resource",
+      "name": "Qlik Replicate Resource",
       "component_type": "dagster_community_components.QlikReplicateResourceComponent",
       "path": "resources/qlik_replicate_resource",
       "category": "resource",
@@ -61996,7 +61996,7 @@
     },
     {
       "id": "qlik_replicate_task_metrics_ingestion",
-      "name": "qlik_replicate_task_metrics_ingestion",
+      "name": "Qlik Replicate Task Metrics Ingestion",
       "component_type": "dagster_community_components.QlikReplicateTaskMetricsIngestionComponent",
       "path": "assets/ingestion/qlik_replicate_task_metrics_ingestion",
       "category": "source",
@@ -62059,7 +62059,7 @@
     },
     {
       "id": "qlik_replicate_task_status_sensor",
-      "name": "qlik_replicate_task_status_sensor",
+      "name": "Qlik Replicate Task Status Sensor",
       "component_type": "dagster_community_components.QlikReplicateTaskStatusSensorComponent",
       "path": "sensors/qlik_replicate_task_status_sensor",
       "category": "sensor",
@@ -62111,7 +62111,7 @@
     },
     {
       "id": "qlik_replicate_task_trigger_job",
-      "name": "qlik_replicate_task_trigger_job",
+      "name": "Qlik Replicate Task Trigger Job",
       "component_type": "dagster_community_components.QlikReplicateTaskTriggerJobComponent",
       "path": "jobs/qlik_replicate_task_trigger_job",
       "category": "jobs",
@@ -62165,7 +62165,7 @@
     },
     {
       "id": "qlik_replicate_workspace",
-      "name": "qlik_replicate_workspace",
+      "name": "Qlik Replicate Workspace",
       "component_type": "dagster_community_components.QlikReplicateWorkspaceComponent",
       "path": "integrations/qlik_replicate_workspace",
       "category": "integration",
@@ -62558,7 +62558,7 @@
     },
     {
       "id": "r_script",
-      "name": "r_script",
+      "name": "R Script",
       "category": "transformation",
       "description": "Run an R script against an upstream DataFrame. Two backends: rpy2 (in-process) or Rscript (subprocess + parquet/csv handoff).",
       "path": "assets/transforms/r_script",
@@ -62757,7 +62757,7 @@
     {
       "id": "rag_eval",
       "component_type": "dagster_community_components.RagEvalComponent",
-      "name": "rag_eval",
+      "name": "RAG Eval",
       "category": "ai",
       "description": "Golden-set retrieval eval against a specific vector_index_snapshot partition. Asset check fails on regression vs the prior materialization.",
       "version": "1.0.0",
@@ -63261,7 +63261,7 @@
     {
       "id": "receipt_outcome_ingestion",
       "component_type": "dagster_community_components.ReceiptOutcomeIngestionComponent",
-      "name": "receipt_outcome_ingestion",
+      "name": "Receipt Outcome Ingestion",
       "category": "ai",
       "description": "Turns real feedback (warehouse table, csv/json/jsonl/parquet files, or an HTTP JSON API such as Zendesk CSAT) into context-receipt outcomes so the learning loop (item_feedback, rerank priors, recipe_outcomes) learns without custom code. Idempotent via deterministic outcome_refs, incremental via a cursor in the asset's own materialization metadata; unknown receipts and bad rows are counted and sampled, never crash.",
       "version": "1.0.0",
@@ -64224,7 +64224,7 @@
     },
     {
       "id": "rejection_feedback_loop",
-      "name": "rejection_feedback_loop",
+      "name": "Rejection Feedback Loop",
       "component_type": "dagster_community_components.RejectionFeedbackLoopComponent",
       "path": "assets/ai/rejection_feedback_loop",
       "category": "ai",
@@ -64275,7 +64275,7 @@
     },
     {
       "id": "report_tools_server",
-      "name": "report_tools_server",
+      "name": "Report Tools Server",
       "component_type": "dagster_community_components.ReportToolsServerComponent",
       "path": "assets/ai/report_tools_server",
       "category": "ai",
@@ -64872,7 +64872,7 @@
     {
       "id": "router",
       "component_type": "dagster_community_components.RouterComponent",
-      "name": "router",
+      "name": "Router",
       "category": "transformation",
       "description": "Multi-output conditional split \u2014 emit each output asset with rows matching its predicate. Equivalent to ADF Conditional Split / Informatica Router.",
       "version": "1.0.0",
@@ -65189,7 +65189,7 @@
     {
       "id": "run_failure_remediation",
       "component_type": "dagster_community_components.RunFailureRemediationComponent",
-      "name": "run_failure_remediation",
+      "name": "Run Failure Remediation",
       "category": "ai",
       "description": "Self-healing runs with a safety gate: a run-failure sensor (or, for runs recorded without a failure event, a run-record sensor) gathers redacted evidence and requests a triage run on a dynamic partition; an approval sensor turns the triage pipeline's proposal into a pending approval (agentic_pipeline/agent_review_queue compatible) and, only with a token bound to that exact proposal, executes allow-listed actions (retry_run, rerun_partition, materialize_assets, open_ticket, notify) and records whether they fixed the failure.",
       "version": "1.0.0",
@@ -65246,7 +65246,7 @@
     {
       "id": "run_history_to_warehouse_job",
       "component_type": "dagster_community_components.RunHistoryToWarehouseJobComponent",
-      "name": "run_history_to_warehouse_job",
+      "name": "Run History to Warehouse Job",
       "category": "jobs",
       "description": "Op-shaped job that MERGEs new/updated Dagster runs into a warehouse table (Snowflake | BigQuery | Postgres). Run-level (one row per run) \u2014 complement to event-log exports.",
       "version": "1.0.0",
@@ -65472,7 +65472,7 @@
     {
       "id": "runtime_partition_asset",
       "component_type": "dagster_community_components.RuntimePartitionAssetComponent",
-      "name": "runtime_partition_asset",
+      "name": "Runtime Partition Asset",
       "category": "infrastructure",
       "description": "An asset whose partition key is chosen while it runs, not before -- Airflow's PartitionedAtRuntime.",
       "version": "1.0.0",
@@ -65570,7 +65570,7 @@
     {
       "id": "s3_cleanup_job",
       "component_type": "dagster_community_components.S3CleanupJobComponent",
-      "name": "s3_cleanup_job",
+      "name": "S3 Cleanup Job",
       "category": "jobs",
       "description": "Delete S3 objects by age, by an explicit key list, or both \u2014 cost control + compliance retention.",
       "version": "1.0.0",
@@ -65672,7 +65672,7 @@
     {
       "id": "s3_create_object_asset",
       "component_type": "dagster_community_components.S3CreateObjectAssetComponent",
-      "name": "s3_create_object_asset",
+      "name": "S3 Create Object Asset",
       "category": "infrastructure",
       "description": "Write a literal string/bytes value to an S3 object as a Dagster asset -- mirrors Airflow's S3CreateObjectOperator.",
       "version": "1.0.0",
@@ -66377,7 +66377,7 @@
     {
       "id": "salesforce_event_log_ingestion",
       "component_type": "dagster_community_components.SalesforceEventLogIngestionComponent",
-      "name": "salesforce_event_log_ingestion",
+      "name": "Salesforce Event Log Ingestion",
       "category": "security",
       "description": "Pull Salesforce EventLogFile records (login, API access, report exports) via SOQL.",
       "version": "1.0.0",
@@ -67091,7 +67091,7 @@
     },
     {
       "id": "sap_hana_resource",
-      "name": "sap_hana_resource",
+      "name": "SAP HANA Resource",
       "category": "resource",
       "description": "SAP HANA database resource \u2014 provides a SQLAlchemy URL helper. Works with HANA Cloud, on-prem, and Azure HANA (preview). Use with existing dataframe_to_table / dataframe_from_sql.",
       "path": "resources/sap_hana_resource",
@@ -67144,7 +67144,7 @@
     {
       "id": "sap_job_trigger_asset",
       "component_type": "dagster_community_components.SapJobTriggerAssetComponent",
-      "name": "sap_job_trigger_asset",
+      "name": "SAP Job Trigger Asset",
       "category": "integration",
       "description": "Start an SAP background job (via the XBP external interface) or BW process chain, then poll until it finishes, raising with the SAP job/chain log on failure.",
       "path": "assets/infrastructure/sap_job_trigger_asset",
@@ -67360,7 +67360,7 @@
     {
       "id": "scd_type_1",
       "component_type": "dagster_community_components.ScdType1Component",
-      "name": "scd_type_1",
+      "name": "Scd Type 1",
       "category": "transformation",
       "description": "Slowly Changing Dimension Type 1 \u2014 overwrite in place. Merge incoming rows into a target on a business key, replacing changed attributes.",
       "version": "1.0.0",
@@ -67400,7 +67400,7 @@
     {
       "id": "scd_type_2",
       "component_type": "dagster_community_components.ScdType2Component",
-      "name": "scd_type_2",
+      "name": "Scd Type 2",
       "category": "transformation",
       "description": "Slowly Changing Dimension Type 2 \u2014 keep history. Detect changed rows, expire prior versions, insert new versions with effective_from / effective_to / is_current.",
       "version": "1.0.0",
@@ -67439,7 +67439,7 @@
     },
     {
       "id": "scheduled_slack_agent_sensor",
-      "name": "scheduled_slack_agent_sensor",
+      "name": "Scheduled Slack Agent Sensor",
       "component_type": "dagster_community_components.ScheduledSlackAgentSensorComponent",
       "path": "sensors/scheduled_slack_agent_sensor",
       "category": "sensor",
@@ -68060,7 +68060,7 @@
     },
     {
       "id": "semantic_model_refresh_asset",
-      "name": "semantic_model_refresh_asset",
+      "name": "Semantic Model Refresh Asset",
       "category": "infrastructure",
       "description": "Trigger a Power BI / Fabric semantic model (dataset) refresh via the Power BI REST API and wait for it to finish. Supports basic (notify_option) and enhanced (selective table/partition, parallelism, incremental-refresh effectiveDate override) refresh.",
       "path": "assets/infrastructure/semantic_model_refresh_asset",
@@ -68329,7 +68329,7 @@
     },
     {
       "id": "sentry_alert_job",
-      "name": "sentry_alert_job",
+      "name": "Sentry Alert Job",
       "category": "jobs",
       "description": "Fire a Sentry event as a scheduled (or on-demand) job \u2014 no asset materialized. Matches the pattern of http_webhook_job / observability_heartbeat_job. Configurable message, level, tags, extras, fingerprint, environment, release.",
       "path": "jobs/sentry_alert_job",
@@ -68382,7 +68382,7 @@
       "vendor": "Sentry"
     },
     {
-      "name": "sentry_issues_ingestion",
+      "name": "Sentry Issues Ingestion",
       "category": "source",
       "description": "Ingest issues from a Sentry project via the /api/0/projects/{org}/{project}/issues/ REST endpoint. Handles cursor pagination via the Link header. Returns a DataFrame with flattened issue fields.",
       "path": "assets/ingestion/sentry_issues_ingestion",
@@ -68439,7 +68439,7 @@
     },
     {
       "id": "sentry_monitor_checkin_job",
-      "name": "sentry_monitor_checkin_job",
+      "name": "Sentry Monitor Checkin Job",
       "category": "jobs",
       "description": "Fire a Sentry Cron Monitoring check-in (in_progress + ok) as a scheduled job. Sentry watches for missing check-ins and alerts on-call when the schedule silently drops a beat. Optional monitor_config auto-creates the monitor on first check-in.",
       "path": "jobs/sentry_monitor_checkin_job",
@@ -68803,7 +68803,7 @@
     },
     {
       "id": "servicenow_resource",
-      "name": "servicenow_resource",
+      "name": "ServiceNow Resource",
       "component_type": "dagster_community_components.ServiceNowResourceComponent",
       "path": "resources/servicenow_resource",
       "category": "resource",
@@ -69414,7 +69414,7 @@
     {
       "id": "shell_command_job",
       "component_type": "dagster_community_components.ShellCommandJobComponent",
-      "name": "shell_command_job",
+      "name": "Shell Command Job",
       "category": "jobs",
       "description": "Run a shell command as a Dagster job (no asset materialized) \u2014 for cleanup, maintenance, ad-hoc tasks.",
       "version": "1.0.0",
@@ -69683,7 +69683,7 @@
     {
       "id": "siem_audit_export_job",
       "component_type": "dagster_community_components.SiemAuditExportJobComponent",
-      "name": "siem_audit_export_job",
+      "name": "SIEM Audit Export Job",
       "category": "jobs",
       "description": "Compound op job: pull audit logs from a SaaS source, normalize to OCSF/ECS, ship to a SIEM \u2014 all in one YAML config.",
       "version": "1.0.0",
@@ -69725,7 +69725,7 @@
     {
       "id": "siem_event_normalizer",
       "component_type": "dagster_community_components.SiemEventNormalizerComponent",
-      "name": "siem_event_normalizer",
+      "name": "SIEM Event Normalizer",
       "category": "security",
       "description": "Normalize heterogeneous audit-log events to a common schema (OCSF or ECS) before shipping to a SIEM.",
       "version": "1.0.0",
@@ -70116,7 +70116,7 @@
     },
     {
       "id": "skill_resource",
-      "name": "skill_resource",
+      "name": "Skill Resource",
       "category": "resource",
       "description": "Register a skill (Anthropic Agent Skills format: a SKILL.md file with YAML front matter + markdown body) once, referenced by name (skill_keys) from the MCP-aware agent components instead of repeating the same source fields inline in every one of them. mode='collection' registers every skill in a repo/directory at once (e.g. all of anthropics/skills).",
       "path": "resources/skill_resource",
@@ -70207,7 +70207,7 @@
     },
     {
       "id": "slack_agent_request_sensor",
-      "name": "slack_agent_request_sensor",
+      "name": "Slack Agent Request Sensor",
       "component_type": "dagster_community_components.SlackAgentRequestSensorComponent",
       "path": "sensors/slack_agent_request_sensor",
       "category": "sensor",
@@ -70332,7 +70332,7 @@
     {
       "id": "slack_audit_log_ingestion",
       "component_type": "dagster_community_components.SlackAuditLogIngestionComponent",
-      "name": "slack_audit_log_ingestion",
+      "name": "Slack Audit Log Ingestion",
       "category": "security",
       "description": "Pull Slack Enterprise Grid audit log via /audit/v1/logs (requires audit_logs:read scope).",
       "version": "1.0.0",
@@ -70384,7 +70384,7 @@
     },
     {
       "id": "slack_chat_tools",
-      "name": "slack_chat_tools",
+      "name": "Slack Chat Tools",
       "component_type": "dagster_community_components.SlackChatToolsComponent",
       "path": "assets/ai/slack_chat_tools",
       "category": "ai",
@@ -70614,7 +70614,7 @@
     {
       "id": "slack_notification_job",
       "component_type": "dagster_community_components.SlackNotificationJobComponent",
-      "name": "slack_notification_job",
+      "name": "Slack Notification Job",
       "category": "jobs",
       "description": "Send a Slack message as a scheduled job \u2014 daily summaries, weekly reports, ad-hoc alerts.",
       "version": "1.0.0",
@@ -70660,7 +70660,7 @@
     {
       "id": "slack_pr_approval_watcher",
       "component_type": "dagster_community_components.SlackPrApprovalWatcherComponent",
-      "name": "slack_pr_approval_watcher",
+      "name": "Slack Pr Approval Watcher",
       "category": "sensor",
       "description": "Watch a GitHub-pull-request Slack thread for a reaction; record a GitHub review through a second identity, refuse to approve while checks fail, and optionally merge once approved and checks pass.",
       "version": "1.1.0",
@@ -70717,7 +70717,7 @@
     },
     {
       "id": "slack_reply",
-      "name": "slack_reply",
+      "name": "Slack Reply",
       "component_type": "dagster_community_components.SlackReplyComponent",
       "path": "assets/sinks/slack_reply",
       "category": "sink",
@@ -70831,7 +70831,7 @@
     },
     {
       "id": "slack_run_request_sensor",
-      "name": "slack_run_request_sensor",
+      "name": "Slack Run Request Sensor",
       "component_type": "dagster_community_components.SlackRunRequestSensorComponent",
       "path": "sensors/slack_run_request_sensor",
       "category": "sensor",
@@ -71503,7 +71503,7 @@
     {
       "id": "snowflake_access_history_ingestion",
       "component_type": "dagster_community_components.SnowflakeAccessHistoryIngestionComponent",
-      "name": "snowflake_access_history_ingestion",
+      "name": "Snowflake Access History Ingestion",
       "category": "security",
       "description": "Pull Snowflake access history (every query, every column accessed) from the ACCOUNT_USAGE views.",
       "version": "1.0.0",
@@ -71555,7 +71555,7 @@
     {
       "id": "snowflake_alert",
       "component_type": "dagster_community_components.SnowflakeAlertComponent",
-      "name": "snowflake_alert",
+      "name": "Snowflake Alert",
       "category": "integration",
       "description": "Define a Snowflake ALERT (scheduled conditional action). Materialization runs CREATE OR REPLACE ALERT and resumes it.",
       "version": "1.0.0",
@@ -71601,7 +71601,7 @@
     },
     {
       "id": "snowflake_copy_into_asset",
-      "name": "snowflake_copy_into_asset",
+      "name": "Snowflake Copy Into Asset",
       "category": "integration",
       "description": "Bulk-load files from a Snowflake stage into a table via COPY INTO -- mirrors Airflow's CopyFromExternalStageToSnowflakeOperator. One component instance, N COPY INTO assets: set loads: (a list of per-table overrides) instead of the single-instance asset_key/database/schema/table/stage fields. Supports partitions_def with {partition_key} substitution in stage_path, and replace_partition_column to DELETE the partition before COPY INTO so a re-run is idempotent.",
       "path": "assets/data-warehouse/snowflake_copy_into_asset",
@@ -71653,7 +71653,7 @@
     },
     {
       "id": "snowflake_cortex_agent",
-      "name": "snowflake_cortex_agent",
+      "name": "Snowflake Cortex Agent",
       "category": "ai",
       "description": "Single-shot LLM agent backed by Snowflake Cortex COMPLETE REST API + MCP tools. Runs the same tool-calling loop as openai_agent / anthropic_agent / gemini_agent but routes through Snowflake's inference endpoint.",
       "path": "assets/ai/snowflake_cortex_agent",
@@ -71760,7 +71760,7 @@
     {
       "id": "snowflake_cortex_search",
       "component_type": "dagster_community_components.SnowflakeCortexSearchComponent",
-      "name": "snowflake_cortex_search",
+      "name": "Snowflake Cortex Search",
       "category": "ai",
       "description": "Query a Snowflake Cortex Search Service and materialize the results as a Dagster asset.",
       "version": "1.0.0",
@@ -71809,7 +71809,7 @@
     {
       "id": "snowflake_dynamic_table",
       "component_type": "dagster_community_components.SnowflakeDynamicTableComponent",
-      "name": "snowflake_dynamic_table",
+      "name": "Snowflake Dynamic Table",
       "category": "integration",
       "description": "Define a Snowflake DYNAMIC TABLE as Dagster YAML. Materialization runs CREATE OR REPLACE DYNAMIC TABLE.",
       "version": "1.0.0",
@@ -71910,7 +71910,7 @@
     {
       "id": "snowflake_iceberg_table",
       "component_type": "dagster_community_components.SnowflakeIcebergTableComponent",
-      "name": "snowflake_iceberg_table",
+      "name": "Snowflake Iceberg Table",
       "category": "integration",
       "description": "Define a Snowflake ICEBERG TABLE as Dagster YAML. Materialization runs CREATE OR REPLACE ICEBERG TABLE.",
       "version": "1.0.0",
@@ -72016,7 +72016,7 @@
     {
       "id": "snowflake_materialized_view",
       "component_type": "dagster_community_components.SnowflakeMaterializedViewComponent",
-      "name": "snowflake_materialized_view",
+      "name": "Snowflake Materialized View",
       "category": "integration",
       "description": "Define a Snowflake MATERIALIZED VIEW. Requires Enterprise+ edition. Materialization runs CREATE OR REPLACE MATERIALIZED VIEW.",
       "version": "1.0.0",
@@ -72286,7 +72286,7 @@
     {
       "id": "snowflake_snowpipe",
       "component_type": "dagster_community_components.SnowflakeSnowpipeComponent",
-      "name": "snowflake_snowpipe",
+      "name": "Snowflake Snowpipe",
       "category": "integration",
       "description": "Define a Snowflake PIPE (Snowpipe). Materialization runs CREATE OR REPLACE PIPE and (optionally) ALTER PIPE ... REFRESH.",
       "version": "1.0.0",
@@ -72333,7 +72333,7 @@
     {
       "id": "snowflake_snowpipe_load_sensor",
       "component_type": "dagster_community_components.SnowflakeSnowpipeLoadSensorComponent",
-      "name": "snowflake_snowpipe_load_sensor",
+      "name": "Snowflake Snowpipe Load Sensor",
       "category": "sensor",
       "description": "Watch a Snowflake PIPE for new file-level loads (COPY_HISTORY) and trigger downstream Dagster runs per ingested file.",
       "version": "1.0.0",
@@ -72378,7 +72378,7 @@
     },
     {
       "id": "snowflake_sql_asset",
-      "name": "snowflake_sql_asset",
+      "name": "Snowflake SQL Asset",
       "category": "integration",
       "description": "Run one or more SQL statements against Snowflake as a Dagster asset -- mirrors Airflow's SnowflakeOperator / SQLExecuteQueryOperator.",
       "path": "assets/data-warehouse/snowflake_sql_asset",
@@ -72429,7 +72429,7 @@
     {
       "id": "snowflake_stored_procedure",
       "component_type": "dagster_community_components.SnowflakeStoredProcedureComponent",
-      "name": "snowflake_stored_procedure",
+      "name": "Snowflake Stored Procedure",
       "category": "integration",
       "description": "Define a Snowflake STORED PROCEDURE (SQL or Snowpark Python). Materialization runs CREATE OR REPLACE PROCEDURE and (optionally) CALLs it.",
       "version": "1.0.0",
@@ -72530,7 +72530,7 @@
     {
       "id": "snowflake_stream",
       "component_type": "dagster_community_components.SnowflakeStreamComponent",
-      "name": "snowflake_stream",
+      "name": "Snowflake Stream",
       "category": "integration",
       "description": "Define a Snowflake STREAM (CDC) as Dagster YAML. Materialization runs CREATE OR REPLACE STREAM ON TABLE.",
       "version": "1.0.0",
@@ -72630,7 +72630,7 @@
     {
       "id": "snowflake_task",
       "component_type": "dagster_community_components.SnowflakeTaskComponent",
-      "name": "snowflake_task",
+      "name": "Snowflake Task",
       "category": "integration",
       "description": "Define a Snowflake TASK as Dagster YAML. Materialization runs CREATE OR REPLACE TASK and (optionally) EXECUTE TASK.",
       "version": "1.0.0",
@@ -72783,7 +72783,7 @@
     {
       "id": "snowflake_time_travel_asset",
       "component_type": "dagster_community_components.SnowflakeTimeTravelAssetComponent",
-      "name": "snowflake_time_travel_asset",
+      "name": "Snowflake Time Travel Asset",
       "category": "integration",
       "description": "Query a Snowflake table AT a past point in time (Time Travel) and materialize the result as a Dagster asset.",
       "version": "1.0.0",
@@ -72892,7 +72892,7 @@
     {
       "id": "snowpark_pipeline",
       "component_type": "dagster_community_components.SnowparkPipelineComponent",
-      "name": "snowpark_pipeline",
+      "name": "Snowpark Pipeline",
       "category": "transformation",
       "description": "Multi-step Snowpark pipeline \u2014 all compute pushed to Snowflake (one query plan per asset).",
       "version": "1.2.0",
@@ -73150,7 +73150,7 @@
     },
     {
       "id": "spark_k8s_operator_asset",
-      "name": "spark_k8s_operator_asset",
+      "name": "Spark K8s Operator Asset",
       "component_type": "dagster_community_components.SparkK8sOperatorAssetComponent",
       "path": "assets/infrastructure/spark_k8s_operator_asset",
       "category": "infrastructure",
@@ -73360,7 +73360,7 @@
     },
     {
       "id": "spatial_info",
-      "name": "spatial_info",
+      "name": "Spatial Info",
       "category": "transformation",
       "description": "Append geometry metadata columns (area, length, centroid, bounds, geom type) to a (Geo)DataFrame. Drop-in for Alteryx's Spatial Info tool.",
       "path": "assets/transforms/spatial_info",
@@ -73459,7 +73459,7 @@
     },
     {
       "id": "spatial_process",
-      "name": "spatial_process",
+      "name": "Spatial Process",
       "category": "transformation",
       "description": "Apply a single geometry op (centroid, boundary, convex_hull, envelope, simplify, buffer, polygon\u2194points/lines, set_precision) to a column of Shapely geometries.",
       "path": "assets/transforms/spatial_process",
@@ -73601,7 +73601,7 @@
     },
     {
       "id": "split_ingestion",
-      "name": "split_ingestion",
+      "name": "Split Ingestion",
       "category": "ingestion",
       "description": "Ingest Split (split.io) feature-flag and workspace data using dlt's generic REST API source.",
       "path": "assets/ingestion/split_ingestion",
@@ -73708,7 +73708,7 @@
     },
     {
       "id": "sql_asset",
-      "name": "sql_asset",
+      "name": "SQL Asset",
       "category": "integration",
       "description": "Run one or more SQL statements against any registered resource exposing .get_connection() -- one component covering postgres/mysql/duckdb/databricks_sql/mssql/oracle/db2/doris/starburst/starrocks/timescaledb/trino instead of a dialect-specific asset per resource type.",
       "path": "assets/data-warehouse/sql_asset",
@@ -73811,7 +73811,7 @@
     {
       "id": "sql_command_job",
       "component_type": "dagster_community_components.SqlCommandJobComponent",
-      "name": "sql_command_job",
+      "name": "SQL Command Job",
       "category": "jobs",
       "description": "Execute a SQL maintenance command (VACUUM, ANALYZE, REFRESH MATERIALIZED VIEW, etc.) \u2014 no asset.",
       "version": "1.0.0",
@@ -74175,7 +74175,7 @@
     },
     {
       "id": "sql_to_file_asset",
-      "name": "sql_to_file_asset",
+      "name": "SQL to File Asset",
       "category": "ingestion",
       "description": "Run a SQL query and write the result set to a file -- local path or an fsspec URI (s3://, gs://, abfss://.../abfs://.../az://...). The reverse of a Copy activity whose sink is a file rather than a table.",
       "path": "assets/ingestion/sql_to_file_asset",
@@ -74335,7 +74335,7 @@
     {
       "id": "sqlserver_cdc_monitor",
       "component_type": "dagster_community_components.SQLServerCDCMonitorSensorComponent",
-      "name": "sqlserver_cdc_monitor",
+      "name": "Sqlserver CDC Monitor",
       "category": "sensor",
       "description": "Micro-batch change-data-capture sensor that reads SQL Server's native Change Data Capture tables via cdc.fn_cdc_get_all_changes_*, resuming from a stored LSN, classifying each row change as insert/update/delete with real before/after values, and batching a tick's changes into one run until it catches up to the server's current LSN.",
       "version": "1.0.0",
@@ -74783,7 +74783,7 @@
     {
       "id": "starburst_resource",
       "component_type": "dagster_community_components.StarburstResourceComponent",
-      "name": "starburst_resource",
+      "name": "Starburst Resource",
       "category": "resource",
       "description": "Register a Starburst resource \u2014 alias for ``trino_resource``.\n\nSame field surface as ``trino_resource``; differs only in:\n\n  * Default ``resource_key`` is ``starburst_resource``\n  * Default ``port`` is 443 (Starburst Galaxy default)\n  * Vendor grouping (Starburst vs Trino) in the registry UI\n\nExample (Starburst Galaxy):\n\n    ```yaml\n    type: dagster_community_components.StarburstResourceComponent\n    attributes:\n      resource_key: starburst_resource\n      host: my-cluster.galaxy.starburst.io\n      port: 443\n      user: my-user@example.com\n      catalog: tpch\n      schema_name: sf1\n      password_env_var: STARBURST_PASSWORD\n    ```",
       "path": "resources/starburst_resource",
@@ -74827,7 +74827,7 @@
     {
       "id": "starrocks_resource",
       "component_type": "dagster_community_components.StarRocksResourceComponent",
-      "name": "starrocks_resource",
+      "name": "StarRocks Resource",
       "category": "resource",
       "description": "Register a StarRocks resource for use by other components.\n\nExample:\n\n    ```yaml\n    type: dagster_community_components.StarRocksResourceComponent\n    attributes:\n      resource_key: starrocks_resource\n      host: starrocks-fe.mycompany.com\n      query_port: 9030\n      http_port: 8030\n      database: analytics\n      username: dagster_runner\n      password_env_var: STARROCKS_PASSWORD\n    ```",
       "path": "resources/starrocks_resource",
@@ -75121,7 +75121,7 @@
     {
       "id": "stitch_sync_trigger_job",
       "component_type": "dagster_community_components.StitchSyncTriggerJobComponent",
-      "name": "stitch_sync_trigger_job",
+      "name": "Stitch Sync Trigger Job",
       "category": "jobs",
       "description": "Trigger a Stitch (Talend/Qlik) replication job via the Stitch Connect API \u2014 fire-and-forget or wait for completion.",
       "path": "jobs/stitch_sync_trigger_job",
@@ -75620,7 +75620,7 @@
     {
       "id": "stripe_mcp_server",
       "component_type": "dagster_community_components.StripeMcpServerComponent",
-      "name": "stripe_mcp_server",
+      "name": "Stripe MCP Server",
       "category": "ai",
       "description": "Registers a local stdio MCP server proxying arbitrary Stripe MCP tools to Stripe's hosted MCP server, authenticated with a static Agent API key -- no OAuth, no token refresh.",
       "path": "assets/ai/stripe_mcp_server",
@@ -75783,7 +75783,7 @@
     {
       "id": "stuck_run_terminator_job",
       "component_type": "dagster_community_components.StuckRunTerminatorJobComponent",
-      "name": "stuck_run_terminator_job",
+      "name": "Stuck Run Terminator Job",
       "category": "jobs",
       "description": "Op-shaped job that force-cancels Dagster runs stuck in STARTING/STARTED/CANCELING beyond a threshold. Universal operational need \u2014 every deployment eventually gets zombie runs after worker crashes.",
       "version": "1.0.0",
@@ -76169,7 +76169,7 @@
     },
     {
       "id": "supervisor_agent",
-      "name": "supervisor_agent",
+      "name": "Supervisor Agent",
       "category": "ai",
       "description": "Supervisor / planner agent \u2014 reads a task, picks tools from a bounded YAML-declared set, and fans out execution across per-tool Dagster assets. Ends with a synthesizer LLM that grounds the final answer in tool outputs. The 'agent of agents' pattern with full lineage.",
       "path": "assets/ai/supervisor_agent",
@@ -76304,7 +76304,7 @@
     {
       "id": "surrogate_key",
       "component_type": "dagster_community_components.SurrogateKeyComponent",
-      "name": "surrogate_key",
+      "name": "Surrogate Key",
       "category": "transformation",
       "description": "Generate stable surrogate keys \u2014 deterministic SHA-256 hash of business-key columns, or sequential integers.",
       "version": "1.0.0",
@@ -76496,7 +76496,7 @@
     },
     {
       "id": "synapse_sql_pool_admin_job",
-      "name": "synapse_sql_pool_admin_job",
+      "name": "Synapse SQL Pool Admin Job",
       "category": "jobs",
       "description": "Pause / resume / scale a Synapse dedicated SQL pool via the management REST API. Op-job (not an asset) since pause/resume produces no data \u2014 schedule it to halve dedicated SQL pool spend by pausing nightly + on weekends.",
       "path": "jobs/synapse_sql_pool_admin_job",
@@ -76768,7 +76768,7 @@
     {
       "id": "synthetic_prompt_generator",
       "component_type": "dagster_community_components.SyntheticPromptGeneratorComponent",
-      "name": "synthetic_prompt_generator",
+      "name": "Synthetic Prompt Generator",
       "category": "source",
       "description": "Emit str-valued prompt assets for LLM / agent demos. Five modes: literal {key: text} map, template+topics, fixed single, composed (systematic composition from persona/style/length/task_type/format_hint/depth levers, no LLM), or LLM (LiteLLM-elevated paraphraser using the same levers as natural-language hints). Sibling of synthetic_image_generator / synthetic_audio_generator / synthetic_pdf_generator / synthetic_video_generator.",
       "version": "1.0.0",
@@ -77076,7 +77076,7 @@
     {
       "id": "task_chain_asset",
       "component_type": "dagster_community_components.TaskChainAssetComponent",
-      "name": "task_chain_asset",
+      "name": "Task Chain Asset",
       "category": "infrastructure",
       "description": "Run an ordered list of command/sql/python steps as a single Dagster asset -- what a job scheduler like RunMyJobs/AutoSys/Control-M calls one job with multiple sequential steps.",
       "version": "1.0.0",
@@ -77213,7 +77213,7 @@
     },
     {
       "id": "teams_agent_request_sensor",
-      "name": "teams_agent_request_sensor",
+      "name": "Teams Agent Request Sensor",
       "component_type": "dagster_community_components.TeamsAgentRequestSensorComponent",
       "path": "sensors/teams_agent_request_sensor",
       "category": "sensor",
@@ -77274,7 +77274,7 @@
     },
     {
       "id": "teams_approval_gate",
-      "name": "teams_approval_gate",
+      "name": "Teams Approval Gate",
       "component_type": "dagster_community_components.TeamsApprovalGateComponent",
       "path": "assets/ai/teams_approval_gate",
       "category": "ai",
@@ -77328,7 +77328,7 @@
     },
     {
       "id": "teams_chat_tools",
-      "name": "teams_chat_tools",
+      "name": "Teams Chat Tools",
       "component_type": "dagster_community_components.TeamsChatToolsComponent",
       "path": "assets/ai/teams_chat_tools",
       "category": "ai",
@@ -77387,7 +77387,7 @@
     {
       "id": "teams_notification_job",
       "component_type": "dagster_community_components.TeamsNotificationJobComponent",
-      "name": "teams_notification_job",
+      "name": "Teams Notification Job",
       "category": "jobs",
       "description": "Send a message to a Microsoft Teams channel via incoming webhook.",
       "version": "1.0.0",
@@ -77430,7 +77430,7 @@
     },
     {
       "id": "teams_pr_approval_watcher",
-      "name": "teams_pr_approval_watcher",
+      "name": "Teams Pr Approval Watcher",
       "category": "sensor",
       "description": "Watch a GitHub-pull-request Teams message for a reaction; record a GitHub review through a second identity, refuse to approve while checks fail, and optionally merge once approved and checks pass.",
       "path": "sensors/teams_pr_approval_watcher",
@@ -77483,7 +77483,7 @@
     },
     {
       "id": "teams_reply",
-      "name": "teams_reply",
+      "name": "Teams Reply",
       "component_type": "dagster_community_components.TeamsReplyComponent",
       "path": "assets/sinks/teams_reply",
       "category": "sink",
@@ -77542,7 +77542,7 @@
     },
     {
       "id": "teams_run_request_sensor",
-      "name": "teams_run_request_sensor",
+      "name": "Teams Run Request Sensor",
       "component_type": "dagster_community_components.TeamsRunRequestSensorComponent",
       "path": "sensors/teams_run_request_sensor",
       "category": "sensor",
@@ -77646,7 +77646,7 @@
     },
     {
       "id": "temporal_query_asset",
-      "name": "temporal_query_asset",
+      "name": "Temporal Query Asset",
       "vendor": "Temporal",
       "category": "infrastructure",
       "description": "Materialize the live state of a running Temporal workflow via a Query (read-only). Great for long-lived workflows exposing accumulated state.",
@@ -77688,7 +77688,7 @@
     },
     {
       "id": "temporal_signal_asset",
-      "name": "temporal_signal_asset",
+      "name": "Temporal Signal Asset",
       "vendor": "Temporal",
       "category": "infrastructure",
       "description": "Send a Signal to a running Temporal workflow as a Dagster asset. For long-lived workflows that need Dagster-driven state pushes (flush, add, kick, shutdown).",
@@ -77730,7 +77730,7 @@
     },
     {
       "id": "temporal_workflow_sensor",
-      "name": "temporal_workflow_sensor",
+      "name": "Temporal Workflow Sensor",
       "vendor": "Temporal",
       "category": "sensor",
       "description": "Poll Temporal for terminal workflow status and fire a Dagster job + optional AssetMaterialization/Observation.",
@@ -77774,7 +77774,7 @@
     },
     {
       "id": "temporal_workflow_trigger",
-      "name": "temporal_workflow_trigger",
+      "name": "Temporal Workflow Trigger",
       "vendor": "Temporal",
       "category": "infrastructure",
       "description": "Start a Temporal Workflow via the temporalio SDK (gRPC). Works against local dev-server, self-hosted clusters, or Temporal Cloud.",
@@ -78085,7 +78085,7 @@
     },
     {
       "id": "text_embedding_asset",
-      "name": "text_embedding_asset",
+      "name": "Text Embedding Asset",
       "category": "ai",
       "description": "Embed literal text strings from config into a DataFrame \u2014 one row per text with an embedding column. Ideal for RAG query embeddings and intent-label pre-embedding.",
       "path": "assets/ai/text_embedding_asset",
@@ -78372,7 +78372,7 @@
     {
       "id": "ticket_announcer",
       "component_type": "dagster_community_components.TicketAnnouncerComponent",
-      "name": "ticket_announcer",
+      "name": "Ticket Announcer",
       "category": "sensor",
       "description": "Post each new ticket an engineering agent filed (GitHub Issues with a given label, and/or Linear issues in a given team) to Slack with a short excerpt, once.",
       "version": "1.0.0",
@@ -78789,7 +78789,7 @@
     {
       "id": "timescaledb_resource",
       "component_type": "dagster_community_components.TimescaleDBResourceComponent",
-      "name": "timescaledb_resource",
+      "name": "TimescaleDB Resource",
       "category": "resource",
       "description": "Register a TimescaleDB resource.\n\nExample:\n\n    ```yaml\n    type: dagster_community_components.TimescaleDBResourceComponent\n    attributes:\n      resource_key: timescaledb_resource\n      host: localhost\n      port: 5432\n      database: metrics\n      username: postgres\n      password_env_var: TIMESCALEDB_PASSWORD\n    ```\n\nUse the resource's helpers from a regular @asset:\n\n    ```python\n    @asset(required_resource_keys={\"timescaledb_resource\"})\n    def setup_metrics_hypertable(context):\n        ctx.resources.timescaledb_resource.create_hypertable(\"events\", \"ts\")\n        ctx.resources.timescaledb_resource.add_compression_policy(\"events\", \"7 days\")\n        ctx.resources.timescaledb_resource.add_retention_policy(\"events\", \"90 days\")\n    ```",
       "path": "resources/timescaledb_resource",
@@ -78833,7 +78833,7 @@
     },
     {
       "id": "tm1_cube_data_ingestion",
-      "name": "tm1_cube_data_ingestion",
+      "name": "TM1 Cube Data Ingestion",
       "component_type": "dagster_community_components.TM1CubeDataIngestionComponent",
       "path": "assets/ingestion/tm1_cube_data_ingestion",
       "category": "source",
@@ -78895,7 +78895,7 @@
     },
     {
       "id": "tm1_process_status_sensor",
-      "name": "tm1_process_status_sensor",
+      "name": "TM1 Process Status Sensor",
       "component_type": "dagster_community_components.TM1ProcessStatusSensorComponent",
       "path": "sensors/tm1_process_status_sensor",
       "category": "sensor",
@@ -78945,7 +78945,7 @@
     },
     {
       "id": "tm1_process_trigger_job",
-      "name": "tm1_process_trigger_job",
+      "name": "TM1 Process Trigger Job",
       "component_type": "dagster_community_components.TM1ProcessTriggerJobComponent",
       "path": "jobs/tm1_process_trigger_job",
       "category": "jobs",
@@ -78997,7 +78997,7 @@
     },
     {
       "id": "tm1_resource",
-      "name": "tm1_resource",
+      "name": "TM1 Resource",
       "component_type": "dagster_community_components.TM1ResourceComponent",
       "path": "resources/tm1_resource",
       "category": "resource",
@@ -79046,7 +79046,7 @@
     },
     {
       "id": "tm1_workspace",
-      "name": "tm1_workspace",
+      "name": "TM1 Workspace",
       "component_type": "dagster_community_components.TM1WorkspaceComponent",
       "path": "integrations/tm1_workspace",
       "category": "integration",
@@ -79431,7 +79431,7 @@
     },
     {
       "id": "trade_desk_ingestion",
-      "name": "trade_desk_ingestion",
+      "name": "Trade Desk Ingestion",
       "category": "ingestion",
       "description": "Ingest advertiser and campaign entities from The Trade Desk's Platform API using dlt's generic REST API source.",
       "path": "assets/ingestion/trade_desk_ingestion",
@@ -79742,7 +79742,7 @@
     {
       "id": "trello_resource",
       "component_type": "dagster_community_components.TrelloResourceComponent",
-      "name": "trello_resource",
+      "name": "Trello Resource",
       "category": "resource",
       "description": "Trello REST API client wrapper. API key + token passed as query-string parameters on every request (Trello has no header-based auth).",
       "version": "1.0.0",
@@ -79895,7 +79895,7 @@
     {
       "id": "trino_query",
       "component_type": "dagster_community_components.TrinoQueryComponent",
-      "name": "trino_query",
+      "name": "Trino Query",
       "category": "source",
       "description": "Run a Trino SQL query and materialize the result as a DataFrame asset.",
       "version": "1.0.0",
@@ -80335,7 +80335,7 @@
     {
       "id": "twilio_sms_job",
       "component_type": "dagster_community_components.TwilioSmsJobComponent",
-      "name": "twilio_sms_job",
+      "name": "Twilio SMS Job",
       "category": "jobs",
       "description": "Send an SMS via Twilio as a job \u2014 useful for on-call paging without a full PagerDuty stack.",
       "version": "1.0.0",
@@ -80994,7 +80994,7 @@
     },
     {
       "id": "unleash_ingestion",
-      "name": "unleash_ingestion",
+      "name": "Unleash Ingestion",
       "category": "ingestion",
       "description": "Ingest Unleash feature-flag and project data using dlt's generic REST API source.",
       "path": "assets/ingestion/unleash_ingestion",
@@ -81045,7 +81045,7 @@
     {
       "id": "unpivot",
       "component_type": "dagster_community_components.UnpivotComponent",
-      "name": "unpivot",
+      "name": "Unpivot",
       "category": "transformation",
       "description": "Unpivot a DataFrame from wide to long \u2014 melt N value columns into 2 columns (variable, value).",
       "version": "1.0.0",
@@ -81374,7 +81374,7 @@
     {
       "id": "vector_index_snapshot",
       "component_type": "dagster_community_components.VectorIndexSnapshotComponent",
-      "name": "vector_index_snapshot",
+      "name": "Vector Index Snapshot",
       "category": "ai",
       "description": "Chunk + embed an upstream corpus into a versioned ChromaDB snapshot. Each materialization = new immutable snapshot; registers a new dynamic partition for downstream.",
       "version": "1.0.0",
@@ -81517,7 +81517,7 @@
     },
     {
       "id": "vercel_ai_gateway_agent",
-      "name": "vercel_ai_gateway_agent",
+      "name": "Vercel AI Gateway Agent",
       "vendor": "Vercel",
       "category": "ai",
       "description": "Single-shot LLM agent via Vercel AI Gateway \u2014 OpenAI-compatible proxy that routes to any provider with unified billing + automatic fallback + Vercel observability.",
@@ -81564,7 +81564,7 @@
     },
     {
       "id": "vercel_deployment_sensor",
-      "name": "vercel_deployment_sensor",
+      "name": "Vercel Deployment Sensor",
       "vendor": "Vercel",
       "category": "sensor",
       "description": "Poll Vercel for deployment state, emit AssetMaterialization/Observation on READY, and fire a Dagster job. Optionally fire on ERROR for alert flows.",
@@ -81818,7 +81818,7 @@
     {
       "id": "victoriametrics_cardinality_sensor",
       "component_type": "dagster_community_components.VictoriaMetricsCardinalitySensorComponent",
-      "name": "victoriametrics_cardinality_sensor",
+      "name": "VictoriaMetrics Cardinality Sensor",
       "category": "sensor",
       "description": "Poll VictoriaMetrics /api/v1/status/tsdb and emit a RunRequest (or warning SkipReason) when totalSeries crosses a threshold.",
       "version": "1.0.0",
@@ -81862,7 +81862,7 @@
     {
       "id": "victoriametrics_query_asset",
       "component_type": "dagster_community_components.VictoriaMetricsQueryAssetComponent",
-      "name": "victoriametrics_query_asset",
+      "name": "VictoriaMetrics Query Asset",
       "category": "source",
       "description": "Run a PromQL query against VictoriaMetrics; emit result as a DataFrame.\n\nExample:\n    ```yaml\n    type: dagster_community_components.VictoriaMetricsQueryAssetComponent\n    attributes:\n      asset_name: vm_request_rate_last_24h\n      query: 'sum(rate(http_requests_total[5m])) by (service)'\n      query_range: true\n      range_lookback_minutes: 1440      # 24h\n      step_seconds: 60\n      base_url_env_var: VM_BASE_URL\n    ```",
       "path": "assets/sources/victoriametrics_query_asset",
@@ -81912,7 +81912,7 @@
     {
       "id": "victoriametrics_resource",
       "component_type": "dagster_community_components.VictoriaMetricsResourceComponent",
-      "name": "victoriametrics_resource",
+      "name": "VictoriaMetrics Resource",
       "category": "resource",
       "description": "Register a VictoriaMetrics resource for use by other components.\n\nExample (local docker / single-node):\n\n    ```yaml\n    type: dagster_community_components.VictoriaMetricsResourceComponent\n    attributes:\n      resource_key: vm_resource\n      base_url: http://localhost:8428\n    ```\n\nExample (production cluster fronted by vmauth):\n\n    ```yaml\n    type: dagster_community_components.VictoriaMetricsResourceComponent\n    attributes:\n      resource_key: vm_resource\n      base_url: https://vm.mycompany.com\n      bearer_token_env_var: VM_TOKEN\n    ```",
       "path": "resources/victoriametrics_resource",
@@ -81958,7 +81958,7 @@
     {
       "id": "victoriametrics_snapshot_job",
       "component_type": "dagster_community_components.VictoriaMetricsSnapshotJobComponent",
-      "name": "victoriametrics_snapshot_job",
+      "name": "VictoriaMetrics Snapshot Job",
       "category": "jobs",
       "description": "Create a VictoriaMetrics snapshot via /snapshot/create, optionally with retention-based cleanup of older snapshots. Job-shaped; can be scheduled.",
       "version": "1.0.0",
@@ -82512,7 +82512,7 @@
     {
       "id": "wait_until_asset",
       "component_type": "dagster_community_components.WaitUntilAssetComponent",
-      "name": "wait_until_asset",
+      "name": "Wait Until Asset",
       "category": "infrastructure",
       "description": "Hold a single Dagster step open until a condition becomes true -- Airflow's sensor-mode operators (PythonSensor, BashSensor, FileSensor, TimeSensor, TimeDeltaSensor).",
       "version": "1.0.0",
@@ -82731,7 +82731,7 @@
     },
     {
       "id": "wandb_workspace",
-      "name": "wandb_workspace",
+      "name": "WandB Workspace",
       "component_type": "dagster_community_components.WandbWorkspaceComponent",
       "path": "integrations/wandb_workspace",
       "category": "integration",
@@ -82795,7 +82795,7 @@
     {
       "id": "warehouse_dedup",
       "component_type": "dagster_community_components.WarehouseDedupComponent",
-      "name": "warehouse_dedup",
+      "name": "Warehouse Dedup",
       "category": "transformation",
       "description": "Deduplicate rows in the warehouse via CTAS. No Python materialization.",
       "version": "1.0.0",
@@ -82839,7 +82839,7 @@
     {
       "id": "warehouse_filter",
       "component_type": "dagster_community_components.WarehouseFilterComponent",
-      "name": "warehouse_filter",
+      "name": "Warehouse Filter",
       "category": "transformation",
       "description": "Filter rows in the warehouse via CTAS (predicate pushdown). No Python materialization.",
       "version": "1.0.0",
@@ -82883,7 +82883,7 @@
     {
       "id": "warehouse_formula",
       "component_type": "dagster_community_components.WarehouseFormulaComponent",
-      "name": "warehouse_formula",
+      "name": "Warehouse Formula",
       "category": "transformation",
       "description": "Add/replace columns via inline SQL expressions (CTAS pushdown). Alteryx Formula In-DB equivalent.",
       "version": "1.0.0",
@@ -82927,7 +82927,7 @@
     {
       "id": "warehouse_join",
       "component_type": "dagster_community_components.WarehouseJoinComponent",
-      "name": "warehouse_join",
+      "name": "Warehouse Join",
       "category": "transformation",
       "description": "Join two tables in the warehouse via CTAS. No Python materialization.",
       "version": "1.0.0",
@@ -82971,7 +82971,7 @@
     {
       "id": "warehouse_maintenance_job",
       "component_type": "dagster_community_components.WarehouseMaintenanceJobComponent",
-      "name": "warehouse_maintenance_job",
+      "name": "Warehouse Maintenance Job",
       "category": "jobs",
       "description": "Compound op job: run warehouse maintenance (VACUUM / ANALYZE / REFRESH MATERIALIZED VIEW) across many statements with one schedule.",
       "version": "1.0.0",
@@ -83012,7 +83012,7 @@
     {
       "id": "warehouse_multi_field_formula",
       "component_type": "dagster_community_components.WarehouseMultiFieldFormulaComponent",
-      "name": "warehouse_multi_field_formula",
+      "name": "Warehouse Multi Field Formula",
       "category": "transformation",
       "description": "Apply one formula template to N columns via CTAS. Alteryx Multi-Field Formula equivalent.",
       "version": "1.0.0",
@@ -83056,7 +83056,7 @@
     {
       "id": "warehouse_multi_row_formula",
       "component_type": "dagster_community_components.WarehouseMultiRowFormulaComponent",
-      "name": "warehouse_multi_row_formula",
+      "name": "Warehouse Multi Row Formula",
       "category": "transformation",
       "description": "Row-relative formulas (running totals / LAG/LEAD / ranks) via SQL window functions. Alteryx Multi-Row Formula equivalent.",
       "version": "1.0.0",
@@ -83100,7 +83100,7 @@
     {
       "id": "warehouse_pipeline",
       "component_type": "dagster_community_components.WarehousePipelineComponent",
-      "name": "warehouse_pipeline",
+      "name": "Warehouse Pipeline",
       "category": "transformation",
       "description": "Multi-step warehouse-native pipeline compiled to one CTE-CTAS plan per sink. YAML-defined stored-procedure shape.",
       "version": "1.0.0",
@@ -83207,7 +83207,7 @@
     {
       "id": "warehouse_summarize",
       "component_type": "dagster_community_components.WarehouseSummarizeComponent",
-      "name": "warehouse_summarize",
+      "name": "Warehouse Summarize",
       "category": "transformation",
       "description": "Group + aggregate inside the warehouse (CTAS pushdown). No data into Python.",
       "version": "1.0.0",
@@ -83251,7 +83251,7 @@
     {
       "id": "warehouse_top_n_per_group",
       "component_type": "dagster_community_components.WarehouseTopNPerGroupComponent",
-      "name": "warehouse_top_n_per_group",
+      "name": "Warehouse Top N Per Group",
       "category": "transformation",
       "description": "Top-N-per-group in the warehouse (ROW_NUMBER pushdown). No Python materialization.",
       "version": "1.0.0",
@@ -83295,7 +83295,7 @@
     {
       "id": "warehouse_union",
       "component_type": "dagster_community_components.WarehouseUnionComponent",
-      "name": "warehouse_union",
+      "name": "Warehouse Union",
       "category": "transformation",
       "description": "Stack N tables vertically in the warehouse via UNION [ALL]. No Python materialization.",
       "version": "1.0.0",
@@ -83589,7 +83589,7 @@
     {
       "id": "webhook_lineage_export_job",
       "component_type": "dagster_community_components.WebhookLineageExportJobComponent",
-      "name": "webhook_lineage_export_job",
+      "name": "Webhook Lineage Export Job",
       "category": "jobs",
       "description": "Op-shaped job that walks the live Dagster asset graph and POSTs the raw payload to any HTTP webhook (Slack, internal endpoint, n8n, Zapier). Optional Bearer auth.",
       "version": "1.0.0",
@@ -83674,7 +83674,7 @@
     {
       "id": "window_calculation",
       "component_type": "dagster_community_components.WindowCalculationComponent",
-      "name": "window_calculation",
+      "name": "Window Calculation",
       "category": "transformation",
       "description": "Window functions \u2014 PARTITION BY + ORDER BY + (lag, lead, rank, dense_rank, row_number, ntile, cume_dist, cumulative sum, moving avg). The full SQL window-function shape, in pandas.",
       "version": "1.0.0",
@@ -84171,7 +84171,7 @@
     },
     {
       "id": "workday_resource",
-      "name": "workday_resource",
+      "name": "Workday Resource",
       "category": "resource",
       "description": "Workday REST API client wrapper (OAuth Client Grant flow).",
       "path": "resources/workday_resource",
@@ -84311,7 +84311,7 @@
     {
       "id": "wrike_resource",
       "component_type": "dagster_community_components.WrikeResourceComponent",
-      "name": "wrike_resource",
+      "name": "Wrike Resource",
       "category": "resource",
       "description": "Wrike REST API v4 client wrapper. Permanent access token sent as a standard Bearer token in the Authorization header.",
       "version": "1.0.0",

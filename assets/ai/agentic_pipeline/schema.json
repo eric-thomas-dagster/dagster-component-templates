@@ -1,4 +1,5 @@
 {
+  "name": "Agentic Pipeline",
   "component_type": "dagster_community_components.AgenticPipelineComponent",
   "description": "Whole agentic pipeline in one YAML. `source: + steps: + outputs:` — every step becomes a first-class Dagster asset with cost / latency / tokens / router-reasoning as metadata. 16 ops for the common shapes (single call, routing, debate, critique, synthesis, MCP tool calls, tool-use loops, framework handoffs, map, extract, classify, reduce, self-reflect, sub-pipelines, calls to pre-built agents). Any LiteLLM provider. Reusable `personas:` + pre-built `agents:` declared once and referenced by name.",
   "category": "ai",

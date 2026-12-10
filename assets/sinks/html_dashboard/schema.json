@@ -1,4 +1,5 @@
 {
+  "name": "HTML Dashboard",
   "component_type": "dagster_community_components.HtmlDashboardComponent",
   "description": "Render a sleek, self-contained HTML dashboard with the SAME layout every run: a fixed template (built-in dark/light theme or your own Jinja2 file) filled from an agent's structured document (summary, KPI tiles, one card per item with a verdict badge, sections, bullets and sources), per-item DataFrame rows (deterministic metrics and embedded charts, e.g. from technical_indicators) and tables. Writes index.html, a dated archive with links to previous days, and data.json; pair with static_site_publish to host it.",
   "summary": "Templated HTML dashboard (same look every day) from agent content, metrics and charts.",

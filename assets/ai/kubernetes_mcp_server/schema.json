@@ -1,4 +1,5 @@
 {
+  "name": "Kubernetes MCP Server",
   "component_type": "dagster_community_components.KubernetesMcpServerComponent",
   "description": "Registers the containers/kubernetes-mcp-server (npm kubernetes-mcp-server) so agents can inspect a Kubernetes or OpenShift cluster: list and describe resources, read pod logs and events, check node and pod usage, and (when allowed) create, update or delete. Read-only by default.",
   "summary": "Kubernetes / OpenShift clusters as agent tools (pods, logs, events, resources), read-only by default.",

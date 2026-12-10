@@ -1,4 +1,5 @@
 {
+  "name": "LinkedIn Post Publish",
   "component_type": "dagster_community_components.LinkedInPostPublishComponent",
   "description": "Publish posts to a LinkedIn member profile or company page from an upstream asset: DataFrame rows (optionally with a link per row), an agentic_pipeline step's text split on a separator, or a list. Escapes LinkedIn's little-text markup, converts hashtags, dry run by default, per-run post cap, and an optional ledger so retries never double-post.",
   "summary": "Publish posts to LinkedIn profiles or company pages.",

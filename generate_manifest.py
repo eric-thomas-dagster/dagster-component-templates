@@ -161,7 +161,7 @@ def build_derivable_fields(component_dir: Path) -> dict:
 
     entry = {
         "id": component_id,
-        "name": schema.get("name", component_id),
+        "name": schema.get("name") or _display_name(component_id),
         "category": schema.get("category", "other"),
         "description": schema.get("description", ""),
         "path": rel_str,
@@ -265,6 +265,15 @@ def sync(check_only: bool) -> int:
     if stale_ids:
         print(f"  ! {len(stale_ids)} stale entries kept as-is, not deleted (no longer on disk): {stale_ids}")
     return 0
+
+
+_ACRONYMS = {"mcp": "MCP", "api": "API", "aws": "AWS", "gcp": "GCP", "llm": "LLM", "pdf": "PDF", "html": "HTML",
+             "csv": "CSV", "sql": "SQL", "ai": "AI", "url": "URL", "sms": "SMS", "kb": "KB", "rss": "RSS", "s3": "S3"}
+
+
+def _display_name(component_id: str) -> str:
+    """Fallback when schema.json has no "name": 'context7_mcp_server' -> 'Context7 MCP Server'."""
+    return " ".join(_ACRONYMS.get(w, w[:1].upper() + w[1:]) for w in component_id.split("_") if w)
 
 
 def main() -> int:

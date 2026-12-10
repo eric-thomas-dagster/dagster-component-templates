@@ -1,4 +1,5 @@
 {
+  "name": "Playwright MCP Server",
   "component_type": "dagster_community_components.PlaywrightMcpServerComponent",
   "description": "Registers Microsoft's Playwright MCP server (@playwright/mcp, run with npx) as a stdio MCP server resource, so agentic_pipeline and the agent components can drive a real browser via server_resource_key: navigate, read accessibility snapshots, click, type, fill forms, screenshots, console and network logs, PDFs.",
   "summary": "A real browser as agent tools, via Microsoft's Playwright MCP server.",

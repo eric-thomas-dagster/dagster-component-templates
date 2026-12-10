@@ -1,4 +1,5 @@
 {
+  "name": "Veo Video Generation",
   "component_type": "dagster_community_components.VeoVideoGenerationComponent",
   "description": "Generate one short video (MP4) per DataFrame row with Google Veo via the native google-genai SDK (Gemini API key or Vertex AI): text-to-video from a prompt column or a template filled from each row, or image-to-video from a still. Polls each long-running generation, saves the file, and returns the rows with video_path / video_status / video_error / video_prompt. A max_videos cost guard (Veo bills per second), skip_existing for re-runs, and dry_run to plan prompts without calling the API.",
   "summary": "Short AI videos per row with Google Veo (text- or image-to-video), with a cost guard.",

@@ -1,4 +1,5 @@
 {
+  "name": "Docker MCP Gateway",
   "component_type": "dagster_community_components.DockerMcpGatewayComponent",
   "description": "Registers Docker's MCP Gateway (`docker mcp gateway run`) as one stdio MCP server that fronts any servers from the Docker MCP Catalog (each running in its own container), selected by servers, a profile or a custom catalog. One resource gives an agent many vetted, isolated tool servers.",
   "summary": "Docker's MCP Gateway: many containerized MCP servers from the Docker MCP Catalog behind one stdio server.",

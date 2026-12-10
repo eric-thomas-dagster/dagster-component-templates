@@ -1,4 +1,5 @@
 {
+  "name": "Technical Indicators",
   "component_type": "dagster_community_components.TechnicalIndicatorsComponent",
   "description": "Technical indicators (SMA, EMA, RSI, MACD, Bollinger Bands, ATR, volume), pattern detection (golden/death cross, RSI overbought/oversold, breakouts, MACD and Bollinger crosses, volume spikes) and an optional PNG chart per symbol, from OHLCV bars such as market_data_ingestion's.",
   "summary": "Indicators, trading patterns and charts per symbol from OHLCV bars.",

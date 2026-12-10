@@ -1,4 +1,5 @@
 {
+  "name": "MongoDB MCP Server",
   "component_type": "dagster_community_components.MongodbMcpServerComponent",
   "description": "Registers MongoDB's official MCP server (mongodb-mcp-server) so agents can explore and query MongoDB: list databases and collections, infer schemas, find, aggregate, count and explain. Read-only by default; the connection string comes from an env var at call time.",
   "summary": "MongoDB / Atlas databases as agent tools (find, aggregate, schema, indexes).",

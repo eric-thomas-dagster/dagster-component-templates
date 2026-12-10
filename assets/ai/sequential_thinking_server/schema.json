@@ -1,4 +1,5 @@
 {
+  "name": "Sequential Thinking Server",
   "component_type": "dagster_community_components.SequentialThinkingServerComponent",
   "description": "Registers a sequentialthinking tool -- step-by-step reasoning with revisions and branches, the same contract as the reference Sequential Thinking MCP server -- as a resource and optionally a stdio MCP server, so agentic_pipeline tool_use_loop steps and the agent components plan, check and correct before they act. Pure-Python by default (no Node, a max_thoughts cap, optional JSONL reasoning trail), or the official npx server.",
   "summary": "A step-by-step 'think' tool for agents (Sequential Thinking MCP), as a resource and optional MCP server.",

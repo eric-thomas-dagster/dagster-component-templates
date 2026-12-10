@@ -1,0 +1,92 @@
+{
+  "component_type": "dagster_community_components.AwsApiMcpServerComponent",
+  "description": "Registers AWS Labs' AWS API MCP server (awslabs.aws-api-mcp-server, run with uvx) so agents can inspect and operate AWS resources through validated AWS CLI commands. Read-only by default (READ_OPERATIONS_ONLY); credentials come from the worker's normal AWS credential chain or a named profile.",
+  "summary": "AWS as agent tools via awslabs' AWS API MCP server (CLI commands, read-only by default).",
+  "category": "ai",
+  "icon": "si:amazonaws",
+  "tags": [
+    "agentic",
+    "mcp",
+    "aws",
+    "cloud",
+    "infrastructure"
+  ],
+  "x-dagster-io": {},
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Resource key agents reference via server_resource_key.",
+      "required": false,
+      "default": "aws_mcp"
+    },
+    "region": {
+      "type": "string",
+      "label": "Region",
+      "description": "AWS_REGION for commands.",
+      "required": false,
+      "default": "us-east-1"
+    },
+    "profile": {
+      "type": "string",
+      "label": "Profile",
+      "description": "Named AWS profile (AWS_API_MCP_PROFILE_NAME). Default: boto3's credential chain.",
+      "required": false
+    },
+    "read_only": {
+      "type": "boolean",
+      "label": "Read Only",
+      "description": "Only read-only AWS operations (READ_OPERATIONS_ONLY=true).",
+      "required": false,
+      "default": true
+    },
+    "require_mutation_consent": {
+      "type": "boolean",
+      "label": "Require Mutation Consent",
+      "description": "Ask for explicit consent before any write (REQUIRE_MUTATION_CONSENT; client must support elicitation).",
+      "required": false,
+      "default": false
+    },
+    "package_version": {
+      "type": "string",
+      "label": "Package Version",
+      "description": "awslabs.aws-api-mcp-server version.",
+      "required": false,
+      "default": "latest"
+    },
+    "uvx_command": {
+      "type": "string",
+      "label": "Uvx Command",
+      "description": "uvx to run (default: found on PATH).",
+      "required": false
+    },
+    "extra_args": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Extra Args",
+      "description": "Any other server flags, passed through as-is.",
+      "required": false
+    },
+    "env": {
+      "type": "object",
+      "label": "Env",
+      "description": "Extra literal environment variables for the server process (no secrets).",
+      "required": false
+    },
+    "env_from": {
+      "type": "object",
+      "label": "Env From",
+      "description": "More env vars for the server, as {VAR_THE_SERVER_READS: VAR_ON_YOUR_WORKER}; values are read at call time.",
+      "required": false
+    },
+    "instructions": {
+      "type": "string",
+      "label": "Instructions",
+      "description": "Usage guidance appended to the system prompt of every agent that references this server.",
+      "required": false,
+      "default": "Use read-only describe/list/get commands to investigate. State the account and region you looked at. Don't change resources unless the user asked."
+    }
+  }
+}

@@ -1,0 +1,79 @@
+{
+  "component_type": "dagster_community_components.DockerMcpGatewayComponent",
+  "description": "Registers Docker's MCP Gateway (`docker mcp gateway run`) as one stdio MCP server that fronts any servers from the Docker MCP Catalog (each running in its own container), selected by servers, a profile or a custom catalog. One resource gives an agent many vetted, isolated tool servers.",
+  "summary": "Docker's MCP Gateway: many containerized MCP servers from the Docker MCP Catalog behind one stdio server.",
+  "category": "ai",
+  "icon": "si:docker",
+  "tags": [
+    "agentic",
+    "mcp",
+    "docker",
+    "containers",
+    "gateway"
+  ],
+  "x-dagster-io": {},
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Resource key agents reference via server_resource_key.",
+      "required": false,
+      "default": "docker_mcp"
+    },
+    "servers": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Servers",
+      "description": "Catalog servers to enable, e.g. [duckduckgo, fetch].",
+      "required": false
+    },
+    "profile": {
+      "type": "string",
+      "label": "Profile",
+      "description": "Saved gateway profile to use.",
+      "required": false
+    },
+    "catalog": {
+      "type": "string",
+      "label": "Catalog",
+      "description": "Custom catalog (OCI reference or path) instead of Docker's default.",
+      "required": false
+    },
+    "docker_command": {
+      "type": "string",
+      "label": "Docker Command",
+      "description": "docker to run (default: found on PATH).",
+      "required": false
+    },
+    "extra_args": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Extra Args",
+      "description": "Any other server flags, passed through as-is.",
+      "required": false
+    },
+    "env": {
+      "type": "object",
+      "label": "Env",
+      "description": "Extra literal environment variables for the server process (no secrets).",
+      "required": false
+    },
+    "env_from": {
+      "type": "object",
+      "label": "Env From",
+      "description": "More env vars for the server, as {VAR_THE_SERVER_READS: VAR_ON_YOUR_WORKER}; values are read at call time.",
+      "required": false
+    },
+    "instructions": {
+      "type": "string",
+      "label": "Instructions",
+      "description": "Usage guidance appended to the system prompt of every agent that references this server.",
+      "required": false,
+      "default": "Tools come from several containerized servers; their names say which. Use only the ones the task needs."
+    }
+  }
+}

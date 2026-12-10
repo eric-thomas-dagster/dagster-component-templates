@@ -1,0 +1,4 @@
+type: dagster_community_components.DockerMcpGatewayComponent
+attributes:
+  resource_key: "docker_mcp"
+  servers: ["duckduckgo", "fetch"]

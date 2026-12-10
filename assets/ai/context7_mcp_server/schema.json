@@ -1,0 +1,90 @@
+{
+  "component_type": "dagster_community_components.Context7McpServerComponent",
+  "description": "Registers Upstash's Context7 MCP server so agents fetch current, version-specific documentation and code examples for libraries, frameworks and APIs (resolve-library-id, query-docs) instead of relying on training data. Hosted HTTP endpoint with an API key header, or the npx stdio server.",
+  "summary": "Up-to-date library and API documentation for agents, via Context7's MCP server.",
+  "category": "ai",
+  "icon": "BookOpen",
+  "tags": [
+    "agentic",
+    "mcp",
+    "documentation",
+    "coding"
+  ],
+  "x-dagster-io": {},
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Resource key agents reference via server_resource_key.",
+      "required": false,
+      "default": "context7"
+    },
+    "transport": {
+      "type": "string",
+      "enum": [
+        "http",
+        "stdio"
+      ],
+      "label": "Transport",
+      "description": "http: hosted endpoint with the API key header. stdio: npx package (no key, lower rate limits).",
+      "required": false,
+      "default": "http"
+    },
+    "api_key_env_var": {
+      "type": "string",
+      "label": "Api Key Env Var",
+      "description": "http: env var holding the Context7 API key (sent as the CONTEXT7_API_KEY header). Optional, raises rate limits.",
+      "required": false,
+      "default": "CONTEXT7_API_KEY",
+      "ui:widget": "env_var"
+    },
+    "url": {
+      "type": "string",
+      "label": "Url",
+      "description": "http: endpoint URL.",
+      "required": false,
+      "default": "https://mcp.context7.com/mcp"
+    },
+    "package_version": {
+      "type": "string",
+      "label": "Package Version",
+      "description": "stdio: @upstash/context7-mcp version.",
+      "required": false,
+      "default": "latest"
+    },
+    "npx_command": {
+      "type": "string",
+      "label": "Npx Command",
+      "description": "stdio: npx to run (default: found on PATH).",
+      "required": false
+    },
+    "extra_args": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Extra Args",
+      "description": "Any other server flags, passed through as-is.",
+      "required": false
+    },
+    "env": {
+      "type": "object",
+      "label": "Env",
+      "description": "Extra literal environment variables for the server process (no secrets).",
+      "required": false
+    },
+    "env_from": {
+      "type": "object",
+      "label": "Env From",
+      "description": "More env vars for the server, as {VAR_THE_SERVER_READS: VAR_ON_YOUR_WORKER}; values are read at call time.",
+      "required": false
+    },
+    "instructions": {
+      "type": "string",
+      "label": "Instructions",
+      "description": "Usage guidance appended to the system prompt of every agent that references this server.",
+      "required": false,
+      "default": "Before writing code that uses a library or API, call resolve-library-id, then fetch its docs (query-docs) for the exact topic. Prefer these docs over memory."
+    }
+  }
+}

@@ -1,0 +1,5 @@
+type: dagster_community_components.FigmaMcpServerComponent
+attributes:
+  resource_key: "figma"
+  mode: "framelink"
+  api_key_env_var: "FIGMA_API_KEY"

@@ -1,0 +1,85 @@
+{
+  "component_type": "dagster_community_components.McpToolboxServerComponent",
+  "description": "Registers Google's MCP Toolbox for Databases (@toolbox-sdk/server) as a stdio MCP server, with a prebuilt toolset for a database (postgres, mysql, sqlserver, bigquery, alloydb-postgres, cloud-sql-postgres, spanner, ...) or your own tools.yaml of named, parameterized SQL tools. The maintained way to give agents Postgres access now that the reference Postgres MCP server is archived.",
+  "summary": "Google's MCP Toolbox for Databases: Postgres, MySQL, BigQuery, AlloyDB, Spanner and more as agent tools.",
+  "category": "ai",
+  "icon": "Database",
+  "tags": [
+    "agentic",
+    "mcp",
+    "database",
+    "postgres",
+    "bigquery",
+    "sql"
+  ],
+  "x-dagster-io": {},
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Resource key agents reference via server_resource_key.",
+      "required": false,
+      "default": "db_toolbox"
+    },
+    "prebuilt": {
+      "type": "string",
+      "label": "Prebuilt",
+      "description": "Prebuilt toolset: postgres, mysql, sqlserver, bigquery, alloydb-postgres, cloud-sql-postgres, spanner, ... (see the Toolbox docs). Ignored if tools_file is set.",
+      "required": false,
+      "default": "postgres"
+    },
+    "prebuilt_toolset": {
+      "type": "string",
+      "label": "Prebuilt Toolset",
+      "description": "Load only this toolset of the prebuilt config, e.g. data (-> --prebuilt=postgres/data).",
+      "required": false
+    },
+    "tools_file": {
+      "type": "string",
+      "label": "Tools File",
+      "description": "Your own tools.yaml (sources + named SQL tools). Use instead of prebuilt for production.",
+      "required": false
+    },
+    "package_version": {
+      "type": "string",
+      "label": "Package Version",
+      "description": "@toolbox-sdk/server version (pre-1.0: pin one).",
+      "required": false,
+      "default": "latest"
+    },
+    "npx_command": {
+      "type": "string",
+      "label": "Npx Command",
+      "description": "npx to run (default: found on PATH).",
+      "required": false
+    },
+    "extra_args": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Extra Args",
+      "description": "Any other server flags, passed through as-is.",
+      "required": false
+    },
+    "env": {
+      "type": "object",
+      "label": "Env",
+      "description": "Extra literal environment variables for the server process (no secrets).",
+      "required": false
+    },
+    "env_from": {
+      "type": "object",
+      "label": "Env From",
+      "description": "More env vars for the server, as {VAR_THE_SERVER_READS: VAR_ON_YOUR_WORKER}; values are read at call time.",
+      "required": false
+    },
+    "instructions": {
+      "type": "string",
+      "label": "Instructions",
+      "description": "Usage guidance appended to the system prompt of every agent that references this server.",
+      "required": false,
+      "default": "List tables and inspect columns before writing SQL. Always add a LIMIT to exploratory queries; never run writes unless the user asked."
+    }
+  }
+}

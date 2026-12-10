@@ -1,0 +1,95 @@
+{
+  "component_type": "dagster_community_components.SupabaseMcpServerComponent",
+  "description": "Registers Supabase's official MCP server (@supabase/mcp-server-supabase) so agents can inspect and query a Supabase project: list tables, run SQL, read logs and advisors, search Supabase docs, and (when allowed) manage migrations, edge functions, storage and branches. Read-only and scoped to one project by default.",
+  "summary": "Supabase projects as agent tools: SQL, schema, logs, edge functions, docs.",
+  "category": "ai",
+  "icon": "si:supabase",
+  "tags": [
+    "agentic",
+    "mcp",
+    "supabase",
+    "postgres",
+    "database"
+  ],
+  "x-dagster-io": {},
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Resource key agents reference via server_resource_key.",
+      "required": false,
+      "default": "supabase_mcp"
+    },
+    "project_ref": {
+      "type": "string",
+      "label": "Project Ref",
+      "description": "Scope the server to this project (Project ID in project settings). Strongly recommended.",
+      "required": false
+    },
+    "read_only": {
+      "type": "boolean",
+      "label": "Read Only",
+      "description": "Read-only: SQL runs as a read-only Postgres user and write tools are hidden.",
+      "required": false,
+      "default": true
+    },
+    "features": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Features",
+      "description": "Tool groups to enable: account, docs, database, debugging, development, functions, storage, branching. Default: the server's own default set.",
+      "required": false
+    },
+    "access_token_env_var": {
+      "type": "string",
+      "label": "Access Token Env Var",
+      "description": "Env var holding a Supabase personal access token.",
+      "required": false,
+      "default": "SUPABASE_ACCESS_TOKEN",
+      "ui:widget": "env_var"
+    },
+    "package_version": {
+      "type": "string",
+      "label": "Package Version",
+      "description": "@supabase/mcp-server-supabase version.",
+      "required": false,
+      "default": "latest"
+    },
+    "npx_command": {
+      "type": "string",
+      "label": "Npx Command",
+      "description": "npx to run (default: found on PATH).",
+      "required": false
+    },
+    "extra_args": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Extra Args",
+      "description": "Any other server flags, passed through as-is.",
+      "required": false
+    },
+    "env": {
+      "type": "object",
+      "label": "Env",
+      "description": "Extra literal environment variables for the server process (no secrets).",
+      "required": false
+    },
+    "env_from": {
+      "type": "object",
+      "label": "Env From",
+      "description": "More env vars for the server, as {VAR_THE_SERVER_READS: VAR_ON_YOUR_WORKER}; values are read at call time.",
+      "required": false
+    },
+    "instructions": {
+      "type": "string",
+      "label": "Instructions",
+      "description": "Usage guidance appended to the system prompt of every agent that references this server.",
+      "required": false,
+      "default": "Inspect the schema (list_tables) before writing SQL. Prefer read queries; never run destructive statements unless the user asked."
+    }
+  }
+}

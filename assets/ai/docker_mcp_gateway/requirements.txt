@@ -1,0 +1,3 @@
+# The gateway runs with Docker's MCP Toolkit (docker mcp); no Python package needed for it.
+dagster
+pydantic

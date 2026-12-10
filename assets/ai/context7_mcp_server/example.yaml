@@ -1,0 +1,4 @@
+type: dagster_community_components.Context7McpServerComponent
+attributes:
+  resource_key: "context7"
+  api_key_env_var: "CONTEXT7_API_KEY"

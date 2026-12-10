@@ -1,0 +1,90 @@
+{
+  "component_type": "dagster_community_components.FigmaMcpServerComponent",
+  "description": "Registers a Figma MCP server so agents can read Figma files -- frames, layout, components, design tokens/variables and images -- to generate on-brand code, reports or slides. desktop mode uses Figma's own Dev Mode server in the Figma desktop app (http://127.0.0.1:3845/mcp); framelink mode runs the community figma-developer-mcp package with a personal access token.",
+  "summary": "Figma designs (layout, components, variables, images) as agent tools.",
+  "category": "ai",
+  "icon": "Figma",
+  "tags": [
+    "agentic",
+    "mcp",
+    "design",
+    "figma"
+  ],
+  "x-dagster-io": {},
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Resource key agents reference via server_resource_key.",
+      "required": false,
+      "default": "figma"
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "desktop",
+        "framelink"
+      ],
+      "label": "Mode",
+      "description": "desktop: Figma's Dev Mode server in the desktop app. framelink: community figma-developer-mcp over stdio with a personal access token.",
+      "required": false,
+      "default": "desktop"
+    },
+    "desktop_url": {
+      "type": "string",
+      "label": "Desktop Url",
+      "description": "desktop: the desktop app's MCP endpoint.",
+      "required": false,
+      "default": "http://127.0.0.1:3845/mcp"
+    },
+    "api_key_env_var": {
+      "type": "string",
+      "label": "Api Key Env Var",
+      "description": "framelink: env var holding a Figma personal access token.",
+      "required": false,
+      "default": "FIGMA_API_KEY",
+      "ui:widget": "env_var"
+    },
+    "package_version": {
+      "type": "string",
+      "label": "Package Version",
+      "description": "framelink: figma-developer-mcp version.",
+      "required": false,
+      "default": "latest"
+    },
+    "npx_command": {
+      "type": "string",
+      "label": "Npx Command",
+      "description": "framelink: npx to run (default: found on PATH).",
+      "required": false
+    },
+    "extra_args": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Extra Args",
+      "description": "Any other server flags, passed through as-is.",
+      "required": false
+    },
+    "env": {
+      "type": "object",
+      "label": "Env",
+      "description": "Extra literal environment variables for the server process (no secrets).",
+      "required": false
+    },
+    "env_from": {
+      "type": "object",
+      "label": "Env From",
+      "description": "More env vars for the server, as {VAR_THE_SERVER_READS: VAR_ON_YOUR_WORKER}; values are read at call time.",
+      "required": false
+    },
+    "instructions": {
+      "type": "string",
+      "label": "Instructions",
+      "description": "Usage guidance appended to the system prompt of every agent that references this server.",
+      "required": false,
+      "default": "Use the Figma tools to read the exact frames, components and variables (colors, type, spacing) the user points at, by file/node link. Reuse their names and tokens rather than inventing styles."
+    }
+  }
+}

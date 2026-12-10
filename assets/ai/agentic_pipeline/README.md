@@ -719,6 +719,21 @@ Open-ended agent tool-use loop. LLM picks a tool → tool runs → LLM sees resu
 
 The shape LangGraph is known for, done as ONE first-class Dagster asset. Reach for this when the pipeline needs exploratory reasoning ("figure out what data to fetch, then answer") rather than a fixed step DAG.
 
+**Ready-made tool servers for `mcp_servers`:**
+
+- `sequential_thinking_server`: a step-by-step planning tool. Its history survives the per-call stdio restarts, keyed on the run id.
+- `context7_mcp_server`: current library docs.
+- `playwright_mcp_server`: a real browser.
+- `mcp_toolbox_server`: Postgres, MySQL, BigQuery and other databases.
+- `supabase_mcp_server` and `mongodb_mcp_server`.
+- `sentry_mcp_server`, `kubernetes_mcp_server` and `aws_api_mcp_server`: incident triage.
+- `docker_mcp_gateway`: many containerized catalog servers.
+- `figma_mcp_server`.
+- `notion_mcp_server`, `atlassian_mcp_server`, `cloudflare_mcp_server` and `stripe_mcp_server`.
+- `hosted_mcp_server` for OAuth-only hosted servers, and `mcp_server_resource` for any other URL or command.
+
+Each registers a resource you reference with `- server_resource_key: <key>`.
+
 | Field | Required | Default | Description |
 |---|---|---|---|
 | `model` | | — | LLM the agent runs on. Optional if `persona:` on the step resolves it. |

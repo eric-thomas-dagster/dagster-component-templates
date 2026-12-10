@@ -1,0 +1,3 @@
+# The server itself runs with uv (uvx); no Python package needed for it.
+dagster
+pydantic

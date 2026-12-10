@@ -1,0 +1,4 @@
+type: dagster_community_components.SentryMcpServerComponent
+attributes:
+  resource_key: "sentry_mcp"
+  access_token_env_var: "SENTRY_ACCESS_TOKEN"

@@ -1,0 +1,5 @@
+type: dagster_community_components.SupabaseMcpServerComponent
+attributes:
+  resource_key: "supabase_mcp"
+  project_ref: "abcdefghijklmnop"
+  features: ["database", "docs", "debugging"]

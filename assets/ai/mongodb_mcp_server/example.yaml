@@ -1,0 +1,4 @@
+type: dagster_community_components.MongodbMcpServerComponent
+attributes:
+  resource_key: "mongodb_mcp"
+  connection_string_env_var: "MONGODB_URI"

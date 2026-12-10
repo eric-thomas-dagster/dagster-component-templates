@@ -1,4 +1,5 @@
 {
+  "name": "Playwright Site Audit",
   "component_type": "dagster_community_components.PlaywrightSiteAuditComponent",
   "description": "Audit a website in a real headless browser (Playwright): crawl JS-rendered pages, find broken pages and links, dead ends, slow pages, console and JS errors, mixed content, redirect chains, SEO and accessibility issues (optionally a full axe-core scan), and run scripted multi-step user journeys across emulated devices with screenshots, traces and videos. Findings land as a DataFrame with asset checks.",
   "summary": "Browser-based site crawl, link check and user-journey tests with Playwright.",

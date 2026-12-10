@@ -1,4 +1,5 @@
 {
+  "name": "Context7 MCP Server",
   "component_type": "dagster_community_components.Context7McpServerComponent",
   "description": "Registers Upstash's Context7 MCP server so agents fetch current, version-specific documentation and code examples for libraries, frameworks and APIs (resolve-library-id, query-docs) instead of relying on training data. Hosted HTTP endpoint with an API key header, or the npx stdio server.",
   "summary": "Up-to-date library and API documentation for agents, via Context7's MCP server.",

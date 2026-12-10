@@ -1434,7 +1434,7 @@
     {
       "id": "agentic_pipeline",
       "component_type": "dagster_community_components.AgenticPipelineComponent",
-      "name": "agentic_pipeline",
+      "name": "Agentic Pipeline",
       "path": "assets/ai/agentic_pipeline",
       "category": "ai",
       "author": "Eric Thomas",
@@ -6161,7 +6161,7 @@
     },
     {
       "id": "anthropic_agent",
-      "name": "anthropic_agent",
+      "name": "Anthropic Agent",
       "category": "ai",
       "description": "Single-shot LLM agent with MCP tool support, using the Anthropic SDK directly (no LiteLLM dependency). Runs a tool-calling loop until the model returns a final answer or max_iterations.",
       "path": "assets/ai/anthropic_agent",
@@ -34738,7 +34738,7 @@
     },
     {
       "id": "gemini_agent",
-      "name": "gemini_agent",
+      "name": "Gemini Agent",
       "category": "ai",
       "description": "Single-shot LLM agent with MCP tool support, using the Google Gen AI SDK directly (no LiteLLM dependency). Runs a tool-calling loop until the model returns a final answer or max_iterations.",
       "path": "assets/ai/gemini_agent",
@@ -46355,7 +46355,7 @@
     },
     {
       "id": "litellm_agent",
-      "name": "litellm_agent",
+      "name": "LiteLLM Agent",
       "category": "ai",
       "description": "Single-shot LLM agent with MCP tool support (via LiteLLM \u2014 works against 100+ providers). Runs a tool-calling loop until the model returns a final answer or max_iterations is hit.",
       "path": "assets/ai/litellm_agent",
@@ -54790,7 +54790,7 @@
     },
     {
       "id": "openai_agent",
-      "name": "openai_agent",
+      "name": "OpenAI Agent",
       "category": "ai",
       "description": "Single-shot LLM agent with Model Context Protocol (MCP) tool support, using the OpenAI SDK directly (no LiteLLM dependency). Runs a tool-calling loop until the model returns a final answer or max_iterations is hit.",
       "path": "assets/ai/openai_agent",
@@ -57326,7 +57326,7 @@
     },
     {
       "id": "pdf_report",
-      "name": "pdf_report",
+      "name": "PDF Report",
       "category": "sink",
       "description": "Render an upstream DataFrame to a PDF report (reportlab table mode or Jinja2/weasyprint HTML mode). Drop-in for Alteryx Render / Portfolio Composer.",
       "path": "assets/sinks/pdf_report",
@@ -64376,7 +64376,7 @@
     },
     {
       "id": "report_tools_server",
-      "name": "report_tools_server",
+      "name": "Report Tools Server",
       "component_type": "dagster_community_components.ReportToolsServerComponent",
       "path": "assets/ai/report_tools_server",
       "category": "ai",
@@ -85900,7 +85900,7 @@
     {
       "id": "market_data_ingestion",
       "component_type": "dagster_community_components.MarketDataIngestionComponent",
-      "name": "market_data_ingestion",
+      "name": "Market Data Ingestion",
       "category": "ingestion",
       "description": "Historical OHLCV price bars for a list of stock/ETF symbols from Yahoo Finance (no key) or Alpaca's Market Data API, as a partition-aware DataFrame asset.",
       "version": "1.0.0",
@@ -86057,7 +86057,7 @@
     {
       "id": "tavily_tool_server",
       "component_type": "dagster_community_components.TavilyToolServerComponent",
-      "name": "tavily_tool_server",
+      "name": "Tavily Tool Server",
       "category": "ai",
       "description": "Live web search and page extraction (Tavily) as agent tools: web_search and extract_urls, with call budget, result cap, fixed search depth and domain allow/block lists enforced in code. Registers a resource and optionally a stdio MCP server that agentic_pipeline's tool_use_loop and the agent components use via server_resource_key.",
       "version": "1.0.0",
@@ -86123,7 +86123,7 @@
     {
       "id": "linkedin_post_publish",
       "component_type": "dagster_community_components.LinkedInPostPublishComponent",
-      "name": "linkedin_post_publish",
+      "name": "LinkedIn Post Publish",
       "category": "sink",
       "description": "Publish posts to a LinkedIn member profile or company page from an upstream asset: DataFrame rows (optionally with a link per row), an agentic_pipeline step's text split on a separator, or a list. Escapes LinkedIn's little-text markup, converts hashtags, dry run by default, per-run post cap, and an optional ledger so retries never double-post.",
       "version": "1.0.0",
@@ -86193,7 +86193,7 @@
     {
       "id": "x_post_publish",
       "component_type": "dagster_community_components.XPostPublishComponent",
-      "name": "x_post_publish",
+      "name": "X Post Publish",
       "category": "sink",
       "description": "Publish posts and threads to X (Twitter) from an upstream asset: DataFrame rows, an agentic_pipeline step's text split on a separator, or a list. Dry run by default, per-run post cap, weighted length check before anything is sent, and an optional ledger so retries never double-post.",
       "version": "1.0.0",
@@ -86271,7 +86271,7 @@
     {
       "id": "technical_indicators",
       "component_type": "dagster_community_components.TechnicalIndicatorsComponent",
-      "name": "technical_indicators",
+      "name": "Technical Indicators",
       "category": "analytics",
       "description": "Technical indicators (SMA, EMA, RSI, MACD, Bollinger Bands, ATR, volume), pattern detection (golden/death cross, RSI overbought/oversold, breakouts, MACD and Bollinger crosses, volume spikes) and an optional PNG chart per symbol, from OHLCV bars such as market_data_ingestion's.",
       "version": "1.0.0",
@@ -86348,7 +86348,7 @@
     {
       "id": "playwright_site_audit",
       "component_type": "dagster_community_components.PlaywrightSiteAuditComponent",
-      "name": "playwright_site_audit",
+      "name": "Playwright Site Audit",
       "category": "infrastructure",
       "description": "Audit a website in a real headless browser (Playwright): crawl JS-rendered pages, find broken pages and links, dead ends, slow pages, console and JS errors, mixed content, redirect chains, SEO and accessibility issues (optionally a full axe-core scan), and run scripted multi-step user journeys across emulated devices with screenshots, traces and videos. Findings land as a DataFrame with asset checks.",
       "version": "1.0.0",
@@ -86424,7 +86424,7 @@
     {
       "id": "playwright_mcp_server",
       "component_type": "dagster_community_components.PlaywrightMcpServerComponent",
-      "name": "playwright_mcp_server",
+      "name": "Playwright MCP Server",
       "category": "ai",
       "description": "Registers Microsoft's Playwright MCP server (@playwright/mcp, run with npx) as a stdio MCP server resource, so agentic_pipeline and the agent components can drive a real browser via server_resource_key: navigate, read accessibility snapshots, click, type, fill forms, screenshots, console and network logs, PDFs.",
       "version": "1.0.0",
@@ -86486,7 +86486,7 @@
     {
       "id": "sequential_thinking_server",
       "component_type": "dagster_community_components.SequentialThinkingServerComponent",
-      "name": "sequential_thinking_server",
+      "name": "Sequential Thinking Server",
       "category": "ai",
       "description": "Registers a sequentialthinking tool -- step-by-step reasoning with revisions and branches, the same contract as the reference Sequential Thinking MCP server -- as a resource and optionally a stdio MCP server, so agentic_pipeline tool_use_loop steps and the agent components plan, check and correct before they act. Pure-Python by default (no Node, a max_thoughts cap, optional JSONL reasoning trail), or the official npx server.",
       "version": "1.0.0",
@@ -86550,7 +86550,7 @@
     {
       "id": "context7_mcp_server",
       "component_type": "dagster_community_components.Context7McpServerComponent",
-      "name": "context7_mcp_server",
+      "name": "Context7 MCP Server",
       "category": "ai",
       "description": "Registers Upstash's Context7 MCP server so agents fetch current, version-specific documentation and code examples for libraries, frameworks and APIs (resolve-library-id, query-docs) instead of relying on training data. Hosted HTTP endpoint with an API key header, or the npx stdio server.",
       "version": "1.0.0",
@@ -86610,7 +86610,7 @@
     {
       "id": "figma_mcp_server",
       "component_type": "dagster_community_components.FigmaMcpServerComponent",
-      "name": "figma_mcp_server",
+      "name": "Figma MCP Server",
       "category": "ai",
       "description": "Registers a Figma MCP server so agents can read Figma files -- frames, layout, components, design tokens/variables and images -- to generate on-brand code, reports or slides. desktop mode uses Figma's own Dev Mode server in the Figma desktop app (http://127.0.0.1:3845/mcp); framelink mode runs the community figma-developer-mcp package with a personal access token.",
       "version": "1.0.0",
@@ -86670,7 +86670,7 @@
     {
       "id": "supabase_mcp_server",
       "component_type": "dagster_community_components.SupabaseMcpServerComponent",
-      "name": "supabase_mcp_server",
+      "name": "Supabase MCP Server",
       "category": "ai",
       "description": "Registers Supabase's official MCP server (@supabase/mcp-server-supabase) so agents can inspect and query a Supabase project: list tables, run SQL, read logs and advisors, search Supabase docs, and (when allowed) manage migrations, edge functions, storage and branches. Read-only and scoped to one project by default.",
       "version": "1.0.0",
@@ -86732,7 +86732,7 @@
     {
       "id": "mongodb_mcp_server",
       "component_type": "dagster_community_components.MongodbMcpServerComponent",
-      "name": "mongodb_mcp_server",
+      "name": "MongoDB MCP Server",
       "category": "ai",
       "description": "Registers MongoDB's official MCP server (mongodb-mcp-server) so agents can explore and query MongoDB: list databases and collections, infer schemas, find, aggregate, count and explain. Read-only by default; the connection string comes from an env var at call time.",
       "version": "1.0.0",
@@ -86794,7 +86794,7 @@
     {
       "id": "mcp_toolbox_server",
       "component_type": "dagster_community_components.McpToolboxServerComponent",
-      "name": "mcp_toolbox_server",
+      "name": "MCP Toolbox Server",
       "category": "ai",
       "description": "Registers Google's MCP Toolbox for Databases (@toolbox-sdk/server) as a stdio MCP server, with a prebuilt toolset for a database (postgres, mysql, sqlserver, bigquery, alloydb-postgres, cloud-sql-postgres, spanner, ...) or your own tools.yaml of named, parameterized SQL tools. The maintained way to give agents Postgres access now that the reference Postgres MCP server is archived.",
       "version": "1.0.0",
@@ -86858,7 +86858,7 @@
     {
       "id": "sentry_mcp_server",
       "component_type": "dagster_community_components.SentryMcpServerComponent",
-      "name": "sentry_mcp_server",
+      "name": "Sentry MCP Server",
       "category": "ai",
       "description": "Registers Sentry's official MCP server (@sentry/mcp-server, stdio) so agents can search issues and events, read stack traces, look up releases and projects in sentry.io or a self-hosted Sentry, authenticated with a user auth token from an env var.",
       "version": "1.0.0",
@@ -86920,7 +86920,7 @@
     {
       "id": "aws_api_mcp_server",
       "component_type": "dagster_community_components.AwsApiMcpServerComponent",
-      "name": "aws_api_mcp_server",
+      "name": "AWS API MCP Server",
       "category": "ai",
       "description": "Registers AWS Labs' AWS API MCP server (awslabs.aws-api-mcp-server, run with uvx) so agents can inspect and operate AWS resources through validated AWS CLI commands. Read-only by default (READ_OPERATIONS_ONLY); credentials come from the worker's normal AWS credential chain or a named profile.",
       "version": "1.0.0",
@@ -86982,7 +86982,7 @@
     {
       "id": "docker_mcp_gateway",
       "component_type": "dagster_community_components.DockerMcpGatewayComponent",
-      "name": "docker_mcp_gateway",
+      "name": "Docker MCP Gateway",
       "category": "ai",
       "description": "Registers Docker's MCP Gateway (`docker mcp gateway run`) as one stdio MCP server that fronts any servers from the Docker MCP Catalog (each running in its own container), selected by servers, a profile or a custom catalog. One resource gives an agent many vetted, isolated tool servers.",
       "version": "1.0.0",
@@ -87044,7 +87044,7 @@
     {
       "id": "kubernetes_mcp_server",
       "component_type": "dagster_community_components.KubernetesMcpServerComponent",
-      "name": "kubernetes_mcp_server",
+      "name": "Kubernetes MCP Server",
       "category": "ai",
       "description": "Registers the containers/kubernetes-mcp-server (npm kubernetes-mcp-server) so agents can inspect a Kubernetes or OpenShift cluster: list and describe resources, read pod logs and events, check node and pod usage, and (when allowed) create, update or delete. Read-only by default.",
       "version": "1.0.0",
@@ -87106,7 +87106,7 @@
     {
       "id": "html_dashboard",
       "component_type": "dagster_community_components.HtmlDashboardComponent",
-      "name": "html_dashboard",
+      "name": "HTML Dashboard",
       "category": "sink",
       "description": "Render a sleek, self-contained HTML dashboard with the SAME layout every run: a fixed template (built-in dark/light theme or your own Jinja2 file) filled from an agent's structured document (summary, KPI tiles, one card per item with a verdict badge, sections, bullets and sources), per-item DataFrame rows (deterministic metrics and embedded charts, e.g. from technical_indicators) and tables. Writes index.html, a dated archive with links to previous days, and data.json; pair with static_site_publish to host it.",
       "version": "1.0.0",
@@ -87181,7 +87181,7 @@
     {
       "id": "static_site_publish",
       "component_type": "dagster_community_components.StaticSitePublishComponent",
-      "name": "static_site_publish",
+      "name": "Static Site Publish",
       "category": "sink",
       "description": "Publish a folder of static files -- usually html_dashboard's output -- so people can open it: an S3 static website (optionally invalidating CloudFront), a GCS bucket, Azure Storage's $web container, GitHub Pages, Netlify, Vercel, or a local/mounted folder. Uploads only the files changed this run (Netlify deploys the whole folder); credentials from env vars or the cloud SDK's default chain.",
       "version": "1.0.0",
@@ -87258,7 +87258,7 @@
     {
       "id": "static_site",
       "component_type": "dagster_community_components.StaticSiteComponent",
-      "name": "static_site",
+      "name": "Static Site",
       "category": "sink",
       "description": "Build a small, good-looking static WEBSITE from data with the same design every run: a blog / newsletter (index, post pages, RSS, archive that grows run to run), a searchable and filterable directory or leaderboard (cards, chips, sort, ranks, optional detail pages), a landing page (hero, stats, features, testimonials, FAQ, call to action, and a sign-up / registration form posting to a form endpoint you own), a changelog (typed changes, RSS) or a map (Leaflet + OpenStreetMap with a side list). Content comes from DataFrame rows (map columns) and/or an agent-written document; styled with theme/auto/toggle, accent, colors, font and CSS, or your own template via template_url. Writes index.html, pages, feed.xml, sitemap.xml and data.json; pair with static_site_publish to host it.",
       "version": "1.0.0",
@@ -87336,7 +87336,7 @@
     {
       "id": "veo_video_generation",
       "component_type": "dagster_community_components.VeoVideoGenerationComponent",
-      "name": "veo_video_generation",
+      "name": "Veo Video Generation",
       "category": "ai",
       "description": "Generate one short video (MP4) per DataFrame row with Google Veo via the native google-genai SDK (Gemini API key or Vertex AI): text-to-video from a prompt column or a template filled from each row, or image-to-video from a still. Polls each long-running generation, saves the file, and returns the rows with video_path / video_status / video_error / video_prompt. A max_videos cost guard (Veo bills per second), skip_existing for re-runs, and dry_run to plan prompts without calling the API.",
       "version": "1.0.0",

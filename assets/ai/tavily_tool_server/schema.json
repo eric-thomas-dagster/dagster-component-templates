@@ -1,4 +1,5 @@
 {
+  "name": "Tavily Tool Server",
   "component_type": "dagster_community_components.TavilyToolServerComponent",
   "description": "Live web search and page extraction (Tavily) as agent tools: web_search and extract_urls, with call budget, result cap, fixed search depth and domain allow/block lists enforced in code. Registers a resource and optionally a stdio MCP server that agentic_pipeline's tool_use_loop and the agent components use via server_resource_key.",
   "summary": "Tavily web search as an MCP tool server for agents.",

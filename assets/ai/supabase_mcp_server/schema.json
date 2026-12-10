@@ -1,4 +1,5 @@
 {
+  "name": "Supabase MCP Server",
   "component_type": "dagster_community_components.SupabaseMcpServerComponent",
   "description": "Registers Supabase's official MCP server (@supabase/mcp-server-supabase) so agents can inspect and query a Supabase project: list tables, run SQL, read logs and advisors, search Supabase docs, and (when allowed) manage migrations, edge functions, storage and branches. Read-only and scoped to one project by default.",
   "summary": "Supabase projects as agent tools: SQL, schema, logs, edge functions, docs.",

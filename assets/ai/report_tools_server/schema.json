@@ -1,4 +1,5 @@
 {
+  "name": "Report Tools Server",
   "component_type": "dagster_community_components.ReportToolsServerComponent",
   "description": "Deterministic chart / PDF / Word / Excel / PowerPoint file builders for the chat agent -- a component with mcp_server_resource_key that registers a stdio MCP server any agent (OpenAI/Anthropic/LiteLLM/Gemini) can call to make_chart / make_pdf / make_docx / make_xlsx from data it already has. No network, no credentials.",
   "category": "ai",
@@ -101,6 +102,5 @@
     "reporting",
     "pptx",
     "agentic"
-  ],
-  "name": "report_tools_server"
+  ]
 }

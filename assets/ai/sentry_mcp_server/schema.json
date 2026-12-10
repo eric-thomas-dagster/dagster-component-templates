@@ -1,4 +1,5 @@
 {
+  "name": "Sentry MCP Server",
   "component_type": "dagster_community_components.SentryMcpServerComponent",
   "description": "Registers Sentry's official MCP server (@sentry/mcp-server, stdio) so agents can search issues and events, read stack traces, look up releases and projects in sentry.io or a self-hosted Sentry, authenticated with a user auth token from an env var.",
   "summary": "Sentry issues, events, traces and releases as agent tools.",

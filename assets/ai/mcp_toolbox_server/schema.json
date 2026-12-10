@@ -1,4 +1,5 @@
 {
+  "name": "MCP Toolbox Server",
   "component_type": "dagster_community_components.McpToolboxServerComponent",
   "description": "Registers Google's MCP Toolbox for Databases (@toolbox-sdk/server) as a stdio MCP server, with a prebuilt toolset for a database (postgres, mysql, sqlserver, bigquery, alloydb-postgres, cloud-sql-postgres, spanner, ...) or your own tools.yaml of named, parameterized SQL tools. The maintained way to give agents Postgres access now that the reference Postgres MCP server is archived.",
   "summary": "Google's MCP Toolbox for Databases: Postgres, MySQL, BigQuery, AlloyDB, Spanner and more as agent tools.",

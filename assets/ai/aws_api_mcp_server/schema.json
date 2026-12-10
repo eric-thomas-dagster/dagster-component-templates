@@ -1,4 +1,5 @@
 {
+  "name": "AWS API MCP Server",
   "component_type": "dagster_community_components.AwsApiMcpServerComponent",
   "description": "Registers AWS Labs' AWS API MCP server (awslabs.aws-api-mcp-server, run with uvx) so agents can inspect and operate AWS resources through validated AWS CLI commands. Read-only by default (READ_OPERATIONS_ONLY); credentials come from the worker's normal AWS credential chain or a named profile.",
   "summary": "AWS as agent tools via awslabs' AWS API MCP server (CLI commands, read-only by default).",

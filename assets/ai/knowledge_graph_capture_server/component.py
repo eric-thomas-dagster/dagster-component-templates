@@ -269,16 +269,43 @@ def _build_falkordb_graph(host: str, port: int, username: Optional[str], passwor
 
 def _run_graph_query(provider: str, cfg: dict, query: str, params: dict) -> List[Dict[str, Any]]:
     """Write-capable (not read-only) -- a capture call needs MERGE/SET, unlike
-    knowledge_graph_search_server's own read-only copy of this same helper."""
-    if provider == "neo4j":
+    knowledge_graph_search_server's own read-only copy of this same helper.
+
+    'memgraph' and 'arcadedb' are NOT separate drivers -- both speak the Bolt protocol and
+    plain openCypher through this exact same `neo4j` Python package, confirmed live this
+    session against real `memgraph/memgraph` and `arcadedata/arcadedb` Docker images (every
+    Cypher shape this file emits -- MERGE/MATCH/OPTIONAL MATCH, inline relationship property
+    filters, ON CREATE/ON MATCH SET, list- and JSON-string-valued properties -- round-tripped
+    correctly against both, unmodified). The one real difference is the `database` default:
+    Memgraph is single-database and REJECTS a named database argument entirely (confirmed:
+    `session(database="neo4j")` raises "Tried to retrieve an unknown database" against a real
+    Memgraph instance) -- `database` must be omitted/None for memgraph. ArcadeDB does not
+    auto-provision a default database the way Neo4j does -- `database` must name a database
+    you already created (e.g. via ArcadeDB's own HTTP API, `POST /api/v1/server` with
+    `{"command": "create database <name>"}`) before this can connect to it."""
+    if provider in ("neo4j", "memgraph", "arcadedb"):
         uri = cfg.get("uri")
         if not uri:
-            raise ValueError("KnowledgeGraphCapture: provider='neo4j' requires `uri`.")
+            raise ValueError(f"KnowledgeGraphCapture: provider={provider!r} requires `uri`.")
         username = os.environ.get(cfg["username_env_var"]) if cfg.get("username_env_var") else None
         password = os.environ.get(cfg["password_env_var"]) if cfg.get("password_env_var") else None
         driver = _build_neo4j_driver(uri, username, password)
+        configured_db = cfg.get("database")
+        if provider == "memgraph":
+            # Confirmed live: Memgraph rejects ANY named database, including the shared "neo4j"
+            # field default -- the only valid value is None. A user who explicitly set something
+            # else gets a clear error instead of a confusing live failure from the driver.
+            if configured_db and configured_db != "neo4j":
+                raise ValueError(f"KnowledgeGraphCapture: provider='memgraph' does not support a named `database` ({configured_db!r} given) -- Memgraph is single-database; leave `database` unset.")
+            database = None
+        elif provider == "arcadedb":
+            if not configured_db or configured_db == "neo4j":
+                raise ValueError("KnowledgeGraphCapture: provider='arcadedb' requires `database` -- ArcadeDB does not auto-provision a default database; create one first (e.g. via its HTTP API) and name it here.")
+            database = configured_db
+        else:
+            database = configured_db or "neo4j"
         try:
-            with driver.session(database=cfg.get("database", "neo4j")) as session:
+            with driver.session(database=database) as session:
                 result = session.run(query, params)
                 return [dict(r) for r in result]
         finally:
@@ -586,12 +613,12 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
     use for performance), every `capture_triple` call reloads the graph fresh -- see the module
     docstring's "no in-memory cache" note."""
 
-    provider: Literal["networkx", "neo4j", "falkordb"] = Field(default="networkx", description="Graph store to write into. 'sql_tables' is not supported -- see module docstring.")
+    provider: Literal["networkx", "neo4j", "falkordb", "memgraph", "arcadedb"] = Field(default="networkx", description="Graph store to write into. 'memgraph'/'arcadedb' both speak Bolt+Cypher through the same neo4j driver as 'neo4j' -- confirmed live this session, same connection fields apply. 'sql_tables' is not supported -- see module docstring.")
     path: Optional[str] = Field(default=None, description="networkx only: local JSON file path (same file KnowledgeGraphBuilderComponent's write_graph step wrote).")
     uri: Optional[str] = Field(default=None, description="neo4j only: bolt/neo4j connection URI.")
     username_env_var: Optional[str] = Field(default=None, description="neo4j/falkordb: env var holding the username.", json_schema_extra={"ui:widget": "env_var"})
     password_env_var: Optional[str] = Field(default=None, description="neo4j/falkordb: env var holding the password.", json_schema_extra={"ui:widget": "env_var"})
-    database: str = Field(default="neo4j", description="neo4j only: database name.")
+    database: str = Field(default="neo4j", description="neo4j/memgraph/arcadedb: database name. Memgraph REJECTS any named database -- leave this at its default; arcadedb requires naming a database you already created (it has no default database).")
     host: str = Field(default="localhost", description="falkordb only: Redis host.")
     port: int = Field(default=6379, description="falkordb only: Redis port.")
     graph_name: str = Field(default="knowledge_graph", description="neo4j/falkordb: the `graph` tag / FalkorDB graph key the builder wrote under. networkx: only used to name the default file path when `path` is unset.")
@@ -1254,12 +1281,12 @@ class KnowledgeGraphCaptureServerComponent(dg.Component, dg.Model, dg.Resolvable
             "env vars). Any mcp_servers-aware component can then reference it via server_resource_key."
         ),
     )
-    provider: Literal["networkx", "neo4j", "falkordb"] = Field(default="networkx", description="Graph store to write into. 'sql_tables' is not supported -- see module docstring.")
+    provider: Literal["networkx", "neo4j", "falkordb", "memgraph", "arcadedb"] = Field(default="networkx", description="Graph store to write into. 'memgraph'/'arcadedb' both speak Bolt+Cypher through the same neo4j driver as 'neo4j' -- confirmed live this session, same connection fields apply. 'sql_tables' is not supported -- see module docstring.")
     path: Optional[str] = Field(default=None, description="networkx only: local JSON file path (same file KnowledgeGraphBuilderComponent's write_graph step wrote).")
     uri: Optional[str] = Field(default=None, description="neo4j only: bolt/neo4j connection URI.")
     username_env_var: Optional[str] = Field(default=None, description="neo4j/falkordb: env var holding the username.", json_schema_extra={"ui:widget": "env_var"})
     password_env_var: Optional[str] = Field(default=None, description="neo4j/falkordb: env var holding the password.", json_schema_extra={"ui:widget": "env_var"})
-    database: str = Field(default="neo4j", description="neo4j only: database name.")
+    database: str = Field(default="neo4j", description="neo4j/memgraph/arcadedb: database name. Memgraph REJECTS any named database -- leave this at its default; arcadedb requires naming a database you already created (it has no default database).")
     host: str = Field(default="localhost", description="falkordb only: Redis host.")
     port: int = Field(default=6379, description="falkordb only: Redis port.")
     graph_name: str = Field(default="knowledge_graph", description="neo4j/falkordb: the `graph` tag / FalkorDB graph key the builder wrote under. networkx: only used to name the default file path when `path` is unset.")
@@ -1309,8 +1336,12 @@ class KnowledgeGraphCaptureServerComponent(dg.Component, dg.Model, dg.Resolvable
         return ComponentFormConfig(label="Knowledge Graph Capture Server", editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> Definitions:
-        if self.provider == "neo4j" and not self.uri:
-            raise ValueError("KnowledgeGraphCaptureServerComponent: provider='neo4j' requires `uri`.")
+        if self.provider in ("neo4j", "memgraph", "arcadedb") and not self.uri:
+            raise ValueError(f"KnowledgeGraphCaptureServerComponent: provider={self.provider!r} requires `uri`.")
+        if self.provider == "arcadedb" and (not self.database or self.database == "neo4j"):
+            raise ValueError("KnowledgeGraphCaptureServerComponent: provider='arcadedb' requires `database` -- ArcadeDB does not auto-provision a default database; create one first and name it here.")
+        if self.provider == "memgraph" and self.database and self.database != "neo4j":
+            raise ValueError(f"KnowledgeGraphCaptureServerComponent: provider='memgraph' does not support a named `database` ({self.database!r} given) -- Memgraph is single-database; leave `database` unset.")
         for lens_name, types in (self.lenses or {}).items():
             if not self.entity_schema:
                 raise ValueError(f"KnowledgeGraphCaptureServerComponent: lens {lens_name!r} requires `entity_schema` to be configured.")

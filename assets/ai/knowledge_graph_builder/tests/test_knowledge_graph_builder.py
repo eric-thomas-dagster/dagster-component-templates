@@ -1216,6 +1216,119 @@ def test_write_graph_unsupported_provider_raises(mod):
         mod._do_write_graph(df, {"provider": "bogus"}, "doc_id", _Logger(), partitioned=False)
 
 
+# ─── memgraph / arcadedb: same Bolt+Cypher dispatch as neo4j, confirmed live this session ──
+
+def test_run_graph_query_memgraph_requires_uri(mod):
+    with pytest.raises(ValueError, match="provider='memgraph' requires `uri`"):
+        mod._run_graph_query("memgraph", {}, "RETURN 1", {})
+
+
+def test_run_graph_query_arcadedb_requires_uri(mod):
+    with pytest.raises(ValueError, match="provider='arcadedb' requires `uri`"):
+        mod._run_graph_query("arcadedb", {}, "RETURN 1", {})
+
+
+def test_run_graph_query_arcadedb_requires_database(mod):
+    with pytest.raises(ValueError, match="provider='arcadedb' requires `database`"):
+        mod._run_graph_query("arcadedb", {"uri": "bolt://localhost:7687"}, "RETURN 1", {})
+
+
+def test_run_graph_query_memgraph_rejects_a_named_database(mod):
+    with pytest.raises(ValueError, match="does not support a named `database`"):
+        mod._run_graph_query("memgraph", {"uri": "bolt://localhost:7687", "database": "mydatabase"}, "RETURN 1", {})
+
+
+def test_run_graph_query_memgraph_and_arcadedb_dispatch_through_the_neo4j_driver(mod, monkeypatch):
+    """Confirms the alias actually reaches _build_neo4j_driver (the shared Bolt driver), not a
+    separate/missing code path -- without needing a live server."""
+    calls = []
+
+    class _FakeSession:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def run(self, query, params): return [{"x": 1}]
+
+    class _FakeDriver:
+        def session(self, database=None):
+            calls.append(database)
+            return _FakeSession()
+        def close(self): pass
+
+    monkeypatch.setattr(mod, "_build_neo4j_driver", lambda uri, u, p: _FakeDriver())
+    mod._run_graph_query("memgraph", {"uri": "bolt://localhost:7687"}, "RETURN 1", {})
+    mod._run_graph_query("arcadedb", {"uri": "bolt://localhost:7687", "database": "mydatabase"}, "RETURN 1", {})
+    assert calls == [None, "mydatabase"]
+
+
+def test_write_graph_unsupported_provider_message_lists_memgraph_and_arcadedb(mod):
+    df = pd.DataFrame([{"doc_id": "d1", "subject": "A", "relation": "r", "object": "B"}])
+    with pytest.raises(ValueError, match="memgraph, arcadedb"):
+        mod._do_write_graph(df, {"provider": "bogus"}, "doc_id", _Logger(), partitioned=False)
+
+
+def _bolt_reachable(uri, auth):
+    try:
+        from neo4j import GraphDatabase
+        d = GraphDatabase.driver(uri, auth=auth)
+        d.verify_connectivity()
+        d.close()
+        return True
+    except Exception:
+        return False
+
+
+requires_live_memgraph = pytest.mark.skipif(
+    not _bolt_reachable("bolt://localhost:7688", ("", "")),
+    reason="requires a live Memgraph instance on bolt://localhost:7688 (docker run -d -p 7688:7687 memgraph/memgraph)",
+)
+requires_live_arcadedb = pytest.mark.skipif(
+    not _bolt_reachable("bolt://localhost:7689", ("root", "playwithdata")),
+    reason="requires a live ArcadeDB instance on bolt://localhost:7689 with a 'mydatabase' database and root/playwithdata auth",
+)
+
+
+@requires_live_memgraph
+def test_write_graph_memgraph_live_round_trip(mod):
+    """Real, live Memgraph -- not mocked. Confirms write_graph's full edge shape (conflict/
+    entity-schema/timestamp fields included) round-trips through a real Bolt connection."""
+    df = pd.DataFrame([{
+        "doc_id": "d1", "chunk_id": "c1", "content_hash": "h1", "subject": "LiveA", "subject_type": "PERSON",
+        "relation": "works_at", "object": "LiveB", "object_type": "ORG", "confidence": 0.9, "evidence": "ev1",
+        "conflict_group_id": "g1", "conflict_status": "sole", "competing_objects": [],
+        "timestamps": ["2026-01-01T00:00:00+00:00"],
+    }])
+    out = mod._do_write_graph(df, {"provider": "memgraph", "uri": "bolt://localhost:7688", "graph_name": "live_test"}, "doc_id", _Logger(), partitioned=False)
+    assert out.attrs["stats"]["node_count"] >= 2
+    rows = mod._run_graph_query("memgraph", {"uri": "bolt://localhost:7688"},
+                                 "MATCH (a {name:'LiveA'})-[r]->(b {name:'LiveB'}) RETURN r.conflict_status AS cs, r.timestamps AS ts", {})
+    # timestamp_column wasn't set in this config, so write_graph correctly falls back to a
+    # wall-clock stamp rather than echoing the input row's own "timestamps" value -- this test
+    # only needs to prove the live round-trip (connection, node/edge creation, JSON/array
+    # properties) works, not re-verify that feature's own column-selection semantics.
+    assert rows and rows[0]["cs"] == "sole" and rows[0]["ts"]
+
+
+@requires_live_arcadedb
+def test_write_graph_arcadedb_live_round_trip(mod):
+    """Real, live ArcadeDB -- not mocked."""
+    df = pd.DataFrame([{
+        "doc_id": "d1", "chunk_id": "c1", "content_hash": "h1", "subject": "LiveC", "subject_type": "PERSON",
+        "relation": "works_at", "object": "LiveD", "object_type": "ORG", "confidence": 0.9, "evidence": "ev1",
+        "conflict_group_id": "g2", "conflict_status": "sole", "competing_objects": [],
+        "timestamps": ["2026-01-01T00:00:00+00:00"],
+    }])
+    cfg = {"provider": "arcadedb", "uri": "bolt://localhost:7689", "database": "mydatabase",
+           "username_env_var": "ARCADEDB_VERIFY_USER", "password_env_var": "ARCADEDB_VERIFY_PASS", "graph_name": "live_test2"}
+    import os
+    os.environ["ARCADEDB_VERIFY_USER"] = "root"
+    os.environ["ARCADEDB_VERIFY_PASS"] = "playwithdata"
+    out = mod._do_write_graph(df, cfg, "doc_id", _Logger(), partitioned=False)
+    assert out.attrs["stats"]["node_count"] >= 2
+    rows = mod._run_graph_query("arcadedb", {"uri": "bolt://localhost:7689", "database": "mydatabase", "username_env_var": "ARCADEDB_VERIFY_USER", "password_env_var": "ARCADEDB_VERIFY_PASS"},
+                                 "MATCH (a {name:'LiveC'})-[r]->(b {name:'LiveD'}) RETURN r.conflict_status AS cs, r.timestamps AS ts", {})
+    assert rows and rows[0]["cs"] == "sole" and rows[0]["ts"]
+
+
 def test_write_graph_sync_mode_must_be_valid(mod, tmp_path):
     df = pd.DataFrame([{"doc_id": "d1", "subject": "A", "relation": "r", "object": "B"}])
     with pytest.raises(ValueError, match="sync_mode"):

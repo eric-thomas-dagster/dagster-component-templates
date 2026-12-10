@@ -140,7 +140,7 @@ at the same `provider`/`path`/`uri`/`graph_name` so an agent can `capture_triple
 | `resource_key` | `str` | `"knowledge_graph_capture"` | Dagster resource key the in-process KnowledgeGraphCaptureResource is registered under. |
 | `username_env_var` | `str` | — | neo4j/falkordb: env var holding the username. |
 | `password_env_var` | `str` | — | neo4j/falkordb: env var holding the password. |
-| `database` | `str` | `"neo4j"` | neo4j only: database name. |
+| `database` | `str` | `"neo4j"` | neo4j/memgraph/arcadedb: database name. Memgraph REJECTS any named database -- leave this at its default; arcadedb requires naming a database you already created (it has no default database). |
 | `host` | `str` | `"localhost"` | falkordb only: Redis host. |
 | `port` | `int` | `6379` | falkordb only: Redis port. |
 | `api_key_env_var` | `str` | — | capture_text only: env var holding the model's API key. |
@@ -165,7 +165,7 @@ at the same `provider`/`path`/`uri`/`graph_name` so an agent can `capture_triple
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `mcp_server_resource_key` | `str` | — | If set, ALSO registers a stdio MCP-server-shaped resource under this key, built from this component's own settings (python -m this module, with KNOWLEDGE_GRAPH_CAPTURE_* env vars). Any mcp_servers-aware component can the… _(full docs in schema.json + component README)_ |
-| `provider` | `Literal['networkx', 'neo4j', 'falkordb']` | `"networkx"` | Graph store to write into. 'sql_tables' is not supported -- see module docstring. |
+| `provider` | `Literal['networkx', 'neo4j', 'falkordb', 'memgraph', 'arcad…` | `"networkx"` | Graph store to write into. 'memgraph'/'arcadedb' both speak Bolt+Cypher through the same neo4j driver as 'neo4j' -- confirmed live this session, same connection fields apply. 'sql_tables' is not supported -- see module docstring. |
 | `path` | `str` | — | networkx only: local JSON file path (same file KnowledgeGraphBuilderComponent's write_graph step wrote). |
 | `uri` | `str` | — | neo4j only: bolt/neo4j connection URI. |
 | `graph_name` | `str` | `"knowledge_graph"` | neo4j/falkordb: the `graph` tag / FalkorDB graph key the builder wrote under. networkx: only used to name the default file path when `path` is unset. |

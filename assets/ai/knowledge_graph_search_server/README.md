@@ -88,7 +88,7 @@ those columns existed degrades to `null`/`[]` instead of an error.
 | `resource_key` | `str` | `"knowledge_graph_search"` | Dagster resource key the in-process KnowledgeGraphSearchResource is registered under. |
 | `username_env_var` | `str` | — | neo4j/falkordb: env var holding the username. |
 | `password_env_var` | `str` | — | neo4j/falkordb: env var holding the password. |
-| `database` | `str` | `"neo4j"` | neo4j only: database name. |
+| `database` | `str` | `"neo4j"` | neo4j/memgraph/arcadedb: database name. Memgraph REJECTS any named database -- leave this at its default; arcadedb requires naming a database you already created (it has no default database). |
 | `host` | `str` | `"localhost"` | falkordb only: Redis host. |
 | `port` | `int` | `6379` | falkordb only: Redis port. |
 
@@ -112,7 +112,7 @@ those columns existed degrades to `null`/`[]` instead of an error.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `mcp_server_resource_key` | `str` | — | If set, ALSO registers a stdio MCP-server-shaped resource under this key, built from this component's own settings (python -m this module, with KNOWLEDGE_GRAPH_SEARCH_* env vars). Any mcp_servers-aware component can then… _(full docs in schema.json + component README)_ |
-| `provider` | `Literal['networkx', 'neo4j', 'falkordb', 'sql_tables']` | `"networkx"` | Graph store the knowledge graph lives in. |
+| `provider` | `Literal['networkx', 'neo4j', 'falkordb', 'sql_tables', 'mem…` | `"networkx"` | Graph store the knowledge graph lives in. 'memgraph'/'arcadedb' both speak Bolt+Cypher through the same neo4j driver as 'neo4j' -- confirmed live this session, same connection fields apply. |
 | `path` | `str` | — | networkx only: local JSON file path (written by KnowledgeGraphBuilderComponent's write_graph step). |
 | `uri` | `str` | — | neo4j only: bolt/neo4j connection URI. |
 | `graph_name` | `str` | `"knowledge_graph"` | neo4j/falkordb: the `graph` tag / FalkorDB graph key the builder wrote under. networkx: only used to name the default file path when `path` is unset. |

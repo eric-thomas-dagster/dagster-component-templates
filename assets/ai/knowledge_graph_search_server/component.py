@@ -98,15 +98,35 @@ def _build_falkordb_graph(host: str, port: int, username: Optional[str], passwor
 
 
 def _run_graph_query(provider: str, cfg: dict, query: str, params: dict) -> List[Dict[str, Any]]:
-    if provider == "neo4j":
+    """'memgraph' and 'arcadedb' are NOT separate drivers -- both speak Bolt+plain-openCypher through
+    this exact same `neo4j` package, confirmed live this session against real `memgraph/memgraph` and
+    `arcadedata/arcadedb` Docker images (every Cypher shape this file emits round-tripped correctly
+    against both, unmodified). The one real difference is `database`: Memgraph is single-database and
+    REJECTS a named database argument (confirmed: `session(database="neo4j")` raises "Tried to
+    retrieve an unknown database" against a real Memgraph instance) -- omit/None is the only valid
+    value. ArcadeDB does not auto-provision a default database the way Neo4j does -- `database` must
+    name one you already created (e.g. via its HTTP API, `POST /api/v1/server` with `{"command":
+    "create database <name>"}`) before this can connect to it."""
+    if provider in ("neo4j", "memgraph", "arcadedb"):
         uri = cfg.get("uri")
         if not uri:
-            raise ValueError("KnowledgeGraphSearch: provider='neo4j' requires `uri`.")
+            raise ValueError(f"KnowledgeGraphSearch: provider={provider!r} requires `uri`.")
         username = os.environ.get(cfg["username_env_var"]) if cfg.get("username_env_var") else None
         password = os.environ.get(cfg["password_env_var"]) if cfg.get("password_env_var") else None
         driver = _build_neo4j_driver(uri, username, password)
+        configured_db = cfg.get("database")
+        if provider == "memgraph":
+            if configured_db and configured_db != "neo4j":
+                raise ValueError(f"KnowledgeGraphSearch: provider='memgraph' does not support a named `database` ({configured_db!r} given) -- Memgraph is single-database; leave `database` unset.")
+            database = None
+        elif provider == "arcadedb":
+            if not configured_db or configured_db == "neo4j":
+                raise ValueError("KnowledgeGraphSearch: provider='arcadedb' requires `database` -- ArcadeDB does not auto-provision a default database; create one first and name it here.")
+            database = configured_db
+        else:
+            database = configured_db or "neo4j"
         try:
-            with driver.session(database=cfg.get("database", "neo4j"), default_access_mode="READ") as session:
+            with driver.session(database=database, default_access_mode="READ") as session:
                 result = session.run(query, params)
                 return [dict(r) for r in result]
         finally:
@@ -362,12 +382,12 @@ class KnowledgeGraphSearchResource(dg.ConfigurableResource):
     mutable state as a declared field without it becoming part of the schema, so the cache lives
     in a module-level dict keyed by id(self) instead)."""
 
-    provider: Literal["networkx", "neo4j", "falkordb", "sql_tables"] = Field(default="networkx", description="Graph store the knowledge graph lives in.")
+    provider: Literal["networkx", "neo4j", "falkordb", "sql_tables", "memgraph", "arcadedb"] = Field(default="networkx", description="Graph store the knowledge graph lives in. 'memgraph'/'arcadedb' both speak Bolt+Cypher through the same neo4j driver as 'neo4j' -- confirmed live this session, same connection fields apply.")
     path: Optional[str] = Field(default=None, description="networkx only: local JSON file path (written by KnowledgeGraphBuilderComponent's write_graph step).")
     uri: Optional[str] = Field(default=None, description="neo4j only: bolt/neo4j connection URI.")
     username_env_var: Optional[str] = Field(default=None, description="neo4j/falkordb: env var holding the username.", json_schema_extra={"ui:widget": "env_var"})
     password_env_var: Optional[str] = Field(default=None, description="neo4j/falkordb: env var holding the password.", json_schema_extra={"ui:widget": "env_var"})
-    database: str = Field(default="neo4j", description="neo4j only: database name.")
+    database: str = Field(default="neo4j", description="neo4j/memgraph/arcadedb: database name. Memgraph REJECTS any named database -- leave this at its default; arcadedb requires naming a database you already created (it has no default database).")
     host: str = Field(default="localhost", description="falkordb only: Redis host.")
     port: int = Field(default=6379, description="falkordb only: Redis port.")
     graph_name: str = Field(default="knowledge_graph", description="neo4j/falkordb: the `graph` tag / FalkorDB graph key the builder wrote under. networkx: only used to name the default file path when `path` is unset.")
@@ -709,12 +729,12 @@ class KnowledgeGraphSearchServerComponent(dg.Component, dg.Model, dg.Resolvable)
             "env vars). Any mcp_servers-aware component can then reference it via server_resource_key."
         ),
     )
-    provider: Literal["networkx", "neo4j", "falkordb", "sql_tables"] = Field(default="networkx", description="Graph store the knowledge graph lives in.")
+    provider: Literal["networkx", "neo4j", "falkordb", "sql_tables", "memgraph", "arcadedb"] = Field(default="networkx", description="Graph store the knowledge graph lives in. 'memgraph'/'arcadedb' both speak Bolt+Cypher through the same neo4j driver as 'neo4j' -- confirmed live this session, same connection fields apply.")
     path: Optional[str] = Field(default=None, description="networkx only: local JSON file path (written by KnowledgeGraphBuilderComponent's write_graph step).")
     uri: Optional[str] = Field(default=None, description="neo4j only: bolt/neo4j connection URI.")
     username_env_var: Optional[str] = Field(default=None, description="neo4j/falkordb: env var holding the username.", json_schema_extra={"ui:widget": "env_var"})
     password_env_var: Optional[str] = Field(default=None, description="neo4j/falkordb: env var holding the password.", json_schema_extra={"ui:widget": "env_var"})
-    database: str = Field(default="neo4j", description="neo4j only: database name.")
+    database: str = Field(default="neo4j", description="neo4j/memgraph/arcadedb: database name. Memgraph REJECTS any named database -- leave this at its default; arcadedb requires naming a database you already created (it has no default database).")
     host: str = Field(default="localhost", description="falkordb only: Redis host.")
     port: int = Field(default=6379, description="falkordb only: Redis port.")
     graph_name: str = Field(default="knowledge_graph", description="neo4j/falkordb: the `graph` tag / FalkorDB graph key the builder wrote under. networkx: only used to name the default file path when `path` is unset.")
@@ -749,8 +769,12 @@ class KnowledgeGraphSearchServerComponent(dg.Component, dg.Model, dg.Resolvable)
         return ComponentFormConfig(label="Knowledge Graph Search Server", editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> Definitions:
-        if self.provider == "neo4j" and not self.uri:
-            raise ValueError("KnowledgeGraphSearchServerComponent: provider='neo4j' requires `uri`.")
+        if self.provider in ("neo4j", "memgraph", "arcadedb") and not self.uri:
+            raise ValueError(f"KnowledgeGraphSearchServerComponent: provider={self.provider!r} requires `uri`.")
+        if self.provider == "arcadedb" and (not self.database or self.database == "neo4j"):
+            raise ValueError("KnowledgeGraphSearchServerComponent: provider='arcadedb' requires `database` -- ArcadeDB does not auto-provision a default database; create one first and name it here.")
+        if self.provider == "memgraph" and self.database and self.database != "neo4j":
+            raise ValueError(f"KnowledgeGraphSearchServerComponent: provider='memgraph' does not support a named `database` ({self.database!r} given) -- Memgraph is single-database; leave `database` unset.")
         if self.provider == "sql_tables":
             if not self.output_table:
                 raise ValueError("KnowledgeGraphSearchServerComponent: provider='sql_tables' requires `output_table`.")

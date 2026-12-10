@@ -224,18 +224,32 @@ Added to the `attributes:` of the knowledge_graph_builder YAML above:
   `conflict_groups_count`/`conflicting_edges_count` in its materialization
   metadata; `knowledge_graph_search_server`'s `get_entity` surfaces them on
   every relation it returns.
-- **`write_graph`**: `provider: networkx` (a local JSON file), `neo4j`, or
-  `falkordb`. `sync_mode`: `upsert` (default), `replace_sources` (also
-  removes triples whose source rows are in this run but that this run no
-  longer produces), or `replace_all` (the graph becomes exactly this run's
-  triples; refused when partitioned). `preview_max_nodes` (default 60) bounds
-  the `graph_preview` run-metadata field below. Also persists any
+- **`write_graph`**: `provider: networkx` (a local JSON file), `neo4j`,
+  `falkordb`, `memgraph`, or `arcadedb`. The last two are NOT separate
+  drivers -- both speak the Bolt protocol and plain openCypher through the
+  exact same `neo4j` Python package `provider: neo4j` already uses, and
+  reuse that code path unchanged. Confirmed LIVE this session against real
+  `memgraph/memgraph` and `arcadedata/arcadedb` Docker images -- every
+  Cypher shape this component emits (MERGE/MATCH/OPTIONAL MATCH, inline
+  relationship property filters, ON CREATE/ON MATCH SET, list- and
+  JSON-string-valued properties, conflict_status/competing_objects/fields/
+  timestamps all included) round-tripped correctly against both, with zero
+  code changes needed beyond the provider dispatch itself. One real
+  difference confirmed live: Memgraph is single-database and REJECTS a
+  named `database` argument entirely (`leave `database` unset); ArcadeDB
+  does NOT auto-provision a default database the way Neo4j does -- create
+  one first (e.g. `POST /api/v1/server` with `{"command": "create database
+  <name>"}` against its HTTP API) and name it in `database`. `sync_mode`:
+  `upsert` (default), `replace_sources` (also removes triples whose source
+  rows are in this run but that this run no longer produces), or
+  `replace_all` (the graph becomes exactly this run's triples; refused
+  when partitioned). `preview_max_nodes` (default 60) bounds the
+  `graph_preview` run-metadata field below. Also persists any
   `entity_schema` fields onto each node as a `fields` dict --
   `provider: networkx` merges per field key (never overwrites an
-  already-persisted field with a missing one); `neo4j`/`falkordb` use a
-  simpler whole-blob "first write wins" rule (a documented simplification
-  for a provider path not exercised against a live server in this repo's
-  own tests). `entities_with_fields_count` is reported in materialization
+  already-persisted field with a missing one); `neo4j`/`falkordb`/
+  `memgraph`/`arcadedb` use a simpler whole-blob "first write wins" rule.
+  `entities_with_fields_count` is reported in materialization
   metadata, and `knowledge_graph_search_server`'s `get_entity`/
   `search_entities` surface `fields` on every entity. `timestamp_column`
   (optional, same column a prior `detect_conflicts` step may already use):

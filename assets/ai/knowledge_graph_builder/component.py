@@ -2494,7 +2494,7 @@ def _graph_store_triples_for_chunks(provider: str, cfg: dict, chunk_hashes: Dict
                         "evidence": (data.get("evidences") or [None])[i],
                     })
         return rows
-    if provider in ("neo4j", "falkordb"):
+    if provider in ("neo4j", "falkordb", "memgraph", "arcadedb"):
         graph_name = cfg.get("graph_name", "knowledge_graph")
         query = (
             "MATCH (a)-[r]->(b) UNWIND range(0, size(r.chunk_ids) - 1) AS i "
@@ -2513,7 +2513,7 @@ def _graph_store_triples_for_chunks(provider: str, cfg: dict, chunk_hashes: Dict
             for r in records if r.get("content_hash") == chunk_hashes.get(r.get("chunk_id"))
         ]
     raise ValueError(
-        f"extract op reuse_from: provider {provider!r} is not supported here. Valid: networkx, neo4j, falkordb -- "
+        f"extract op reuse_from: provider {provider!r} is not supported here. Valid: networkx, neo4j, falkordb, memgraph, arcadedb -- "
         "'rdflib' is a valid write_graph provider but reuse_from's incremental-extraction lookup isn't implemented "
         "for it (quick/write-only addition, see write_graph's own module docstring)."
     )
@@ -2532,15 +2532,36 @@ def _build_falkordb_graph(host: str, port: int, username: Optional[str], passwor
 
 
 def _run_graph_query(provider: str, cfg: dict, query: str, params: dict) -> List[Dict[str, Any]]:
-    if provider == "neo4j":
+    """'memgraph' and 'arcadedb' are NOT separate drivers -- both speak Bolt+plain-openCypher through
+    this exact same `neo4j` package, confirmed live this session against real `memgraph/memgraph` and
+    `arcadedata/arcadedb` Docker images (every Cypher shape this file emits -- MERGE/MATCH/OPTIONAL
+    MATCH, inline relationship property filters, ON CREATE/ON MATCH SET, list- and JSON-string-valued
+    properties -- round-tripped correctly against both, unmodified). The one real difference is
+    `database`: Memgraph is single-database and REJECTS a named database argument (confirmed:
+    `session(database="neo4j")` raises "Tried to retrieve an unknown database" against a real
+    Memgraph instance) -- omit it for memgraph. ArcadeDB does not auto-provision a default database
+    the way Neo4j does -- `database` must name one you already created (e.g. via its HTTP API,
+    `POST /api/v1/server` with `{"command": "create database <name>"}`) before this can connect."""
+    if provider in ("neo4j", "memgraph", "arcadedb"):
         uri = cfg.get("uri")
         if not uri:
-            raise ValueError("write_graph op provider='neo4j' requires `uri`.")
+            raise ValueError(f"write_graph op provider={provider!r} requires `uri`.")
         username = os.environ.get(cfg["username_env_var"]) if cfg.get("username_env_var") else None
         password = os.environ.get(cfg["password_env_var"]) if cfg.get("password_env_var") else None
         driver = _build_neo4j_driver(uri, username, password)
+        configured_db = cfg.get("database")
+        if provider == "memgraph":
+            if configured_db:
+                raise ValueError(f"write_graph op provider='memgraph' does not support a named `database` ({configured_db!r} given) -- Memgraph is single-database; omit `database`.")
+            database = None
+        elif provider == "arcadedb":
+            if not configured_db:
+                raise ValueError("write_graph op provider='arcadedb' requires `database` -- ArcadeDB does not auto-provision a default database; create one first and name it here.")
+            database = configured_db
+        else:
+            database = configured_db or "neo4j"
         try:
-            with driver.session(database=cfg.get("database", "neo4j")) as session:
+            with driver.session(database=database) as session:
                 result = session.run(query, params)
                 return [dict(r) for r in result]
         finally:
@@ -2579,7 +2600,7 @@ def _compute_graph_preview(provider: str, step: dict, graph_name: str, max_nodes
             for u, v, data in g.edges(data=True) if u in top_names and v in top_names
         ]
         return {"nodes": nodes, "edges": edges, "truncated": node_count > len(nodes)}
-    if provider in ("neo4j", "falkordb"):
+    if provider in ("neo4j", "falkordb", "memgraph", "arcadedb"):
         node_rows = _run_graph_query(
             provider, step,
             "MATCH (n {graph: $graph_name}) OPTIONAL MATCH (n)-[r {graph: $graph_name}]-() "
@@ -2812,7 +2833,7 @@ def _do_write_graph(df: pd.DataFrame, step: dict, id_column: str, context, parti
         store_location = path
         preview_g = g
 
-    elif provider in ("neo4j", "falkordb"):
+    elif provider in ("neo4j", "falkordb", "memgraph", "arcadedb"):
         if sync_mode == "replace_all":
             _run_graph_query(provider, step, "MATCH (n {graph: $graph_name}) DETACH DELETE n", {"graph_name": graph_name})
         for name, n in nodes.items():
@@ -2896,7 +2917,7 @@ def _do_write_graph(df: pd.DataFrame, step: dict, id_column: str, context, parti
         store_location = f"{provider}:{graph_name}"
         preview_g = None
     else:
-        raise ValueError(f"write_graph op: unsupported provider {provider!r}. Valid: networkx, neo4j, falkordb, rdflib.")
+        raise ValueError(f"write_graph op: unsupported provider {provider!r}. Valid: networkx, neo4j, falkordb, memgraph, arcadedb, rdflib.")
 
     preview_max_nodes = int(step.get("preview_max_nodes", 60))
     graph_preview = _compute_graph_preview(provider, step, graph_name, preview_max_nodes, node_count, g=preview_g)

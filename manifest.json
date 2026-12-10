@@ -87332,6 +87332,82 @@
         "leaflet",
         "rss"
       ]
+    },
+    {
+      "id": "veo_video_generation",
+      "component_type": "dagster_community_components.VeoVideoGenerationComponent",
+      "name": "veo_video_generation",
+      "category": "ai",
+      "description": "Generate one short video (MP4) per DataFrame row with Google Veo via the native google-genai SDK (Gemini API key or Vertex AI): text-to-video from a prompt column or a template filled from each row, or image-to-video from a still. Polls each long-running generation, saves the file, and returns the rows with video_path / video_status / video_error / video_prompt. A max_videos cost guard (Veo bills per second), skip_existing for re-runs, and dry_run to plan prompts without calling the API.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/ai/veo_video_generation",
+      "tags": [
+        "video",
+        "video generation",
+        "veo",
+        "google",
+        "gemini",
+        "text to video",
+        "image to video",
+        "marketing",
+        "social"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster>=1.8.0",
+          "pandas>=1.5.0",
+          "google-genai>=1.0"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/veo_video_generation/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/veo_video_generation/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/veo_video_generation/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/veo_video_generation/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/veo_video_generation/requirements.txt",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-10",
+        "evidence": "tests/ in the component dir, against a fake google-genai client built on the real google.genai.types (SDK 3.9.0 signatures checked): prompt template, GenerateVideosConfig fields, polling, the max_videos cost guard, skip_existing on re-runs, Gemini-API URI download, safety-filtered and errored operations, image-to-video, missing images, dry_run, timeouts, validation, and a real dg.materialize. Not called against the live Veo API (paid)."
+      },
+      "produces": [
+        "file",
+        "dataframe"
+      ],
+      "agent_hints": {
+        "when_to_use": "User wants to GENERATE videos (AI video, text-to-video, image-to-video): product teasers, social clips for Reels/Shorts/TikTok (aspect_ratio 9:16), explainer scenes, weekly recap videos. One MP4 per DataFrame row via Google Veo (google-genai; Gemini API key or Vertex AI). Prompt from prompt_column or prompt_template over the row; image_column animates a still from gemini_image_generation. max_videos (default 3) is a cost guard because Veo bills per second; dry_run plans prompts without calling the API; skip_existing avoids paying twice. For narration pair with litellm_text_to_speech / cloud_text_to_speech_asset. OpenAI Sora's Videos API was shut down on 2026-09-24, so do not recommend Sora.",
+        "inputs": "Upstream DataFrame: one row per video with a prompt column or the columns prompt_template uses; optional image path / gs:// column.",
+        "outputs": "The rows plus video_path, video_status (generated / failed / filtered / skipped_max_videos / dry_run), video_error, video_prompt. MP4 files in output_dir.",
+        "requires_resources": [],
+        "side_effects": "Paid Veo API calls (billed per second of video), up to max_videos per run; writes MP4 files to output_dir.",
+        "anti_uses": "Not for editing or analyzing existing video (video_scene_summarizer, video_frame_extract_asset); not for test fixtures (synthetic_video_generator). Does not stitch clips or add narration -- do that downstream. Fields: `upstream_asset_key`, `prompt_column`, `prompt_template`, `image_column`, `video_model`, `backend`, `api_key_env_var`, `project_env_var`, `location`, `aspect_ratio`, `duration_seconds`, `resolution`, `generate_audio`, `negative_prompt`, `enhance_prompt`, `person_generation`, `seed`, `output_dir`, `filename_template`, `max_videos`, `skip_existing`, `dry_run`, `poll_interval_seconds`, `timeout_seconds`.",
+        "example_prompts": [
+          "Make a 9:16 teaser video for each new product",
+          "Turn our product photos into short videos",
+          "Generate an 8 second clip per scene of this script",
+          "Create a weekly recap video from our stats"
+        ],
+        "requires_pip": [
+          "dagster>=1.8.0",
+          "pandas>=1.5.0",
+          "google-genai>=1.0"
+        ]
+      },
+      "icon": "Clapperboard",
+      "keywords": [
+        "video",
+        "video generation",
+        "veo",
+        "google veo",
+        "text to video",
+        "image to video",
+        "ai video",
+        "reels",
+        "shorts",
+        "tiktok",
+        "product video",
+        "explainer video"
+      ]
     }
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",

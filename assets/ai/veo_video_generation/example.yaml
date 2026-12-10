@@ -1,0 +1,17 @@
+type: dagster_community_components.VeoVideoGenerationComponent
+attributes:
+  asset_name: product_teaser_videos
+  upstream_asset_key: product_launches        # one row per product
+  prompt_template: "A 9:16 product teaser for {name}: {tagline}. Smooth slow camera move, studio lighting, no text on screen."
+  # image_column: hero_image_path             # optional: animate a still (e.g. from gemini_image_generation)
+  video_model: veo-3.1-generate-001
+  backend: gemini_api                         # or vertex_ai (GOOGLE_CLOUD_PROJECT + application-default credentials)
+  api_key_env_var: GEMINI_API_KEY
+  aspect_ratio: "9:16"
+  duration_seconds: 8
+  generate_audio: true
+  negative_prompt: "text overlays, watermarks, logos"
+  output_dir: out/videos
+  filename_template: "{product_id}.mp4"
+  max_videos: 3                               # cost guard: Veo bills per second of video
+  group_name: marketing_media

@@ -64,7 +64,8 @@
       "type": "string",
       "enum": [
         "dark",
-        "light"
+        "light",
+        "auto"
       ],
       "label": "Theme",
       "description": "Built-in color theme.",
@@ -286,6 +287,31 @@
           "default": "line"
         }
       }
+    },
+    "theme_toggle": {
+      "type": "boolean",
+      "label": "Theme Toggle",
+      "description": "Add a light/dark switch to the page header; the visitor's choice is remembered in their browser.",
+      "required": false,
+      "default": false
+    },
+    "alt_colors": {
+      "type": "object",
+      "label": "Alt Colors",
+      "description": "Color overrides for the OTHER mode (light when theme is dark/auto, dark when theme is light), used by theme: auto and theme_toggle. Same keys as colors.",
+      "required": false
+    },
+    "layout": {
+      "type": "string",
+      "enum": [
+        "grid",
+        "columns",
+        "stack"
+      ],
+      "label": "Layout",
+      "description": "Card layout: grid (wraps by card_min_width), columns (all items side by side in one row), or stack (one full-width card per item, its sections in two columns).",
+      "required": false,
+      "default": "grid"
     }
   }
 }

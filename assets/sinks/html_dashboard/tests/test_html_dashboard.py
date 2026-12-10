@@ -151,3 +151,23 @@ def test_template_url_fetched_each_run(mod, tmp_path, monkeypatch):
     assert seen == [("https://raw.githubusercontent.com/me/site/main/template.html.j2", "GITHUB_TOKEN")]
     with pytest.raises(Exception, match="https"):
         mod.HtmlDashboardComponent(asset_name="d", output_dir="x", content_asset_key="a", template_url="http://x/t.j2")
+
+
+def test_theme_auto_toggle_and_layouts(mod, tmp_path):
+    c = mod.HtmlDashboardComponent(asset_name="d", output_dir=str(tmp_path), content_asset_key="a", theme="auto", theme_toggle=True,
+                                   colors={"bg": "#0a1630"}, alt_colors={"bg": "#fdfaf3"}, layout="columns")
+    c.write(DOC)
+    html = (tmp_path / "index.html").read_text(encoding="utf-8")
+    root = html.split(":root{")[1].split("}")[0]
+    assert "--bg:#0a1630" in root  # auto starts dark, with colors applied
+    assert 'html[data-theme="light"]{--bg:#fdfaf3' in html and "prefers-color-scheme: light" in html
+    assert 'id="theme-btn"' in html and 'localStorage.getItem("dashboard-theme")' in html and "(true && window" in html
+    assert "grid-template-columns:repeat(2,minmax(0,1fr))" in html
+    assert "&#34;" not in html.split("<script>")[-1]  # nothing escaped inside the page script
+
+    c2 = mod.HtmlDashboardComponent(asset_name="d", output_dir=str(tmp_path / "s"), content_asset_key="a", layout="stack")
+    c2.write(DOC)
+    html2 = (tmp_path / "s" / "index.html").read_text(encoding="utf-8")
+    assert ".grid .card-body{display:grid" in html2 and 'id="theme-btn"' not in html2 and "prefers-color-scheme" not in html2
+    with pytest.raises(Exception, match="unknown colors"):
+        mod.HtmlDashboardComponent(asset_name="d", output_dir="x", content_asset_key="a", alt_colors={"background": "#000"})

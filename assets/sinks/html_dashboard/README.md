@@ -147,6 +147,29 @@ The cards' price metrics and charts come from `technical_indicators`, so they ar
   custom_css: ".card{border-radius:4px} h1{letter-spacing:.02em}"
 ```
 
+### Light and dark mode
+
+- `theme: auto` follows each visitor's system setting.
+- `theme_toggle: true` adds a **Theme** button to the header. The visitor's choice is saved in their browser.
+- `alt_colors` overrides colors for the other mode, with the same keys as `colors`. With `theme: dark` or `auto`, the other mode is light; with `theme: light`, it's dark.
+
+```yaml
+  theme: auto
+  theme_toggle: true
+  colors: {bg: "#0a1630", panel: "#0f2045"}       # dark mode
+  alt_colors: {bg: "#fdfaf3", panel: "#ffffff"}   # light mode
+```
+
+### Layout
+
+| `layout` | Cards |
+|---|---|
+| `grid` (default) | Wrap into as many columns as fit, by `card_min_width`. |
+| `columns` | All items side by side in one row, e.g. META and NVDA as two columns. Stacks on phones. |
+| `stack` | One full-width card per item, chart on the left and sections on the right. |
+
+For anything finer, use `custom_css`, or your own template (below).
+
 ## Interactive charts
 
 `item_series` draws an interactive Chart.js chart in each card, with hover tooltips, a legend and zoomable labels. The data is a long DataFrame, e.g. `market_data_ingestion` bars, or `technical_indicators` with `output: all` for close plus moving averages. It replaces the static PNG from `item_data.chart_column`.
@@ -216,7 +239,10 @@ Autoescaping is on. The filters are `rich` (light markdown), `host` and `json`. 
 | `title` | `str` | `"Dashboard"` | Page title (the document's title wins if it has one). |
 | `subtitle` | `str` | — | Line under the title. |
 | `footer` | `str` | — | Footer text, e.g. a 'not financial advice' disclaimer (the document's footer wins). |
-| `theme` | `Literal['dark', 'light']` | `"dark"` | Built-in color theme. |
+| `theme` | `Literal['dark', 'light', 'auto']` | `"dark"` | Built-in color theme: dark, light, or auto (follows each visitor's system setting; dark otherwise). |
+| `theme_toggle` | `bool` | `false` | Add a light/dark switch to the page header; the visitor's choice is remembered in their browser. |
+| `alt_colors` | `Dict[str, str]` | — | Color overrides for the OTHER mode (light when theme is dark/auto, dark when theme is light), used by theme: auto and theme_toggle. Same keys as colors. |
+| `layout` | `Literal['grid', 'columns', 'stack']` | `"grid"` | Card layout: grid (wraps by card_min_width), columns (all items side by side in one row), or stack (one full-width card per item, its sections in two columns). |
 | `accent` | `str` | `"#7c5cff"` | Accent color (CSS hex, e.g. #7c5cff). |
 | `colors` | `Dict[str, str]` | — | Override any theme color: bg, panel, panel2, border, text, muted, accent, positive, negative, warning, neutral, chart_bg. |
 | `font_family` | `str` | — | CSS font-family, e.g. 'Georgia, serif'. |

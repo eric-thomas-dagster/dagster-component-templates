@@ -324,6 +324,7 @@ _CLASS_PATHS: dict[str, str] = {
     "ConfluencePageUpsertComponent": "assets/reverse_etl/confluence_page_upsert/component.py",
     "ConfluenceResourceComponent": "resources/confluence_resource/component.py",
     "ConstantContactIngestionComponent": "assets/ingestion/constant_contact_ingestion/component.py",
+    "ContextCorrectionTrackerComponent": "assets/ai/context_correction_tracker/component.py",
     "ContextEngineeringPipelineComponent": "assets/ai/context_engineering_pipeline/component.py",
     "ContextPolicy": "resources/context_receipt_store/component.py",
     "ContextReceiptStore": "resources/context_receipt_store/component.py",

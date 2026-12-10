@@ -98400,6 +98400,287 @@
       "tags": []
     }
   },
+  "ContextCorrectionTrackerComponent": {
+    "deps_missing": false,
+    "doc": "Registers a `ContextCorrectionTracker` (default key `context_correction_tracker`), an\ninspection asset, and a sensor that promotes corroborated corrections to a reviewed PR via a\nconfigured `github_pr_tools_resource_key` resource. See module docstring for the full design\nrationale and non-goals.",
+    "module": "dagster_community_components.assets.ai.context_correction_tracker.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_tags": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Tags"
+        },
+        "base_branch": {
+          "default": "main",
+          "title": "Base Branch",
+          "type": "string"
+        },
+        "branch_prefix": {
+          "default": "correction/",
+          "title": "Branch Prefix",
+          "type": "string"
+        },
+        "context_path": {
+          "default": "context",
+          "title": "Context Path",
+          "type": "string"
+        },
+        "corroboration_similarity_threshold": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0.85,
+          "title": "Corroboration Similarity Threshold"
+        },
+        "default_status": {
+          "anyOf": [
+            {
+              "enum": [
+                "RUNNING",
+                "STOPPED"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "STOPPED",
+          "title": "Default Status"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "embed_api_key_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Embed Api Key Env Var",
+          "ui:widget": "env_var"
+        },
+        "embed_model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Embed Model"
+        },
+        "embed_provider": {
+          "anyOf": [
+            {
+              "enum": [
+                "sentence_transformers",
+                "openai",
+                "cohere",
+                "litellm"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "sentence_transformers",
+          "title": "Embed Provider"
+        },
+        "github_pr_tools_resource_key": {
+          "description": "Resource key of an already-configured GithubPrToolsComponent resource. The sensor calls its propose_fix(branch, title, body, files) to open (never merge) a context-correction PR.",
+          "title": "Github Pr Tools Resource Key",
+          "type": "string"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Group Name"
+        },
+        "inspection_asset_name": {
+          "default": "context_correction_tracker_tools",
+          "title": "Inspection Asset Name",
+          "type": "string"
+        },
+        "ledger": {
+          "description": "fsspec URL for the correction ledger root (e.g. 's3://bucket/prefix', or a local path). One JSON file per correction.",
+          "title": "Ledger",
+          "type": "string"
+        },
+        "ledger_options": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ledger Options"
+        },
+        "mcp_server_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mcp Server Resource Key"
+        },
+        "min_distinct_threads": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 2,
+          "title": "Min Distinct Threads"
+        },
+        "min_distinct_users": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 2,
+          "title": "Min Distinct Users"
+        },
+        "minimum_interval_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 900,
+          "title": "Minimum Interval Seconds"
+        },
+        "owners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owners"
+        },
+        "resource_key": {
+          "default": "context_correction_tracker",
+          "title": "Resource Key",
+          "type": "string"
+        },
+        "sensor_name": {
+          "default": "context_correction_promotion_sensor",
+          "title": "Sensor Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ledger",
+        "github_pr_tools_resource_key"
+      ],
+      "title": "Context Correction Tracker",
+      "type": "object",
+      "ui:order": [
+        "resource_key",
+        "mcp_server_resource_key",
+        "ledger",
+        "ledger_options",
+        "github_pr_tools_resource_key",
+        "context_path",
+        "base_branch",
+        "branch_prefix",
+        "corroboration_similarity_threshold",
+        "min_distinct_threads",
+        "min_distinct_users",
+        "embed_provider",
+        "embed_model",
+        "embed_api_key_env_var",
+        "sensor_name",
+        "minimum_interval_seconds",
+        "default_status",
+        "inspection_asset_name",
+        "group_name",
+        "description",
+        "owners",
+        "asset_tags"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
   "ContextEngineeringPipelineComponent": {
     "deps_missing": false,
     "doc": "Chunk, classify, embed, and index raw unstructured text into a\ngoverned, searchable, citeable knowledge base -- one YAML, a\n`steps:` list, pairs with `rag_pipeline` for the query side.\n",

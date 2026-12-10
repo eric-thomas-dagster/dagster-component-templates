@@ -1,0 +1,11 @@
+type: dagster_community_components.ContextCorrectionTrackerComponent
+attributes:
+  resource_key: context_correction_tracker
+  mcp_server_resource_key: context_correction_tracker_mcp
+  ledger: s3://acme-demo/corrections
+  github_pr_tools_resource_key: github_pr_tools
+  context_path: context
+  min_distinct_threads: 2
+  min_distinct_users: 2
+  corroboration_similarity_threshold: 0.85
+  default_status: STOPPED

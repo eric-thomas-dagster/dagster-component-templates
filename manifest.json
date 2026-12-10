@@ -15531,6 +15531,61 @@
       ]
     },
     {
+      "id": "context_correction_tracker",
+      "component_type": "dagster_community_components.ContextCorrectionTrackerComponent",
+      "name": "Context Correction Tracker",
+      "category": "ai",
+      "description": "Tracks chat corrections and surfaces one as a promotion candidate -- a reviewed GitHub PR against the context repo -- only once it's corroborated across multiple distinct threads or people. Thread-scoped trust needs nothing new; permanent trust needs corroboration + human review, never one person's unverified claim.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/ai/context_correction_tracker",
+      "tags": [
+        "agentic"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pydantic",
+          "fsspec",
+          "sentence_transformers",
+          "mcp>=1.30,<3"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/context_correction_tracker/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/context_correction_tracker/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/context_correction_tracker/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/context_correction_tracker/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/context_correction_tracker/requirements.txt",
+      "agent_hints": {
+        "inputs": "record_correction(topic, incorrect_understanding, correct_understanding, thread_id, user_id, search_keywords?, group?) per correction observation.",
+        "outputs": "{recorded: true, correction_id} per call; the promotion sensor opens a PR per newly-corroborated cluster via a configured github_pr_tools resource.",
+        "side_effects": "The sensor opens real GitHub PRs via github_pr_tools_resource_key's propose_fix -- never merges one. record_correction itself only appends to the ledger.",
+        "anti_uses": "Not an instant-write context updater -- a correction becomes a PR candidate only once corroborated across multiple distinct threads or users, never from one person's say-so.",
+        "requires_resources": ["github_pr_tools (by github_pr_tools_resource_key)"],
+        "output_type": "none",
+        "requires_pip": [
+          "mcp",
+          "sentence_transformers"
+        ]
+      },
+      "produces": [
+        "asset"
+      ],
+      "keywords": [
+        "context",
+        "correction",
+        "corroboration",
+        "promotion",
+        "github pr",
+        "slack",
+        "agents",
+        "mcp",
+        "llm",
+        "genai"
+      ],
+      "icon": "ShieldCheck"
+    },
+    {
       "id": "context_engineering_pipeline",
       "component_type": "dagster_community_components.ContextEngineeringPipelineComponent",
       "name": "Context Engineering Pipeline",
@@ -85791,5 +85846,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1570
+  "total": 1571
 }

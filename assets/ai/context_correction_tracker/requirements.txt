@@ -1,0 +1,15 @@
+dagster
+pydantic
+fsspec
+
+# default embed_provider='sentence_transformers' (free/local)
+sentence_transformers
+
+# only for the stdio MCP server entrypoint (python -m <module>). The in-process
+# resource + inspection asset do not need it
+mcp>=1.30,<3
+
+# only for embed_provider='openai' / 'cohere' / 'litellm'
+# openai
+# cohere
+# litellm

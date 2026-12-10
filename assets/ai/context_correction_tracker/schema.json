@@ -1,0 +1,158 @@
+{
+  "component_type": "dagster_community_components.ContextCorrectionTrackerComponent",
+  "description": "Tracks chat corrections and surfaces one as a promotion candidate -- a reviewed GitHub PR against the context repo -- only once it's corroborated across multiple distinct threads or people.",
+  "category": "ai",
+  "icon": "ShieldCheck",
+  "x-dagster-io": {
+    "inputs": { "type": "none" },
+    "outputs": { "type": "none", "description": "Registers a resource + (optionally) an MCP server resource, a sensor, and a small inspection asset." }
+  },
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "default": "context_correction_tracker",
+      "label": "Resource Key",
+      "description": "Dagster resource key the ContextCorrectionTracker is registered under."
+    },
+    "mcp_server_resource_key": {
+      "type": "string",
+      "label": "Mcp Server Resource Key",
+      "description": "If set, ALSO registers a stdio MCP-server-shaped resource exposing record_correction only (promotion needs a live github_pr_tools resource a standalone subprocess can't resolve -- see module docstring).",
+      "required": false,
+      "default": null
+    },
+    "ledger": {
+      "type": "string",
+      "label": "Ledger",
+      "description": "fsspec URL for the correction ledger root (e.g. 's3://bucket/prefix', or a local path). One JSON file per correction.",
+      "required": true
+    },
+    "ledger_options": {
+      "type": "object",
+      "label": "Ledger Options",
+      "description": "Extra fsspec storage_options.",
+      "required": false,
+      "default": null
+    },
+    "github_pr_tools_resource_key": {
+      "type": "string",
+      "label": "Github Pr Tools Resource Key",
+      "description": "Resource key of an already-configured GithubPrToolsComponent resource. The sensor calls its propose_fix(branch, title, body, files) to open (never merge) a context-correction PR.",
+      "required": true
+    },
+    "context_path": {
+      "type": "string",
+      "default": "context",
+      "label": "Context Path",
+      "description": "Base path in the context repo new correction files are written under (same convention as context_sql_tool_server's own context_path)."
+    },
+    "base_branch": {
+      "type": "string",
+      "default": "main",
+      "label": "Base Branch",
+      "description": "Documentation only -- the actual base branch is whatever the github_pr_tools_resource_key resource is itself configured with."
+    },
+    "branch_prefix": {
+      "type": "string",
+      "default": "correction/",
+      "label": "Branch Prefix",
+      "description": "Prefix for the PR branch name this component creates."
+    },
+    "corroboration_similarity_threshold": {
+      "type": "number",
+      "default": 0.85,
+      "label": "Corroboration Similarity Threshold",
+      "description": "Cosine-similarity floor (over topic + correct_understanding embeddings) for two corrections to count as the same claim. Tighter than resolve's own entity-merge threshold -- a false-positive cluster here directly opens an unreviewed-feeling PR."
+    },
+    "min_distinct_threads": {
+      "type": "integer",
+      "default": 2,
+      "label": "Min Distinct Threads",
+      "description": "A cluster qualifies for promotion once it has at least this many DISTINCT thread_ids, OR at least min_distinct_users distinct user_ids (OR-combined -- either signal alone is real corroboration)."
+    },
+    "min_distinct_users": {
+      "type": "integer",
+      "default": 2,
+      "label": "Min Distinct Users",
+      "description": "See min_distinct_threads."
+    },
+    "embed_provider": {
+      "type": "string",
+      "default": "sentence_transformers",
+      "label": "Embed Provider",
+      "description": "Embedding provider for corroboration clustering.",
+      "enum": ["sentence_transformers", "openai", "cohere", "litellm"],
+      "ui:widget": "select"
+    },
+    "embed_model": {
+      "type": "string",
+      "label": "Embed Model",
+      "description": "Embedding model name.",
+      "required": false,
+      "default": null
+    },
+    "embed_api_key_env_var": {
+      "type": "string",
+      "label": "Embed Api Key Env Var",
+      "description": "Env var holding the embedding provider's API key.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "sensor_name": {
+      "type": "string",
+      "default": "context_correction_promotion_sensor",
+      "label": "Sensor Name",
+      "description": "Name of the promotion sensor."
+    },
+    "minimum_interval_seconds": {
+      "type": "integer",
+      "default": 900,
+      "label": "Minimum Interval Seconds",
+      "description": "Sensor tick interval."
+    },
+    "default_status": {
+      "type": "string",
+      "default": "STOPPED",
+      "label": "Default Status",
+      "description": "Promotion opens real PRs -- stopped by default, same convention as every sensor in this repo that touches an external system.",
+      "enum": ["RUNNING", "STOPPED"],
+      "ui:widget": "select"
+    },
+    "inspection_asset_name": {
+      "type": "string",
+      "default": "context_correction_tracker_tools",
+      "label": "Inspection Asset Name",
+      "description": "Asset key for the inspection asset reporting this server's configured settings."
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Dagster asset group name.",
+      "required": false,
+      "default": null
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false,
+      "default": null
+    },
+    "owners": {
+      "type": "array",
+      "items": { "type": "string" },
+      "label": "Owners",
+      "description": "Asset owners.",
+      "required": false,
+      "default": null
+    },
+    "asset_tags": {
+      "type": "object",
+      "label": "Asset Tags",
+      "description": "Extra asset tags, applied to the inspection asset.",
+      "required": false,
+      "default": null
+    }
+  }
+}

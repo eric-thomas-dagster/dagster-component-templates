@@ -29,6 +29,7 @@ on:
       - "assets/ai/knowledge_search_server/**"
       - "assets/ai/knowledge_graph_search_server/**"
       - "assets/ai/knowledge_graph_capture_server/**"
+      - "assets/ai/context_correction_tracker/**"
       - "assets/ai/hybrid_knowledge_search_server/**"
       - "resources/mcp_server_resource/**"
       - "assets/ai/agentic_pipeline_authoring_tools/**"
@@ -77,6 +78,7 @@ env:
     assets/ai/knowledge_search_server/tests
     assets/ai/knowledge_graph_search_server/tests
     assets/ai/knowledge_graph_capture_server/tests
+    assets/ai/context_correction_tracker/tests
     assets/ai/hybrid_knowledge_search_server/tests
     resources/mcp_server_resource/tests
     assets/ai/agentic_pipeline_authoring_tools/tests

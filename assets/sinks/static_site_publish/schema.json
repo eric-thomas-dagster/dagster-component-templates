@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.StaticSitePublishComponent",
-  "description": "Publish a folder of static files -- usually html_dashboard's output -- so people can open it: an S3 static website (optionally invalidating CloudFront), a GCS bucket, Azure Storage's $web container, GitHub Pages, Netlify, or a local/mounted folder. Uploads only the files changed this run (Netlify deploys the whole folder); credentials from env vars or the cloud SDK's default chain.",
-  "summary": "Host a dashboard or report site on S3/CloudFront, GCS, Azure, GitHub Pages, Netlify or a folder.",
+  "description": "Publish a folder of static files -- usually html_dashboard's output -- so people can open it: an S3 static website (optionally invalidating CloudFront), a GCS bucket, Azure Storage's $web container, GitHub Pages, Netlify, Vercel, or a local/mounted folder. Uploads only the files changed this run (Netlify deploys the whole folder); credentials from env vars or the cloud SDK's default chain.",
+  "summary": "Host a dashboard or report site on S3/CloudFront, GCS, Azure, GitHub Pages, Netlify, Vercel or a folder.",
   "category": "sink",
   "icon": "Globe",
   "tags": [
@@ -179,9 +179,37 @@
         "azure_blob",
         "github_pages",
         "netlify",
+        "vercel",
         "local"
       ],
-      "description": "Where to publish: s3, gcs, azure_blob, github_pages, netlify, or local (copy to dest_dir)."
+      "description": "Where to publish: s3, gcs, azure_blob, github_pages, netlify, vercel, or local (copy to dest_dir)."
+    },
+    "vercel_project": {
+      "type": "string",
+      "label": "Vercel Project",
+      "description": "vercel: project name (created on first deploy if it doesn't exist).",
+      "required": false
+    },
+    "vercel_team_id": {
+      "type": "string",
+      "label": "Vercel Team Id",
+      "description": "vercel: team ID, when the project belongs to a team.",
+      "required": false
+    },
+    "vercel_token_env_var": {
+      "type": "string",
+      "label": "Vercel Token Env Var",
+      "description": "vercel: env var with an access token.",
+      "required": false,
+      "default": "VERCEL_TOKEN",
+      "ui:widget": "env_var"
+    },
+    "vercel_production": {
+      "type": "boolean",
+      "label": "Vercel Production",
+      "description": "vercel: deploy to production (the project's domain); false makes a preview deployment.",
+      "required": false,
+      "default": true
     }
   }
 }

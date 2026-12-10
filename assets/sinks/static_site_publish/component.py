@@ -1,11 +1,11 @@
 """StaticSitePublishComponent -- publish a folder of static files (a dashboard, a report site) to where people can
 open it: an S3 static website (optionally invalidating CloudFront), a GCS bucket, Azure Storage's $web container,
-GitHub Pages, Netlify, or a local/mounted folder.
+GitHub Pages, Netlify, Vercel, or a local/mounted folder.
 
 Upstream is usually html_dashboard (its value is {output_dir, files}); any asset whose value is a folder path, or
 `source_dir`, works too. `only_changed` uploads just the files the upstream wrote this run (e.g. index.html, today's
 archive page, data.json) instead of the whole folder; Netlify always deploys the whole folder (a deploy replaces the
-site). Credentials come from env vars or each cloud SDK's default chain, never from YAML.
+site; the same for Vercel). Credentials come from env vars or each cloud SDK's default chain, never from YAML.
 """
 import base64
 import io
@@ -60,11 +60,11 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
     """Publish a folder of static files (e.g. html_dashboard's output) to S3, GCS, Azure $web, GitHub Pages, Netlify or a folder."""
 
     asset_name: str = Field(description="Name of the asset this component creates (one row per published file).")
-    target: Literal["s3", "gcs", "azure_blob", "github_pages", "netlify", "local"] = Field(
-        description="Where to publish: s3, gcs, azure_blob, github_pages, netlify, or local (copy to dest_dir).")
+    target: Literal["s3", "gcs", "azure_blob", "github_pages", "netlify", "vercel", "local"] = Field(
+        description="Where to publish: s3, gcs, azure_blob, github_pages, netlify, vercel, or local (copy to dest_dir).")
     upstream_asset_key: Optional[str] = Field(default=None, description="Asset whose value is html_dashboard's {output_dir, files} or a folder path.")
     source_dir: Optional[str] = Field(default=None, description="Folder to publish when there is no upstream asset (or to override it).")
-    only_changed: bool = Field(default=True, description="Publish only the files the upstream wrote this run (ignored by netlify, which deploys the whole folder).")
+    only_changed: bool = Field(default=True, description="Publish only the files the upstream wrote this run (ignored by netlify and vercel, which deploy the whole folder).")
     prefix: str = Field(default="", description="Path inside the bucket / container / repo / folder, e.g. dashboards/stocks.")
     public_url: Optional[str] = Field(default=None, description="Where people open the page, shown in metadata (e.g. https://stocks.example.com/).")
     cache_control: Optional[str] = Field(default="max-age=300", description="Cache-Control for uploaded objects (s3, gcs, azure_blob).")
@@ -84,6 +84,11 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
     # netlify
     site_id: Optional[str] = Field(default=None, description="netlify: site ID (or name.netlify.app).")
     netlify_token_env_var: str = Field(default="NETLIFY_AUTH_TOKEN", description="netlify: env var with a personal access token.", json_schema_extra={"ui:widget": "env_var"})
+    # vercel
+    vercel_project: Optional[str] = Field(default=None, description="vercel: project name (created on first deploy if it doesn't exist).")
+    vercel_team_id: Optional[str] = Field(default=None, description="vercel: team ID, when the project belongs to a team.")
+    vercel_token_env_var: str = Field(default="VERCEL_TOKEN", description="vercel: env var with an access token.", json_schema_extra={"ui:widget": "env_var"})
+    vercel_production: bool = Field(default=True, description="vercel: deploy to production (the project's domain); false makes a preview deployment.")
     # local
     dest_dir: Optional[str] = Field(default=None, description="local: folder to copy into (e.g. a web server's docroot or a mounted share).")
     group_name: Optional[str] = Field(default=None, description="Asset group name.")
@@ -93,7 +98,7 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
     def _check(self):
         if not (self.upstream_asset_key or self.source_dir):
             raise ValueError("set upstream_asset_key or source_dir")
-        need = {"s3": "bucket", "gcs": "bucket", "github_pages": "repo", "netlify": "site_id", "local": "dest_dir"}.get(self.target)
+        need = {"s3": "bucket", "gcs": "bucket", "github_pages": "repo", "netlify": "site_id", "vercel": "vercel_project", "local": "dest_dir"}.get(self.target)
         if need and not getattr(self, need):
             raise ValueError(f"target {self.target} needs {need}")
         return self
@@ -182,6 +187,24 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
         d = r.json()
         return {"deploy_id": d.get("id"), "url": d.get("ssl_url") or d.get("url"), "deploy_url": d.get("deploy_ssl_url")}
 
+    def _vercel(self, folder: str, files: List[str]) -> Dict[str, Any]:
+        payload_files = []
+        for rel in files:
+            with open(os.path.join(folder, rel), "rb") as f:
+                payload_files.append({"file": rel, "data": base64.b64encode(f.read()).decode("ascii"), "encoding": "base64"})
+        body = {"name": self.vercel_project, "project": self.vercel_project, "files": payload_files,
+                "projectSettings": {"framework": None}}
+        if self.vercel_production:
+            body["target"] = "production"
+        params = {"teamId": self.vercel_team_id} if self.vercel_team_id else None
+        r = _http("POST", "https://api.vercel.com/v13/deployments", params=params, json=body,
+                  headers={"Authorization": f"Bearer {self._env(self.vercel_token_env_var)}"})
+        if r.status_code not in (200, 201):
+            raise RuntimeError(f"Vercel deploy failed: HTTP {r.status_code} {r.text[:300]}")
+        d = r.json()
+        url = d.get("url")
+        return {"deploy_id": d.get("id"), "url": (f"https://{url}" if url and not url.startswith("http") else url)}
+
     def _local(self, folder: str, files: List[str]) -> Dict[str, Any]:
         for rel in files:
             dest = os.path.join(self.dest_dir, *self._key(rel).split("/"))
@@ -191,13 +214,13 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
 
     def publish(self, upstream: Any = None) -> Dict[str, Any]:
         """Publish and return {target, files, url, ...}. Usable without Dagster."""
-        folder, files = resolve_source(upstream, self.source_dir, self.only_changed and self.target != "netlify")
+        folder, files = resolve_source(upstream, self.source_dir, self.only_changed and self.target not in ("netlify", "vercel"))
         if not files:
             raise ValueError(f"nothing to publish in {folder}")
         info: Dict[str, Any] = {}
         if not self.dry_run:
             info = {"s3": self._s3, "gcs": self._gcs, "azure_blob": self._azure, "github_pages": self._github,
-                    "netlify": self._netlify, "local": self._local}[self.target](folder, files)
+                    "netlify": self._netlify, "vercel": self._vercel, "local": self._local}[self.target](folder, files)
         return {"target": self.target, "source_dir": folder, "files": [self._key(f) for f in files], "dry_run": self.dry_run,
                 "url": self.public_url or info.get("url"), **{k: v for k, v in info.items() if k != "url"}}
 

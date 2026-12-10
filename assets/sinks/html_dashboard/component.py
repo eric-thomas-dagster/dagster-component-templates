@@ -68,6 +68,7 @@ DOCUMENT_SCHEMA: Dict[str, Any] = {
 }
 
 TONES = ("positive", "negative", "neutral", "warning")
+COLOR_KEYS = ("bg", "panel", "panel2", "border", "text", "muted", "accent", "positive", "negative", "warning", "neutral", "chart_bg")
 _BADGE_TONES = {"buy": "positive", "strong buy": "positive", "bullish": "positive", "outperform": "positive",
                 "overweight": "positive", "accumulate": "positive", "sell": "negative", "strong sell": "negative",
                 "bearish": "negative", "underperform": "negative", "underweight": "negative", "trim": "warning",
@@ -82,6 +83,16 @@ class ItemData(dg.Model):
     metric_labels: Optional[Dict[str, str]] = Field(default=None, description="Display names, e.g. {change_pct: 'Change'}.")
     chart_column: Optional[str] = Field(default="chart_path", description="Column with a PNG/SVG path to embed in the card (skipped if absent).")
     title_column: Optional[str] = Field(default=None, description="Card title when there is no document item for a row (default: the key).")
+
+
+class ItemSeries(dg.Model):
+    upstream_asset_key: str = Field(description="Long DataFrame of points per item, e.g. market_data_ingestion bars or technical_indicators output=all.")
+    key_column: str = Field(default="symbol", description="Column matched (case-insensitive) to each item's key.")
+    x_column: str = Field(default="timestamp", description="X axis column (dates are shown as YYYY-MM-DD).")
+    y_columns: List[str] = Field(default_factory=lambda: ["close"], description="One line per column, e.g. [close, sma_20, sma_50].")
+    labels: Optional[Dict[str, str]] = Field(default=None, description="Legend names, e.g. {sma_20: SMA 20}.")
+    last_n: int = Field(default=120, description="Most recent points to plot per item.")
+    chart_type: Literal["line", "bar"] = Field(default="line", description="Chart.js chart type.")
 
 
 class TableSpec(dg.Model):
@@ -189,8 +200,26 @@ def _records(df: Any) -> List[Dict[str, Any]]:
     raise ValueError(f"expected a DataFrame or list of dicts, got {type(df).__name__}")
 
 
+def build_series(points: List[Dict[str, Any]], spec: "ItemSeries") -> Dict[str, Dict[str, Any]]:
+    """{item key (lowercase): Chart.js-ready {type, labels, datasets}} from a long DataFrame of points."""
+    by_key: Dict[str, List[Dict[str, Any]]] = {}
+    for r in points:
+        by_key.setdefault(str(r.get(spec.key_column, "")).lower(), []).append(r)
+    out = {}
+    for key, rs in by_key.items():
+        rs = sorted(rs, key=lambda r: str(r.get(spec.x_column)))[-spec.last_n:]
+        labels = [(r.get(spec.x_column).isoformat()[:10] if hasattr(r.get(spec.x_column), "isoformat") else str(r.get(spec.x_column)))
+                  for r in rs]
+        datasets = [{"label": (spec.labels or {}).get(col, col.replace("_", " ").upper() if col.startswith(("sma", "ema", "rsi")) else col.title()),
+                     "data": [round(float(r[col]), 4) if _is_number(r.get(col)) else None for r in rs]}
+                    for col in spec.y_columns if any(col in r for r in rs)]
+        out[key] = {"type": spec.chart_type, "labels": labels, "datasets": datasets}
+    return out
+
+
 def build_context(doc: Dict[str, Any], rows: List[Dict[str, Any]], spec: Optional[ItemData], tables: List[Dict[str, Any]],
-                  *, title: str, subtitle: Optional[str], footer: Optional[str], generated_at: str) -> Dict[str, Any]:
+                  *, title: str, subtitle: Optional[str], footer: Optional[str], generated_at: str,
+                  series: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, Any]:
     """Merge the document, the per-item rows and the tables into the template context."""
     items = [dict(i) for i in (doc.get("items") or []) if isinstance(i, dict)]
     by_key = {str(i.get("key", "")).lower(): i for i in items}
@@ -212,6 +241,13 @@ def build_context(doc: Dict[str, Any], rows: List[Dict[str, Any]], spec: Optiona
                                      "tone": metric_tone(c, row.get(c))} for c in cols if c in row]
             if spec.chart_column:
                 item["chart"] = _image_data_uri(row.get(spec.chart_column))
+    for key, s in (series or {}).items():
+        item = by_key.get(key)
+        if item is None:
+            item = {"key": key.upper(), "title": key.upper()}
+            items.append(item)
+            by_key[key] = item
+        item["series"] = s
     for item in items:
         item["tone"] = tone_for(item.get("badge"), item.get("tone"))
         item.setdefault("title", item.get("key", ""))
@@ -237,25 +273,39 @@ def rich(text: Any) -> str:
 
 # ---------------------------------------------------------------------------- template
 
-THEMES = {
-    "dark": {"bg": "#0b0d12", "panel": "#12151c", "panel2": "#181c25", "border": "#252a36", "text": "#e7e9ee",
-             "muted": "#8b93a7", "positive": "#22c55e", "negative": "#ef4444", "warning": "#f59e0b", "neutral": "#94a3b8"},
-    "light": {"bg": "#f6f7fb", "panel": "#ffffff", "panel2": "#f1f3f8", "border": "#e2e6ef", "text": "#141824",
-              "muted": "#5b6478", "positive": "#15803d", "negative": "#dc2626", "warning": "#b45309", "neutral": "#64748b"},
-}
-
 BUILTIN_TEMPLATE = r"""<!DOCTYPE html>
+{#- html_dashboard built-in template. Renders unchanged in Jinja2 (the Dagster asset) and Nunjucks (the DCC agent's
+    live preview): keep to the shared syntax (no slices, no Python methods). Filters provided by both: rich, host, json.
+    Context: title subtitle summary headline_metrics items sections tables footer generated_at history has_series
+    theme colors accent font_family custom_css max_width card_min_width max_sources preview_banner. -#}
+{%- set themes = {
+  "dark": {"bg": "#0b0d12", "panel": "#12151c", "panel2": "#181c25", "border": "#252a36", "text": "#e7e9ee", "muted": "#8b93a7",
+           "positive": "#22c55e", "negative": "#ef4444", "warning": "#f59e0b", "neutral": "#94a3b8", "chart_bg": "#ffffff"},
+  "light": {"bg": "#f6f7fb", "panel": "#ffffff", "panel2": "#f1f3f8", "border": "#e2e6ef", "text": "#141824", "muted": "#5b6478",
+            "positive": "#15803d", "negative": "#dc2626", "warning": "#b45309", "neutral": "#64748b", "chart_bg": "#ffffff"}
+} -%}
+{%- set t = themes[theme] or themes["dark"] -%}
+{%- set c = colors or {} -%}
+{%- set tones = ["positive", "negative", "neutral", "warning"] -%}
+{%- set badge_tones = {"buy": "positive", "strong buy": "positive", "bullish": "positive", "outperform": "positive",
+  "overweight": "positive", "accumulate": "positive", "sell": "negative", "strong sell": "negative", "bearish": "negative",
+  "underperform": "negative", "underweight": "negative", "trim": "warning", "reduce": "warning", "watch": "warning",
+  "hold": "neutral", "neutral": "neutral"} -%}
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title }}</title>
 <style>
-:root{--bg:{{t.bg}};--panel:{{t.panel}};--panel2:{{t.panel2}};--border:{{t.border}};--text:{{t.text}};--muted:{{t.muted}};
---accent:{{accent}};--positive:{{t.positive}};--negative:{{t.negative}};--warning:{{t.warning}};--neutral:{{t.neutral}}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif}
+:root{--bg:{{ c.bg or t.bg }};--panel:{{ c.panel or t.panel }};--panel2:{{ c.panel2 or t.panel2 }};--border:{{ c.border or t.border }};
+--text:{{ c.text or t.text }};--muted:{{ c.muted or t.muted }};--accent:{{ c.accent or accent or "#7c5cff" }};
+--positive:{{ c.positive or t.positive }};--negative:{{ c.negative or t.negative }};--warning:{{ c.warning or t.warning }};
+--neutral:{{ c.neutral or t.neutral }};--chart-bg:{{ c.chart_bg or t.chart_bg }};
+--font:{{ (font_family or '-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif')|safe }}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 var(--font)}
 a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
-.wrap{max-width:{{max_width}}px;margin:0 auto;padding:28px 20px 40px}
+.wrap{max-width:{{ max_width or 1200 }}px;margin:0 auto;padding:28px 20px 40px}
+.preview-banner{background:var(--warning);color:#111;text-align:center;font-size:12px;font-weight:600;padding:6px 10px}
 header{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;border-bottom:1px solid var(--border);padding-bottom:16px;margin-bottom:20px}
 h1{margin:0;font-size:24px;letter-spacing:-.01em}.sub{color:var(--muted);margin-top:2px}
 .stamp{color:var(--muted);font-size:12px;text-align:right;white-space:nowrap}
@@ -265,8 +315,8 @@ h1{margin:0;font-size:24px;letter-spacing:-.01em}.sub{color:var(--muted);margin-
 .kpi{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:10px 12px}
 .kpi .l{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em}.kpi .v{font-size:20px;font-weight:650}
 .kpi .d{font-size:12px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax({{card_min_width}}px,1fr));gap:16px}
-.card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax({{ card_min_width or 380 }}px,1fr));gap:16px}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
 .card-h{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
 .card-h h2{margin:0;font-size:19px}.card-h .s{color:var(--muted);font-size:12px}
 .badge{padding:4px 10px;border-radius:999px;font-weight:700;font-size:12px;letter-spacing:.04em;white-space:nowrap;border:1px solid currentColor}
@@ -275,7 +325,8 @@ h1{margin:0;font-size:24px;letter-spacing:-.01em}.sub{color:var(--muted);margin-
 .metrics{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:6px}
 .m{background:var(--panel2);border-radius:8px;padding:6px 8px}.m .l{color:var(--muted);font-size:10.5px;text-transform:uppercase;letter-spacing:.05em}
 .m .v{font-weight:600;font-variant-numeric:tabular-nums}
-.chart{width:100%;border-radius:8px;border:1px solid var(--border);background:#fff}
+.chart{width:100%;border-radius:8px;border:1px solid var(--border);background:var(--chart-bg)}
+.chart-box{position:relative;height:240px;background:var(--panel2);border-radius:8px;padding:8px}
 .sec{border-top:1px solid var(--border);padding-top:10px}.sec h3{margin:0 0 4px;font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
 .sec p{margin:0}.sec ul{margin:4px 0 0 18px;padding:0}.sec li{margin:2px 0}
 .src{font-size:12px;color:var(--muted)}.src a{display:inline-block;margin-right:10px}
@@ -286,46 +337,53 @@ th,td{padding:6px 8px;border-bottom:1px solid var(--border);text-align:left}th{c
 .tablewrap{overflow-x:auto}
 footer{margin-top:24px;color:var(--muted);font-size:12px;border-top:1px solid var(--border);padding-top:12px}
 footer .hist a{margin-right:10px}
+{{ (custom_css or "")|safe }}
 </style>
 </head>
-<body><div class="wrap">
+<body>
+{% if preview_banner %}<div class="preview-banner">{{ preview_banner }}</div>{% endif %}
+<div class="wrap">
 <header>
   <div><h1>{{ title }}</h1>{% if subtitle %}<div class="sub">{{ subtitle }}</div>{% endif %}</div>
   <div class="stamp"><span class="dot"></span>Updated {{ generated_at }}</div>
 </header>
 {% if summary %}<div class="summary">{{ summary|rich }}</div>{% endif %}
 {% if headline_metrics %}<div class="kpis">{% for m in headline_metrics %}
-  <div class="kpi"><div class="l">{{ m.label }}</div><div class="v">{{ m.value }}</div>{% if m.delta %}<div class="d tone-{{ m.tone }}">{{ m.delta }}</div>{% endif %}</div>
+  {%- set mt = m.tone if m.tone in tones else "neutral" %}
+  <div class="kpi"><div class="l">{{ m.label }}</div><div class="v">{{ m.value }}</div>{% if m.delta %}<div class="d tone-{{ mt }}">{{ m.delta }}</div>{% endif %}</div>
 {% endfor %}</div>{% endif %}
 <div class="grid">
 {% for it in items %}
+  {%- set tone = it.tone if it.tone in tones else (badge_tones[(it.badge or "")|lower] or "neutral") %}
   <section class="card">
     <div class="card-h">
-      <div><h2>{{ it.title }}</h2>{% if it.subtitle %}<div class="s">{{ it.subtitle }}</div>{% endif %}</div>
-      {% if it.badge %}<span class="badge tone-{{ it.tone }}">{{ it.badge }}</span>{% endif %}
+      <div><h2>{{ it.title or it.key }}</h2>{% if it.subtitle %}<div class="s">{{ it.subtitle }}</div>{% endif %}</div>
+      {% if it.badge %}<span class="badge tone-{{ tone }}">{{ it.badge }}</span>{% endif %}
     </div>
     {% if it.summary %}<div class="take">{{ it.summary|rich }}</div>{% endif %}
     {% if it.data_metrics %}<div class="metrics">{% for m in it.data_metrics %}
-      <div class="m"><div class="l">{{ m.label }}</div><div class="v tone-{{ m.tone if m.tone != 'neutral' else 'x' }}">{{ m.value }}</div></div>
+      <div class="m"><div class="l">{{ m.label }}</div><div class="v{% if m.tone in tones and m.tone != 'neutral' %} tone-{{ m.tone }}{% endif %}">{{ m.value }}</div></div>
     {% endfor %}</div>{% endif %}
-    {% if it.chart %}<img class="chart" src="{{ it.chart }}" alt="{{ it.title }} chart">{% endif %}
+    {% if it.series %}<div class="chart-box"><canvas data-series-id="series-{{ loop.index }}" aria-label="{{ it.title }} chart"></canvas></div>
+    <script type="application/json" id="series-{{ loop.index }}">{{ it.series|json }}</script>
+    {% elif it.chart %}<img class="chart" src="{{ it.chart }}" alt="{{ it.title }} chart">{% endif %}
     {% for s in it.sections or [] %}
-    <div class="sec"><h3{% if s.tone %} class="tone-{{ s.tone }}"{% endif %}>{{ s.heading }}</h3>
+    <div class="sec"><h3{% if s.tone in tones %} class="tone-{{ s.tone }}"{% endif %}>{{ s.heading }}</h3>
       {% if s.body %}<p>{{ s.body|rich }}</p>{% endif %}
       {% if s.bullets %}<ul>{% for b in s.bullets %}<li>{{ b|rich }}</li>{% endfor %}</ul>{% endif %}
     </div>
     {% endfor %}
-    {% if it.sources %}<div class="sec src"><h3>Sources</h3>{% for s in it.sources[:max_sources] %}<a href="{{ s.url }}" target="_blank" rel="noopener">{{ s.title or s.url|host }}</a>{% endfor %}</div>{% endif %}
+    {% if it.sources %}<div class="sec src"><h3>Sources</h3>{% for s in it.sources %}{% if loop.index <= (max_sources or 6) %}<a href="{{ s.url }}" target="_blank" rel="noopener">{{ s.title or (s.url|host) }}</a>{% endif %}{% endfor %}</div>{% endif %}
   </section>
 {% endfor %}
 </div>
-{% for s in sections %}
+{% for s in sections or [] %}
 <section class="page-sec"><h2>{{ s.heading }}</h2>{% if s.body %}<p>{{ s.body|rich }}</p>{% endif %}
   {% if s.bullets %}<ul>{% for b in s.bullets %}<li>{{ b|rich }}</li>{% endfor %}</ul>{% endif %}</section>
 {% endfor %}
-{% for tb in tables %}
+{% for tb in tables or [] %}
 <section class="page-sec"><h2>{{ tb.title }}</h2><div class="tablewrap"><table>
-  <thead><tr>{% for c in tb.columns %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+  <thead><tr>{% for col in tb.columns %}<th>{{ col }}</th>{% endfor %}</tr></thead>
   <tbody>{% for r in tb.rows %}<tr>{% for v in r %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</tbody>
 </table></div></section>
 {% endfor %}
@@ -333,26 +391,81 @@ footer .hist a{margin-right:10px}
   {% if footer %}<div>{{ footer|rich }}</div>{% endif %}
   {% if history %}<div class="hist">Previous: {% for h in history %}<a href="{{ h.href }}">{{ h.label }}</a>{% endfor %}</div>{% endif %}
 </footer>
-</div></body></html>
+</div>
+{% if has_series %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script>
+(function () {
+  if (!window.Chart) return;
+  var css = getComputedStyle(document.documentElement);
+  var v = function (n) { return css.getPropertyValue(n).trim(); };
+  var palette = [v("--accent"), "#38bdf8", "#f59e0b", "#22c55e", "#f472b6", "#a3e635"];
+  Chart.defaults.color = v("--muted");
+  Chart.defaults.font.family = v("--font");
+  document.querySelectorAll("canvas[data-series-id]").forEach(function (canvas) {
+    var s = JSON.parse(document.getElementById(canvas.getAttribute("data-series-id")).textContent);
+    new Chart(canvas, {
+      type: s.type || "line",
+      data: {labels: s.labels, datasets: s.datasets.map(function (d, i) {
+        var col = d.color || palette[i % palette.length];
+        return {label: d.label, data: d.data, borderColor: col, backgroundColor: col + "33", borderWidth: i === 0 ? 2 : 1.3,
+                pointRadius: 0, tension: 0.2, fill: i === 0 && (s.type || "line") === "line" ? "origin" : false, spanGaps: true};
+      })},
+      options: {responsive: true, maintainAspectRatio: false, interaction: {mode: "index", intersect: false},
+                plugins: {legend: {labels: {boxWidth: 10}}},
+                scales: {x: {ticks: {maxTicksLimit: 6}, grid: {color: v("--border")}}, y: {grid: {color: v("--border")}}}}
+    });
+  });
+})();
+</script>
+{% endif %}
+</body>
+</html>
 """
 
 
-def render(context: Dict[str, Any], *, template_path: Optional[str], theme: str, accent: str, max_width: int,
-           card_min_width: int, max_sources: int) -> str:
+def _json_for_script(value: Any) -> str:
+    return json.dumps(value, default=str).replace("</", "<\\/")
+
+
+def fetch_template(url: str, token_env_var: Optional[str] = None) -> str:
+    """Download a template (e.g. a raw.githubusercontent.com URL to a file in your repo). A token in token_env_var is
+    sent as a Bearer header, for private repos."""
+    import urllib.request
+    if not url.startswith("https://"):
+        raise ValueError("template_url must be an https:// URL")
+    req = urllib.request.Request(url, headers={"User-Agent": "dagster-html-dashboard"})
+    token = os.environ.get(token_env_var) if token_env_var else None
+    if token_env_var and not token:
+        raise RuntimeError(f"template_url needs a token in env var {token_env_var}")
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
+    with urllib.request.urlopen(req, timeout=30) as r:  # noqa: S310 -- https only, checked above
+        return r.read().decode("utf-8")
+
+
+def render(context: Dict[str, Any], *, template_path: Optional[str] = None, template_source: Optional[str] = None,
+           **style: Any) -> str:
+    """Render the built-in template (or template_path) with the content context plus style settings: theme, colors,
+    accent, font_family, custom_css, max_width, card_min_width, max_sources, preview_banner."""
     try:
         import jinja2
     except ImportError as exc:
         raise ImportError("html_dashboard needs jinja2: pip install jinja2") from exc
+    from markupsafe import Markup
     env = jinja2.Environment(autoescape=True, undefined=jinja2.ChainableUndefined)
-    env.filters["rich"] = lambda v: jinja2.utils.markupsafe.Markup(rich(v))
+    env.filters["rich"] = lambda v: Markup(rich(v))
     env.filters["host"] = lambda u: re.sub(r"^https?://(www\.)?", "", str(u)).split("/")[0]
-    if template_path:
+    env.filters["json"] = lambda v: Markup(_json_for_script(v))
+    if template_source is not None:
+        source = template_source
+    elif template_path:
         with open(template_path, encoding="utf-8") as f:
             source = f.read()
     else:
         source = BUILTIN_TEMPLATE
-    return env.from_string(source).render(**context, t=THEMES[theme], accent=accent, max_width=max_width,
-                                          card_min_width=card_min_width, max_sources=max_sources)
+    has_series = any(isinstance(i, dict) and i.get("series") for i in context.get("items") or [])
+    return env.from_string(source).render(**{**context, "has_series": has_series, **style})
 
 
 # ---------------------------------------------------------------------------- component
@@ -368,16 +481,28 @@ class HtmlDashboardComponent(dg.Component, dg.Model, dg.Resolvable):
                                   "(op: extract with this component's DOCUMENT_SCHEMA as output_schema).")
     item_data: Optional[ItemData] = Field(
         default=None, description="DataFrame with one row per card (e.g. technical_indicators output=latest): metrics and chart per item, joined on key_column.")
+    item_series: Optional[ItemSeries] = Field(
+        default=None, description="Interactive Chart.js chart per card from a long DataFrame (e.g. price + moving averages); replaces the static chart image.")
     tables: Optional[List[TableSpec]] = Field(default=None, description="DataFrames rendered as tables below the cards.")
     title: str = Field(default="Dashboard", description="Page title (the document's title wins if it has one).")
     subtitle: Optional[str] = Field(default=None, description="Line under the title.")
     footer: Optional[str] = Field(default=None, description="Footer text, e.g. a 'not financial advice' disclaimer (the document's footer wins).")
     theme: Literal["dark", "light"] = Field(default="dark", description="Built-in color theme.")
-    accent: str = Field(default="#7c5cff", description="Accent color (CSS).")
+    accent: str = Field(default="#7c5cff", description="Accent color (CSS hex, e.g. #7c5cff).")
+    colors: Optional[Dict[str, str]] = Field(
+        default=None, description="Override any theme color: bg, panel, panel2, border, text, muted, accent, positive, negative, warning, neutral, chart_bg.")
+    font_family: Optional[str] = Field(default=None, description="CSS font-family, e.g. 'Georgia, serif'.")
+    custom_css: Optional[str] = Field(default=None, description="Extra CSS appended to the built-in styles (e.g. '.card{border-radius:4px}').")
     max_width: int = Field(default=1200, description="Page max width in px.")
     card_min_width: int = Field(default=380, description="Minimum card width in px; cards wrap into a responsive grid.")
     max_sources: int = Field(default=6, description="Most source links per card.")
-    template_path: Optional[str] = Field(default=None, description="Your own Jinja2 template, rendered with the same context as the built-in one.")
+    template_path: Optional[str] = Field(default=None, description="Your own Jinja2 template file, rendered with the same context as the built-in one.")
+    template_url: Optional[str] = Field(
+        default=None, description="Fetch the template from this https URL on every run, e.g. a raw.githubusercontent.com link to template.html.j2 "
+                                  "in your own repo: edit it on GitHub and the next run uses it.")
+    template_token_env_var: Optional[str] = Field(
+        default=None, description="template_url in a private repo: env var with a token sent as a Bearer header (e.g. GITHUB_TOKEN).",
+        json_schema_extra={"ui:widget": "env_var"})
     timezone: str = Field(default="UTC", description="IANA timezone for the 'Updated' stamp and archive file names, e.g. America/Los_Angeles.")
     keep_history: bool = Field(default=True, description="Also write archive/<YYYY-MM-DD>.html and link the last history_links days in the footer.")
     history_links: int = Field(default=7, description="How many previous days to link in the footer.")
@@ -387,8 +512,18 @@ class HtmlDashboardComponent(dg.Component, dg.Model, dg.Resolvable):
 
     @model_validator(mode="after")
     def _check(self):
-        if not (self.content_asset_key or self.item_data or self.tables):
-            raise ValueError("set at least one of content_asset_key, item_data or tables")
+        if not (self.content_asset_key or self.item_data or self.item_series or self.tables):
+            raise ValueError("set at least one of content_asset_key, item_data, item_series or tables")
+        if self.template_path and self.template_url:
+            raise ValueError("set template_path or template_url, not both")
+        if self.template_url and not self.template_url.startswith("https://"):
+            raise ValueError("template_url must be an https:// URL")
+        bad = sorted(set(self.colors or {}) - set(COLOR_KEYS))
+        if bad:
+            raise ValueError(f"unknown colors {bad}; use {list(COLOR_KEYS)}")
+        for name in ("font_family", "custom_css"):
+            if "<" in (getattr(self, name) or ""):
+                raise ValueError(f"{name} can't contain '<'")
         return self
 
     @classmethod
@@ -403,8 +538,13 @@ class HtmlDashboardComponent(dg.Component, dg.Model, dg.Resolvable):
         except Exception:  # unknown tz name or no tzdata: fall back to UTC
             return _dt.datetime.now(_dt.timezone.utc)
 
+    def style(self) -> Dict[str, Any]:
+        return {"theme": self.theme, "accent": self.accent, "colors": self.colors or {}, "font_family": self.font_family,
+                "custom_css": self.custom_css, "max_width": self.max_width, "card_min_width": self.card_min_width,
+                "max_sources": self.max_sources}
+
     def write(self, content: Any = None, item_rows: Any = None, table_values: Optional[List[Any]] = None,
-              now: Optional[_dt.datetime] = None) -> Dict[str, Any]:
+              now: Optional[_dt.datetime] = None, series_rows: Any = None) -> Dict[str, Any]:
         """Render and write the files; returns {output_dir, index_path, files, items}. Usable without Dagster."""
         now = now or self._now()
         doc = parse_document(content) if content is not None else {}
@@ -416,7 +556,8 @@ class HtmlDashboardComponent(dg.Component, dg.Model, dg.Resolvable):
                            "columns": [c.replace("_", " ") for c in cols],
                            "rows": [[format_value(c, r.get(c)) for c in cols] for r in recs]})
         ctx = build_context(doc, _records(item_rows), self.item_data, tables, title=self.title, subtitle=self.subtitle,
-                            footer=self.footer, generated_at=now.strftime("%b %d, %Y %I:%M %p %Z").replace(" 0", " "))
+                            footer=self.footer, generated_at=now.strftime("%b %d, %Y %I:%M %p %Z").replace(" 0", " "),
+                            series=build_series(_records(series_rows), self.item_series) if self.item_series else None)
         os.makedirs(self.output_dir, exist_ok=True)
         files: List[str] = []
         day = now.strftime("%Y-%m-%d")
@@ -426,8 +567,8 @@ class HtmlDashboardComponent(dg.Component, dg.Model, dg.Resolvable):
             older = sorted((f[:-5] for f in os.listdir(archive) if re.fullmatch(r"\d{4}-\d{2}-\d{2}\.html", f) and f[:-5] != day),
                            reverse=True)[: self.history_links]
             ctx["history"] = [{"label": d, "href": f"archive/{d}.html"} for d in older]
-        page = render(ctx, template_path=self.template_path, theme=self.theme, accent=self.accent, max_width=self.max_width,
-                      card_min_width=self.card_min_width, max_sources=self.max_sources)
+        source = fetch_template(self.template_url, self.template_token_env_var) if self.template_url else None
+        page = render(ctx, template_path=self.template_path, template_source=source, **self.style())
         index = os.path.join(self.output_dir, "index.html")
         with open(index, "w", encoding="utf-8") as f:
             f.write(page)
@@ -435,12 +576,11 @@ class HtmlDashboardComponent(dg.Component, dg.Model, dg.Resolvable):
         if self.keep_history:
             archived = dict(ctx, history=[{"label": h["label"], "href": f"{h['label']}.html"} for h in ctx["history"]])
             with open(os.path.join(self.output_dir, "archive", f"{day}.html"), "w", encoding="utf-8") as f:
-                f.write(render(archived, template_path=self.template_path, theme=self.theme, accent=self.accent,
-                               max_width=self.max_width, card_min_width=self.card_min_width, max_sources=self.max_sources))
+                f.write(render(archived, template_path=self.template_path, template_source=source, **self.style()))
             files.append(f"archive/{day}.html")
         if self.write_json:
             slim = {k: v for k, v in ctx.items() if k != "history"}
-            slim["items"] = [{k: v for k, v in i.items() if k != "chart"} for i in ctx["items"]]
+            slim["items"] = [{k: v for k, v in i.items() if k not in ("chart", "series")} for i in ctx["items"]]
             with open(os.path.join(self.output_dir, "data.json"), "w", encoding="utf-8") as f:
                 json.dump(slim, f, indent=2, default=str)
             files.append("data.json")
@@ -454,6 +594,12 @@ class HtmlDashboardComponent(dg.Component, dg.Model, dg.Resolvable):
             ins["content"] = dg.AssetIn(key=dg.AssetKey.from_user_string(self.content_asset_key))
         if self.item_data:
             ins["item_rows"] = dg.AssetIn(key=dg.AssetKey.from_user_string(self.item_data.upstream_asset_key))
+        if self.item_series:
+            series_key = dg.AssetKey.from_user_string(self.item_series.upstream_asset_key)
+            if self.item_data and series_key == ins["item_rows"].key:
+                pass  # same asset feeds both; reuse the input
+            else:
+                ins["series_rows"] = dg.AssetIn(key=series_key)
         for i, t in enumerate(self.tables or []):
             ins[f"table_{i}"] = dg.AssetIn(key=dg.AssetKey.from_user_string(t.upstream_asset_key))
 
@@ -461,7 +607,8 @@ class HtmlDashboardComponent(dg.Component, dg.Model, dg.Resolvable):
                   description=self.description or "HTML dashboard (index.html) rendered from upstream content and data.")
         def _dashboard(context: dg.AssetExecutionContext, **kwargs):
             tables = [kwargs[f"table_{i}"] for i in range(len(component.tables or []))]
-            result = component.write(kwargs.get("content"), kwargs.get("item_rows"), tables)
+            series_rows = kwargs.get("series_rows", kwargs.get("item_rows") if component.item_series else None)
+            result = component.write(kwargs.get("content"), kwargs.get("item_rows"), tables, series_rows=series_rows)
             context.add_output_metadata({"index_path": dg.MetadataValue.path(result["index_path"]),
                                          "items": result["items"], "files": dg.MetadataValue.json(result["files"]),
                                          "bytes": result["bytes"]})

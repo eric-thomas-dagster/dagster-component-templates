@@ -165,3 +165,22 @@ def test_chain_from_html_dashboard(mod, tmp_path):
     result = dg.materialize([analysis, *dash.build_defs(None).assets, *pub.build_defs(None).assets], resources={"io_manager": dg.mem_io_manager})
     assert result.success
     assert (tmp_path / "www" / "index.html").exists() and len(result.output_for_node("published")) == 3
+
+
+def test_vercel_deploys_whole_folder_inline(mod, site, monkeypatch):
+    got = {}
+
+    def fake(method, url, **kw):
+        got.update(url=url, params=kw.get("params"), body=kw["json"], headers=kw["headers"])
+        return types.SimpleNamespace(status_code=200, json=lambda: {"id": "dpl_1", "url": "stocks-abc.vercel.app"}, text="")
+
+    monkeypatch.setattr(mod, "_http", fake)
+    monkeypatch.setenv("VERCEL_TOKEN", "v")
+    out = mod.StaticSitePublishComponent(asset_name="p", target="vercel", upstream_asset_key="d", vercel_project="stocks",
+                                         vercel_team_id="team_1").publish(site)
+    assert got["url"] == "https://api.vercel.com/v13/deployments" and got["params"] == {"teamId": "team_1"}
+    assert got["body"]["target"] == "production" and got["body"]["name"] == "stocks"
+    assert sorted(f["file"] for f in got["body"]["files"]) == ["archive/2026-12-09.html", "archive/2026-12-10.html", "data.json", "index.html"]
+    assert out["url"] == "https://stocks-abc.vercel.app" and out["deploy_id"] == "dpl_1"
+    with pytest.raises(Exception, match="needs vercel_project"):
+        mod.StaticSitePublishComponent(asset_name="p", target="vercel", source_dir="x")

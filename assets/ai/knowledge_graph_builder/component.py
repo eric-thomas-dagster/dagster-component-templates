@@ -122,6 +122,21 @@ Op coverage:
                 Requires this run's `id_column` values to be the FULL current
                 set of valid sources (a complete snapshot, not an incremental
                 batch); refused when partitioned, same reason as replace_all.
+                provider='rdflib' (quick, write-only addition): real RDF
+                (Turtle) at `path` instead of a property graph -- extract's
+                native triples are already RDF-shaped. Entities/relations get
+                minted URIs under `rdf_namespace` (percent-encoded slugs,
+                collision-checked); mention_count/confidence/evidence/
+                conflict_status/competing_objects/fields are attached to a
+                reified rdf:Statement per edge, not to the subject/object
+                directly (the same claims-vs-things distinction behind
+                conflict_status itself, expressed with the real RDF
+                reification vocabulary). Only `sync_mode: upsert`/`replace_all`
+                are supported (no `replace_sources`/`prune_missing_sources` --
+                would need per-edge source-set queries at read time). No read/
+                query support ships with this: no SPARQL provider on
+                `knowledge_graph_search_server`, no `reuse_from` support --
+                read the output with `rdflib` or a SPARQL tool directly.
                 Also persists any entity_schema fields (from extract, merged
                 by resolve) onto each node as a `fields` dict -- networkx
                 merges per-key (never clobbers an already-persisted field
@@ -2019,6 +2034,154 @@ def _save_networkx_graph(g, path: str) -> None:
         json.dump(data, f)
 
 
+# ─── rdflib (write-only, quick support: provider='rdflib') ─────────────────────────────────
+# Real RDF output (Turtle) instead of a property graph. extract's native triples are already
+# RDF-shaped (subject, relation, object); this provider mints real URIs for entities/relations
+# and reifies each edge as its own rdf:Statement node so provenance (mention_count, confidence,
+# evidence, conflict_status, competing_objects, fields) lives on the STATEMENT, not on the
+# subject or object directly -- the same "claims are not the things they're about" principle
+# behind this file's own conflict_status/competing_objects design, expressed with the real,
+# standard RDF reification vocabulary (rdf:Statement/rdf:subject/rdf:predicate/rdf:object)
+# instead of a bespoke one. No read/query support ships with this -- use rdflib or a SPARQL
+# tool directly against the output file; knowledge_graph_search_server has no RDF/SPARQL
+# provider today. sync_mode: 'upsert' (default) and 'replace_all' only -- 'replace_sources'
+# and prune_missing_sources would need per-edge source-set tracking at read time (a SPARQL
+# query per edge to inspect its reified source_ids), out of scope for this quick addition.
+
+_RDFLIB_DEFAULT_NAMESPACE = "http://dagster-community-components/kg/"
+
+
+def _rdflib_slug(name: str) -> str:
+    """URL-safe slug for minting a URI from an entity/relation name. Percent-encodes everything
+    outside [A-Za-z0-9_-] so two different names can never collide into the same slug by having
+    their non-alphanumeric characters silently stripped -- collision is instead detected
+    explicitly by the caller, which tracks slug -> original name and raises on a mismatch."""
+    import urllib.parse
+    return urllib.parse.quote(name, safe="")
+
+
+def _build_rdflib_graph(path: str):
+    import fsspec
+    import rdflib
+    g = rdflib.Graph()
+    fs, p = fsspec.core.url_to_fs(path)
+    if fs.exists(p):
+        with fs.open(p, "r") as f:
+            g.parse(f, format="turtle")
+    return g
+
+
+def _save_rdflib_graph(g, path: str) -> None:
+    import fsspec
+    fs, p = fsspec.core.url_to_fs(path)
+    parent = p.rsplit("/", 1)[0] if "/" in p else ""
+    if parent:
+        try:
+            fs.makedirs(parent, exist_ok=True)
+        except Exception:  # noqa: BLE001 -- some fsspec filesystems (memory://, s3) don't need/support this
+            pass
+    with fs.open(p, "w") as f:
+        f.write(g.serialize(format="turtle"))
+
+
+def _do_write_graph_rdflib(g, nodes: Dict[str, Dict[str, Any]], edges: Dict[Tuple[str, str, str], Dict[str, Any]],
+                            namespace: str, sync_mode: str) -> None:
+    """Mutates `g` in place: mints entity/relation URIs (raising on a slug collision between two
+    distinct names), writes rdfs:label for the original name, and reifies each edge as its own
+    rdf:Statement carrying mention_count/confidence/evidence (first evidence only -- a JSON array
+    of all evidences would need a non-literal RDF list for full fidelity, out of scope for this
+    quick addition, see module docstring) and, when present, conflict_group_id/conflict_status/
+    competing_objects (JSON-encoded as a plain string literal, same simplification already used
+    for neo4j/falkordb's own competing_objects property) and fields (same, JSON-encoded)."""
+    from rdflib import BNode, Graph, Literal, Namespace, RDF, RDFS, URIRef
+    from rdflib.namespace import XSD
+
+    if sync_mode == "replace_all":
+        g.remove((None, None, None))
+
+    NS = Namespace(namespace)
+    ENTITY_TYPE = NS["Entity"]
+    slug_to_name: Dict[str, str] = {}
+    uri_by_name: Dict[str, URIRef] = {}
+
+    def _entity_uri(name: str) -> "URIRef":
+        if name in uri_by_name:
+            return uri_by_name[name]
+        slug = _rdflib_slug(name)
+        existing = slug_to_name.get(slug)
+        if existing is not None and existing != name:
+            raise ValueError(
+                f"write_graph op provider='rdflib': entity names {existing!r} and {name!r} both slug to "
+                f"{slug!r} -- cannot mint distinct URIs for them. Rename one, or choose a disambiguating "
+                f"rdf_namespace scheme upstream."
+            )
+        slug_to_name[slug] = name
+        uri = URIRef(namespace + "entity/" + slug)
+        uri_by_name[name] = uri
+        if (uri, RDFS.label, Literal(name)) not in g:
+            g.add((uri, RDFS.label, Literal(name)))
+        g.add((uri, RDF.type, ENTITY_TYPE))
+        return uri
+
+    relation_slug_to_text: Dict[str, str] = {}
+
+    def _relation_uri(relation: str) -> "URIRef":
+        slug = _rdflib_slug(relation)
+        existing = relation_slug_to_text.get(slug)
+        if existing is not None and existing != relation:
+            raise ValueError(
+                f"write_graph op provider='rdflib': relation names {existing!r} and {relation!r} both slug to "
+                f"{slug!r} -- cannot mint distinct predicate URIs for them."
+            )
+        relation_slug_to_text[slug] = relation
+        uri = URIRef(namespace + "relation/" + slug)
+        if (uri, RDFS.label, Literal(relation)) not in g:
+            g.add((uri, RDFS.label, Literal(relation)))
+        return uri
+
+    # Nodes: type + aliases + fields as properties directly on the entity URI (not reified --
+    # these describe the thing itself, unlike edge-level provenance, which describes a claim).
+    for name, n in nodes.items():
+        uri = _entity_uri(name)
+        if n.get("type"):
+            g.set((uri, NS["entityType"], Literal(n["type"])))
+        for alias in sorted(n.get("aliases") or []):
+            g.add((uri, NS["alias"], Literal(alias)))
+        if n.get("fields"):
+            g.set((uri, NS["fields"], Literal(json.dumps(n["fields"]), datatype=XSD.string)))
+        g.set((uri, NS["mentionCount"], Literal(n["mention_count"], datatype=XSD.integer)))
+
+    # Edges: the real (subject, relation, object) triple, plus a reified rd:Statement node
+    # carrying this edge's own provenance. Re-running over unchanged content replaces the prior
+    # statement node for the same (s, r, o) rather than duplicating it (upsert semantics).
+    for (s, r, o), e in edges.items():
+        s_uri, o_uri = _entity_uri(s), _entity_uri(o)
+        r_uri = _relation_uri(r)
+        g.set((s_uri, r_uri, o_uri))  # the real domain assertion
+
+        stmt = BNode()
+        # Remove any prior reification for this exact (s, r, o) before re-adding (upsert, not append).
+        for prior_stmt in list(g.subjects(RDF.subject, s_uri)):
+            if (prior_stmt, RDF.predicate, r_uri) in g and (prior_stmt, RDF.object, o_uri) in g:
+                g.remove((prior_stmt, None, None))
+        g.add((stmt, RDF.type, RDF.Statement))
+        g.add((stmt, RDF.subject, s_uri))
+        g.add((stmt, RDF.predicate, r_uri))
+        g.add((stmt, RDF.object, o_uri))
+        g.add((stmt, NS["mentionCount"], Literal(e["mention_count"], datatype=XSD.integer)))
+        if e.get("confidence") is not None:
+            g.add((stmt, NS["confidence"], Literal(float(e["confidence"]), datatype=XSD.double)))
+        first_evidence = next((ev for ev in (e.get("evidences") or []) if ev), None)
+        if first_evidence:
+            g.add((stmt, NS["evidence"], Literal(first_evidence)))
+        if e.get("conflict_group_id"):
+            g.add((stmt, NS["conflictGroupId"], Literal(e["conflict_group_id"])))
+        if e.get("conflict_status"):
+            g.add((stmt, NS["conflictStatus"], Literal(e["conflict_status"])))
+        if e.get("competing_objects"):
+            g.add((stmt, NS["competingObjects"], Literal(json.dumps(e["competing_objects"]), datatype=XSD.string)))
+
+
 def _graph_store_triples_for_chunks(provider: str, cfg: dict, chunk_hashes: Dict[str, str], id_column: str) -> List[Dict[str, Any]]:
     """Returns previously-written triple rows (same shape _do_extract produces) for every
     chunk_id in `chunk_hashes` whose stored content_hash still matches."""
@@ -2058,7 +2221,11 @@ def _graph_store_triples_for_chunks(provider: str, cfg: dict, chunk_hashes: Dict
              "evidence": r["evidence"]}
             for r in records if r.get("content_hash") == chunk_hashes.get(r.get("chunk_id"))
         ]
-    raise ValueError(f"write_graph op: unsupported provider {provider!r}. Valid: networkx, neo4j, falkordb.")
+    raise ValueError(
+        f"extract op reuse_from: provider {provider!r} is not supported here. Valid: networkx, neo4j, falkordb -- "
+        "'rdflib' is a valid write_graph provider but reuse_from's incremental-extraction lookup isn't implemented "
+        "for it (quick/write-only addition, see write_graph's own module docstring)."
+    )
 
 
 def _build_neo4j_driver(uri: str, username: Optional[str], password: Optional[str]):
@@ -2142,6 +2309,31 @@ def _compute_graph_preview(provider: str, step: dict, graph_name: str, max_nodes
             )
         edges = [{"source": r["source"], "target": r["target"], "relation": r.get("relation"), "weight": r.get("weight")} for r in edge_rows]
         return {"nodes": nodes, "edges": edges, "truncated": node_count > len(nodes)}
+    if provider == "rdflib":
+        from rdflib import Namespace, RDF, RDFS
+        NS = Namespace(step.get("rdf_namespace", _RDFLIB_DEFAULT_NAMESPACE))
+        label = {s: str(o) for s, o in g.subject_objects(RDFS.label)}
+        own_mentions = {s: int(o) for s, o in g.subject_objects(NS["mentionCount"])}
+        degree: Dict[Any, int] = {}
+        real_edges = []  # (subject_uri, object_uri, relation_label)
+        for stmt in g.subjects(RDF.type, RDF.Statement):
+            s_uri, p_uri, o_uri = g.value(stmt, RDF.subject), g.value(stmt, RDF.predicate), g.value(stmt, RDF.object)
+            if s_uri is None or p_uri is None or o_uri is None:
+                continue
+            degree[s_uri] = degree.get(s_uri, 0) + 1
+            degree[o_uri] = degree.get(o_uri, 0) + 1
+            real_edges.append((s_uri, o_uri, label.get(p_uri, str(p_uri))))
+        top = sorted(degree.items(), key=lambda kv: -kv[1])[:max_nodes]
+        top_uris = {uri for uri, _ in top}
+        nodes = [
+            {"id": label.get(uri, str(uri)), "name": label.get(uri, str(uri)), "type": None, "mentions": own_mentions.get(uri, deg)}
+            for uri, deg in top
+        ]
+        edges = [
+            {"source": label.get(s, str(s)), "target": label.get(o, str(o)), "relation": rel, "weight": 1}
+            for s, o, rel in real_edges if s in top_uris and o in top_uris
+        ]
+        return {"nodes": nodes, "edges": edges, "truncated": node_count > len(nodes)}
     raise ValueError(f"unsupported provider {provider!r}")
 
 
@@ -2173,6 +2365,15 @@ def _do_write_graph(df: pd.DataFrame, step: dict, id_column: str, context, parti
             "write_graph op: prune_missing_sources would delete other partitions' triples (this run's id_column "
             "values are only this partition's sources, not the full universe); use it only unpartitioned."
         )
+    if step.get("provider", "networkx") == "rdflib":
+        if sync_mode == "replace_sources":
+            raise ValueError(
+                "write_graph op provider='rdflib': sync_mode='replace_sources' is not supported -- it would need "
+                "per-edge source-set tracking at read time (a query per reified statement), out of scope for this "
+                "quick addition. Use 'upsert' or 'replace_all'."
+            )
+        if prune_missing_sources:
+            raise ValueError("write_graph op provider='rdflib': prune_missing_sources is not supported, same reason as sync_mode='replace_sources'.")
     required = ("subject", "relation", "object")
     for col in required:
         if col not in df.columns:
@@ -2289,6 +2490,21 @@ def _do_write_graph(df: pd.DataFrame, step: dict, id_column: str, context, parti
         store_location = path
         preview_g = g
 
+    elif provider == "rdflib":
+        from rdflib import RDF
+        path = step.get("path") or f"./{graph_name}.ttl"
+        namespace = step.get("rdf_namespace", _RDFLIB_DEFAULT_NAMESPACE)
+        g = _build_rdflib_graph(path)
+        _do_write_graph_rdflib(g, nodes, edges, namespace, sync_mode)
+        _save_rdflib_graph(g, path)
+        from rdflib import Namespace as _Ns
+        entity_type = _Ns(namespace)["Entity"]
+        node_count = len(set(g.subjects(RDF.type, entity_type)))
+        edge_count = len(set(g.subjects(RDF.type, RDF.Statement)))
+        top_entities = sorted(((name, n["mention_count"]) for name, n in nodes.items()), key=lambda kv: -kv[1])[:20]
+        store_location = path
+        preview_g = g
+
     elif provider in ("neo4j", "falkordb"):
         if sync_mode == "replace_all":
             _run_graph_query(provider, step, "MATCH (n {graph: $graph_name}) DETACH DELETE n", {"graph_name": graph_name})
@@ -2373,7 +2589,7 @@ def _do_write_graph(df: pd.DataFrame, step: dict, id_column: str, context, parti
         store_location = f"{provider}:{graph_name}"
         preview_g = None
     else:
-        raise ValueError(f"write_graph op: unsupported provider {provider!r}. Valid: networkx, neo4j, falkordb.")
+        raise ValueError(f"write_graph op: unsupported provider {provider!r}. Valid: networkx, neo4j, falkordb, rdflib.")
 
     preview_max_nodes = int(step.get("preview_max_nodes", 60))
     graph_preview = _compute_graph_preview(provider, step, graph_name, preview_max_nodes, node_count, g=preview_g)
@@ -2593,10 +2809,14 @@ class KnowledgeGraphBuilderComponent(Component, Model, Resolvable):
             "and the rest 'minority'; min_support: int, default 1, mentions a competing object needs to count; "
             "on_conflict: 'annotate' (default, keeps every row, adds conflict_group_id/conflict_status/"
             "competing_objects columns) or 'drop_minority' (keeps only the winning row per group)), "
-            "'write_graph' (provider: networkx|neo4j|falkordb, sync_mode: upsert|replace_sources|replace_all, "
+            "'write_graph' (provider: networkx|neo4j|falkordb|rdflib, sync_mode: upsert|replace_sources|replace_all "
+            "('rdflib' only supports upsert/replace_all), "
             "prune_missing_sources: bool -- unlike replace_sources, also deletes edges whose sources "
             "have vanished from this run entirely; refused when partitioned; provider='networkx's `path` "
-            "is any fsspec URL, e.g. 's3://bucket/key.json', not only a local path). "
+            "is any fsspec URL, e.g. 's3://bucket/key.json', not only a local path; provider='rdflib' "
+            "writes real RDF/Turtle instead of a property graph, write-only, no read/query support -- "
+            "see the module docstring's Op coverage section; `rdf_namespace`: str, base URI namespace "
+            "entities/relations are minted under). "
             "execution_mode='sql' instead requires exactly [extract, write_graph(provider=sql_tables)] "
             "-- see `execution_mode`."
         )

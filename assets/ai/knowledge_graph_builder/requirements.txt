@@ -21,6 +21,8 @@ networkx>=2.8  # write_graph provider='networkx' (default)
 #   pip install neo4j
 # write_graph op provider='falkordb':
 #   pip install falkordb
+# write_graph op provider='rdflib' (write-only, no read/query support -- see component README):
+#   pip install rdflib
 
 # source: {kind: warehouse_query, resource_key: ...} against a registered Dagster resource:
 #   (no extra pip deps here -- the resource itself, e.g. dagster-duckdb/dagster-snowflake, is the user's own dependency)

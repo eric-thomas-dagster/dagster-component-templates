@@ -238,6 +238,25 @@ Added to the `attributes:` of the knowledge_graph_builder YAML above:
   own tests). `entities_with_fields_count` is reported in materialization
   metadata, and `knowledge_graph_search_server`'s `get_entity`/
   `search_entities` surface `fields` on every entity.
+- **`provider: rdflib`** (quick, write-only addition -- `pip install rdflib`):
+  real RDF (Turtle) at `path` instead of a property graph. `extract`'s native
+  triples are already RDF-shaped (subject, relation, object); this provider
+  mints a URI per entity/relation under `rdf_namespace` (default
+  `http://dagster-community-components/kg/`), percent-encoded so two
+  different names can't collide into the same slug, with the original name
+  kept as an `rdfs:label`. Provenance (mention_count, confidence, evidence,
+  and -- when present -- conflict_status/competing_objects/fields) is
+  attached to a **reified `rdf:Statement`** per edge, not to the subject or
+  object directly, using the real RDF reification vocabulary
+  (`rdf:subject`/`rdf:predicate`/`rdf:object`) rather than a bespoke one --
+  the same "a claim about a thing is not the thing" distinction
+  `conflict_status` already embodies. Only `sync_mode: upsert` (default) and
+  `replace_all` are supported -- `replace_sources`/`prune_missing_sources`
+  raise clearly, since they'd need per-edge source-set lookups at read time.
+  **No read/query support ships with this**: no SPARQL provider on
+  `knowledge_graph_search_server`, no `reuse_from` support for incremental
+  extraction -- read the output with `rdflib` or a SPARQL tool directly
+  against the file.
 
 Every edge carries real provenance: `source_ids`, `chunk_ids` +
 `content_hashes` (parallel arrays, one entry per supporting chunk), and a

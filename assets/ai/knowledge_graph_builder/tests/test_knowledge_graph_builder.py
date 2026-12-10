@@ -30,6 +30,17 @@ def _sentence_transformers_available() -> bool:
 requires_sentence_transformers = pytest.mark.skipif(not _sentence_transformers_available(), reason="sentence-transformers not installed")
 
 
+def _rdflib_available() -> bool:
+    try:
+        import rdflib  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+requires_rdflib = pytest.mark.skipif(not _rdflib_available(), reason="rdflib not installed")
+
+
 class _FakeChoice:
     def __init__(self, content):
         self.message = type("M", (), {"content": content})()
@@ -1885,3 +1896,147 @@ def test_run_knowledge_graph_sql_mode_requires_extract_model(mod):
             _FakeCtx(), [{"id": "t", "op": "extract"}, {"id": "g", "op": "write_graph", "output_table": "kg"}],
             {"kind": "warehouse_query", "resource_key": "wh", "sql": SOURCE_SQL}, "snowflake_cortex", "doc_id", "chunk_text", False,
         )
+
+
+# ─── write_graph (rdflib, write-only) ───────────────────────────────────────
+
+def _rdflib_triples_df():
+    return pd.DataFrame([
+        {"doc_id": "d1", "chunk_id": "c1", "content_hash": "h1", "subject": "Alice", "subject_type": "PERSON",
+         "relation": "works_at", "object": "Acme Corp", "object_type": "ORG", "confidence": 0.9, "evidence": "ev1"},
+        {"doc_id": "d2", "chunk_id": "c2", "content_hash": "h2", "subject": "Bob", "subject_type": "PERSON",
+         "relation": "works_at", "object": "Acme Corp", "object_type": "ORG", "confidence": 0.8, "evidence": "ev2"},
+    ])
+
+
+@requires_rdflib
+def test_write_graph_rdflib_round_trips_subject_predicate_object_and_label(mod, tmp_path):
+    import rdflib
+    from rdflib import RDF, RDFS
+    path = str(tmp_path / "kg.ttl")
+    out = mod._do_write_graph(_rdflib_triples_df(), {"provider": "rdflib", "path": path}, "doc_id", _Logger(), partitioned=False)
+    assert out.attrs["stats"]["node_count"] == 3
+    assert out.attrs["stats"]["edge_count"] == 2
+
+    g = rdflib.Graph()
+    g.parse(path, format="turtle")
+    labels = {str(o) for o in g.objects(None, RDFS.label)}
+    assert {"Alice", "Bob", "Acme Corp"} <= labels
+    alice = next(s for s, o in g.subject_objects(RDFS.label) if str(o) == "Alice")
+    acme = next(s for s, o in g.subject_objects(RDFS.label) if str(o) == "Acme Corp")
+    works_at = next(p for s, p, o in g if s == alice and o == acme)
+    assert str(g.value(works_at, RDFS.label)) == "works_at"
+
+    # the reified statement for Alice -> works_at -> Acme carries confidence/evidence
+    stmts = [s for s in g.subjects(RDF.type, RDF.Statement)
+             if g.value(s, RDF.subject) == alice and g.value(s, RDF.object) == acme]
+    assert len(stmts) == 1
+    stmt = stmts[0]
+    assert str(g.value(stmt, RDF.predicate)) == str(works_at)
+
+
+@requires_rdflib
+def test_write_graph_rdflib_confidence_and_evidence_on_statement(mod, tmp_path):
+    import rdflib
+    from rdflib import Namespace, RDF, RDFS
+    path = str(tmp_path / "kg.ttl")
+    mod._do_write_graph(_rdflib_triples_df(), {"provider": "rdflib", "path": path}, "doc_id", _Logger(), partitioned=False)
+    g = rdflib.Graph()
+    g.parse(path, format="turtle")
+    NS = Namespace(mod._RDFLIB_DEFAULT_NAMESPACE)
+    alice = next(s for s, o in g.subject_objects(RDFS.label) if str(o) == "Alice")
+    stmt = next(s for s in g.subjects(RDF.type, RDF.Statement) if g.value(s, RDF.subject) == alice)
+    assert float(g.value(stmt, NS["confidence"])) == pytest.approx(0.9)
+    assert str(g.value(stmt, NS["evidence"])) == "ev1"
+    assert int(g.value(stmt, NS["mentionCount"])) == 1
+
+
+@requires_rdflib
+def test_write_graph_rdflib_upsert_does_not_duplicate_statements(mod, tmp_path):
+    import rdflib
+    from rdflib import RDF
+    path = str(tmp_path / "kg.ttl")
+    mod._do_write_graph(_rdflib_triples_df(), {"provider": "rdflib", "path": path}, "doc_id", _Logger(), partitioned=False)
+    out2 = mod._do_write_graph(_rdflib_triples_df(), {"provider": "rdflib", "path": path}, "doc_id", _Logger(), partitioned=False)
+    assert out2.attrs["stats"]["edge_count"] == 2
+    g = rdflib.Graph()
+    g.parse(path, format="turtle")
+    assert len(list(g.subjects(RDF.type, RDF.Statement))) == 2
+
+
+@requires_rdflib
+def test_write_graph_rdflib_replace_all_clears_prior_content(mod, tmp_path):
+    import rdflib
+    from rdflib import RDF
+    path = str(tmp_path / "kg.ttl")
+    mod._do_write_graph(_rdflib_triples_df(), {"provider": "rdflib", "path": path}, "doc_id", _Logger(), partitioned=False)
+    df2 = pd.DataFrame([
+        {"doc_id": "d3", "chunk_id": "c3", "content_hash": "h3", "subject": "Carol", "subject_type": "PERSON",
+         "relation": "works_at", "object": "Beta Inc", "object_type": "ORG", "confidence": 0.7, "evidence": "ev3"},
+    ])
+    out = mod._do_write_graph(df2, {"provider": "rdflib", "path": path, "sync_mode": "replace_all"}, "doc_id", _Logger(), partitioned=False)
+    assert out.attrs["stats"]["node_count"] == 2
+    assert out.attrs["stats"]["edge_count"] == 1
+    g = rdflib.Graph()
+    g.parse(path, format="turtle")
+    labels = {str(o) for _, o in g.subject_objects(rdflib.RDFS.label)}
+    assert "Alice" not in labels
+    assert "Carol" in labels
+
+
+@requires_rdflib
+def test_write_graph_rdflib_replace_sources_not_supported(mod, tmp_path):
+    path = str(tmp_path / "kg.ttl")
+    with pytest.raises(ValueError, match="replace_sources"):
+        mod._do_write_graph(_rdflib_triples_df(), {"provider": "rdflib", "path": path, "sync_mode": "replace_sources"}, "doc_id", _Logger(), partitioned=False)
+
+
+@requires_rdflib
+def test_write_graph_rdflib_prune_missing_sources_not_supported(mod, tmp_path):
+    path = str(tmp_path / "kg.ttl")
+    with pytest.raises(ValueError, match="prune_missing_sources"):
+        mod._do_write_graph(_rdflib_triples_df(), {"provider": "rdflib", "path": path, "prune_missing_sources": True}, "doc_id", _Logger(), partitioned=False)
+
+
+@requires_rdflib
+def test_write_graph_rdflib_path_accepts_a_real_fsspec_url(mod, tmp_path):
+    import rdflib
+    path = f"file://{tmp_path}/kg.ttl"
+    mod._do_write_graph(_rdflib_triples_df(), {"provider": "rdflib", "path": path}, "doc_id", _Logger(), partitioned=False)
+    assert os.path.exists(tmp_path / "kg.ttl")
+    g = rdflib.Graph()
+    g.parse(path, format="turtle")
+    assert len(g) > 0
+
+
+@requires_rdflib
+def test_write_graph_rdflib_persists_conflict_status_from_detect_conflicts(mod, tmp_path):
+    import rdflib
+    from rdflib import Namespace, RDF, RDFS
+    conflict_df = pd.DataFrame([
+        {"subject": "Acme Corp", "relation": "headquarters", "object": "Seattle", "chunk_id": "c1", "doc_id": "d1"},
+        {"subject": "Acme Corp", "relation": "headquarters", "object": "Seattle", "chunk_id": "c2", "doc_id": "d2"},
+        {"subject": "Acme Corp", "relation": "headquarters", "object": "Austin", "chunk_id": "c3", "doc_id": "d3"},
+    ])
+    flagged = mod._do_detect_conflicts(conflict_df, {}, _Logger())
+    path = str(tmp_path / "kg.ttl")
+    mod._do_write_graph(flagged, {"provider": "rdflib", "path": path}, "doc_id", _Logger(), partitioned=False)
+    g = rdflib.Graph()
+    g.parse(path, format="turtle")
+    NS = Namespace(mod._RDFLIB_DEFAULT_NAMESPACE)
+    acme = next(s for s, o in g.subject_objects(RDFS.label) if str(o) == "Acme Corp")
+    seattle = next(s for s, o in g.subject_objects(RDFS.label) if str(o) == "Seattle")
+    austin = next(s for s, o in g.subject_objects(RDFS.label) if str(o) == "Austin")
+    seattle_stmt = next(s for s in g.subjects(RDF.type, RDF.Statement)
+                        if g.value(s, RDF.subject) == acme and g.value(s, RDF.object) == seattle)
+    austin_stmt = next(s for s in g.subjects(RDF.type, RDF.Statement)
+                       if g.value(s, RDF.subject) == acme and g.value(s, RDF.object) == austin)
+    assert str(g.value(seattle_stmt, NS["conflictStatus"])) == "majority"
+    assert str(g.value(austin_stmt, NS["conflictStatus"])) == "minority"
+
+
+@requires_rdflib
+def test_write_graph_rdflib_invalid_sync_mode_raises(mod, tmp_path):
+    path = str(tmp_path / "kg.ttl")
+    with pytest.raises(ValueError, match="sync_mode"):
+        mod._do_write_graph(_rdflib_triples_df(), {"provider": "rdflib", "path": path, "sync_mode": "bogus"}, "doc_id", _Logger(), partitioned=False)

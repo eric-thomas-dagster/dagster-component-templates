@@ -1,0 +1,167 @@
+"""Every target with its SDK / HTTP faked, plus a local copy and an end-to-end chain from html_dashboard."""
+import base64
+import io
+import json
+import sys
+import types
+import zipfile
+
+import pytest
+
+
+@pytest.fixture()
+def site(tmp_path):
+    d = tmp_path / "site"
+    (d / "archive").mkdir(parents=True)
+    (d / "index.html").write_text("<h1>today</h1>", encoding="utf-8")
+    (d / "archive" / "2026-12-10.html").write_text("<h1>old</h1>", encoding="utf-8")
+    (d / "data.json").write_text("{}", encoding="utf-8")
+    (d / "archive" / "2026-12-09.html").write_text("<h1>older</h1>", encoding="utf-8")
+    return {"output_dir": str(d), "files": ["index.html", "archive/2026-12-10.html", "data.json"]}
+
+
+def test_local_only_changed_and_all(mod, site, tmp_path):
+    c = mod.StaticSitePublishComponent(asset_name="p", target="local", upstream_asset_key="d", dest_dir=str(tmp_path / "www"), prefix="stocks")
+    out = c.publish(site)
+    assert out["files"] == ["stocks/index.html", "stocks/archive/2026-12-10.html", "stocks/data.json"]
+    assert (tmp_path / "www" / "stocks" / "index.html").read_text(encoding="utf-8") == "<h1>today</h1>"
+    assert not (tmp_path / "www" / "stocks" / "archive" / "2026-12-09.html").exists()
+    c2 = mod.StaticSitePublishComponent(asset_name="p", target="local", source_dir=site["output_dir"], dest_dir=str(tmp_path / "all"))
+    assert len(c2.publish()["files"]) == 4
+
+
+def test_s3_with_cloudfront(mod, site, monkeypatch):
+    calls = []
+
+    class Client:
+        def __init__(self, name):
+            self.name = name
+
+        def put_object(self, **kw):
+            calls.append(("put", kw["Key"], kw["ContentType"], kw["CacheControl"]))
+
+        def create_invalidation(self, **kw):
+            calls.append(("inv", kw["InvalidationBatch"]["Paths"]["Items"]))
+            return {"Invalidation": {"Id": "I1"}}
+
+    monkeypatch.setitem(sys.modules, "boto3", types.SimpleNamespace(client=lambda name, **kw: Client(name)))
+    c = mod.StaticSitePublishComponent(asset_name="p", target="s3", upstream_asset_key="d", bucket="b", prefix="dash",
+                                       cloudfront_distribution_id="E1", public_url="https://x.example.com/dash/")
+    out = c.publish(site)
+    assert ("put", "dash/index.html", "text/html; charset=utf-8", "max-age=300") in calls
+    assert calls[-1] == ("inv", ["/dash/index.html", "/dash/archive/2026-12-10.html", "/dash/data.json"])
+    assert out["invalidation_id"] == "I1" and out["url"] == "https://x.example.com/dash/"
+
+
+def test_gcs_and_azure(mod, site, monkeypatch):
+    uploaded = []
+
+    class Blob:
+        def __init__(self, k):
+            self.k = k
+            self.cache_control = None
+
+        def upload_from_filename(self, path, content_type):
+            uploaded.append(("gcs", self.k, content_type, self.cache_control))
+
+    bucket = types.SimpleNamespace(blob=Blob)
+    storage = types.SimpleNamespace(Client=lambda: types.SimpleNamespace(bucket=lambda name: bucket))
+    google = types.ModuleType("google")
+    cloud = types.ModuleType("google.cloud")
+    cloud.storage = storage
+    google.cloud = cloud
+    monkeypatch.setitem(sys.modules, "google", google)
+    monkeypatch.setitem(sys.modules, "google.cloud", cloud)
+    mod.StaticSitePublishComponent(asset_name="p", target="gcs", upstream_asset_key="d", bucket="b").publish(site)
+    assert ("gcs", "data.json", "application/json", "max-age=300") in uploaded
+
+    class Container:
+        def upload_blob(self, name, data, overwrite, content_settings):
+            uploaded.append(("az", name, content_settings["content_type"]))
+
+    blob_mod = types.ModuleType("azure.storage.blob")
+    blob_mod.ContentSettings = lambda **kw: kw
+    blob_mod.BlobServiceClient = types.SimpleNamespace(from_connection_string=lambda s: types.SimpleNamespace(
+        get_container_client=lambda c: Container()))
+    for name in ("azure", "azure.storage"):
+        monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+    monkeypatch.setitem(sys.modules, "azure.storage.blob", blob_mod)
+    monkeypatch.setenv("AZURE_STORAGE_CONNECTION_STRING", "cs")
+    mod.StaticSitePublishComponent(asset_name="p", target="azure_blob", upstream_asset_key="d").publish(site)
+    assert ("az", "index.html", "text/html; charset=utf-8") in uploaded
+
+
+def test_github_pages_updates_with_sha(mod, site, monkeypatch):
+    seen = []
+
+    class R:
+        def __init__(self, code, body):
+            self.status_code, self._b, self.text = code, body, json.dumps(body)
+
+        def json(self):
+            return self._b
+
+    def fake(method, url, **kw):
+        seen.append((method, url, kw.get("params"), kw.get("json")))
+        if method == "GET":
+            return R(200, {"sha": "abc"}) if url.endswith("index.html") else R(404, {})
+        return R(201, {"commit": {"sha": "c1"}})
+
+    monkeypatch.setattr(mod, "_http", fake)
+    monkeypatch.setenv("GITHUB_TOKEN", "t")
+    out = mod.StaticSitePublishComponent(asset_name="p", target="github_pages", upstream_asset_key="d", repo="me/site").publish(site)
+    puts = [s for s in seen if s[0] == "PUT"]
+    assert puts[0][1] == "https://api.github.com/repos/me/site/contents/index.html"
+    assert puts[0][3]["sha"] == "abc" and puts[0][3]["branch"] == "gh-pages"
+    assert base64.b64decode(puts[0][3]["content"]) == b"<h1>today</h1>" and "sha" not in puts[1][3]
+    assert out["commits"] == ["c1", "c1", "c1"]
+
+
+def test_netlify_deploys_whole_folder_as_zip(mod, site, monkeypatch):
+    got = {}
+
+    def fake(method, url, **kw):
+        got.update(url=url, data=kw["data"], headers=kw["headers"])
+        return types.SimpleNamespace(status_code=200, json=lambda: {"id": "d1", "ssl_url": "https://s.netlify.app"}, text="")
+
+    monkeypatch.setattr(mod, "_http", fake)
+    monkeypatch.setenv("NETLIFY_AUTH_TOKEN", "n")
+    out = mod.StaticSitePublishComponent(asset_name="p", target="netlify", upstream_asset_key="d", site_id="s1").publish(site)
+    assert got["url"].endswith("/sites/s1/deploys") and got["headers"]["Content-Type"] == "application/zip"
+    assert sorted(zipfile.ZipFile(io.BytesIO(got["data"])).namelist()) == [
+        "archive/2026-12-09.html", "archive/2026-12-10.html", "data.json", "index.html"]
+    assert out["url"] == "https://s.netlify.app" and out["deploy_id"] == "d1"
+
+
+def test_validation_dry_run_and_missing_token(mod, site, monkeypatch):
+    with pytest.raises(Exception, match="needs bucket"):
+        mod.StaticSitePublishComponent(asset_name="p", target="s3", source_dir="x")
+    with pytest.raises(Exception, match="upstream_asset_key or source_dir"):
+        mod.StaticSitePublishComponent(asset_name="p", target="local", dest_dir="x")
+    out = mod.StaticSitePublishComponent(asset_name="p", target="s3", upstream_asset_key="d", bucket="b", dry_run=True).publish(site)
+    assert out["dry_run"] and len(out["files"]) == 3
+    monkeypatch.delenv("NETLIFY_AUTH_TOKEN", raising=False)
+    with pytest.raises(RuntimeError, match="NETLIFY_AUTH_TOKEN"):
+        mod.StaticSitePublishComponent(asset_name="p", target="netlify", upstream_asset_key="d", site_id="s").publish(site)
+
+
+def test_chain_from_html_dashboard(mod, tmp_path):
+    import importlib.util
+    import pathlib
+
+    import dagster as dg
+
+    path = pathlib.Path(mod.__file__).resolve().parents[1] / "html_dashboard" / "component.py"
+    spec = importlib.util.spec_from_file_location("html_dashboard_for_chain", path)
+    hd = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(hd)
+
+    @dg.asset(name="analysis")
+    def analysis():
+        return {"items": [{"key": "META", "title": "Meta", "badge": "HOLD"}]}
+
+    dash = hd.HtmlDashboardComponent(asset_name="dashboard", output_dir=str(tmp_path / "site"), content_asset_key="analysis")
+    pub = mod.StaticSitePublishComponent(asset_name="published", target="local", upstream_asset_key="dashboard", dest_dir=str(tmp_path / "www"))
+    result = dg.materialize([analysis, *dash.build_defs(None).assets, *pub.build_defs(None).assets], resources={"io_manager": dg.mem_io_manager})
+    assert result.success
+    assert (tmp_path / "www" / "index.html").exists() and len(result.output_for_node("published")) == 3

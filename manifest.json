@@ -87254,6 +87254,84 @@
       "consumes": [
         "file"
       ]
+    },
+    {
+      "id": "static_site",
+      "component_type": "dagster_community_components.StaticSiteComponent",
+      "name": "static_site",
+      "category": "sink",
+      "description": "Build a small, good-looking static WEBSITE from data with the same design every run: a blog / newsletter (index, post pages, RSS, archive that grows run to run), a searchable and filterable directory or leaderboard (cards, chips, sort, ranks, optional detail pages), a landing page (hero, stats, features, testimonials, FAQ, call to action, and a sign-up / registration form posting to a form endpoint you own), a changelog (typed changes, RSS) or a map (Leaflet + OpenStreetMap with a side list). Content comes from DataFrame rows (map columns) and/or an agent-written document; styled with theme/auto/toggle, accent, colors, font and CSS, or your own template via template_url. Writes index.html, pages, feed.xml, sitemap.xml and data.json; pair with static_site_publish to host it.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/sinks/static_site",
+      "tags": [
+        "website",
+        "static site",
+        "blog",
+        "directory",
+        "landing page",
+        "changelog",
+        "map",
+        "html"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster>=1.8.0",
+          "jinja2>=3.1.0",
+          "pandas>=2.0.0"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/static_site/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/static_site/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/static_site/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/static_site/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/static_site/requirements.txt",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-10",
+        "evidence": "tests/ in the component dir: blog posts, markdown, escaping, prev/next, RSS, sitemap and an archive that grows across runs; directory filters, sort, rank_by ordering, unsafe javascript: links dropped and detail pages; landing from fenced-JSON agent output with the https-only form rule; changelog grouping + RSS anchors; map points with bad coordinates skipped; validation, theme/colors/font/CSS, template.html.j2 kept identical to the built-in template, template_url, and a real dg.materialize. Sample sites of all five types were rendered and checked in a browser (search, filter chips and sort exercised), and the template renders every page kind in Nunjucks too."
+      },
+      "produces": [
+        "file"
+      ],
+      "agent_hints": {
+        "when_to_use": "User wants a WEBSITE that is not a dashboard, rebuilt from data on a schedule with a fixed design: a blog / newsletter / AI-written weekly post (site_type: blog, RSS, archive grows run to run), a searchable + filterable directory, catalog or ranked leaderboard ('Hot or Not', camp finder, house hunt, vendor list; site_type: directory with filters, sort_by, rank_by, detail_pages), a landing page with a sign-up or registration form that posts to a form endpoint the user owns (site_type: landing; content from an agentic_pipeline op: extract document), a changelog / release notes (site_type: changelog) or a map of points (site_type: map, Leaflet + OpenStreetMap). Rows come from upstream_asset_key (map names with columns), words from content_asset_key. Styled with theme light/dark/auto + theme_toggle, accent, colors, font_family, custom_css, or a GitHub-hosted template_url. Pair with static_site_publish to host. KPI / insights pages with charts are html_dashboard instead; printable reports are pdf_report.",
+        "inputs": "upstream_asset_key: DataFrame or list of dicts, one row per post / item / change / point. content_asset_key: dict / JSON / agentic_pipeline step output (site document: hero, features, form, faq, posts, items, entries, points). At least one.",
+        "outputs": "Files in output_dir: index.html, posts/*.html or items/*.html, feed.xml (blog, changelog), sitemap.xml (with base_url), data.json, posts.json (blog archive). Asset value {output_dir, index_path, files, pages} for static_site_publish.",
+        "requires_resources": [],
+        "side_effects": "Writes files to output_dir; reads posts.json there for the blog archive. The landing form posts from visitors' browsers to form.action (https only); Dagster never receives submissions directly.",
+        "anti_uses": "Not a dashboard (html_dashboard), not a PDF (pdf_report), not hosting (static_site_publish). Forms need an external form endpoint; there is no server-side code. Fields: `site_type`, `output_dir`, `upstream_asset_key`, `content_asset_key`, `columns`, `site_title`, `tagline`, `page_title`, `intro`, `nav`, `footer`, `logo_url`, `base_url`, `noun`, `filters`, `sort_by`, `fields`, `rank_by`, `detail_pages`, `max_items`, `keep_posts`, `theme`, `theme_toggle`, `accent`, `colors`, `font_family`, `custom_css`, `template_url`, `template_token_env_var`, `timezone`.",
+        "example_prompts": [
+          "Publish a weekly dinner ideas blog written by an agent",
+          "Build a searchable directory of summer camps from my table, with filters by city",
+          "Make a landing page with a registration form for our camp",
+          "Turn our merged PRs into a changelog page with RSS",
+          "Put the shipwrecks table on an interactive map website",
+          "A Hot or Not leaderboard site ranked by votes"
+        ],
+        "requires_pip": [
+          "dagster>=1.8.0",
+          "jinja2>=3.1.0",
+          "pandas>=2.0.0"
+        ]
+      },
+      "icon": "Globe",
+      "keywords": [
+        "website",
+        "static site",
+        "blog",
+        "newsletter",
+        "directory",
+        "catalog",
+        "leaderboard",
+        "landing page",
+        "registration form",
+        "changelog",
+        "release notes",
+        "map",
+        "leaflet",
+        "rss"
+      ]
     }
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",

@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+{#- static_site built-in template: one file for every page type. Rendered by Jinja2 (the Dagster asset) and, unchanged,
+    by Nunjucks (the DCC agent's live preview): keep to syntax both share (no slices, no Python methods).
+    Filters: md (safe markdown), rich (inline), host, json.
+    Context: site{title,tagline,nav,footer,logo_url,base_url} kind page{title,description} theme theme_toggle accent colors
+    font_family custom_css preview_banner root (relative path to the site root, "" or "../")
+    kind = blog_index (posts) | article (post, prev, next) | directory (items, filters, sort_options, intro) | detail (item)
+         | landing (doc) | changelog (entries, intro) | map (points, intro). -#}
+{%- set themes = {
+  "light": {"bg": "#ffffff", "surface": "#f8fafc", "card": "#ffffff", "border": "#e2e8f0", "text": "#0f172a", "muted": "#64748b"},
+  "dark": {"bg": "#0b0f17", "surface": "#111723", "card": "#141b29", "border": "#232c3d", "text": "#e6e9ef", "muted": "#8f99ad"}
+} -%}
+{%- set base = "dark" if theme == "dark" else "light" -%}
+{%- set other = "light" if base == "dark" else "dark" -%}
+{%- set c = colors or {} -%}
+{%- set r = root or "" -%}
+{%- macro palette(p, o) -%}
+--bg:{{ o.bg or p.bg }};--surface:{{ o.surface or p.surface }};--card:{{ o.card or p.card }};--border:{{ o.border or p.border }};--text:{{ o.text or p.text }};--muted:{{ o.muted or p.muted }};
+{%- endmacro -%}
+{%- macro tags_list(tags) -%}{% if tags %}<div class="tags">{% for t in tags %}<span class="tag">{{ t }}</span>{% endfor %}</div>{% endif %}{%- endmacro -%}
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% if page and page.title and page.title != site.title %}{{ page.title }} · {% endif %}{{ site.title }}</title>
+{% if page and page.description %}<meta name="description" content="{{ page.description }}">{% endif %}
+{% if kind == "blog_index" or kind == "article" or kind == "changelog" %}<link rel="alternate" type="application/rss+xml" title="{{ site.title }}" href="{{ r }}feed.xml">{% endif %}
+{%- if theme_toggle %}
+<script>try{var s=localStorage.getItem("site-theme");if(s==="light"||s==="dark")document.documentElement.setAttribute("data-theme",s)}catch(e){}</script>
+{%- endif %}
+{% if kind == "map" %}<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">{% endif %}
+<style>
+:root{--accent:{{ c.accent or accent or "#4f46e5" }};--font:{{ (font_family or 'Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif')|safe }};{{ palette(themes[base], c) }}}
+html[data-theme="{{ other }}"]{ {{- palette(themes[other], {}) -}} }
+{% if theme == "auto" %}@media (prefers-color-scheme: dark){html:not([data-theme]){ {{- palette(themes["dark"], {}) -}} }}
+{% endif -%}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.65 var(--font);-webkit-font-smoothing:antialiased}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+img{max-width:100%;height:auto;display:block}
+.preview-banner{background:#f59e0b;color:#111;text-align:center;font:600 12px/1.4 var(--font);padding:6px 10px}
+.wrap{max-width:1120px;margin:0 auto;padding:0 22px}.narrow{max-width:720px}
+.nav{position:sticky;top:0;z-index:20;background:var(--bg);border-bottom:1px solid var(--border)}
+.nav .wrap{display:flex;align-items:center;gap:18px;height:60px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:750;color:var(--text);letter-spacing:-.01em;font-size:17px}
+.brand img{height:26px;width:auto}.brand:hover{text-decoration:none}
+.nav .links{margin-left:auto;display:flex;gap:18px;align-items:center;font-size:14.5px}.nav .links a{color:var(--muted)}.nav .links a:hover{color:var(--text);text-decoration:none}
+.theme-btn{background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:999px;padding:4px 11px;font:inherit;font-size:13px;cursor:pointer}
+.page-head{padding:56px 0 28px}.eyebrow{color:var(--accent);font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;margin-bottom:10px}
+h1{font-size:clamp(30px,4.2vw,46px);line-height:1.1;letter-spacing:-.025em;margin:0 0 12px;font-weight:780}
+.lede{color:var(--muted);font-size:19px;margin:0;max-width:680px}
+h2{font-size:26px;letter-spacing:-.015em;line-height:1.2;margin:0 0 12px}h3{font-size:18px;margin:0 0 6px}
+.muted{color:var(--muted)}.small{font-size:13.5px}
+.btn{display:inline-flex;align-items:center;gap:8px;background:var(--accent);color:#fff;border-radius:10px;padding:11px 18px;font-weight:650;font-size:15px;border:0;cursor:pointer}
+.btn:hover{text-decoration:none;filter:brightness(1.08)}.btn.ghost{background:transparent;color:var(--text);border:1px solid var(--border)}
+.tags{display:flex;flex-wrap:wrap;gap:6px}.tag{font-size:12px;padding:2px 9px;border-radius:999px;background:var(--surface);border:1px solid var(--border);color:var(--muted)}
+.prose{font-size:17.5px;line-height:1.75}.prose h2{font-size:24px;margin:36px 0 10px}.prose h3{font-size:19px;margin:28px 0 8px}
+.prose p{margin:0 0 18px}.prose ul,.prose ol{margin:0 0 18px;padding-left:24px}.prose li{margin:6px 0}
+.prose blockquote{margin:0 0 18px;padding:4px 18px;border-left:3px solid var(--accent);color:var(--muted)}
+.prose code{background:var(--surface);border:1px solid var(--border);border-radius:5px;padding:1px 5px;font-size:.9em}
+.prose img{border-radius:12px;margin:8px 0 18px}
+.posts{display:grid;gap:28px;padding-bottom:60px}
+.post-card{display:grid;grid-template-columns:240px 1fr;gap:24px;align-items:start;color:inherit}.post-card:hover{text-decoration:none}.post-card:hover h2{color:var(--accent)}
+.post-card.noimg{grid-template-columns:1fr}.post-card img{border-radius:12px;aspect-ratio:16/10;object-fit:cover;width:100%}
+.post-card h2{font-size:22px;margin:4px 0 8px;transition:color .15s}.post-card p{margin:0 0 10px;color:var(--muted)}
+@media (max-width:680px){.post-card{grid-template-columns:1fr}}
+.byline{color:var(--muted);font-size:14.5px;margin-top:14px}.hero-img{border-radius:16px;margin:0 0 34px;width:100%;aspect-ratio:2/1;object-fit:cover}
+.pager{display:flex;justify-content:space-between;gap:16px;border-top:1px solid var(--border);margin:40px 0 70px;padding-top:22px;font-size:15px}
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 22px}
+.search{flex:1 1 260px;padding:11px 14px;border-radius:10px;border:1px solid var(--border);background:var(--card);color:var(--text);font:inherit;font-size:15px}
+.chip{padding:6px 12px;border-radius:999px;border:1px solid var(--border);background:var(--card);color:var(--muted);font:inherit;font-size:13.5px;cursor:pointer}
+.chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+select.sort{padding:9px 10px;border-radius:10px;border:1px solid var(--border);background:var(--card);color:var(--text);font:inherit;font-size:14px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:18px;padding-bottom:70px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:16px;overflow:hidden;display:flex;flex-direction:column;transition:transform .15s,box-shadow .15s;color:inherit}
+a.card:hover{text-decoration:none;transform:translateY(-2px);box-shadow:0 10px 30px rgba(15,23,42,.10)}
+.card img{aspect-ratio:16/10;object-fit:cover;width:100%}.card .body{padding:16px 18px 18px;display:flex;flex-direction:column;gap:8px;flex:1}
+.card .top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}.card h3{font-size:18px;line-height:1.3}
+.rank{font-weight:800;color:var(--accent);margin-right:6px}.badge{font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;background:var(--surface);border:1px solid var(--border);white-space:nowrap}
+.score{font-weight:800;font-size:15px;color:var(--accent);white-space:nowrap}
+.fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;margin-top:auto;padding-top:6px}
+.f .l{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}.f .v{font-weight:650;font-size:14.5px}
+.empty{display:none;color:var(--muted);padding:30px 0 70px}
+.detail{display:grid;grid-template-columns:1.2fr 1fr;gap:36px;padding:44px 0 70px}.detail img{border-radius:16px}
+@media (max-width:820px){.detail{grid-template-columns:1fr}}
+.hero{padding:84px 0 64px;text-align:center}.hero .lede{margin:0 auto}.hero h1{font-size:clamp(34px,5.4vw,60px);max-width:900px;margin:0 auto 16px}
+.hero .ctas{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:28px}.hero img{margin:48px auto 0;border-radius:18px;box-shadow:0 20px 60px rgba(15,23,42,.18)}
+.stats{display:flex;flex-wrap:wrap;justify-content:center;gap:48px;padding:10px 0 50px}.stat .v{font-size:34px;font-weight:800;letter-spacing:-.02em}.stat .l{color:var(--muted);font-size:14px}
+.band{background:var(--surface);border-top:1px solid var(--border);border-bottom:1px solid var(--border);padding:64px 0}
+.section{padding:64px 0}.center{text-align:center}.center .lede{margin:0 auto 34px}
+.features{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px}
+.feature{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:22px}.feature .icon{font-size:26px;margin-bottom:10px}.feature p{margin:0;color:var(--muted)}
+.quotes{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px}.quote{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:22px}
+.quote p{margin:0 0 14px;font-size:17px}.quote .who{font-weight:650}.quote .role{color:var(--muted);font-size:14px}
+.faq details{border-bottom:1px solid var(--border);padding:16px 0}.faq summary{font-weight:650;cursor:pointer;font-size:17px}.faq p{color:var(--muted);margin:10px 0 0}
+.form-card{max-width:620px;margin:0 auto;background:var(--card);border:1px solid var(--border);border-radius:18px;padding:28px}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.form-grid .full{grid-column:1/-1}
+@media (max-width:560px){.form-grid{grid-template-columns:1fr}}
+label{display:block;font-size:14px;font-weight:600;margin-bottom:6px}
+input[type=text],input[type=email],input[type=tel],input[type=number],input[type=date],select.in,textarea{width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);font:inherit;font-size:15px}
+textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-weight:500}
+.cta-band{background:var(--accent);color:#fff;border-radius:22px;padding:48px 32px;text-align:center;margin:0 0 70px}.cta-band h2{color:#fff}.cta-band .btn{background:#fff;color:var(--accent)}
+.timeline{padding-bottom:70px}.release{display:grid;grid-template-columns:170px 1fr;gap:26px;padding:28px 0;border-top:1px solid var(--border)}
+@media (max-width:680px){.release{grid-template-columns:1fr;gap:8px}}
+.release .ver{font-weight:800;font-size:19px}.release .date{color:var(--muted);font-size:14px}.release h3{font-size:19px;margin-bottom:10px}
+.change{display:flex;gap:10px;align-items:baseline;margin:7px 0}.ctype{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;padding:2px 8px;border-radius:6px;min-width:74px;text-align:center}
+.ctype.added{background:#dcfce7;color:#166534}.ctype.fixed{background:#dbeafe;color:#1e40af}.ctype.changed{background:#fef3c7;color:#92400e}
+.ctype.removed{background:#fee2e2;color:#991b1b}.ctype.security{background:#ede9fe;color:#5b21b6}.ctype.other{background:var(--surface);color:var(--muted)}
+.mapwrap{display:grid;grid-template-columns:1fr 340px;gap:18px;padding-bottom:60px}#map{height:560px;border-radius:16px;border:1px solid var(--border);z-index:1}
+@media (max-width:860px){.mapwrap{grid-template-columns:1fr}#map{height:420px}}
+.plist{max-height:560px;overflow:auto;display:flex;flex-direction:column;gap:10px}.pitem{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px 14px;cursor:pointer}
+.pitem:hover{border-color:var(--accent)}.pitem h3{font-size:15.5px;margin:0 0 3px}.pitem p{margin:0;font-size:13.5px;color:var(--muted)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--accent);margin-right:6px}
+.site-foot{border-top:1px solid var(--border);padding:28px 0 40px;color:var(--muted);font-size:14px}.site-foot .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+{{ (custom_css or "")|safe }}
+</style>
+</head>
+<body>
+{% if preview_banner %}<div class="preview-banner">{{ preview_banner }}</div>{% endif %}
+<header class="nav"><div class="wrap">
+  <a class="brand" href="{{ r }}index.html">{% if site.logo_url %}<img src="{{ site.logo_url }}" alt="">{% endif %}{{ site.title }}</a>
+  <nav class="links">{% for n in site.nav or [] %}<a href="{{ n.href }}">{{ n.label }}</a>{% endfor %}
+  {% if theme_toggle %}<button class="theme-btn" type="button" id="theme-btn" aria-label="Switch light or dark mode">&#9680;</button>{% endif %}</nav>
+</div></header>
+<main>
+{% if kind == "blog_index" %}
+<div class="wrap narrow">
+  <div class="page-head">{% if site.tagline %}<div class="eyebrow">{{ site.tagline }}</div>{% endif %}<h1>{{ page.title or site.title }}</h1>{% if intro %}<div class="lede">{{ intro|rich }}</div>{% endif %}</div>
+  <div class="posts">
+  {% for p in posts %}
+    <a class="post-card{% if not p.image %} noimg{% endif %}" href="{{ p.href }}">
+      {% if p.image %}<img src="{{ p.image }}" alt="" loading="lazy">{% endif %}
+      <div><div class="muted small">{{ p.date_label }}{% if p.author %} · {{ p.author }}{% endif %}</div><h2>{{ p.title }}</h2>{% if p.summary %}<p>{{ p.summary }}</p>{% endif %}{{ tags_list(p.tags) }}</div>
+    </a>
+  {% endfor %}
+  {% if not posts %}<p class="muted">No posts yet.</p>{% endif %}
+  </div>
+</div>
+{% elif kind == "article" %}
+<article class="wrap narrow">
+  <div class="page-head">{% if post.tags %}<div class="eyebrow">{{ post.tags[0] }}</div>{% endif %}<h1>{{ post.title }}</h1>{% if post.summary %}<p class="lede">{{ post.summary }}</p>{% endif %}
+    <div class="byline">{% if post.author %}{{ post.author }} · {% endif %}{{ post.date_label }}</div></div>
+  {% if post.image %}<img class="hero-img" src="{{ post.image }}" alt="">{% endif %}
+  <div class="prose">{{ post.body|md }}</div>
+  {% if post.sources %}<p class="muted small">Sources: {% for s in post.sources %}<a href="{{ s.url }}">{{ s.title or (s.url|host) }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+  <div class="pager"><div>{% if prev %}<a href="{{ prev.href }}">&larr; {{ prev.title }}</a>{% endif %}</div><div>{% if next %}<a href="{{ next.href }}">{{ next.title }} &rarr;</a>{% endif %}</div></div>
+</article>
+{% elif kind == "directory" %}
+<div class="wrap">
+  <div class="page-head">{% if site.tagline %}<div class="eyebrow">{{ site.tagline }}</div>{% endif %}<h1>{{ page.title or site.title }}</h1>{% if intro %}<div class="lede">{{ intro|rich }}</div>{% endif %}</div>
+  <div class="toolbar">
+    <input class="search" id="q" type="search" placeholder="Search {{ items|length }} {{ noun or 'items' }}…" aria-label="Search">
+    {% if sort_options %}<select class="sort" id="sort" aria-label="Sort">{% for o in sort_options %}<option value="{{ o.key }}">{{ o.label }}</option>{% endfor %}</select>{% endif %}
+  </div>
+  {% for f in filters or [] %}<div class="toolbar" data-filter="{{ f.key }}"><span class="muted small">{{ f.label }}:</span><button class="chip on" type="button" data-value="">All</button>{% for v in f.options %}<button class="chip" type="button" data-value="{{ v }}">{{ v }}</button>{% endfor %}</div>{% endfor %}
+  <div class="cards" id="cards">
+  {% for it in items %}
+    <{{ "a" if it.href else "div" }} class="card"{% if it.href %} href="{{ it.href }}"{% endif %} data-text="{{ it.search_text }}"{% for f in filters or [] %} data-{{ f.key }}="{{ it.facets[f.key] if it.facets else '' }}"{% endfor %}{% for o in sort_options or [] %} data-sort-{{ o.key }}="{{ it.sort[o.key] if it.sort else '' }}"{% endfor %}>
+      {% if it.image %}<img src="{{ it.image }}" alt="" loading="lazy">{% endif %}
+      <div class="body">
+        <div class="top"><h3>{% if it.rank %}<span class="rank">#{{ it.rank }}</span>{% endif %}{{ it.title }}</h3>{% if it.score_label %}<span class="score">{{ it.score_label }}</span>{% elif it.badge %}<span class="badge">{{ it.badge }}</span>{% endif %}</div>
+        {% if it.subtitle %}<div class="muted small">{{ it.subtitle }}</div>{% endif %}
+        {% if it.summary %}<div>{{ it.summary|rich }}</div>{% endif %}
+        {{ tags_list(it.tags) }}
+        {% if it.fields %}<div class="fields">{% for f in it.fields %}<div class="f"><div class="l">{{ f.label }}</div><div class="v">{{ f.value }}</div></div>{% endfor %}</div>{% endif %}
+      </div>
+    </{{ "a" if it.href else "div" }}>
+  {% endfor %}
+  </div>
+  <p class="empty" id="empty">Nothing matches those filters.</p>
+</div>
+{% elif kind == "detail" %}
+<div class="wrap"><div class="detail">
+  <div>{% if item.image %}<img src="{{ item.image }}" alt="">{% endif %}<div class="prose" style="margin-top:22px">{{ item.body|md }}</div></div>
+  <div><div class="muted small"><a href="{{ r }}index.html">&larr; All {{ noun or 'items' }}</a></div>
+    <h1 style="margin-top:14px">{% if item.rank %}<span class="rank">#{{ item.rank }}</span>{% endif %}{{ item.title }}</h1>
+    {% if item.subtitle %}<p class="lede">{{ item.subtitle }}</p>{% endif %}
+    {% if item.badge %}<p><span class="badge">{{ item.badge }}</span></p>{% endif %}
+    {{ tags_list(item.tags) }}
+    {% if item.fields %}<div class="fields" style="margin-top:20px">{% for f in item.fields %}<div class="f"><div class="l">{{ f.label }}</div><div class="v">{{ f.value }}</div></div>{% endfor %}</div>{% endif %}
+    {% if item.url %}<p style="margin-top:24px"><a class="btn" href="{{ item.url }}" rel="noopener">Visit &rarr;</a></p>{% endif %}
+  </div>
+</div></div>
+{% elif kind == "landing" %}
+{% set d = doc or {} %}
+<section class="hero"><div class="wrap">
+  {% if d.hero and d.hero.eyebrow %}<div class="eyebrow">{{ d.hero.eyebrow }}</div>{% endif %}
+  <h1>{{ (d.hero and d.hero.headline) or site.title }}</h1>
+  {% if d.hero and d.hero.subhead %}<p class="lede">{{ d.hero.subhead }}</p>{% endif %}
+  <div class="ctas">{% if d.hero and d.hero.cta %}<a class="btn" href="{{ d.hero.cta.href }}">{{ d.hero.cta.label }}</a>{% endif %}{% if d.hero and d.hero.secondary %}<a class="btn ghost" href="{{ d.hero.secondary.href }}">{{ d.hero.secondary.label }}</a>{% endif %}</div>
+  {% if d.hero and d.hero.image %}<img src="{{ d.hero.image }}" alt="">{% endif %}
+</div></section>
+{% if d.stats %}<div class="wrap stats">{% for s in d.stats %}<div class="stat center"><div class="v">{{ s.value }}</div><div class="l">{{ s.label }}</div></div>{% endfor %}</div>{% endif %}
+{% if d.features %}<section class="band"><div class="wrap center">{% if d.features_title %}<h2>{{ d.features_title }}</h2>{% endif %}{% if d.features_intro %}<p class="lede">{{ d.features_intro }}</p>{% endif %}
+  <div class="features" style="text-align:left">{% for f in d.features %}<div class="feature">{% if f.icon %}<div class="icon">{{ f.icon }}</div>{% endif %}<h3>{{ f.title }}</h3><p>{{ f.body|rich }}</p></div>{% endfor %}</div></div></section>{% endif %}
+{% for s in d.sections or [] %}<section class="section"><div class="wrap narrow"><h2>{{ s.heading }}</h2><div class="prose">{{ s.body|md }}</div></div></section>{% endfor %}
+{% if d.testimonials %}<section class="section"><div class="wrap"><div class="quotes">{% for t in d.testimonials %}<div class="quote"><p>&ldquo;{{ t.quote }}&rdquo;</p><div class="who">{{ t.name }}</div>{% if t.role %}<div class="role">{{ t.role }}</div>{% endif %}</div>{% endfor %}</div></div></section>{% endif %}
+{% if d.form %}<section class="band" id="{{ d.form.id or 'signup' }}"><div class="wrap">
+  <div class="center"><h2>{{ d.form.title or "Sign up" }}</h2>{% if d.form.intro %}<p class="lede">{{ d.form.intro }}</p>{% endif %}</div>
+  <form class="form-card" method="post"{% if d.form.action %} action="{{ d.form.action }}"{% endif %}><div class="form-grid">
+  {% for fld in d.form.fields or [] %}
+    <div class="{{ 'full' if fld.type == 'textarea' or fld.full else '' }}">
+    {% if fld.type == "checkbox" %}<label class="check"><input type="checkbox" name="{{ fld.name }}"{% if fld.required %} required{% endif %}> {{ fld.label }}</label>
+    {% else %}<label for="f-{{ fld.name }}">{{ fld.label }}{% if fld.required %} *{% endif %}</label>
+      {% if fld.type == "textarea" %}<textarea id="f-{{ fld.name }}" name="{{ fld.name }}"{% if fld.required %} required{% endif %}></textarea>
+      {% elif fld.type == "select" %}<select class="in" id="f-{{ fld.name }}" name="{{ fld.name }}"{% if fld.required %} required{% endif %}>{% for o in fld.options or [] %}<option>{{ o }}</option>{% endfor %}</select>
+      {% else %}<input id="f-{{ fld.name }}" name="{{ fld.name }}" type="{{ fld.type if fld.type in ['email','tel','number','date'] else 'text' }}"{% if fld.required %} required{% endif %}>{% endif %}
+    {% endif %}</div>
+  {% endfor %}
+  <div class="full"><button class="btn" type="submit"{% if not d.form.action %} disabled title="Set form.action to a form endpoint"{% endif %}>{{ d.form.submit_label or "Submit" }}</button>
+  {% if d.form.note %}<p class="muted small" style="margin:10px 0 0">{{ d.form.note }}</p>{% endif %}</div>
+  </div></form>
+</div></section>{% endif %}
+{% if d.faq %}<section class="section"><div class="wrap narrow"><h2>{{ d.faq_title or "Questions" }}</h2><div class="faq">{% for q in d.faq %}<details><summary>{{ q.q }}</summary><p>{{ q.a|rich }}</p></details>{% endfor %}</div></div></section>{% endif %}
+{% if d.cta %}<div class="wrap"><div class="cta-band"><h2>{{ d.cta.headline }}</h2>{% if d.cta.body %}<p>{{ d.cta.body }}</p>{% endif %}{% if d.cta.label %}<a class="btn" href="{{ d.cta.href }}">{{ d.cta.label }}</a>{% endif %}</div></div>{% endif %}
+{% elif kind == "changelog" %}
+<div class="wrap narrow">
+  <div class="page-head">{% if site.tagline %}<div class="eyebrow">{{ site.tagline }}</div>{% endif %}<h1>{{ page.title or "Changelog" }}</h1>{% if intro %}<div class="lede">{{ intro|rich }}</div>{% endif %}</div>
+  <div class="timeline">
+  {% for e in entries %}
+    <section class="release" id="{{ e.anchor }}"><div><div class="ver">{{ e.version }}</div><div class="date">{{ e.date_label }}</div></div>
+      <div>{% if e.title %}<h3>{{ e.title }}</h3>{% endif %}{% if e.summary %}<p class="muted">{{ e.summary|rich }}</p>{% endif %}
+      {% for ch in e.changes %}<div class="change"><span class="ctype {{ ch.type if ch.type in ['added','fixed','changed','removed','security'] else 'other' }}">{{ ch.type }}</span><span>{{ ch.text|rich }}</span></div>{% endfor %}</div>
+    </section>
+  {% endfor %}
+  </div>
+</div>
+{% elif kind == "map" %}
+<div class="wrap">
+  <div class="page-head">{% if site.tagline %}<div class="eyebrow">{{ site.tagline }}</div>{% endif %}<h1>{{ page.title or site.title }}</h1>{% if intro %}<div class="lede">{{ intro|rich }}</div>{% endif %}</div>
+  <div class="mapwrap"><div id="map" role="region" aria-label="Map"></div>
+    <div class="plist">{% for p in points %}<div class="pitem" data-i="{{ loop.index0 }}"><h3><span class="dot" style="background:{{ p.color or 'var(--accent)' }}"></span>{{ p.title }}</h3>{% if p.subtitle %}<p>{{ p.subtitle }}</p>{% endif %}</div>{% endfor %}</div>
+  </div>
+  <script type="application/json" id="points">{{ points|json }}</script>
+</div>
+{% endif %}
+</main>
+<footer class="site-foot"><div class="wrap"><div>{% if site.footer %}{{ site.footer|rich }}{% else %}&copy; {{ site.title }}{% endif %}</div>{% if generated_at %}<div>Updated {{ generated_at }}</div>{% endif %}</div></footer>
+{% if kind == "map" %}<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>{% endif %}
+{% if kind == "directory" or kind == "map" or theme_toggle %}
+<script>
+(function () {
+  var btn = document.getElementById("theme-btn");
+  if (btn) btn.addEventListener("click", function () {
+    var root = document.documentElement;
+    var cur = root.getAttribute("data-theme") ||
+      ({{ "true" if theme == "auto" else "false" }} && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "{{ base }}");
+    var next = cur === "dark" ? "light" : "dark";
+    root.setAttribute("data-theme", next);
+    try { localStorage.setItem("site-theme", next); } catch (e) {}
+  });
+  var cards = document.getElementById("cards");
+  if (cards) {
+    var q = document.getElementById("q"), sort = document.getElementById("sort"), empty = document.getElementById("empty");
+    var active = {};
+    var apply = function () {
+      var term = (q.value || "").toLowerCase().trim(), shown = 0;
+      Array.prototype.forEach.call(cards.children, function (el) {
+        var ok = !term || (el.getAttribute("data-text") || "").indexOf(term) !== -1;
+        Object.keys(active).forEach(function (k) {
+          if (active[k] && ("|" + (el.getAttribute("data-" + k) || "") + "|").indexOf("|" + active[k] + "|") === -1) ok = false;
+        });
+        el.style.display = ok ? "" : "none"; if (ok) shown++;
+      });
+      empty.style.display = shown ? "none" : "block";
+    };
+    q.addEventListener("input", apply);
+    document.querySelectorAll("[data-filter]").forEach(function (bar) {
+      bar.addEventListener("click", function (ev) {
+        var b = ev.target.closest(".chip"); if (!b) return;
+        bar.querySelectorAll(".chip").forEach(function (x) { x.classList.remove("on"); }); b.classList.add("on");
+        active[bar.getAttribute("data-filter")] = b.getAttribute("data-value"); apply();
+      });
+    });
+    if (sort) sort.addEventListener("change", function () {
+      var k = sort.value, els = Array.prototype.slice.call(cards.children);
+      els.sort(function (a, b) {
+        var x = a.getAttribute("data-sort-" + k) || "", y = b.getAttribute("data-sort-" + k) || "";
+        var nx = parseFloat(x), ny = parseFloat(y);
+        if (!isNaN(nx) && !isNaN(ny)) return k.indexOf("asc") !== -1 ? nx - ny : ny - nx;
+        return x.localeCompare(y);
+      });
+      els.forEach(function (el) { cards.appendChild(el); });
+    });
+  }
+  var mapEl = document.getElementById("map");
+  if (mapEl && window.L) {
+    var pts = JSON.parse(document.getElementById("points").textContent);
+    var map = L.map(mapEl, {scrollWheelZoom: false});
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 18, attribution: "&copy; OpenStreetMap contributors"}).addTo(map);
+    var accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
+    var markers = pts.map(function (p) {
+      var m = L.circleMarker([p.lat, p.lon], {radius: 8, color: "#fff", weight: 2, fillColor: p.color || accent, fillOpacity: .95}).addTo(map);
+      var box = document.createElement("div");
+      var h = document.createElement("strong"); h.textContent = p.title; box.appendChild(h);
+      if (p.subtitle) { var s = document.createElement("div"); s.textContent = p.subtitle; box.appendChild(s); }
+      if (p.body) { var t = document.createElement("div"); t.style.marginTop = "4px"; t.textContent = p.body; box.appendChild(t); }
+      if (p.url) { var a = document.createElement("a"); a.href = p.url; a.textContent = "Details"; a.rel = "noopener"; box.appendChild(a); }
+      m.bindPopup(box); return m;
+    });
+    if (markers.length) map.fitBounds(L.featureGroup(markers).getBounds().pad(0.15)); else map.setView([20, 0], 2);
+    document.querySelectorAll(".pitem").forEach(function (el) {
+      el.addEventListener("click", function () { var m = markers[+el.getAttribute("data-i")]; map.setView(m.getLatLng(), 12); m.openPopup(); });
+    });
+  }
+})();
+</script>
+{% endif %}
+</body>
+</html>

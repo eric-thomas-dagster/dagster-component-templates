@@ -1,0 +1,888 @@
+"""StaticSiteComponent -- build a small, good-looking static website from data, with the SAME design every run.
+
+One component, five page types (`site_type`):
+
+- `blog`      -- a blog / newsletter / research archive: index of posts + one page per post + RSS feed.
+- `directory` -- a searchable, filterable card grid (vendors, listings, camps, restaurants, rankings), optional
+                 detail page per item.
+- `landing`   -- a landing page: hero, stats, features, sections, testimonials, FAQ, call to action and an optional
+                 sign-up / registration form that posts to a form endpoint you own (Formspree, Tally, a webhook ...).
+- `changelog` -- releases with typed changes (added / fixed / changed / removed / security) + RSS feed.
+- `map`       -- points on an interactive Leaflet map with a side list (incidents, listings, sites, wrecks).
+
+Content comes from an upstream DataFrame (one row per post / item / change / point; map columns with `columns`)
+and/or a document asset (dict or JSON, e.g. an agentic_pipeline `op: extract` step) -- the LLM writes words,
+never HTML. The template is fixed (published next to this file as template.html.j2, in syntax both Jinja2 and
+Nunjucks render, so the DCC agent can preview it), styled with theme / accent / colors / font_family / custom_css,
+or replaced by your own copy via template_url. Writes index.html (+ pages), feed.xml, sitemap.xml and data.json
+into output_dir and returns {output_dir, index_path, files, pages} -- wire it to static_site_publish to host it.
+"""
+import datetime as _dt
+import html as _html
+import json
+import os
+import re
+from typing import Any, Dict, List, Literal, Optional
+
+import dagster as dg
+from pydantic import Field, model_validator
+
+COLOR_KEYS = ("accent", "bg", "surface", "card", "border", "text", "muted")
+DEFAULT_COLUMNS = {
+    "title": "title", "subtitle": "subtitle", "summary": "summary", "body": "body", "image": "image", "url": "url",
+    "date": "date", "author": "author", "tags": "tags", "badge": "badge", "score": "score", "slug": "slug",
+    "lat": "lat", "lon": "lon", "color": "color", "version": "version", "type": "type", "text": "text",
+}
+
+
+class NavLink(dg.Model):
+    label: str = Field(description="Link text.")
+    href: str = Field(description="URL or relative path.")
+
+
+# ---------------------------------------------------------------------------- helpers
+
+def _safe_url(u: Any) -> Optional[str]:
+    """http(s), mailto, data:image, or a relative path; anything else (javascript:, ...) is dropped."""
+    if u is None:
+        return None
+    s = str(u).strip()
+    if not s or s.lower() in ("nan", "none"):
+        return None
+    if re.match(r"^(https?:|mailto:|data:image/)", s, re.I):
+        return s
+    if ":" in s.split("/")[0]:
+        return None
+    return s
+
+
+def _inline(text: str) -> str:
+    out = _html.escape(text)
+    out = re.sub(r"`([^`]+)`", r"<code>\1</code>", out)
+    out = re.sub(r"!\[([^\]]*)\]\((https?://[^)\s]+)\)", r'<img src="\2" alt="\1" loading="lazy">', out)
+    out = re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+|mailto:[^)\s]+)\)", r'<a href="\2">\1</a>', out)
+    out = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", out)
+    out = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", r"<em>\1</em>", out)
+    return out
+
+
+def rich(text: Any) -> str:
+    """Inline markdown (**bold**, *italic*, `code`, links), line breaks; everything else escaped."""
+    if text is None:
+        return ""
+    return _inline(str(text)).replace("\n", "<br>")
+
+
+def md(text: Any) -> str:
+    """Small, safe markdown: #/##/### headings, paragraphs, - and 1. lists, > quotes, plus rich() inline marks."""
+    if text is None:
+        return ""
+    out: List[str] = []
+    para: List[str] = []
+    lst: Optional[str] = None
+    quote: List[str] = []
+
+    def flush():
+        nonlocal lst
+        if para:
+            out.append("<p>" + "<br>".join(_inline(p) for p in para) + "</p>")
+            para.clear()
+        if quote:
+            out.append("<blockquote><p>" + "<br>".join(_inline(q) for q in quote) + "</p></blockquote>")
+            quote.clear()
+        if lst:
+            out.append(f"</{lst}>")
+            lst = None
+
+    for raw in str(text).replace("\r\n", "\n").split("\n"):
+        line = raw.rstrip()
+        if not line.strip():
+            flush()
+            continue
+        h = re.match(r"^(#{1,3})\s+(.*)$", line)
+        ul = re.match(r"^\s*[-*]\s+(.*)$", line)
+        ol = re.match(r"^\s*\d+[.)]\s+(.*)$", line)
+        q = re.match(r"^>\s?(.*)$", line)
+        if h:
+            flush()
+            level = len(h.group(1)) + 1
+            out.append(f"<h{level}>{_inline(h.group(2))}</h{level}>")
+        elif ul or ol:
+            kind = "ul" if ul else "ol"
+            if para or quote or (lst and lst != kind):
+                flush()
+            if not lst:
+                out.append(f"<{kind}>")
+                lst = kind
+            out.append(f"<li>{_inline((ul or ol).group(1))}</li>")
+        elif q:
+            if para or lst:
+                flush()
+            quote.append(q.group(1))
+        else:
+            if lst or quote:
+                flush()
+            para.append(line.strip())
+    flush()
+    return "\n".join(out)
+
+
+def slugify(text: Any, taken: Optional[set] = None) -> str:
+    s = re.sub(r"[^a-z0-9]+", "-", str(text or "").lower()).strip("-")[:70] or "item"
+    if taken is not None:
+        base, i = s, 2
+        while s in taken:
+            s, i = f"{base}-{i}", i + 1
+        taken.add(s)
+    return s
+
+
+def _blank(v: Any) -> bool:
+    return v is None or (isinstance(v, float) and v != v) or (isinstance(v, str) and not v.strip())
+
+
+def _to_date(v: Any) -> Optional[_dt.datetime]:
+    if _blank(v):
+        return None
+    if isinstance(v, _dt.datetime):
+        return v
+    if isinstance(v, _dt.date):
+        return _dt.datetime(v.year, v.month, v.day)
+    try:
+        import pandas as pd
+        t = pd.to_datetime(v, errors="coerce")
+        return None if pd.isna(t) else t.to_pydatetime()
+    except Exception:
+        return None
+
+
+def _date_label(v: Any) -> str:
+    d = _to_date(v)
+    return f"{d:%b} {d.day}, {d.year}" if d else ("" if _blank(v) else str(v))
+
+
+def _tags(v: Any) -> List[str]:
+    if _blank(v):
+        return []
+    if isinstance(v, (list, tuple)):
+        return [str(t).strip() for t in v if not _blank(t)]
+    if hasattr(v, "tolist"):
+        return _tags(v.tolist())
+    return [t.strip() for t in re.split(r"[,;|]", str(v)) if t.strip()]
+
+
+def _fmt(v: Any) -> str:
+    if _blank(v):
+        return ""
+    if isinstance(v, bool):
+        return "Yes" if v else "No"
+    if isinstance(v, int):
+        return f"{v:,}"
+    if isinstance(v, float):
+        return f"{v:,.0f}" if v.is_integer() and abs(v) >= 1000 else f"{v:,.2f}".rstrip("0").rstrip(".")
+    return str(v)
+
+
+def _records(df: Any) -> List[Dict[str, Any]]:
+    if df is None:
+        return []
+    if hasattr(df, "to_dict"):
+        return df.to_dict(orient="records")
+    if isinstance(df, list):
+        return [dict(r) for r in df]
+    raise ValueError(f"upstream_asset_key must be a DataFrame or list of dicts, got {type(df).__name__}")
+
+
+def _strip_fences(text: str) -> str:
+    m = re.search(r"```(?:json)?\s*(.*?)```", text, re.S)
+    return m.group(1) if m else text
+
+
+def parse_document(value: Any) -> Dict[str, Any]:
+    """A site document from a dict, JSON text, or an agentic_pipeline step output ({"text": ..., "extracted": ...})."""
+    if value is None:
+        return {}
+    if hasattr(value, "to_dict") and hasattr(value, "columns"):
+        raise ValueError("content_asset_key points at a DataFrame; use upstream_asset_key for rows")
+    if isinstance(value, dict):
+        if isinstance(value.get("extracted"), dict):
+            return value["extracted"]
+        if "text" in value and len(value) <= 3 and isinstance(value["text"], str):
+            return parse_document(value["text"])
+        return value
+    if isinstance(value, str):
+        text = _strip_fences(value).strip()
+        start, end = text.find("{"), text.rfind("}")
+        if start == -1 or end <= start:
+            return {"body": text} if text else {}
+        doc = json.loads(text[start:end + 1])
+        if not isinstance(doc, dict):
+            raise ValueError("content JSON must be an object")
+        return doc
+    raise ValueError(f"unsupported content type {type(value).__name__}")
+
+
+def fetch_template(url: str, token_env_var: Optional[str] = None) -> str:
+    """Download a template (e.g. a raw.githubusercontent.com URL); a token in token_env_var is sent as a Bearer header."""
+    import urllib.request
+    if not url.startswith("https://"):
+        raise ValueError("template_url must be an https:// URL")
+    req = urllib.request.Request(url, headers={"User-Agent": "dagster-static-site"})
+    token = os.environ.get(token_env_var) if token_env_var else None
+    if token_env_var and not token:
+        raise RuntimeError(f"template_url needs a token in env var {token_env_var}")
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
+    with urllib.request.urlopen(req, timeout=30) as r:  # noqa: S310 -- https only, checked above
+        return r.read().decode("utf-8")
+
+
+def make_env():
+    try:
+        import jinja2
+    except ImportError as exc:
+        raise ImportError("jinja2 is required for static_site: pip install jinja2") from exc
+    from markupsafe import Markup
+    env = jinja2.Environment(autoescape=True)
+    env.filters["md"] = lambda v: Markup(md(v))
+    env.filters["rich"] = lambda v: Markup(rich(v))
+    env.filters["host"] = lambda u: re.sub(r"^https?://(www\.)?", "", str(u)).split("/")[0]
+    env.filters["json"] = lambda v: Markup(json.dumps(v, default=str).replace("</", "<\\/"))
+    return env
+
+
+# ---------------------------------------------------------------------------- the component
+
+class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
+    """Build a static website (blog, directory, landing page, changelog or map) from data with a fixed, styled template."""
+
+    asset_name: str = Field(description="Name of the asset this component creates.")
+    site_type: Literal["blog", "directory", "landing", "changelog", "map"] = Field(
+        description="blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS) or map (Leaflet).")
+    output_dir: str = Field(description="Folder to write the site into (index.html, pages, feed.xml, sitemap.xml, data.json).")
+    upstream_asset_key: Optional[str] = Field(
+        default=None, description="DataFrame (or list of dicts) with one row per post / item / change / point.")
+    content_asset_key: Optional[str] = Field(
+        default=None, description="Document asset (dict / JSON / agentic_pipeline op: extract): landing page content, posts, entries, "
+                                  "points, or intro text. Shapes are in the README.")
+    columns: Optional[Dict[str, str]] = Field(
+        default=None, description="Map page fields to your column names, e.g. {title: name, image: photo_url, lat: latitude}. "
+                                  "Fields: title, subtitle, summary, body, image, url, date, author, tags, badge, score, slug, lat, lon, color, version, type, text.")
+    site_title: str = Field(default="My site", description="Site name in the header and browser tab.")
+    tagline: Optional[str] = Field(default=None, description="Small line above page titles.")
+    page_title: Optional[str] = Field(default=None, description="Heading of the main page (defaults to the site title).")
+    intro: Optional[str] = Field(default=None, description="Intro text under the heading (markdown; the document's intro wins).")
+    nav: Optional[List[NavLink]] = Field(default=None, description="Header links: [{label, href}].")
+    footer: Optional[str] = Field(default=None, description="Footer text (markdown links allowed).")
+    logo_url: Optional[str] = Field(default=None, description="Logo image URL shown next to the site title.")
+    base_url: Optional[str] = Field(
+        default=None, description="Public URL of the site, e.g. https://acme.github.io/news/ -- used for absolute links in feed.xml and sitemap.xml.")
+    noun: Optional[str] = Field(default=None, description="directory: what the items are, e.g. 'camps' ('Search 42 camps…').")
+    filters: Optional[List[str]] = Field(default=None, description="directory: columns to offer as filter chips, e.g. [category, city].")
+    sort_by: Optional[List[str]] = Field(default=None, description="directory: columns offered in the sort menu (numbers sort high to low).")
+    fields: Optional[List[str]] = Field(default=None, description="directory/map: extra columns shown on each card as label/value.")
+    rank_by: Optional[str] = Field(default=None, description="directory: rank items by this column, highest first, and show #1, #2 ... (leaderboards).")
+    detail_pages: bool = Field(default=False, description="directory: write a page per item (items/<slug>.html) and link cards to it.")
+    max_items: int = Field(default=500, description="Most rows / posts / points rendered.")
+    keep_posts: bool = Field(
+        default=True, description="blog: remember posts across runs in output_dir/posts.json, so a weekly post builds up an archive. "
+                                  "Keep output_dir on persistent storage for this.")
+    theme: Literal["light", "dark", "auto"] = Field(default="light", description="Color theme; auto follows each visitor's system setting.")
+    theme_toggle: bool = Field(default=False, description="Add a light/dark switch to the header (choice saved per browser).")
+    accent: str = Field(default="#4f46e5", description="Accent color (CSS hex).")
+    colors: Optional[Dict[str, str]] = Field(default=None, description="Override colors: accent, bg, surface, card, border, text, muted.")
+    font_family: Optional[str] = Field(default=None, description="CSS font-family, e.g. 'Georgia, serif'.")
+    custom_css: Optional[str] = Field(default=None, description="Extra CSS appended to the built-in styles.")
+    template_url: Optional[str] = Field(
+        default=None, description="Fetch the template from this https URL every run (e.g. a raw GitHub link to your copy of template.html.j2).")
+    template_token_env_var: Optional[str] = Field(
+        default=None, description="template_url in a private repo: env var with a token sent as a Bearer header.",
+        json_schema_extra={"ui:widget": "env_var"})
+    timezone: str = Field(default="UTC", description="IANA timezone for the 'Updated' stamp.")
+    group_name: Optional[str] = Field(default=None, description="Asset group name.")
+    description: Optional[str] = Field(default=None, description="Asset description.")
+
+    @model_validator(mode="after")
+    def _check(self):
+        if not (self.upstream_asset_key or self.content_asset_key):
+            raise ValueError("set upstream_asset_key (rows) and/or content_asset_key (document)")
+        if self.template_url and not self.template_url.startswith("https://"):
+            raise ValueError("template_url must be an https:// URL")
+        bad = sorted(set(self.colors or {}) - set(COLOR_KEYS))
+        if bad:
+            raise ValueError(f"unknown colors {bad}; use {list(COLOR_KEYS)}")
+        bad = sorted(set(self.columns or {}) - set(DEFAULT_COLUMNS))
+        if bad:
+            raise ValueError(f"unknown columns keys {bad}; use {list(DEFAULT_COLUMNS)}")
+        for name in ("font_family", "custom_css"):
+            if "<" in (getattr(self, name) or ""):
+                raise ValueError(f"{name} can't contain '<'")
+        return self
+
+    @classmethod
+    def get_form_config(cls):
+        from dagster.components.resolved.form_config import ComponentFormConfig
+        return ComponentFormConfig(label="Static Site", editable=True)
+
+    # -- data shaping ---------------------------------------------------------------------------------------------
+
+    def _col(self, field: str) -> str:
+        return (self.columns or {}).get(field, DEFAULT_COLUMNS[field])
+
+    def _get(self, row: Dict[str, Any], field: str) -> Any:
+        v = row.get(self._col(field), row.get(field))
+        return None if _blank(v) else v
+
+    def _now(self) -> _dt.datetime:
+        try:
+            from zoneinfo import ZoneInfo
+            return _dt.datetime.now(ZoneInfo(self.timezone))
+        except Exception:
+            return _dt.datetime.now(_dt.timezone.utc)
+
+    def _post(self, row: Dict[str, Any], taken: set) -> Dict[str, Any]:
+        title = str(self._get(row, "title") or "Untitled")
+        date = self._get(row, "date")
+        slug = slugify(self._get(row, "slug") or (f"{_to_date(date):%Y-%m-%d}-{title}" if _to_date(date) else title), taken)
+        sources = row.get("sources") if isinstance(row.get("sources"), list) else []
+        return {"title": title, "slug": slug, "href": f"posts/{slug}.html", "date": str(date or ""), "date_label": _date_label(date),
+                "author": self._get(row, "author"), "summary": self._get(row, "summary"), "body": self._get(row, "body") or "",
+                "image": _safe_url(self._get(row, "image")), "tags": _tags(self._get(row, "tags")),
+                "sources": [{"title": s.get("title"), "url": _safe_url(s.get("url"))} for s in sources if isinstance(s, dict) and _safe_url(s.get("url"))]}
+
+    def _item(self, row: Dict[str, Any], taken: set) -> Dict[str, Any]:
+        title = str(self._get(row, "title") or "Untitled")
+        slug = slugify(self._get(row, "slug") or title, taken)
+        url = _safe_url(self._get(row, "url"))
+        score = self._get(row, "score")
+        tags = _tags(self._get(row, "tags"))
+        fields = [{"label": c.replace("_", " ").title(), "value": _fmt(row.get(c))} for c in (self.fields or []) if not _blank(row.get(c))]
+        facets = {f: "|".join(_tags(row.get(f))) for f in (self.filters or [])}
+        sort = {s: ("" if _blank(row.get(s)) else str(row.get(s))) for s in (self.sort_by or [])}
+        text = " ".join(str(x) for x in [title, self._get(row, "subtitle") or "", self._get(row, "summary") or "", " ".join(tags),
+                                          " ".join(f["value"] for f in fields)]).lower()
+        return {"title": title, "slug": slug, "subtitle": self._get(row, "subtitle"), "summary": self._get(row, "summary"),
+                "body": self._get(row, "body") or self._get(row, "summary") or "", "image": _safe_url(self._get(row, "image")),
+                "url": url, "href": f"items/{slug}.html" if self.detail_pages else url, "badge": self._get(row, "badge"),
+                "score": score, "score_label": _fmt(score), "tags": tags, "fields": fields, "facets": facets, "sort": sort,
+                "search_text": text}
+
+    def _point(self, row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        try:
+            lat, lon = float(self._get(row, "lat")), float(self._get(row, "lon"))
+        except (TypeError, ValueError):
+            return None
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            return None
+        color = self._get(row, "color")
+        fields = "; ".join(f"{c.replace('_', ' ').title()}: {_fmt(row.get(c))}" for c in (self.fields or []) if not _blank(row.get(c)))
+        body = " ".join(str(x) for x in [self._get(row, "summary") or "", fields] if x).strip()
+        return {"title": str(self._get(row, "title") or "Untitled"), "subtitle": self._get(row, "subtitle"), "body": body or None,
+                "lat": lat, "lon": lon, "url": _safe_url(self._get(row, "url")),
+                "color": str(color) if color and re.match(r"^#[0-9a-fA-F]{3,8}$|^[a-z]+$", str(color)) else None}
+
+    def _entries(self, rows: List[Dict[str, Any]], doc: Dict[str, Any]) -> List[Dict[str, Any]]:
+        entries: Dict[str, Dict[str, Any]] = {}
+        for e in doc.get("entries") or []:
+            entries[str(e.get("version") or e.get("title") or len(entries))] = {
+                "version": str(e.get("version") or ""), "date": e.get("date"), "title": e.get("title"), "summary": e.get("summary"),
+                "changes": [{"type": str(c.get("type") or "other").lower(), "text": c.get("text")} for c in e.get("changes") or []]}
+        for row in rows:
+            ver = str(self._get(row, "version") or "Unreleased")
+            e = entries.setdefault(ver, {"version": ver, "date": self._get(row, "date"), "title": self._get(row, "title"),
+                                         "summary": None, "changes": []})
+            text = self._get(row, "text") or self._get(row, "summary")
+            if text:
+                e["changes"].append({"type": str(self._get(row, "type") or "other").lower(), "text": text})
+        out = list(entries.values())
+        out.sort(key=lambda e: (_to_date(e["date"]) or _dt.datetime.min), reverse=True)
+        taken: set = set()
+        for e in out:
+            e["date_label"] = _date_label(e["date"])
+            e["date"] = str(e["date"] or "")
+            e["anchor"] = slugify(e["version"] or e["title"], taken)
+        return out
+
+    # -- rendering ------------------------------------------------------------------------------------------------
+
+    def style(self) -> Dict[str, Any]:
+        return {"theme": self.theme, "theme_toggle": self.theme_toggle, "accent": self.accent, "colors": self.colors or {},
+                "font_family": self.font_family, "custom_css": self.custom_css}
+
+    def site(self, doc: Dict[str, Any]) -> Dict[str, Any]:
+        return {"title": doc.get("site_title") or self.site_title, "tagline": doc.get("tagline") or self.tagline,
+                "nav": [n.model_dump() for n in (self.nav or [])], "footer": doc.get("footer") or self.footer,
+                "logo_url": _safe_url(self.logo_url), "base_url": self.base_url}
+
+    def build_pages(self, rows: Any = None, content: Any = None, posts_archive: Optional[List[Dict[str, Any]]] = None,
+                    now: Optional[_dt.datetime] = None) -> Dict[str, Any]:
+        """{pages: [(path, context)], data, posts}: everything to render, without touching disk."""
+        doc = parse_document(content)
+        recs = _records(rows)[: self.max_items]
+        now = now or self._now()
+        common = {"site": self.site(doc), "generated_at": f"{now:%b} {now.day}, {now.year}",
+                  "intro": doc.get("intro") or self.intro, **self.style()}
+        page = {"title": doc.get("page_title") or self.page_title, "description": doc.get("description") or doc.get("intro") or self.intro}
+        pages: List[Any] = []
+        data: Dict[str, Any] = {"site_type": self.site_type, "generated_at": now.isoformat()}
+        posts: List[Dict[str, Any]] = []
+
+        if self.site_type == "blog":
+            taken: set = set()
+            new = [self._post(r, taken) for r in recs]
+            doc_posts = doc.get("posts") if isinstance(doc.get("posts"), list) else ([doc] if doc.get("body") and doc.get("title") else [])
+            new += [self._post(p, taken) for p in doc_posts]
+            by_slug = {p["slug"]: p for p in (posts_archive or [])}
+            by_slug.update({p["slug"]: p for p in new})
+            posts = sorted(by_slug.values(), key=lambda p: (_to_date(p.get("date")) or _dt.datetime.min, p["title"]), reverse=True)
+            posts = posts[: self.max_items]
+            pages.append(("index.html", {**common, "kind": "blog_index", "page": page, "posts": posts, "root": ""}))
+            for i, p in enumerate(posts):
+                prev_p = posts[i + 1] if i + 1 < len(posts) else None
+                next_p = posts[i - 1] if i > 0 else None
+                link = lambda q: {"title": q["title"], "href": f"{q['slug']}.html"} if q else None  # noqa: E731
+                pages.append((p["href"], {**common, "kind": "article", "root": "../", "post": p, "prev": link(prev_p), "next": link(next_p),
+                                          "page": {"title": p["title"], "description": p.get("summary")}}))
+            data["posts"] = [{k: p[k] for k in ("title", "slug", "date", "summary", "tags")} for p in posts]
+        elif self.site_type == "directory":
+            taken = set()
+            doc_items = doc.get("items") if isinstance(doc.get("items"), list) else []
+            items = [self._item(r, taken) for r in recs] + [self._item(r, taken) for r in doc_items]
+            if self.rank_by:
+                key = lambda it_row: it_row[1].get(self.rank_by)  # noqa: E731
+                pairs = list(zip(items, recs + doc_items))
+                pairs.sort(key=lambda p: (_blank(key(p)), -(float(key(p)) if not _blank(key(p)) else 0)))
+                items = [it for it, _ in pairs]
+                for n, it in enumerate(items, 1):
+                    it["rank"] = n
+            filters = []
+            for f in self.filters or []:
+                vals = sorted({v for it in items for v in (it["facets"].get(f) or "").split("|") if v})
+                if vals:
+                    filters.append({"key": slugify(f), "label": f.replace("_", " ").title(), "options": vals})
+                    for it in items:
+                        it["facets"][slugify(f)] = it["facets"].get(f, "")
+            sort_options = [{"key": slugify(s), "label": s.replace("_", " ").title()} for s in self.sort_by or []]
+            for it in items:
+                it["sort"] = {slugify(k): v for k, v in it["sort"].items()}
+            ctx = {**common, "kind": "directory", "page": page, "items": items, "filters": filters,
+                   "sort_options": sort_options, "noun": self.noun, "root": ""}
+            pages.append(("index.html", ctx))
+            if self.detail_pages:
+                for it in items:
+                    pages.append((it["href"], {**common, "kind": "detail", "item": it, "noun": self.noun, "root": "../",
+                                               "page": {"title": it["title"], "description": it.get("summary")}}))
+            data["items"] = [{k: it[k] for k in ("title", "slug", "subtitle", "url", "badge", "score", "tags")} for it in items]
+        elif self.site_type == "landing":
+            d = dict(doc)
+            form = d.get("form")
+            if isinstance(form, dict) and form.get("action") and not re.match(r"^https://", str(form["action"])):
+                raise ValueError("landing form.action must be an https:// URL (a form endpoint you own)")
+            pages.append(("index.html", {**common, "kind": "landing", "doc": d, "page": {"title": None, "description": (d.get("hero") or {}).get("subhead")},
+                                         "root": ""}))
+        elif self.site_type == "changelog":
+            entries = self._entries(recs, doc)
+            pages.append(("index.html", {**common, "kind": "changelog", "page": page, "entries": entries, "root": ""}))
+            data["entries"] = entries
+        else:  # map
+            doc_points = doc.get("points") if isinstance(doc.get("points"), list) else []
+            points = [p for p in (self._point(r) for r in recs + doc_points) if p]
+            pages.append(("index.html", {**common, "kind": "map", "page": page, "points": points, "root": ""}))
+            data["points"] = points
+        return {"pages": pages, "data": data, "posts": posts}
+
+    def feed_xml(self, built: Dict[str, Any]) -> Optional[str]:
+        """RSS 2.0 for blog posts or changelog entries (absolute links need base_url)."""
+        base = (self.base_url or "").rstrip("/") + "/" if self.base_url else ""
+        site = built["pages"][0][1]["site"]
+        esc = _html.escape
+        items = []
+        if self.site_type == "blog":
+            for p in built["posts"][:50]:
+                d = _to_date(p.get("date"))
+                items.append(f"<item><title>{esc(p['title'])}</title><link>{esc(base + p['href'])}</link><guid>{esc(base + p['href'])}</guid>"
+                             + (f"<pubDate>{d:%a, %d %b %Y 00:00:00 +0000}</pubDate>" if d else "")
+                             + f"<description>{esc(p.get('summary') or '')}</description></item>")
+        elif self.site_type == "changelog":
+            for e in built["data"]["entries"][:50]:
+                d = _to_date(e.get("date"))
+                text = "; ".join(f"{c['type']}: {c['text']}" for c in e["changes"])
+                items.append(f"<item><title>{esc(e['version'] + (' - ' + e['title'] if e.get('title') else ''))}</title>"
+                             f"<link>{esc(base + 'index.html#' + e['anchor'])}</link><guid>{esc(base + 'index.html#' + e['anchor'])}</guid>"
+                             + (f"<pubDate>{d:%a, %d %b %Y 00:00:00 +0000}</pubDate>" if d else "")
+                             + f"<description>{esc(text)}</description></item>")
+        else:
+            return None
+        return ('<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0"><channel>'
+                f"<title>{esc(site['title'])}</title><link>{esc(base or './')}</link><description>{esc(site.get('tagline') or site['title'])}</description>"
+                + "".join(items) + "</channel></rss>\n")
+
+    def write(self, rows: Any = None, content: Any = None, now: Optional[_dt.datetime] = None) -> Dict[str, Any]:
+        """Render and write every file; returns {output_dir, index_path, files, pages}. Usable without Dagster."""
+        os.makedirs(self.output_dir, exist_ok=True)
+        archive_path = os.path.join(self.output_dir, "posts.json")
+        archive = None
+        if self.site_type == "blog" and self.keep_posts and os.path.isfile(archive_path):
+            with open(archive_path, encoding="utf-8") as f:
+                archive = json.load(f)
+        built = self.build_pages(rows, content, archive, now)
+        env = make_env()
+        source = fetch_template(self.template_url, self.template_token_env_var) if self.template_url else SITE_TEMPLATE
+        template = env.from_string(source)
+        files: List[str] = []
+
+        def put(rel: str, text: str):
+            path = os.path.join(self.output_dir, *rel.split("/"))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+            files.append(rel)
+
+        for rel, ctx in built["pages"]:
+            put(rel, template.render(**ctx))
+        feed = self.feed_xml(built)
+        if feed:
+            put("feed.xml", feed)
+        if self.base_url:
+            base = self.base_url.rstrip("/") + "/"
+            urls = "".join(f"<url><loc>{_html.escape(base + rel)}</loc></url>" for rel, _ in built["pages"])
+            put("sitemap.xml", f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>\n')
+        put("data.json", json.dumps(built["data"], indent=2, default=str))
+        if self.site_type == "blog" and self.keep_posts:
+            put("posts.json", json.dumps(built["posts"], indent=2, default=str))
+        return {"output_dir": os.path.abspath(self.output_dir), "index_path": os.path.abspath(os.path.join(self.output_dir, "index.html")),
+                "files": files, "pages": len(built["pages"])}
+
+    def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        component = self
+        ins: Dict[str, dg.AssetIn] = {}
+        if self.upstream_asset_key:
+            ins["rows"] = dg.AssetIn(key=dg.AssetKey.from_user_string(self.upstream_asset_key))
+        if self.content_asset_key:
+            ins["content"] = dg.AssetIn(key=dg.AssetKey.from_user_string(self.content_asset_key))
+
+        @dg.asset(name=self.asset_name, ins=ins, group_name=self.group_name, kinds={"html"},
+                  description=self.description or f"Static {self.site_type} site rendered into {self.output_dir}.")
+        def _site(context: dg.AssetExecutionContext, **kwargs):
+            result = component.write(kwargs.get("rows"), kwargs.get("content"))
+            context.add_output_metadata({"index_path": dg.MetadataValue.path(result["index_path"]), "pages": result["pages"],
+                                         "files": dg.MetadataValue.json(result["files"])})
+            return result
+
+        return dg.Definitions(assets=[_site])
+
+    @classmethod
+    def get_description(cls) -> str:
+        return cls.__doc__ or ""
+
+
+SITE_TEMPLATE = r"""<!DOCTYPE html>
+{#- static_site built-in template: one file for every page type. Rendered by Jinja2 (the Dagster asset) and, unchanged,
+    by Nunjucks (the DCC agent's live preview): keep to syntax both share (no slices, no Python methods).
+    Filters: md (safe markdown), rich (inline), host, json.
+    Context: site{title,tagline,nav,footer,logo_url,base_url} kind page{title,description} theme theme_toggle accent colors
+    font_family custom_css preview_banner root (relative path to the site root, "" or "../")
+    kind = blog_index (posts) | article (post, prev, next) | directory (items, filters, sort_options, intro) | detail (item)
+         | landing (doc) | changelog (entries, intro) | map (points, intro). -#}
+{%- set themes = {
+  "light": {"bg": "#ffffff", "surface": "#f8fafc", "card": "#ffffff", "border": "#e2e8f0", "text": "#0f172a", "muted": "#64748b"},
+  "dark": {"bg": "#0b0f17", "surface": "#111723", "card": "#141b29", "border": "#232c3d", "text": "#e6e9ef", "muted": "#8f99ad"}
+} -%}
+{%- set base = "dark" if theme == "dark" else "light" -%}
+{%- set other = "light" if base == "dark" else "dark" -%}
+{%- set c = colors or {} -%}
+{%- set r = root or "" -%}
+{%- macro palette(p, o) -%}
+--bg:{{ o.bg or p.bg }};--surface:{{ o.surface or p.surface }};--card:{{ o.card or p.card }};--border:{{ o.border or p.border }};--text:{{ o.text or p.text }};--muted:{{ o.muted or p.muted }};
+{%- endmacro -%}
+{%- macro tags_list(tags) -%}{% if tags %}<div class="tags">{% for t in tags %}<span class="tag">{{ t }}</span>{% endfor %}</div>{% endif %}{%- endmacro -%}
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% if page and page.title and page.title != site.title %}{{ page.title }} · {% endif %}{{ site.title }}</title>
+{% if page and page.description %}<meta name="description" content="{{ page.description }}">{% endif %}
+{% if kind == "blog_index" or kind == "article" or kind == "changelog" %}<link rel="alternate" type="application/rss+xml" title="{{ site.title }}" href="{{ r }}feed.xml">{% endif %}
+{%- if theme_toggle %}
+<script>try{var s=localStorage.getItem("site-theme");if(s==="light"||s==="dark")document.documentElement.setAttribute("data-theme",s)}catch(e){}</script>
+{%- endif %}
+{% if kind == "map" %}<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">{% endif %}
+<style>
+:root{--accent:{{ c.accent or accent or "#4f46e5" }};--font:{{ (font_family or 'Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif')|safe }};{{ palette(themes[base], c) }}}
+html[data-theme="{{ other }}"]{ {{- palette(themes[other], {}) -}} }
+{% if theme == "auto" %}@media (prefers-color-scheme: dark){html:not([data-theme]){ {{- palette(themes["dark"], {}) -}} }}
+{% endif -%}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.65 var(--font);-webkit-font-smoothing:antialiased}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+img{max-width:100%;height:auto;display:block}
+.preview-banner{background:#f59e0b;color:#111;text-align:center;font:600 12px/1.4 var(--font);padding:6px 10px}
+.wrap{max-width:1120px;margin:0 auto;padding:0 22px}.narrow{max-width:720px}
+.nav{position:sticky;top:0;z-index:20;background:var(--bg);border-bottom:1px solid var(--border)}
+.nav .wrap{display:flex;align-items:center;gap:18px;height:60px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:750;color:var(--text);letter-spacing:-.01em;font-size:17px}
+.brand img{height:26px;width:auto}.brand:hover{text-decoration:none}
+.nav .links{margin-left:auto;display:flex;gap:18px;align-items:center;font-size:14.5px}.nav .links a{color:var(--muted)}.nav .links a:hover{color:var(--text);text-decoration:none}
+.theme-btn{background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:999px;padding:4px 11px;font:inherit;font-size:13px;cursor:pointer}
+.page-head{padding:56px 0 28px}.eyebrow{color:var(--accent);font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;margin-bottom:10px}
+h1{font-size:clamp(30px,4.2vw,46px);line-height:1.1;letter-spacing:-.025em;margin:0 0 12px;font-weight:780}
+.lede{color:var(--muted);font-size:19px;margin:0;max-width:680px}
+h2{font-size:26px;letter-spacing:-.015em;line-height:1.2;margin:0 0 12px}h3{font-size:18px;margin:0 0 6px}
+.muted{color:var(--muted)}.small{font-size:13.5px}
+.btn{display:inline-flex;align-items:center;gap:8px;background:var(--accent);color:#fff;border-radius:10px;padding:11px 18px;font-weight:650;font-size:15px;border:0;cursor:pointer}
+.btn:hover{text-decoration:none;filter:brightness(1.08)}.btn.ghost{background:transparent;color:var(--text);border:1px solid var(--border)}
+.tags{display:flex;flex-wrap:wrap;gap:6px}.tag{font-size:12px;padding:2px 9px;border-radius:999px;background:var(--surface);border:1px solid var(--border);color:var(--muted)}
+.prose{font-size:17.5px;line-height:1.75}.prose h2{font-size:24px;margin:36px 0 10px}.prose h3{font-size:19px;margin:28px 0 8px}
+.prose p{margin:0 0 18px}.prose ul,.prose ol{margin:0 0 18px;padding-left:24px}.prose li{margin:6px 0}
+.prose blockquote{margin:0 0 18px;padding:4px 18px;border-left:3px solid var(--accent);color:var(--muted)}
+.prose code{background:var(--surface);border:1px solid var(--border);border-radius:5px;padding:1px 5px;font-size:.9em}
+.prose img{border-radius:12px;margin:8px 0 18px}
+.posts{display:grid;gap:28px;padding-bottom:60px}
+.post-card{display:grid;grid-template-columns:240px 1fr;gap:24px;align-items:start;color:inherit}.post-card:hover{text-decoration:none}.post-card:hover h2{color:var(--accent)}
+.post-card.noimg{grid-template-columns:1fr}.post-card img{border-radius:12px;aspect-ratio:16/10;object-fit:cover;width:100%}
+.post-card h2{font-size:22px;margin:4px 0 8px;transition:color .15s}.post-card p{margin:0 0 10px;color:var(--muted)}
+@media (max-width:680px){.post-card{grid-template-columns:1fr}}
+.byline{color:var(--muted);font-size:14.5px;margin-top:14px}.hero-img{border-radius:16px;margin:0 0 34px;width:100%;aspect-ratio:2/1;object-fit:cover}
+.pager{display:flex;justify-content:space-between;gap:16px;border-top:1px solid var(--border);margin:40px 0 70px;padding-top:22px;font-size:15px}
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 22px}
+.search{flex:1 1 260px;padding:11px 14px;border-radius:10px;border:1px solid var(--border);background:var(--card);color:var(--text);font:inherit;font-size:15px}
+.chip{padding:6px 12px;border-radius:999px;border:1px solid var(--border);background:var(--card);color:var(--muted);font:inherit;font-size:13.5px;cursor:pointer}
+.chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+select.sort{padding:9px 10px;border-radius:10px;border:1px solid var(--border);background:var(--card);color:var(--text);font:inherit;font-size:14px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:18px;padding-bottom:70px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:16px;overflow:hidden;display:flex;flex-direction:column;transition:transform .15s,box-shadow .15s;color:inherit}
+a.card:hover{text-decoration:none;transform:translateY(-2px);box-shadow:0 10px 30px rgba(15,23,42,.10)}
+.card img{aspect-ratio:16/10;object-fit:cover;width:100%}.card .body{padding:16px 18px 18px;display:flex;flex-direction:column;gap:8px;flex:1}
+.card .top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}.card h3{font-size:18px;line-height:1.3}
+.rank{font-weight:800;color:var(--accent);margin-right:6px}.badge{font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;background:var(--surface);border:1px solid var(--border);white-space:nowrap}
+.score{font-weight:800;font-size:15px;color:var(--accent);white-space:nowrap}
+.fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;margin-top:auto;padding-top:6px}
+.f .l{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}.f .v{font-weight:650;font-size:14.5px}
+.empty{display:none;color:var(--muted);padding:30px 0 70px}
+.detail{display:grid;grid-template-columns:1.2fr 1fr;gap:36px;padding:44px 0 70px}.detail img{border-radius:16px}
+@media (max-width:820px){.detail{grid-template-columns:1fr}}
+.hero{padding:84px 0 64px;text-align:center}.hero .lede{margin:0 auto}.hero h1{font-size:clamp(34px,5.4vw,60px);max-width:900px;margin:0 auto 16px}
+.hero .ctas{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:28px}.hero img{margin:48px auto 0;border-radius:18px;box-shadow:0 20px 60px rgba(15,23,42,.18)}
+.stats{display:flex;flex-wrap:wrap;justify-content:center;gap:48px;padding:10px 0 50px}.stat .v{font-size:34px;font-weight:800;letter-spacing:-.02em}.stat .l{color:var(--muted);font-size:14px}
+.band{background:var(--surface);border-top:1px solid var(--border);border-bottom:1px solid var(--border);padding:64px 0}
+.section{padding:64px 0}.center{text-align:center}.center .lede{margin:0 auto 34px}
+.features{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px}
+.feature{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:22px}.feature .icon{font-size:26px;margin-bottom:10px}.feature p{margin:0;color:var(--muted)}
+.quotes{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px}.quote{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:22px}
+.quote p{margin:0 0 14px;font-size:17px}.quote .who{font-weight:650}.quote .role{color:var(--muted);font-size:14px}
+.faq details{border-bottom:1px solid var(--border);padding:16px 0}.faq summary{font-weight:650;cursor:pointer;font-size:17px}.faq p{color:var(--muted);margin:10px 0 0}
+.form-card{max-width:620px;margin:0 auto;background:var(--card);border:1px solid var(--border);border-radius:18px;padding:28px}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.form-grid .full{grid-column:1/-1}
+@media (max-width:560px){.form-grid{grid-template-columns:1fr}}
+label{display:block;font-size:14px;font-weight:600;margin-bottom:6px}
+input[type=text],input[type=email],input[type=tel],input[type=number],input[type=date],select.in,textarea{width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);font:inherit;font-size:15px}
+textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-weight:500}
+.cta-band{background:var(--accent);color:#fff;border-radius:22px;padding:48px 32px;text-align:center;margin:0 0 70px}.cta-band h2{color:#fff}.cta-band .btn{background:#fff;color:var(--accent)}
+.timeline{padding-bottom:70px}.release{display:grid;grid-template-columns:170px 1fr;gap:26px;padding:28px 0;border-top:1px solid var(--border)}
+@media (max-width:680px){.release{grid-template-columns:1fr;gap:8px}}
+.release .ver{font-weight:800;font-size:19px}.release .date{color:var(--muted);font-size:14px}.release h3{font-size:19px;margin-bottom:10px}
+.change{display:flex;gap:10px;align-items:baseline;margin:7px 0}.ctype{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;padding:2px 8px;border-radius:6px;min-width:74px;text-align:center}
+.ctype.added{background:#dcfce7;color:#166534}.ctype.fixed{background:#dbeafe;color:#1e40af}.ctype.changed{background:#fef3c7;color:#92400e}
+.ctype.removed{background:#fee2e2;color:#991b1b}.ctype.security{background:#ede9fe;color:#5b21b6}.ctype.other{background:var(--surface);color:var(--muted)}
+.mapwrap{display:grid;grid-template-columns:1fr 340px;gap:18px;padding-bottom:60px}#map{height:560px;border-radius:16px;border:1px solid var(--border);z-index:1}
+@media (max-width:860px){.mapwrap{grid-template-columns:1fr}#map{height:420px}}
+.plist{max-height:560px;overflow:auto;display:flex;flex-direction:column;gap:10px}.pitem{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px 14px;cursor:pointer}
+.pitem:hover{border-color:var(--accent)}.pitem h3{font-size:15.5px;margin:0 0 3px}.pitem p{margin:0;font-size:13.5px;color:var(--muted)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--accent);margin-right:6px}
+.site-foot{border-top:1px solid var(--border);padding:28px 0 40px;color:var(--muted);font-size:14px}.site-foot .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+{{ (custom_css or "")|safe }}
+</style>
+</head>
+<body>
+{% if preview_banner %}<div class="preview-banner">{{ preview_banner }}</div>{% endif %}
+<header class="nav"><div class="wrap">
+  <a class="brand" href="{{ r }}index.html">{% if site.logo_url %}<img src="{{ site.logo_url }}" alt="">{% endif %}{{ site.title }}</a>
+  <nav class="links">{% for n in site.nav or [] %}<a href="{{ n.href }}">{{ n.label }}</a>{% endfor %}
+  {% if theme_toggle %}<button class="theme-btn" type="button" id="theme-btn" aria-label="Switch light or dark mode">&#9680;</button>{% endif %}</nav>
+</div></header>
+<main>
+{% if kind == "blog_index" %}
+<div class="wrap narrow">
+  <div class="page-head">{% if site.tagline %}<div class="eyebrow">{{ site.tagline }}</div>{% endif %}<h1>{{ page.title or site.title }}</h1>{% if intro %}<div class="lede">{{ intro|rich }}</div>{% endif %}</div>
+  <div class="posts">
+  {% for p in posts %}
+    <a class="post-card{% if not p.image %} noimg{% endif %}" href="{{ p.href }}">
+      {% if p.image %}<img src="{{ p.image }}" alt="" loading="lazy">{% endif %}
+      <div><div class="muted small">{{ p.date_label }}{% if p.author %} · {{ p.author }}{% endif %}</div><h2>{{ p.title }}</h2>{% if p.summary %}<p>{{ p.summary }}</p>{% endif %}{{ tags_list(p.tags) }}</div>
+    </a>
+  {% endfor %}
+  {% if not posts %}<p class="muted">No posts yet.</p>{% endif %}
+  </div>
+</div>
+{% elif kind == "article" %}
+<article class="wrap narrow">
+  <div class="page-head">{% if post.tags %}<div class="eyebrow">{{ post.tags[0] }}</div>{% endif %}<h1>{{ post.title }}</h1>{% if post.summary %}<p class="lede">{{ post.summary }}</p>{% endif %}
+    <div class="byline">{% if post.author %}{{ post.author }} · {% endif %}{{ post.date_label }}</div></div>
+  {% if post.image %}<img class="hero-img" src="{{ post.image }}" alt="">{% endif %}
+  <div class="prose">{{ post.body|md }}</div>
+  {% if post.sources %}<p class="muted small">Sources: {% for s in post.sources %}<a href="{{ s.url }}">{{ s.title or (s.url|host) }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+  <div class="pager"><div>{% if prev %}<a href="{{ prev.href }}">&larr; {{ prev.title }}</a>{% endif %}</div><div>{% if next %}<a href="{{ next.href }}">{{ next.title }} &rarr;</a>{% endif %}</div></div>
+</article>
+{% elif kind == "directory" %}
+<div class="wrap">
+  <div class="page-head">{% if site.tagline %}<div class="eyebrow">{{ site.tagline }}</div>{% endif %}<h1>{{ page.title or site.title }}</h1>{% if intro %}<div class="lede">{{ intro|rich }}</div>{% endif %}</div>
+  <div class="toolbar">
+    <input class="search" id="q" type="search" placeholder="Search {{ items|length }} {{ noun or 'items' }}…" aria-label="Search">
+    {% if sort_options %}<select class="sort" id="sort" aria-label="Sort">{% for o in sort_options %}<option value="{{ o.key }}">{{ o.label }}</option>{% endfor %}</select>{% endif %}
+  </div>
+  {% for f in filters or [] %}<div class="toolbar" data-filter="{{ f.key }}"><span class="muted small">{{ f.label }}:</span><button class="chip on" type="button" data-value="">All</button>{% for v in f.options %}<button class="chip" type="button" data-value="{{ v }}">{{ v }}</button>{% endfor %}</div>{% endfor %}
+  <div class="cards" id="cards">
+  {% for it in items %}
+    <{{ "a" if it.href else "div" }} class="card"{% if it.href %} href="{{ it.href }}"{% endif %} data-text="{{ it.search_text }}"{% for f in filters or [] %} data-{{ f.key }}="{{ it.facets[f.key] if it.facets else '' }}"{% endfor %}{% for o in sort_options or [] %} data-sort-{{ o.key }}="{{ it.sort[o.key] if it.sort else '' }}"{% endfor %}>
+      {% if it.image %}<img src="{{ it.image }}" alt="" loading="lazy">{% endif %}
+      <div class="body">
+        <div class="top"><h3>{% if it.rank %}<span class="rank">#{{ it.rank }}</span>{% endif %}{{ it.title }}</h3>{% if it.score_label %}<span class="score">{{ it.score_label }}</span>{% elif it.badge %}<span class="badge">{{ it.badge }}</span>{% endif %}</div>
+        {% if it.subtitle %}<div class="muted small">{{ it.subtitle }}</div>{% endif %}
+        {% if it.summary %}<div>{{ it.summary|rich }}</div>{% endif %}
+        {{ tags_list(it.tags) }}
+        {% if it.fields %}<div class="fields">{% for f in it.fields %}<div class="f"><div class="l">{{ f.label }}</div><div class="v">{{ f.value }}</div></div>{% endfor %}</div>{% endif %}
+      </div>
+    </{{ "a" if it.href else "div" }}>
+  {% endfor %}
+  </div>
+  <p class="empty" id="empty">Nothing matches those filters.</p>
+</div>
+{% elif kind == "detail" %}
+<div class="wrap"><div class="detail">
+  <div>{% if item.image %}<img src="{{ item.image }}" alt="">{% endif %}<div class="prose" style="margin-top:22px">{{ item.body|md }}</div></div>
+  <div><div class="muted small"><a href="{{ r }}index.html">&larr; All {{ noun or 'items' }}</a></div>
+    <h1 style="margin-top:14px">{% if item.rank %}<span class="rank">#{{ item.rank }}</span>{% endif %}{{ item.title }}</h1>
+    {% if item.subtitle %}<p class="lede">{{ item.subtitle }}</p>{% endif %}
+    {% if item.badge %}<p><span class="badge">{{ item.badge }}</span></p>{% endif %}
+    {{ tags_list(item.tags) }}
+    {% if item.fields %}<div class="fields" style="margin-top:20px">{% for f in item.fields %}<div class="f"><div class="l">{{ f.label }}</div><div class="v">{{ f.value }}</div></div>{% endfor %}</div>{% endif %}
+    {% if item.url %}<p style="margin-top:24px"><a class="btn" href="{{ item.url }}" rel="noopener">Visit &rarr;</a></p>{% endif %}
+  </div>
+</div></div>
+{% elif kind == "landing" %}
+{% set d = doc or {} %}
+<section class="hero"><div class="wrap">
+  {% if d.hero and d.hero.eyebrow %}<div class="eyebrow">{{ d.hero.eyebrow }}</div>{% endif %}
+  <h1>{{ (d.hero and d.hero.headline) or site.title }}</h1>
+  {% if d.hero and d.hero.subhead %}<p class="lede">{{ d.hero.subhead }}</p>{% endif %}
+  <div class="ctas">{% if d.hero and d.hero.cta %}<a class="btn" href="{{ d.hero.cta.href }}">{{ d.hero.cta.label }}</a>{% endif %}{% if d.hero and d.hero.secondary %}<a class="btn ghost" href="{{ d.hero.secondary.href }}">{{ d.hero.secondary.label }}</a>{% endif %}</div>
+  {% if d.hero and d.hero.image %}<img src="{{ d.hero.image }}" alt="">{% endif %}
+</div></section>
+{% if d.stats %}<div class="wrap stats">{% for s in d.stats %}<div class="stat center"><div class="v">{{ s.value }}</div><div class="l">{{ s.label }}</div></div>{% endfor %}</div>{% endif %}
+{% if d.features %}<section class="band"><div class="wrap center">{% if d.features_title %}<h2>{{ d.features_title }}</h2>{% endif %}{% if d.features_intro %}<p class="lede">{{ d.features_intro }}</p>{% endif %}
+  <div class="features" style="text-align:left">{% for f in d.features %}<div class="feature">{% if f.icon %}<div class="icon">{{ f.icon }}</div>{% endif %}<h3>{{ f.title }}</h3><p>{{ f.body|rich }}</p></div>{% endfor %}</div></div></section>{% endif %}
+{% for s in d.sections or [] %}<section class="section"><div class="wrap narrow"><h2>{{ s.heading }}</h2><div class="prose">{{ s.body|md }}</div></div></section>{% endfor %}
+{% if d.testimonials %}<section class="section"><div class="wrap"><div class="quotes">{% for t in d.testimonials %}<div class="quote"><p>&ldquo;{{ t.quote }}&rdquo;</p><div class="who">{{ t.name }}</div>{% if t.role %}<div class="role">{{ t.role }}</div>{% endif %}</div>{% endfor %}</div></div></section>{% endif %}
+{% if d.form %}<section class="band" id="{{ d.form.id or 'signup' }}"><div class="wrap">
+  <div class="center"><h2>{{ d.form.title or "Sign up" }}</h2>{% if d.form.intro %}<p class="lede">{{ d.form.intro }}</p>{% endif %}</div>
+  <form class="form-card" method="post"{% if d.form.action %} action="{{ d.form.action }}"{% endif %}><div class="form-grid">
+  {% for fld in d.form.fields or [] %}
+    <div class="{{ 'full' if fld.type == 'textarea' or fld.full else '' }}">
+    {% if fld.type == "checkbox" %}<label class="check"><input type="checkbox" name="{{ fld.name }}"{% if fld.required %} required{% endif %}> {{ fld.label }}</label>
+    {% else %}<label for="f-{{ fld.name }}">{{ fld.label }}{% if fld.required %} *{% endif %}</label>
+      {% if fld.type == "textarea" %}<textarea id="f-{{ fld.name }}" name="{{ fld.name }}"{% if fld.required %} required{% endif %}></textarea>
+      {% elif fld.type == "select" %}<select class="in" id="f-{{ fld.name }}" name="{{ fld.name }}"{% if fld.required %} required{% endif %}>{% for o in fld.options or [] %}<option>{{ o }}</option>{% endfor %}</select>
+      {% else %}<input id="f-{{ fld.name }}" name="{{ fld.name }}" type="{{ fld.type if fld.type in ['email','tel','number','date'] else 'text' }}"{% if fld.required %} required{% endif %}>{% endif %}
+    {% endif %}</div>
+  {% endfor %}
+  <div class="full"><button class="btn" type="submit"{% if not d.form.action %} disabled title="Set form.action to a form endpoint"{% endif %}>{{ d.form.submit_label or "Submit" }}</button>
+  {% if d.form.note %}<p class="muted small" style="margin:10px 0 0">{{ d.form.note }}</p>{% endif %}</div>
+  </div></form>
+</div></section>{% endif %}
+{% if d.faq %}<section class="section"><div class="wrap narrow"><h2>{{ d.faq_title or "Questions" }}</h2><div class="faq">{% for q in d.faq %}<details><summary>{{ q.q }}</summary><p>{{ q.a|rich }}</p></details>{% endfor %}</div></div></section>{% endif %}
+{% if d.cta %}<div class="wrap"><div class="cta-band"><h2>{{ d.cta.headline }}</h2>{% if d.cta.body %}<p>{{ d.cta.body }}</p>{% endif %}{% if d.cta.label %}<a class="btn" href="{{ d.cta.href }}">{{ d.cta.label }}</a>{% endif %}</div></div>{% endif %}
+{% elif kind == "changelog" %}
+<div class="wrap narrow">
+  <div class="page-head">{% if site.tagline %}<div class="eyebrow">{{ site.tagline }}</div>{% endif %}<h1>{{ page.title or "Changelog" }}</h1>{% if intro %}<div class="lede">{{ intro|rich }}</div>{% endif %}</div>
+  <div class="timeline">
+  {% for e in entries %}
+    <section class="release" id="{{ e.anchor }}"><div><div class="ver">{{ e.version }}</div><div class="date">{{ e.date_label }}</div></div>
+      <div>{% if e.title %}<h3>{{ e.title }}</h3>{% endif %}{% if e.summary %}<p class="muted">{{ e.summary|rich }}</p>{% endif %}
+      {% for ch in e.changes %}<div class="change"><span class="ctype {{ ch.type if ch.type in ['added','fixed','changed','removed','security'] else 'other' }}">{{ ch.type }}</span><span>{{ ch.text|rich }}</span></div>{% endfor %}</div>
+    </section>
+  {% endfor %}
+  </div>
+</div>
+{% elif kind == "map" %}
+<div class="wrap">
+  <div class="page-head">{% if site.tagline %}<div class="eyebrow">{{ site.tagline }}</div>{% endif %}<h1>{{ page.title or site.title }}</h1>{% if intro %}<div class="lede">{{ intro|rich }}</div>{% endif %}</div>
+  <div class="mapwrap"><div id="map" role="region" aria-label="Map"></div>
+    <div class="plist">{% for p in points %}<div class="pitem" data-i="{{ loop.index0 }}"><h3><span class="dot" style="background:{{ p.color or 'var(--accent)' }}"></span>{{ p.title }}</h3>{% if p.subtitle %}<p>{{ p.subtitle }}</p>{% endif %}</div>{% endfor %}</div>
+  </div>
+  <script type="application/json" id="points">{{ points|json }}</script>
+</div>
+{% endif %}
+</main>
+<footer class="site-foot"><div class="wrap"><div>{% if site.footer %}{{ site.footer|rich }}{% else %}&copy; {{ site.title }}{% endif %}</div>{% if generated_at %}<div>Updated {{ generated_at }}</div>{% endif %}</div></footer>
+{% if kind == "map" %}<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>{% endif %}
+{% if kind == "directory" or kind == "map" or theme_toggle %}
+<script>
+(function () {
+  var btn = document.getElementById("theme-btn");
+  if (btn) btn.addEventListener("click", function () {
+    var root = document.documentElement;
+    var cur = root.getAttribute("data-theme") ||
+      ({{ "true" if theme == "auto" else "false" }} && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "{{ base }}");
+    var next = cur === "dark" ? "light" : "dark";
+    root.setAttribute("data-theme", next);
+    try { localStorage.setItem("site-theme", next); } catch (e) {}
+  });
+  var cards = document.getElementById("cards");
+  if (cards) {
+    var q = document.getElementById("q"), sort = document.getElementById("sort"), empty = document.getElementById("empty");
+    var active = {};
+    var apply = function () {
+      var term = (q.value || "").toLowerCase().trim(), shown = 0;
+      Array.prototype.forEach.call(cards.children, function (el) {
+        var ok = !term || (el.getAttribute("data-text") || "").indexOf(term) !== -1;
+        Object.keys(active).forEach(function (k) {
+          if (active[k] && ("|" + (el.getAttribute("data-" + k) || "") + "|").indexOf("|" + active[k] + "|") === -1) ok = false;
+        });
+        el.style.display = ok ? "" : "none"; if (ok) shown++;
+      });
+      empty.style.display = shown ? "none" : "block";
+    };
+    q.addEventListener("input", apply);
+    document.querySelectorAll("[data-filter]").forEach(function (bar) {
+      bar.addEventListener("click", function (ev) {
+        var b = ev.target.closest(".chip"); if (!b) return;
+        bar.querySelectorAll(".chip").forEach(function (x) { x.classList.remove("on"); }); b.classList.add("on");
+        active[bar.getAttribute("data-filter")] = b.getAttribute("data-value"); apply();
+      });
+    });
+    if (sort) sort.addEventListener("change", function () {
+      var k = sort.value, els = Array.prototype.slice.call(cards.children);
+      els.sort(function (a, b) {
+        var x = a.getAttribute("data-sort-" + k) || "", y = b.getAttribute("data-sort-" + k) || "";
+        var nx = parseFloat(x), ny = parseFloat(y);
+        if (!isNaN(nx) && !isNaN(ny)) return k.indexOf("asc") !== -1 ? nx - ny : ny - nx;
+        return x.localeCompare(y);
+      });
+      els.forEach(function (el) { cards.appendChild(el); });
+    });
+  }
+  var mapEl = document.getElementById("map");
+  if (mapEl && window.L) {
+    var pts = JSON.parse(document.getElementById("points").textContent);
+    var map = L.map(mapEl, {scrollWheelZoom: false});
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 18, attribution: "&copy; OpenStreetMap contributors"}).addTo(map);
+    var accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
+    var markers = pts.map(function (p) {
+      var m = L.circleMarker([p.lat, p.lon], {radius: 8, color: "#fff", weight: 2, fillColor: p.color || accent, fillOpacity: .95}).addTo(map);
+      var box = document.createElement("div");
+      var h = document.createElement("strong"); h.textContent = p.title; box.appendChild(h);
+      if (p.subtitle) { var s = document.createElement("div"); s.textContent = p.subtitle; box.appendChild(s); }
+      if (p.body) { var t = document.createElement("div"); t.style.marginTop = "4px"; t.textContent = p.body; box.appendChild(t); }
+      if (p.url) { var a = document.createElement("a"); a.href = p.url; a.textContent = "Details"; a.rel = "noopener"; box.appendChild(a); }
+      m.bindPopup(box); return m;
+    });
+    if (markers.length) map.fitBounds(L.featureGroup(markers).getBounds().pad(0.15)); else map.setView([20, 0], 2);
+    document.querySelectorAll(".pitem").forEach(function (el) {
+      el.addEventListener("click", function () { var m = markers[+el.getAttribute("data-i")]; map.setView(m.getLatLng(), 12); m.openPopup(); });
+    });
+  }
+})();
+</script>
+{% endif %}
+</body>
+</html>"""

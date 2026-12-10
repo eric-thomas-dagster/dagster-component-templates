@@ -1541,6 +1541,7 @@ _CLASS_PATHS: dict[str, str] = {
     "StarburstResource": "resources/starburst_resource/component.py",
     "StarburstResourceComponent": "resources/starburst_resource/component.py",
     "StateStoreResourceComponent": "resources/state_store_resource/component.py",
+    "StaticSiteComponent": "assets/sinks/static_site/component.py",
     "StaticSitePublishComponent": "assets/sinks/static_site_publish/component.py",
     "StatsigIngestionComponent": "assets/ingestion/statsig_ingestion/component.py",
     "StatuspageIngestionComponent": "assets/ingestion/statuspage_ingestion/component.py",

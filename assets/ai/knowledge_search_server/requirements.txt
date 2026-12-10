@@ -1,6 +1,8 @@
 dagster
 pydantic
 
+# provider='pgvector' (Postgres with the vector extension): psycopg[binary]
+
 # default embed_provider='sentence_transformers' + provider='chromadb' pairing (free/local)
 sentence-transformers
 chromadb

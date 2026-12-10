@@ -260,7 +260,33 @@ def _query_vector_store(embedding, *, provider, connection_string, collection_na
                 "score": float(hit["_distance"]) if "_distance" in hits_df.columns else None,
             })
         return out
-    raise ValueError(f"HybridKnowledgeSearch: unsupported provider {provider!r}. Valid: chromadb, pinecone, qdrant, faiss, s3vectors, lancedb.")
+    if provider == "pgvector":
+        # Postgres + the pgvector extension, in the table context_engineering_pipeline's write_vector_store op
+        # creates (provider='pgvector'): chunk_id, document, metadata JSONB, embedding vector. collection_name is
+        # the table ("schema.table" works); api_key_env_var names the env var holding the Postgres URL.
+        import json
+        try:
+            import psycopg
+            from psycopg import sql
+        except ImportError:
+            raise ImportError("provider='pgvector' requires: pip install 'psycopg[binary]'")
+        url_var = api_key_env_var or "DATABASE_URL"
+        url = os.environ.get(url_var)
+        if not url:
+            raise ValueError(f"HybridKnowledgeSearch: provider='pgvector' reads the Postgres URL from env var {url_var!r}, which is not set.")
+        vec = "[" + ",".join(repr(float(x)) for x in embedding) + "]"
+        with psycopg.connect(url) as conn:
+            rows = conn.execute(
+                sql.SQL("SELECT chunk_id, document, metadata, embedding <=> %s::vector AS distance FROM {} ORDER BY distance LIMIT %s")
+                .format(sql.Identifier(*collection_name.split("."))),
+                (vec, top_k),
+            ).fetchall()
+        return [
+            {"id": r[0], "metadata": r[2] if isinstance(r[2], dict) else json.loads(r[2] or "{}"), "document": r[1], "score": float(r[3])}
+            for r in rows
+        ]
+
+    raise ValueError(f"HybridKnowledgeSearch: unsupported provider {provider!r}. Valid: chromadb, pinecone, qdrant, faiss, s3vectors, lancedb, pgvector.")
 # END knowledge-search core
 
 

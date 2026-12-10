@@ -46,6 +46,13 @@ default `true`, which instead reads the same local JSON file `write_vector_store
 `vector_store_query` but not by the writer, so it's intentionally not listed here -- nothing
 to search yet.
 
+`pgvector` searches the Postgres table `context_engineering_pipeline`'s `write_vector_store` op
+writes with `provider: pgvector` -- the persistent option on Dagster+ Serverless, where a local
+chromadb path is gone by the next run, and it can share the database your receipts already use.
+`collection_name` is the table (`schema.table` works); `api_key_env_var` names the env var holding
+the Postgres URL (default `DATABASE_URL`); needs `pip install 'psycopg[binary]'`. Pair it with a
+hosted `embed_provider` (`openai`, `cohere` or `litellm`) and the build needs no torch at all.
+
 ## Known limitation (inherited from `context_engineering_pipeline`, not introduced here)
 
 For non-chromadb vector stores (pinecone/qdrant/faiss/s3vectors), a chunk's raw text is only

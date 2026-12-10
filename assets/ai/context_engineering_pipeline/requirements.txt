@@ -23,6 +23,8 @@ pandas>=1.5.0
 #   pip install boto3
 # write_vector_store op provider='lancedb':
 #   pip install lancedb
+# write_vector_store op provider='pgvector' (Postgres with the vector extension):
+#   pip install 'psycopg[binary]'
 
 # embed op reuse_from.provider='qdrant' / 'pinecone' / 'lancedb' (reuse_from.provider='chromadb'
 # needs nothing beyond the chromadb install above):

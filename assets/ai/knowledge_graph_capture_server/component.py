@@ -46,6 +46,17 @@ Two real, documented limitations (not hidden):
   dataset that DOES carry per-row timestamps. A future `write_graph` enhancement that persists a
   per-object `latest_seen_at` onto edges would close this; out of scope here.
 
+Optional `entity_schema` (same declared `{TypeName: {fields: {field: {type, required?, values?}}}}`
+shape as `knowledge_graph_builder`'s own `extract.entity_schema`): validates `capture_triple`'s
+`subject_fields`/`object_fields` and persists them onto the node (networkx: per-key merge, never
+clobbers an already-persisted field; neo4j/falkordb: simpler whole-blob "first write wins", same
+simplification `write_graph` uses for that path). Two more real, documented limitations on top of
+the two above: this component's `entity_schema` is configured INDEPENDENTLY from
+`knowledge_graph_builder`'s own -- there is no shared source of truth between the batch pipeline
+and live captures, keep them in sync by hand; and there is no conflict detection for field VALUES
+the way `detect_conflicts` handles disagreeing triple objects -- a capture providing a different
+value for an already-persisted field key is silently ignored (first write wins), never flagged.
+
 Same dual-mode shape as `knowledge_graph_search_server`:
   1. An importable `KnowledgeGraphCaptureResource` (graph-store I/O duplicated here from
      `knowledge_graph_builder`'s own write_graph helpers -- not imported across components, this
@@ -69,7 +80,7 @@ import logging
 import os
 import sys
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 import dagster as dg
 from dagster import AssetExecutionContext, AssetKey, Definitions, MetadataValue, asset
@@ -195,6 +206,72 @@ def _check_required_env_var(var_name: Optional[str], *, label: str) -> None:
 # END knowledge-graph-store core
 
 
+# Duplicated from knowledge_graph_builder's own _validate_entity_fields -- this repo's
+# standalone-component convention, not imported across components.
+# BEGIN entity_schema-validation (keep byte-identical across files -- see tests/test_knowledge_graph_helpers_drift.py)
+def _validate_entity_fields(
+    entity_type: Optional[str], raw_fields: Optional[dict], entity_schema: Optional[Dict[str, Any]],
+) -> Tuple[Dict[str, Any], List[str]]:
+    """Validates raw_fields against entity_schema[entity_type]['fields'] (a no-op, ({}, []), when
+    entity_type isn't a declared key -- closed_vocabulary handles "undeclared type" separately).
+    A declared field missing from raw_fields is a violation only if required=True. A field in
+    raw_fields but NOT declared for this type is silently dropped, not a violation -- the schema
+    is authoritative for what gets persisted, not a permissive passthrough."""
+    if not entity_schema or not entity_type or entity_type not in entity_schema:
+        return {}, []
+    declared = (entity_schema.get(entity_type) or {}).get("fields") or {}
+    raw_fields = raw_fields if isinstance(raw_fields, dict) else {}
+    cleaned: Dict[str, Any] = {}
+    violations: List[str] = []
+    for field_name, spec in declared.items():
+        spec = spec or {}
+        ftype = spec.get("type", "string")
+        if field_name not in raw_fields or raw_fields[field_name] is None:
+            if spec.get("required"):
+                violations.append(f"{entity_type}.{field_name}: required field missing")
+            continue
+        value = raw_fields[field_name]
+        if ftype == "string":
+            if not isinstance(value, str):
+                violations.append(f"{entity_type}.{field_name}: expected string, got {type(value).__name__}")
+                continue
+            cleaned[field_name] = value
+        elif ftype == "number":
+            if isinstance(value, bool):
+                violations.append(f"{entity_type}.{field_name}: expected number, got bool")
+                continue
+            if isinstance(value, (int, float)):
+                cleaned[field_name] = value
+            elif isinstance(value, str):
+                try:
+                    cleaned[field_name] = float(value) if "." in value else int(value)
+                except ValueError:
+                    violations.append(f"{entity_type}.{field_name}: expected number, got {value!r}")
+                    continue
+            else:
+                violations.append(f"{entity_type}.{field_name}: expected number, got {type(value).__name__}")
+                continue
+        elif ftype == "boolean":
+            if isinstance(value, bool):
+                cleaned[field_name] = value
+            elif isinstance(value, str) and value.strip().lower() in ("true", "false"):
+                cleaned[field_name] = value.strip().lower() == "true"
+            else:
+                violations.append(f"{entity_type}.{field_name}: expected boolean, got {value!r}")
+                continue
+        elif ftype == "enum":
+            values = spec.get("values") or []
+            if value not in values:
+                violations.append(f"{entity_type}.{field_name}: {value!r} not in declared enum values {values!r}")
+                continue
+            cleaned[field_name] = value
+        else:
+            violations.append(f"{entity_type}.{field_name}: unsupported declared field type {ftype!r} (must be string/number/boolean/enum)")
+            continue
+    return cleaned, violations
+# END entity_schema-validation
+
+
 def _conflict_statuses(counts: Dict[str, int]) -> Dict[str, str]:
     """Same majority/minority/sole decision rule as knowledge_graph_builder's own
     `_do_detect_conflicts` -- the highest total mention_count wins."""
@@ -226,6 +303,30 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
     host: str = Field(default="localhost", description="falkordb only: Redis host.")
     port: int = Field(default=6379, description="falkordb only: Redis port.")
     graph_name: str = Field(default="knowledge_graph", description="neo4j/falkordb: the `graph` tag / FalkorDB graph key the builder wrote under. networkx: only used to name the default file path when `path` is unset.")
+    entity_schema: Optional[Dict[str, Dict[str, Any]]] = Field(
+        default=None,
+        description=(
+            "Declared {TypeName: {fields: {field: {type, required?, values?}}}} schema, same shape "
+            "as knowledge_graph_builder's extract.entity_schema -- configured INDEPENDENTLY here, "
+            "not shared with the batch pipeline; keep both in sync by hand for consistent "
+            "enforcement. Validates subject_fields/object_fields passed to capture_triple."
+        ),
+    )
+    closed_vocabulary: bool = Field(
+        default=False,
+        description="Requires entity_schema. Rejects (returns {error: ...}, writes nothing) a capture whose subject_type or object_type isn't a declared entity_schema key.",
+    )
+    on_invalid_field: Literal["drop_field", "drop_entity", "fail"] = Field(
+        default="drop_field",
+        description=(
+            "Governs a subject_fields/object_fields validation failure against entity_schema: "
+            "'drop_field' (default, captures the triple, drops just the bad field), 'drop_entity' "
+            "or 'fail' (both reject the capture entirely -- returns {error: ...}, writes nothing; "
+            "'drop_entity' has no batch-equivalent meaning here since a capture is always exactly "
+            "one triple, unlike knowledge_graph_builder's extract where it drops one triple out of "
+            "many)."
+        ),
+    )
 
     def _cfg(self) -> dict:
         return {
@@ -238,14 +339,30 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
         self, subject: str, relation: str, object: str,
         subject_type: Optional[str] = None, object_type: Optional[str] = None,
         confidence: Optional[float] = None, evidence: Optional[str] = None, source: Optional[str] = None,
+        subject_fields: Optional[dict] = None, object_fields: Optional[dict] = None,
     ) -> dict:
         if not subject or not relation or not object:
             return {"error": "capture_triple: subject, relation, and object are all required and must be non-empty."}
+        cleaned_subject_fields: Optional[Dict[str, Any]] = None
+        cleaned_object_fields: Optional[Dict[str, Any]] = None
+        if self.entity_schema:
+            if self.closed_vocabulary and (subject_type not in self.entity_schema or object_type not in self.entity_schema):
+                return {"error": f"capture_triple: closed_vocabulary=True requires both subject_type ({subject_type!r}) and object_type ({object_type!r}) to be declared entity_schema keys."}
+            cleaned_s, violations_s = _validate_entity_fields(subject_type, subject_fields, self.entity_schema)
+            cleaned_o, violations_o = _validate_entity_fields(object_type, object_fields, self.entity_schema)
+            violations = violations_s + violations_o
+            if violations:
+                if self.on_invalid_field in ("drop_entity", "fail"):
+                    return {"error": f"capture_triple: entity_schema violation(s): {violations}"}
+                # 'drop_field' (default): keep going -- cleaned_s/cleaned_o already have the bad field(s) stripped
+            cleaned_subject_fields = cleaned_s or None
+            cleaned_object_fields = cleaned_o or None
         if self.provider == "networkx":
-            return self._capture_networkx(subject, relation, object, subject_type, object_type, confidence, evidence, source)
-        return self._capture_graph_query(subject, relation, object, subject_type, object_type, confidence, evidence, source)
+            return self._capture_networkx(subject, relation, object, subject_type, object_type, confidence, evidence, source, cleaned_subject_fields, cleaned_object_fields)
+        return self._capture_graph_query(subject, relation, object, subject_type, object_type, confidence, evidence, source, cleaned_subject_fields, cleaned_object_fields)
 
-    def _capture_networkx(self, subject, relation, object_, subject_type, object_type, confidence, evidence, source) -> dict:
+    def _capture_networkx(self, subject, relation, object_, subject_type, object_type, confidence, evidence, source,
+                           subject_fields=None, object_fields=None) -> dict:
         path = self.path or f"./{self.graph_name}.json"
         g = _build_networkx_graph(path)
 
@@ -261,7 +378,7 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
         gid = _sha256(f"{_normalize_entity_key(subject)}\x1f{_normalize_entity_key(relation)}")[:16]
         capture_id = f"capture:{_sha256(f'{subject}' + chr(31) + relation + chr(31) + object_ + chr(31) + str(evidence) + chr(31) + str(source) + chr(31) + datetime.now(timezone.utc).isoformat())[:12]}"
 
-        for name, typ in ((subject, subject_type), (object_, object_type)):
+        for name, typ, fields in ((subject, subject_type, subject_fields), (object_, object_type, object_fields)):
             if g.has_node(name):
                 nd = g.nodes[name]
                 nd["mention_count"] = int(nd.get("mention_count") or 0) + 1
@@ -270,8 +387,16 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
                 aliases = set(nd.get("aliases") or [])
                 aliases.add(name)
                 nd["aliases"] = sorted(aliases)
+                # Same first-non-null-wins rule as knowledge_graph_builder's write_graph: never
+                # clobber an already-persisted field with this capture's value for the same key.
+                existing_fields = dict(nd.get("fields") or {})
+                if fields:
+                    for fk, fv in fields.items():
+                        if fk not in existing_fields and fv is not None:
+                            existing_fields[fk] = fv
+                nd["fields"] = existing_fields
             else:
-                g.add_node(name, type=typ, aliases=[name], mention_count=1)
+                g.add_node(name, type=typ, aliases=[name], mention_count=1, fields=dict(fields or {}))
 
         # rewrite status on every PRE-EXISTING edge in the group (this capture's own edge is
         # handled separately below, whether it's new or a repeat)
@@ -311,7 +436,8 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
             "node_count": g.number_of_nodes(), "edge_count": g.number_of_edges(),
         }
 
-    def _capture_graph_query(self, subject, relation, object_, subject_type, object_type, confidence, evidence, source) -> dict:
+    def _capture_graph_query(self, subject, relation, object_, subject_type, object_type, confidence, evidence, source,
+                              subject_fields=None, object_fields=None) -> dict:
         cfg = self._cfg()
         graph_name = self.graph_name
         try:
@@ -332,16 +458,33 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
         capture_id = f"capture:{_sha256(f'{subject}' + chr(31) + relation + chr(31) + object_ + chr(31) + str(evidence) + chr(31) + str(source) + chr(31) + datetime.now(timezone.utc).isoformat())[:12]}"
 
         try:
-            for name, typ in ((subject, subject_type), (object_, object_type)):
-                _run_graph_query(
-                    self.provider, cfg,
-                    "MERGE (n:Entity {name: $name, graph: $graph_name}) "
-                    "ON CREATE SET n.type = $type, n.aliases = [$name], n.mention_count = 1 "
-                    "ON MATCH SET n.type = coalesce($type, n.type), "
-                    "n.aliases = CASE WHEN $name IN coalesce(n.aliases, []) THEN n.aliases ELSE coalesce(n.aliases, []) + $name END, "
-                    "n.mention_count = coalesce(n.mention_count, 0) + 1",
-                    {"name": name, "graph_name": graph_name, "type": typ},
-                )
+            for name, typ, fields in ((subject, subject_type, subject_fields), (object_, object_type, object_fields)):
+                if fields:
+                    # Simplified vs. networkx's per-KEY merge above: whole-blob "first write wins"
+                    # (coalesce never overwrites an existing n.fields with this capture's) -- same
+                    # documented simplification knowledge_graph_builder's write_graph uses for this
+                    # provider path. Only sent at all when this capture actually has fields, so a
+                    # capture with no entity_schema configured sends the EXACT same query as before.
+                    _run_graph_query(
+                        self.provider, cfg,
+                        "MERGE (n:Entity {name: $name, graph: $graph_name}) "
+                        "ON CREATE SET n.type = $type, n.aliases = [$name], n.mention_count = 1, n.fields = $fields "
+                        "ON MATCH SET n.type = coalesce($type, n.type), "
+                        "n.aliases = CASE WHEN $name IN coalesce(n.aliases, []) THEN n.aliases ELSE coalesce(n.aliases, []) + $name END, "
+                        "n.mention_count = coalesce(n.mention_count, 0) + 1, "
+                        "n.fields = coalesce(n.fields, $fields)",
+                        {"name": name, "graph_name": graph_name, "type": typ, "fields": json.dumps(fields)},
+                    )
+                else:
+                    _run_graph_query(
+                        self.provider, cfg,
+                        "MERGE (n:Entity {name: $name, graph: $graph_name}) "
+                        "ON CREATE SET n.type = $type, n.aliases = [$name], n.mention_count = 1 "
+                        "ON MATCH SET n.type = coalesce($type, n.type), "
+                        "n.aliases = CASE WHEN $name IN coalesce(n.aliases, []) THEN n.aliases ELSE coalesce(n.aliases, []) + $name END, "
+                        "n.mention_count = coalesce(n.mention_count, 0) + 1",
+                        {"name": name, "graph_name": graph_name, "type": typ},
+                    )
 
             # rewrite status on every PRE-EXISTING edge in the group other than this capture's own
             for o in counts:
@@ -460,6 +603,16 @@ class KnowledgeGraphCaptureServerComponent(dg.Component, dg.Model, dg.Resolvable
     host: str = Field(default="localhost", description="falkordb only: Redis host.")
     port: int = Field(default=6379, description="falkordb only: Redis port.")
     graph_name: str = Field(default="knowledge_graph", description="neo4j/falkordb: the `graph` tag / FalkorDB graph key the builder wrote under. networkx: only used to name the default file path when `path` is unset.")
+    entity_schema: Optional[Dict[str, Dict[str, Any]]] = Field(
+        default=None,
+        description=(
+            "Declared {TypeName: {fields: {field: {type, required?, values?}}}} schema, same shape "
+            "as knowledge_graph_builder's extract.entity_schema -- configured INDEPENDENTLY, not "
+            "shared with the batch pipeline. Validates capture_triple's subject_fields/object_fields."
+        ),
+    )
+    closed_vocabulary: bool = Field(default=False, description="Requires entity_schema. Rejects a capture whose subject_type/object_type isn't a declared entity_schema key.")
+    on_invalid_field: Literal["drop_field", "drop_entity", "fail"] = Field(default="drop_field", description="Governs a subject_fields/object_fields validation failure -- see KnowledgeGraphCaptureResource's own field description.")
     inspection_asset_name: str = Field(default="knowledge_graph_capture_tools", description="Asset key for the inspection asset reporting this server's configured settings.")
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name.")
     description: Optional[str] = Field(default=None, description="Asset description.")
@@ -483,7 +636,8 @@ class KnowledgeGraphCaptureServerComponent(dg.Component, dg.Model, dg.Resolvable
         resource = KnowledgeGraphCaptureResource(
             provider=self.provider, path=self.path, uri=self.uri, username_env_var=self.username_env_var,
             password_env_var=self.password_env_var, database=self.database, host=self.host, port=self.port,
-            graph_name=self.graph_name,
+            graph_name=self.graph_name, entity_schema=self.entity_schema,
+            closed_vocabulary=self.closed_vocabulary, on_invalid_field=self.on_invalid_field,
         )
         resources: Dict[str, Any] = {self.resource_key: resource}
 
@@ -503,6 +657,12 @@ class KnowledgeGraphCaptureServerComponent(dg.Component, dg.Model, dg.Resolvable
                 mcp_env["KNOWLEDGE_GRAPH_CAPTURE_USERNAME_ENV_VAR"] = self.username_env_var
             if self.password_env_var:
                 mcp_env["KNOWLEDGE_GRAPH_CAPTURE_PASSWORD_ENV_VAR"] = self.password_env_var
+            if self.entity_schema:
+                mcp_env["KNOWLEDGE_GRAPH_CAPTURE_ENTITY_SCHEMA"] = json.dumps(self.entity_schema)
+            if self.closed_vocabulary:
+                mcp_env["KNOWLEDGE_GRAPH_CAPTURE_CLOSED_VOCABULARY"] = "true"
+            if self.on_invalid_field != "drop_field":
+                mcp_env["KNOWLEDGE_GRAPH_CAPTURE_ON_INVALID_FIELD"] = self.on_invalid_field
             passthrough = [v for v in (self.username_env_var, self.password_env_var) if v]
             resources[self.mcp_server_resource_key] = _McpServerShapeResource(
                 name=self.mcp_server_resource_key, type="stdio",
@@ -528,7 +688,7 @@ class KnowledgeGraphCaptureServerComponent(dg.Component, dg.Model, dg.Resolvable
                 "graph_name": MetadataValue.text(graph_name),
                 "tool_names": MetadataValue.json(["capture_triple"]),
                 "tool_descriptions": MetadataValue.json({
-                    "capture_triple": "Writes one (subject, relation, object) triple into the live graph, recomputing conflict_status/competing_objects across the whole (subject, relation) group.",
+                    "capture_triple": "Writes one (subject, relation, object) triple into the live graph, recomputing conflict_status/competing_objects across the whole (subject, relation) group. Validates subject_fields/object_fields against entity_schema when configured.",
                 }),
             }
             if path_:
@@ -552,6 +712,7 @@ def build_mcp_server(resource: KnowledgeGraphCaptureResource, server_name: str =
         subject: str, relation: str, object: str,
         subject_type: Optional[str] = None, object_type: Optional[str] = None,
         confidence: Optional[float] = None, evidence: Optional[str] = None, source: Optional[str] = None,
+        subject_fields: Optional[dict] = None, object_fields: Optional[dict] = None,
     ) -> dict:
         """Write one (subject, relation, object) triple into the live knowledge graph. Exact
         string match only -- find the canonical entity name first via
@@ -561,8 +722,13 @@ def build_mcp_server(resource: KnowledgeGraphCaptureResource, server_name: str =
         (subject, relation) pair), or 'minority' (a DIFFERENT object has more mentions -- check
         competing_objects). There is no 'current'/'superseded' status here (see component
         docstring) -- only knowledge_graph_builder's batch detect_conflicts step with
-        timestamp_column can produce those. A failure raises a tool error."""
-        return _safe(resource.capture_triple, subject, relation, object, subject_type, object_type, confidence, evidence, source)
+        timestamp_column can produce those. subject_fields/object_fields are validated against
+        this server's own entity_schema (configured independently from knowledge_graph_builder's
+        -- keep both in sync by hand) when the entity's type matches a declared key; an
+        undeclared field is silently dropped, and a validation failure is governed by
+        on_invalid_field (may reject the whole capture). A failure (including an entity_schema
+        rejection) raises a tool error."""
+        return _safe(resource.capture_triple, subject, relation, object, subject_type, object_type, confidence, evidence, source, subject_fields, object_fields)
 
     return mcp
 
@@ -593,8 +759,11 @@ def _safe(fn, *args, **kwargs) -> dict:
 def main(argv: Optional[List[str]] = None) -> None:
     """Env: KNOWLEDGE_GRAPH_CAPTURE_PROVIDER (default networkx), KNOWLEDGE_GRAPH_CAPTURE_PATH
     (networkx), KNOWLEDGE_GRAPH_CAPTURE_URI/_USERNAME_ENV_VAR/_PASSWORD_ENV_VAR/_DATABASE (neo4j),
-    KNOWLEDGE_GRAPH_CAPTURE_HOST/_PORT (falkordb), KNOWLEDGE_GRAPH_CAPTURE_GRAPH_NAME."""
+    KNOWLEDGE_GRAPH_CAPTURE_HOST/_PORT (falkordb), KNOWLEDGE_GRAPH_CAPTURE_GRAPH_NAME,
+    KNOWLEDGE_GRAPH_CAPTURE_ENTITY_SCHEMA (JSON-encoded), KNOWLEDGE_GRAPH_CAPTURE_CLOSED_VOCABULARY
+    ('true' to enable), KNOWLEDGE_GRAPH_CAPTURE_ON_INVALID_FIELD."""
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(message)s")
+    entity_schema_env = os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_ENTITY_SCHEMA")
     resource = KnowledgeGraphCaptureResource(
         provider=os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_PROVIDER", "networkx"),
         path=os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_PATH"),
@@ -605,6 +774,9 @@ def main(argv: Optional[List[str]] = None) -> None:
         host=os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_HOST", "localhost"),
         port=int(os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_PORT", "6379")),
         graph_name=os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_GRAPH_NAME", "knowledge_graph"),
+        entity_schema=(json.loads(entity_schema_env) if entity_schema_env else None),
+        closed_vocabulary=(os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_CLOSED_VOCABULARY", "").strip().lower() == "true"),
+        on_invalid_field=os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_ON_INVALID_FIELD", "drop_field"),
     )
     build_mcp_server(resource).run(transport="stdio")
 

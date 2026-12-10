@@ -64,6 +64,40 @@ source?)` writes one triple into the live graph:
   reachable by re-running the batch pipeline with `detect_conflicts(timestamp_column=...)` over a
   dataset that carries per-row timestamps.
 
+## Validating fields against `entity_schema`
+
+```yaml
+entity_schema:
+  Hypothesis:
+    fields:
+      confidence_level: {type: enum, values: [low, medium, high]}
+      domain: {type: string, required: true}
+closed_vocabulary: false
+on_invalid_field: drop_field
+```
+
+Same declared `{TypeName: {fields: {field: {type, required?, values?}}}}` shape as
+`knowledge_graph_builder`'s own `extract.entity_schema`. `capture_triple`'s `subject_fields`/
+`object_fields` are validated against it (`string`/`number`/`boolean`/`enum`, with numeric/boolean
+strings coerced) when the entity's type matches a declared key; a field not declared for that type
+is silently dropped. `on_invalid_field` governs a validation failure: `drop_field` (default, keeps
+the capture, drops just the bad field), or `drop_entity`/`fail` (both reject the whole capture --
+returns `{"error": ...}`, writes nothing; `drop_entity` has no batch-equivalent meaning here since
+a capture is always exactly one triple). `closed_vocabulary` (requires `entity_schema`) rejects a
+capture whose `subject_type`/`object_type` isn't a declared key at all.
+
+Validated fields persist onto the node as a `fields` dict -- `provider: networkx` merges per field
+key (never clobbers an already-persisted value with this capture's); `neo4j`/`falkordb` use the
+same simpler whole-blob "first write wins" rule `write_graph` uses for that path.
+`knowledge_graph_search_server`'s `get_entity`/`search_entities` surface `fields` on every entity.
+
+**Two more real, documented limitations:** this component's `entity_schema` is configured
+INDEPENDENTLY from `knowledge_graph_builder`'s own `extract.entity_schema` -- there is no shared
+source of truth between the batch pipeline and live captures, so keep both in sync by hand if you
+want consistent enforcement. And there is no conflict detection for field VALUES the way
+`detect_conflicts` handles disagreeing triple objects -- a capture asserting a different value for
+an already-persisted field key is silently ignored (first write wins), never flagged.
+
 ## Backends
 
 - **`provider: networkx`** (default): read-modify-write the same JSON file
@@ -117,6 +151,9 @@ at the same `provider`/`path`/`uri`/`graph_name` so an agent can `capture_triple
 | `path` | `str` | — | networkx only: local JSON file path (same file KnowledgeGraphBuilderComponent's write_graph step wrote). |
 | `uri` | `str` | — | neo4j only: bolt/neo4j connection URI. |
 | `graph_name` | `str` | `"knowledge_graph"` | neo4j/falkordb: the `graph` tag / FalkorDB graph key the builder wrote under. networkx: only used to name the default file path when `path` is unset. |
+| `entity_schema` | `Dict[str, Dict[str, Any]]` | — | Declared {TypeName: {fields: {field: {type, required?, values?}}}} schema, same shape as knowledge_graph_builder's extract.entity_schema -- configured INDEPENDENTLY, not shared with the batch pipeline. Validates capture_… _(full docs in schema.json + component README)_ |
+| `closed_vocabulary` | `bool` | `false` | Requires entity_schema. Rejects a capture whose subject_type/object_type isn't a declared entity_schema key. |
+| `on_invalid_field` | `Literal['drop_field', 'drop_entity', 'fail']` | `"drop_field"` | Governs a subject_fields/object_fields validation failure -- see KnowledgeGraphCaptureResource's own field description. |
 | `inspection_asset_name` | `str` | `"knowledge_graph_capture_tools"` | Asset key for the inspection asset reporting this server's configured settings. |
 
 [//]: # (FIELDS:END)

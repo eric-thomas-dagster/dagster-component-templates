@@ -78,6 +78,43 @@ def test_get_entity_not_found(mod, tmp_path):
     assert "error" in r.get_entity("Nobody")
 
 
+def _write_graph_file_with_fields(path: str) -> None:
+    """Same shape knowledge_graph_builder's write_graph persists when entity_schema is
+    configured -- a node with a real `fields` dict, alongside one without."""
+    g = nx.MultiDiGraph()
+    g.add_node("Hyp1", type="Hypothesis", aliases=["Hyp1"], mention_count=1, fields={"domain": "biology", "confidence_level": "high"})
+    g.add_node("Plain", type="ORG", aliases=["Plain"], mention_count=1, fields={})
+    g.add_edge("Hyp1", "Plain", relation="supported_by", confidence=0.9, mention_count=1,
+               chunk_ids=["c1"], source_ids=["d1"], content_hashes=["h1"], evidences=["e"])
+    data = nx.node_link_data(g, edges="edges")
+    with open(path, "w") as f:
+        json.dump(data, f)
+
+
+def test_get_entity_surfaces_entity_schema_fields(mod, tmp_path):
+    path = str(tmp_path / "kg.json")
+    _write_graph_file_with_fields(path)
+    r = _resource(mod, path)
+    res = r.get_entity("Hyp1")
+    assert res["fields"] == {"domain": "biology", "confidence_level": "high"}
+
+
+def test_get_entity_fields_is_none_not_empty_dict_when_unconfigured(mod, tmp_path):
+    path = str(tmp_path / "kg.json")
+    _write_graph_file_with_fields(path)
+    r = _resource(mod, path)
+    res = r.get_entity("Plain")
+    assert res["fields"] is None
+
+
+def test_search_entities_surfaces_entity_schema_fields(mod, tmp_path):
+    path = str(tmp_path / "kg.json")
+    _write_graph_file_with_fields(path)
+    r = _resource(mod, path)
+    res = r.search_entities("hyp1")
+    assert res["entities"][0]["fields"] == {"domain": "biology", "confidence_level": "high"}
+
+
 def test_get_neighbors_one_hop(mod, tmp_path):
     path = str(tmp_path / "kg.json")
     _write_graph_file(path)
@@ -284,7 +321,7 @@ def test_sql_tables_search_entities_shapes_rows(mod, monkeypatch):
     fake = _FakeSqlRows({"kg_nodes": [{"id": "Acme", "name": "Acme", "type": "ORG", "mentions": 3}]})
     monkeypatch.setattr(mod, "_run_sql_tables_query", fake)
     r = _sql_resource(mod)
-    assert r.search_entities("acme") == {"entities": [{"name": "Acme", "type": "ORG", "mention_count": 3, "aliases": None}]}
+    assert r.search_entities("acme") == {"entities": [{"name": "Acme", "type": "ORG", "mention_count": 3, "aliases": None, "fields": None}]}
 
 
 def test_sql_tables_top_entities_shapes_rows(mod, monkeypatch):
@@ -358,6 +395,14 @@ def test_maybe_json_list_handles_none_and_malformed(mod):
     assert mod._maybe_json_list(None) == []
     assert mod._maybe_json_list("not json") == []
     assert mod._maybe_json_list(["a", "b"]) == ["a", "b"]
+
+
+def test_maybe_json_dict_handles_none_malformed_and_json_string(mod):
+    assert mod._maybe_json_dict(None) is None
+    assert mod._maybe_json_dict("not json") is None
+    assert mod._maybe_json_dict({}) is None  # empty dict -> None, same "not evaluated" convention
+    assert mod._maybe_json_dict({"a": 1}) == {"a": 1}
+    assert mod._maybe_json_dict(json.dumps({"a": 1})) == {"a": 1}  # neo4j/falkordb JSON-encoded property
 
 
 # ─── direct vendor-connection builders (kwargs construction, no real network call) ────────

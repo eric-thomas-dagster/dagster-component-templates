@@ -198,6 +198,24 @@ def _maybe_json_list(value: Any) -> List[Any]:
     return list(value)
 
 
+def _maybe_json_dict(value: Any) -> Optional[Dict[str, Any]]:
+    """Same defensive handling as _maybe_json_list, but for a dict-shaped property --
+    knowledge_graph_builder's write_graph persists a node's entity_schema fields natively (a plain
+    networkx node attr dict) or as a JSON-encoded string (neo4j/falkordb properties can't hold a
+    nested map). Returns None (not {}) when there's nothing -- 'not evaluated', same convention
+    conflict_status already uses, not 'evaluated and empty'."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        import json
+        try:
+            parsed = json.loads(value)
+        except (TypeError, ValueError):
+            return None
+        return parsed if isinstance(parsed, dict) else None
+    return dict(value) if value else None
+
+
 def _run_sql_tables_query(cfg: dict, sql: str) -> List[Dict[str, Any]]:
     dialect = cfg.get("sql_dialect")
     if dialect == "snowflake_cortex":
@@ -378,7 +396,7 @@ class KnowledgeGraphSearchResource(dg.ConfigurableResource):
             nodes_tbl, _ = self._sql_tables()
             sql = _build_sql_search_entities_query(nodes_tbl, query, type, self.max_results)
             rows = _run_sql_tables_query(self._sql_cfg(), sql)
-            return {"entities": [{"name": r["name"], "type": r["type"], "mention_count": r["mentions"], "aliases": None} for r in rows]}
+            return {"entities": [{"name": r["name"], "type": r["type"], "mention_count": r["mentions"], "aliases": None, "fields": None} for r in rows]}
         if self.provider == "networkx":
             g = self._graph()
             hits = []
@@ -387,15 +405,17 @@ class KnowledgeGraphSearchResource(dg.ConfigurableResource):
                 if q in name.lower() or any(q in a.lower() for a in aliases):
                     if type is not None and data.get("type") != type:
                         continue
-                    hits.append({"name": name, "type": data.get("type"), "mention_count": data.get("mention_count"), "aliases": aliases})
+                    hits.append({"name": name, "type": data.get("type"), "mention_count": data.get("mention_count"), "aliases": aliases, "fields": (data.get("fields") or None)})
             return {"entities": hits[: self.max_results]}
         records = _run_graph_query(
             self.provider, self._cfg(),
             "MATCH (n {graph: $graph_name}) WHERE (toLower(n.name) CONTAINS $q "
             "OR any(a IN n.aliases WHERE toLower(a) CONTAINS $q)) AND ($type IS NULL OR n.type = $type) "
-            "RETURN n.name AS name, n.type AS type, n.mention_count AS mention_count, n.aliases AS aliases LIMIT $limit",
+            "RETURN n.name AS name, n.type AS type, n.mention_count AS mention_count, n.aliases AS aliases, n.fields AS fields LIMIT $limit",
             {"graph_name": self.graph_name, "q": q, "type": type, "limit": self.max_results},
         )
+        for r in records:
+            r["fields"] = _maybe_json_dict(r.get("fields"))
         return {"entities": records}
 
     def get_entity(self, name: str) -> dict:
@@ -411,7 +431,7 @@ class KnowledgeGraphSearchResource(dg.ConfigurableResource):
                 [{"direction": "out", "relation": r["relation"], "other": r["other"], "confidence": r["confidence"], "mention_count": r["mention_count"], "evidence": r["evidence"]} for r in out_rows]
                 + [{"direction": "in", "relation": r["relation"], "other": r["other"], "confidence": r["confidence"], "mention_count": r["mention_count"], "evidence": r["evidence"]} for r in in_rows]
             )
-            return {"name": name, "type": node_rows[0]["type"], "aliases": None, "mention_count": node_rows[0]["mentions"], "relations": relations}
+            return {"name": name, "type": node_rows[0]["type"], "aliases": None, "fields": None, "mention_count": node_rows[0]["mentions"], "relations": relations}
         if self.provider == "networkx":
             g = self._graph()
             if not g.has_node(name):
@@ -422,11 +442,11 @@ class KnowledgeGraphSearchResource(dg.ConfigurableResource):
                 relations.append({"direction": "out", "relation": edata.get("relation"), "other": v, "confidence": edata.get("confidence"), "mention_count": edata.get("mention_count"), "evidence": (edata.get("evidences") or [None])[0], "conflict_status": edata.get("conflict_status"), "competing_objects": edata.get("competing_objects") or []})
             for u, v, edata in g.in_edges(name, data=True):
                 relations.append({"direction": "in", "relation": edata.get("relation"), "other": u, "confidence": edata.get("confidence"), "mention_count": edata.get("mention_count"), "evidence": (edata.get("evidences") or [None])[0], "conflict_status": edata.get("conflict_status"), "competing_objects": edata.get("competing_objects") or []})
-            return {"name": name, "type": data.get("type"), "aliases": data.get("aliases"), "mention_count": data.get("mention_count"), "relations": relations}
+            return {"name": name, "type": data.get("type"), "aliases": data.get("aliases"), "fields": (data.get("fields") or None), "mention_count": data.get("mention_count"), "relations": relations}
         out_rows = _run_graph_query(
             self.provider, self._cfg(),
             "MATCH (n {name: $name, graph: $graph_name}) OPTIONAL MATCH (n)-[r]->(m) "
-            "RETURN n.type AS type, n.aliases AS aliases, n.mention_count AS mention_count, "
+            "RETURN n.type AS type, n.aliases AS aliases, n.mention_count AS mention_count, n.fields AS fields, "
             "'out' AS direction, r.relation AS relation, m.name AS other, r.confidence AS confidence, "
             "r.mention_count AS rel_mention_count, r.evidences[0] AS evidence, "
             "r.conflict_status AS conflict_status, r.competing_objects AS competing_objects",
@@ -447,7 +467,7 @@ class KnowledgeGraphSearchResource(dg.ConfigurableResource):
             {"direction": r["direction"], "relation": r["relation"], "other": r["other"], "confidence": r["confidence"], "mention_count": r.get("rel_mention_count"), "evidence": r["evidence"], "conflict_status": r.get("conflict_status"), "competing_objects": _maybe_json_list(r.get("competing_objects"))}
             for r in out_rows + in_rows if r.get("other") is not None
         ]
-        return {"name": name, "type": base["type"], "aliases": base["aliases"], "mention_count": base["mention_count"], "relations": relations}
+        return {"name": name, "type": base["type"], "aliases": base["aliases"], "fields": _maybe_json_dict(base.get("fields")), "mention_count": base["mention_count"], "relations": relations}
 
     def get_neighbors(self, name: str, hops: int = 1, relation: Optional[str] = None) -> dict:
         hops = max(1, min(int(hops), 3))
@@ -740,8 +760,8 @@ class KnowledgeGraphSearchServerComponent(dg.Component, dg.Model, dg.Resolvable)
                 "graph_name": MetadataValue.text(graph_name),
                 "tool_names": MetadataValue.json(["search_entities", "get_entity", "get_neighbors", "find_path", "top_entities"]),
                 "tool_descriptions": MetadataValue.json({
-                    "search_entities": "Fuzzy name/alias search over entities, optionally filtered by type.",
-                    "get_entity": "Exact-name lookup: an entity's attributes, relations, and evidence.",
+                    "search_entities": "Fuzzy name/alias search over entities, optionally filtered by type. Includes entity_schema fields when configured.",
+                    "get_entity": "Exact-name lookup: an entity's attributes (incl. entity_schema fields), relations, and evidence.",
                     "get_neighbors": "Entities within N hops (<=3) of a given entity, optionally filtered by relation.",
                     "find_path": "Shortest path (<=6 hops) between two entities.",
                     "top_entities": "Entities ranked by mention_count, optionally filtered by type.",
@@ -766,19 +786,25 @@ def build_mcp_server(resource: KnowledgeGraphSearchResource, server_name: str = 
     @mcp.tool()
     def search_entities(query: str, type: Optional[str] = None) -> dict:
         """Fuzzy name/alias search over entities. Returns {"entities": [{name, type, mention_count,
-        aliases}, ...]} on success; a failure raises a tool error."""
+        aliases, fields}, ...]} on success; a failure raises a tool error. fields is set only when
+        the source knowledge_graph_builder pipeline configured entity_schema for this entity's
+        type (null otherwise) -- the validated, declared field values for that entity (e.g. a
+        Hypothesis's domain/confidence_level)."""
         return _safe(resource.search_entities, query, type)
 
     @mcp.tool()
     def get_entity(name: str) -> dict:
-        """Exact-name lookup. Returns {name, type, aliases, mention_count, relations: [{direction,
-        relation, other, confidence, mention_count, evidence, conflict_status, competing_objects},
-        ...]} on success; a failure (e.g. an unknown name) raises a tool error. conflict_status is
-        set only when the source pipeline ran a `detect_conflicts` step: 'sole' means no other
-        source disagrees; 'current'/'majority' means this is the accepted answer for that
-        (subject, relation) pair; 'superseded'/'minority' means a DIFFERENT object won for the
-        same relation -- check competing_objects (and consider the 'other' entity on the winning
-        relation instead) before treating this one as fact. Otherwise null/empty (not evaluated)."""
+        """Exact-name lookup. Returns {name, type, aliases, fields, mention_count, relations:
+        [{direction, relation, other, confidence, mention_count, evidence, conflict_status,
+        competing_objects}, ...]} on success; a failure (e.g. an unknown name) raises a tool
+        error. conflict_status is set only when the source pipeline ran a `detect_conflicts`
+        step: 'sole' means no other source disagrees; 'current'/'majority' means this is the
+        accepted answer for that (subject, relation) pair; 'superseded'/'minority' means a
+        DIFFERENT object won for the same relation -- check competing_objects (and consider the
+        'other' entity on the winning relation instead) before treating this one as fact.
+        Otherwise null/empty (not evaluated). fields is set only when the source pipeline
+        configured entity_schema for this entity's type -- its validated, declared field values
+        (e.g. a Hypothesis's domain/confidence_level); otherwise null, not {}."""
         return _safe(resource.get_entity, name)
 
     @mcp.tool()

@@ -148,3 +148,79 @@ def test_competing_objects_json_serializable_for_neo4j_style_storage(mod, resour
     res.capture_triple(subject="Acme Corp", relation="headquarters", object="Seattle")
     out = res.capture_triple(subject="Acme Corp", relation="headquarters", object="Austin")
     json.dumps(out["competing_objects"])  # must not raise
+
+
+# ─── entity_schema (user-declared, enforced fields per entity type) ───────────────────────
+
+def _entity_schema():
+    return {
+        "Hypothesis": {"fields": {
+            "confidence_level": {"type": "enum", "values": ["low", "medium", "high"]},
+            "domain": {"type": "string", "required": True},
+        }},
+    }
+
+
+@pytest.fixture()
+def resource_with_schema(mod, tmp_path):
+    path = str(tmp_path / "kg.json")
+    return mod.KnowledgeGraphCaptureResource(provider="networkx", path=path, entity_schema=_entity_schema()), path
+
+
+def test_capture_without_entity_schema_is_byte_identical_to_today(mod, resource):
+    """Backward compatibility: no entity_schema configured -> capture_triple's result shape and
+    the persisted node's `fields` default to {} exactly as before (fields support added nothing
+    unasked-for)."""
+    res, path = resource
+    out = res.capture_triple(subject="Acme Corp", relation="headquarters", object="Seattle")
+    assert set(out.keys()) == {"written", "conflict_status", "competing_objects", "node_count", "edge_count"}
+    g = _load_graph(mod, path)
+    assert g.nodes["Acme Corp"]["fields"] == {}
+
+
+def test_capture_validates_and_persists_entity_schema_fields(mod, resource_with_schema):
+    res, path = resource_with_schema
+    out = res.capture_triple(
+        subject="Hyp1", relation="supported_by", object="Evi1", subject_type="Hypothesis",
+        subject_fields={"confidence_level": "high", "domain": "biology"},
+    )
+    assert out["written"] is True
+    g = _load_graph(mod, path)
+    assert g.nodes["Hyp1"]["fields"] == {"confidence_level": "high", "domain": "biology"}
+
+
+def test_capture_required_field_missing_drop_field_default_keeps_capture(mod, resource_with_schema):
+    res, path = resource_with_schema
+    out = res.capture_triple(subject="Hyp1", relation="r", object="ObjX", subject_type="Hypothesis",
+                              subject_fields={"confidence_level": "high"})  # domain (required) missing
+    assert out["written"] is True
+    g = _load_graph(mod, path)
+    assert g.nodes["Hyp1"]["fields"] == {"confidence_level": "high"}  # just the bad field dropped
+
+
+def test_capture_required_field_missing_fail_rejects_whole_capture(mod, tmp_path):
+    path = str(tmp_path / "kg.json")
+    res = mod.KnowledgeGraphCaptureResource(provider="networkx", path=path, entity_schema=_entity_schema(), on_invalid_field="fail")
+    out = res.capture_triple(subject="Hyp1", relation="r", object="ObjX", subject_type="Hypothesis")
+    assert "error" in out
+    g = _load_graph(mod, path)
+    assert not g.has_node("Hyp1")  # nothing written
+
+
+def test_capture_closed_vocabulary_rejects_undeclared_type(mod, tmp_path):
+    path = str(tmp_path / "kg.json")
+    res = mod.KnowledgeGraphCaptureResource(provider="networkx", path=path, entity_schema=_entity_schema(), closed_vocabulary=True)
+    out = res.capture_triple(subject="EntX", relation="r", object="EntY", subject_type="RandomUndeclared", object_type="AlsoUndeclared")
+    assert "error" in out
+    g = _load_graph(mod, path)
+    assert not g.has_node("EntX")
+
+
+def test_capture_second_capture_does_not_clobber_already_persisted_field(mod, resource_with_schema):
+    res, path = resource_with_schema
+    res.capture_triple(subject="Hyp1", relation="r", object="ObjX", subject_type="Hypothesis",
+                        subject_fields={"domain": "biology"})
+    res.capture_triple(subject="Hyp1", relation="r", object="ObjY", subject_type="Hypothesis",
+                        subject_fields={"domain": "chemistry", "confidence_level": "high"})
+    g = _load_graph(mod, path)
+    assert g.nodes["Hyp1"]["fields"] == {"domain": "biology", "confidence_level": "high"}  # domain NOT clobbered

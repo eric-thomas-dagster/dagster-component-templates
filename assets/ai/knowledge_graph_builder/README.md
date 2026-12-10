@@ -146,6 +146,47 @@ Added to the `attributes:` of the knowledge_graph_builder YAML above:
     being left untyped -- a graph UI otherwise has no colors to group by,
     and `extract.entity_types` (an LLM-prompt hint) does nothing on this
     path since there's no LLM involved.
+
+  **`entity_schema`** (`method: llm` only -- spaCy can't produce typed field
+  values, only entity/relation labels; raises if combined with
+  `method: spacy`): a declared `{TypeName: {fields: {field_name: {type,
+  required?, values?}}}}` schema, e.g.:
+
+  ```yaml
+  entity_schema:
+    Hypothesis:
+      fields:
+        confidence_level: {type: enum, values: [low, medium, high]}
+        domain: {type: string, required: true}
+    Evidence:
+      fields:
+        source_url: {type: string}
+        strength: {type: number}
+  ```
+
+  When set, the LLM is additionally asked to return `subject_fields`/
+  `object_fields` for any entity whose type matches a declared key (`{}` or
+  omitted for every other type). Each returned field is validated against
+  its declared `type` (`string`/`number`/`boolean`/`enum` -- a numeric or
+  boolean string is coerced, e.g. `"7.5"` -> `7.5`, `"true"` -> `True`) and
+  a field present but NOT declared for that type is silently dropped -- the
+  schema is authoritative for what's persisted, not a permissive
+  passthrough. `on_invalid_field` governs a validation failure:
+  `drop_field` (default, keeps the triple, drops just the bad field),
+  `drop_entity` (drops the whole triple), or `fail` (raises immediately,
+  naming the violation). `closed_vocabulary` (requires `entity_schema`):
+  drops any triple whose `subject_type` or `object_type` isn't a declared
+  key at all, counted in `extraction_settings.schema_violations` alongside
+  every other schema violation.
+
+  **Two real, acknowledged limitations:** unlike `detect_conflicts` for
+  triple objects, there is no conflict detection for field VALUES -- when
+  `resolve` merges two mentions of the same entity with different values
+  for the same field, the first one seen silently wins. And
+  `knowledge_graph_capture_server` (the conversational-capture sibling)
+  configures its own, independent `entity_schema` -- the two components
+  don't share a source of truth, so keep them in sync by hand if you want
+  consistent enforcement across both the batch pipeline and live captures.
 - **`resolve`**: always merges exact case/punctuation-normalized aliases
   within the same entity type (plus, when `extract.lemmatize_entities`
   normalized an entity, its morphological variants -- see above); optionally
@@ -159,7 +200,11 @@ Added to the `attributes:` of the knowledge_graph_builder YAML above:
   be inspected after the fact, not just inferred from the fact that fewer
   nodes exist than expected. `review_margin` + `review_output_path` log
   uncertain-band candidate pairs for human calibration review -- see
-  "Calibrating the embedding-similarity threshold" below.
+  "Calibrating the embedding-similarity threshold" below. Also merges any
+  `subject_fields`/`object_fields` from `extract`'s `entity_schema` across
+  aliased mentions (first-non-null value per field key wins -- NOT a
+  conflict-detection system for field values the way `detect_conflicts`
+  handles disagreeing triple objects).
 - **`detect_conflicts`** (optional, between `resolve` and `write_graph`):
   groups triples by `(subject, relation)` and flags any group asserting
   more than one distinct `object` -- two sources disagreeing about the
@@ -184,7 +229,15 @@ Added to the `attributes:` of the knowledge_graph_builder YAML above:
   removes triples whose source rows are in this run but that this run no
   longer produces), or `replace_all` (the graph becomes exactly this run's
   triples; refused when partitioned). `preview_max_nodes` (default 60) bounds
-  the `graph_preview` run-metadata field below.
+  the `graph_preview` run-metadata field below. Also persists any
+  `entity_schema` fields onto each node as a `fields` dict --
+  `provider: networkx` merges per field key (never overwrites an
+  already-persisted field with a missing one); `neo4j`/`falkordb` use a
+  simpler whole-blob "first write wins" rule (a documented simplification
+  for a provider path not exercised against a live server in this repo's
+  own tests). `entities_with_fields_count` is reported in materialization
+  metadata, and `knowledge_graph_search_server`'s `get_entity`/
+  `search_entities` surface `fields` on every entity.
 
 Every edge carries real provenance: `source_ids`, `chunk_ids` +
 `content_hashes` (parallel arrays, one entry per supporting chunk), and a

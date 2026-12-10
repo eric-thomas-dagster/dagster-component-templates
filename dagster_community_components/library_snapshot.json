@@ -319255,7 +319255,7 @@
               "type": "string"
             }
           ],
-          "description": "Ordered list of {id, op, ...op-specific fields} dicts. Each step's `source:` names a prior step's id to read from; defaults to the immediately preceding step. The first step must be op='chunk'. Valid ops: 'chunk', 'extract' (method: llm|spacy), 'resolve' (embedding_similarity_threshold: Optional[float] cosine cutoff for near-duplicate name merging; review_margin: Optional[float], requires embedding_similarity_threshold -- logs every candidate pair whose cosine score falls within [threshold - review_margin, threshold + review_margin] to review_output_path, regardless of merge outcome, for human belongs/doesn't/can't-tell labeling and later calibration via the embedding_merge_calibration_check component; review_output_path: str, required when review_margin is set -- JSONL file path, appended to), 'detect_conflicts' (optional, between resolve and write_graph -- flags any (subject, relation) group that asserts more than one distinct object: timestamp_column: Optional[str] marks the newest object 'current' and the rest 'superseded', else the most-mentioned object is 'majority' and the rest 'minority'; min_support: int, default 1, mentions a competing object needs to count; on_conflict: 'annotate' (default, keeps every row, adds conflict_group_id/conflict_status/competing_objects columns) or 'drop_minority' (keeps only the winning row per group)), 'write_graph' (provider: networkx|neo4j|falkordb, sync_mode: upsert|replace_sources|replace_all, prune_missing_sources: bool -- unlike replace_sources, also deletes edges whose sources have vanished from this run entirely; refused when partitioned; provider='networkx's `path` is any fsspec URL, e.g. 's3://bucket/key.json', not only a local path). execution_mode='sql' instead requires exactly [extract, write_graph(provider=sql_tables)] -- see `execution_mode`.",
+          "description": "Ordered list of {id, op, ...op-specific fields} dicts. Each step's `source:` names a prior step's id to read from; defaults to the immediately preceding step. The first step must be op='chunk'. Valid ops: 'chunk', 'extract' (method: llm|spacy; entity_schema: Optional[Dict] -- method='llm' only -- declared {TypeName: {fields: {field: {type, required?, values?}}}}, enforced on every extracted entity whose type matches a declared key (field types: string/number/boolean/enum); on_invalid_field: 'drop_field' (default)|'drop_entity'|'fail'; closed_vocabulary: bool, requires entity_schema, drops any triple whose type isn't declared), 'resolve' (embedding_similarity_threshold: Optional[float] cosine cutoff for near-duplicate name merging; review_margin: Optional[float], requires embedding_similarity_threshold -- logs every candidate pair whose cosine score falls within [threshold - review_margin, threshold + review_margin] to review_output_path, regardless of merge outcome, for human belongs/doesn't/can't-tell labeling and later calibration via the embedding_merge_calibration_check component; review_output_path: str, required when review_margin is set -- JSONL file path, appended to), 'detect_conflicts' (optional, between resolve and write_graph -- flags any (subject, relation) group that asserts more than one distinct object: timestamp_column: Optional[str] marks the newest object 'current' and the rest 'superseded', else the most-mentioned object is 'majority' and the rest 'minority'; min_support: int, default 1, mentions a competing object needs to count; on_conflict: 'annotate' (default, keeps every row, adds conflict_group_id/conflict_status/competing_objects columns) or 'drop_minority' (keeps only the winning row per group)), 'write_graph' (provider: networkx|neo4j|falkordb, sync_mode: upsert|replace_sources|replace_all, prune_missing_sources: bool -- unlike replace_sources, also deletes edges whose sources have vanished from this run entirely; refused when partitioned; provider='networkx's `path` is any fsspec URL, e.g. 's3://bucket/key.json', not only a local path). execution_mode='sql' instead requires exactly [extract, write_graph(provider=sql_tables)] -- see `execution_mode`.",
           "title": "Steps"
         },
         "text_column": {
@@ -319363,6 +319363,18 @@
           "default": null,
           "title": "Asset Tags"
         },
+        "closed_vocabulary": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Closed Vocabulary"
+        },
         "database": {
           "default": "neo4j",
           "title": "Database",
@@ -319379,6 +319391,25 @@
           ],
           "default": null,
           "title": "Description"
+        },
+        "entity_schema": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Entity Schema"
         },
         "graph_name": {
           "default": "knowledge_graph",
@@ -319418,6 +319449,23 @@
           ],
           "default": null,
           "title": "Mcp Server Resource Key"
+        },
+        "on_invalid_field": {
+          "anyOf": [
+            {
+              "enum": [
+                "drop_field",
+                "drop_entity",
+                "fail"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "drop_field",
+          "title": "On Invalid Field"
         },
         "owners": {
           "anyOf": [
@@ -319536,6 +319584,9 @@
         "host",
         "port",
         "graph_name",
+        "entity_schema",
+        "closed_vocabulary",
+        "on_invalid_field",
         "inspection_asset_name",
         "group_name",
         "description",

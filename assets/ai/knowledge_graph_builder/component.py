@@ -46,13 +46,33 @@ Op coverage:
                 the output is ONE triple: subject, relation, object,
                 subject_type, object_type, confidence, evidence, plus the
                 source id_column/chunk_id/content_hash for provenance.
+                `entity_schema` (method='llm' only -- spaCy can't produce
+                typed field values): a declared {TypeName: {fields: {field:
+                {type, required?, values?}}}} schema. The LLM is asked to
+                ALSO return subject_fields/object_fields for any entity whose
+                type matches a declared key; fields are validated (string/
+                number/boolean/enum) and a field not declared for that type
+                is silently dropped (the schema is authoritative, not a
+                permissive passthrough). `on_invalid_field`: 'drop_field'
+                (default, keeps the triple, drops just the bad field),
+                'drop_entity' (drops the whole triple), or 'fail' (raises
+                immediately, naming the violation). `closed_vocabulary`
+                (requires entity_schema): drops any triple whose subject_type
+                or object_type isn't a declared key, counted in
+                extraction_settings.schema_violations.
 - resolve:      always normalizes case/punctuation and merges exact aliases
                 within the same entity type; optionally also merges near-
                 duplicate names above `embedding_similarity_threshold`
                 (cosine similarity of name embeddings), optionally confirmed
                 by an LLM adjudication call per candidate pair before
                 merging. `min_mentions` drops entities (and their triples)
-                seen fewer times than this across the whole run.
+                seen fewer times than this across the whole run. Also merges
+                any subject_fields/object_fields from extract's entity_schema
+                across aliased mentions -- first-non-null value per field key
+                wins (NOT a conflict-detection system for field VALUES the
+                way detect_conflicts handles triple objects; two mentions
+                disagreeing on the same field silently keep the first one
+                seen -- a real, acknowledged limitation).
 - detect_conflicts: optional, goes between resolve and write_graph. Groups
                 triples by (subject, relation) and flags any group that
                 asserts more than one distinct object -- two sources
@@ -94,6 +114,14 @@ Op coverage:
                 Requires this run's `id_column` values to be the FULL current
                 set of valid sources (a complete snapshot, not an incremental
                 batch); refused when partitioned, same reason as replace_all.
+                Also persists any entity_schema fields (from extract, merged
+                by resolve) onto each node as a `fields` dict -- networkx
+                merges per-key (never clobbers an already-persisted field
+                with a missing one); neo4j/falkordb use a simpler whole-blob
+                "first write wins" rule (a documented simplification for a
+                provider path not exercised against a live server in this
+                repo's own tests). `entities_with_fields_count` is reported
+                in materialization metadata.
 
 Every edge in the resulting graph carries real provenance: which source
 row(s) (`source_ids`), which chunk(s) (`chunk_ids` + `content_hashes`, so a
@@ -1041,7 +1069,7 @@ _EXTRACT_PROMPT_TEMPLATE = """Extract factual relationship triples from the text
 JSON array, no prose, no markdown fence. Each element: {{"subject": str, "subject_type": str, \
 "relation": str, "object": str, "object_type": str, "confidence": float between 0 and 1, \
 "evidence": a short verbatim quote from the text supporting this triple}}.
-{entity_hint}{relation_hint}
+{entity_hint}{relation_hint}{schema_hint}
 If nothing qualifies, return [].
 
 Text:
@@ -1049,13 +1077,107 @@ Text:
 {text}
 \"\"\""""
 
+_ENTITY_SCHEMA_HINT_TEMPLATE = """
+This text may also describe entities of these declared types, each with declared fields. For \
+every subject/object whose type matches one of these, ALSO return "subject_fields"/"object_fields" \
+(JSON objects) with values for any of that type's fields you find evidence for in the text -- \
+omit a field entirely (don't guess) if the text doesn't support a value for it. Entities of other \
+types need no subject_fields/object_fields (use {{}} or omit).
+
+Declared types and fields:
+{schema_description}"""
+
+
+def _describe_entity_schema(entity_schema: Dict[str, Dict[str, Any]]) -> str:
+    lines = []
+    for etype, spec in (entity_schema or {}).items():
+        fields = (spec or {}).get("fields") or {}
+        field_descs = []
+        for fname, fspec in fields.items():
+            fspec = fspec or {}
+            ftype = fspec.get("type", "string")
+            bits = [f"enum: {', '.join(str(v) for v in fspec['values'])}"] if ftype == "enum" and fspec.get("values") else [ftype]
+            if fspec.get("required"):
+                bits.append("required")
+            field_descs.append(f"{fname} ({', '.join(bits)})")
+        lines.append(f"- {etype}: {', '.join(field_descs) if field_descs else '(no fields declared)'}")
+    return "\n".join(lines)
+
+
+# ─── entity_schema validation (shared by extract and, duplicated per this repo's convention, by
+# knowledge_graph_capture_server) ───────────────────────────────────────────────────────────────
+# BEGIN entity_schema-validation (keep byte-identical across files -- see tests/test_knowledge_graph_helpers_drift.py)
+def _validate_entity_fields(
+    entity_type: Optional[str], raw_fields: Optional[dict], entity_schema: Optional[Dict[str, Any]],
+) -> Tuple[Dict[str, Any], List[str]]:
+    """Validates raw_fields against entity_schema[entity_type]['fields'] (a no-op, ({}, []), when
+    entity_type isn't a declared key -- closed_vocabulary handles "undeclared type" separately).
+    A declared field missing from raw_fields is a violation only if required=True. A field in
+    raw_fields but NOT declared for this type is silently dropped, not a violation -- the schema
+    is authoritative for what gets persisted, not a permissive passthrough."""
+    if not entity_schema or not entity_type or entity_type not in entity_schema:
+        return {}, []
+    declared = (entity_schema.get(entity_type) or {}).get("fields") or {}
+    raw_fields = raw_fields if isinstance(raw_fields, dict) else {}
+    cleaned: Dict[str, Any] = {}
+    violations: List[str] = []
+    for field_name, spec in declared.items():
+        spec = spec or {}
+        ftype = spec.get("type", "string")
+        if field_name not in raw_fields or raw_fields[field_name] is None:
+            if spec.get("required"):
+                violations.append(f"{entity_type}.{field_name}: required field missing")
+            continue
+        value = raw_fields[field_name]
+        if ftype == "string":
+            if not isinstance(value, str):
+                violations.append(f"{entity_type}.{field_name}: expected string, got {type(value).__name__}")
+                continue
+            cleaned[field_name] = value
+        elif ftype == "number":
+            if isinstance(value, bool):
+                violations.append(f"{entity_type}.{field_name}: expected number, got bool")
+                continue
+            if isinstance(value, (int, float)):
+                cleaned[field_name] = value
+            elif isinstance(value, str):
+                try:
+                    cleaned[field_name] = float(value) if "." in value else int(value)
+                except ValueError:
+                    violations.append(f"{entity_type}.{field_name}: expected number, got {value!r}")
+                    continue
+            else:
+                violations.append(f"{entity_type}.{field_name}: expected number, got {type(value).__name__}")
+                continue
+        elif ftype == "boolean":
+            if isinstance(value, bool):
+                cleaned[field_name] = value
+            elif isinstance(value, str) and value.strip().lower() in ("true", "false"):
+                cleaned[field_name] = value.strip().lower() == "true"
+            else:
+                violations.append(f"{entity_type}.{field_name}: expected boolean, got {value!r}")
+                continue
+        elif ftype == "enum":
+            values = spec.get("values") or []
+            if value not in values:
+                violations.append(f"{entity_type}.{field_name}: {value!r} not in declared enum values {values!r}")
+                continue
+            cleaned[field_name] = value
+        else:
+            violations.append(f"{entity_type}.{field_name}: unsupported declared field type {ftype!r} (must be string/number/boolean/enum)")
+            continue
+    return cleaned, violations
+# END entity_schema-validation
+
 
 def _extract_llm_call(text: str, *, model: str, api_key_env_var: Optional[str], entity_types: Optional[List[str]],
-                       relation_types: Optional[List[str]], temperature: float = 0.0) -> List[Dict[str, Any]]:
+                       relation_types: Optional[List[str]], entity_schema: Optional[Dict[str, Any]] = None,
+                       temperature: float = 0.0) -> List[Dict[str, Any]]:
     import litellm
     entity_hint = f"\nUse only these entity types (or 'OTHER' if none fit): {entity_types}." if entity_types else ""
     relation_hint = f"\nUse only these relation types (or your own short verb-phrase if none fit): {relation_types}." if relation_types else ""
-    prompt = _EXTRACT_PROMPT_TEMPLATE.format(entity_hint=entity_hint, relation_hint=relation_hint, text=text)
+    schema_hint = _ENTITY_SCHEMA_HINT_TEMPLATE.format(schema_description=_describe_entity_schema(entity_schema)) if entity_schema else ""
+    prompt = _EXTRACT_PROMPT_TEMPLATE.format(entity_hint=entity_hint, relation_hint=relation_hint, schema_hint=schema_hint, text=text)
     api_key = os.environ.get(api_key_env_var) if api_key_env_var else None
     resp = litellm.completion(
         model=model, messages=[{"role": "user", "content": prompt}], api_key=api_key, temperature=temperature,
@@ -1074,6 +1196,9 @@ def _extract_llm(df: pd.DataFrame, step: dict, id_column: str, text_column: str,
     api_key_env_var = step.get("api_key_env_var")
     entity_types = step.get("entity_types")
     relation_types = step.get("relation_types")
+    entity_schema = step.get("entity_schema")
+    closed_vocabulary = bool(step.get("closed_vocabulary", False))
+    on_invalid_field = step.get("on_invalid_field", "drop_field")
     min_confidence = float(step.get("min_confidence", 0.0))
     max_triples_per_chunk = step.get("max_triples_per_chunk")
     entity_filter = step.get("entity_filter", "basic")
@@ -1085,6 +1210,7 @@ def _extract_llm(df: pd.DataFrame, step: dict, id_column: str, text_column: str,
     errors = 0
     entities_filtered = 0
     triples_filtered = 0
+    schema_violations = 0
     for _, row in df.iterrows():
         text = str(row[text_column]) if pd.notna(row.get(text_column)) else ""
         if not text.strip():
@@ -1092,7 +1218,7 @@ def _extract_llm(df: pd.DataFrame, step: dict, id_column: str, text_column: str,
         try:
             triples = _extract_llm_call(
                 text, model=model, api_key_env_var=api_key_env_var,
-                entity_types=entity_types, relation_types=relation_types,
+                entity_types=entity_types, relation_types=relation_types, entity_schema=entity_schema,
             )
         except Exception as e:  # noqa: BLE001 -- one bad chunk must not fail the whole extraction run
             errors += 1
@@ -1118,22 +1244,51 @@ def _extract_llm(df: pd.DataFrame, step: dict, id_column: str, text_column: str,
                     entities_filtered += int(subj_noisy) + int(obj_noisy)
                     triples_filtered += 1
                     continue
-            rows.append({
+            subject_type = (str(t["subject_type"]).strip() if t.get("subject_type") else None)
+            object_type = (str(t["object_type"]).strip() if t.get("object_type") else None)
+            subject_fields: Optional[Dict[str, Any]] = None
+            object_fields: Optional[Dict[str, Any]] = None
+            if entity_schema:
+                if closed_vocabulary and (subject_type not in entity_schema or object_type not in entity_schema):
+                    schema_violations += 1
+                    continue
+                cleaned_s, violations_s = _validate_entity_fields(subject_type, t.get("subject_fields"), entity_schema)
+                cleaned_o, violations_o = _validate_entity_fields(object_type, t.get("object_fields"), entity_schema)
+                violations = violations_s + violations_o
+                if violations:
+                    schema_violations += len(violations)
+                    if on_invalid_field == "fail":
+                        raise ValueError(f"extract op: entity_schema violation(s): {violations}")
+                    if on_invalid_field == "drop_entity":
+                        continue
+                    # 'drop_field' (default): keep the triple, cleaned_s/cleaned_o already have the bad field(s) stripped
+                subject_fields = cleaned_s or None
+                object_fields = cleaned_o or None
+            new_row = {
                 id_column: row[id_column],
                 "chunk_id": row.get("chunk_id"),
                 "content_hash": row.get("content_hash"),
                 "subject": subject_text,
-                "subject_type": (str(t["subject_type"]).strip() if t.get("subject_type") else None),
+                "subject_type": subject_type,
                 "relation": str(t["relation"]).strip(),
                 "object": object_text,
-                "object_type": (str(t["object_type"]).strip() if t.get("object_type") else None),
+                "object_type": object_type,
                 "confidence": confidence,
                 "evidence": (str(t.get("evidence")).strip() if t.get("evidence") else text[:300]),
-            })
+            }
+            if entity_schema:
+                new_row["subject_fields"] = subject_fields
+                new_row["object_fields"] = object_fields
+            rows.append(new_row)
     if errors:
         context.log.warning(f"extract (llm): {errors} chunk(s) failed extraction and were skipped")
     out = pd.DataFrame(rows)
-    out.attrs["filter_counts"] = {"entities_filtered": entities_filtered, "triples_filtered": triples_filtered, "relations_filtered": 0}
+    filter_counts = {"entities_filtered": entities_filtered, "triples_filtered": triples_filtered, "relations_filtered": 0}
+    if entity_schema:
+        # Only present when entity_schema is configured, so a run with it unset keeps today's
+        # exact filter_counts shape (no new key appears unasked-for).
+        filter_counts["schema_violations"] = schema_violations
+    out.attrs["filter_counts"] = filter_counts
     return out
 
 
@@ -1381,6 +1536,17 @@ def _do_extract(df: pd.DataFrame, step: dict, id_column: str, context) -> pd.Dat
     text_column = step.get("text_column", "chunk_text")
     if text_column not in df.columns:
         raise ValueError(f"extract op: text_column={text_column!r} not in upstream columns: {list(df.columns)}")
+    entity_schema = step.get("entity_schema")
+    if entity_schema and method == "spacy":
+        raise ValueError(
+            "extract op: entity_schema requires method='llm' -- spaCy can't produce typed field "
+            "values, only entity/relation labels."
+        )
+    if step.get("closed_vocabulary") and not entity_schema:
+        raise ValueError("extract op: closed_vocabulary=True requires entity_schema to also be set.")
+    on_invalid_field = step.get("on_invalid_field", "drop_field")
+    if on_invalid_field not in ("drop_field", "drop_entity", "fail"):
+        raise ValueError(f"extract op: on_invalid_field must be 'drop_field', 'drop_entity', or 'fail', got {on_invalid_field!r}")
 
     to_extract = df
     reused_df = pd.DataFrame()
@@ -1479,7 +1645,14 @@ def _do_resolve(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
     no `label` field: a human fills that in afterward (one of 'belongs'/'doesnt'/'cant_tell')
     on a copy of the file, which the sibling `embedding_merge_calibration_check` component
     then reads back to report precision/recall/F1 at the threshold actually used, plus a
-    threshold-sweep recommendation."""
+    threshold-sweep recommendation.
+
+    Field merging (when extract's entity_schema produced subject_fields/object_fields): every
+    mention's validated fields are merged into the group's final entity record, first-non-null
+    value per field key wins. This is NOT a conflict-detection system the way detect_conflicts
+    handles disagreeing triple objects -- two mentions asserting different values for the same
+    field (e.g. Hypothesis.domain) never surface as a conflict, the first one seen silently wins.
+    A real, acknowledged limitation, not an oversight."""
     required = ("subject", "relation", "object")
     for col in required:
         if col not in df.columns:
@@ -1512,22 +1685,30 @@ def _do_resolve(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
     # columns, when the extract step is 'spacy' with lemmatize_entities=True) -- falls back to
     # `name` itself when those columns don't exist (llm method, or an un-lemmatized entity),
     # which reproduces today's exact alias behavior for anything not freshly lemmatized.
-    occurrences: List[Tuple[str, Optional[str], str]] = []
+    occurrences: List[Tuple[str, Optional[str], str, Optional[dict]]] = []
     for _, row in df.iterrows():
-        occurrences.append((row["subject"], row.get("subject_type"), row.get("subject_surface") or row["subject"]))
-        occurrences.append((row["object"], row.get("object_type"), row.get("object_surface") or row["object"]))
+        occurrences.append((row["subject"], row.get("subject_type"), row.get("subject_surface") or row["subject"], row.get("subject_fields")))
+        occurrences.append((row["object"], row.get("object_type"), row.get("object_surface") or row["object"], row.get("object_fields")))
 
-    groups: Dict[Tuple[str, str], Dict[str, Any]] = {}  # (normalized_key, type_bucket) -> {names: Counter, surfaces: set, mention_count}
+    groups: Dict[Tuple[str, str], Dict[str, Any]] = {}  # (normalized_key, type_bucket) -> {names: Counter, surfaces: set, mention_count, fields}
     from collections import Counter
-    for name, etype, surface in occurrences:
+    for name, etype, surface, fields in occurrences:
         type_bucket = etype or ""
         key = (_normalize_entity_key(name), type_bucket)
-        g = groups.setdefault(key, {"names": Counter(), "surfaces": set(), "mention_count": 0, "type": etype})
+        g = groups.setdefault(key, {"names": Counter(), "surfaces": set(), "mention_count": 0, "type": etype, "fields": {}})
         g["names"][str(name)] += 1
         g["surfaces"].add(str(surface))
         g["mention_count"] += 1
         if etype and not g["type"]:
             g["type"] = etype
+        # Not a conflict-detection system for field VALUES the way detect_conflicts handles triple
+        # objects -- first-non-null value seen for a given field key wins, silently. A real,
+        # acknowledged limitation: two mentions disagreeing on e.g. Hypothesis.domain never
+        # surfaces as a conflict the way two triples disagreeing on an object does.
+        if isinstance(fields, dict):
+            for fk, fv in fields.items():
+                if fv is not None and fk not in g["fields"]:
+                    g["fields"][fk] = fv
 
     canonical: Dict[Tuple[str, str], str] = {k: g["names"].most_common(1)[0][0] for k, g in groups.items()}
     group_keys = list(groups.keys())
@@ -1611,9 +1792,12 @@ def _do_resolve(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
         root_group = groups[root]
         final_name = canonical[root]
         key_to_final[k] = final_name
-        m = merged.setdefault(final_name, {"type": root_group["type"], "aliases": set(), "mention_count": 0})
+        m = merged.setdefault(final_name, {"type": root_group["type"], "aliases": set(), "mention_count": 0, "fields": {}})
         m["aliases"].update(groups[k]["surfaces"])
         m["mention_count"] += groups[k]["mention_count"]
+        for fk, fv in groups[k]["fields"].items():  # first-non-null-wins across merged groups too (see note above)
+            if fk not in m["fields"]:
+                m["fields"][fk] = fv
 
     kept_entities = {name for name, m in merged.items() if m["mention_count"] >= min_mentions}
 
@@ -1631,7 +1815,7 @@ def _do_resolve(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
 
     out = pd.DataFrame(out_rows, columns=df.columns)
     out.attrs["entities"] = {
-        name: {"type": m["type"], "aliases": sorted(m["aliases"]), "mention_count": m["mention_count"]}
+        name: {"type": m["type"], "aliases": sorted(m["aliases"]), "mention_count": m["mention_count"], "fields": (m["fields"] or None)}
         for name, m in merged.items() if name in kept_entities
     }
     out.attrs["stats"] = {
@@ -2008,14 +2192,25 @@ def _do_write_graph(df: pd.DataFrame, step: dict, id_column: str, context, parti
                     conflict_groups_seen.add(cgid)
                 if cstatus in ("minority", "superseded"):
                     conflicting_edge_keys.add(key)
-        for name, etype in ((s, row.get("subject_type")), (o, row.get("object_type"))):
+        for name, etype, row_fields in (
+            (s, row.get("subject_type"), row.get("subject_fields")),
+            (o, row.get("object_type"), row.get("object_fields")),
+        ):
             if name not in nodes:
                 seed_aliases = set(resolved_entities.get(name, {}).get("aliases") or [name])
-                nodes[name] = {"type": None, "aliases": seed_aliases, "mention_count": 0}
+                seed_fields = dict(resolved_entities.get(name, {}).get("fields") or {})
+                nodes[name] = {"type": None, "aliases": seed_aliases, "mention_count": 0, "fields": seed_fields}
             n = nodes[name]
             n["mention_count"] += 1
             if etype and not n["type"]:
                 n["type"] = etype
+            # Same no-resolve-step fallback as aliases above: when write_graph follows extract
+            # directly (resolve never ran), subject_fields/object_fields on the row itself are
+            # the only source of fields -- first-non-null-wins per key, same rule resolve uses.
+            if isinstance(row_fields, dict):
+                for fk, fv in row_fields.items():
+                    if fv is not None and fk not in n["fields"]:
+                        n["fields"][fk] = fv
 
     if provider == "networkx":
         path = step.get("path") or f"./{graph_name}.json"
@@ -2035,8 +2230,16 @@ def _do_write_graph(df: pd.DataFrame, step: dict, id_column: str, context, parti
                 existing["type"] = n["type"] or existing.get("type")
                 existing["aliases"] = sorted(set(existing.get("aliases") or []) | n["aliases"])
                 existing["mention_count"] = n["mention_count"]
+                # Never clobber an already-persisted field with a missing/None one from a run
+                # that didn't supply it -- this run's fields only ADD keys the graph doesn't
+                # already have, same first-non-null-wins spirit as resolve's own field merge.
+                existing_fields = dict(existing.get("fields") or {})
+                for fk, fv in n["fields"].items():
+                    if fk not in existing_fields and fv is not None:
+                        existing_fields[fk] = fv
+                existing["fields"] = existing_fields
             else:
-                g.add_node(name, type=n["type"], aliases=sorted(n["aliases"]), mention_count=n["mention_count"])
+                g.add_node(name, type=n["type"], aliases=sorted(n["aliases"]), mention_count=n["mention_count"], fields=dict(n["fields"]))
         for (s, r, o), e in edges.items():
             removed = [k for u, v, k, d in g.edges(keys=True, data=True) if u == s and v == o and d.get("relation") == r]
             for k in removed:
@@ -2063,13 +2266,30 @@ def _do_write_graph(df: pd.DataFrame, step: dict, id_column: str, context, parti
         if sync_mode == "replace_all":
             _run_graph_query(provider, step, "MATCH (n {graph: $graph_name}) DETACH DELETE n", {"graph_name": graph_name})
         for name, n in nodes.items():
-            _run_graph_query(
-                provider, step,
-                "MERGE (n:Entity {name: $name, graph: $graph_name}) "
-                "ON CREATE SET n.type = $type, n.aliases = $aliases, n.mention_count = $mention_count "
-                "ON MATCH SET n.type = coalesce($type, n.type), n.aliases = $aliases, n.mention_count = $mention_count",
-                {"name": name, "graph_name": graph_name, "type": n["type"], "aliases": sorted(n["aliases"]), "mention_count": n["mention_count"]},
-            )
+            if n["fields"]:
+                # Simplified vs. networkx's per-KEY merge above: here it's whole-blob, "first
+                # written blob wins" (coalesce never overwrites an existing n.fields with this
+                # run's) -- a documented simplification for this provider path, which (like the
+                # rest of its graph I/O) isn't exercised against a live server in this repo's own
+                # tests. Only used at all when this run actually has fields to write, so a run
+                # with no entity_schema configured sends the EXACT same query as before.
+                _run_graph_query(
+                    provider, step,
+                    "MERGE (n:Entity {name: $name, graph: $graph_name}) "
+                    "ON CREATE SET n.type = $type, n.aliases = $aliases, n.mention_count = $mention_count, n.fields = $fields "
+                    "ON MATCH SET n.type = coalesce($type, n.type), n.aliases = $aliases, n.mention_count = $mention_count, "
+                    "n.fields = coalesce(n.fields, $fields)",
+                    {"name": name, "graph_name": graph_name, "type": n["type"], "aliases": sorted(n["aliases"]),
+                     "mention_count": n["mention_count"], "fields": json.dumps(n["fields"])},
+                )
+            else:
+                _run_graph_query(
+                    provider, step,
+                    "MERGE (n:Entity {name: $name, graph: $graph_name}) "
+                    "ON CREATE SET n.type = $type, n.aliases = $aliases, n.mention_count = $mention_count "
+                    "ON MATCH SET n.type = coalesce($type, n.type), n.aliases = $aliases, n.mention_count = $mention_count",
+                    {"name": name, "graph_name": graph_name, "type": n["type"], "aliases": sorted(n["aliases"]), "mention_count": n["mention_count"]},
+                )
         new_edge_keys = []
         for (s, r, o), e in edges.items():
             ekey = _edge_key(s, r, o)
@@ -2143,6 +2363,7 @@ def _do_write_graph(df: pd.DataFrame, step: dict, id_column: str, context, parti
         "graph_preview": {"nodes": graph_preview["nodes"], "edges": graph_preview["edges"]},
         "preview_truncated": graph_preview["truncated"],
         "conflict_groups_count": len(conflict_groups_seen), "conflicting_edges_count": len(conflicting_edge_keys),
+        "entities_with_fields_count": sum(1 for n in nodes.values() if n["fields"]),
     }
     return out
 
@@ -2325,7 +2546,12 @@ class KnowledgeGraphBuilderComponent(Component, Model, Resolvable):
         description=(
             "Ordered list of {id, op, ...op-specific fields} dicts. Each step's `source:` names a prior "
             "step's id to read from; defaults to the immediately preceding step. The first step must be "
-            "op='chunk'. Valid ops: 'chunk', 'extract' (method: llm|spacy), 'resolve' (embedding_similarity_"
+            "op='chunk'. Valid ops: 'chunk', 'extract' (method: llm|spacy; entity_schema: Optional[Dict] -- "
+            "method='llm' only -- declared {TypeName: {fields: {field: {type, required?, values?}}}}, "
+            "enforced on every extracted entity whose type matches a declared key (field types: string/"
+            "number/boolean/enum); on_invalid_field: 'drop_field' (default)|'drop_entity'|'fail'; "
+            "closed_vocabulary: bool, requires entity_schema, drops any triple whose type isn't declared), "
+            "'resolve' (embedding_similarity_"
             "threshold: Optional[float] cosine cutoff for near-duplicate name merging; review_margin: "
             "Optional[float], requires embedding_similarity_threshold -- logs every candidate pair whose "
             "cosine score falls within [threshold - review_margin, threshold + review_margin] to "
@@ -2575,6 +2801,7 @@ class KnowledgeGraphBuilderComponent(Component, Model, Resolvable):
                         "entities_filtered": filter_counts.get("entities_filtered", 0),
                         "triples_filtered": filter_counts.get("triples_filtered", 0),
                         "relations_filtered": filter_counts.get("relations_filtered", 0),
+                        "schema_violations": filter_counts.get("schema_violations", 0),
                     }
                 elif op == "resolve":
                     df_out = _do_resolve(df_in, step, context)
@@ -2607,6 +2834,7 @@ class KnowledgeGraphBuilderComponent(Component, Model, Resolvable):
                 metadata["preview_truncated"] = MetadataValue.bool(bool(final_stats.get("preview_truncated")))
                 metadata["conflict_groups_count"] = MetadataValue.int(final_stats.get("conflict_groups_count", 0))
                 metadata["conflicting_edges_count"] = MetadataValue.int(final_stats.get("conflicting_edges_count", 0))
+                metadata["entities_with_fields_count"] = MetadataValue.int(final_stats.get("entities_with_fields_count", 0))
             sample_cols = [c for c in ("subject", "relation", "object", "confidence") if c in final_df.columns]
             if sample_cols:
                 metadata["sample_triples"] = MetadataValue.json(final_df[sample_cols].head(10).to_dict("records"))

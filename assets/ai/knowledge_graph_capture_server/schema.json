@@ -115,6 +115,29 @@
       "description": "Extra asset tags, applied to the inspection asset.",
       "required": false,
       "ui:widget": "key-value"
+    },
+    "entity_schema": {
+      "type": "object",
+      "label": "Entity Schema",
+      "description": "Declared {TypeName: {fields: {field: {type, required?, values?}}}} schema, same shape as knowledge_graph_builder's extract.entity_schema -- configured INDEPENDENTLY, not shared with the batch pipeline. Validates capture_triple's subject_fields/object_fields.",
+      "required": false
+    },
+    "closed_vocabulary": {
+      "type": "boolean",
+      "label": "Closed Vocabulary",
+      "description": "Requires entity_schema. Rejects a capture whose subject_type/object_type isn't a declared entity_schema key.",
+      "required": false
+    },
+    "on_invalid_field": {
+      "type": "string",
+      "enum": [
+        "drop_field",
+        "drop_entity",
+        "fail"
+      ],
+      "label": "On Invalid Field",
+      "description": "Governs a subject_fields/object_fields validation failure -- see KnowledgeGraphCaptureResource's own field description.",
+      "required": false
     }
   }
 }

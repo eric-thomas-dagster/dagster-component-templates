@@ -72,6 +72,28 @@ def test_stdio_server_lists_and_serves_capture_triple(graph_path):
     assert g.has_edge("Acme Corp", "Austin")
 
 
+def test_stdio_server_validates_entity_schema_fields_via_env_var(graph_path):
+    """KNOWLEDGE_GRAPH_CAPTURE_ENTITY_SCHEMA (JSON-encoded) is how the standalone stdio server
+    picks up entity_schema -- same path a real mcp_server_resource_key-spawned process uses."""
+    entity_schema = {"Hypothesis": {"fields": {"domain": {"type": "string", "required": True}}}}
+
+    async def body(s):
+        return _json(await s.call_tool("capture_triple", {
+            "subject": "Hyp1", "relation": "r", "object": "ObjX", "subject_type": "Hypothesis",
+            "subject_fields": {"domain": "biology", "unused": "dropped"},
+        }))
+
+    result = _run(body, {
+        "KNOWLEDGE_GRAPH_CAPTURE_PROVIDER": "networkx", "KNOWLEDGE_GRAPH_CAPTURE_PATH": graph_path,
+        "KNOWLEDGE_GRAPH_CAPTURE_ENTITY_SCHEMA": json.dumps(entity_schema),
+    })
+    assert result["written"] is True
+    with open(graph_path) as f:
+        data = json.load(f)
+    g = nx.node_link_graph(data, directed=True, multigraph=True, edges="edges")
+    assert g.nodes["Hyp1"]["fields"] == {"domain": "biology"}  # "unused" silently dropped
+
+
 def test_stdio_server_missing_field_is_a_real_isError_result(graph_path):
     """A tool-level failure (missing required field) must come back as a REAL isError result, not
     a quiet non-error {"error": ...} dict an agent loop's failed-call accounting would miss."""

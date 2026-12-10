@@ -126,6 +126,179 @@ def test_extract_spacy_raises_clear_import_error_when_spacy_missing(mod):
         mod._do_extract(_chunk_df(), {"method": "spacy"}, "doc_id", _Logger())
 
 
+# ─── extract: entity_schema (user-declared, enforced fields per entity type) ───────────────
+
+def _single_chunk_df():
+    """Single row -- unlike _chunk_df()'s 2 rows, so a non-branching fake_completion is called
+    exactly once per test, keeping violation/row counts deterministic."""
+    return pd.DataFrame([{"doc_id": "d1", "chunk_id": "d1_0", "content_hash": "hashA", "chunk_text": "Some hypothesis text."}])
+
+
+def _entity_schema():
+    return {
+        "Hypothesis": {"fields": {
+            "confidence_level": {"type": "enum", "values": ["low", "medium", "high"]},
+            "domain": {"type": "string", "required": True},
+        }},
+        "Evidence": {"fields": {
+            "source_url": {"type": "string"},
+            "strength": {"type": "number"},
+        }},
+    }
+
+
+def test_extract_llm_entity_schema_unset_is_byte_identical_to_today(mod, monkeypatch):
+    """Critical backward-compat requirement: no entity_schema configured -> no new prompt text,
+    no subject_fields/object_fields columns, filter_counts keeps its exact 3-key shape."""
+    captured_prompts = []
+
+    def fake_completion(model, messages, api_key, temperature):
+        captured_prompts.append(messages[0]["content"])
+        return _FakeResponse(json.dumps([{"subject": "Alice", "relation": "works_at", "object": "Acme Corp", "confidence": 0.9, "evidence": "e"}]))
+
+    import litellm
+    monkeypatch.setattr(litellm, "completion", fake_completion)
+    out = mod._do_extract(_single_chunk_df(), {"method": "llm", "model": "gpt-4o-mini"}, "doc_id", _Logger())
+    assert "subject_fields" not in out.columns
+    assert "object_fields" not in out.columns
+    assert out.attrs["filter_counts"] == {"entities_filtered": 0, "triples_filtered": 0, "relations_filtered": 0}
+    assert all("Declared types and fields" not in p for p in captured_prompts)
+
+
+def test_extract_llm_entity_schema_validates_and_persists_fields(mod, monkeypatch):
+    def fake_completion(model, messages, api_key, temperature):
+        payload = [{
+            "subject": "Hyp1", "subject_type": "Hypothesis", "relation": "supported_by", "object": "Evi1",
+            "object_type": "Evidence", "confidence": 0.9, "evidence": "e",
+            "subject_fields": {"confidence_level": "high", "domain": "biology"},
+            "object_fields": {"source_url": "http://x", "strength": "7.5"},
+        }]
+        return _FakeResponse(json.dumps(payload))
+
+    import litellm
+    monkeypatch.setattr(litellm, "completion", fake_completion)
+    out = mod._do_extract(_single_chunk_df(), {"method": "llm", "model": "gpt-4o-mini", "entity_schema": _entity_schema()}, "doc_id", _Logger())
+    assert len(out) == 1
+    assert out.iloc[0]["subject_fields"] == {"confidence_level": "high", "domain": "biology"}
+    assert out.iloc[0]["object_fields"] == {"source_url": "http://x", "strength": 7.5}  # numeric string coerced
+    assert out.attrs["filter_counts"]["schema_violations"] == 0
+
+
+def test_extract_llm_entity_schema_undeclared_extra_field_silently_dropped(mod, monkeypatch):
+    def fake_completion(model, messages, api_key, temperature):
+        payload = [{
+            "subject": "Hyp1", "subject_type": "Hypothesis", "relation": "r", "object": "ObjX", "object_type": "OTHER",
+            "confidence": 0.9, "evidence": "e",
+            "subject_fields": {"domain": "biology", "not_declared": "whatever"},
+        }]
+        return _FakeResponse(json.dumps(payload))
+
+    import litellm
+    monkeypatch.setattr(litellm, "completion", fake_completion)
+    out = mod._do_extract(_single_chunk_df(), {"method": "llm", "model": "gpt-4o-mini", "entity_schema": _entity_schema()}, "doc_id", _Logger())
+    assert out.iloc[0]["subject_fields"] == {"domain": "biology"}  # not_declared silently gone
+    assert out.attrs["filter_counts"]["schema_violations"] == 0  # not a violation, just dropped
+
+
+def test_extract_llm_entity_schema_required_field_missing_drop_field_default(mod, monkeypatch):
+    def fake_completion(model, messages, api_key, temperature):
+        payload = [{"subject": "Hyp1", "subject_type": "Hypothesis", "relation": "r", "object": "ObjX", "object_type": "OTHER",
+                    "confidence": 0.9, "evidence": "e", "subject_fields": {"confidence_level": "high"}}]  # domain missing (required)
+        return _FakeResponse(json.dumps(payload))
+
+    import litellm
+    monkeypatch.setattr(litellm, "completion", fake_completion)
+    out = mod._do_extract(_single_chunk_df(), {"method": "llm", "model": "gpt-4o-mini", "entity_schema": _entity_schema()}, "doc_id", _Logger())
+    assert len(out) == 1  # triple kept
+    assert out.iloc[0]["subject_fields"] == {"confidence_level": "high"}  # just the bad field gone
+    assert out.attrs["filter_counts"]["schema_violations"] == 1
+
+
+def test_extract_llm_entity_schema_required_field_missing_drop_entity(mod, monkeypatch):
+    def fake_completion(model, messages, api_key, temperature):
+        return _FakeResponse(json.dumps([{"subject": "Hyp1", "subject_type": "Hypothesis", "relation": "r", "object": "ObjX",
+                                           "object_type": "OTHER", "confidence": 0.9, "evidence": "e"}]))
+
+    import litellm
+    monkeypatch.setattr(litellm, "completion", fake_completion)
+    out = mod._do_extract(_single_chunk_df(), {"method": "llm", "model": "gpt-4o-mini", "entity_schema": _entity_schema(), "on_invalid_field": "drop_entity"}, "doc_id", _Logger())
+    assert len(out) == 0
+    assert out.attrs["filter_counts"]["schema_violations"] == 1
+
+
+def test_extract_llm_entity_schema_required_field_missing_fail(mod, monkeypatch):
+    def fake_completion(model, messages, api_key, temperature):
+        return _FakeResponse(json.dumps([{"subject": "Hyp1", "subject_type": "Hypothesis", "relation": "r", "object": "ObjX",
+                                           "object_type": "OTHER", "confidence": 0.9, "evidence": "e"}]))
+
+    import litellm
+    monkeypatch.setattr(litellm, "completion", fake_completion)
+    with pytest.raises(ValueError, match="required field missing"):
+        mod._do_extract(_single_chunk_df(), {"method": "llm", "model": "gpt-4o-mini", "entity_schema": _entity_schema(), "on_invalid_field": "fail"}, "doc_id", _Logger())
+
+
+def test_extract_llm_entity_schema_enum_invalid_value_dropped(mod, monkeypatch):
+    def fake_completion(model, messages, api_key, temperature):
+        return _FakeResponse(json.dumps([{"subject": "Hyp1", "subject_type": "Hypothesis", "relation": "r", "object": "ObjX",
+                                           "object_type": "OTHER", "confidence": 0.9, "evidence": "e",
+                                           "subject_fields": {"confidence_level": "extremely-high", "domain": "biology"}}]))
+
+    import litellm
+    monkeypatch.setattr(litellm, "completion", fake_completion)
+    out = mod._do_extract(_single_chunk_df(), {"method": "llm", "model": "gpt-4o-mini", "entity_schema": _entity_schema()}, "doc_id", _Logger())
+    assert out.iloc[0]["subject_fields"] == {"domain": "biology"}  # invalid enum value dropped, domain kept
+    assert out.attrs["filter_counts"]["schema_violations"] == 1
+
+
+def test_extract_llm_closed_vocabulary_drops_undeclared_type(mod, monkeypatch):
+    def fake_completion(model, messages, api_key, temperature):
+        payload = [
+            {"subject": "Hyp1", "subject_type": "Hypothesis", "relation": "r", "object": "Evi1", "object_type": "Evidence",
+             "confidence": 0.9, "evidence": "e", "subject_fields": {"domain": "biology"}},
+            {"subject": "EntX", "subject_type": "RandomUndeclaredType", "relation": "r", "object": "EntY", "object_type": "AlsoUndeclared",
+             "confidence": 0.9, "evidence": "e"},
+        ]
+        return _FakeResponse(json.dumps(payload))
+
+    import litellm
+    monkeypatch.setattr(litellm, "completion", fake_completion)
+    out = mod._do_extract(_single_chunk_df(), {"method": "llm", "model": "gpt-4o-mini", "entity_schema": _entity_schema(), "closed_vocabulary": True}, "doc_id", _Logger())
+    assert len(out) == 1
+    assert out.iloc[0]["subject"] == "Hyp1"
+    assert out.attrs["filter_counts"]["schema_violations"] == 1
+
+
+def test_extract_llm_closed_vocabulary_without_entity_schema_raises(mod):
+    with pytest.raises(ValueError, match="closed_vocabulary=True requires entity_schema"):
+        mod._do_extract(_single_chunk_df(), {"method": "llm", "model": "x", "closed_vocabulary": True}, "doc_id", _Logger())
+
+
+def test_extract_llm_entity_schema_requires_method_llm_not_spacy(mod):
+    with pytest.raises(ValueError, match="entity_schema requires method='llm'"):
+        mod._do_extract(_single_chunk_df(), {"method": "spacy", "entity_schema": _entity_schema()}, "doc_id", _Logger())
+
+
+def test_extract_llm_on_invalid_field_must_be_a_valid_value(mod):
+    with pytest.raises(ValueError, match="on_invalid_field must be"):
+        mod._do_extract(_single_chunk_df(), {"method": "llm", "model": "x", "entity_schema": _entity_schema(), "on_invalid_field": "bogus"}, "doc_id", _Logger())
+
+
+def test_validate_entity_fields_number_and_boolean_coercion(mod):
+    schema = {"T": {"fields": {"n": {"type": "number"}, "b": {"type": "boolean"}}}}
+    cleaned, violations = mod._validate_entity_fields("T", {"n": "3.5", "b": "TRUE"}, schema)
+    assert cleaned == {"n": 3.5, "b": True}
+    assert violations == []
+
+    cleaned, violations = mod._validate_entity_fields("T", {"n": "not-a-number", "b": "maybe"}, schema)
+    assert cleaned == {}
+    assert len(violations) == 2
+
+
+def test_validate_entity_fields_undeclared_type_is_a_no_op(mod):
+    cleaned, violations = mod._validate_entity_fields("NotDeclared", {"anything": "goes"}, _entity_schema())
+    assert cleaned == {} and violations == []
+
+
 # ─── extract: entity_filter (noise reduction) ──────────────────────────────
 # Real production evidence (docs.dagster.io, method='spacy', min_mentions: 2): the top
 # "entities" by mention count were "you" (1766), "that" (1208), "we" (689), a zero-width
@@ -561,6 +734,27 @@ def test_resolve_llm_adjudication_requires_model(mod):
         mod._do_resolve(df, {"embedding_similarity_threshold": 0.0, "llm_adjudication": True}, _Logger())
 
 
+def test_resolve_without_fields_columns_is_byte_identical_to_today(mod):
+    out = mod._do_resolve(_triples_df(), {}, _Logger())
+    assert out.attrs["entities"]["Acme Corp"]["fields"] is None
+
+
+def test_resolve_merges_fields_first_non_null_wins_across_aliased_mentions(mod):
+    df = pd.DataFrame([
+        {"subject": "Acme Corp", "subject_type": "ORG", "relation": "employs", "object": "Alice", "object_type": "PERSON",
+         "confidence": 0.9, "evidence": "e1", "chunk_id": "c1", "content_hash": "h1", "doc_id": "d1",
+         "subject_fields": {"domain": "biology"}},
+        {"subject": "ACME CORP.", "subject_type": "ORG", "relation": "employs", "object": "Alice", "object_type": "PERSON",
+         "confidence": 0.8, "evidence": "e2", "chunk_id": "c2", "content_hash": "h2", "doc_id": "d1",
+         # same key, different value -- first mention's value (above) wins, silently (documented limitation)
+         "subject_fields": {"domain": "chemistry", "extra_field": "only_here"}},
+    ])
+    out = mod._do_resolve(df, {}, _Logger())
+    merged_fields = out.attrs["entities"]["Acme Corp"]["fields"]
+    assert merged_fields["domain"] == "biology"  # first-seen wins
+    assert merged_fields["extra_field"] == "only_here"  # non-conflicting key still merges in
+
+
 # ─── resolve: review_margin / review_output_path (calibration logging) ─────
 
 def _review_df():
@@ -780,6 +974,53 @@ def test_write_graph_without_detect_conflicts_step_has_no_conflict_fields(mod, t
     g = mod._build_networkx_graph(path)
     edge_data = list(g.get_edge_data("Alice", "Acme").values())[0]
     assert edge_data["conflict_status"] is None
+
+
+# ─── write_graph: entity_schema fields persisted onto nodes ────────────────
+
+def test_write_graph_without_fields_columns_defaults_to_empty_dict(mod, tmp_path):
+    path = str(tmp_path / "kg.json")
+    df = pd.DataFrame([
+        {"doc_id": "d1", "chunk_id": "c1", "content_hash": "h1", "subject": "Alice", "subject_type": "PERSON",
+         "relation": "works_at", "object": "Acme", "object_type": "ORG", "confidence": 0.9, "evidence": "ev1"},
+    ])
+    out = mod._do_write_graph(df, {"provider": "networkx", "path": path}, "doc_id", _Logger(), partitioned=False)
+    assert out.attrs["stats"]["entities_with_fields_count"] == 0
+    g = mod._build_networkx_graph(path)
+    assert g.nodes["Alice"]["fields"] == {}
+
+
+def test_write_graph_persists_entity_schema_fields_onto_networkx_nodes(mod, tmp_path):
+    path = str(tmp_path / "kg.json")
+    df = pd.DataFrame([
+        {"doc_id": "d1", "chunk_id": "c1", "content_hash": "h1", "subject": "Hyp1", "subject_type": "Hypothesis",
+         "relation": "supported_by", "object": "Evi1", "object_type": "Evidence", "confidence": 0.9, "evidence": "ev1",
+         "subject_fields": {"domain": "biology"}, "object_fields": {"strength": 7.5}},
+    ])
+    out = mod._do_write_graph(df, {"provider": "networkx", "path": path}, "doc_id", _Logger(), partitioned=False)
+    assert out.attrs["stats"]["entities_with_fields_count"] == 2
+    g = mod._build_networkx_graph(path)
+    assert g.nodes["Hyp1"]["fields"] == {"domain": "biology"}
+    assert g.nodes["Evi1"]["fields"] == {"strength": 7.5}
+
+
+def test_write_graph_fields_merge_never_clobbers_an_existing_value(mod, tmp_path):
+    path = str(tmp_path / "kg.json")
+    df1 = pd.DataFrame([
+        {"doc_id": "d1", "chunk_id": "c1", "content_hash": "h1", "subject": "Hyp1", "subject_type": "Hypothesis",
+         "relation": "r", "object": "Evi1", "object_type": "Evidence", "confidence": 0.9, "evidence": "ev1",
+         "subject_fields": {"domain": "biology"}},
+    ])
+    mod._do_write_graph(df1, {"provider": "networkx", "path": path}, "doc_id", _Logger(), partitioned=False)
+    df2 = pd.DataFrame([
+        {"doc_id": "d2", "chunk_id": "c2", "content_hash": "h2", "subject": "Hyp1", "subject_type": "Hypothesis",
+         "relation": "r", "object": "Evi1", "object_type": "Evidence", "confidence": 0.9, "evidence": "ev2",
+         # different value for an already-persisted key, plus one genuinely new key
+         "subject_fields": {"domain": "chemistry", "confidence_level": "high"}},
+    ])
+    mod._do_write_graph(df2, {"provider": "networkx", "path": path}, "doc_id", _Logger(), partitioned=False)
+    g = mod._build_networkx_graph(path)
+    assert g.nodes["Hyp1"]["fields"] == {"domain": "biology", "confidence_level": "high"}  # domain NOT clobbered
 
 
 # ─── write_graph (networkx) ────────────────────────────────────────────────

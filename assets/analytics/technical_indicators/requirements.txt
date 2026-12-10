@@ -1,0 +1,7 @@
+dagster
+pandas>=1.5.0
+numpy
+# chart_dir only
+matplotlib
+# nicer metadata preview
+tabulate

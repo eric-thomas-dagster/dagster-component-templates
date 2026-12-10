@@ -1,0 +1,6 @@
+dagster
+pandas
+# also run once on the machine: python -m playwright install chromium
+playwright>=1.45
+# nicer metadata preview
+tabulate

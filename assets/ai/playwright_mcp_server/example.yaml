@@ -1,0 +1,6 @@
+type: dagster_community_components.PlaywrightMcpServerComponent
+attributes:
+  resource_key: playwright_mcp
+  allowed_origins:
+    - https://www.example.com
+  output_dir: ./playwright_output

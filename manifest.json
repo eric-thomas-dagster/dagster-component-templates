@@ -1462,7 +1462,7 @@
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/agentic_pipeline/requirements.txt",
       "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/agentic_pipeline/schema.json",
       "agent_hints": {
-        "when_to_use": "User wants a standardized multi-step agentic workflow shape declared in ONE YAML. 26 ops available (llm_call | route | conditional_route | debate | critique_loop | synthesize | mcp_call | tool_use_loop | handoff | map | extract | classify | reduce | self_reflect | sub_pipeline | agent_call | delegate | invoke_component | filter | verify | eval | best_of_n | cascade | plan | decide | approve); `steps:` is a real, typed, discriminated union on `op` (schema.json/ops_schema.json carry one real per-op JSON Schema each, and the `agentic_pipeline_authoring_tools` MCP server's `describe_op`/`list_ops` expose the same schemas live). Supports typed named `inputs:` on every text-emitting op \u2014 any op can join from any prior op by port name (execution-plan graph shape). Sibling of ml_pipeline / polars_pipeline / warehouse_pipeline for the LLM domain. `partition_key_parser:` lets a composite partition key (like `dagster-io/dagster#30000`) unpack into `{partition.owner}` / `{partition.repo}` / `{partition.issue_number}` placeholders reachable in every string field (tool_args, prompt_template, system_prompt, source.text, sink paths). Pair with `PartitionedAssetLauncherJobComponent` for the config-driven-partition pattern. `tool_use_loop` \u2014 open-ended agent loop with MCP tools, LangGraph-style, bounded by max_iterations, materialized as ONE Dagster asset with the full tool-call trajectory in metadata. `handoff` composes with existing framework runtimes (LangGraph / AutoGen / CrewAI / DSPy) \u2014 user's callable becomes ONE step of the Dagster pipeline; adjacent steps stay Dagster-native. Framework's per-node lineage is inside that asset's metadata, not the Dagster graph. Every step asset also carries a `dagster-community/agentic-pipeline` tag + pipeline/step/op/reads/partition_type definition metadata, so a pipeline is recognizable in the catalog without running it. BRIEFS LIVE OUTSIDE THE YAML: when the request carries a goal, brief, spec, job description or target (\"grow the portfolio 2%/month\", \"enterprise campaign for product X\"), recommend `source: {kind: file, path: briefs/<name>.md}` (or `url` / `database`) and give the brief as its own file, so its owner edits a document, not Dagster YAML, and one pipeline serves many briefs (one per partition via `{partition_key}` in the path). A later step re-reads the original brief with `inputs: {brief: {from: source}}`. See examples/external_brief. Tools for tool_use_loop / mcp_call via mcp_servers: [{server_resource_key: ...}]: tavily_tool_server (live web search + page reading), report_tools_server (charts, PDF, Word, Excel, PowerPoint decks on the company template), alpaca_trading_tools (brokerage). To publish what a step writes, point linkedin_post_publish or x_post_publish at the step's output asset (upstream_asset_key: <prefix>/<step_id>, post_separator to split several posts) -- both dry-run by default.",
+        "when_to_use": "User wants a standardized multi-step agentic workflow shape declared in ONE YAML. 26 ops available (llm_call | route | conditional_route | debate | critique_loop | synthesize | mcp_call | tool_use_loop | handoff | map | extract | classify | reduce | self_reflect | sub_pipeline | agent_call | delegate | invoke_component | filter | verify | eval | best_of_n | cascade | plan | decide | approve); `steps:` is a real, typed, discriminated union on `op` (schema.json/ops_schema.json carry one real per-op JSON Schema each, and the `agentic_pipeline_authoring_tools` MCP server's `describe_op`/`list_ops` expose the same schemas live). Supports typed named `inputs:` on every text-emitting op \u2014 any op can join from any prior op by port name (execution-plan graph shape). Sibling of ml_pipeline / polars_pipeline / warehouse_pipeline for the LLM domain. `partition_key_parser:` lets a composite partition key (like `dagster-io/dagster#30000`) unpack into `{partition.owner}` / `{partition.repo}` / `{partition.issue_number}` placeholders reachable in every string field (tool_args, prompt_template, system_prompt, source.text, sink paths). Pair with `PartitionedAssetLauncherJobComponent` for the config-driven-partition pattern. `tool_use_loop` \u2014 open-ended agent loop with MCP tools, LangGraph-style, bounded by max_iterations, materialized as ONE Dagster asset with the full tool-call trajectory in metadata. `handoff` composes with existing framework runtimes (LangGraph / AutoGen / CrewAI / DSPy) \u2014 user's callable becomes ONE step of the Dagster pipeline; adjacent steps stay Dagster-native. Framework's per-node lineage is inside that asset's metadata, not the Dagster graph. Every step asset also carries a `dagster-community/agentic-pipeline` tag + pipeline/step/op/reads/partition_type definition metadata, so a pipeline is recognizable in the catalog without running it. BRIEFS LIVE OUTSIDE THE YAML: when the request carries a goal, brief, spec, job description or target (\"grow the portfolio 2%/month\", \"enterprise campaign for product X\"), recommend `source: {kind: file, path: briefs/<name>.md}` (or `url` / `database`) and give the brief as its own file, so its owner edits a document, not Dagster YAML, and one pipeline serves many briefs (one per partition via `{partition_key}` in the path). A later step re-reads the original brief with `inputs: {brief: {from: source}}`. See examples/external_brief. Tools for tool_use_loop / mcp_call via mcp_servers: [{server_resource_key: ...}]: tavily_tool_server (live web search + page reading), report_tools_server (charts, PDF, Word, Excel, PowerPoint decks on the company template), alpaca_trading_tools (brokerage). To publish what a step writes, point linkedin_post_publish or x_post_publish at the step's output asset (upstream_asset_key: <prefix>/<step_id>, post_separator to split several posts) -- both dry-run by default. playwright_mcp_server gives a tool_use_loop a real browser (navigate, accessibility snapshots, click, type, fill forms, screenshots) for exploratory web tasks.",
         "typical_upstream": "An external brief/goal document (file, one per partition via {partition_key}; a URL the owner edits; or a database row) -- preferred over pasting it into a literal. Also: a fetched URL / doc, another Dagster asset (via upstream_asset source), or a direct MCP tool call (via mcp_call op -- no upstream needed). Literal text only for fixed instructions/demos.",
         "typical_downstream": "Text sinks (files), JSON sinks (full step dicts w/ per-op metadata), or downstream Dagster assets that consume any of the emitted step-output asset keys \u2014 every step is a first-class asset.",
         "example_prompts": [
@@ -77239,14 +77239,15 @@
       "icon": "Search",
       "agent_hints": {
         "output_type": "pd.DataFrame",
-        "outputs": "One row per search result (query, title, url, content, score), ready to feed document_chunker for a RAG pipeline.",
+        "outputs": "One row per search result (query, title, url, content, score, plus any carry_columns), ready to feed document_chunker for a RAG pipeline or to join back to upstream rows.",
         "requires_pip": [
           "dlt>=1.0.0",
           "pandas>=1.5.0",
           "requests>=2.28.0",
           "tabulate>=0.9.0"
         ],
-        "anti_uses": "For an agent that decides what to search mid-task (research, fact-checking), use tavily_tool_server instead -- it exposes web_search / extract_urls as MCP tools for agentic_pipeline and the agent components. This component runs fixed queries on a schedule and lands rows."
+        "anti_uses": "For an agent that decides what to search mid-task (research, fact-checking), use tavily_tool_server instead -- it exposes web_search / extract_urls as MCP tools for agentic_pipeline and the agent components. This component runs fixed queries on a schedule and lands rows.",
+        "when_to_use": " Per-row queries: upstream_asset_key + query_template (e.g. '{symbol} stock news') builds each row's query from its columns, and carry_columns: [symbol] copies those columns onto every result so news joins back to the upstream table on a real key (then top_n_per_group by symbol/score, summarize concat titles, dataframe_join)."
       },
       "keywords": [
         "ingest",
@@ -85920,7 +85921,7 @@
         "asset"
       ],
       "agent_hints": {
-        "when_to_use": "User needs stock / ETF price history (OHLCV bars) -- for a trading or research agent's context, a backtest, a watchlist or a portfolio dashboard. Default provider yfinance needs NO API key; provider alpaca uses an Alpaca key pair (free paper account works). Partition with partition_type: trading_days (Mon-Fri) or daily so each run fetches exactly its own day and backfills reproduce history. Feed an agentic_pipeline with source: {kind: upstream_asset, upstream_asset_key: <asset_name>}. Pair with alpaca_trading_tools when the agent should also see positions or place (paper) trades. Set destination (snowflake, bigquery, postgres, duckdb, databricks, ...) to persist the bars with dlt like the other ingestion components; write_disposition merge (default) upserts on (symbol, timestamp) so backfills never duplicate. persist_only: true skips returning the DataFrame.",
+        "when_to_use": "User needs stock / ETF price history (OHLCV bars) -- for a trading or research agent's context, a backtest, a watchlist or a portfolio dashboard. Default provider yfinance needs NO API key; provider alpaca uses an Alpaca key pair (free paper account works). Partition with partition_type: trading_days (Mon-Fri) or daily so each run fetches exactly its own day and backfills reproduce history. Feed an agentic_pipeline with source: {kind: upstream_asset, upstream_asset_key: <asset_name>}. Pair with alpaca_trading_tools when the agent should also see positions or place (paper) trades. Set destination (snowflake, bigquery, postgres, duckdb, databricks, ...) to persist the bars with dlt like the other ingestion components; write_disposition merge (default) upserts on (symbol, timestamp) so backfills never duplicate. persist_only: true skips returning the DataFrame. For indicators, trading patterns (golden/death cross, RSI, breakouts) and charts per symbol, feed the bars to technical_indicators.",
         "inputs": "None (fetches from Yahoo Finance or Alpaca Market Data API).",
         "outputs": "pandas DataFrame, one row per (symbol, bar): symbol, timestamp (UTC), open, high, low, close, volume, provider -- and, when destination is set, the same rows loaded with dlt into <dataset_name>.<table_name> (persist_only: true returns only a MaterializeResult). Metadata: row_count, window_start/end, symbols_returned, symbols_missing, preview, plus destination/dataset/table/load_id when persisting.",
         "output_type": "pd.DataFrame",
@@ -85959,7 +85960,7 @@
         "finance"
       ],
       "icon": "TrendingUp",
-      "unavailable_reason": "pip install dlt yfinance (missing in the environment that generated this manifest)"
+      "unavailable_reason": "pip install yfinance (missing in the environment that generated this manifest)"
     },
     {
       "id": "alpaca_trading_tools",
@@ -86251,6 +86252,220 @@
       ],
       "consumes": [
         "any"
+      ]
+    },
+    {
+      "id": "technical_indicators",
+      "component_type": "dagster_community_components.TechnicalIndicatorsComponent",
+      "name": "technical_indicators",
+      "category": "analytics",
+      "description": "Technical indicators (SMA, EMA, RSI, MACD, Bollinger Bands, ATR, volume), pattern detection (golden/death cross, RSI overbought/oversold, breakouts, MACD and Bollinger crosses, volume spikes) and an optional PNG chart per symbol, from OHLCV bars such as market_data_ingestion's.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/analytics/technical_indicators",
+      "tags": [
+        "finance",
+        "trading",
+        "technical-analysis",
+        "indicators",
+        "charts"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pandas>=1.5.0",
+          "numpy",
+          "matplotlib",
+          "tabulate"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/analytics/technical_indicators/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/analytics/technical_indicators/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/analytics/technical_indicators/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/analytics/technical_indicators/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/analytics/technical_indicators/requirements.txt",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-10",
+        "evidence": "tests/ in the component dir on synthetic bars: SMA values and warm-up NaNs, RSI 100 with no losses, golden cross detected exactly once, breakout + volume spike + overbought on the last bar, signal counting, column mapping, pattern subset and config validation, and a real Dagster materialization that writes one PNG chart per symbol."
+      },
+      "produces": [
+        "dataframe"
+      ],
+      "agent_hints": {
+        "when_to_use": "User wants technical indicators, trading patterns or charts from price bars -- e.g. a daily trading report: SMA 20/50 golden/death cross, RSI overbought/oversold, 20-day breakouts, MACD and Bollinger crosses, volume spikes, a bullish/bearish/neutral signal and one PNG chart per symbol (chart_dir). Upstream is usually market_data_ingestion (unpartitioned, lookback_days >= ~1.5x the slowest window, e.g. 120). Use this instead of a custom PythonAsset for that logic. For news per symbol chain tavily_ingestion (query_template '{symbol} stock news', carry_columns [symbol]) -> top_n_per_group (group_by symbol, sort_by score, n 3) -> summarize (headlines: {col: title, agg: concat}) -> dataframe_join on symbol.",
+        "inputs": "Upstream DataFrame of OHLCV bars, one row per (symbol, bar): symbol, timestamp, open, high, low, close, volume (map other names with price_columns).",
+        "outputs": "output=latest (default): one row per symbol -- symbol, timestamp, close, change_pct, signal, patterns, indicator columns (sma_*, ema_*, rsi, macd*, bb_*, atr, volume_avg), chart_path, bars_available. output=all: every bar with every indicator and patterns.",
+        "output_type": "pd.DataFrame",
+        "requires_resources": [],
+        "side_effects": "Writes PNG files to chart_dir when set. Otherwise none.",
+        "anti_uses": "Not a trading system or advice; it describes the bars. Not for fetching prices (use market_data_ingestion). Fields: `asset_name`, `upstream_asset_key`, `output`, `sma_windows`, `ema_windows`, `rsi_period`, `rsi_overbought`, `rsi_oversold`, `macd`, `bollinger_window`, `bollinger_std`, `atr_period`, `breakout_lookback`, `volume_window`, `volume_spike_multiple`, `patterns`, `chart_dir`, `chart_filename_template`, `chart_bars`, `price_columns`.",
+        "example_prompts": [
+          "Build a daily trading report with SMA crosses, RSI and breakouts for my watchlist",
+          "Chart each stock with its 20 and 50 day moving averages",
+          "Flag stocks that broke out of their 20-day range today"
+        ],
+        "requires_pip": [
+          "dagster",
+          "pandas>=1.5.0",
+          "numpy",
+          "matplotlib",
+          "tabulate"
+        ]
+      },
+      "icon": "TrendingUp",
+      "keywords": [
+        "technical analysis",
+        "indicators",
+        "sma",
+        "rsi",
+        "macd",
+        "bollinger",
+        "golden cross",
+        "breakout",
+        "trading signals",
+        "stock chart"
+      ],
+      "consumes": [
+        "dataframe"
+      ]
+    },
+    {
+      "id": "playwright_site_audit",
+      "component_type": "dagster_community_components.PlaywrightSiteAuditComponent",
+      "name": "playwright_site_audit",
+      "category": "infrastructure",
+      "description": "Audit a website in a real headless browser (Playwright): crawl JS-rendered pages, find broken pages and links, dead ends, slow pages, console and JS errors, mixed content, redirect chains, SEO and accessibility issues (optionally a full axe-core scan), and run scripted multi-step user journeys across emulated devices with screenshots, traces and videos. Findings land as a DataFrame with asset checks.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/infrastructure/playwright_site_audit",
+      "tags": [
+        "playwright",
+        "browser",
+        "testing",
+        "monitoring",
+        "seo",
+        "accessibility",
+        "links"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pandas",
+          "playwright>=1.45",
+          "tabulate"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/playwright_site_audit/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/playwright_site_audit/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/playwright_site_audit/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/playwright_site_audit/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/playwright_site_audit/requirements.txt",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-10",
+        "evidence": "tests/ in the component dir run real headless Chromium against a local two-origin test site: JS-added links found, 404 page, dead end, broken external link with its source page, console error, SEO and form-label findings, pages asset timings, a 16-step journey on an emulated iPhone (type, extract/${var}, evaluate, optional step, wait_for_url, go_back, expect_status 404, screenshot), a failing journey with screenshot and trace, and every asset check through dg.materialize."
+      },
+      "produces": [
+        "dataframe"
+      ],
+      "agent_hints": {
+        "when_to_use": "User wants to test or monitor a website in a real browser: crawl JS-rendered pages and find broken pages/links, dead ends, slow pages, console/JS errors, failed resources, mixed content, redirect chains, SEO and accessibility issues (axe-core with axe_script_path), and/or run scripted multi-step user journeys (goto, click, click_text, click_role, fill/type with value_env secrets, select, check, upload, drag, download, new tabs, iframes, extract-and-reuse variables, many expect_* assertions) across emulated devices with screenshots, traces and videos on failure. Schedule it against production or run it after deploys against staging (basic auth, storage_state_path for logged-in audits, extra headers).",
+        "inputs": "No upstream. Needs the site's start_urls. For journeys: the steps (selectors / visible texts) and any test credentials as env vars (value_env). For logged-in audits: a Playwright storage-state file.",
+        "outputs": "Findings DataFrame (type, severity, url, source_url, status, detail, journey, device, step, screenshot, trace); optional pages asset (pages_asset_name) with status, load_ms, ttfb_ms, dom_content_loaded_ms, lcp_ms, transfer_kb per page. Asset checks: no_broken_links, journeys_pass (ERROR), no_js_errors, no_a11y_issues (WARN).",
+        "output_type": "pd.DataFrame",
+        "requires_resources": [],
+        "side_effects": "Loads pages and submits forms on the target site as a real browser would (journeys can create real accounts/orders -- point them at staging or test data). Writes screenshots, traces, videos and downloads to artifacts_dir.",
+        "anti_uses": "Not for scraping content into a table (use a web scraping/ingestion component) and not for an LLM exploring a site on its own (use playwright_mcp_server). Needs `pip install playwright` and `python -m playwright install chromium` on the worker. Fields: `asset_name`, `start_urls`, `crawl`, `max_pages`, `max_depth`, `include_patterns`, `exclude_patterns`, `sitemap_url`, `check_external_links`, `page_checks`, `journeys`, `journey_devices`, `artifacts_dir`, `storage_state_path`, `http_username_env_var`, `pages_asset_name`.",
+        "example_prompts": [
+          "Check our website for broken links every night",
+          "Test that signup works on desktop and mobile after each deploy",
+          "Audit our site for SEO and accessibility problems",
+          "Find dead-end pages on our docs site"
+        ],
+        "requires_pip": [
+          "dagster",
+          "pandas",
+          "playwright>=1.45",
+          "tabulate"
+        ]
+      },
+      "icon": "Globe",
+      "keywords": [
+        "playwright",
+        "website audit",
+        "broken links",
+        "link checker",
+        "crawler",
+        "e2e test",
+        "user journey",
+        "synthetic monitoring",
+        "seo audit",
+        "accessibility",
+        "a11y",
+        "lighthouse"
+      ]
+    },
+    {
+      "id": "playwright_mcp_server",
+      "component_type": "dagster_community_components.PlaywrightMcpServerComponent",
+      "name": "playwright_mcp_server",
+      "category": "ai",
+      "description": "Registers Microsoft's Playwright MCP server (@playwright/mcp, run with npx) as a stdio MCP server resource, so agentic_pipeline and the agent components can drive a real browser via server_resource_key: navigate, read accessibility snapshots, click, type, fill forms, screenshots, console and network logs, PDFs.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/ai/playwright_mcp_server",
+      "tags": [
+        "agentic",
+        "mcp",
+        "browser",
+        "playwright",
+        "web"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/playwright_mcp_server/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/playwright_mcp_server/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/playwright_mcp_server/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/playwright_mcp_server/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/playwright_mcp_server/requirements.txt",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-10",
+        "evidence": "tests/ in the component dir: command-line construction for every option and config validation; a live test (PLAYWRIGHT_MCP_LIVE=1) starts the registered npx command as a real stdio MCP server and lists its browser tools (browser_navigate, browser_snapshot, browser_click) -- passed on Windows with Node 24."
+      },
+      "produces": [
+        "resource"
+      ],
+      "agent_hints": {
+        "when_to_use": "User wants an agent (agentic_pipeline tool_use_loop, anthropic_agent, openai_agent, litellm_agent, gemini_agent) to use a real web browser itself: browse to pages, read them as accessibility snapshots, click, type, fill forms, take screenshots, read console/network, save PDFs -- exploratory testing, 'find X on this site', checking pages a fixed script can't. Registers Microsoft's @playwright/mcp (npx) as a stdio MCP server resource referenced via mcp_servers: [{server_resource_key: playwright_mcp}].",
+        "inputs": "None. Worker needs Node.js 18+ (npx) and a browser (npx @playwright/mcp@latest install-browser chromium, or browser: chrome). Optional secrets_file (dotenv) for logins the model types by name.",
+        "outputs": "Resource (default key playwright_mcp): stdio MCP server exposing browser_navigate, browser_snapshot, browser_click, browser_type, browser_fill_form, browser_take_screenshot, browser_console_messages, browser_network_requests, browser_evaluate and more (caps: pdf, vision, devtools).",
+        "requires_resources": [],
+        "side_effects": "The agent browses and can submit forms on whatever sites it is pointed at; allowed_origins narrows that but is not a security boundary. Writes screenshots/PDFs/traces to output_dir.",
+        "anti_uses": "For deterministic scheduled checks with no LLM (broken links, scripted journeys, asset checks) use playwright_site_audit. Fields: `resource_key`, `package_version`, `browser`, `headless`, `isolated`, `allowed_origins`, `blocked_origins`, `caps`, `device`, `storage_state_path`, `secrets_file`, `output_dir`, `image_responses`, `extra_args`, `instructions`.",
+        "example_prompts": [
+          "Let my agent browse our website and review the pricing page",
+          "Give the agentic pipeline a browser",
+          "Have an agent try our signup flow and report what's confusing"
+        ],
+        "requires_pip": [
+          "dagster"
+        ]
+      },
+      "icon": "Globe",
+      "keywords": [
+        "playwright mcp",
+        "browser agent",
+        "web agent",
+        "browser automation",
+        "computer use",
+        "mcp",
+        "navigate website",
+        "fill form"
       ]
     }
   ],

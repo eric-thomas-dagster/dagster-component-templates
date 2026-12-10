@@ -1,0 +1,236 @@
+{
+  "component_type": "dagster_community_components.PlaywrightMcpServerComponent",
+  "description": "Registers Microsoft's Playwright MCP server (@playwright/mcp, run with npx) as a stdio MCP server resource, so agentic_pipeline and the agent components can drive a real browser via server_resource_key: navigate, read accessibility snapshots, click, type, fill forms, screenshots, console and network logs, PDFs.",
+  "summary": "A real browser as agent tools, via Microsoft's Playwright MCP server.",
+  "category": "ai",
+  "icon": "Globe",
+  "tags": [
+    "agentic",
+    "mcp",
+    "browser",
+    "playwright",
+    "web"
+  ],
+  "x-dagster-io": {},
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Resource key agents reference via server_resource_key.",
+      "required": false,
+      "default": "playwright_mcp"
+    },
+    "package_version": {
+      "type": "string",
+      "label": "Package Version",
+      "description": "@playwright/mcp version to run with npx. Pin one (e.g. 0.0.40) for reproducible runs.",
+      "required": false,
+      "default": "latest"
+    },
+    "browser": {
+      "type": "string",
+      "enum": [
+        "chromium",
+        "chrome",
+        "msedge",
+        "firefox",
+        "webkit"
+      ],
+      "label": "Browser",
+      "description": "Browser or Chrome channel. chrome/msedge use the browser installed on the worker.",
+      "required": false,
+      "default": "chromium"
+    },
+    "headless": {
+      "type": "boolean",
+      "label": "Headless",
+      "description": "Run without a visible window (the server's own default is headed).",
+      "required": false,
+      "default": true
+    },
+    "isolated": {
+      "type": "boolean",
+      "label": "Isolated",
+      "description": "Keep the browser profile in memory; nothing persists between sessions.",
+      "required": false,
+      "default": true
+    },
+    "storage_state_path": {
+      "type": "string",
+      "label": "Storage State Path",
+      "description": "Playwright storage-state JSON to start signed in (needs isolated: true).",
+      "required": false
+    },
+    "user_data_dir": {
+      "type": "string",
+      "label": "User Data Dir",
+      "description": "Persistent profile directory (with isolated: false), to keep a login between runs.",
+      "required": false
+    },
+    "allowed_origins": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Allowed Origins",
+      "description": "Only let the browser request these origins (e.g. https://example.com). Not a security boundary: redirects aren't checked.",
+      "required": false
+    },
+    "blocked_origins": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Blocked Origins",
+      "description": "Origins the browser may not request (checked before allowed_origins).",
+      "required": false
+    },
+    "caps": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Caps",
+      "description": "`f\"Extra tool groups: {', '.join(CAPS)} (vision = coordinate clicks from screenshots).\"`",
+      "required": false
+    },
+    "device": {
+      "type": "string",
+      "label": "Device",
+      "description": "Emulate a device, e.g. 'iPhone 15'.",
+      "required": false
+    },
+    "viewport_size": {
+      "type": "string",
+      "label": "Viewport Size",
+      "description": "Viewport as WIDTHxHEIGHT, e.g. 1280x720.",
+      "required": false
+    },
+    "user_agent": {
+      "type": "string",
+      "label": "User Agent",
+      "description": "Custom User-Agent.",
+      "required": false
+    },
+    "ignore_https_errors": {
+      "type": "boolean",
+      "label": "Ignore Https Errors",
+      "description": "Accept invalid / self-signed certificates (staging sites).",
+      "required": false,
+      "default": false
+    },
+    "output_dir": {
+      "type": "string",
+      "label": "Output Dir",
+      "description": "Where screenshots, PDFs, traces and other output files go.",
+      "required": false
+    },
+    "save_session": {
+      "type": "boolean",
+      "label": "Save Session",
+      "description": "Save the session (and a trace with caps: [devtools]) into output_dir.",
+      "required": false,
+      "default": false
+    },
+    "secrets_file": {
+      "type": "string",
+      "label": "Secrets File",
+      "description": "dotenv file of secrets the agent can type by name without seeing their values (e.g. a test login).",
+      "required": false
+    },
+    "console_level": {
+      "type": "string",
+      "enum": [
+        "error",
+        "warning",
+        "info",
+        "debug"
+      ],
+      "label": "Console Level",
+      "description": "Console messages returned to the agent.",
+      "required": false
+    },
+    "image_responses": {
+      "type": "string",
+      "enum": [
+        "allow",
+        "omit",
+        "only"
+      ],
+      "label": "Image Responses",
+      "description": "Whether screenshots are sent to the model. 'omit' saves tokens for text-only models.",
+      "required": false
+    },
+    "snapshot_mode": {
+      "type": "string",
+      "enum": [
+        "full",
+        "none"
+      ],
+      "label": "Snapshot Mode",
+      "description": "Snapshot attached to each tool response.",
+      "required": false
+    },
+    "timeout_action_ms": {
+      "type": "integer",
+      "label": "Timeout Action Ms",
+      "description": "Action timeout (server default 5000).",
+      "required": false
+    },
+    "timeout_navigation_ms": {
+      "type": "integer",
+      "label": "Timeout Navigation Ms",
+      "description": "Navigation timeout (server default 60000).",
+      "required": false
+    },
+    "redact_url_params": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Redact Url Params",
+      "description": "Query/fragment parameters redacted from tool responses (e.g. access_token, code).",
+      "required": false
+    },
+    "proxy_server": {
+      "type": "string",
+      "label": "Proxy Server",
+      "description": "Proxy, e.g. http://proxy:3128.",
+      "required": false
+    },
+    "cdp_endpoint": {
+      "type": "string",
+      "label": "Cdp Endpoint",
+      "description": "Attach to an already-running browser over CDP instead of launching one.",
+      "required": false
+    },
+    "extra_args": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Extra Args",
+      "description": "Any other @playwright/mcp flags, passed through as-is.",
+      "required": false
+    },
+    "npx_command": {
+      "type": "string",
+      "label": "Npx Command",
+      "description": "npx to run. Default: npx found on PATH (npx.cmd on Windows).",
+      "required": false
+    },
+    "env": {
+      "type": "object",
+      "label": "Env",
+      "description": "Extra environment variables for the server process (e.g. PLAYWRIGHT_BROWSERS_PATH).",
+      "required": false
+    },
+    "instructions": {
+      "type": "string",
+      "label": "Instructions",
+      "description": "Usage guidance appended to the system prompt of every agent that references this server.",
+      "required": false,
+      "default": "Browser tools (Playwright). Call browser_snapshot to see the page as an accessibility tree and use the element refs it returns for clicks and typing. Prefer snapshots over screenshots. Close the browser when you are done."
+    }
+  }
+}

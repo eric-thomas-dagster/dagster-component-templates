@@ -1,0 +1,2 @@
+# No Python dependency for the server itself: it runs with Node.js 18+ (npx @playwright/mcp).
+dagster

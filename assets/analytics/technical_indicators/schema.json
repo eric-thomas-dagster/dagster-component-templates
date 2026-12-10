@@ -1,0 +1,188 @@
+{
+  "component_type": "dagster_community_components.TechnicalIndicatorsComponent",
+  "description": "Technical indicators (SMA, EMA, RSI, MACD, Bollinger Bands, ATR, volume), pattern detection (golden/death cross, RSI overbought/oversold, breakouts, MACD and Bollinger crosses, volume spikes) and an optional PNG chart per symbol, from OHLCV bars such as market_data_ingestion's.",
+  "summary": "Indicators, trading patterns and charts per symbol from OHLCV bars.",
+  "category": "analytics",
+  "vertical": "finance",
+  "icon": "TrendingUp",
+  "tags": [
+    "finance",
+    "trading",
+    "technical-analysis",
+    "indicators",
+    "charts"
+  ],
+  "x-dagster-io": {
+    "inputs": {
+      "type": "dataframe",
+      "required": true,
+      "description": "OHLCV bars: symbol, timestamp, open, high, low, close, volume (column names can be mapped)."
+    },
+    "outputs": {
+      "type": "dataframe",
+      "description": "output=latest: one row per symbol (close, change_pct, signal, patterns, indicators, chart_path). output=all: every bar with every indicator."
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Name of the asset this component creates.",
+      "required": true
+    },
+    "upstream_asset_key": {
+      "type": "string",
+      "label": "Upstream Asset Key",
+      "description": "Asset with OHLCV bars, one row per (symbol, bar), e.g. market_data_ingestion.",
+      "required": true
+    },
+    "output": {
+      "type": "string",
+      "enum": [
+        "latest",
+        "all"
+      ],
+      "label": "Output",
+      "description": "'latest': one row per symbol (last bar, its patterns and a bullish/bearish/neutral signal). 'all': every bar with every indicator.",
+      "required": false,
+      "default": "latest"
+    },
+    "symbol_column": {
+      "type": "string",
+      "label": "Symbol Column",
+      "description": "Column identifying the instrument.",
+      "required": false,
+      "default": "symbol"
+    },
+    "timestamp_column": {
+      "type": "string",
+      "label": "Timestamp Column",
+      "description": "Bar time column.",
+      "required": false,
+      "default": "timestamp"
+    },
+    "price_columns": {
+      "type": "object",
+      "label": "Price Columns",
+      "description": "Map open/high/low/close/volume to your column names if they differ, e.g. {close: adj_close}.",
+      "required": false
+    },
+    "rsi_period": {
+      "type": "integer",
+      "label": "Rsi Period",
+      "description": "RSI period (Wilder smoothing). null to skip.",
+      "required": false,
+      "default": 14
+    },
+    "rsi_overbought": {
+      "type": "number",
+      "label": "Rsi Overbought",
+      "description": "RSI above this flags rsi_overbought.",
+      "required": false,
+      "default": 70
+    },
+    "rsi_oversold": {
+      "type": "number",
+      "label": "Rsi Oversold",
+      "description": "RSI below this flags rsi_oversold.",
+      "required": false,
+      "default": 30
+    },
+    "bollinger_window": {
+      "type": "integer",
+      "label": "Bollinger Window",
+      "description": "Bollinger Bands window. null to skip.",
+      "required": false,
+      "default": 20
+    },
+    "bollinger_std": {
+      "type": "number",
+      "label": "Bollinger Std",
+      "description": "Bollinger Bands width in standard deviations.",
+      "required": false,
+      "default": 2.0
+    },
+    "atr_period": {
+      "type": "integer",
+      "label": "Atr Period",
+      "description": "Average True Range period. null to skip.",
+      "required": false,
+      "default": 14
+    },
+    "breakout_lookback": {
+      "type": "integer",
+      "label": "Breakout Lookback",
+      "description": "breakout / breakdown: close beyond the previous N bars' high / low. null to skip.",
+      "required": false,
+      "default": 20
+    },
+    "volume_window": {
+      "type": "integer",
+      "label": "Volume Window",
+      "description": "Window for average volume (volume_spike). null to skip.",
+      "required": false,
+      "default": 20
+    },
+    "volume_spike_multiple": {
+      "type": "number",
+      "label": "Volume Spike Multiple",
+      "description": "volume_spike: volume above this multiple of its average.",
+      "required": false,
+      "default": 2.0
+    },
+    "patterns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Patterns",
+      "description": "`f\"Patterns to detect. Valid: {', '.join(ALL_PATTERNS)}.\"`",
+      "required": false,
+      "default": [
+        "bollinger_lower_break",
+        "bollinger_upper_break",
+        "breakdown",
+        "breakout",
+        "death_cross",
+        "golden_cross",
+        "macd_bearish_cross",
+        "macd_bullish_cross",
+        "rsi_overbought",
+        "rsi_oversold",
+        "volume_spike"
+      ]
+    },
+    "chart_dir": {
+      "type": "string",
+      "label": "Chart Dir",
+      "description": "If set, write one PNG chart per symbol here and add a chart_path column.",
+      "required": false
+    },
+    "chart_filename_template": {
+      "type": "string",
+      "label": "Chart Filename Template",
+      "description": "Chart file name; {symbol} and {date} (last bar's date) are filled in.",
+      "required": false,
+      "default": "{symbol}_{date}.png"
+    },
+    "chart_bars": {
+      "type": "integer",
+      "label": "Chart Bars",
+      "description": "How many of the most recent bars each chart shows.",
+      "required": false,
+      "default": 120
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Asset group name.",
+      "required": false
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false
+    }
+  }
+}

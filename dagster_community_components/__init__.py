@@ -63,7 +63,7 @@ try:
 except PackageNotFoundError:
     # Not installed (e.g. running straight out of a git checkout with no editable
     # install) -- fall back to a literal, kept roughly in sync by each version bump.
-    __version__ = "0.10.220"
+    __version__ = "0.10.221"
 
 _PACKAGE_ROOT = Path(__file__).resolve().parent
 

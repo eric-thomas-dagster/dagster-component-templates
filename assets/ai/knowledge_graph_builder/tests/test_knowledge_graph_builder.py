@@ -1667,11 +1667,12 @@ def test_do_write_graph_sql_upsert_merges_and_computes_stats(mod, monkeypatch):
     con = duckdb.connect()
     con.execute(
         "CREATE TABLE staging (doc_id STRING, chunk_id STRING, content_hash STRING, subject STRING, "
-        "subject_type STRING, relation STRING, object STRING, object_type STRING, confidence DOUBLE, evidence STRING)"
+        "subject_type STRING, relation STRING, object STRING, object_type STRING, confidence DOUBLE, evidence STRING, "
+        "subject_fields STRING, object_fields STRING)"
     )
     con.execute("""INSERT INTO staging VALUES
-        ('d1','c1','h1','Alice','PERSON','works_at','Acme','ORG',0.9,'ev1'),
-        ('d2','c2','h2','Bob','PERSON','works_at','Acme','ORG',0.7,'ev2')
+        ('d1','c1','h1','Alice','PERSON','works_at','Acme','ORG',0.9,'ev1',NULL,NULL),
+        ('d2','c2','h2','Bob','PERSON','works_at','Acme','ORG',0.7,'ev2',NULL,NULL)
     """)
     session = mod._SqlSession(lambda s: con.execute(s), lambda s: con.execute(s).fetchall())
 
@@ -1681,6 +1682,8 @@ def test_do_write_graph_sql_upsert_merges_and_computes_stats(mod, monkeypatch):
     assert stats["chunk_count"] == 2
     assert stats["entities_linked_to_chunks"] == 3
     assert stats["preview_truncated"] is False
+    assert stats["conflict_groups_count"] == 0
+    assert stats["conflicting_edges_count"] == 0
     assert {n["name"] for n in stats["graph_preview"]["nodes"]} == {"Alice", "Bob", "Acme"}
     nodes = dict((r[0], r[3]) for r in con.execute("SELECT * FROM kg_nodes").fetchall())
     assert nodes == {"Alice": 1, "Bob": 1, "Acme": 2}
@@ -1688,7 +1691,7 @@ def test_do_write_graph_sql_upsert_merges_and_computes_stats(mod, monkeypatch):
     # Second run: only Alice-Acme triple present. Upsert REPLACES that edge's own provenance
     # (not accumulated with history, same as python mode's own upsert) but leaves Bob-Acme alone.
     con.execute("DELETE FROM staging")
-    con.execute("INSERT INTO staging VALUES ('d1','c1','h1','Alice','PERSON','works_at','Acme','ORG',0.95,'ev1-updated')")
+    con.execute("INSERT INTO staging VALUES ('d1','c1','h1','Alice','PERSON','works_at','Acme','ORG',0.95,'ev1-updated',NULL,NULL)")
     mod._do_write_graph_sql(session, "snowflake_cortex", "staging", "kg", "upsert", False, 60, _Ctx())
     edges = {(r[0], r[1]): (r[3], r[4]) for r in con.execute("SELECT * FROM kg_edges").fetchall()}
     assert edges[("Alice", "Acme")] == (["c1"], "ev1-updated")
@@ -1703,14 +1706,15 @@ def test_do_write_graph_sql_replace_all_clears_other_rows(mod, monkeypatch):
     con = duckdb.connect()
     con.execute(
         "CREATE TABLE staging (doc_id STRING, chunk_id STRING, content_hash STRING, subject STRING, "
-        "subject_type STRING, relation STRING, object STRING, object_type STRING, confidence DOUBLE, evidence STRING)"
+        "subject_type STRING, relation STRING, object STRING, object_type STRING, confidence DOUBLE, evidence STRING, "
+        "subject_fields STRING, object_fields STRING)"
     )
-    con.execute("INSERT INTO staging VALUES ('d1','c1','h1','Alice','PERSON','works_at','Acme','ORG',0.9,'ev1')")
+    con.execute("INSERT INTO staging VALUES ('d1','c1','h1','Alice','PERSON','works_at','Acme','ORG',0.9,'ev1',NULL,NULL)")
     session = mod._SqlSession(lambda s: con.execute(s), lambda s: con.execute(s).fetchall())
     mod._do_write_graph_sql(session, "snowflake_cortex", "staging", "kg2", "upsert", False, 60, _Ctx())
 
     con.execute("DELETE FROM staging")
-    con.execute("INSERT INTO staging VALUES ('d2','c2','h2','Zed','PERSON','works_at','Beta','ORG',0.9,'ev2')")
+    con.execute("INSERT INTO staging VALUES ('d2','c2','h2','Zed','PERSON','works_at','Beta','ORG',0.9,'ev2',NULL,NULL)")
     mod._do_write_graph_sql(session, "snowflake_cortex", "staging", "kg2", "replace_all", False, 60, _Ctx())
     names = {r[0] for r in con.execute("SELECT * FROM kg2_nodes").fetchall()}
     assert names == {"Zed", "Beta"}  # Alice/Acme gone
@@ -1724,12 +1728,13 @@ def test_do_write_graph_sql_graph_preview_truncates(mod, monkeypatch):
     con = duckdb.connect()
     con.execute(
         "CREATE TABLE staging (doc_id STRING, chunk_id STRING, content_hash STRING, subject STRING, "
-        "subject_type STRING, relation STRING, object STRING, object_type STRING, confidence DOUBLE, evidence STRING)"
+        "subject_type STRING, relation STRING, object STRING, object_type STRING, confidence DOUBLE, evidence STRING, "
+        "subject_fields STRING, object_fields STRING)"
     )
     con.execute("""INSERT INTO staging VALUES
-        ('d1','c1','h1','A','X','r1','B','X',0.9,'e1'),
-        ('d1','c1','h1','A','X','r2','C','X',0.9,'e2'),
-        ('d2','c2','h2','D','X','r3','E','X',0.9,'e3')
+        ('d1','c1','h1','A','X','r1','B','X',0.9,'e1',NULL,NULL),
+        ('d1','c1','h1','A','X','r2','C','X',0.9,'e2',NULL,NULL),
+        ('d2','c2','h2','D','X','r3','E','X',0.9,'e3',NULL,NULL)
     """)
     session = mod._SqlSession(lambda s: con.execute(s), lambda s: con.execute(s).fetchall())
     stats = mod._do_write_graph_sql(session, "snowflake_cortex", "staging", "kg3", "upsert", False, 2, _Ctx())
@@ -1783,7 +1788,27 @@ def test_sql_mode_requires_exactly_extract_then_write_graph_steps(mod):
     comp = cls(asset_name="kg", id_column="doc_id", text_column="chunk_text", execution_mode="sql", sql_dialect="snowflake_cortex",
                source={"kind": "warehouse_query", "resource_key": "wh", "sql": SOURCE_SQL},
                steps=[{"id": "c", "op": "chunk"}, {"id": "t", "op": "extract", "model": "m"}, {"id": "g", "op": "write_graph", "output_table": "kg"}])
-    with pytest.raises(ValueError, match="exactly two steps"):
+    with pytest.raises(ValueError, match="requires either two steps"):
+        comp.build_defs(None)
+
+
+def test_sql_mode_accepts_three_step_detect_conflicts_shape(mod):
+    cls = getattr(mod, CLS)
+    comp = cls(asset_name="kg", id_column="doc_id", text_column="chunk_text", execution_mode="sql", sql_dialect="snowflake_cortex",
+               source={"kind": "warehouse_query", "resource_key": "wh", "sql": SOURCE_SQL},
+               steps=[{"id": "t", "op": "extract", "model": "m"}, {"id": "dc", "op": "detect_conflicts"},
+                      {"id": "g", "op": "write_graph", "output_table": "kg"}])
+    defs = comp.build_defs(None)
+    assert len(defs.assets) == 1
+
+
+def test_sql_mode_rejects_bad_detect_conflicts_position(mod):
+    cls = getattr(mod, CLS)
+    comp = cls(asset_name="kg", id_column="doc_id", text_column="chunk_text", execution_mode="sql", sql_dialect="snowflake_cortex",
+               source={"kind": "warehouse_query", "resource_key": "wh", "sql": SOURCE_SQL},
+               steps=[{"id": "dc", "op": "detect_conflicts"}, {"id": "t", "op": "extract", "model": "m"},
+                      {"id": "g", "op": "write_graph", "output_table": "kg"}])
+    with pytest.raises(ValueError, match="requires either two steps"):
         comp.build_defs(None)
 
 
@@ -1844,10 +1869,13 @@ def test_run_knowledge_graph_sql_mode_end_to_end(mod, monkeypatch):
     monkeypatch.setitem(mod._SQL_TYPES["snowflake_cortex"], "array_string", "STRING[]")
     monkeypatch.setitem(mod._SQL_TYPES["snowflake_cortex"], "int", "BIGINT")
 
-    def _fake_extract_query(dialect, source_sql, id_column, text_column, model, entity_types, relation_types, min_confidence=0.0, max_triples_per_chunk=None):
+    def _fake_extract_query(dialect, source_sql, id_column, text_column, model, entity_types, relation_types, min_confidence=0.0,
+                             max_triples_per_chunk=None, timestamp_column=None, entity_schema=None, closed_vocabulary=False,
+                             on_invalid_field="drop_field"):
         return (
-            "SELECT * FROM (VALUES ('d1','c1','h1','Alice','PERSON','works_at','Acme','ORG',0.9,'ev1')) "
-            "AS t(doc_id, chunk_id, content_hash, subject, subject_type, relation, object, object_type, confidence, evidence)"
+            "SELECT * FROM (VALUES ('d1','c1','h1','Alice','PERSON','works_at','Acme','ORG',0.9,'ev1',CAST(NULL AS VARCHAR),CAST(NULL AS VARCHAR))) "
+            "AS t(doc_id, chunk_id, content_hash, subject, subject_type, relation, object, object_type, confidence, evidence, "
+            "subject_fields, object_fields)"
         )
     monkeypatch.setattr(mod, "_build_sql_extract_query", _fake_extract_query)
 
@@ -2040,3 +2068,202 @@ def test_write_graph_rdflib_invalid_sync_mode_raises(mod, tmp_path):
     path = str(tmp_path / "kg.ttl")
     with pytest.raises(ValueError, match="sync_mode"):
         mod._do_write_graph(_rdflib_triples_df(), {"provider": "rdflib", "path": path, "sync_mode": "bogus"}, "doc_id", _Logger(), partitioned=False)
+
+
+# ─── execution_mode='sql': detect_conflicts + entity_schema (warehouse-native port) ────────────
+# Real logic (ranking, JSON-field validation) is checked for real against DuckDB (snowflake_cortex
+# dialect, the same stand-in technique the rest of this file's SQL-mode tests already use); full
+# cross-dialect syntax validity is checked with sqlglot the same way _build_sql_extract_query's own
+# dialect branches already are.
+
+@requires_sqlglot
+@pytest.mark.parametrize("dialect,read", [("snowflake_cortex", "snowflake"), ("databricks", "databricks")])
+def test_sql_detect_conflicts_query_is_valid_sql_for_dialect(mod, dialect, read):
+    import sqlglot
+    edges_agg = mod._build_sql_edges_agg_query(dialect, "staging", timestamp_column="updated_at")
+    q = mod._build_sql_detect_conflicts_query(dialect, edges_agg, "updated_at", 1)
+    sqlglot.parse(q, read=read)
+
+
+@requires_sqlglot
+def test_sql_detect_conflicts_query_bigquery_parses(mod):
+    import sqlglot
+    edges_agg = mod._build_sql_edges_agg_query("bigquery", "staging")
+    q = mod._build_sql_detect_conflicts_query("bigquery", edges_agg, None, 1)
+    sqlglot.parse(q, read="bigquery")
+
+
+@requires_sqlglot
+@pytest.mark.parametrize("dialect,read", [("snowflake_cortex", "snowflake"), ("databricks", "databricks")])
+def test_sql_extract_query_with_entity_schema_is_valid_sql_for_dialect(mod, dialect, read):
+    import sqlglot
+    schema = {"PERSON": {"fields": {"role": {"type": "string", "required": True}, "seniority": {"type": "enum", "values": ["junior", "senior"]}, "age": {"type": "number"}}}}
+    model = {"snowflake_cortex": "llama3.1-70b", "databricks": "db-model"}[dialect]
+    sql = mod._build_sql_extract_query(dialect, SOURCE_SQL, "doc_id", "chunk_text", model, None, None, 0.0, None,
+                                       None, schema, True, "drop_entity")
+    sqlglot.parse(sql, read=read)
+
+
+@requires_sqlglot
+def test_sql_extract_query_with_entity_schema_bigquery_structure_and_flattening_parses(mod):
+    import sqlglot
+    # Same ML.GENERATE_TEXT-isn't-sqlglot-parseable limitation as the base extract test (sqlglot
+    # 28.0.0) -- check that call structurally, and sqlglot-parse the rest (JSON flattening,
+    # entity_schema field validation, closed_vocabulary filtering) as real BigQuery SQL.
+    schema = {"PERSON": {"fields": {"role": {"type": "string", "required": True}, "seniority": {"type": "enum", "values": ["junior", "senior"]}, "age": {"type": "number"}}}}
+    sql = mod._build_sql_extract_query("bigquery", SOURCE_SQL, "doc_id", "chunk_text", "proj.ds.model", None, None, 0.0, None,
+                                       None, schema, True, "drop_entity")
+    assert "ML.GENERATE_TEXT(MODEL `proj.ds.model`," in sql
+    flatten_only = sql.split("joined AS (", 1)[1]
+    flatten_only = "WITH joined AS (" + flatten_only
+    sqlglot.parse(flatten_only, read="bigquery")
+
+
+@requires_duckdb
+def test_do_write_graph_sql_detect_conflicts_majority_minority(mod, monkeypatch):
+    import duckdb
+    monkeypatch.setitem(mod._SQL_TYPES["snowflake_cortex"], "array_string", "STRING[]")
+    monkeypatch.setitem(mod._SQL_TYPES["snowflake_cortex"], "int", "BIGINT")
+    con = duckdb.connect()
+    con.execute(
+        "CREATE TABLE staging (doc_id STRING, chunk_id STRING, content_hash STRING, subject STRING, "
+        "subject_type STRING, relation STRING, object STRING, object_type STRING, confidence DOUBLE, evidence STRING, "
+        "subject_fields STRING, object_fields STRING)"
+    )
+    con.execute("""INSERT INTO staging VALUES
+        ('d1','c1','h1','Acme',NULL,'hq','Seattle',NULL,0.9,'ev1',NULL,NULL),
+        ('d2','c2','h2','Acme',NULL,'hq','Seattle',NULL,0.9,'ev2',NULL,NULL),
+        ('d3','c3','h3','Acme',NULL,'hq','Austin',NULL,0.9,'ev3',NULL,NULL),
+        ('d4','c4','h4','Bob',NULL,'title','Engineer',NULL,0.9,'ev4',NULL,NULL)
+    """)
+    # DuckDB stand-in: Snowflake's OBJECT_CONSTRUCT/TO_JSON aren't DuckDB builtins -- swap for
+    # DuckDB's own JSON builders for this one real-execution test only (production code still emits
+    # the real Snowflake functions, checked separately by the sqlglot-parse tests above).
+    orig_build = mod._build_sql_detect_conflicts_query
+    def _patched(dialect, edges_agg_sql, timestamp_column, min_support):
+        q = orig_build(dialect, edges_agg_sql, timestamp_column, min_support)
+        return (q.replace("OBJECT_CONSTRUCT('object', ws2.target, 'mention_count', ws2.mention_count, 'status', ws2.conflict_status)",
+                           "json_object('object', ws2.target, 'mention_count', ws2.mention_count, 'status', ws2.conflict_status)")
+                 .replace("TO_JSON(ARRAY_AGG(", "to_json(list("))
+    monkeypatch.setattr(mod, "_build_sql_detect_conflicts_query", _patched)
+
+    session = mod._SqlSession(lambda s: con.execute(s), lambda s: con.execute(s).fetchall())
+    stats = mod._do_write_graph_sql(session, "snowflake_cortex", "staging", "kg", "upsert", False, 60, _Ctx(),
+                                    detect_conflicts_cfg={})
+    assert stats["conflict_groups_count"] == 1
+    assert stats["conflicting_edges_count"] == 1
+    edges = {(r[0], r[1]): (r[8], r[9]) for r in con.execute("SELECT * FROM kg_edges").fetchall()}  # (status, competing_objects)
+    assert edges[("Acme", "Seattle")][0] == "majority"
+    assert edges[("Acme", "Austin")][0] == "minority"
+    assert edges[("Bob", "Engineer")][0] == "sole"
+    assert edges[("Bob", "Engineer")][1] is None
+    import json
+    seattle_competitors = json.loads(edges[("Acme", "Seattle")][1])
+    assert seattle_competitors == [{"object": "Austin", "mention_count": 1, "status": "minority"}]
+
+
+@requires_duckdb
+def test_do_write_graph_sql_detect_conflicts_timestamp_current_superseded(mod, monkeypatch):
+    import duckdb
+    monkeypatch.setitem(mod._SQL_TYPES["snowflake_cortex"], "array_string", "STRING[]")
+    monkeypatch.setitem(mod._SQL_TYPES["snowflake_cortex"], "int", "BIGINT")
+    con = duckdb.connect()
+    con.execute(
+        "CREATE TABLE staging (doc_id STRING, chunk_id STRING, content_hash STRING, subject STRING, "
+        "subject_type STRING, relation STRING, object STRING, object_type STRING, confidence DOUBLE, evidence STRING, "
+        "subject_fields STRING, object_fields STRING, updated_at TIMESTAMP)"
+    )
+    con.execute("""INSERT INTO staging VALUES
+        ('d1','c1','h1','Acme',NULL,'hq','Seattle',NULL,0.9,'ev1',NULL,NULL,'2024-01-01'),
+        ('d2','c2','h2','Acme',NULL,'hq','Seattle',NULL,0.9,'ev2',NULL,NULL,'2024-02-01'),
+        ('d3','c3','h3','Acme',NULL,'hq','Austin',NULL,0.9,'ev3',NULL,NULL,'2024-06-01')
+    """)
+    orig_build = mod._build_sql_detect_conflicts_query
+    def _patched(dialect, edges_agg_sql, timestamp_column, min_support):
+        q = orig_build(dialect, edges_agg_sql, timestamp_column, min_support)
+        return (q.replace("OBJECT_CONSTRUCT('object', ws2.target, 'mention_count', ws2.mention_count, 'status', ws2.conflict_status)",
+                           "json_object('object', ws2.target, 'mention_count', ws2.mention_count, 'status', ws2.conflict_status)")
+                 .replace("TO_JSON(ARRAY_AGG(", "to_json(list("))
+    monkeypatch.setattr(mod, "_build_sql_detect_conflicts_query", _patched)
+
+    session = mod._SqlSession(lambda s: con.execute(s), lambda s: con.execute(s).fetchall())
+    mod._do_write_graph_sql(session, "snowflake_cortex", "staging", "kg_ts", "upsert", False, 60, _Ctx(),
+                            detect_conflicts_cfg={"timestamp_column": "updated_at"})
+    edges = {(r[0], r[1]): r[8] for r in con.execute("SELECT * FROM kg_ts_edges").fetchall()}
+    assert edges[("Acme", "Austin")] == "current"  # newest, despite fewer mentions
+    assert edges[("Acme", "Seattle")] == "superseded"
+
+
+@requires_duckdb
+def test_do_write_graph_sql_migrates_an_older_table_missing_new_columns(mod, monkeypatch):
+    """A table created by a pre-detect_conflicts/entity_schema version of this component (just the
+    original 7 edge columns / 4 node columns) must gain the new columns via ALTER TABLE, not crash."""
+    import duckdb
+    monkeypatch.setitem(mod._SQL_TYPES["snowflake_cortex"], "array_string", "STRING[]")
+    monkeypatch.setitem(mod._SQL_TYPES["snowflake_cortex"], "int", "BIGINT")
+    con = duckdb.connect()
+    con.execute("CREATE TABLE old_nodes (id STRING, name STRING, type STRING, mentions BIGINT)")
+    con.execute("CREATE TABLE old_edges (source STRING, target STRING, relation STRING, chunk_ids STRING[], evidence STRING, confidence DOUBLE, mention_count BIGINT)")
+    con.execute(
+        "CREATE TABLE staging (doc_id STRING, chunk_id STRING, content_hash STRING, subject STRING, "
+        "subject_type STRING, relation STRING, object STRING, object_type STRING, confidence DOUBLE, evidence STRING, "
+        "subject_fields STRING, object_fields STRING)"
+    )
+    con.execute("INSERT INTO staging VALUES ('d1','c1','h1','Alice','PERSON','works_at','Acme','ORG',0.9,'ev1',NULL,NULL)")
+    session = mod._SqlSession(lambda s: con.execute(s), lambda s: con.execute(s).fetchall())
+    stats = mod._do_write_graph_sql(session, "snowflake_cortex", "staging", "old", "upsert", False, 60, _Ctx())
+    assert stats["node_count"] == 2
+    assert "fields" in mod._sql_table_columns(session, "snowflake_cortex", "old_nodes")
+    assert {"conflict_group_id", "conflict_status", "competing_objects"} <= set(mod._sql_table_columns(session, "snowflake_cortex", "old_edges"))
+
+
+def test_sql_extract_query_entity_schema_closed_vocabulary_filters_undeclared_type(mod):
+    schema = {"PERSON": {"fields": {}}}
+    sql = mod._build_sql_extract_query("snowflake_cortex", SOURCE_SQL, "doc_id", "chunk_text", "m", None, None, 0.0, None,
+                                       None, schema, True, "drop_field")
+    assert "subject_type IN ('PERSON')" in sql
+    assert "object_type IN ('PERSON')" in sql
+
+
+def test_sql_extract_query_entity_schema_drop_entity_adds_required_field_filter(mod):
+    schema = {"PERSON": {"fields": {"role": {"type": "string", "required": True}}}}
+    sql = mod._build_sql_extract_query("snowflake_cortex", SOURCE_SQL, "doc_id", "chunk_text", "m", None, None, 0.0, None,
+                                       None, schema, False, "drop_entity")
+    assert "subject_required_ok" in sql and "object_required_ok" in sql
+    assert "WHERE subject IS NOT NULL AND relation IS NOT NULL AND object IS NOT NULL AND subject_required_ok AND object_required_ok" in sql
+
+
+def test_sql_extract_query_entity_schema_unset_is_byte_identical_to_prior_shape(mod):
+    """No entity_schema, no timestamp_column: the FINAL output is the original 8 columns plus
+    subject_fields/object_fields (always NULL, harmless), same WHERE, no closed_vocabulary/
+    required-field filters added -- confirming zero behavior change for anyone not using the new
+    feature. subject_required_ok/object_required_ok are always computed in the intermediate `flat`
+    CTE (literal TRUE when entity_schema is unset) but never reach the final SELECT or its WHERE
+    unless on_invalid_field='drop_entity' is actually configured."""
+    sql = mod._build_sql_extract_query("snowflake_cortex", SOURCE_SQL, "doc_id", "chunk_text", "m", None, None, 0.0, None)
+    final = sql.rsplit(")\n", 1)[-1]  # the SELECT after the last CTE's closing paren
+    assert "subject_fields" in final and "object_fields" in final  # always-present, always-NULL columns
+    assert "required_ok" not in final
+    assert "subject_type IN (" not in sql
+    assert "WHERE subject IS NOT NULL AND relation IS NOT NULL AND object IS NOT NULL" in sql
+
+
+class _CtxWithResources:
+    """on_invalid_field is validated at RUN time (read from the raw step dict, not a Pydantic field),
+    not at build_defs time -- this fake context lets _run_knowledge_graph_sql_mode get far enough
+    (past the resource_key/bound_sql setup) to reach that check without needing a real warehouse
+    connection, since the ValueError raises before _sql_session is ever entered."""
+    log = _Logger.log
+    class resources:
+        wh = None
+    has_partition_key = False
+    has_partition_key_range = False
+
+
+def test_sql_mode_rejects_bad_on_invalid_field(mod):
+    with pytest.raises(ValueError, match="on_invalid_field"):
+        mod._run_knowledge_graph_sql_mode(
+            _CtxWithResources(), [{"id": "t", "op": "extract", "model": "m", "on_invalid_field": "bogus"},
+                                  {"id": "g", "op": "write_graph", "output_table": "kg"}],
+            {"kind": "warehouse_query", "resource_key": "wh", "sql": SOURCE_SQL}, "snowflake_cortex", "doc_id", "chunk_text", False,
+        )

@@ -318,10 +318,23 @@ def test_sql_tables_requires_output_table_and_dialect(mod):
 
 
 def test_sql_tables_search_entities_shapes_rows(mod, monkeypatch):
-    fake = _FakeSqlRows({"kg_nodes": [{"id": "Acme", "name": "Acme", "type": "ORG", "mentions": 3}]})
+    # information_schema.columns must be registered BEFORE the "kg_nodes" catch-all (both match
+    # "kg_nodes" as a substring) -- [] simulates a table predating the fields column.
+    fake = _FakeSqlRows({"information_schema.columns": [], "kg_nodes": [{"id": "Acme", "name": "Acme", "type": "ORG", "mentions": 3}]})
     monkeypatch.setattr(mod, "_run_sql_tables_query", fake)
     r = _sql_resource(mod)
     assert r.search_entities("acme") == {"entities": [{"name": "Acme", "type": "ORG", "mention_count": 3, "aliases": None, "fields": None}]}
+
+
+def test_sql_tables_search_entities_surfaces_fields_when_column_present(mod, monkeypatch):
+    fake = _FakeSqlRows({
+        "information_schema.columns": [{"column_name": "fields"}],
+        "kg_nodes": [{"id": "Acme", "name": "Acme", "type": "ORG", "mentions": 3, "fields": '{"role": "vendor"}'}],
+    })
+    monkeypatch.setattr(mod, "_run_sql_tables_query", fake)
+    r = _sql_resource(mod)
+    result = r.search_entities("acme")
+    assert result["entities"][0]["fields"] == {"role": "vendor"}
 
 
 def test_sql_tables_top_entities_shapes_rows(mod, monkeypatch):
@@ -340,6 +353,8 @@ def test_sql_tables_get_entity_not_found(mod, monkeypatch):
 
 def test_sql_tables_get_entity_found_with_relations(mod, monkeypatch):
     def _rows(cfg, sql):
+        if "information_schema.columns" in sql:
+            return []  # simulates a table predating fields/conflict_status/competing_objects
         if "SELECT type, mentions" in sql:
             return [{"type": "PERSON", "mentions": 2}]
         if "source = " in sql:
@@ -352,7 +367,30 @@ def test_sql_tables_get_entity_found_with_relations(mod, monkeypatch):
     result = r.get_entity("Alice")
     assert result["type"] == "PERSON"
     assert result["mention_count"] == 2
-    assert result["relations"] == [{"direction": "out", "relation": "works_at", "other": "Acme", "confidence": 0.9, "mention_count": 2, "evidence": "ev1"}]
+    assert result["fields"] is None
+    assert result["relations"] == [{"direction": "out", "relation": "works_at", "other": "Acme", "confidence": 0.9, "mention_count": 2, "evidence": "ev1", "conflict_status": None, "competing_objects": []}]
+
+
+def test_sql_tables_get_entity_surfaces_conflict_status_and_fields_when_present(mod, monkeypatch):
+    def _rows(cfg, sql):
+        if "information_schema.columns" in sql and "kg_nodes" in sql:
+            return [{"column_name": "fields"}]
+        if "information_schema.columns" in sql and "kg_edges" in sql:
+            return [{"column_name": "conflict_status"}, {"column_name": "competing_objects"}]
+        if "SELECT type, mentions" in sql:
+            return [{"type": "ORG", "mentions": 3, "fields": '{"hq": "Seattle"}'}]
+        if "source = " in sql:
+            return [{"other": "Seattle", "relation": "hq", "confidence": 0.9, "mention_count": 2, "evidence": "ev1",
+                     "conflict_status": "majority", "competing_objects": '[{"object": "Austin", "mention_count": 1, "status": "minority"}]'}]
+        if "target = " in sql:
+            return []
+        raise AssertionError(sql)
+    monkeypatch.setattr(mod, "_run_sql_tables_query", _rows)
+    r = _sql_resource(mod)
+    result = r.get_entity("Acme")
+    assert result["fields"] == {"hq": "Seattle"}
+    assert result["relations"][0]["conflict_status"] == "majority"
+    assert result["relations"][0]["competing_objects"] == [{"object": "Austin", "mention_count": 1, "status": "minority"}]
 
 
 def test_sql_tables_get_neighbors_joins_types(mod, monkeypatch):

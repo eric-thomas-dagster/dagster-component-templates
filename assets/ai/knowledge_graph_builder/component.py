@@ -571,14 +571,121 @@ _SQL_EXTRACT_INSTRUCTIONS = (
 )
 
 
-def _sql_extract_prompt_expr(entity_types: Optional[List[str]], relation_types: Optional[List[str]], text_expr: str) -> str:
+def _sql_entity_schema_prompt_addition(entity_schema: Optional[Dict[str, Any]]) -> str:
+    """Additive prompt text asking the model to also populate subject_fields/object_fields per
+    declared entity type -- same ontology-description idea as python mode's entity_schema prompt
+    extension (commit d4bd33846), reworded for a single CONCAT'd instruction string."""
+    if not entity_schema:
+        return ""
+    lines = []
+    for type_name, spec in entity_schema.items():
+        fields = (spec or {}).get("fields") or {}
+        descs = []
+        for fname, fspec in fields.items():
+            ftype = (fspec or {}).get("type", "string")
+            if ftype == "enum":
+                descs.append(f"{fname} (one of: {(fspec or {}).get('values') or []})")
+            else:
+                descs.append(f"{fname} ({ftype})")
+        lines.append(f"{type_name}: {', '.join(descs) if descs else '(no fields)'}")
+    schema_text = "; ".join(lines)
+    return (
+        f" When an entity's type is one of these declared types, also populate subject_fields/"
+        f"object_fields with values for that type's declared fields, omitting any you cannot "
+        f"determine: {schema_text}. Each element must additionally include \"subject_fields\": "
+        f"object and \"object_fields\": object (use {{}} when the type has no declared fields or "
+        f"isn't one of these types)."
+    )
+
+
+def _sql_extract_prompt_expr(entity_types: Optional[List[str]], relation_types: Optional[List[str]], text_expr: str,
+                              entity_schema: Optional[Dict[str, Any]] = None) -> str:
     """CONCAT of the fixed instructions (+ optional entity/relation type hints, same wording as the
-    python-mode _EXTRACT_PROMPT_TEMPLATE) with the chunk text column -- same CONCAT-a-literal-with-a-
-    column shape as context_engineering_pipeline's own _sql_enrich_prompt_expr."""
+    python-mode _EXTRACT_PROMPT_TEMPLATE, + optional entity_schema field instructions) with the
+    chunk text column -- same CONCAT-a-literal-with-a-column shape as context_engineering_pipeline's
+    own _sql_enrich_prompt_expr."""
     entity_hint = f" Use only these entity types (or 'OTHER' if none fit): {entity_types}." if entity_types else ""
     relation_hint = f" Use only these relation types (or your own short verb-phrase if none fit): {relation_types}." if relation_types else ""
-    instructions = _SQL_EXTRACT_INSTRUCTIONS + entity_hint + relation_hint
+    schema_hint = _sql_entity_schema_prompt_addition(entity_schema)
+    instructions = _SQL_EXTRACT_INSTRUCTIONS + entity_hint + relation_hint + schema_hint
     return f"CONCAT({_sql_str(instructions)}, {text_expr})"
+
+
+def _sql_field_leaf_expr(dialect: str, side: str, field: str) -> str:
+    """Per-dialect expression reading ONE declared field's raw value out of subject_fields/
+    object_fields, in whatever scope each dialect's JSON-flattening step already has `t` (snowflake/
+    bigquery) or the parsed struct row (databricks) available. `side` is 'subject' or 'object'."""
+    if dialect == "snowflake_cortex":
+        return f"t.value:{side}_fields:{field}::STRING"
+    if dialect == "bigquery":
+        return f"JSON_EXTRACT_SCALAR(t, '$.{side}_fields.{field}')"
+    if dialect == "databricks":
+        return f"t.{side}_fields['{field}']"
+    raise ValueError(f"unsupported sql_dialect: {dialect!r}")
+
+
+def _sql_cleaned_fields_expr(dialect: str, entity_schema: Optional[Dict[str, Any]], side: str, type_col: str) -> str:
+    """CASE WHEN {type_col} = 'T1' THEN {cleaned object for T1's declared fields} ... END, built from
+    entity_schema at component-config time (Python), not at SQL runtime -- entity_schema is known
+    when this string is generated. A field not declared for the matched type is never included
+    (schema is authoritative, same rule as python mode); a field failing validation (required-and-
+    missing, or an enum value outside `values`) is omitted the same way. Dialect difference, stated
+    plainly rather than hidden: Snowflake's OBJECT_CONSTRUCT and Databricks' map_filter+to_json both
+    OMIT a null-valued key outright; BigQuery's STRUCT-based TO_JSON_STRING has no built-in "drop
+    null key" primitive, so an invalid/missing field there surfaces as an explicit `null` value
+    instead of a missing key -- a parsing client should treat the two the same way."""
+    if not entity_schema:
+        return "NULL"
+    when_clauses = []
+    for type_name, spec in entity_schema.items():
+        fields = (spec or {}).get("fields") or {}
+        if not fields:
+            when_clauses.append(f"WHEN {type_col} = {_sql_str(type_name)} THEN NULL")
+            continue
+        pairs = []
+        for fname, fspec in fields.items():
+            fspec = fspec or {}
+            ftype = fspec.get("type", "string")
+            raw = _sql_field_leaf_expr(dialect, side, fname)
+            if ftype == "enum":
+                values = fspec.get("values") or []
+                in_list = ", ".join(_sql_str(v) for v in values) or "NULL"
+                valid_expr = f"CASE WHEN {raw} IN ({in_list}) THEN {raw} ELSE NULL END"
+            elif ftype == "number":
+                valid_expr = (f"TRY_CAST({raw} AS FLOAT)" if dialect != "bigquery" else f"SAFE_CAST({raw} AS FLOAT64)")
+            elif ftype == "boolean":
+                valid_expr = (f"TRY_CAST({raw} AS BOOLEAN)" if dialect != "bigquery" else f"SAFE_CAST({raw} AS BOOL)")
+            else:  # string
+                valid_expr = raw
+            pairs.append((fname, valid_expr))
+        if dialect == "snowflake_cortex":
+            obj = "OBJECT_CONSTRUCT(" + ", ".join(f"{_sql_str(f)}, {v}" for f, v in pairs) + ")"
+        elif dialect == "bigquery":
+            obj = f"TO_JSON_STRING(STRUCT(" + ", ".join(f"{v} AS {_sql_ident(f, 'entity_schema field')}" for f, v in pairs) + "))"
+        else:  # databricks
+            obj = ("to_json(map_filter(map(" + ", ".join(f"{_sql_str(f)}, CAST({v} AS STRING)" for f, v in pairs)
+                   + "), (k, v) -> v IS NOT NULL))")
+        when_clauses.append(f"WHEN {type_col} = {_sql_str(type_name)} THEN {obj}")
+    return "CASE " + " ".join(when_clauses) + " ELSE NULL END"
+
+
+def _sql_required_fields_ok_expr(dialect: str, entity_schema: Optional[Dict[str, Any]], side: str, type_col: str) -> str:
+    """Boolean CASE: TRUE unless the matched type declares a `required` field whose raw value is
+    NULL. Only meaningful when on_invalid_field='drop_entity'; unmatched/undeclared types (or no
+    entity_schema at all) are always TRUE here -- closed_vocabulary is the separate knob that drops
+    an undeclared type at all."""
+    if not entity_schema:
+        return "TRUE"
+    when_clauses = []
+    for type_name, spec in entity_schema.items():
+        fields = (spec or {}).get("fields") or {}
+        required = [f for f, fspec in fields.items() if (fspec or {}).get("required")]
+        if not required:
+            when_clauses.append(f"WHEN {type_col} = {_sql_str(type_name)} THEN TRUE")
+            continue
+        checks = " AND ".join(f"{_sql_field_leaf_expr(dialect, side, f)} IS NOT NULL" for f in required)
+        when_clauses.append(f"WHEN {type_col} = {_sql_str(type_name)} THEN ({checks})")
+    return "CASE " + " ".join(when_clauses) + " ELSE TRUE END"
 
 
 def _sql_extract_expr(dialect: str, text_expr: str, model: str, entity_types: Optional[List[str]], relation_types: Optional[List[str]]) -> str:
@@ -596,75 +703,124 @@ def _build_sql_extract_query(
     dialect: str, source_sql: str, id_column: str, text_column: str, model: str,
     entity_types: Optional[List[str]], relation_types: Optional[List[str]],
     min_confidence: float = 0.0, max_triples_per_chunk: Optional[int] = None,
+    timestamp_column: Optional[str] = None, entity_schema: Optional[Dict[str, Any]] = None,
+    closed_vocabulary: bool = False, on_invalid_field: str = "drop_field",
 ) -> str:
     """The extract step's full SELECT: one row per (subject, relation, object) triple, columns
     id_column, chunk_id, content_hash, subject, subject_type, relation, object, object_type,
-    confidence, evidence. `source_sql` must already be chunk-shaped (id_column, chunk_id,
-    content_hash, text_column) -- SQL mode has no 'chunk' op; point it at a per_step_ops chunk
-    table (see the module docstring's shared chunk-id contract).
+    confidence, evidence, subject_fields, object_fields (+ timestamp_column, when given).
+    `source_sql` must already be chunk-shaped (id_column, chunk_id, content_hash, text_column) --
+    SQL mode has no 'chunk' op; point it at a per_step_ops chunk table (see the module docstring's
+    shared chunk-id contract).
 
     Malformed model output (not a JSON array) is silently dropped per-chunk, same
     fail-soft behavior as python mode's per-chunk try/except in _extract_llm_call --
     TRY_PARSE_JSON / SAFE.JSON_EXTRACT_ARRAY / from_json's default PERMISSIVE mode all
-    turn a bad response into NULL/no-rows instead of failing the whole statement."""
+    turn a bad response into NULL/no-rows instead of failing the whole statement.
+
+    entity_schema: same shape/semantics as python mode's extract.entity_schema (commit d4bd33846) --
+    declared typed fields per entity type, validated and cleaned into subject_fields/object_fields
+    (a per-dialect JSON string; see _sql_cleaned_fields_expr for the one real cross-dialect
+    difference: BigQuery can't omit an invalid/missing field's key outright the way Snowflake/
+    Databricks do, so it surfaces as an explicit null instead). closed_vocabulary drops any triple
+    whose subject_type/object_type isn't a declared entity_schema key (expressible as a WHERE
+    filter). on_invalid_field: 'drop_field' (default) and 'fail' both behave identically in SQL mode
+    -- a per-row SQL expression has no way to raise mid-query the way python mode's per-row
+    try/except can, so 'fail' silently degrades to 'drop_field' here, logged once by the caller
+    (_run_knowledge_graph_sql_mode), not hidden. 'drop_entity' IS fully supported: a required field
+    missing for the matched type drops the whole triple, via the same WHERE-filter mechanism as
+    closed_vocabulary."""
     if dialect not in _SQL_DIALECTS:
         raise ValueError(f"unsupported sql_dialect: {dialect!r}")
     id_col = _sql_ident(id_column, "id_column")
     text_col = _sql_ident(text_column, "text_column")
     evidence_fallback = f"SUBSTR({text_col}, 1, 300)"
+    ts_col = _sql_ident(timestamp_column, "detect_conflicts.timestamp_column") if timestamp_column else None
+    ts_select = f", {ts_col}" if ts_col else ""
+    ts_carry = f", {ts_col} AS {ts_col}" if ts_col else ""
+    drop_entity = on_invalid_field == "drop_entity"
 
     if dialect == "bigquery":
         if not isinstance(model, str) or not re.match(r"^[A-Za-z0-9_\-./:]+$", model):
             raise ValueError(f"execution_mode='sql': extract model {model!r} is not a valid BigQuery model reference")
-        prompt_expr = _sql_extract_prompt_expr(entity_types, relation_types, "prompted.chunk_text")
+        prompt_expr = _sql_extract_prompt_expr(entity_types, relation_types, "prompted.chunk_text", entity_schema)
+        subj_type_raw = "JSON_EXTRACT_SCALAR(t, '$.subject_type')"
+        obj_type_raw = "JSON_EXTRACT_SCALAR(t, '$.object_type')"
         ctes = [
             ("src", source_sql),
-            ("prompted", f"SELECT {id_col}, chunk_id, content_hash, {text_col} AS chunk_text FROM src"),
+            ("prompted", f"SELECT {id_col}, chunk_id, content_hash{ts_select}, {text_col} AS chunk_text FROM src"),
             ("raw", (f"SELECT chunk_id, ml_generate_text_llm_result AS raw_json\n"
                      f"  FROM ML.GENERATE_TEXT(MODEL `{model}`,\n"
                      f"    (SELECT chunk_id, {prompt_expr} AS prompt FROM prompted),\n"
                      f"    STRUCT(TRUE AS flatten_json_output))")),
-            ("joined", (f"SELECT p.{id_col} AS {id_col}, p.chunk_id AS chunk_id, p.content_hash AS content_hash,\n"
+            ("joined", (f"SELECT p.{id_col} AS {id_col}, p.chunk_id AS chunk_id, p.content_hash AS content_hash{ts_select},\n"
                         f"         p.chunk_text AS chunk_text, r.raw_json AS raw_json\n"
                         f"  FROM prompted AS p JOIN raw AS r ON r.chunk_id = p.chunk_id")),
-            ("flat", (f"SELECT {id_col}, chunk_id, content_hash, chunk_text,\n"
+            ("flat", (f"SELECT {id_col}, chunk_id, content_hash{ts_select}, chunk_text,\n"
                       f"         JSON_EXTRACT_SCALAR(t, '$.subject') AS subject,\n"
-                      f"         JSON_EXTRACT_SCALAR(t, '$.subject_type') AS subject_type,\n"
+                      f"         {subj_type_raw} AS subject_type,\n"
                       f"         JSON_EXTRACT_SCALAR(t, '$.relation') AS relation,\n"
                       f"         JSON_EXTRACT_SCALAR(t, '$.object') AS object,\n"
-                      f"         JSON_EXTRACT_SCALAR(t, '$.object_type') AS object_type,\n"
+                      f"         {obj_type_raw} AS object_type,\n"
                       f"         SAFE_CAST(JSON_EXTRACT_SCALAR(t, '$.confidence') AS FLOAT64) AS confidence,\n"
-                      f"         JSON_EXTRACT_SCALAR(t, '$.evidence') AS evidence\n"
+                      f"         JSON_EXTRACT_SCALAR(t, '$.evidence') AS evidence,\n"
+                      f"         {_sql_cleaned_fields_expr(dialect, entity_schema, 'subject', subj_type_raw)} AS subject_fields,\n"
+                      f"         {_sql_cleaned_fields_expr(dialect, entity_schema, 'object', obj_type_raw)} AS object_fields,\n"
+                      f"         {_sql_required_fields_ok_expr(dialect, entity_schema, 'subject', subj_type_raw)} AS subject_required_ok,\n"
+                      f"         {_sql_required_fields_ok_expr(dialect, entity_schema, 'object', obj_type_raw)} AS object_required_ok\n"
                       f"  FROM joined, UNNEST(IFNULL(SAFE.JSON_EXTRACT_ARRAY(raw_json), [])) AS t")),
         ]
         evidence_col = f"COALESCE(evidence, {evidence_fallback})"
     else:
-        extract_expr = _sql_extract_expr(dialect, "prompted.chunk_text", model, entity_types, relation_types)
+        # _sql_extract_expr's own CONCAT doesn't thread entity_schema through (it's a scalar-expr
+        # helper also used standalone); build the CONCAT here directly so the entity_schema prompt
+        # addition reaches the model.
+        prompt_expr = _sql_extract_prompt_expr(entity_types, relation_types, "prompted.chunk_text", entity_schema)
+        if dialect == "snowflake_cortex":
+            extract_expr = f"SNOWFLAKE.CORTEX.COMPLETE({_sql_str(model)}, {prompt_expr})"
+        else:
+            extract_expr = f"ai_query({_sql_str(model)}, {prompt_expr})"
         ctes = [
             ("src", source_sql),
-            ("prompted", f"SELECT {id_col}, chunk_id, content_hash, {text_col} AS chunk_text FROM src"),
-            ("raw", f"SELECT {id_col}, chunk_id, content_hash, chunk_text, {extract_expr} AS raw_json FROM prompted"),
+            ("prompted", f"SELECT {id_col}, chunk_id, content_hash{ts_select}, {text_col} AS chunk_text FROM src"),
+            ("raw", f"SELECT {id_col}, chunk_id, content_hash{ts_select}, chunk_text, {extract_expr} AS raw_json FROM prompted"),
         ]
         if dialect == "snowflake_cortex":
-            ctes.append(("parsed", f"SELECT {id_col}, chunk_id, content_hash, chunk_text, TRY_PARSE_JSON(raw_json) AS arr FROM raw"))
+            subj_type_raw = "t.value:subject_type::STRING"
+            obj_type_raw = "t.value:object_type::STRING"
+            ctes.append(("parsed", f"SELECT {id_col}, chunk_id, content_hash{ts_select}, chunk_text, TRY_PARSE_JSON(raw_json) AS arr FROM raw"))
             ctes.append(("flat", (
-                f"SELECT {id_col}, chunk_id, content_hash, chunk_text,\n"
+                f"SELECT {id_col}, chunk_id, content_hash{ts_select}, chunk_text,\n"
                 f"         t.value:subject::STRING AS subject,\n"
-                f"         t.value:subject_type::STRING AS subject_type,\n"
+                f"         {subj_type_raw} AS subject_type,\n"
                 f"         t.value:relation::STRING AS relation,\n"
                 f"         t.value:object::STRING AS object,\n"
-                f"         t.value:object_type::STRING AS object_type,\n"
+                f"         {obj_type_raw} AS object_type,\n"
                 f"         t.value:confidence::FLOAT AS confidence,\n"
-                f"         t.value:evidence::STRING AS evidence\n"
+                f"         t.value:evidence::STRING AS evidence,\n"
+                f"         {_sql_cleaned_fields_expr(dialect, entity_schema, 'subject', subj_type_raw)} AS subject_fields,\n"
+                f"         {_sql_cleaned_fields_expr(dialect, entity_schema, 'object', obj_type_raw)} AS object_fields,\n"
+                f"         {_sql_required_fields_ok_expr(dialect, entity_schema, 'subject', subj_type_raw)} AS subject_required_ok,\n"
+                f"         {_sql_required_fields_ok_expr(dialect, entity_schema, 'object', obj_type_raw)} AS object_required_ok\n"
                 f"  FROM parsed, LATERAL FLATTEN(input => arr) AS t\n"
                 f"  WHERE arr IS NOT NULL AND IS_ARRAY(arr)")))
         else:  # databricks
-            schema = "ARRAY<STRUCT<subject:STRING,subject_type:STRING,relation:STRING,object:STRING,object_type:STRING,confidence:DOUBLE,evidence:STRING>>"
-            ctes.append(("parsed", f"SELECT {id_col}, chunk_id, content_hash, chunk_text, from_json(raw_json, {_sql_str(schema)}) AS arr FROM raw"))
+            fields_map_type = "MAP<STRING,STRING>"
+            schema = (
+                "ARRAY<STRUCT<subject:STRING,subject_type:STRING,relation:STRING,object:STRING,object_type:STRING,"
+                f"confidence:DOUBLE,evidence:STRING,subject_fields:{fields_map_type},object_fields:{fields_map_type}>>"
+            )
+            subj_type_raw = "t.subject_type"
+            obj_type_raw = "t.object_type"
+            ctes.append(("parsed", f"SELECT {id_col}, chunk_id, content_hash{ts_select}, chunk_text, from_json(raw_json, {_sql_str(schema)}) AS arr FROM raw"))
             ctes.append(("flat", (
-                f"SELECT {id_col}, chunk_id, content_hash, chunk_text,\n"
+                f"SELECT {id_col}, chunk_id, content_hash{ts_select}, chunk_text,\n"
                 f"         t.subject AS subject, t.subject_type AS subject_type, t.relation AS relation,\n"
-                f"         t.object AS object, t.object_type AS object_type, t.confidence AS confidence, t.evidence AS evidence\n"
+                f"         t.object AS object, t.object_type AS object_type, t.confidence AS confidence, t.evidence AS evidence,\n"
+                f"         {_sql_cleaned_fields_expr(dialect, entity_schema, 'subject', subj_type_raw)} AS subject_fields,\n"
+                f"         {_sql_cleaned_fields_expr(dialect, entity_schema, 'object', obj_type_raw)} AS object_fields,\n"
+                f"         {_sql_required_fields_ok_expr(dialect, entity_schema, 'subject', subj_type_raw)} AS subject_required_ok,\n"
+                f"         {_sql_required_fields_ok_expr(dialect, entity_schema, 'object', obj_type_raw)} AS object_required_ok\n"
                 f"  FROM parsed LATERAL VIEW explode(arr) AS t")))
         evidence_col = f"COALESCE(evidence, {evidence_fallback})"
 
@@ -672,8 +828,15 @@ def _build_sql_extract_query(
     where = ["subject IS NOT NULL", "relation IS NOT NULL", "object IS NOT NULL"]
     if min_confidence:
         where.append(f"(confidence IS NULL OR confidence >= {float(min_confidence)})")
-    final = (f"SELECT {id_col}, chunk_id, content_hash, subject, subject_type, relation, object, object_type,\n"
-             f"         confidence, {evidence_col} AS evidence\n"
+    if entity_schema and closed_vocabulary:
+        declared = ", ".join(_sql_str(t) for t in entity_schema)
+        where.append(f"subject_type IN ({declared})")
+        where.append(f"object_type IN ({declared})")
+    if entity_schema and drop_entity:
+        where.append("subject_required_ok")
+        where.append("object_required_ok")
+    final = (f"SELECT {id_col}, chunk_id, content_hash{ts_carry}, subject, subject_type, relation, object, object_type,\n"
+             f"         confidence, {evidence_col} AS evidence, subject_fields, object_fields\n"
              f"  FROM flat\n  WHERE {' AND '.join(where)}")
     if max_triples_per_chunk is not None:
         final = (f"SELECT * FROM (\n  SELECT *, ROW_NUMBER() OVER (PARTITION BY chunk_id ORDER BY confidence DESC NULLS LAST) AS rn\n"
@@ -706,46 +869,124 @@ def _sql_nodes_edges_table_names(output_table: str, dialect: str) -> Tuple[str, 
 
 def _build_sql_create_nodes_table(dialect: str, nodes_tbl: str) -> str:
     t = _SQL_TYPES[dialect]
-    return f"CREATE TABLE IF NOT EXISTS {nodes_tbl} (id {t['string']}, name {t['string']}, type {t['string']}, mentions {t['int']})"
+    return f"CREATE TABLE IF NOT EXISTS {nodes_tbl} (id {t['string']}, name {t['string']}, type {t['string']}, mentions {t['int']}, fields {t['string']})"
 
 
 def _build_sql_create_edges_table(dialect: str, edges_tbl: str) -> str:
     t = _SQL_TYPES[dialect]
     return (f"CREATE TABLE IF NOT EXISTS {edges_tbl} (source {t['string']}, target {t['string']}, relation {t['string']}, "
-            f"chunk_ids {t['array_string']}, evidence {t['string']}, confidence {t['float']}, mention_count {t['int']})")
+            f"chunk_ids {t['array_string']}, evidence {t['string']}, confidence {t['float']}, mention_count {t['int']}, "
+            f"conflict_group_id {t['string']}, conflict_status {t['string']}, competing_objects {t['string']})")
+
+
+def _sql_add_columns_if_missing(session, dialect: str, tbl: str, columns: Dict[str, str]) -> None:
+    """Migrates an existing table (created before fields/conflict_* existed) by adding whichever of
+    `columns` ({name: sql_type}) are missing -- checked via real INFORMATION_SCHEMA introspection
+    (_sql_table_columns), not a dialect's own ADD COLUMN IF NOT EXISTS syntax (support for that
+    varies enough across these 3 dialects, especially Databricks/Spark's older ADD COLUMNS, that
+    checking first is the only confirmed-safe approach)."""
+    existing = {c.lower() for c in _sql_table_columns(session, dialect, tbl)}
+    missing = {name: typ for name, typ in columns.items() if name.lower() not in existing}
+    if not missing:
+        return
+    if dialect == "databricks":
+        cols = ", ".join(f"{name} {typ}" for name, typ in missing.items())
+        session.execute(f"ALTER TABLE {tbl} ADD COLUMNS ({cols})")
+    else:
+        for name, typ in missing.items():
+            session.execute(f"ALTER TABLE {tbl} ADD COLUMN {name} {typ}")
 
 
 def _build_sql_nodes_agg_query(staging_tbl: str) -> str:
-    return (f"SELECT name, MAX(type) AS type, COUNT(*) AS mentions FROM (\n"
-            f"  SELECT subject AS name, subject_type AS type FROM {staging_tbl}\n"
+    return (f"SELECT name, MAX(type) AS type, COUNT(*) AS mentions, MAX(fields) AS fields FROM (\n"
+            f"  SELECT subject AS name, subject_type AS type, subject_fields AS fields FROM {staging_tbl}\n"
             f"  UNION ALL\n"
-            f"  SELECT object AS name, object_type AS type FROM {staging_tbl}\n"
+            f"  SELECT object AS name, object_type AS type, object_fields AS fields FROM {staging_tbl}\n"
             f") AS n\n  GROUP BY name")
 
 
-def _build_sql_edges_agg_query(dialect: str, staging_tbl: str) -> str:
+def _build_sql_edges_agg_query(dialect: str, staging_tbl: str, timestamp_column: Optional[str] = None) -> str:
     array_agg = "collect_list(chunk_id)" if dialect == "databricks" else "ARRAY_AGG(chunk_id)"
+    ts_select = f",\n         MAX({_sql_ident(timestamp_column, 'detect_conflicts.timestamp_column')}) AS latest_ts" if timestamp_column else ""
     return (f"SELECT subject AS source, object AS target, relation,\n"
             f"         {array_agg} AS chunk_ids, MAX(evidence) AS evidence,\n"
-            f"         MAX(confidence) AS confidence, COUNT(*) AS mention_count\n"
+            f"         MAX(confidence) AS confidence, COUNT(*) AS mention_count{ts_select}\n"
             f"  FROM {staging_tbl}\n  GROUP BY subject, object, relation")
+
+
+def _sql_group_id_expr(dialect: str, source_expr: str, relation_expr: str) -> str:
+    pair = f"CONCAT({source_expr}, '|', {relation_expr})" if dialect != "snowflake_cortex" else f"{source_expr} || '|' || {relation_expr}"
+    if dialect == "bigquery":
+        return f"TO_HEX(MD5({pair}))"
+    if dialect == "databricks":
+        return f"md5({pair})"
+    return f"MD5({pair})"  # snowflake_cortex: MD5() already returns a hex string
+
+
+def _build_sql_detect_conflicts_query(dialect: str, edges_agg_sql: str, timestamp_column: Optional[str], min_support: int) -> str:
+    """Wraps an edges-aggregate query (see _build_sql_edges_agg_query, called with the SAME
+    timestamp_column when one is given) with conflict_group_id/conflict_status/competing_objects --
+    same decision rule as python mode's _do_detect_conflicts (commit e6243a1dd): a (subject,
+    relation) group with more than one distinct object meeting min_support is a real conflict; the
+    newest object (by timestamp_column, when given) is 'current' and the rest 'superseded', else
+    the most-mentioned object is 'majority' and the rest 'minority'. A group with 0 or 1 qualifying
+    objects is 'sole'. Ties broken deterministically by `target` ascending."""
+    rank_basis = "latest_ts" if timestamp_column else "mention_count"
+    winner_status, loser_status = ("current", "superseded") if timestamp_column else ("majority", "minority")
+    if dialect == "snowflake_cortex":
+        competitor_obj = "OBJECT_CONSTRUCT('object', ws2.target, 'mention_count', ws2.mention_count, 'status', ws2.conflict_status)"
+        competing_expr = f"(SELECT TO_JSON(ARRAY_AGG({competitor_obj})) FROM with_status ws2 WHERE ws2.source = ws.source AND ws2.relation = ws.relation AND ws2.target <> ws.target AND ws2.mention_count >= {int(min_support)})"
+    elif dialect == "bigquery":
+        # BigQuery allows a correlated ARRAY() subquery directly as a selected expression.
+        competing_expr = (f"TO_JSON_STRING(ARRAY(SELECT AS STRUCT ws2.target AS object, ws2.mention_count AS mention_count, ws2.conflict_status AS status\n"
+                          f"  FROM with_status ws2 WHERE ws2.source = ws.source AND ws2.relation = ws.relation AND ws2.target != ws.target AND ws2.mention_count >= {int(min_support)}))")
+    else:  # databricks
+        competitor_obj = "named_struct('object', ws2.target, 'mention_count', ws2.mention_count, 'status', ws2.conflict_status)"
+        competing_expr = f"(SELECT to_json(collect_list({competitor_obj})) FROM with_status ws2 WHERE ws2.source = ws.source AND ws2.relation = ws.relation AND ws2.target != ws.target AND ws2.mention_count >= {int(min_support)})"
+    group_id_expr = _sql_group_id_expr(dialect, "ws.source", "ws.relation")
+    return (
+        f"WITH edges_agg AS (\n  {edges_agg_sql}\n),\n"
+        f"qualifying_counts AS (\n"
+        f"  SELECT source, relation, COUNT(*) AS n_qualifying\n"
+        f"  FROM edges_agg WHERE mention_count >= {int(min_support)}\n"
+        f"  GROUP BY source, relation\n),\n"
+        f"winners AS (\n"
+        f"  SELECT source, relation, target AS winner_target FROM (\n"
+        f"    SELECT source, relation, target,\n"
+        f"      ROW_NUMBER() OVER (PARTITION BY source, relation ORDER BY {rank_basis} DESC, target ASC) AS rn\n"
+        f"    FROM edges_agg WHERE mention_count >= {int(min_support)}\n"
+        f"  ) t WHERE rn = 1\n),\n"
+        f"with_status AS (\n"
+        f"  SELECT e.*, COALESCE(qc.n_qualifying, 0) AS n_qualifying,\n"
+        f"    CASE WHEN COALESCE(qc.n_qualifying, 0) <= 1 THEN 'sole'\n"
+        f"         WHEN e.target = w.winner_target THEN {_sql_str(winner_status)}\n"
+        f"         ELSE {_sql_str(loser_status)} END AS conflict_status\n"
+        f"  FROM edges_agg e\n"
+        f"  LEFT JOIN qualifying_counts qc ON qc.source = e.source AND qc.relation = e.relation\n"
+        f"  LEFT JOIN winners w ON w.source = e.source AND w.relation = e.relation\n)\n"
+        f"SELECT ws.source, ws.target, ws.relation, ws.chunk_ids, ws.evidence, ws.confidence, ws.mention_count,\n"
+        f"  {group_id_expr} AS conflict_group_id, ws.conflict_status AS conflict_status,\n"
+        f"  {competing_expr} AS competing_objects\n"
+        f"FROM with_status ws"
+    )
 
 
 def _build_sql_nodes_merge(nodes_tbl: str, agg_sql: str) -> str:
     return (f"MERGE INTO {nodes_tbl} AS tgt\n"
             f"USING (\n  {agg_sql}\n) AS src\n"
             f"ON tgt.id = src.name\n"
-            f"WHEN MATCHED THEN UPDATE SET type = src.type, mentions = src.mentions\n"
-            f"WHEN NOT MATCHED THEN INSERT (id, name, type, mentions) VALUES (src.name, src.name, src.type, src.mentions)")
+            f"WHEN MATCHED THEN UPDATE SET type = src.type, mentions = src.mentions, fields = COALESCE(src.fields, tgt.fields)\n"
+            f"WHEN NOT MATCHED THEN INSERT (id, name, type, mentions, fields) VALUES (src.name, src.name, src.type, src.mentions, src.fields)")
 
 
 def _build_sql_edges_merge(edges_tbl: str, agg_sql: str) -> str:
     return (f"MERGE INTO {edges_tbl} AS tgt\n"
             f"USING (\n  {agg_sql}\n) AS src\n"
             f"ON tgt.source = src.source AND tgt.target = src.target AND tgt.relation = src.relation\n"
-            f"WHEN MATCHED THEN UPDATE SET chunk_ids = src.chunk_ids, evidence = src.evidence, confidence = src.confidence, mention_count = src.mention_count\n"
-            f"WHEN NOT MATCHED THEN INSERT (source, target, relation, chunk_ids, evidence, confidence, mention_count)\n"
-            f"  VALUES (src.source, src.target, src.relation, src.chunk_ids, src.evidence, src.confidence, src.mention_count)")
+            f"WHEN MATCHED THEN UPDATE SET chunk_ids = src.chunk_ids, evidence = src.evidence, confidence = src.confidence, mention_count = src.mention_count,\n"
+            f"  conflict_group_id = src.conflict_group_id, conflict_status = src.conflict_status, competing_objects = src.competing_objects\n"
+            f"WHEN NOT MATCHED THEN INSERT (source, target, relation, chunk_ids, evidence, confidence, mention_count, conflict_group_id, conflict_status, competing_objects)\n"
+            f"  VALUES (src.source, src.target, src.relation, src.chunk_ids, src.evidence, src.confidence, src.mention_count, src.conflict_group_id, src.conflict_status, src.competing_objects)")
 
 
 def _build_sql_graph_preview_queries(nodes_tbl: str, edges_tbl: str, limit: int) -> Tuple[str, str]:
@@ -770,7 +1011,8 @@ def _build_sql_graph_preview_queries(nodes_tbl: str, edges_tbl: str, limit: int)
 
 
 def _do_write_graph_sql(session, dialect: str, staging_tbl: str, output_table: str, sync_mode: str,
-                        partitioned: bool, preview_max_nodes: int, context, prune_missing_sources: bool = False) -> Dict[str, Any]:
+                        partitioned: bool, preview_max_nodes: int, context, prune_missing_sources: bool = False,
+                        detect_conflicts_cfg: Optional[dict] = None) -> Dict[str, Any]:
     if sync_mode == "replace_sources":
         raise ValueError(
             "execution_mode='sql': sync_mode='replace_sources' is not supported -- the sql_tables "
@@ -794,11 +1036,36 @@ def _do_write_graph_sql(session, dialect: str, staging_tbl: str, output_table: s
     context.log.info(f"execution_mode='sql' write_graph ({dialect}): merging into {nodes_tbl} / {edges_tbl} (sync_mode={sync_mode})")
     session.execute(_build_sql_create_nodes_table(dialect, nodes_tbl))
     session.execute(_build_sql_create_edges_table(dialect, edges_tbl))
+    t = _SQL_TYPES[dialect]
+    _sql_add_columns_if_missing(session, dialect, nodes_tbl, {"fields": t["string"]})
+    _sql_add_columns_if_missing(session, dialect, edges_tbl, {
+        "conflict_group_id": t["string"], "conflict_status": t["string"], "competing_objects": t["string"],
+    })
     if sync_mode == "replace_all":
         session.execute(f"DELETE FROM {nodes_tbl}")
         session.execute(f"DELETE FROM {edges_tbl}")
     session.execute(_build_sql_nodes_merge(nodes_tbl, _build_sql_nodes_agg_query(staging_tbl)))
-    session.execute(_build_sql_edges_merge(edges_tbl, _build_sql_edges_agg_query(dialect, staging_tbl)))
+
+    timestamp_column = (detect_conflicts_cfg or {}).get("timestamp_column")
+    min_support = int((detect_conflicts_cfg or {}).get("min_support", 1))
+    edges_agg = _build_sql_edges_agg_query(dialect, staging_tbl, timestamp_column if detect_conflicts_cfg else None)
+    if detect_conflicts_cfg is not None:
+        edges_final = _build_sql_detect_conflicts_query(dialect, edges_agg, timestamp_column, min_support)
+    else:
+        null_str = f"CAST(NULL AS {t['string']})"
+        edges_final = (f"SELECT *, {null_str} AS conflict_group_id, {null_str} AS conflict_status, {null_str} AS competing_objects\n"
+                       f"FROM (\n  {edges_agg}\n) AS e")
+    session.execute(_build_sql_edges_merge(edges_tbl, edges_final))
+
+    conflict_groups_count = 0
+    conflicting_edges_count = 0
+    if detect_conflicts_cfg is not None:
+        conflict_groups_count = int(session.fetch(
+            f"SELECT COUNT(DISTINCT conflict_group_id) FROM {edges_tbl} WHERE conflict_status NOT IN ('sole')"
+        )[0][0])
+        conflicting_edges_count = int(session.fetch(
+            f"SELECT COUNT(*) FROM {edges_tbl} WHERE conflict_status IN ('minority', 'superseded')"
+        )[0][0])
 
     node_count = int(session.fetch(f"SELECT COUNT(*) FROM {nodes_tbl}")[0][0])
     edge_count = int(session.fetch(f"SELECT COUNT(*) FROM {edges_tbl}")[0][0])
@@ -830,6 +1097,7 @@ def _do_write_graph_sql(session, dialect: str, staging_tbl: str, output_table: s
         "entities_linked_to_chunks": entities_linked_to_chunks, "top_entities": top_entities,
         "store_location": f"{nodes_tbl} / {edges_tbl}", "sync_mode": sync_mode, "provider": "sql_tables",
         "graph_preview": graph_preview, "preview_truncated": preview_truncated,
+        "conflict_groups_count": conflict_groups_count, "conflicting_edges_count": conflicting_edges_count,
     }
 
 
@@ -837,6 +1105,7 @@ def _run_knowledge_graph_sql_mode(
     context, steps_cfg: List[dict], source_cfg: dict, dialect: str, id_column: str, text_column: str, partitioned: bool,
 ) -> "Output":
     extract_step, write_step = steps_cfg[0], steps_cfg[-1]
+    detect_conflicts_cfg = steps_cfg[1] if len(steps_cfg) == 3 else None
     model = extract_step.get("model")
     if not model:
         raise ValueError("execution_mode='sql': the extract step requires `model` (a warehouse-native model identifier -- e.g. 'llama3.1-70b' for snowflake_cortex, 'databricks-meta-llama-3-1-70b-instruct' for databricks, 'project.dataset.model' for bigquery).")
@@ -854,10 +1123,25 @@ def _run_knowledge_graph_sql_mode(
     resource = getattr(context.resources, resource_key)
     bound_sql = _bind_partition_placeholders(source_cfg["sql"], context, _sql_str)
 
+    entity_schema = extract_step.get("entity_schema")
+    closed_vocabulary = bool(extract_step.get("closed_vocabulary", False))
+    on_invalid_field = extract_step.get("on_invalid_field", "drop_field")
+    if on_invalid_field not in ("drop_field", "drop_entity", "fail"):
+        raise ValueError(f"execution_mode='sql': extract.on_invalid_field must be 'drop_field', 'drop_entity', or 'fail', got {on_invalid_field!r}.")
+    if on_invalid_field == "fail" and entity_schema:
+        context.log.warning(
+            "execution_mode='sql': on_invalid_field='fail' cannot raise mid-query the way python mode's "
+            "per-row try/except can -- a SQL expression has no runtime exception for 'this value failed "
+            "validation'. Degrading to 'drop_field' behavior (the invalid/missing field is silently "
+            "omitted from subject_fields/object_fields, the triple itself is kept)."
+        )
+    timestamp_column = (detect_conflicts_cfg or {}).get("timestamp_column")
+
     extract_query = _build_sql_extract_query(
         dialect, bound_sql, id_column, text_column, model,
         extract_step.get("entity_types"), extract_step.get("relation_types"),
         float(extract_step.get("min_confidence", 0.0)), extract_step.get("max_triples_per_chunk"),
+        timestamp_column, entity_schema, closed_vocabulary, on_invalid_field,
     )
 
     import uuid
@@ -868,7 +1152,8 @@ def _run_knowledge_graph_sql_mode(
             session.execute(f"CREATE OR REPLACE TABLE {staging_tbl} AS\n{extract_query}")
             stats = _do_write_graph_sql(session, dialect, staging_tbl, output_table, sync_mode, partitioned,
                                         int(write_step.get("preview_max_nodes", 60)), context,
-                                        prune_missing_sources=bool(write_step.get("prune_missing_sources", False)))
+                                        prune_missing_sources=bool(write_step.get("prune_missing_sources", False)),
+                                        detect_conflicts_cfg=detect_conflicts_cfg)
         finally:
             with contextlib.suppress(Exception):
                 session.execute(f"DROP TABLE IF EXISTS {staging_tbl}")
@@ -887,6 +1172,8 @@ def _run_knowledge_graph_sql_mode(
         "sync_mode": MetadataValue.text(stats["sync_mode"]),
         "graph_preview": MetadataValue.json(stats["graph_preview"]),
         "preview_truncated": MetadataValue.bool(bool(stats["preview_truncated"])),
+        "conflict_groups_count": MetadataValue.int(stats["conflict_groups_count"]),
+        "conflicting_edges_count": MetadataValue.int(stats["conflicting_edges_count"]),
     }
     return Output(value=None, metadata=metadata)
 
@@ -2896,24 +3183,32 @@ class KnowledgeGraphBuilderComponent(Component, Model, Resolvable):
                     "knowledge_graph_builder: execution_mode='sql' requires sql_dialect to be one of: "
                     "'snowflake_cortex', 'bigquery', 'databricks'."
                 )
-            if len(steps_cfg) != 2 or steps_cfg[0].get("op") != "extract" or steps_cfg[1].get("op") != "write_graph":
+            valid_sql_shape = (
+                len(steps_cfg) == 2 and steps_cfg[0].get("op") == "extract" and steps_cfg[1].get("op") == "write_graph"
+            ) or (
+                len(steps_cfg) == 3 and steps_cfg[0].get("op") == "extract" and steps_cfg[1].get("op") == "detect_conflicts"
+                and steps_cfg[2].get("op") == "write_graph"
+            )
+            if not valid_sql_shape:
                 raise ValueError(
-                    "knowledge_graph_builder: execution_mode='sql' requires exactly two steps: "
-                    "[{op: extract, ...}, {op: write_graph, provider: sql_tables, ...}] -- no 'chunk' op "
-                    "(chunking is assumed already done upstream, see the module docstring's shared "
-                    "chunk-id contract) and no 'resolve' op (alias-merging isn't available in SQL mode)."
+                    "knowledge_graph_builder: execution_mode='sql' requires either two steps "
+                    "[{op: extract, ...}, {op: write_graph, provider: sql_tables, ...}] or three steps "
+                    "[{op: extract, ...}, {op: detect_conflicts, ...}, {op: write_graph, provider: sql_tables, "
+                    "...}] -- no 'chunk' op (chunking is assumed already done upstream, see the module "
+                    "docstring's shared chunk-id contract) and no 'resolve' op (alias-merging isn't "
+                    "available in SQL mode)."
                 )
-            if "id" not in steps_cfg[0] or "id" not in steps_cfg[1]:
+            if any("id" not in s for s in steps_cfg):
                 raise ValueError("every step needs {id, op}; got: " + str(steps_cfg))
             if steps_cfg[0].get("method", "llm") != "llm":
                 raise ValueError(
                     "knowledge_graph_builder: execution_mode='sql' only supports extract method='llm' (a "
                     "warehouse-native model) -- spaCy is a local python library, not available server-side."
                 )
-            if steps_cfg[1].get("provider", "sql_tables") != "sql_tables":
+            if steps_cfg[-1].get("provider", "sql_tables") != "sql_tables":
                 raise ValueError(
                     f"knowledge_graph_builder: execution_mode='sql' requires the write_graph step's "
-                    f"provider to be 'sql_tables', got {steps_cfg[1].get('provider')!r}."
+                    f"provider to be 'sql_tables', got {steps_cfg[-1].get('provider')!r}."
                 )
             if self.upstream_asset_key:
                 raise ValueError("knowledge_graph_builder: execution_mode='sql' does not read from `upstream_asset_key` -- set `source` instead (there's no DataFrame to hand to a SQL engine).")

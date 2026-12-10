@@ -456,21 +456,56 @@ LLM completion (`SNOWFLAKE.CORTEX.COMPLETE` / `ai_query` / `ML.GENERATE_TEXT`) o
 a `source:` SQL query that must already be chunk-shaped (`id_column`, `chunk_id`,
 `content_hash`, `text_column`) -- e.g. `context_engineering_pipeline`'s own
 `per_step_ops` chunk table (see the shared chunk-id contract above). `steps:` has
-exactly two entries: `extract` (method is always `llm`; `spacy` is a local Python
-library, not available server-side) and `write_graph` with `provider: sql_tables`,
-which writes two real warehouse tables, `<output_table>_nodes` (id, name, type,
-mentions) and `<output_table>_edges` (source, target, relation, chunk_ids,
-evidence, confidence, mention_count) -- `chunk_ids` keeps the join to the vector
-table alive. There is no `chunk` or `resolve` op in SQL mode: chunking is assumed
-already done upstream, and alias-merging (python mode's optional embedding-
-similarity/LLM-adjudication `resolve` step) isn't available -- node identity is the
-exact subject/object string, same as running `write_graph` directly without a
-prior `resolve` step. `sync_mode`: `upsert` (default, MERGE semantics -- a
-matched triple's provenance is REPLACED with this run's aggregate, not
-accumulated with history, same as python mode's own upsert) or `replace_all`
-(refused when partitioned). `replace_sources` isn't supported in SQL mode (the
-schema keeps only an aggregate `chunk_ids` array per edge, not a per-source_id
-breakdown) -- use `execution_mode='python'` for that.
+either two entries, `extract` + `write_graph`, or three, `extract` + `detect_conflicts`
++ `write_graph` -- `method` is always `llm` for extract (`spacy` is a local Python
+library, not available server-side). `write_graph` (`provider: sql_tables`) writes
+two real warehouse tables, `<output_table>_nodes` (id, name, type, mentions,
+`fields`) and `<output_table>_edges` (source, target, relation, chunk_ids,
+evidence, confidence, mention_count, `conflict_group_id`, `conflict_status`,
+`competing_objects`) -- `chunk_ids` keeps the join to the vector table alive. An
+existing table from before these last two columns existed is migrated in place
+(`ALTER TABLE ... ADD COLUMN`, checked via real `INFORMATION_SCHEMA` introspection
+first, not a dialect's own `ADD COLUMN IF NOT EXISTS` -- support for that varies
+enough across these 3 dialects, especially Databricks' older `ADD COLUMNS`, that
+checking first is the only confirmed-safe approach). There is no `chunk` or
+`resolve` op in SQL mode: chunking is assumed already done upstream, and
+alias-merging (python mode's optional embedding-similarity/LLM-adjudication
+`resolve` step) isn't available -- node identity is the exact subject/object
+string, same as running `write_graph` directly without a prior `resolve` step.
+`sync_mode`: `upsert` (default, MERGE semantics -- a matched triple's provenance
+is REPLACED with this run's aggregate, not accumulated with history, same as
+python mode's own upsert) or `replace_all` (refused when partitioned).
+`replace_sources` isn't supported in SQL mode (the schema keeps only an aggregate
+`chunk_ids` array per edge, not a per-source_id breakdown) -- use
+`execution_mode='python'` for that.
+
+**`detect_conflicts` in SQL mode** -- same decision rule as python mode (see "Op
+coverage" above): `timestamp_column` (optional, a column from `source.sql`
+carried through extraction) marks the newest object per `(subject, relation)`
+group `current` and the rest `superseded`; without it the most-mentioned object
+is `majority`, the rest `minority`. Computed with real window functions
+(`ROW_NUMBER() OVER (PARTITION BY ...)`), not application code, so it scales with
+the warehouse rather than pulling rows back to Python. `min_support` works the
+same as python mode. `on_conflict`/`drop_minority` isn't a SQL-mode concept --
+every distinct `(subject, relation, object)` is always its own row in the edges
+table regardless (nothing to "drop").
+
+**`entity_schema` in SQL mode** -- same declared, typed, per-entity-type fields
+as python mode, validated with per-dialect `CASE`/`JSON` expressions generated
+from your `entity_schema` config (known at component-config time, not SQL
+runtime) rather than a Python validator function. `closed_vocabulary` is a plain
+`WHERE subject_type IN (...) AND object_type IN (...)` filter. `on_invalid_field`:
+`drop_field` (default) and `drop_entity` are both fully supported in SQL;
+`fail` cannot raise mid-query the way python mode's per-row `try`/`except` can --
+there is no SQL runtime exception for "this one value failed validation" --
+so it silently degrades to `drop_field` behavior, with a one-time warning logged
+when the run starts. One honest cross-dialect difference in the persisted
+`fields`/`competing_objects` JSON: Snowflake's `OBJECT_CONSTRUCT` and Databricks'
+`map_filter`+`to_json` both omit an invalid/missing field's key outright;
+BigQuery's `STRUCT`-based `TO_JSON_STRING` has no built-in "drop this key"
+primitive, so an invalid/missing field surfaces there as an explicit `null`
+value instead of a missing key -- a parsing client should treat the two the
+same way.
 
 ```yaml
 type: dagster_community_components.KnowledgeGraphBuilderComponent
@@ -503,14 +538,18 @@ slice of chunks; the `_nodes`/`_edges` tables themselves are NOT partition-
 scoped -- they're a single, ever-growing graph merged across every run/
 partition (an entity can be mentioned by chunks from many different partitions).
 
-Every generated SQL statement is checked for real syntactic validity with
-`sqlglot.parse(sql, read=<dialect>)` in this component's own tests; BigQuery's
-`ML.GENERATE_TEXT` table-function call has no sqlglot support as of sqlglot
-28.0.0 (confirmed directly, same gap `context_engineering_pipeline`'s own tests
-document) so that one fragment is checked structurally against BigQuery's
-documented syntax instead. The `write_graph` MERGE/aggregation logic is
-executed for real against DuckDB as a stand-in (not one of the 3 supported
-warehouses, but close enough to exercise the real control flow).
+Every generated SQL statement -- including `detect_conflicts`'s window-function
+query and `entity_schema`'s field-validation expressions -- is checked for real
+syntactic validity with `sqlglot.parse(sql, read=<dialect>)` in this component's
+own tests; BigQuery's `ML.GENERATE_TEXT` table-function call has no sqlglot
+support as of sqlglot 28.0.0 (confirmed directly, same gap
+`context_engineering_pipeline`'s own tests document) so that one fragment is
+checked structurally against BigQuery's documented syntax instead. The
+`write_graph` MERGE/aggregation logic, `detect_conflicts`'s ranking (including
+the `timestamp_column` path), `entity_schema`'s `closed_vocabulary`/
+`drop_entity` filtering, and the `ALTER TABLE` migration path are all executed
+for real against DuckDB as a stand-in (not one of the 3 supported warehouses,
+but close enough to exercise the real control flow).
 
 ## Run metadata
 

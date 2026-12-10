@@ -142,6 +142,30 @@ def _sql_str(value: Any) -> str:
     return f"'{s}'"
 
 
+def _sql_table_columns(cfg: dict, dialect: str, tbl: str) -> List[str]:
+    """Column names of `tbl` in ordinal order, [] when it does not exist -- duplicated verbatim
+    (this repo's standalone-component convention) from knowledge_graph_builder's own copy. Lets
+    get_entity/search_entities/top_entities degrade gracefully (NULL, not a crash) against a table
+    written by a knowledge_graph_builder version that predates conflict_status/competing_objects/
+    fields -- those three columns only exist when the writer actually ran detect_conflicts/
+    entity_schema."""
+    parts = [p.strip("`") for p in tbl.split(".")]
+    name, schema = parts[-1], parts[-2] if len(parts) >= 2 else None
+    if schema is None:
+        if dialect == "bigquery":
+            raise ValueError(f"table {tbl!r} has no dataset part; BigQuery tables need dataset.table")
+        schema_pred = f"LOWER(table_schema) = LOWER({'CURRENT_SCHEMA()' if dialect == 'snowflake_cortex' else 'current_schema()'})"
+    else:
+        schema_pred = f"LOWER(table_schema) = LOWER({_sql_str(schema)})"
+    if dialect == "bigquery":
+        info = (f"`{parts[0]}`." if len(parts) >= 3 else "") + f"{schema}.INFORMATION_SCHEMA.COLUMNS"
+    else:
+        info = (f"{parts[-3]}." if len(parts) >= 3 else "") + "information_schema.columns"
+    rows = _run_sql_tables_query(
+        cfg, f"SELECT column_name FROM {info} WHERE {schema_pred} AND LOWER(table_name) = LOWER({_sql_str(name)}) ORDER BY ordinal_position")
+    return [str(r["column_name"]) for r in rows]
+
+
 def _sql_qualify(name: str, dialect: str) -> str:
     return f"`{name}`" if dialect == "bigquery" else name
 
@@ -299,10 +323,11 @@ def _build_sql_path_query(dialect: str, edges_tbl: str, source: str, target: str
     )
 
 
-def _build_sql_search_entities_query(nodes_tbl: str, query: str, type: Optional[str], limit: int) -> str:
+def _build_sql_search_entities_query(nodes_tbl: str, query: str, type: Optional[str], limit: int, has_fields_col: bool = False) -> str:
     q = _sql_str(f"%{query.lower()}%")
     type_filter = f"AND type = {_sql_str(type)}" if type is not None else ""
-    return (f"SELECT id, name, type, mentions FROM {nodes_tbl} "
+    fields_select = ", fields" if has_fields_col else ", NULL AS fields"
+    return (f"SELECT id, name, type, mentions{fields_select} FROM {nodes_tbl} "
             f"WHERE LOWER(name) LIKE {q} {type_filter} "
             f"ORDER BY mentions DESC LIMIT {int(limit)}")
 
@@ -312,10 +337,11 @@ def _build_sql_top_entities_query(nodes_tbl: str, type: Optional[str], limit: in
     return f"SELECT name, type, mentions FROM {nodes_tbl} {type_filter}ORDER BY mentions DESC LIMIT {int(limit)}"
 
 
-def _build_sql_entity_relations_queries(edges_tbl: str, name: str) -> "Tuple[str, str]":
+def _build_sql_entity_relations_queries(edges_tbl: str, name: str, has_conflict_cols: bool = False) -> "Tuple[str, str]":
     qname = _sql_str(name)
-    out_q = f"SELECT target AS other, relation, confidence, mention_count, evidence FROM {edges_tbl} WHERE source = {qname}"
-    in_q = f"SELECT source AS other, relation, confidence, mention_count, evidence FROM {edges_tbl} WHERE target = {qname}"
+    conflict_select = ", conflict_status, competing_objects" if has_conflict_cols else ", NULL AS conflict_status, NULL AS competing_objects"
+    out_q = f"SELECT target AS other, relation, confidence, mention_count, evidence{conflict_select} FROM {edges_tbl} WHERE source = {qname}"
+    in_q = f"SELECT source AS other, relation, confidence, mention_count, evidence{conflict_select} FROM {edges_tbl} WHERE target = {qname}"
     return out_q, in_q
 # END sql_tables read path
 
@@ -423,9 +449,11 @@ class KnowledgeGraphSearchResource(dg.ConfigurableResource):
         q = query.lower()
         if self.provider == "sql_tables":
             nodes_tbl, _ = self._sql_tables()
-            sql = _build_sql_search_entities_query(nodes_tbl, query, type, self.max_results)
-            rows = _run_sql_tables_query(self._sql_cfg(), sql)
-            entities = [{"name": r["name"], "type": r["type"], "mention_count": r["mentions"], "aliases": None, "fields": None} for r in rows]
+            cfg = self._sql_cfg()
+            has_fields_col = "fields" in _sql_table_columns(cfg, self.sql_dialect, nodes_tbl)
+            sql = _build_sql_search_entities_query(nodes_tbl, query, type, self.max_results, has_fields_col)
+            rows = _run_sql_tables_query(cfg, sql)
+            entities = [{"name": r["name"], "type": r["type"], "mention_count": r["mentions"], "aliases": None, "fields": _maybe_json_dict(r.get("fields"))} for r in rows]
             if allowed_types is not None:
                 entities = [e for e in entities if e["type"] in allowed_types]
             return {"entities": entities}
@@ -456,17 +484,21 @@ class KnowledgeGraphSearchResource(dg.ConfigurableResource):
     def get_entity(self, name: str) -> dict:
         if self.provider == "sql_tables":
             nodes_tbl, edges_tbl = self._sql_tables()
-            node_rows = _run_sql_tables_query(self._sql_cfg(), f"SELECT type, mentions FROM {nodes_tbl} WHERE id = {_sql_str(name)}")
+            cfg = self._sql_cfg()
+            has_fields_col = "fields" in _sql_table_columns(cfg, self.sql_dialect, nodes_tbl)
+            fields_select = ", fields" if has_fields_col else ", NULL AS fields"
+            node_rows = _run_sql_tables_query(cfg, f"SELECT type, mentions{fields_select} FROM {nodes_tbl} WHERE id = {_sql_str(name)}")
             if not node_rows:
                 return {"error": f"entity {name!r} not found"}
-            out_q, in_q = _build_sql_entity_relations_queries(edges_tbl, name)
-            out_rows = _run_sql_tables_query(self._sql_cfg(), out_q)
-            in_rows = _run_sql_tables_query(self._sql_cfg(), in_q)
+            has_conflict_cols = "conflict_status" in _sql_table_columns(cfg, self.sql_dialect, edges_tbl)
+            out_q, in_q = _build_sql_entity_relations_queries(edges_tbl, name, has_conflict_cols)
+            out_rows = _run_sql_tables_query(cfg, out_q)
+            in_rows = _run_sql_tables_query(cfg, in_q)
             relations = (
-                [{"direction": "out", "relation": r["relation"], "other": r["other"], "confidence": r["confidence"], "mention_count": r["mention_count"], "evidence": r["evidence"]} for r in out_rows]
-                + [{"direction": "in", "relation": r["relation"], "other": r["other"], "confidence": r["confidence"], "mention_count": r["mention_count"], "evidence": r["evidence"]} for r in in_rows]
+                [{"direction": "out", "relation": r["relation"], "other": r["other"], "confidence": r["confidence"], "mention_count": r["mention_count"], "evidence": r["evidence"], "conflict_status": r.get("conflict_status"), "competing_objects": _maybe_json_list(r.get("competing_objects"))} for r in out_rows]
+                + [{"direction": "in", "relation": r["relation"], "other": r["other"], "confidence": r["confidence"], "mention_count": r["mention_count"], "evidence": r["evidence"], "conflict_status": r.get("conflict_status"), "competing_objects": _maybe_json_list(r.get("competing_objects"))} for r in in_rows]
             )
-            return {"name": name, "type": node_rows[0]["type"], "aliases": None, "fields": None, "mention_count": node_rows[0]["mentions"], "relations": relations}
+            return {"name": name, "type": node_rows[0]["type"], "aliases": None, "fields": _maybe_json_dict(node_rows[0].get("fields")), "mention_count": node_rows[0]["mentions"], "relations": relations}
         if self.provider == "networkx":
             g = self._graph()
             if not g.has_node(name):

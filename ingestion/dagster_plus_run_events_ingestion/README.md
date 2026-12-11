@@ -109,6 +109,8 @@ dashboard:
     - {title: Avg duration, kind: number, value: duration_seconds, agg: avg, format: duration}
     - {title: Runs per day, kind: bar, x: started_at, bucket: day, group: status, stacked: true}
     - {title: Runs by weekday and hour, kind: heatmap, x: started_at, bucket: hour_of_day, y: started_at, y_bucket: weekday}
+    - {title: Recent failures, kind: table, where: {status: FAILURE}, columns: [started_at, jobName, runId, duration_seconds],
+       links: {runId: "https://my-org.dagster.cloud/prod/runs/{runId}"}}   # each run ID opens the run in Dagster+
 ```
 
 ## See also

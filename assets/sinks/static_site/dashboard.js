@@ -593,7 +593,17 @@
     }
     function cellText(v, s, c) { return typeof v === "number" ? fmtNum(v, s.format) : v == null ? "" : T[c] === "time" && typeof v === "string" ? v.replace("T", " ").replace(/(:\d\d)?(\.\d+)?Z$/, "") : v; }
     function table(s, idx) {
-      var head, rows, clickCol = null;
+      var head, rows, clickCol = null, rowIdx = null;
+      // A column with a links template: {name} -> that row's value (raw rows: any column; grouped: the x column only).
+      function linkFor(c, i, r) {
+        var t = s.links && s.links[c]; if (!t) return null;
+        var ok = true, u = String(t).replace(/\{([^{}]+)\}/g, function (_, k) {
+          var v = rowIdx ? cell(rowIdx[i], k) : (k === s.x ? r[0] : null);
+          if (v == null || v === "") { ok = false; return ""; }
+          return encodeURIComponent(v);
+        });
+        return ok && /^https?:\/\//i.test(u) ? u : null;
+      }
       if (s.x) {
         var r = series(s, idx); clickCol = T[s.x] === "time" ? null : s.x;
         head = [s.x].concat(r.series.map(function (x) { return x.name; }));
@@ -605,16 +615,20 @@
           var x = T[sortCol] === "time" ? times[sortCol][a] : cell(a, sortCol), y = T[sortCol] === "time" ? times[sortCol][b] : cell(b, sortCol);
           return (x < y ? -1 : x > y ? 1 : 0) * (desc ? -1 : 1);
         });
-        head = cols; rows = sorted.slice(0, Number(s.limit) || 100).map(function (n) { return cols.map(function (c) { return cell(n, c); }); });
+        var shown = sorted.slice(0, Number(s.limit) || 100); rowIdx = shown;
+        head = cols; rows = shown.map(function (n) { return cols.map(function (c) { return cell(n, c); }); });
       }
       last = {head: head, rows: rows};
       var sel = clickCol ? (S.f[clickCol] || []) : [];
       body.innerHTML = '<div class="dtable"><table><thead><tr>' + head.map(function (h) { return "<th>" + esc(h) + "</th>"; }).join("") + "</tr></thead><tbody>" +
-        rows.map(function (r) {
+        rows.map(function (r, i) {
           return '<tr' + (clickCol ? ' class="click' + (sel.indexOf(String(r[0])) >= 0 ? " on" : "") + '" data-v="' + esc(r[0]) + '"' : "") + ">" +
-            r.map(function (v, k) { return "<td>" + esc(cellText(v, s, head[k])) + "</td>"; }).join("") + "</tr>";
+            r.map(function (v, k) {
+              var txt = esc(cellText(v, s, head[k])), href = linkFor(head[k], i, r);
+              return "<td>" + (href ? '<a class="dlink" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' + txt + "</a>" : txt) + "</td>";
+            }).join("") + "</tr>";
         }).join("") + "</tbody></table></div>";
-      if (clickCol && C.cross_filter !== false) body.querySelectorAll("tr.click").forEach(function (tr) { tr.addEventListener("click", function () { toggleValue(clickCol, tr.getAttribute("data-v")); }); });
+      if (clickCol && C.cross_filter !== false) body.querySelectorAll("tr.click").forEach(function (tr) { tr.addEventListener("click", function (e) { if (e.target.closest("a")) return; toggleValue(clickCol, tr.getAttribute("data-v")); }); });
     }
     // Set several column filters at once (a heatmap cell, a pivot cell, a treemap block); the same click again clears them.
     function pickAll(pairs) {
@@ -724,11 +738,15 @@
         var Chart = window.Chart;
         styleChartJs(Chart); Chart.defaults.color = getComputedStyle(document.body).color; Chart.defaults.borderColor = getComputedStyle(document.body).getPropertyValue("--border") || "#e2e8f0";
         var sig = JSON.stringify(spec(i));  // a changed tile setting redraws; a changed filter only swaps the data
-        if (chart && chart.config.type === type && chart.__epoch === themeEpoch && chart.__sig === sig) { chart.data = data; chart.options.plugins.tooltip = options.plugins.tooltip || chart.options.plugins.tooltip; chart.update("none"); }
+        if (chart && chart.config.type === type && chart.__epoch === themeEpoch && chart.__sig === sig) { chart.data = data; chart.options.plugins.tooltip = options.plugins.tooltip || chart.options.plugins.tooltip;
+          if (chart.tooltip) chart.tooltip.setActiveElements([], {x: 0, y: 0});  // a tooltip from before a filter click would show stale numbers
+          chart.update("none"); }
         else { if (chart) chart.destroy(); chart = new Chart(cv, {type: type, data: data, options: options}); chart.__epoch = themeEpoch; chart.__sig = sig; }
         chart.__keys = keys;
       });
     }
+    // The group value a dataset stands for (not the merged "other", empty values or the value2 line).
+    function groupOf(ds) { return ds && !ds.yAxisID && ds.label !== "other" && ds.label !== "(empty)" ? String(ds.label) : null; }
     function drawChart(s, idx) {
       if (!s.x) return empty("Pick an X column in this tile's settings (⋯).");
       if (s.facet && s.kind !== "pie") return facets(s, idx);
@@ -757,10 +775,20 @@
       if (s.horizontal && s.kind === "bar") { scales = {y: scales.x, x: scales.y}; scales.y.ticks = {autoSkip: r.labels.length > 40}; }
       useChart(pie ? (s.donut ? "doughnut" : "pie") : s.kind === "area" ? "line" : s.kind, data, {responsive: true, maintainAspectRatio: false, animation: false, indexAxis: s.horizontal && s.kind === "bar" ? "y" : "x",
         interaction: pie ? {mode: "nearest", intersect: true} : {mode: s.horizontal ? "nearest" : "index", intersect: false, axis: s.horizontal ? "y" : "x"},  // hover anywhere in a column
-        plugins: {legend: {display: pie || data.datasets.length > 1, position: "bottom", labels: {boxWidth: 12}}, tooltip: {}},
+        plugins: {legend: {display: pie || data.datasets.length > 1, position: "bottom", labels: {boxWidth: 12},
+          onClick: function (e, item, legend) {  // with a group, a legend entry filters to it (like clicking its bars); else show/hide
+            var cur = spec(i), ds = legend.chart.data.datasets[item.datasetIndex], g = !pie && cur.group && ds && groupOf(ds);
+            if (g && C.cross_filter !== false) toggleValue(cur.group, g);
+            else window.Chart.defaults.plugins.legend.onClick.call(this, e, item, legend);
+          }}, tooltip: {}},
         scales: scales,
         onClick: function (evt, els) {
-          var cur = spec(i); if (!els.length || C.cross_filter === false || !cur.x || !chart) return;
+          var cur = spec(i); if (C.cross_filter === false || !chart) return;
+          if (cur.group && !pie) {  // a stacked / grouped bar segment (or a line's point) filters to its group, e.g. status FAILURE
+            var hit = chart.getElementsAtEventForMode(evt, "nearest", {intersect: true}, false), g = hit.length && groupOf(chart.data.datasets[hit[0].datasetIndex]);
+            if (g) return toggleValue(cur.group, g);
+          }
+          if (!els.length || !cur.x) return;
           var k = chart.__keys[els[0].index];
           if (T[cur.x] === "time") {  // a time bucket narrows the date range to it
             var b = cur.bucket || "day";

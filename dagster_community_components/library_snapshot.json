@@ -545659,6 +545659,22 @@
               "description": "Categories shown (25), table rows (100) or map points (5000).",
               "title": "Limit"
             },
+            "links": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "table: make a column's cells links, {column: URL template}. {name} is replaced with that row's value of column name (URL-encoded), e.g. {runId: 'https://acme.dagster.cloud/prod/runs/{runId}'}. Raw rows can use any column; with x only {x's column}. http(s) only; opens in a new tab.",
+              "title": "Links"
+            },
             "lon": {
               "anyOf": [
                 {
@@ -545884,7 +545900,7 @@
                 }
               ],
               "default": null,
-              "description": "table without x: column to sort raw rows by.",
+              "description": "table without x: column to sort raw rows by, highest / newest first (sort: asc for oldest first).",
               "title": "Sort By"
             },
             "source": {

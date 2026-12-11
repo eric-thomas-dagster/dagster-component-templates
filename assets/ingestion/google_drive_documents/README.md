@@ -9,6 +9,26 @@ This repo already has two narrower Google Drive components:
 
 `google_drive_documents` fills the gap: point it at a folder and get back one row per file — PDFs, Google Sheets, Google Slides, Google Docs, uploaded `.docx`/`.pptx`/`.xlsx`/images/etc — all shaped as the same document-source contract every RAG ingestion component in this repo produces (`doc_id`/`content`/`title`/`url`/`source_type`/`updated_at`/`content_hash`), ready for `document_chunker` downstream.
 
+## Shared drives and credentials on Dagster+
+
+`drive_folder_ids` takes several folders or **shared drives** (IDs starting `0A`), as IDs or as the URLs from your browser:
+
+```yaml
+attributes:
+  asset_name: company_drive_docs
+  drive_folder_ids:
+    - https://drive.google.com/drive/folders/0AGA...   # IT & Security
+    - https://drive.google.com/drive/folders/0AOl...   # Engineering
+  recursive: true
+  credentials_env_var: GOOGLE_DRIVE_CREDENTIALS_JSON
+```
+
+`credentials_env_var` names an env var holding the whole credentials JSON, which is how to pass a key on Dagster+ (there is no key file on disk). It is read when the asset runs. Two kinds work:
+- **A service account** (recommended): in Google Cloud console, create a project, enable the Google Drive API, then IAM & Admin → Service Accounts → Create, and Keys → Add key → JSON. Add the service account's email to each shared drive as a **Viewer**. If the drive refuses it as an outside member, a Workspace admin must allow it (or use domain-wide delegation).
+- **An `authorized_user` JSON** (a person's OAuth refresh token, e.g. from `gcloud auth application-default login --scopes=https://www.googleapis.com/auth/drive.readonly,...`): reads whatever that person can read, so keep `drive_folder_ids` narrow.
+
+The scope is always `drive.readonly`.
+
 ## How each file type is handled
 
 | File type | Mechanism | Export/extraction |

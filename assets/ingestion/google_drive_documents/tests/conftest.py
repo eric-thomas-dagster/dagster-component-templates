@@ -67,7 +67,8 @@ class _FakeFilesCall:
         self._export_by_id = export_by_id
         self._media_by_id = media_by_id
 
-    def list(self, q=None, fields=None, pageSize=None, pageToken=None):
+    def list(self, q=None, fields=None, pageSize=None, pageToken=None, **kw):
+        self.list_kwargs = kw
         m = re.search(r"'([^']+)' in parents", q or "")
         folder_id = m.group(1) if m else None
         files = self._files_by_folder.get(folder_id, [])
@@ -76,7 +77,7 @@ class _FakeFilesCall:
     def export(self, fileId, mimeType):
         return _FakeExecute(self._export_by_id.get((fileId, mimeType), b""))
 
-    def get_media(self, fileId):
+    def get_media(self, fileId, **kw):
         return _FakeMediaRequest(self._media_by_id.get(fileId, b""))
 
 

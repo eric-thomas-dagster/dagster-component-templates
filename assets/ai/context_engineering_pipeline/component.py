@@ -1444,6 +1444,23 @@ def _do_classify(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
 
 # ── embed op ────────────────────────────────────────────────────────────
 
+class _Float32Vectors(list):
+    """Embeddings kept as float32 numpy arrays (6 KB for 1536 dims) instead of lists of Python floats (~49 KB):
+    a knowledge base of 100k+ chunks otherwise runs a 4-8 GB worker out of memory."""
+    def append(self, v):
+        import numpy as np
+        super().append(np.asarray(v, dtype=np.float32))
+
+    def extend(self, vs):
+        for v in vs:
+            self.append(v)
+
+
+def _as_list(v) -> List[float]:
+    """A plain list of floats for vector-store clients that don't take numpy arrays."""
+    return v.tolist() if hasattr(v, "tolist") else [float(x) for x in v]
+
+
 def _do_embed_raw(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
     provider = step.get("provider", "sentence_transformers")
     text_column = step.get("text_column", "chunk_text")
@@ -1456,7 +1473,7 @@ def _do_embed_raw(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
 
     out = df.copy()
     texts = out[text_column].astype(str).tolist()
-    embeddings: List[List[float]] = []
+    embeddings: List[Any] = _Float32Vectors()
     total_tokens: Optional[int] = 0
     import time as _time
     _t0 = _time.time()
@@ -1570,7 +1587,7 @@ def _do_embed_raw(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
     else:
         raise ValueError(f"embed op: unsupported provider {provider!r}. Valid: sentence_transformers, openai, cohere, litellm, voyage.")
 
-    out[output_column] = embeddings
+    out[output_column] = list(embeddings)
     out["embedding_model"] = model_name
     out.attrs["embedding_stats"] = {
         "embedding_model": model_name,
@@ -1654,7 +1671,7 @@ def _fetch_existing_embeddings(ids: List[str], cfg: dict) -> Dict[str, Tuple[Opt
 
     if provider == "pgvector":
         # The table write_vector_store provider=pgvector made: content_hash and embedding_model live in metadata.
-        import json as _json
+        import numpy as _np
         import psycopg
         from psycopg import sql
         url_var = cfg.get("api_key_env_var") or "DATABASE_URL"
@@ -1671,7 +1688,7 @@ def _fetch_existing_embeddings(ids: List[str], cfg: dict) -> Dict[str, Tuple[Opt
                     "SELECT chunk_id, metadata->>'content_hash', metadata->>'embedding_model', embedding::text "
                     "FROM {} WHERE chunk_id = ANY(%s)").format(table), [ids[i:i + 5000]]).fetchall()
                 for cid, digest, model, vec in rows:
-                    existing[cid] = (digest, model, _json.loads(vec) if vec else None)
+                    existing[cid] = (digest, model, _np.array(vec[1:-1].split(","), dtype=_np.float32) if vec else None)
         return existing
 
     raise ValueError(f"embed op reuse_from: unsupported provider {provider!r}. Valid: chromadb, qdrant, pinecone, lancedb, pgvector.")
@@ -1708,7 +1725,9 @@ def _reuse_embeddings(df: pd.DataFrame, step: dict, output_column: str, context)
         reusable.append(bool(hit and hit[0] == digest and hit[1] == model_name and hit[2] is not None))
     mask = pd.Series(reusable, index=df.index)
     reused = df[mask].copy()
-    reused[output_column] = [list(map(float, existing[c][2])) for c in reused["chunk_id"].astype(str)]
+    import numpy as np
+    reused[output_column] = [np.asarray(existing.pop(c)[2], dtype=np.float32) for c in reused["chunk_id"].astype(str)]
+    existing.clear()
     reused["embedding_model"] = model_name
     return reused, df[~mask]
 
@@ -1862,7 +1881,7 @@ def _do_write_vector_store(df: pd.DataFrame, step: dict, id_column: str, context
                         f"{collection_name!r}; set `chunk_id_prefix` on the chunk step (for example the asset name) so assets "
                         "sharing a collection cannot overwrite each other."
                     )
-        embeddings = df[embedding_column].tolist()
+        embeddings = [_as_list(v) for v in df[embedding_column]]
         documents = df[text_column].astype(str).tolist()
         for i in range(0, len(df), batch_size):
             j = min(i + batch_size, len(df))
@@ -1912,7 +1931,7 @@ def _do_write_vector_store(df: pd.DataFrame, step: dict, id_column: str, context
         for pos, row in enumerate(df.itertuples(index=False)):
             meta = dict(metadatas[pos])
             meta[text_column] = str(df[text_column].iloc[pos])
-            vectors.append({"id": ids[pos], "values": df[embedding_column].iloc[pos], "metadata": meta})
+            vectors.append({"id": ids[pos], "values": _as_list(df[embedding_column].iloc[pos]), "metadata": meta})
         for i in range(0, len(vectors), batch_size):
             index.upsert(vectors=vectors[i:i + batch_size])
         if sync_mode != "upsert":
@@ -1933,7 +1952,7 @@ def _do_write_vector_store(df: pd.DataFrame, step: dict, id_column: str, context
             payload = dict(metadatas[pos])
             payload[text_column] = str(df[text_column].iloc[pos])
             # Deterministic id from the chunk id: the row index would overwrite unrelated chunks across runs.
-            points.append(PointStruct(id=str(uuid.uuid5(uuid.NAMESPACE_URL, ids[pos])), vector=df[embedding_column].iloc[pos], payload=payload))
+            points.append(PointStruct(id=str(uuid.uuid5(uuid.NAMESPACE_URL, ids[pos])), vector=_as_list(df[embedding_column].iloc[pos]), payload=payload))
         for i in range(0, len(points), batch_size):
             client.upsert(collection_name=step["collection_name"], points=points[i:i + batch_size])
         if sync_mode == "replace_sources":
@@ -2080,18 +2099,19 @@ def _do_write_vector_store(df: pd.DataFrame, step: dict, id_column: str, context
             raise ValueError(f"write_vector_store op: provider='pgvector' reads the Postgres URL from env var {url_var!r}, which is not set.")
         table = sql.Identifier(*step["collection_name"].split("."))
         asset_key = (stamp or {}).get("source_asset_key")
-        rows = []
-        for pos in range(len(df)):
+        def row(pos):
             # Postgres text and jsonb can't hold NUL (\x00), which PDF/Office text extraction sometimes leaves in.
             meta = _strip_nul(dict(metadatas[pos]))
             meta[text_column] = str(df[text_column].iloc[pos]).replace("\x00", "")
             vec = "[" + ",".join(repr(float(x)) for x in df[embedding_column].iloc[pos]) + "]"
-            rows.append((ids[pos], meta[text_column], json.dumps(meta, default=str), vec))
+            return (ids[pos], meta[text_column], json.dumps(meta, default=str), vec)
+
+        n_rows = len(df)  # rows are built one batch at a time: a 30 KB vector string per chunk adds up fast
         orphans_deleted = 0
         with psycopg.connect(url) as conn:
             conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
-            if rows:
-                dim = rows[0][3].count(",") + 1
+            if n_rows:
+                dim = len(df[embedding_column].iloc[0])
                 conn.execute(sql.SQL(
                     "CREATE TABLE IF NOT EXISTS {} (chunk_id TEXT PRIMARY KEY, document TEXT, "
                     "metadata JSONB NOT NULL DEFAULT '{{}}'::jsonb, embedding vector({}))"
@@ -2102,8 +2122,8 @@ def _do_write_vector_store(df: pd.DataFrame, step: dict, id_column: str, context
                     "ON CONFLICT (chunk_id) DO UPDATE SET document = EXCLUDED.document, "
                     "metadata = EXCLUDED.metadata, embedding = EXCLUDED.embedding"
                 ).format(table)
-                for i in range(0, len(rows), batch_size):
-                    cur.executemany(upsert, rows[i:i + batch_size])
+                for i in range(0, n_rows, batch_size):
+                    cur.executemany(upsert, [row(pos) for pos in range(i, min(i + batch_size, n_rows))])
                 # With provenance stamped, only this asset's chunks are ever deleted.
                 scope = sql.SQL(" AND metadata->>'source_asset_key' = %s") if asset_key else sql.SQL("")
                 scope_args = [asset_key] if asset_key else []
@@ -2220,7 +2240,7 @@ def _run_retrieval_eval(cfg: Dict[str, Any], steps_cfg: List[dict], asset_name: 
     where = {"source_asset_key": {"$eq": asset_name}} if scoped else None
     ranked: List[List[Tuple[str, Any]]] = []
     for embedding in embedded["embedding"]:
-        res = collection.query(query_embeddings=[list(embedding)], n_results=k, where=where, include=["metadatas"])
+        res = collection.query(query_embeddings=[_as_list(embedding)], n_results=k, where=where, include=["metadatas"])
         ranked.append([(cid, (meta or {}).get("source_id")) for cid, meta in zip(res["ids"][0], res["metadatas"][0])])
     return _retrieval_quality_result(cfg, ranked)
 

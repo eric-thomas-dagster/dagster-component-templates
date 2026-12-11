@@ -279,6 +279,25 @@ attributes:
 - **Filters** default to a date range for time columns, a min/max for numbers and a multi-select (most common first, with search) for everything else. Set `type` to `select` or `search` to change that.
 - **The data** is the columns the tiles and filters use, plus up to 20 other short columns so tile settings can regroup by them. Long text is never sent. It's written into the page, so keep it under `max_rows` (200,000 by default). For more, aggregate upstream: one row per day per job with a `runs` column, charted with `value: runs`. Anyone who can open the page can read these rows.
 
+**Live dashboards (query the database when the page opens).** Add `live` to `dashboard`, and leave out `upstream_asset_key`. The page then embeds no rows; it asks a small serverless function written next to it, and the function queries Postgres (Neon, Supabase, RDS, anything `pg` reaches):
+
+```yaml
+dashboard:
+  time_column: started_at
+  default_range: 30d
+  live:
+    table: analytics.runs          # or query: "select ... from ... join ..." (one SELECT, fixed here)
+    db_url_env_var: DASHBOARD_DATABASE_URL
+    refresh_seconds: 60            # 0 = only when the page opens and when the date range changes
+  tiles: [...]
+```
+
+- **Files written:** `api/dash.js` (a Vercel function), `netlify/functions/dash.mjs` (a Netlify function at `/api/dash`), the shared `api/_dashsql.js`, and a `package.json` that adds `pg`. Deploy the folder to Vercel or Netlify and set `DASHBOARD_DATABASE_URL` in the project's environment variables. GitHub Pages and S3 can't run the function; use embedded rows there.
+- **What the browser can do:** send a date range. The table or query, the columns (the ones the tiles, filters and `live.columns` name) and the env var name stay in the function. The page never sees them, and nothing it sends becomes SQL: the dates are bound parameters.
+- **How it queries:** each request runs in a `READ ONLY` transaction with `statement_timeout_seconds` (15). It returns the newest `max_rows` (50,000) in the range; the row count turns amber when it's cut short. Identical requests are cached at the CDN for `cache_seconds` (60), so a hundred viewers make one query.
+- **Your part:** give the function a database role that can only `SELECT` what the dashboard reads, and protect the deployment (Vercel / Netlify password or SSO) if the data isn't public.
+- **Filters, clicks and tile settings** work as with embedded rows; the date range is applied in SQL, the rest in the page. `upstream_asset_key` is optional: when set, the build checks the tiles' columns against those rows (nothing is embedded).
+
 **Shipwrecks on a map:** `site_type: map` with `columns: {lat: latitude, lon: longitude}`. `fields: [depth_m]` adds values to each popup, and a `color` column (hex) colors each marker.
 
 ## Make it look the way you want

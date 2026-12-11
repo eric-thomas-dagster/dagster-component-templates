@@ -544888,6 +544888,18 @@
               "description": "Filter bar: each applies to every tile.",
               "title": "Filters"
             },
+            "live": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/DashboardLive"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Query Postgres (Neon, Supabase, RDS...) when the page opens, through a serverless function written next to it (api/dash.js for Vercel, netlify/functions/dash.mjs for Netlify), instead of embedding rows at build time."
+            },
             "max_rows": {
               "default": 200000,
               "description": "Most rows written into the page; pre-aggregate upstream for more.",
@@ -544968,6 +544980,85 @@
             "column"
           ],
           "title": "DashboardFilter",
+          "type": "object"
+        },
+        "DashboardLive": {
+          "additionalProperties": false,
+          "properties": {
+            "cache_seconds": {
+              "default": 60,
+              "description": "CDN cache for identical requests, so many viewers make one query (0 = none).",
+              "title": "Cache Seconds",
+              "type": "integer"
+            },
+            "columns": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Extra columns to fetch besides those the tiles and filters use, so tile settings can regroup by them.",
+              "title": "Columns"
+            },
+            "db_url_env_var": {
+              "default": "DASHBOARD_DATABASE_URL",
+              "description": "Env var ON THE HOST (Vercel / Netlify) holding the postgres:// URL. Use a role that can only SELECT what the dashboard reads.",
+              "title": "Db Url Env Var",
+              "type": "string"
+            },
+            "max_rows": {
+              "default": 50000,
+              "description": "Most rows per request (the newest, by time_column). Function responses are capped near 4.5 MB on Vercel and 6 MB on Netlify.",
+              "title": "Max Rows",
+              "type": "integer"
+            },
+            "query": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Or one fixed SELECT (no semicolons), e.g. a join or a pre-aggregation. Written here at build time; the browser can only send a date range.",
+              "title": "Query"
+            },
+            "refresh_seconds": {
+              "default": 0,
+              "description": "Refetch this often while the page is open (0 = when it opens and when the date range changes).",
+              "title": "Refresh Seconds",
+              "type": "integer"
+            },
+            "statement_timeout_seconds": {
+              "default": 15,
+              "description": "Cancel a query that runs longer than this.",
+              "title": "Statement Timeout Seconds",
+              "type": "integer"
+            },
+            "table": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Table or view to read, e.g. analytics.runs (one of table / query).",
+              "title": "Table"
+            }
+          },
+          "title": "DashboardLive",
           "type": "object"
         },
         "DashboardTile": {

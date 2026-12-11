@@ -1,3 +1,4 @@
 requests>=2.31.0
 pyyaml>=6.0.0
 fastmcp>=2.0  # optional, only for mode="mcp_server" -- lazily imported, see component.py docstring
+anyio>=4.9,<4.15  # Dagster+ Serverless: its OpenTelemetry layer shadows typing_extensions; anyio 4.15+ needs a newer one (see docs/DEPLOYING_TO_DAGSTER_PLUS.md)

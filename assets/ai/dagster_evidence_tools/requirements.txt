@@ -6,3 +6,4 @@ requests
 # in-process resource + tool calls do not need it
 mcp>=1.30,<3
 tomli; python_version < "3.11"
+anyio>=4.9,<4.15  # Dagster+ Serverless: its OpenTelemetry layer shadows typing_extensions; anyio 4.15+ needs a newer one (see docs/DEPLOYING_TO_DAGSTER_PLUS.md)

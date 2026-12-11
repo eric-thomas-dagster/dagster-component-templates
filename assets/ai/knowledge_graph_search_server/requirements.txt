@@ -11,3 +11,4 @@ mcp>=1.30,<3
 # only for provider='neo4j' / provider='falkordb'
 # neo4j
 # falkordb
+anyio>=4.9,<4.15  # Dagster+ Serverless: its OpenTelemetry layer shadows typing_extensions; anyio 4.15+ needs a newer one (see docs/DEPLOYING_TO_DAGSTER_PLUS.md)

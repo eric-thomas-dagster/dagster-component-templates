@@ -5,3 +5,4 @@ requests
 # only for the stdio MCP server entrypoint (python -m <module>); same mcp range as github_pr_tools. The
 # in-process resource + tool calls do not need it
 mcp>=1.30,<3
+anyio>=4.9,<4.15  # Dagster+ Serverless: its OpenTelemetry layer shadows typing_extensions; anyio 4.15+ needs a newer one (see docs/DEPLOYING_TO_DAGSTER_PLUS.md)

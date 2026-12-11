@@ -79,3 +79,9 @@ def test_materializes_in_dagster(mod, tmp_path):
     defs = comp.build_defs(None)
     res = dg.materialize([runs, *defs.assets], resources={})
     assert res.success and (tmp_path / "site" / "index.html").exists()
+
+
+def test_component_schema_resolves_like_dg(mod):
+    """`dg check defs` builds the component's YAML model through the components resolver, which rejects some pydantic
+    field options (e.g. Field(ge=..)) that plain construction accepts. Building it here catches that before a deploy."""
+    mod.StaticSiteComponent.model()

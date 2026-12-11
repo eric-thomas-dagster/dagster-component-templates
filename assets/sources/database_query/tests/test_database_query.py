@@ -83,3 +83,20 @@ def test_single_run_backfill_partial_range_only_returns_requested_days(mod, db_u
               "dagster/asset_partition_range_end": "2024-01-04"},
     )
     assert sorted(r.output_for_node("events_q")["id"]) == [3, 4, 5, 6]
+
+
+def test_database_url_from_env_var_and_expansion(mod, db_url, monkeypatch):
+    monkeypatch.setenv("EVENTS_DB_URL", db_url)
+    by_env = mod.DatabaseQueryComponent(asset_name="events_q", database_url_env_var="EVENTS_DB_URL",
+                                        query="SELECT COUNT(*) AS n FROM events")
+    r = _materialize(by_env)
+    assert r.success and int(r.output_for_node("events_q")["n"][0]) == 6
+    expanded = mod.DatabaseQueryComponent(asset_name="events_q", database_url="${EVENTS_DB_URL}",
+                                          query="SELECT COUNT(*) AS n FROM events")
+    assert _materialize(expanded).success
+    assert mod._resolve_database_url("postgres://u:p@h/db", None) == "postgresql://u:p@h/db"
+    monkeypatch.delenv("EVENTS_DB_URL")
+    with pytest.raises(ValueError, match="not set"):
+        mod._resolve_database_url(None, "EVENTS_DB_URL")
+    with pytest.raises(ValueError, match="database_url or database_url_env_var"):
+        mod.DatabaseQueryComponent(asset_name="q", query="SELECT 1").build_defs(context=None)

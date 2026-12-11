@@ -390,8 +390,11 @@ class SlackAgentRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         if self.default_status.upper() not in ("RUNNING", "STOPPED"):
             raise ValueError(f"SlackAgentRequestSensorComponent {self.sensor_name!r}: default_status must be 'RUNNING' or 'STOPPED'.")
 
-        if isinstance(self.asset_selection, list):
-            # Already an explicit key list -- _resolve_selection returns it as-is, so skip
+        import re as _re_plain
+        if isinstance(self.asset_selection, list) or _re_plain.fullmatch(
+            r"\s*[A-Za-z0-9_][\w/\-]*(\s*,\s*[A-Za-z0-9_][\w/\-]*)*\s*", self.asset_selection
+        ):
+            # Already an explicit key list (a YAML list, or plain keys like "a,b") -- _resolve_selection returns it as-is, so skip
             # discovery entirely (avoids a noisy "Could not discover sibling assets" warning,
             # e.g. a RecursionError, for a config that never needed discovery in the first place).
             discovered_keys, sibling_defs = [], None

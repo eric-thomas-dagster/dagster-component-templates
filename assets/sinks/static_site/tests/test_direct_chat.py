@@ -34,7 +34,7 @@ def test_direct_chat_writes_functions_and_keeps_keys_on_the_host(mod, tmp_path, 
     for k in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "KB_DATABASE_URL"):
         monkeypatch.setenv(k, f"secret-{k}")
     out = _site(mod, tmp_path, DIRECT).write(now=NOW)
-    assert sorted(out["files"]) == ["api/_kb.js", "api/ask.js", "api/feedback.js", "index.html", "package.json", "vercel.json"]
+    assert sorted(out["files"]) == ["api/_kb.js", "api/ask.js", "api/feedback.js", "api/share.js", "index.html", "package.json", "vercel.json"]
     site = tmp_path / "site"
     every = "".join((site / f).read_text(encoding="utf-8") for f in out["files"])
     assert "secret-" not in every
@@ -126,3 +126,55 @@ def test_no_agent_files_without_agent_tools(mod, tmp_path):
         chat={"backend": "direct", "direct": {"table": "public.kb"}})
     files = c.direct_chat_files()
     assert "api/_agent.js" not in files and '"agent": false' in files["api/_kb.js"]
+
+
+def _page_cfg(html):
+    return json.loads(html.split('id="chatcfg">', 1)[1].split("</script>", 1)[0])
+
+
+def test_share_links_on_by_default_and_can_be_turned_off(mod, tmp_path):
+    out = _site(mod, tmp_path / "a", DIRECT).write(now=NOW)
+    site = tmp_path / "a" / "site"
+    assert "api/share.js" in out["files"]
+    kb = (site / "api/_kb.js").read_text(encoding="utf-8")
+    cfg = json.loads(kb.split("const CFG = ", 1)[1].split(";\n", 1)[0])
+    assert cfg["share_table"] == ["public", "static_site_chat_shares"]
+    assert "api/share.js" in json.loads((site / "vercel.json").read_text())["functions"]
+    html = (site / "index.html").read_text(encoding="utf-8")
+    assert _page_cfg(html)["share"] is True and 'id="sharebtn"' in html and 'id="copymd"' in html
+    share = (site / "api/share.js").read_text(encoding="utf-8")
+    assert "delete_token_sha256" in share and "randomBytes(16)" in share  # 128-bit ids; only the token's hash is stored
+
+    off = {**DIRECT, "direct": {**DIRECT["direct"], "share_links": False}}
+    out = _site(mod, tmp_path / "b", off).write(now=NOW)
+    site = tmp_path / "b" / "site"
+    assert "api/share.js" not in out["files"]
+    html = (site / "index.html").read_text(encoding="utf-8")
+    assert _page_cfg(html)["share"] is False and 'id="sharebtn"' not in html and 'id="copymd"' in html  # Markdown stays
+
+
+def test_share_table_is_validated(mod, tmp_path):
+    bad = {**DIRECT, "direct": {**DIRECT["direct"], "share_table": "public.x; drop table y"}}
+    with pytest.raises(ValueError, match="share_table"):
+        _site(mod, tmp_path, bad)
+
+
+def test_dagster_backend_gets_markdown_but_no_share_link(mod, tmp_path):
+    chat = {"backend": "dagster", "graphql_url": "https://o.dagster.cloud/prod/graphql", "location_name": "l", "asset_key": "a"}
+    out = _site(mod, tmp_path, chat).write(now=NOW)
+    html = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
+    assert "api/share.js" not in out["files"] and _page_cfg(html)["share"] is False
+    assert 'id="copymd"' in html and 'id="sharebtn"' not in html
+
+
+@pytest.mark.skipif(not __import__("shutil").which("node"), reason="node not installed")
+def test_page_script_and_share_function_parse(mod, tmp_path):
+    import subprocess
+    _site(mod, tmp_path, DIRECT).write(now=NOW)
+    site = tmp_path / "site"
+    html = (site / "index.html").read_text(encoding="utf-8")
+    scripts = re.findall(r"<script>(.*?)</script>", html, re.S)
+    (tmp_path / "page.js").write_text("\n;\n".join(scripts), encoding="utf-8")
+    for f in (tmp_path / "page.js", site / "api/share.js"):
+        r = subprocess.run(["node", "--check", str(f)], capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr

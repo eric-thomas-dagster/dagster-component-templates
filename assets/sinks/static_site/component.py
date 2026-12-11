@@ -110,6 +110,11 @@ class DirectChatConfig(dg.Model):
                                                     "from records bucketed by hour/day/week with zero-filled gaps).")
     max_tool_turns: int = Field(default=8, description="Agent tools: most Claude turns per question.")
     max_duration_seconds: int = Field(default=60, description="Vercel maxDuration for api/ask (60 on Hobby; Pro allows more).")
+    share_links: bool = Field(default=True, description="A Share link button: saves a frozen snapshot of the conversation (api/share, "
+                                                        "in this database) and gives a ?share=<id> link that opens it read-only, "
+                                                        "ready for follow-ups. Copy as Markdown is always there.")
+    share_table: str = Field(default="public.static_site_chat_shares", description="Table the share snapshots go in "
+                                                                                   "(created on first use).")
 
 
 class ChatConfig(dg.Model):
@@ -473,6 +478,8 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                         raise ValueError("chat.direct.knowledge_bases name must be lowercase letters, digits and underscore")
                     if not all(re.match(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$", t.strip()) for t in kb.table.split(",")):
                         raise ValueError("chat.direct.knowledge_bases table must be table or schema.table")
+                if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$", ch.direct.share_table):
+                    raise ValueError("chat.direct.share_table must be table or schema.table (letters, digits, underscore)")
                 dp = ch.direct.dagster_plus
                 if dp and not dp.url.startswith("https://"):
                     raise ValueError("chat.direct.dagster_plus.url must be https://")
@@ -670,7 +677,8 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                                                   "timeout_seconds": ch.timeout_seconds, "history_turns": ch.history_turns,
                                                   "max_question_chars": ch.max_question_chars, "backend": ch.backend,
                                                   "feedback": bool(ch.backend == "direct" and ch.direct.receipts),
-                                                  "charts": bool(ch.backend == "direct" and ch.direct.charts)}}))
+                                                  "charts": bool(ch.backend == "direct" and ch.direct.charts),
+                                                  "share": bool(ch.backend == "direct" and ch.direct.share_links)}}))
         else:  # map
             doc_points = doc.get("points") if isinstance(doc.get("points"), list) else []
             points = [p for p in (self._point(r) for r in recs + doc_points) if p]
@@ -780,7 +788,8 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                "dagster_plus": ({"url": d.dagster_plus.url, "organization": d.dagster_plus.organization,
                                  "token_env_var": d.dagster_plus.token_env_var, "deployment": d.dagster_plus.deployment,
                                  "allow": d.dagster_plus.allow or []} if d.dagster_plus else None),
-               "charts": d.charts, "skill": bool(d.skill_dir), "max_tool_turns": d.max_tool_turns}
+               "charts": d.charts, "skill": bool(d.skill_dir), "max_tool_turns": d.max_tool_turns,
+               "share_table": d.share_table.split(".") if d.share_links else None}
         agent = bool(d.knowledge_bases or d.skill_dir or d.dagster_plus or d.charts)
         cfg["agent"] = agent
         if agent and not d.system_prompt:
@@ -792,13 +801,17 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         files = {"api/_kb.js": DIRECT_KB_JS.replace("__CONFIG__", conf), "api/ask.js": DIRECT_ASK_JS,
                  "package.json": json.dumps({"private": True, "dependencies": deps}, indent=2) + "\n",
                  "vercel.json": json.dumps({"functions": {"api/ask.js": {"maxDuration": d.max_duration_seconds},
-                                                          "api/feedback.js": {"maxDuration": 10}}}, indent=2) + "\n"}
+                                                          "api/feedback.js": {"maxDuration": 10},
+                                                          **({"api/share.js": {"maxDuration": 10}} if d.share_links else {})}},
+                                           indent=2) + "\n"}
         if agent:
             files["api/_agent.js"] = DIRECT_AGENT_JS
         if d.skill_dir:
             files["api/_skill.json"] = json.dumps(_read_skill_dir(d.skill_dir))
         if rc:
             files["api/feedback.js"] = DIRECT_FEEDBACK_JS
+        if d.share_links:
+            files["api/share.js"] = DIRECT_SHARE_JS
         return files
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
@@ -955,6 +968,10 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 .msg.bot code{background:var(--surface);border-radius:5px;padding:1px 5px;font-size:.9em}.msg.bot pre code{background:none;padding:0}
 .msg.bot h3,.msg.bot h4{font-size:16px;margin:12px 0 6px}.msg .meta{margin-top:8px;font-size:12.5px;color:var(--muted)}
 .msg.err{border-color:#fca5a5;background:#fef2f2;color:#991b1b}.thinking{color:var(--muted);font-style:italic}
+.sharebar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.sharebar .chip{font-size:12.5px;padding:4px 10px}
+.sharebar[hidden],.sharelink[hidden]{display:none}.sharenote{font-size:12.5px;color:var(--muted)}.sharenote.err{color:#b91c1c}
+.sharelink{display:flex;gap:6px;align-items:center;flex-basis:100%}.sharelink input{flex:1;min-width:0;padding:5px 8px;font:inherit;font-size:12.5px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text)}
+.msg.note{align-self:center;max-width:100%;background:var(--surface);color:var(--muted);font-size:13.5px;text-align:center}
 .examples{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
 .askbar{position:sticky;bottom:0;background:var(--bg);padding:12px 0 6px;display:flex;gap:10px;align-items:flex-end;border-top:1px solid var(--border)}
 .askbar textarea{flex:1;min-height:48px;max-height:180px;resize:vertical;padding:12px 14px;border-radius:12px;border:1px solid var(--border);background:var(--card);color:var(--text);font:inherit;font-size:15.5px}
@@ -1085,6 +1102,8 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
   <div class="page-head">{% if site.tagline %}<div class="eyebrow">{{ site.tagline }}</div>{% endif %}<h1>{{ page.title or site.title }}</h1>{% if intro %}<div class="lede">{{ intro|rich }}</div>{% endif %}</div>
   <div class="chatlog" id="chatlog" aria-live="polite">{% if chat.welcome %}<div class="msg bot">{{ chat.welcome|md }}</div>{% endif %}</div>
   {% if chat.examples %}<div class="examples" id="examples">{% for q in chat.examples %}<button type="button" class="chip" data-q="{{ q }}">{{ q }}</button>{% endfor %}</div>{% endif %}
+  <div class="sharebar" id="sharebar" hidden><button type="button" class="chip" id="copymd">Copy as Markdown</button>{% if chat.share %}<button type="button" class="chip" id="sharebtn">Share link</button>{% endif %}<span class="sharenote" id="sharenote" aria-live="polite"></span>
+    <div class="sharelink" id="sharelink" hidden><input id="shareurl" readonly aria-label="Share link"><button type="button" class="chip" id="sharecopy">Copy</button><button type="button" class="chip" id="shareoff">Stop sharing</button></div></div>
   <form class="askbar" id="askform"><textarea id="q" rows="1" maxlength="{{ chat.max_question_chars }}" placeholder="{{ chat.placeholder }}" aria-label="Your question"></textarea>
     <button class="btn" type="submit" id="askbtn">Ask</button></form>
   <script type="application/json" id="chatcfg">{{ chat|json }}</script>
@@ -1168,6 +1187,8 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
   var cfg = JSON.parse(document.getElementById("chatcfg").textContent);
   var log = document.getElementById("chatlog"), form = document.getElementById("askform"), box = document.getElementById("q"), btn = document.getElementById("askbtn");
   var api = "{{ r }}api/ask", history = [], busy = false;
+  // transcript: what Copy as Markdown and Share link use ({q, a, charts}); history is what api/ask gets.
+  var transcript = [], curCharts = null;
   function esc(t) { return String(t).replace(/[&<>"']/g, function (ch) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[ch]; }); }
   function safeUrl(u) { return /^https?:\/\//i.test(u) ? u : null; }
   function inline(t) {
@@ -1225,7 +1246,7 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
     bot.innerHTML = "";
     var body = document.createElement("div"), charts = document.createElement("div"); charts.className = "charts";
     bot.appendChild(body); bot.appendChild(charts);
-    body.innerHTML = '<span class="thinking">Searching the docs…</span>';
+    body.innerHTML = '<span class="thinking">Searching the docs…</span>'; curCharts = [];
     var reader = r.body.getReader(), dec = new TextDecoder(), buf = "", text = "", fin = null, first = null, status = "";
     function paint() { body.innerHTML = md(text) + (status ? '<div class="thinking">' + esc(status) + "</div>" : ""); }
     while (true) {
@@ -1239,14 +1260,14 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
         var ev = JSON.parse(line);
         if (ev.type === "delta") { if (first === null && ev.text.trim()) first = Date.now() - t0; text += ev.text; status = ""; paint(); }
         else if (ev.type === "tool") { status = ev.label || "Working…"; paint(); }
-        else if (ev.type === "chart") drawChart(charts, ev.spec);
+        else if (ev.type === "chart") { drawChart(charts, ev.spec); if (curCharts) curCharts.push(ev.spec); }
         else if (ev.type === "done") fin = ev;
         else if (ev.type === "error") throw new Error(ev.error);
       }
     }
     status = ""; paint();
     if (!text.trim()) throw new Error("no answer came back");
-    history.push({q: q, a: text});
+    history.push({q: q, a: text}); remember(q, text, curCharts);
     var meta = document.createElement("div"); meta.className = "meta";
     meta.textContent = "Answered in " + ((Date.now() - t0) / 1000).toFixed(1) + "s" + (first !== null ? " (first words " + (first / 1000).toFixed(1) + "s)" : "");
     var rids = fin ? (fin.receipt_ids && fin.receipt_ids.length ? fin.receipt_ids : (fin.receipt_id ? [fin.receipt_id] : [])) : [];
@@ -1284,13 +1305,83 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
       }
       var link = res.run_url ? ' · <a href="' + esc(res.run_url) + '" target="_blank" rel="noopener">Dagster run</a>' : "";
       var took = Math.round((Date.now() - t0) / 1000) + "s";
-      if (status === "SUCCESS" && res.answer) { bot.innerHTML = md(res.answer) + '<div class="meta">Answered in ' + took + link + "</div>"; history.push({q: q, a: res.answer}); }
+      if (status === "SUCCESS" && res.answer) { bot.innerHTML = md(res.answer) + '<div class="meta">Answered in ' + took + link + "</div>"; history.push({q: q, a: res.answer}); remember(q, res.answer, null); }
       else if (status === "SUCCESS" || status === "FAILURE" || status === "CANCELED") { bot.className = "msg err"; bot.innerHTML = "The run " + (status === "SUCCESS" ? "finished without an answer" : "ended: " + status.toLowerCase()) + "." + link; }
       else { bot.className = "msg err"; bot.innerHTML = "No answer after " + cfg.timeout_seconds + "s; the run may still be queued." + link; }
     } catch (e) {
       bot.className = "msg err"; bot.textContent = "Couldn't ask: " + e.message + (location.protocol === "file:" ? " (open the hosted site: the api/ask function runs on the host)" : "");
     }
     busy = false; btn.disabled = false; box.focus();
+  }
+  // Copy as Markdown / Share link. A share is a frozen snapshot: messages after it don't reach the link.
+  var shareBar = document.getElementById("sharebar"), note = document.getElementById("sharenote"), shareRow = document.getElementById("sharelink");
+  var shareUrl = document.getElementById("shareurl"), shareBtn = document.getElementById("sharebtn"), shared = null;
+  var heading = (document.querySelector(".chatwrap h1") || {}).textContent || document.title;
+  function say(t, err) { note.textContent = t; note.className = "sharenote" + (err ? " err" : ""); if (!err) setTimeout(function () { if (note.textContent === t) note.textContent = ""; }, 3000); }
+  function remember(q, a, charts) {
+    transcript.push(charts && charts.length ? {q: q, a: a, charts: charts} : {q: q, a: a});
+    shareBar.hidden = false;
+    if (shared && shareBtn) shareBtn.textContent = "Share updated link";
+  }
+  function toMarkdown() {
+    return "# " + heading.trim() + "\n\n" + transcript.map(function (t) {
+      var ch = (t.charts || []).map(function (c) { return "\n\n*(chart: " + (c.title || c.kind) + ")*"; }).join("");
+      return "## You\n\n" + t.q.trim() + "\n\n## Answer\n\n" + t.a.trim() + ch;
+    }).join("\n\n") + "\n";
+  }
+  function copyText(t, done) {
+    if (!navigator.clipboard) { say("Couldn't reach the clipboard.", true); return; }
+    navigator.clipboard.writeText(t).then(function () { say(done); }, function () { say("Couldn't reach the clipboard; select and copy the link.", true); });
+  }
+  document.getElementById("copymd").addEventListener("click", function () { copyText(toMarkdown(), "Copied as Markdown."); });
+  var myShares = {};
+  try { myShares = JSON.parse(localStorage.getItem("chat_shares") || "{}") || {}; } catch (e) {}
+  function saveMine() { try { localStorage.setItem("chat_shares", JSON.stringify(myShares)); } catch (e) {} }
+  function linkFor(id) { return location.origin + location.pathname + "?share=" + encodeURIComponent(id); }
+  if (shareBtn) shareBtn.addEventListener("click", function () {
+    shareBtn.disabled = true; say("Sharing…");
+    fetch("{{ r }}api/share", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({turns: transcript, title: transcript[0] && transcript[0].q.slice(0, 200)})})
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || ("HTTP " + r.status)); return j; }); })
+      .then(function (j) {
+        shared = j; myShares[j.id] = j.delete_token; saveMine();
+        shareUrl.value = linkFor(j.id); shareRow.hidden = false; shareBtn.textContent = "Share again";
+        copyText(shareUrl.value, "Link copied. Anyone with it can read this conversation.");
+      })
+      .catch(function (e) { say("Couldn't share: " + e.message, true); })
+      .then(function () { shareBtn.disabled = false; });
+  });
+  if (shareBtn) {
+    shareUrl.addEventListener("focus", function () { shareUrl.select(); });
+    document.getElementById("sharecopy").addEventListener("click", function () { copyText(shareUrl.value, "Link copied."); });
+    document.getElementById("shareoff").addEventListener("click", function () {
+      if (!shared) return;
+      fetch("{{ r }}api/share?id=" + encodeURIComponent(shared.id) + "&token=" + encodeURIComponent(shared.delete_token), {method: "DELETE"})
+        .then(function (r) {
+          if (!r.ok && r.status !== 404) throw new Error("HTTP " + r.status);
+          delete myShares[shared.id]; saveMine(); shared = null; shareRow.hidden = true; shareBtn.textContent = "Share link";
+          say("Stopped sharing. The link no longer works.");
+        })
+        .catch(function (e) { say("Couldn't stop sharing: " + e.message, true); });
+    });
+  }
+  // Opened from a share link: show the snapshot, then follow-ups continue it (they aren't added to the link).
+  var shareId = cfg.share ? new URLSearchParams(location.search).get("share") : null;
+  if (shareId) {
+    var ex0 = document.getElementById("examples"); if (ex0) ex0.hidden = true;
+    var loading = add("note", "Loading the shared conversation…");
+    fetch("{{ r }}api/share?id=" + encodeURIComponent(shareId))
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || ("HTTP " + r.status)); return j; }); })
+      .then(function (j) {
+        loading.textContent = "A conversation shared " + new Date(j.created_at).toLocaleString() + ". Ask a follow-up to continue it; your messages stay in this browser.";
+        j.turns.forEach(function (t) {
+          add("user", esc(t.q));
+          var b = add("bot", md(t.a));
+          if (t.charts && t.charts.length) { var c = document.createElement("div"); c.className = "charts"; b.appendChild(c); t.charts.forEach(function (sp) { drawChart(c, sp); }); }
+          history.push({q: t.q, a: t.a}); remember(t.q, t.a, t.charts);
+        });
+        if (myShares[shareId]) { shared = {id: shareId, delete_token: myShares[shareId]}; shareUrl.value = linkFor(shareId); shareRow.hidden = false; if (shareBtn) shareBtn.textContent = "Share again"; }
+      })
+      .catch(function (e) { loading.className = "msg err"; loading.textContent = "Couldn't open the shared conversation: " + e.message; });
   }
   form.addEventListener("submit", function (e) { e.preventDefault(); ask(box.value); });
   box.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(box.value); } });
@@ -1787,6 +1878,72 @@ async function run({ claude, embed, retrieve, recordReceipt, passages, question,
 }
 
 module.exports = { run, bucketRecords, readOnly };
+"""
+
+
+DIRECT_SHARE_JS = r"""// api/share.js -- written by the static_site component (site_type: chat, backend: direct, share_links).
+//   POST   {turns: [{q, a, charts?}], title?}  -> {id, delete_token}      (the page builds the ?share=<id> link)
+//   GET    ?id=<id>                             -> {turns, title, created_at}
+//   DELETE ?id=<id>&token=<delete_token>        -> {deleted: true}
+// A share is a frozen snapshot of the conversation. The id is 128 random bits and nothing lists shares, so the link is
+// the only way in. Deleting needs the token the sharer's browser kept; only its SHA-256 is stored.
+const crypto = require("crypto");
+const { CFG, db, tableName, readBody } = require("./_kb.js");
+
+const TABLE = tableName(CFG.share_table);
+const MAX_BYTES = 1000000, MAX_TURNS = 100;
+let ready = null;
+function ensureTable() {
+  if (!ready) {
+    ready = db().query(
+      `CREATE TABLE IF NOT EXISTS ${TABLE} (id TEXT PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), title TEXT,
+         turns JSONB NOT NULL, delete_token_sha256 TEXT NOT NULL, views INTEGER NOT NULL DEFAULT 0)`)
+      .catch((e) => { ready = null; throw e; });
+  }
+  return ready;
+}
+const sha256 = (s) => crypto.createHash("sha256").update(s).digest("hex");
+const validId = (id) => typeof id === "string" && /^[A-Za-z0-9_-]{16,64}$/.test(id);
+const validTurn = (t) => t && typeof t.q === "string" && typeof t.a === "string" && (t.charts === undefined || Array.isArray(t.charts));
+
+async function handler(req, res) {
+  res.setHeader("Cache-Control", "no-store");
+  try {
+    await ensureTable();
+    if (req.method === "POST") {
+      const b = readBody(req);
+      const turns = b.turns;
+      if (!Array.isArray(turns) || !turns.length || turns.length > MAX_TURNS || !turns.every(validTurn)) {
+        return res.status(400).json({ error: `turns must be 1-${MAX_TURNS} {q, a} pairs` });
+      }
+      const json = JSON.stringify(turns.map((t) => ({ q: t.q, a: t.a, ...(t.charts && t.charts.length ? { charts: t.charts } : {}) })));
+      if (Buffer.byteLength(json) > MAX_BYTES) return res.status(413).json({ error: "This conversation is too large to share (over 1 MB)." });
+      const id = crypto.randomBytes(16).toString("base64url"), token = crypto.randomBytes(24).toString("base64url");
+      await db().query(`INSERT INTO ${TABLE} (id, title, turns, delete_token_sha256) VALUES ($1, $2, $3::jsonb, $4)`,
+        [id, typeof b.title === "string" ? b.title.slice(0, 200) : null, json, sha256(token)]);
+      return res.status(201).json({ id, delete_token: token });
+    }
+    const id = req.query && req.query.id;
+    if (!validId(id)) return res.status(400).json({ error: "missing or malformed id" });
+    if (req.method === "GET") {
+      const r = await db().query(`UPDATE ${TABLE} SET views = views + 1 WHERE id = $1 RETURNING title, created_at, turns`, [id]);
+      if (!r.rowCount) return res.status(404).json({ error: "This shared conversation doesn't exist, or its owner stopped sharing it." });
+      return res.status(200).json(r.rows[0]);
+    }
+    if (req.method === "DELETE") {
+      const token = req.query.token;
+      if (typeof token !== "string" || !token) return res.status(400).json({ error: "missing token" });
+      const r = await db().query(`DELETE FROM ${TABLE} WHERE id = $1 AND delete_token_sha256 = $2`, [id, sha256(token)]);
+      return r.rowCount ? res.status(200).json({ deleted: true }) : res.status(404).json({ error: "no share with that id and token" });
+    }
+    res.setHeader("Allow", "GET, POST, DELETE");
+    res.status(405).json({ error: "method not allowed" });
+  } catch (e) {
+    res.status(502).json({ error: String((e && e.message) || e).slice(0, 300) });
+  }
+}
+
+module.exports = handler;
 """
 
 

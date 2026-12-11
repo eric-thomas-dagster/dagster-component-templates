@@ -162,7 +162,15 @@ attributes:
   vercel_protection: all
 ```
 
-The site gets `api/ask.js`, `api/feedback.js`, a shared `api/_kb.js`, and a `package.json` (`@anthropic-ai/sdk`, `pg`) that Vercel installs. The model defaults to `claude-opus-5-5` at `effort: low`, with server-side refusal fallbacks on. A vote is accepted only for an answer this page produced, and a second vote by the same browser on the same answer replaces the first. The function's receipt and vote writes are JavaScript, not the Python writers, so `tests/test_direct_chat.py` pins them to `context_receipt_store`'s schema and outcome format.
+The site gets `api/ask.js`, `api/feedback.js`, `api/share.js`, a shared `api/_kb.js`, and a `package.json` (`@anthropic-ai/sdk`, `pg`) that Vercel installs. The model defaults to `claude-opus-5-5` at `effort: low`, with server-side refusal fallbacks on. A vote is accepted only for an answer this page produced, and a second vote by the same browser on the same answer replaces the first. The function's receipt and vote writes are JavaScript, not the Python writers, so `tests/test_direct_chat.py` pins them to `context_receipt_store`'s schema and outcome format.
+
+**Sharing a conversation:** once something has been asked, two buttons appear above the input box.
+- **Copy as Markdown** copies the whole conversation. It's there with either backend.
+- **Share link** (backend `direct`; turn it off with `direct.share_links: false`):
+  - It saves a frozen snapshot of the conversation, with its charts, to `direct.share_table` (default `public.static_site_chat_shares`, created on first use) in the same database, and copies a `?share=<id>` link.
+  - Opening the link shows the conversation with a note that it was shared. The visitor can ask follow-ups to continue it; those stay in their browser and aren't added to the link.
+  - The id is 128 random bits and nothing lists shares, so the link is the only way in. If your page is behind `vercel_protection`, the link inherits that protection.
+  - **Stop sharing** deletes the snapshot. It uses a token kept in the sharer's browser; only the token's SHA-256 is stored.
 
 **The same chat with agent tools:** add any of `knowledge_bases`, `skill_dir`, `dagster_plus` or `charts` under `direct`. The docs search still runs first, so a simple question is still one Claude call. For the rest, Claude can:
 - search more pgvector knowledge bases (`search_<name>`, for example a GitHub repo and its issues);

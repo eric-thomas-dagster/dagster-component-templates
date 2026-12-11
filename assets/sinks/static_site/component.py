@@ -48,7 +48,8 @@ class DirectReceiptsConfig(dg.Model):
 class DirectKnowledgeBase(dg.Model):
     """backend direct: one more pgvector knowledge base the agent can search (embedded with the same provider/model as `table`)."""
     name: str = Field(description="Short name; the tool is search_<name>, e.g. github -> search_github.")
-    table: str = Field(description="pgvector table (schema.table) its context_engineering_pipeline writes.")
+    table: str = Field(description="pgvector table (schema.table) its context_engineering_pipeline writes. Several tables, "
+                                   "comma-separated (one per source, same embedding model), are searched as one.")
     description: str = Field(description="What it holds and when to search it (shown to Claude in the tool description).")
     context_name: Optional[str] = Field(default=None, description="receipts: its context_engineering_pipeline asset_name, e.g. github_kb. "
                                                                    "Unset: searches of it record no receipt.")
@@ -470,7 +471,7 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                 for kb in ch.direct.knowledge_bases or []:
                     if not re.match(r"^[a-z][a-z0-9_]{0,30}$", kb.name):
                         raise ValueError("chat.direct.knowledge_bases name must be lowercase letters, digits and underscore")
-                    if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$", kb.table):
+                    if not all(re.match(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$", t.strip()) for t in kb.table.split(",")):
                         raise ValueError("chat.direct.knowledge_bases table must be table or schema.table")
                 dp = ch.direct.dagster_plus
                 if dp and not dp.url.startswith("https://"):
@@ -774,7 +775,7 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                "receipts": ({"schema": rc.schema_name, "prefix": rc.table_prefix, "context_name": rc.context_name,
                              "contexts": [rc.context_name] + [kb.context_name for kb in (d.knowledge_bases or []) if kb.context_name]}
                             if rc else None),
-               "knowledge_bases": [{"name": kb.name, "table": kb.table.split("."), "description": kb.description,
+               "knowledge_bases": [{"name": kb.name, "tables": [t.strip().split(".") for t in kb.table.split(",") if t.strip()], "description": kb.description,
                                     "context_name": kb.context_name} for kb in (d.knowledge_bases or [])],
                "dagster_plus": ({"url": d.dagster_plus.url, "organization": d.dagster_plus.organization,
                                  "token_env_var": d.dagster_plus.token_env_var, "deployment": d.dagster_plus.deployment,
@@ -1475,10 +1476,12 @@ async function embed(text) {
   return (await r.json()).data[0].embedding;
 }
 
-async function retrieve(vec, table) {
-  const { rows } = await db().query(
-    `SELECT chunk_id, document, metadata, embedding <=> $1::vector AS distance FROM ${table || kbTable}
-      WHERE COALESCE(metadata->>'feedback_quarantined', 'false') <> 'true' ORDER BY distance LIMIT $2`,
+async function retrieve(vec, tables) {
+  // One table, or several (one per source) searched as one knowledge base: the nearest top_k across them.
+  const list = Array.isArray(tables) ? tables : [tables || kbTable];
+  const one = (t) => `(SELECT chunk_id, document, metadata, embedding <=> $1::vector AS distance FROM ${t}
+      WHERE COALESCE(metadata->>'feedback_quarantined', 'false') <> 'true' ORDER BY distance LIMIT $2)`;
+  const { rows } = await db().query("SELECT * FROM (" + list.map(one).join(" UNION ALL ") + ") AS hits ORDER BY distance LIMIT $2",
     ["[" + vec.join(",") + "]", CFG.top_k]);
   return rows.map((r) => ({ id: r.chunk_id, text: r.document, meta: r.metadata || {}, score: Number(r.distance) }));
 }
@@ -1574,6 +1577,7 @@ async function handler(req, res) {
 }
 
 module.exports = handler;
+module.exports.retrieve = retrieve;  // for tests
 """
 
 
@@ -1715,7 +1719,7 @@ async function run({ claude, embed, retrieve, recordReceipt, passages, question,
       const kb = CFG.knowledge_bases.find((k) => `search_${k.name}` === name);
       if (!kb) return { error: true, text: "unknown knowledge base" };
       send({ type: "tool", label: `Searching ${kb.name}…` });
-      const found = await retrieve(await embed(String(input.query || question)), tableName(kb.table));
+      const found = await retrieve(await embed(String(input.query || question)), kb.tables.map(tableName));
       if (CFG.receipts && kb.context_name) receipts.push(recordReceipt(question, found, kb.context_name).catch(() => null));
       return { text: passages(found) || "No results." };
     }

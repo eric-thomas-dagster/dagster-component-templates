@@ -180,7 +180,8 @@ yet supported together with `per_step_ops: true` in SQL mode (that path stays ch
 per step).
 
 **`embed`**: `reuse_from: {provider, connection_string, collection_name}` (`provider`: `chromadb` default, `qdrant`,
-`pinecone`, or `lancedb` -- not `s3vectors`, which has no bulk list/filter API to check staleness against) skips
+`pinecone`, `lancedb`, or `pgvector` (with `api_key_env_var` naming the Postgres URL's env var, the same table as
+`write_vector_store`) -- not `s3vectors`, which has no bulk list/filter API to check staleness against) skips
 chunks whose `chunk_id`, `content_hash` and embedding model already exist in the index, so only new or changed chunks
 pay for an embedding call. Every embedded row records its `embedding_model`. `embeddings_reused`/`embeddings_computed`
 are promoted to the asset's top-level materialization metadata (alongside `embedding_model`/`embedding_time_seconds`),

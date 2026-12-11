@@ -53,6 +53,11 @@ chromadb path is gone by the next run, and it can share the database your receip
 the Postgres URL (default `DATABASE_URL`); needs `pip install 'psycopg[binary]'`. Pair it with a
 hosted `embed_provider` (`openai`, `cohere` or `litellm`) and the build needs no torch at all.
 
+**Several sources, one search:** with pgvector, `collection_name` can list several tables, comma-separated, e.g.
+`public.kb_website,public.kb_notion,public.kb_drive`. Build one `context_engineering_pipeline` per source, each into
+its own table, all with the same embedding model. Each refreshes and fails on its own, without one big union in
+memory, and the agent still sees one `search_knowledge` tool returning the nearest chunks across all of them.
+
 ## Known limitation (inherited from `context_engineering_pipeline`, not introduced here)
 
 For non-chromadb vector stores (pinecone/qdrant/faiss/s3vectors), a chunk's raw text is only

@@ -311,12 +311,14 @@ def _query_vector_store(
         if not url:
             raise ValueError(f"KnowledgeSearch: provider='pgvector' reads the Postgres URL from env var {url_var!r}, which is not set.")
         vec = "[" + ",".join(repr(float(x)) for x in embedding) + "]"
+        # Several tables, comma-separated (one per source, same embedding model), are searched as one knowledge base:
+        # the nearest top_k across all of them.
+        tables = [t.strip() for t in collection_name.split(",") if t.strip()]
+        one = sql.SQL("(SELECT chunk_id, document, metadata, embedding <=> %s::vector AS distance FROM {} ORDER BY distance LIMIT %s)")
+        query = (sql.SQL("SELECT * FROM (") + sql.SQL(" UNION ALL ").join(one.format(sql.Identifier(*t.split("."))) for t in tables)
+                 + sql.SQL(") AS hits ORDER BY distance LIMIT %s"))
         with psycopg.connect(url) as conn:
-            rows = conn.execute(
-                sql.SQL("SELECT chunk_id, document, metadata, embedding <=> %s::vector AS distance FROM {} ORDER BY distance LIMIT %s")
-                .format(sql.Identifier(*collection_name.split("."))),
-                (vec, top_k),
-            ).fetchall()
+            rows = conn.execute(query, [a for _ in tables for a in (vec, top_k)] + [top_k]).fetchall()
         return [
             {"id": r[0], "metadata": r[2] if isinstance(r[2], dict) else json.loads(r[2] or "{}"), "document": r[1], "score": float(r[3])}
             for r in rows
@@ -1133,7 +1135,7 @@ class KnowledgeSearchResource(dg.ConfigurableResource):
     lancedb_storage_options: Optional[Dict[str, Any]] = Field(
         default=None, description="provider='lancedb' only -- passed through unmodified to lancedb.connect(storage_options=...) (e.g. S3/GCS/Azure credentials for a remote URI). Ignored by every other provider.",
     )
-    collection_name: str = Field(description="Collection/index name the knowledge base was written to.")
+    collection_name: str = Field(description="Collection/index name the knowledge base was written to. pgvector: several tables, comma-separated (one per source, same embedding model), are searched as one knowledge base.")
     knowledge_base: Optional[str] = Field(
         default=None,
         description=(
@@ -1430,7 +1432,7 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
             "resource directly, or a local filesystem URI, when running as a stdio server."
         ),
     )
-    collection_name: str = Field(description="Collection/index name the knowledge base was written to (write_vector_store's own collection_name).")
+    collection_name: str = Field(description="Collection/index name the knowledge base was written to (write_vector_store's own collection_name). pgvector: several tables, comma-separated (one per source, same embedding model), are searched as one knowledge base.")
     api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the vector store's credential: the API key (pinecone/qdrant), or the Postgres connection URL (pgvector; default DATABASE_URL).", json_schema_extra={"ui:widget": "env_var"})
     embed_provider: Literal["sentence_transformers", "openai", "cohere", "litellm", "voyage"] = Field(default="sentence_transformers", description="Must match the embed provider the knowledge base was built with (the embed step's own provider).")
     embed_model: Optional[str] = Field(default=None, description="Must match the embed model the knowledge base was built with (the embed step's own model).")

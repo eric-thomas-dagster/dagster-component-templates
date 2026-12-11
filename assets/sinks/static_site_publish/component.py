@@ -50,8 +50,22 @@ def resolve_source(upstream: Any, source_dir: Optional[str], only_changed: bool)
         folder = folder or upstream
     elif upstream is not None and folder is None:
         raise ValueError(f"upstream must be a dict with output_dir (html_dashboard) or a folder path, got {type(upstream).__name__}")
+    if (not folder or not os.path.isdir(folder)) and not source_dir and isinstance(upstream, dict) and upstream.get("snapshot"):
+        # The upstream ran in another run (on Dagster+ Serverless, another container): rebuild its folder from the
+        # copy of the files its asset value carries.
+        import tempfile
+        folder = tempfile.mkdtemp(prefix="site_")
+        for rel, data in upstream["snapshot"].items():
+            dest = os.path.normpath(os.path.join(folder, rel))
+            if not dest.startswith(os.path.normpath(folder) + os.sep):
+                raise ValueError(f"unsafe path in upstream snapshot: {rel!r}")
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            with open(dest, "wb") as f:
+                f.write(base64.b64decode(data))
     if not folder or not os.path.isdir(folder):
-        raise ValueError(f"source folder not found: {folder!r}")
+        raise ValueError(f"source folder not found: {folder!r}. The upstream wrote it in another run (a fresh container "
+                         "on Dagster+ Serverless) and its value has no snapshot: materialize the upstream and this asset "
+                         "in the same run, or rematerialize the upstream with a component version that sends a snapshot.")
     if only_changed and listed:
         files = [f.replace("\\", "/") for f in listed]
     else:

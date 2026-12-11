@@ -178,3 +178,11 @@ def test_page_script_and_share_function_parse(mod, tmp_path):
     for f in (tmp_path / "page.js", site / "api/share.js"):
         r = subprocess.run(["node", "--check", str(f)], capture_output=True, text=True)
         assert r.returncode == 0, r.stderr
+
+
+def test_asset_value_carries_a_snapshot_of_the_site(mod, tmp_path):
+    import base64
+    out = _site(mod, tmp_path, DIRECT).write(now=NOW)
+    snap = out["snapshot"]
+    assert set(out["files"]) <= set(snap)
+    assert base64.b64decode(snap["index.html"]) == (tmp_path / "site" / "index.html").read_bytes()

@@ -36,6 +36,26 @@ DEFAULT_COLUMNS = {
 }
 
 
+
+SNAPSHOT_MAX_BYTES = 25_000_000
+
+
+def folder_snapshot(folder: str) -> Optional[Dict[str, str]]:
+    """Every file under folder as {relative path: base64}, so the asset value carries the site itself. On Dagster+
+    Serverless each run starts in a fresh container, so a later run's static_site_publish can't rely on this folder
+    still existing. None when the folder is larger than SNAPSHOT_MAX_BYTES (publish then needs the same run)."""
+    import base64 as _b64
+    out, total = {}, 0
+    for root, _, names in os.walk(folder):
+        for n in names:
+            p = os.path.join(root, n)
+            total += os.path.getsize(p)
+            if total > SNAPSHOT_MAX_BYTES:
+                return None
+            with open(p, "rb") as f:
+                out[os.path.relpath(p, folder).replace("\\", "/")] = _b64.b64encode(f.read()).decode("ascii")
+    return out
+
 class DirectReceiptsConfig(dg.Model):
     """backend direct: where each answer's retrieval receipt and its thumbs-up/down go (the receipt tables a
     knowledge_search_server / context_receipt_store with backend: sql use, so context_engineering_pipeline's receipts: learns from them)."""
@@ -753,7 +773,7 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         if self.site_type == "blog" and self.keep_posts:
             put("posts.json", json.dumps(built["posts"], indent=2, default=str))
         return {"output_dir": os.path.abspath(self.output_dir), "index_path": os.path.abspath(os.path.join(self.output_dir, "index.html")),
-                "files": files, "pages": len(built["pages"])}
+                "files": files, "pages": len(built["pages"]), "snapshot": folder_snapshot(self.output_dir)}
 
     def chat_function(self) -> str:
         """api/ask.js for site_type chat: the only piece that holds the Dagster token (from its host's env)."""

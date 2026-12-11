@@ -384,3 +384,20 @@ def test_notion_validation_and_chat_pages(mod, tmp_path):
     c = mod.StaticSitePublishComponent(asset_name="p", target="notion", source_dir=str(tmp_path), notion_page_id="b" * 32, dry_run=True)
     with pytest.raises(ValueError, match="can't run in Notion"):
         c.publish()
+
+
+def test_publishes_from_the_snapshot_when_the_folder_is_gone(mod, tmp_path):
+    """Dagster+ Serverless: the upstream ran in another run's container, so its output_dir doesn't exist here."""
+    import base64
+    upstream = {"output_dir": "/gone/out/site", "files": ["index.html", "css/site.css"],
+                "snapshot": {"index.html": base64.b64encode(b"<h1>hi</h1>").decode(),
+                             "css/site.css": base64.b64encode(b"h1{}").decode()}}
+    c = mod.StaticSitePublishComponent(asset_name="p", target="local", upstream_asset_key="d", dest_dir=str(tmp_path / "www"))
+    c.publish(upstream)
+    assert (tmp_path / "www" / "index.html").read_text() == "<h1>hi</h1>"
+    assert (tmp_path / "www" / "css" / "site.css").read_text() == "h1{}"
+
+    with pytest.raises(ValueError, match="unsafe path"):
+        c.publish({"output_dir": "/gone", "snapshot": {"../evil.txt": base64.b64encode(b"x").decode()}})
+    with pytest.raises(ValueError, match="same run"):
+        c.publish({"output_dir": "/gone"})

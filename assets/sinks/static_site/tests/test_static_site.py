@@ -132,3 +132,23 @@ def test_template_url_and_dagster_materialize(mod, tmp_path, monkeypatch):
     assert result.success
     out = result.output_for_node("blog_site")
     assert out["pages"] == 2 and Path(out["index_path"]).is_file()
+
+
+CHAT = {"graphql_url": "https://acme.dagster.cloud/prod/graphql", "location_name": "bot", "asset_key": "web_answer",
+        "run_tags": {"dagster/priority": 10}, "run_url_base": "https://acme.dagster.cloud/prod",
+        "examples": ["What is an asset?"], "welcome": "Ask me about **Dagster**."}
+
+
+def test_chat_page_and_function_hold_no_token(mod, tmp_path, monkeypatch):
+    monkeypatch.setenv("DAGSTER_API_TOKEN", "secret-token-value")
+    with pytest.raises(ValueError, match="chat block"):
+        _site(mod, tmp_path, site_type="chat")
+    c = _site(mod, tmp_path, site_type="chat", chat=CHAT, site_title="Ask Dagster")
+    out = c.write(now=NOW)
+    assert sorted(out["files"]) == ["api/ask.js", "index.html"]
+    html, js = _read(tmp_path, "index.html"), _read(tmp_path, "api/ask.js")
+    assert 'id="askform"' in html and "What is an asset?" in html and "<strong>Dagster</strong>" in html and "api/ask" in html
+    assert "secret-token-value" not in html + js and "DAGSTER_API_TOKEN" in js
+    cfg = json.loads(js.split("const CFG = ", 1)[1].split(";\n", 1)[0])
+    assert cfg["asset_key"] == ["web_answer"] and cfg["run_tags"] == {"dagster/priority": "10", "dagster/isolation": "disabled"}
+    assert cfg["in_process"] is True and cfg["graphql_url"].endswith("/graphql")

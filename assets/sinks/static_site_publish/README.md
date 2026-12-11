@@ -9,7 +9,7 @@ Publishes a folder of static files so people can open them in a browser. Usually
 | `azure_blob` | `AZURE_STORAGE_CONNECTION_STRING` | Turn on the storage account's static website; `$web` is the default container. |
 | `github_pages` | `repo`, `GITHUB_TOKEN` (contents: write) | Commits each file to `branch` (default `gh-pages`). Turn on Pages for that branch. |
 | `netlify` | `site_id`, `NETLIFY_AUTH_TOKEN` | Deploys the whole folder as a zip. Each run is one atomic deploy. |
-| `vercel` | `vercel_project`, `VERCEL_TOKEN` (+ `vercel_team_id` for team projects) | One deployment per run with the whole folder: production by default, or a preview with `vercel_production: false`. Vercel creates the project on the first deploy. |
+| `vercel` | `vercel_project`, `VERCEL_TOKEN` (+ `vercel_team_id` for team projects) | One deployment per run with the whole folder: production by default, or a preview with `vercel_production: false`. Vercel creates the project on the first deploy. `vercel_env` sets the project's env vars from Dagster env vars before deploying (secrets for functions such as a `static_site` chat page's `api/ask.js`); `vercel_protection` makes the site require a Vercel login. Vercel is the only target that runs `api/*.js` functions; the others refuse a folder that has them. |
 | `local` | `dest_dir` | Copies the files into a web server's docroot or a mounted share. |
 
 - **Which files:** `only_changed` (default) uploads only the files the upstream wrote this run, e.g. `index.html`, today's archive page and `data.json`. Netlify and Vercel always deploy the whole folder, because each deploy replaces the site.
@@ -79,6 +79,8 @@ See `html_dashboard`'s README for a complete daily stock-dashboard recipe that e
 | `vercel_team_id` | `str` | — | vercel: team ID, when the project belongs to a team. |
 | `vercel_token_env_var` | `str` | `"VERCEL_TOKEN"` | vercel: env var with an access token. |
 | `vercel_production` | `bool` | `true` | vercel: deploy to production (the project's domain); false makes a preview deployment. |
+| `vercel_env` | `Dict[str, str]` | — | vercel: env vars to set on the project before deploying, as {NAME_ON_VERCEL: ENV_VAR_HERE}; each value is read from this run's environment and stored encrypted for production and preview. Use it for a function's secrets… _(full docs in schema.json + component README)_ |
+| `vercel_protection` | `Literal['all', 'previews']` | — | vercel: require Vercel login (your team) to open the site: 'all' deployments including production (needs a plan that allows it) or 'previews' only. Unset leaves the project's setting alone. |
 | `dest_dir` | `str` | — | local: folder to copy into (e.g. a web server's docroot or a mounted share). |
 
 [//]: # (FIELDS:END)

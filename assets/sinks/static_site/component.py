@@ -35,6 +35,35 @@ DEFAULT_COLUMNS = {
 }
 
 
+class ChatConfig(dg.Model):
+    """site_type chat: where the page's /api/ask function launches a Dagster run and reads the answer back."""
+    graphql_url: str = Field(description="Dagster GraphQL endpoint, e.g. https://<org>.dagster.cloud/<deployment>/graphql "
+                                         "(or http://localhost:3000/graphql against dagster dev).")
+    location_name: str = Field(description="Code location that owns the answer asset.")
+    asset_key: str = Field(description="Asset each question materializes, e.g. web_answer. Its prompt reads the question from "
+                                       "the {tag.chat/question} run tag (and earlier turns from {tag.chat/history}).")
+    answer_metadata_key: str = Field(default="final_answer", description="Output-metadata entry on that asset holding the answer "
+                                                                          "(anthropic_agent writes final_answer).")
+    token_env_var: str = Field(default="DAGSTER_API_TOKEN", description="Env var the hosted function reads the Dagster+ API token "
+                                                                        "from (set it on the host, e.g. with static_site_publish vercel_env). "
+                                                                        "Never sent to the browser.",
+                               json_schema_extra={"ui:widget": "env_var"})
+    repository_name: str = Field(default="__repository__", description="Repository name (components projects use __repository__).")
+    job_name: str = Field(default="__ASSET_JOB", description="Job to launch with the asset selected (the implicit asset job by default).")
+    run_tags: Optional[Dict[str, Any]] = Field(default=None, description="Extra run tags, e.g. {dagster/priority: 10}.")
+    non_isolated: bool = Field(default=True, description="Tag runs dagster/isolation: disabled (fast start on the standing code server; "
+                                                        "Dagster+ needs non_isolated_runs enabled).")
+    in_process: bool = Field(default=True, description="Run the steps in one process (in_process executor) for a faster reply.")
+    run_url_base: Optional[str] = Field(default=None, description="Dagster UI base URL, e.g. https://<org>.dagster.cloud/<deployment>: "
+                                                                  "each answer links to its run.")
+    examples: Optional[List[str]] = Field(default=None, description="Suggested questions shown as buttons.")
+    placeholder: str = Field(default="Ask a question…", description="Input placeholder.")
+    welcome: Optional[str] = Field(default=None, description="First assistant message (markdown).")
+    max_question_chars: int = Field(default=1000, description="Longest question accepted.")
+    history_turns: int = Field(default=4, description="Earlier turns sent with a follow-up (0 = each question stands alone).")
+    timeout_seconds: int = Field(default=240, description="How long the page waits for a run before giving up.")
+
+
 class NavLink(dg.Model):
     label: str = Field(description="Link text.")
     href: str = Field(description="URL or relative path.")
@@ -257,14 +286,16 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
     """Build a static website (blog, directory, landing page, changelog or map) from data with a fixed, styled template."""
 
     asset_name: str = Field(description="Name of the asset this component creates.")
-    site_type: Literal["blog", "directory", "landing", "changelog", "map"] = Field(
-        description="blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS) or map (Leaflet).")
+    site_type: Literal["blog", "directory", "landing", "changelog", "map", "chat"] = Field(
+        description="blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS), "
+                    "map (Leaflet) or chat (a chat page whose api/ask function launches a Dagster run per question; host on Vercel).")
     output_dir: str = Field(description="Folder to write the site into (index.html, pages, feed.xml, sitemap.xml, data.json).")
     upstream_asset_key: Optional[str] = Field(
         default=None, description="DataFrame (or list of dicts) with one row per post / item / change / point.")
     content_asset_key: Optional[str] = Field(
         default=None, description="Document asset (dict / JSON / agentic_pipeline op: extract): landing page content, posts, entries, "
                                   "points, or intro text. Shapes are in the README.")
+    chat: Optional[ChatConfig] = Field(default=None, description="site_type chat: the Dagster run each question launches.")
     columns: Optional[Dict[str, str]] = Field(
         default=None, description="Map page fields to your column names, e.g. {title: name, image: photo_url, lat: latitude}. "
                                   "Fields: title, subtitle, summary, body, image, url, date, author, tags, badge, score, slug, lat, lon, color, version, type, text.")
@@ -304,7 +335,12 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
 
     @model_validator(mode="after")
     def _check(self):
-        if not (self.upstream_asset_key or self.content_asset_key):
+        if self.site_type == "chat":
+            if not self.chat:
+                raise ValueError("site_type chat needs a chat block (graphql_url, location_name, asset_key)")
+            if not re.match(r"^https?://", self.chat.graphql_url):
+                raise ValueError("chat.graphql_url must be an http(s) URL")
+        elif not (self.upstream_asset_key or self.content_asset_key):
             raise ValueError("set upstream_asset_key (rows) and/or content_asset_key (document)")
         if self.template_url and not self.template_url.startswith("https://"):
             raise ValueError("template_url must be an https:// URL")
@@ -484,6 +520,12 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             entries = self._entries(recs, doc)
             pages.append(("index.html", {**common, "kind": "changelog", "page": page, "entries": entries, "root": ""}))
             data["entries"] = entries
+        elif self.site_type == "chat":
+            ch = self.chat
+            pages.append(("index.html", {**common, "kind": "chat", "page": page, "root": "",
+                                         "chat": {"examples": ch.examples or [], "placeholder": ch.placeholder, "welcome": doc.get("welcome") or ch.welcome,
+                                                  "timeout_seconds": ch.timeout_seconds, "history_turns": ch.history_turns,
+                                                  "max_question_chars": ch.max_question_chars}}))
         else:  # map
             doc_points = doc.get("points") if isinstance(doc.get("points"), list) else []
             points = [p for p in (self._point(r) for r in recs + doc_points) if p]
@@ -547,11 +589,27 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             base = self.base_url.rstrip("/") + "/"
             urls = "".join(f"<url><loc>{_html.escape(base + rel)}</loc></url>" for rel, _ in built["pages"])
             put("sitemap.xml", f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>\n')
-        put("data.json", json.dumps(built["data"], indent=2, default=str))
+        if self.site_type == "chat":
+            put("api/ask.js", self.chat_function())
+        else:
+            put("data.json", json.dumps(built["data"], indent=2, default=str))
         if self.site_type == "blog" and self.keep_posts:
             put("posts.json", json.dumps(built["posts"], indent=2, default=str))
         return {"output_dir": os.path.abspath(self.output_dir), "index_path": os.path.abspath(os.path.join(self.output_dir, "index.html")),
                 "files": files, "pages": len(built["pages"])}
+
+    def chat_function(self) -> str:
+        """api/ask.js for site_type chat: the only piece that holds the Dagster token (from its host's env)."""
+        ch = self.chat
+        tags = {str(k): str(v) for k, v in (ch.run_tags or {}).items()}
+        if ch.non_isolated:
+            tags["dagster/isolation"] = "disabled"
+        cfg = {"graphql_url": ch.graphql_url, "location_name": ch.location_name, "repository_name": ch.repository_name,
+               "job_name": ch.job_name, "asset_key": dg.AssetKey.from_user_string(ch.asset_key).path,
+               "answer_metadata_key": ch.answer_metadata_key, "token_env_var": ch.token_env_var, "run_tags": tags,
+               "in_process": ch.in_process, "run_url_base": ch.run_url_base, "max_question_chars": ch.max_question_chars,
+               "history_turns": ch.history_turns, "max_history_chars": 3000}
+        return CHAT_FUNCTION_JS.replace("__CONFIG__", json.dumps(cfg, indent=2))
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         component = self
@@ -583,7 +641,7 @@ SITE_TEMPLATE = r"""<!DOCTYPE html>
     Context: site{title,tagline,nav,footer,logo_url,base_url} kind page{title,description} theme theme_toggle accent colors
     font_family custom_css preview_banner root (relative path to the site root, "" or "../")
     kind = blog_index (posts) | article (post, prev, next) | directory (items, filters, sort_options, intro) | detail (item)
-         | landing (doc) | changelog (entries, intro) | map (points, intro). -#}
+         | landing (doc) | changelog (entries, intro) | map (points, intro) | chat (chat{examples,placeholder,welcome,...}, intro). -#}
 {%- set themes = {
   "light": {"bg": "#ffffff", "surface": "#f8fafc", "card": "#ffffff", "border": "#e2e8f0", "text": "#0f172a", "muted": "#64748b"},
   "dark": {"bg": "#0b0f17", "surface": "#111723", "card": "#141b29", "border": "#232c3d", "text": "#e6e9ef", "muted": "#8f99ad"}
@@ -689,6 +747,18 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 .plist{max-height:560px;overflow:auto;display:flex;flex-direction:column;gap:10px}.pitem{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px 14px;cursor:pointer}
 .pitem:hover{border-color:var(--accent)}.pitem h3{font-size:15.5px;margin:0 0 3px}.pitem p{margin:0;font-size:13.5px;color:var(--muted)}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--accent);margin-right:6px}
+.chatwrap{max-width:820px;margin:0 auto;padding:0 22px 40px;display:flex;flex-direction:column;min-height:calc(100vh - 170px)}
+.chatwrap .page-head{padding:40px 0 18px}.chatlog{flex:1;display:flex;flex-direction:column;gap:14px;padding:6px 0 20px}
+.msg{max-width:88%;padding:12px 16px;border-radius:16px;border:1px solid var(--border);background:var(--card);font-size:15.5px;line-height:1.6;overflow-wrap:anywhere}
+.msg.user{align-self:flex-end;background:var(--accent);border-color:var(--accent);color:#fff;white-space:pre-wrap}
+.msg.bot p{margin:0 0 10px}.msg.bot p:last-child{margin:0}.msg.bot ul,.msg.bot ol{margin:0 0 10px;padding-left:22px}
+.msg.bot pre{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 12px;overflow:auto;font-size:13.5px}
+.msg.bot code{background:var(--surface);border-radius:5px;padding:1px 5px;font-size:.9em}.msg.bot pre code{background:none;padding:0}
+.msg.bot h3,.msg.bot h4{font-size:16px;margin:12px 0 6px}.msg .meta{margin-top:8px;font-size:12.5px;color:var(--muted)}
+.msg.err{border-color:#fca5a5;background:#fef2f2;color:#991b1b}.thinking{color:var(--muted);font-style:italic}
+.examples{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.askbar{position:sticky;bottom:0;background:var(--bg);padding:12px 0 6px;display:flex;gap:10px;align-items:flex-end;border-top:1px solid var(--border)}
+.askbar textarea{flex:1;min-height:48px;max-height:180px;resize:vertical;padding:12px 14px;border-radius:12px;border:1px solid var(--border);background:var(--card);color:var(--text);font:inherit;font-size:15.5px}
 .site-foot{border-top:1px solid var(--border);padding:28px 0 40px;color:var(--muted);font-size:14px}.site-foot .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
 {{ (custom_css or "")|safe }}
 </style>
@@ -811,6 +881,15 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
   </div>
   <script type="application/json" id="points">{{ points|json }}</script>
 </div>
+{% elif kind == "chat" %}
+<div class="chatwrap">
+  <div class="page-head">{% if site.tagline %}<div class="eyebrow">{{ site.tagline }}</div>{% endif %}<h1>{{ page.title or site.title }}</h1>{% if intro %}<div class="lede">{{ intro|rich }}</div>{% endif %}</div>
+  <div class="chatlog" id="chatlog" aria-live="polite">{% if chat.welcome %}<div class="msg bot">{{ chat.welcome|md }}</div>{% endif %}</div>
+  {% if chat.examples %}<div class="examples" id="examples">{% for q in chat.examples %}<button type="button" class="chip" data-q="{{ q }}">{{ q }}</button>{% endfor %}</div>{% endif %}
+  <form class="askbar" id="askform"><textarea id="q" rows="1" maxlength="{{ chat.max_question_chars }}" placeholder="{{ chat.placeholder }}" aria-label="Your question"></textarea>
+    <button class="btn" type="submit" id="askbtn">Ask</button></form>
+  <script type="application/json" id="chatcfg">{{ chat|json }}</script>
+</div>
 {% endif %}
 </main>
 <footer class="site-foot"><div class="wrap"><div>{% if site.footer %}{{ site.footer|rich }}{% else %}&copy; {{ site.title }}{% endif %}</div>{% if generated_at %}<div>Updated {{ generated_at }}</div>{% endif %}</div></footer>
@@ -884,5 +963,159 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 })();
 </script>
 {% endif %}
+{% if kind == "chat" %}
+<script>
+(function () {
+  var cfg = JSON.parse(document.getElementById("chatcfg").textContent);
+  var log = document.getElementById("chatlog"), form = document.getElementById("askform"), box = document.getElementById("q"), btn = document.getElementById("askbtn");
+  var api = "{{ r }}api/ask", history = [], busy = false;
+  function esc(t) { return String(t).replace(/[&<>"']/g, function (ch) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[ch]; }); }
+  function safeUrl(u) { return /^https?:\/\//i.test(u) ? u : null; }
+  function inline(t) {
+    var codes = [];
+    t = t.replace(/`([^`]+)`/g, function (_, c) { codes.push(c); return "\u0000" + (codes.length - 1) + "\u0000"; });
+    t = esc(t);
+    t = t.replace(/&lt;(https?:\/\/[^|&]+)\|([^&]+)&gt;/g, function (m, u, label) { return '<a href="' + u + '" target="_blank" rel="noopener">' + label + "</a>"; });
+    t = t.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, function (m, label, u) { var s = safeUrl(u.replace(/&amp;/g, "&")); return s ? '<a href="' + esc(s) + '" target="_blank" rel="noopener">' + label + "</a>" : label; });
+    t = t.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, function (m, pre, u) { return pre + '<a href="' + u + '" target="_blank" rel="noopener">' + u + "</a>"; });
+    t = t.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<strong>$2</strong>").replace(/(^|\W)_([^_\n]+)_(?=\W|$)/g, "$1<em>$2</em>");
+    return t.replace(/\u0000(\d+)\u0000/g, function (_, i) { return "<code>" + esc(codes[+i]) + "</code>"; });
+  }
+  function md(text) {
+    var out = [], lines = String(text || "").replace(/\r/g, "").split("\n"), i = 0, para = [], list = null;
+    function flush() { if (para.length) { out.push("<p>" + inline(para.join(" ")) + "</p>"); para = []; } if (list) { out.push("<" + list.t + ">" + list.items.map(function (x) { return "<li>" + inline(x) + "</li>"; }).join("") + "</" + list.t + ">"); list = null; } }
+    while (i < lines.length) {
+      var l = lines[i];
+      if (/^```/.test(l)) { flush(); var code = []; i++; while (i < lines.length && !/^```/.test(lines[i])) code.push(lines[i++]); out.push("<pre><code>" + esc(code.join("\n")) + "</code></pre>"); i++; continue; }
+      var h = l.match(/^(#{1,4})\s+(.*)/), ul = l.match(/^\s*[-*•]\s+(.*)/), ol = l.match(/^\s*\d+[.)]\s+(.*)/);
+      if (h) { flush(); out.push("<h4>" + inline(h[2]) + "</h4>"); }
+      else if (ul || ol) { var t = ul ? "ul" : "ol"; if (para.length) { out.push("<p>" + inline(para.join(" ")) + "</p>"); para = []; } if (!list || list.t !== t) { if (list) flush(); list = {t: t, items: []}; } list.items.push((ul || ol)[1]); }
+      else if (!l.trim()) flush();
+      else { if (list) flush(); para.push(l.trim()); }
+      i++;
+    }
+    flush(); return out.join("");
+  }
+  function add(cls, html) { var d = document.createElement("div"); d.className = "msg " + cls; d.innerHTML = html; log.appendChild(d); d.scrollIntoView({block: "end", behavior: "smooth"}); return d; }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  async function ask(q) {
+    if (busy || !q.trim()) return; busy = true; btn.disabled = true; box.value = "";
+    add("user", esc(q));
+    var bot = add("bot", '<span class="thinking">Starting a Dagster run…</span>'), t0 = Date.now();
+    try {
+      var r = await fetch(api, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({question: q, history: history.slice(-cfg.history_turns)})});
+      var j = await r.json().catch(function () { return {error: "HTTP " + r.status}; });
+      if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+      var runId = j.run_id, status = "QUEUED", res = {};
+      while (Date.now() - t0 < cfg.timeout_seconds * 1000) {
+        await sleep(1500);
+        var g = await fetch(api + "?run_id=" + encodeURIComponent(runId));
+        res = await g.json().catch(function () { return {}; });
+        status = res.status || status;
+        bot.innerHTML = '<span class="thinking">' + ({QUEUED: "Queued", NOT_STARTED: "Queued", STARTING: "Starting", STARTED: "Thinking"}[status] || "Working") + "… " + Math.round((Date.now() - t0) / 1000) + "s</span>";
+        if (["SUCCESS", "FAILURE", "CANCELED"].indexOf(status) !== -1) break;
+      }
+      var link = res.run_url ? ' · <a href="' + esc(res.run_url) + '" target="_blank" rel="noopener">Dagster run</a>' : "";
+      var took = Math.round((Date.now() - t0) / 1000) + "s";
+      if (status === "SUCCESS" && res.answer) { bot.innerHTML = md(res.answer) + '<div class="meta">Answered in ' + took + link + "</div>"; history.push({q: q, a: res.answer}); }
+      else if (status === "SUCCESS" || status === "FAILURE" || status === "CANCELED") { bot.className = "msg err"; bot.innerHTML = "The run " + (status === "SUCCESS" ? "finished without an answer" : "ended: " + status.toLowerCase()) + "." + link; }
+      else { bot.className = "msg err"; bot.innerHTML = "No answer after " + cfg.timeout_seconds + "s; the run may still be queued." + link; }
+    } catch (e) {
+      bot.className = "msg err"; bot.textContent = "Couldn't ask: " + e.message + (location.protocol === "file:" ? " (open the hosted site: the api/ask function runs on the host)" : "");
+    }
+    busy = false; btn.disabled = false; box.focus();
+  }
+  form.addEventListener("submit", function (e) { e.preventDefault(); ask(box.value); });
+  box.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(box.value); } });
+  var ex = document.getElementById("examples");
+  if (ex) ex.addEventListener("click", function (e) { var b = e.target.closest("[data-q]"); if (b) ask(b.getAttribute("data-q")); });
+})();
+</script>
+{% endif %}
 </body>
 </html>"""
+
+
+CHAT_FUNCTION_JS = r"""// api/ask.js -- written by the static_site component (site_type: chat). A Vercel serverless function (Node 18+).
+// POST {question, history}  -> launches one Dagster run of the configured asset, returns {run_id}.
+// GET  ?run_id=...          -> {status, answer, run_url} for a run this page launched.
+// The Dagster+ API token comes from the host's env (CFG.token_env_var) and never reaches the browser;
+// the function can only launch the one asset below, with the question as a run tag.
+const CFG = __CONFIG__;
+
+const LAUNCH = `mutation Launch($p: ExecutionParams!) { launchRun(executionParams: $p) { __typename
+  ... on LaunchRunSuccess { run { runId } }
+  ... on RunConfigValidationInvalid { errors { message } }
+  ... on Error { message } } }`;
+const RUN = `query Run($id: ID!) { runOrError(runId: $id) { __typename
+  ... on Run { status tags { key value } assetMaterializations { assetKey { path }
+    metadataEntries { label __typename ... on MarkdownMetadataEntry { mdStr } ... on TextMetadataEntry { text } } } }
+  ... on Error { message } } }`;
+
+async function gql(query, variables) {
+  const headers = { "Content-Type": "application/json" };
+  const token = process.env[CFG.token_env_var];
+  if (token) headers["Dagster-Cloud-Api-Token"] = token;
+  const r = await fetch(CFG.graphql_url, { method: "POST", headers, body: JSON.stringify({ query, variables }) });
+  const text = await r.text();
+  let body;
+  try { body = JSON.parse(text); } catch (e) { throw new Error(`Dagster API HTTP ${r.status}: ${text.slice(0, 200)}`); }
+  if (body.errors && body.errors.length) throw new Error(body.errors[0].message);
+  return body.data;
+}
+
+function readBody(req) {
+  if (req.body && typeof req.body === "object") return req.body;
+  try { return JSON.parse(req.body || "{}"); } catch (e) { return {}; }
+}
+
+async function launch(body) {
+  const question = String(body.question || "").trim();
+  if (!question) return [400, { error: "Ask a question." }];
+  if (question.length > CFG.max_question_chars) return [400, { error: `Keep questions under ${CFG.max_question_chars} characters.` }];
+  const turns = Array.isArray(body.history) && CFG.history_turns > 0 ? body.history.slice(-CFG.history_turns) : [];
+  let history = turns.map((t) => `Q: ${String((t && t.q) || "")}\nA: ${String((t && t.a) || "")}`).join("\n\n");
+  if (history.length > CFG.max_history_chars) history = history.slice(-CFG.max_history_chars);
+  const tags = Object.assign({}, CFG.run_tags, { "chat/question": question, "chat/history": history || "(none)", "chat/source": "web" });
+  const p = {
+    selector: { repositoryLocationName: CFG.location_name, repositoryName: CFG.repository_name, jobName: CFG.job_name,
+                assetSelection: [{ path: CFG.asset_key }] },
+    runConfigData: CFG.in_process ? { execution: { config: { in_process: {} } } } : {},
+    executionMetadata: { tags: Object.entries(tags).map(([key, value]) => ({ key, value: String(value) })) },
+  };
+  const r = (await gql(LAUNCH, { p })).launchRun;
+  if (r.__typename !== "LaunchRunSuccess") {
+    const msg = r.message || (r.errors || []).map((e) => e.message).join("; ") || r.__typename;
+    return [502, { error: `Dagster refused the run: ${msg}` }];
+  }
+  return [200, { run_id: r.run.runId }];
+}
+
+async function result(runId) {
+  if (!/^[0-9a-f-]{36}$/.test(runId)) return [400, { error: "bad run_id" }];
+  const run = (await gql(RUN, { id: runId })).runOrError;
+  if (run.__typename !== "Run" || !run.tags.some((t) => t.key === "chat/source" && t.value === "web")) return [404, { error: "not found" }];
+  const key = CFG.asset_key.join("/");
+  const mat = run.assetMaterializations.find((m) => m.assetKey.path.join("/") === key);
+  const entry = mat && mat.metadataEntries.find((e) => e.label === CFG.answer_metadata_key);
+  const answer = entry ? (entry.mdStr != null ? entry.mdStr : entry.text != null ? entry.text : null) : null;
+  const run_url = CFG.run_url_base ? CFG.run_url_base.replace(/\/$/, "") + "/runs/" + runId : null;
+  return [200, { status: run.status, answer, run_url }];
+}
+
+async function handler(req, res) {
+  res.setHeader("Cache-Control", "no-store");
+  try {
+    let out;
+    if (req.method === "POST") out = await launch(readBody(req));
+    else if (req.method === "GET") out = await result(String((req.query || {}).run_id || ""));
+    else { res.setHeader("Allow", "GET, POST"); out = [405, { error: "method not allowed" }]; }
+    res.status(out[0]).json(out[1]);
+  } catch (e) {
+    res.status(502).json({ error: String((e && e.message) || e).slice(0, 300) });
+  }
+}
+
+module.exports = handler;
+module.exports.CFG = CFG;
+"""

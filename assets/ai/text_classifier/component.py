@@ -315,6 +315,24 @@ def _str_list_item(v):
 _StrList = Annotated[List[str], BeforeValidator(_str_list_item)]
 
 
+_CURRENT_CLAUDE = __import__("re").compile(r"claude-(fable|mythos|opus-5|sonnet-5|haiku-5|opus-4-[78])")
+
+
+def _drop_unsupported_sampling(create_fn, kwargs: dict) -> dict:
+    """Remove temperature/top_p/top_k where they would fail: Anthropic SDK 2.x (API version 2026-10-21) no longer
+    accepts them, and current Claude models (Fable, Mythos, Opus 5.x / 4.7 / 4.8, Sonnet 5.x, Haiku 5.x) reject
+    them with a 400. Older models on an older SDK still get them."""
+    import inspect
+    try:
+        accepted = inspect.signature(create_fn).parameters
+    except (TypeError, ValueError):
+        accepted = {}
+    current = bool(_CURRENT_CLAUDE.search(str(kwargs.get("model", ""))))
+    for k in ("temperature", "top_p", "top_k"):
+        if k in kwargs and (kwargs[k] is None or current or (accepted and k not in accepted)):
+            kwargs.pop(k)
+    return kwargs
+
 
 class TextClassifierComponent(Component, Model, Resolvable):
     """Component for classifying text with LLMs.
@@ -364,7 +382,7 @@ class TextClassifierComponent(Component, Model, Resolvable):
     include_confidence: bool = Field(default=True, description="Include confidence scores")
     include_reasoning: bool = Field(default=False, description="Include reasoning")
     api_key: Optional[str] = Field(default=None, description="API key with ${VAR_NAME} syntax")
-    temperature: float = Field(default=0.1, description="Temperature (low for consistency)")
+    temperature: float = Field(default=0.1, description="Temperature (low for consistency). With Anthropic, ignored on current Claude models (Fable, Opus 5.x / 4.7 / 4.8, Sonnet 5.x, Haiku 5.x) and by Anthropic SDK 2.x, which reject sampling parameters.")
     description: Optional[str] = Field(default=None, description="Asset description")
     group_name: Optional[str] = Field(default=None, description="Asset group")
     partition_type: Optional[str] = Field(
@@ -723,12 +741,12 @@ group_name=group_name,
                 elif provider == "anthropic":
                     import anthropic
                     client = anthropic.Anthropic(api_key=expanded_api_key)
-                    message = client.messages.create(
+                    message = client.messages.create(**_drop_unsupported_sampling(client.messages.create, dict(
                         model=model,
                         max_tokens=1024,
                         temperature=temperature,
                         messages=[{"role": "user", "content": prompt}]
-                    )
+                    )))
                     return json.loads(message.content[0].text)
                 else:
                     raise ValueError(f"Unsupported provider: {provider}")

@@ -122,6 +122,25 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+_CURRENT_CLAUDE = __import__("re").compile(r"claude-(fable|mythos|opus-5|sonnet-5|haiku-5|opus-4-[78])")
+
+
+def _drop_unsupported_sampling(create_fn, kwargs: dict) -> dict:
+    """Remove temperature/top_p/top_k where they would fail: Anthropic SDK 2.x (API version 2026-10-21) no longer
+    accepts them, and current Claude models (Fable, Mythos, Opus 5.x / 4.7 / 4.8, Sonnet 5.x, Haiku 5.x) reject
+    them with a 400. Older models on an older SDK still get them."""
+    import inspect
+    try:
+        accepted = inspect.signature(create_fn).parameters
+    except (TypeError, ValueError):
+        accepted = {}
+    current = bool(_CURRENT_CLAUDE.search(str(kwargs.get("model", ""))))
+    for k in ("temperature", "top_p", "top_k"):
+        if k in kwargs and (kwargs[k] is None or current or (accepted and k not in accepted)):
+            kwargs.pop(k)
+    return kwargs
+
+
 class VantaEvidenceResponseAgentComponent(dg.Component, dg.Model, dg.Resolvable):
     """Draft evidence responses for Vanta controls with an LLM.
 
@@ -168,7 +187,7 @@ class VantaEvidenceResponseAgentComponent(dg.Component, dg.Model, dg.Resolvable)
         json_schema_extra={"ui:widget": "env_var"},
     )
 
-    temperature: float = Field(default=0.2, description="Sampling temperature (low = more deterministic)")
+    temperature: float = Field(default=0.2, description="Sampling temperature (low = more deterministic). With Anthropic, ignored on current Claude models (Fable, Opus 5.x / 4.7 / 4.8, Sonnet 5.x, Haiku 5.x) and by Anthropic SDK 2.x, which reject sampling parameters.")
 
     max_tokens: int = Field(default=800, description="Max tokens per response")
 
@@ -297,13 +316,13 @@ class VantaEvidenceResponseAgentComponent(dg.Component, dg.Model, dg.Resolvable)
                 client = anthropic.Anthropic(api_key=api_key)
 
                 def _call(system: str, user: str) -> str:
-                    resp = client.messages.create(
+                    resp = client.messages.create(**_drop_unsupported_sampling(client.messages.create, dict(
                         model=_self.model,
                         max_tokens=_self.max_tokens,
                         temperature=_self.temperature,
                         system=system,
                         messages=[{"role": "user", "content": user}],
-                    )
+                    )))
                     return resp.content[0].text if resp.content else ""
 
             else:

@@ -288,3 +288,47 @@ console.log(JSON.stringify({exposed, headers: a.expandHeaders({Authorization: "B
     assert out["exposed"] == ["list_prs", "get_pr", "peek_queue", "frobnicate(hint)", "merge_pr(read_only off)"]
     assert out["headers"] == {"Authorization": "Bearer abc", "Plain": "v"}
     assert out["missing"] == "NOT_SET_XYZ is not set on the host"
+
+
+def test_chart_helpers_work_on_any_tool_output(mod, tmp_path):
+    """parseRecords finds the records in any JSON shape; charts bucket by time (with from/to) or count per category."""
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    files = _mcp_site(mod, tmp_path, [{"name": "svc", "url": "https://x.example/mcp"}], charts=True).direct_chat_files()
+    fn = tmp_path / "fn"
+    for k, v in files.items():
+        (fn / k).parent.mkdir(parents=True, exist_ok=True)
+        (fn / k).write_text(v, encoding="utf-8")
+    script = r"""
+const a = require("./api/_agent.js");
+const runs = {data: {runs: {results: [
+  {runId: "a", job: {name: "etl"}, status: "FAILURE", startTime: 1767225600, credits: 2},
+  {runId: "b", job: {name: "etl"}, status: "FAILURE", startTime: 1767312000, credits: 3},
+  {runId: "c", job: {name: "ml"},  status: "SUCCESS", startTime: 1767312000, credits: 1},
+  {runId: "d", job: {name: "ml"},  status: "FAILURE", startTime: 1767484800, credits: 4}], cursor: "next-123"}}};
+const p = a.parseRecords(JSON.stringify(runs));
+const daily = a.bucketRecords(p.records, "startTime", "job.name", "day", null, {status: "FAILURE"});
+const byJob = a.categoryCounts(p.records, "job.name", null, null, {status: "FAILURE"});
+const credits = a.categoryCounts(p.records, "job.name", null, "credits");
+const issues = [{number: 1, created_at: "2025-12-30T10:00:00Z", labels: [{name: "bug"}, {name: "ui"}]},
+                {number: 2, created_at: "2026-01-02T10:00:00Z", labels: [{name: "bug"}]},
+                {number: 3, created_at: "2026-02-20T10:00:00Z", labels: []}];
+const monthly = a.bucketRecords(issues, "created_at", null, "month", null, null, "2026-01-01", "2026-03-31");
+const labels = a.categoryCounts(issues, "labels.name");
+const text = "header line\n" + JSON.stringify([{id: 7, x: 1}]);
+console.log(JSON.stringify({n: p.records.length, cursor: a.findCursor(p.docs), daily, byJob, credits, monthly, labels,
+                            loose: a.parseRecords(text).records.length}));
+"""
+    out = json.loads(subprocess.run([node, "-e", script], cwd=fn, capture_output=True, text=True, check=True).stdout)
+    assert out["n"] == 4 and out["cursor"] == "next-123"
+    assert out["daily"]["labels"] == ["2026-01-01", "2026-01-02", "2026-01-03", "2026-01-04"]  # the empty day is 0
+    assert {s["name"]: s["values"] for s in out["daily"]["series"]} == {"etl": [1, 1, 0, 0], "ml": [0, 0, 0, 1]}
+    assert out["byJob"] == {"labels": ["etl", "ml"], "series": [{"name": "count", "values": [2, 1]}]}
+    assert out["credits"]["labels"] == ["etl", "ml"] and out["credits"]["series"][0]["values"] == [5, 5]
+    assert out["monthly"] == {"labels": ["2026-01", "2026-02", "2026-03"], "series": [{"name": "count", "values": [1, 1, 0]}]}
+    assert out["labels"]["labels"][0] == "bug" and out["labels"]["series"][0]["values"][0] == 2
+    assert out["loose"] == 1

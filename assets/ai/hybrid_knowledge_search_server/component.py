@@ -1519,11 +1519,29 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
     def _graph_only_chunk_is_quarantined(self, chunk_id: str) -> bool:
         """Point-checks whether a chunk that reached this result purely through graph
         expansion (never passed through _vector_search's own quarantine filter) is itself
-        quarantined. Only chromadb supports a cheap point lookup by id today (same scope as
-        _backfill_metadata_from_chromadb) -- for every other vector provider this returns False,
+        quarantined. chromadb and pgvector support a cheap point lookup by id -- for every
+        other vector provider this returns False,
         a documented limitation, not a silent false negative dressed up as a pass."""
         vcfg = self._vector_cfg()
-        if vcfg["provider"] != "chromadb" or not vcfg["collection_name"]:
+        if not vcfg["collection_name"]:
+            return False
+        if vcfg["provider"] == "pgvector":
+            try:
+                import psycopg
+                from psycopg import sql
+                url = os.environ.get(vcfg["api_key_env_var"] or "DATABASE_URL")
+                if not url:
+                    return False
+                with psycopg.connect(url) as conn:
+                    row = conn.execute(
+                        sql.SQL("SELECT (metadata->>'feedback_quarantined') = 'true' FROM {} WHERE chunk_id = %s")
+                        .format(sql.Identifier(*vcfg["collection_name"].split("."))),
+                        (chunk_id,),
+                    ).fetchone()
+                return bool(row and row[0])
+            except Exception:  # noqa: BLE001 -- best-effort only, never fail search() over this
+                return False
+        if vcfg["provider"] != "chromadb":
             return False
         try:
             import chromadb

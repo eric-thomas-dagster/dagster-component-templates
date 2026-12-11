@@ -83,13 +83,13 @@ search never runs to apply its own cap); `max_results` (default 50) is a
 hard ceiling no call can exceed. Every other result (`triples`, entity
 search, neighbors, ...) is capped by `max_results` alone.
 
-## Closed-loop receipts (`receipts_db_path`)
+## Closed-loop receipts (`receipts_db_path` or `receipts_sql_url_env_var`)
 
 Without this, a knowledge base built with `context_engineering_pipeline`'s `receipts:`
 policy learns nothing when agents reach it through this search server -- only the generated
 FastMCP gateway and `rag_pipeline` ever called `record_retrieval`.
 
-Set `receipts_db_path` to a SQLite file path and:
+Set `receipts_db_path` to a SQLite file path, or (on Dagster+ Serverless/Hybrid, where a local file is lost between runs) `receipts_sql_url_env_var` / `receipts_sql_connection` to keep receipts in Postgres, Snowflake or any SQLAlchemy database, and:
 - `search` records a retrieval receipt per call that has a vector component (`mode: vector` or
   `hybrid`) for its vector-sourced passages (chunk ids and scores only -- never the query or
   chunk text) and returns `receipt_id`. `mode: graph` alone records nothing (no ranked vector
@@ -99,10 +99,9 @@ Set `receipts_db_path` to a SQLite file path and:
   `receipts_db_path` is set -- **and from graph-expanded results too**: a chunk reached purely
   through a graph hop (never a vector hit for that particular query) is point-checked against
   the same `feedback_quarantined` metadata before being returned, so it can't resurface just by
-  being graph-adjacent to something relevant. This point check only works for `provider:
-  chromadb` today (same scope as the existing text-backfill-from-chromadb path below) -- for
-  every other vector provider a graph-only chunk's quarantine status isn't checked, a real,
-  documented limitation rather than a silent gap.
+  being graph-adjacent to something relevant. This point check works for `provider: chromadb`
+  and `provider: pgvector`; for every other vector provider a graph-only chunk's quarantine
+  status isn't checked, a documented limitation rather than a silent gap.
 - A new `record_feedback(receipt_id, signal, user_id?)` tool is exposed. `signal` is one of
   `thumbs_up`, `thumbs_down`, `accepted`, `edited`, `escalated`, `reopened`, `closed_won`,
   `closed_lost`, `reformulated`. `user_id`, if given, becomes the outcome's `outcome_ref`: a
@@ -119,10 +118,11 @@ inside this server's own stdio MCP subprocess (`python -m <this module>`, launch
 environment variables), which has no Dagster `context.resources` to resolve a resource key
 from. `receipts_db_path` is read directly by that subprocess (via
 `HYBRID_KG_SEARCH_RECEIPTS_DB_PATH` when launched through `mcp_server_resource_key`) using a
-small, self-contained SQLite writer -- not the full multi-backend `ContextReceiptStore` (no
-bigquery/sql backends, no usage sensor, no rerank priors here). Point a real
-`ContextReceiptStoreComponent(backend="sqlite", database_path=<same path>)` resource at the
-SAME file elsewhere in your project to read these receipts back. See
+small, self-contained writer (SQLite, or SQL through `receipts_sql_url_env_var`), not the full
+`ContextReceiptStore` (no usage sensor, no rerank priors here). To read the receipts back (for
+example from `context_engineering_pipeline`'s `receipts:`), register a `ContextReceiptStoreComponent`
+on the SAME storage: `backend: sqlite, database_path: <same path>`, or `backend: sql` with the same
+URL env var, `sql_schema` and `sql_table_prefix`. See
 `knowledge_search_server`'s own README for the same mechanism in more detail.
 
 Outcomes recorded via `record_feedback` are real-time, in-session feedback. For outcomes that

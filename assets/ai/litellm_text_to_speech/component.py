@@ -135,10 +135,11 @@ class LitellmTextToSpeechComponent(Component, Model, Resolvable):
     upstream_asset_key: Union[str, List[str]] = Field(description="Upstream DataFrame asset key.")
 
     model_id: str = Field(
+        default="openai/tts-1",
         alias="model",
         description=(
             "LiteLLM model id. e.g. `openai/tts-1`, `openai/tts-1-hd`, "
-            "`elevenlabs/eleven_multilingual_v2`, `azure/<deployment>`."
+            "`elevenlabs/eleven_multilingual_v2`, `azure/<deployment>`. Default `openai/tts-1`."
         ),
     )
     api_key_env_var: str = Field(description="Env var holding the API key for the selected provider.", json_schema_extra={"ui:widget": "env_var"})

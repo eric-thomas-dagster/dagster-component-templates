@@ -36,7 +36,6 @@ Set the matching `api_key_env_var` (`OPENAI_API_KEY`, `ELEVENLABS_API_KEY`, `AZU
 |---|---|---|
 | `asset_name` | `str` | Output asset name. |
 | `upstream_asset_key` | `Union[str, List[str]]` | Upstream DataFrame asset key. |
-| `model` | `str` | LiteLLM model id. e.g. `openai/tts-1`, `openai/tts-1-hd`, `elevenlabs/eleven_multilingual_v2`, `azure/<deployment>`. |
 | `api_key_env_var` | `str` | Env var holding the API key for the selected provider. |
 | `text_column` | `Union[str, int]` | Column containing text to speak. |
 
@@ -80,12 +79,13 @@ Set the matching `api_key_env_var` (`OPENAI_API_KEY`, `ELEVENLABS_API_KEY`, `AZU
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Useful for transient errors like network glitches or rate limits. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. |
 
 ### Source / target
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `model` | `str` | `"openai/tts-1"` | LiteLLM model id. e.g. `openai/tts-1`, `openai/tts-1-hd`, `elevenlabs/eleven_multilingual_v2`, `azure/<deployment>`. Default `openai/tts-1`. |
 | `output_dir` | `str` | `"/tmp/litellm_tts_audio"` | — |
 | `output_filename_template` | `str` | `"{row_index}.mp3"` | Filename template; supports `{<column>}` and `{row_index}`. Extension determines format. |
 | `output_path_column` | `Union[str, int]` | `"audio_path"` | — |

@@ -1,0 +1,10 @@
+type: dagster_community_components.VideoComposeComponent
+attributes:
+  asset_name: release_video
+  upstream_asset_key: release_clips        # veo_video_generation output: storyboard rows + video_path
+  audio_asset_key: release_voiceover       # litellm_text_to_speech output: audio_path per row
+  caption_column: caption
+  aspect_ratio: "9:16"
+  output_dir: out/release_video/site
+  title: This week in Dagster and Prefect
+  group_name: release_video

@@ -87408,6 +87408,55 @@
         "product video",
         "explainer video"
       ]
+    },
+    {
+      "id": "video_compose",
+      "name": "Video Compose",
+      "category": "transforms",
+      "description": "Join per-scene clips (e.g. veo_video_generation), voice-overs (e.g. litellm_text_to_speech) and captions into one H.264/AAC MP4 with ffmpeg, plus an index.html that plays it and lists the storyboard. Each scene is scaled and cropped to 9:16, 16:9 or 1:1, its narration laid over it (holding the last frame if the narration runs long) and its caption burned in with Pillow, so no font file is needed. Returns {output_dir, files, video_path}, the shape static_site_publish takes, so the page can go straight to GitHub Pages. ffmpeg comes from PATH or imageio-ffmpeg's bundled binary, so it works on Dagster+ Serverless.",
+      "path": "assets/transforms/video_compose",
+      "tags": [
+        "video",
+        "ffmpeg",
+        "video editing",
+        "voice-over",
+        "captions",
+        "social",
+        "marketing",
+        "publishing"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/video_compose/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/video_compose/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/video_compose/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/video_compose/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/video_compose/requirements.txt",
+      "unavailable_reason": "pip install pillow (missing in the environment that generated this manifest)",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster>=1.8.0",
+          "pandas>=1.5.0",
+          "pillow>=10.1",
+          "imageio-ffmpeg>=0.5"
+        ]
+      },
+      "icon": "Film",
+      "agent_hints": {
+        "when_to_use": "User wants ONE finished video from several generated scenes: weekly recap or release videos, social clips with voice-over and captions. Joins veo_video_generation clips (video_path) with litellm_text_to_speech narration (audio_asset_key, by position) and burns in captions, then writes video.mp4 + index.html that static_site_publish can push to GitHub Pages.",
+        "pairs_with": [
+          "veo_video_generation",
+          "litellm_text_to_speech",
+          "static_site_publish",
+          "agent_result_to_dataframe"
+        ],
+        "notes": "ffmpeg comes from imageio-ffmpeg, so it runs on Dagster+ Serverless. Rows without a clip are skipped."
+      },
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-11",
+        "evidence": "tests/ in the component dir run real ffmpeg (imageio-ffmpeg) on synthetic clips and tones: scene scaling/cropping, held last frame for long narration, Pillow captions, the concat, index.html/storyboard.json/archive, a voice-over asset joined by position, validation, and a real dg.materialize."
+      }
     }
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",

@@ -92,6 +92,7 @@ from dagster import (
     Output,
     Resolvable,
     asset,
+    get_dagster_logger,
 )
 from pydantic import Field
 
@@ -172,6 +173,8 @@ def _block_to_markdown(block: Dict[str, Any]) -> Optional[str]:
 
 
 NOTION_MAX_RETRIES = 8
+# Waits so far in this process (rate limits + transient errors), reported in the progress logs.
+_RETRY_STATS = {"retries": 0, "seconds": 0.0}
 
 
 def _send(method: str, url: str, **kwargs) -> "requests.Response":
@@ -190,7 +193,15 @@ def _send(method: str, url: str, **kwargs) -> "requests.Response":
             wait = float(retry_after) if retry_after is not None else float(2 ** attempt)
         except ValueError:
             wait = float(2 ** attempt)
-        time.sleep(min(max(wait, 0.5), 60.0))
+        wait = min(max(wait, 0.5), 60.0)
+        _RETRY_STATS["retries"] += 1
+        _RETRY_STATS["seconds"] += wait
+        reason = "rate limited (429)" if resp.status_code == 429 else f"server error {resp.status_code}"
+        get_dagster_logger().warning(
+            f"Notion {reason} on {method.upper()} {url.split('?')[0]}: waiting {wait:.0f}s, retry "
+            f"{attempt + 1}/{NOTION_MAX_RETRIES} ({_RETRY_STATS['retries']} waits, "
+            f"{_RETRY_STATS['seconds']:.0f}s total so far)")
+        time.sleep(wait)
     return resp
 
 
@@ -1137,6 +1148,21 @@ class NotionDocumentsComponent(Component, Model, Resolvable):
 
             rows: List[Dict[str, Any]] = []
             skipped: List[str] = []  # blocks the integration can't read (403/404): skipped, then reported
+            _RETRY_STATS.update(retries=0, seconds=0.0)
+            started = time.monotonic()
+            last_progress = [started]
+
+            def _progress(done: int, total: Optional[int] = None) -> None:
+                """Log every 10 pages or every 60 seconds, so a long walk visibly makes progress."""
+                now = time.monotonic()
+                if done % 10 and now - last_progress[0] < 60 and done != total:
+                    return
+                last_progress[0] = now
+                of = f"/{total}" if total else ""
+                waits = (f"; waited out {_RETRY_STATS['retries']} Notion rate limit(s)/error(s), "
+                         f"{_RETRY_STATS['seconds']:.0f}s" if _RETRY_STATS["retries"] else "")
+                context.log.info(f"Notion progress: {done}{of} page(s) read in {now - started:.0f}s"
+                                 f"{waits}; {len(skipped)} unreadable block(s) skipped")
 
             if database_id:
                 context.log.info(f"Querying Notion database {database_id!r}...")
@@ -1145,6 +1171,7 @@ class NotionDocumentsComponent(Component, Model, Resolvable):
                 for page_obj in page_objs:
                     content, _child_pages, _child_dbs = _render_page_content(page_obj["id"], headers, skipped)
                     rows.append(_row_from_notion_page(page_obj, content))
+                    _progress(len(rows), len(page_objs))
                     time.sleep(rate_limit_delay)
             else:
                 root_ids = [p.strip() for p in root_page_ids.split(",") if p.strip()]
@@ -1159,6 +1186,7 @@ class NotionDocumentsComponent(Component, Model, Resolvable):
                     page_obj = _get_page(page_id, headers)
                     content, child_pages, child_dbs = _render_page_content(page_id, headers, skipped)
                     rows.append(_row_from_notion_page(page_obj, content))
+                    _progress(len(rows))
                     queue.extend(cp for cp in child_pages if cp not in seen)
                     if include_child_databases:
                         for db_id in child_dbs:

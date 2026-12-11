@@ -270,7 +270,7 @@ def test_build_mcp_server_registers_one_tool_per_allowed_name(mod):
     listed = asyncio.run(check())
     assert {t.name for t in listed} == {"get_issue", "create_comment"}
     # free-form passthrough schema -- not flattened kwargs matching the upstream tool's own shape
-    schema = listed[0].input_schema
+    schema = getattr(listed[0], "input_schema", None) or listed[0].inputSchema  # mcp 2.x / 1.x spelling
     assert schema["properties"]["arguments"]["anyOf"][0]["additionalProperties"] is True
 
 

@@ -55153,7 +55153,7 @@
         "pip": [
           "requests>=2.31.0",
           "pyyaml>=6.0.0",
-          "fastmcp>=2.0"
+          "fastmcp>=3.0"
         ]
       },
       "agent_hints": {
@@ -55163,7 +55163,7 @@
         "anti_uses": "For pulling GET endpoints into a warehouse table on a schedule, use openapi_ingestion instead. For calling one already-known MCP tool (not derived from an OpenAPI spec), use mcp_tool_call. For an LLM that picks which tool/args to call, use mcp_tool_picker or an *_agent component pointed at the mode='mcp_server' resource.",
         "requires_resources": [],
         "requires_pip": [
-          "fastmcp>=2.0 (mode='mcp_server' only)"
+          "fastmcp>=3.0 (mode='mcp_server' only)"
         ],
         "output_type": "mode='assets': dict/list/str per operation. mode='mcp_server': resource+asset"
       },

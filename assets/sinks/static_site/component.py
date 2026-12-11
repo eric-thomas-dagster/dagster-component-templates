@@ -604,12 +604,58 @@ class DashboardFilter(dg.Model):
     label: Optional[str] = Field(default=None, description="Label in the filter bar (default: the column name).")
 
 
+_ENV_NAME = re.compile(r"^[A-Z_][A-Z0-9_]*$")
+
+
+class LiveSnowflake(dg.Model):
+    account: str = Field(description="Account identifier, e.g. myorg-myaccount (or the account locator).")
+    user: str = Field(description="User with a key pair (ALTER USER ... SET RSA_PUBLIC_KEY), and a role that can only SELECT.")
+    private_key_env_var: str = Field(default="SNOWFLAKE_PRIVATE_KEY", description="Env var on the host with the PEM private key (unencrypted PKCS#8).")
+    warehouse: Optional[str] = Field(default=None, description="Warehouse to run on (default: the user's).")
+    role: Optional[str] = Field(default=None, description="Role to use (default: the user's).")
+    database: Optional[str] = Field(default=None, description="Database for unqualified names.")
+    schema_name: Optional[str] = Field(default=None, description="Schema for unqualified names.")
+
+
+class LiveBigQuery(dg.Model):
+    project: str = Field(description="Project the query jobs run (and are billed) in.")
+    credentials_env_var: str = Field(default="GOOGLE_SERVICE_ACCOUNT_JSON", description="Env var on the host with the service account's JSON key "
+                                     "(roles: BigQuery Job User on the project, Data Viewer on the data).")
+    location: Optional[str] = Field(default=None, description="Dataset location, e.g. US or EU.")
+    max_bytes_billed: int = Field(default=10_000_000_000, description="A query that would scan more than this fails instead of running (bytes).")
+
+
+class LiveDatabricks(dg.Model):
+    host: str = Field(description="Workspace host, e.g. dbc-1234.cloud.databricks.com.")
+    warehouse_id: str = Field(description="SQL warehouse ID.")
+    token_env_var: str = Field(default="DATABRICKS_TOKEN", description="Env var on the host with a token (a service principal's is best). "
+                               "Or set client_id_env_var + client_secret_env_var for OAuth machine-to-machine.")
+    client_id_env_var: Optional[str] = Field(default=None, description="OAuth M2M: env var with the service principal's client ID.")
+    client_secret_env_var: Optional[str] = Field(default=None, description="OAuth M2M: env var with its client secret.")
+    catalog: Optional[str] = Field(default=None, description="Catalog for unqualified names.")
+    schema_name: Optional[str] = Field(default=None, description="Schema for unqualified names.")
+
+
+class LiveClickHouse(dg.Model):
+    url: str = Field(description="HTTPS endpoint, e.g. https://abc123.us-east-1.aws.clickhouse.cloud:8443.")
+    user: str = Field(default="default", description="User (ideally one with readonly = 1 in its settings profile).")
+    password_env_var: str = Field(default="CLICKHOUSE_PASSWORD", description="Env var on the host with the password (unset = none).")
+    database: Optional[str] = Field(default=None, description="Database for unqualified names.")
+
+
 class DashboardLive(dg.Model):
     table: Optional[str] = Field(default=None, description="Table or view to read, e.g. analytics.runs (one of table / query).")
     query: Optional[str] = Field(default=None, description="Or one fixed SELECT (no semicolons), e.g. a join or a pre-aggregation. "
                                                            "Written here at build time; the browser can only send a date range.")
-    db_url_env_var: str = Field(default="DASHBOARD_DATABASE_URL", description="Env var ON THE HOST (Vercel / Netlify) holding the "
+    dialect: Literal["postgres", "snowflake", "bigquery", "databricks", "clickhouse"] = Field(
+        default="postgres", description="The database: postgres (Neon, Supabase, RDS...), snowflake, bigquery, databricks or clickhouse. "
+                                        "Each but postgres needs its own block below.")
+    db_url_env_var: str = Field(default="DASHBOARD_DATABASE_URL", description="postgres: env var ON THE HOST (Vercel / Netlify) holding the "
                                 "postgres:// URL. Use a role that can only SELECT what the dashboard reads.")
+    snowflake: Optional[LiveSnowflake] = Field(default=None, description="dialect snowflake: account, user, key pair, warehouse, role.")
+    bigquery: Optional[LiveBigQuery] = Field(default=None, description="dialect bigquery: project, service account key, byte cap.")
+    databricks: Optional[LiveDatabricks] = Field(default=None, description="dialect databricks: host, SQL warehouse, token or OAuth M2M.")
+    clickhouse: Optional[LiveClickHouse] = Field(default=None, description="dialect clickhouse: HTTPS URL, user, password env var.")
     columns: Optional[List[str]] = Field(default=None, description="Extra columns to fetch besides those the tiles and filters use, "
                                                                    "so tile settings can regroup by them.")
     max_rows: int = Field(default=50000, description="Most rows per request (the newest, by time_column). Function responses are "
@@ -747,11 +793,21 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             if lv:
                 if bool(lv.table) == bool(lv.query):
                     raise ValueError("dashboard.live needs exactly one of table or query")
-                if lv.table and not re.match(r"^[A-Za-z_][A-Za-z0-9_$]*(\.[A-Za-z_][A-Za-z0-9_$]*){0,2}$", lv.table):
-                    raise ValueError("dashboard.live.table must be a plain name like runs or analytics.runs")
+                if lv.table and not re.match(r"^[A-Za-z_][A-Za-z0-9_$-]*(\.[A-Za-z_][A-Za-z0-9_$]*){0,2}$", lv.table):
+                    raise ValueError("dashboard.live.table must be a plain name like runs, analytics.runs or project.dataset.table")
+                block = getattr(lv, lv.dialect, None) if lv.dialect != "postgres" else None
+                if lv.dialect != "postgres" and block is None:
+                    raise ValueError(f"dashboard.live.dialect {lv.dialect} needs a dashboard.live.{lv.dialect} block (connection settings)")
+                for f, v in (block.model_dump() if block else {}).items():
+                    if f.endswith("_env_var") and v and not _ENV_NAME.match(v):
+                        raise ValueError(f"dashboard.live.{lv.dialect}.{f} must be an env var NAME, not the secret itself")
+                if lv.dialect == "clickhouse" and not lv.clickhouse.url.startswith("https://") and "localhost" not in lv.clickhouse.url:
+                    raise ValueError("dashboard.live.clickhouse.url must be https:// (the password travels with every query)")
+                if lv.dialect == "databricks" and bool(lv.databricks.client_id_env_var) != bool(lv.databricks.client_secret_env_var):
+                    raise ValueError("dashboard.live.databricks: set both client_id_env_var and client_secret_env_var, or neither")
                 if lv.query and (";" in lv.query or not re.match(r"^\s*(select|with)\b", lv.query, re.I)):
                     raise ValueError("dashboard.live.query must be a single SELECT (or WITH ... SELECT) with no semicolons")
-                if not re.match(r"^[A-Z_][A-Z0-9_]*$", lv.db_url_env_var):
+                if not _ENV_NAME.match(lv.db_url_env_var):
                     raise ValueError("dashboard.live.db_url_env_var must be an env var NAME like DASHBOARD_DATABASE_URL, not the URL itself")
                 if not 1 <= lv.max_rows <= 500000 or lv.refresh_seconds < 0 or lv.cache_seconds < 0 or not 1 <= lv.statement_timeout_seconds <= 300:
                     raise ValueError("dashboard.live: max_rows 1-500000, refresh_seconds and cache_seconds >= 0, statement_timeout_seconds 1-300")
@@ -1146,12 +1202,17 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
     def dashboard_live_files(self) -> Dict[str, str]:
         """site_type dashboard with live: the serverless function (Vercel + Netlify) and its package.json."""
         lv = self.dashboard.live
-        conf = json.dumps({"table": lv.table, "query": lv.query, "db_url_env_var": lv.db_url_env_var, "columns": self._dashboard_columns(),
-                           "time_column": self.dashboard.time_column, "max_rows": lv.max_rows, "cache_seconds": lv.cache_seconds,
-                           "statement_timeout_seconds": lv.statement_timeout_seconds}, indent=2)
-        return {"api/_dashsql.js": DASH_SQL_JS.replace("__CONFIG__", conf), "api/dash.js": DASH_VERCEL_JS,
-                "netlify/functions/dash.mjs": DASH_NETLIFY_JS,
-                "package.json": json.dumps({"name": "static-site-dashboard", "private": True, "dependencies": {"pg": "^8.13.0"}}, indent=2) + "\n"}
+        connection = ({"url_env_var": lv.db_url_env_var} if lv.dialect == "postgres"
+                      else getattr(lv, lv.dialect).model_dump(exclude_none=True))
+        conf = json.dumps({"table": lv.table, "query": lv.query, "columns": self._dashboard_columns(), "time_column": self.dashboard.time_column,
+                           "max_rows": lv.max_rows, "cache_seconds": lv.cache_seconds, "statement_timeout_seconds": lv.statement_timeout_seconds,
+                           "connection": connection}, indent=2)
+        core = (DASH_SQL_JS.replace("__DIALECT__", lv.dialect).replace("__ADAPTER__", DASH_ADAPTERS_JS[lv.dialect])
+                .replace("__CONFIG__", conf))
+        files = {"api/_dashsql.js": core, "api/dash.js": DASH_VERCEL_JS, "netlify/functions/dash.mjs": DASH_NETLIFY_JS}
+        if lv.dialect == "postgres":  # the others need nothing beyond Node's fetch and crypto
+            files["package.json"] = json.dumps({"name": "static-site-dashboard", "private": True, "dependencies": {"pg": "^8.13.0"}}, indent=2) + "\n"
+        return files
 
     def _dashboard(self, rows: Any) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         """(config for the page, {columns, types, rows}): only the columns the tiles and filters use, times as ISO UTC strings."""
@@ -4375,69 +4436,55 @@ module.exports = handler;
 
 DASH_SQL_JS = r"""// api/_dashsql.js -- written by the static_site component (site_type: dashboard, live). Shared by api/dash.js (Vercel)
 // and netlify/functions/dash.mjs (Netlify). It runs ONE fixed query, chosen in the component's YAML at build time:
-// the browser only sends a date range, passed as bound parameters, never SQL. The database URL is read from the host's
-// environment and never reaches the page. Each query runs in a READ ONLY transaction with a statement timeout.
-// Give it a database role that can only SELECT the table or view the dashboard reads.
-const { Pool, types } = require("pg");
-
+// the browser only sends a date range, passed as bound parameters, never SQL. Credentials are read from the host's
+// environment and never reach the page. Give it a login that can only SELECT what the dashboard reads.
+// Warehouse: __DIALECT__.
 const CONFIG = __CONFIG__;
-// int8 and numeric come back from pg as strings (to keep precision); a dashboard wants numbers
-types.setTypeParser(20, (v) => (v === null ? null : Number(v)));
-types.setTypeParser(1700, (v) => (v === null ? null : Number(v)));
-// timestamps and dates as ISO strings in UTC (a timestamp without a time zone is taken as UTC)
-types.setTypeParser(1114, (v) => (v === null ? null : v.replace(" ", "T").replace(/(\.\d+)?$/, "") + "Z"));
-types.setTypeParser(1184, (v) => (v === null ? null : new Date(v).toISOString().replace(/\.\d{3}Z$/, "Z")));
-types.setTypeParser(1082, (v) => (v === null ? null : v + "T00:00:00Z"));
 
-const TIME = new Set([1082, 1114, 1184]);
-const NUMBER = new Set([20, 21, 23, 26, 700, 701, 790, 1700]);
-let pool = null;
-
-function ident(name) { return '"' + String(name).replace(/"/g, '""') + '"'; }
-function source() {
-  if (CONFIG.query) return "(" + CONFIG.query + ") AS dash_src";
-  return CONFIG.table.split(".").map(ident).join(".");
+function env(name, required) {
+  const v = name ? process.env[name] : undefined;
+  if (required && !v) throw new Error(`${name} isn't set on this host`);
+  return v || "";
 }
 function day(s) { return /^\d{4}-\d{2}-\d{2}$/.test(s || "") ? s : null; }
+// 2026-12-11T21:32:17Z from what a warehouse returns: epoch seconds/ms, "YYYY-MM-DD", "YYYY-MM-DD hh:mm:ss[.fff]", ISO with or without zone
+function iso(v) {
+  if (v === null || v === undefined || v === "") return null;
+  let d;
+  if (typeof v === "number") d = new Date(v < 1e12 ? v * 1000 : v);
+  else {
+    const s = String(v).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s + "T00:00:00Z";
+    const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/.exec(s);
+    d = m ? new Date(m[1] + "T" + m[2] + (m[3] || "").slice(0, 4) + (m[4] ? (m[4] === "Z" ? "Z" : m[4].replace(/^([+-]\d{2})(\d{2})$/, "$1:$2")) : "Z")) : new Date(s);
+  }
+  return isNaN(d.getTime()) ? String(v) : d.toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+function num(v) { if (v === null || v === undefined || v === "") return null; const n = Number(v); return isNaN(n) ? null : n; }
+
+__ADAPTER__
 
 async function runQuery(from, to) {
-  const url = process.env[CONFIG.db_url_env_var];
-  if (!url) throw Object.assign(new Error(`${CONFIG.db_url_env_var} isn't set on this host`), { status: 500 });
-  pool = pool || new Pool({ connectionString: url, max: 2, idleTimeoutMillis: 10000, connectionTimeoutMillis: 8000 });  // TLS as the URL says (sslmode=require for Neon, Supabase, RDS)
-  const cols = CONFIG.columns && CONFIG.columns.length ? CONFIG.columns.map(ident).join(", ") : "*";
-  const where = [], args = [];
-  const tc = CONFIG.time_column;
-  if (tc && day(from)) { args.push(day(from)); where.push(`${ident(tc)} >= $${args.length}::date`); }
-  if (tc && day(to)) { args.push(day(to)); where.push(`${ident(tc)} < ($${args.length}::date + 1)`); }
-  args.push(CONFIG.max_rows + 1);
-  const sql = `SELECT ${cols} FROM ${source()}` + (where.length ? " WHERE " + where.join(" AND ") : "") +
-              (tc ? ` ORDER BY ${ident(tc)} DESC` : "") + ` LIMIT $${args.length}`;
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN READ ONLY");
-    await client.query(`SET LOCAL statement_timeout = ${Math.round(CONFIG.statement_timeout_seconds * 1000)}`);
-    const res = await client.query({ text: sql, values: args, rowMode: "array" });
-    await client.query("COMMIT");
-    const truncated = res.rows.length > CONFIG.max_rows;
-    const rows = truncated ? res.rows.slice(0, CONFIG.max_rows) : res.rows;
-    const columns = res.fields.map((f) => f.name), typesOut = {};
-    res.fields.forEach((f, i) => {
-      typesOut[f.name] = TIME.has(f.dataTypeID) ? "time" : NUMBER.has(f.dataTypeID) ? "number" : "text";
-      if (f.dataTypeID === 16) rows.forEach((r) => { if (r[i] !== null) r[i] = String(r[i]); });  // booleans as true/false labels
-      else if (typesOut[f.name] === "text") rows.forEach((r) => { if (r[i] !== null && typeof r[i] === "object") r[i] = JSON.stringify(r[i]); });
-    });
-    return { columns, types: typesOut, rows, truncated, as_of: new Date().toISOString() };
-  } catch (e) {
-    await client.query("ROLLBACK").catch(() => {});
-    throw e;
-  } finally {
-    client.release();
-  }
+  const A = ADAPTER;
+  const cols = CONFIG.columns && CONFIG.columns.length ? CONFIG.columns.map(A.ident).join(", ") : "*";
+  const src = CONFIG.query ? "(" + CONFIG.query + ") dash_src" : A.table(CONFIG.table);
+  const tc = CONFIG.time_column, where = [], params = {};
+  if (tc && day(from)) { params.from = day(from); where.push(A.since(A.ident(tc), "from")); }
+  if (tc && day(to)) { params.to = day(to); where.push(A.until(A.ident(tc), "to")); }
+  const sql = `SELECT ${cols} FROM ${src}` + (where.length ? " WHERE " + where.join(" AND ") : "") +
+              (tc ? ` ORDER BY ${A.ident(tc)} DESC` : "") + ` LIMIT ${Number(CONFIG.max_rows) + 1}`;
+  const out = await A.run(sql, params);
+  // warehouses that fold unquoted names (Snowflake: STARTED_AT) answer in their own case: give back the names the tiles use
+  const want = {}; (CONFIG.columns || []).forEach((c) => { want[c.toLowerCase()] = c; });
+  const columns = out.columns.map((c) => want[c.toLowerCase()] || c), types = {};
+  out.columns.forEach((c, i) => { types[columns[i]] = out.types[c]; });
+  const truncated = out.rows.length > CONFIG.max_rows;
+  return { columns, types, rows: truncated ? out.rows.slice(0, CONFIG.max_rows) : out.rows, truncated, as_of: new Date().toISOString() };
 }
 
-// what the page sees when something fails: the database's message, minus anything that looks like a connection string
+// what the page sees when something fails: the warehouse's message, minus anything that looks like a URL or a token
 function publicError(e) {
-  return String((e && e.message) || e).replace(/[a-z+]+:\/\/[^\s"']+/gi, "<url>").slice(0, 300);
+  return String((e && e.message) || e).replace(/[a-z+]+:\/\/[^\s"']+/gi, "<url>").replace(/\b(eyJ[\w-]+\.[\w-]+\.[\w-]+|dapi[0-9a-f]{20,})\b/g, "<token>").slice(0, 300);
 }
 
 module.exports = { runQuery, publicError, cacheSeconds: CONFIG.cache_seconds };
@@ -4482,3 +4529,288 @@ export default async (req) => {
 
 export const config = { path: "/api/dash" };
 """
+
+# one per live.dialect, spliced into DASH_SQL_JS at __ADAPTER__
+DASH_ADAPTERS_JS = {
+    "postgres": r"""// ---- Postgres (Neon, Supabase, RDS, Aurora, AlloyDB, Timescale...) through node-postgres: a READ ONLY transaction
+// with a statement timeout. TLS as the URL says (sslmode=require / verify-full).
+const { Pool, types: pgTypes } = require("pg");
+pgTypes.setTypeParser(20, num); pgTypes.setTypeParser(1700, num);                 // int8, numeric
+[1082, 1114, 1184].forEach((oid) => pgTypes.setTypeParser(oid, iso));            // date, timestamp, timestamptz
+const PG_TIME = new Set([1082, 1114, 1184]), PG_NUMBER = new Set([20, 21, 23, 26, 700, 701, 790, 1700]);
+let pool = null;
+const ADAPTER = {
+  ident: (n) => '"' + String(n).replace(/"/g, '""') + '"',
+  table: (t) => t.split(".").map(ADAPTER.ident).join("."),
+  since: (c, p) => `${c} >= {${p}}::date`,
+  until: (c, p) => `${c} < ({${p}}::date + 1)`,
+  async run(sql, params) {
+    const values = [];
+    sql = sql.replace(/\{(from|to)\}/g, (_, p) => { values.push(params[p]); return "$" + values.length; });
+    pool = pool || new Pool({ connectionString: env(CONFIG.connection.url_env_var, true), max: 2, idleTimeoutMillis: 10000, connectionTimeoutMillis: 8000 });
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN READ ONLY");
+      await client.query(`SET LOCAL statement_timeout = ${Math.round(CONFIG.statement_timeout_seconds * 1000)}`);
+      const res = await client.query({ text: sql, values, rowMode: "array" });
+      await client.query("COMMIT");
+      const columns = res.fields.map((f) => f.name), types = {};
+      res.fields.forEach((f, i) => {
+        types[f.name] = PG_TIME.has(f.dataTypeID) ? "time" : PG_NUMBER.has(f.dataTypeID) ? "number" : "text";
+        if (types[f.name] === "text") res.rows.forEach((r) => { if (r[i] !== null && typeof r[i] !== "string") r[i] = typeof r[i] === "object" ? JSON.stringify(r[i]) : String(r[i]); });
+      });
+      return { columns, types, rows: res.rows };
+    } catch (e) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw e;
+    } finally {
+      client.release();
+    }
+  },
+};
+""",
+    "snowflake": r"""// ---- Snowflake through the SQL API (v2) with key-pair JWT auth: no driver needed. One statement per request
+// (Snowflake's default MULTI_STATEMENT_COUNT=1); the dates are positional bindings. Read-only comes from the role.
+const crypto = require("crypto");
+function b64url(b) { return Buffer.from(b).toString("base64").replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_"); }
+function signJwt(claims, pem) {  // RS256
+  const head = b64url(JSON.stringify({ alg: "RS256", typ: "JWT" })), body = b64url(JSON.stringify(claims));
+  return head + "." + body + "." + b64url(crypto.createSign("RSA-SHA256").update(head + "." + body).sign(pem.replace(/\\n/g, "\n")));
+}
+async function fetchJson(url, opts, what) {
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), (CONFIG.statement_timeout_seconds + 15) * 1000);
+  try {
+    const r = await fetch(url, { ...opts, signal: ctl.signal }), text = await r.text();
+    let d; try { d = text ? JSON.parse(text) : {}; } catch (e) { d = { message: text.slice(0, 200) }; }
+    if (r.status >= 400) throw new Error(`${what}: ${(d.error && (d.error.message || d.error)) || d.message || d.error_description || r.status}`);
+    return { status: r.status, d };
+  } finally { clearTimeout(timer); }
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const SF_SIMPLE = /^[A-Za-z_][A-Za-z0-9_$]*$/;
+function sfAccountForJwt(a) {  // uppercase; org-account names keep their hyphen, a locator drops its region (xy12345.us-east-1 -> XY12345)
+  a = a.toUpperCase().replace(/\.SNOWFLAKECOMPUTING\.COM$/, "");
+  return /^[A-Z0-9_]+-[A-Z0-9_]+$/.test(a) ? a : a.split(".")[0];
+}
+let sfKey = null;
+function sfJwt(c) {
+  const pem = env(c.private_key_env_var, true).replace(/\\n/g, "\n");
+  if (!sfKey || sfKey.pem !== pem) {
+    const der = crypto.createPublicKey(pem).export({ type: "spki", format: "der" });
+    sfKey = { pem, fp: "SHA256:" + crypto.createHash("sha256").update(der).digest("base64") };
+  }
+  const acct = sfAccountForJwt(c.account), user = c.user.toUpperCase(), now = Math.floor(Date.now() / 1000);
+  return signJwt({ iss: `${acct}.${user}.${sfKey.fp}`, sub: `${acct}.${user}`, iat: now, exp: now + 3540 }, pem);
+}
+function sfValue(v, t) {
+  if (v === null || v === undefined) return null;
+  switch (t) {
+    case "fixed": case "real": return num(v);
+    case "date": return iso(Number(v) * 86400);
+    case "timestamp_ntz": case "timestamp_ltz": case "timestamp_tz": return iso(Number(String(v).split(" ")[0]));  // epoch seconds (TZ adds " <offset+1440>")
+    case "time": { const s = Math.floor(Number(v)); return [s / 3600, (s % 3600) / 60, s % 60].map((x) => String(Math.floor(x)).padStart(2, "0")).join(":"); }
+    default: return String(v);
+  }
+}
+const ADAPTER = {
+  ident: (n) => SF_SIMPLE.test(n) ? n : '"' + String(n).replace(/"/g, '""') + '"',   // unquoted names fold to upper case, as tables usually are
+  table: (t) => t.split(".").map(ADAPTER.ident).join("."),
+  since: (c, p) => `${c} >= {${p}}::DATE`,
+  until: (c, p) => `${c} < DATEADD(day, 1, {${p}}::DATE)`,
+  async run(sql, params) {
+    const c = CONFIG.connection, bindings = {};
+    let n = 0;
+    sql = sql.replace(/\{(from|to)\}/g, (_, p) => { n++; bindings[String(n)] = { type: "TEXT", value: params[p] }; return "?"; });
+    const base = c._base || `https://${c.host || c.account.toLowerCase() + ".snowflakecomputing.com"}`;
+    const headers = { authorization: "Bearer " + sfJwt(c), "content-type": "application/json", accept: "application/json",
+                      "user-agent": "static-site-dashboard/1.0", "x-snowflake-authorization-token-type": "KEYPAIR_JWT" };
+    const body = { statement: sql, timeout: CONFIG.statement_timeout_seconds, bindings };
+    for (const [k, f] of [["warehouse", "warehouse"], ["role", "role"], ["database", "database"], ["schema", "schema_name"]]) if (c[f]) body[k] = c[f];
+    let r = await fetchJson(`${base}/api/v2/statements?requestId=${crypto.randomUUID()}&nullable=true`, { method: "POST", headers, body: JSON.stringify(body) }, "Snowflake");
+    const deadline = Date.now() + (CONFIG.statement_timeout_seconds + 10) * 1000;
+    while (r.status === 202 || r.status === 429) {  // still running: poll the statement
+      if (Date.now() > deadline) throw new Error("Snowflake: the query is still running past statement_timeout_seconds");
+      await sleep(700);
+      r = await fetchJson(base + r.d.statementStatusUrl, { headers }, "Snowflake");
+    }
+    const meta = r.d.resultSetMetaData, rowType = meta.rowType.map((f) => f.type.toLowerCase());
+    let data = r.d.data || [];
+    for (let p = 1; p < (meta.partitionInfo || []).length; p++) {  // further partitions: data only
+      const more = await fetchJson(`${base}/api/v2/statements/${r.d.statementHandle}?partition=${p}`, { headers }, "Snowflake");
+      data = data.concat(more.d.data || []);
+    }
+    const columns = meta.rowType.map((f) => f.name), types = {};
+    rowType.forEach((t, i) => { types[columns[i]] = /^(fixed|real)$/.test(t) ? "number" : /^(date|timestamp_)/.test(t) ? "time" : "text"; });
+    return { columns, types, rows: data.map((row) => row.map((v, i) => sfValue(v, rowType[i]))) };
+  },
+};
+""",
+    "bigquery": r"""// ---- BigQuery through the REST API (jobs.query) with the service account's self-signed JWT (read-only scope):
+// no client library needed. maximumBytesBilled stops a query that would scan more than the cap.
+const crypto = require("crypto");
+function b64url(b) { return Buffer.from(b).toString("base64").replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_"); }
+function signJwt(claims, pem) {  // RS256
+  const head = b64url(JSON.stringify({ alg: "RS256", typ: "JWT" })), body = b64url(JSON.stringify(claims));
+  return head + "." + body + "." + b64url(crypto.createSign("RSA-SHA256").update(head + "." + body).sign(pem.replace(/\\n/g, "\n")));
+}
+async function fetchJson(url, opts, what) {
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), (CONFIG.statement_timeout_seconds + 15) * 1000);
+  try {
+    const r = await fetch(url, { ...opts, signal: ctl.signal }), text = await r.text();
+    let d; try { d = text ? JSON.parse(text) : {}; } catch (e) { d = { message: text.slice(0, 200) }; }
+    if (r.status >= 400) throw new Error(`${what}: ${(d.error && (d.error.message || d.error)) || d.message || d.error_description || r.status}`);
+    return { status: r.status, d };
+  } finally { clearTimeout(timer); }
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const BQ_NUMBER = /^(INTEGER|INT64|FLOAT|FLOAT64|NUMERIC|BIGNUMERIC)$/, BQ_TIME = /^(TIMESTAMP|DATE|DATETIME)$/;
+let bqKey = null;
+function bqToken(c) {
+  const raw = env(c.credentials_env_var, true);
+  if (!bqKey || bqKey.raw !== raw) {
+    let k; try { k = JSON.parse(raw); } catch (e) { throw new Error(`${c.credentials_env_var} isn't a service account JSON key`); }
+    bqKey = { raw, email: k.client_email, pem: k.private_key, kid: k.private_key_id };
+  }
+  const now = Math.floor(Date.now() / 1000);
+  return signJwt({ iss: bqKey.email, sub: bqKey.email, aud: "https://bigquery.googleapis.com/", iat: now, exp: now + 3600 }, bqKey.pem);
+}
+const ADAPTER = {
+  ident: (n) => "`" + String(n).replace(/`/g, "\\`") + "`",
+  table: (t) => "`" + t.replace(/`/g, "") + "`",
+  since: (c, p) => `CAST(${c} AS DATE) >= @${p}`,   // works for DATE, DATETIME and TIMESTAMP columns alike
+  until: (c, p) => `CAST(${c} AS DATE) <= @${p}`,
+  async run(sql, params) {
+    const c = CONFIG.connection, base = c._base || "https://bigquery.googleapis.com";
+    const headers = { authorization: "Bearer " + bqToken(c), "content-type": "application/json" };
+    const timeoutMs = CONFIG.statement_timeout_seconds * 1000;
+    const body = { query: sql, useLegacySql: false, parameterMode: "NAMED", maximumBytesBilled: String(c.max_bytes_billed || 10000000000),
+                   timeoutMs, formatOptions: { useInt64Timestamp: true },
+                   queryParameters: Object.keys(params).map((k) => ({ name: k, parameterType: { type: "DATE" }, parameterValue: { value: params[k] } })) };
+    if (c.location) body.location = c.location;
+    let { d } = await fetchJson(`${base}/bigquery/v2/projects/${encodeURIComponent(c.project)}/queries`, { method: "POST", headers, body: JSON.stringify(body) }, "BigQuery");
+    const ref = d.jobReference || {}, deadline = Date.now() + timeoutMs + 10000;
+    const page = (token) => {
+      const q = new URLSearchParams({ timeoutMs: String(Math.min(timeoutMs, 10000)), formatOptions_useInt64Timestamp: "true" });
+      if (ref.location) q.set("location", ref.location);
+      if (token) q.set("pageToken", token);
+      return fetchJson(`${base}/bigquery/v2/projects/${encodeURIComponent(ref.projectId || c.project)}/queries/${encodeURIComponent(ref.jobId)}?${q}`, { headers }, "BigQuery");
+    };
+    while (!d.jobComplete) {
+      if (Date.now() > deadline) throw new Error("BigQuery: the query is still running past statement_timeout_seconds");
+      d = (await page()).d;
+    }
+    const fields = d.schema.fields, kinds = fields.map((f) => f.mode === "REPEATED" || f.type === "RECORD" || f.type === "STRUCT" ? "json" : f.type);
+    let rows = d.rows || [], token = d.pageToken;
+    while (token && rows.length <= CONFIG.max_rows) { const more = (await page(token)).d; rows = rows.concat(more.rows || []); token = more.pageToken; }
+    const columns = fields.map((f) => f.name), types = {};
+    kinds.forEach((k, i) => { types[columns[i]] = BQ_NUMBER.test(k) ? "number" : BQ_TIME.test(k) ? "time" : "text"; });
+    return { columns, types, rows: rows.map((r) => r.f.map((cell, i) => {
+      const v = cell.v, k = kinds[i];
+      if (v === null || v === undefined) return null;
+      if (k === "TIMESTAMP") return iso(Number(v) / 1000);   // int64 microseconds (useInt64Timestamp)
+      if (BQ_TIME.test(k)) return iso(v);
+      if (BQ_NUMBER.test(k)) return num(v);
+      return k === "json" ? JSON.stringify(v) : String(v);
+    })) };
+  },
+};
+""",
+    "databricks": r"""// ---- Databricks SQL warehouse through the Statement Execution API: no driver needed. A token (or OAuth M2M for a
+// service principal), named :from / :to parameters typed DATE, and on_wait_timeout CANCEL so a slow query stops.
+const crypto = require("crypto");
+function b64url(b) { return Buffer.from(b).toString("base64").replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_"); }
+function signJwt(claims, pem) {  // RS256
+  const head = b64url(JSON.stringify({ alg: "RS256", typ: "JWT" })), body = b64url(JSON.stringify(claims));
+  return head + "." + body + "." + b64url(crypto.createSign("RSA-SHA256").update(head + "." + body).sign(pem.replace(/\\n/g, "\n")));
+}
+async function fetchJson(url, opts, what) {
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), (CONFIG.statement_timeout_seconds + 15) * 1000);
+  try {
+    const r = await fetch(url, { ...opts, signal: ctl.signal }), text = await r.text();
+    let d; try { d = text ? JSON.parse(text) : {}; } catch (e) { d = { message: text.slice(0, 200) }; }
+    if (r.status >= 400) throw new Error(`${what}: ${(d.error && (d.error.message || d.error)) || d.message || d.error_description || r.status}`);
+    return { status: r.status, d };
+  } finally { clearTimeout(timer); }
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const DB_NUMBER = /^(BYTE|SHORT|INT|LONG|FLOAT|DOUBLE|DECIMAL)$/, DB_TIME = /^(DATE|TIMESTAMP|TIMESTAMP_NTZ)$/;
+let dbTok = null;
+async function dbToken(c, base) {
+  if (!c.client_id_env_var) return env(c.token_env_var, true);
+  if (dbTok && dbTok.exp > Date.now() + 60000) return dbTok.value;
+  const basic = Buffer.from(env(c.client_id_env_var, true) + ":" + env(c.client_secret_env_var, true)).toString("base64");
+  const { d } = await fetchJson(`${base}/oidc/v1/token`, { method: "POST", headers: { authorization: "Basic " + basic, "content-type": "application/x-www-form-urlencoded" },
+                                                          body: "grant_type=client_credentials&scope=all-apis" }, "Databricks OAuth");
+  dbTok = { value: d.access_token, exp: Date.now() + (d.expires_in || 3600) * 1000 };
+  return dbTok.value;
+}
+const ADAPTER = {
+  ident: (n) => "`" + String(n).replace(/`/g, "``") + "`",
+  table: (t) => t.split(".").map(ADAPTER.ident).join("."),
+  since: (c, p) => `${c} >= :${p}`,
+  until: (c, p) => `${c} < date_add(:${p}, 1)`,
+  async run(sql, params) {
+    const c = CONFIG.connection, base = c._base || "https://" + c.host.replace(/^https?:\/\//, "").replace(/\/$/, "");
+    const headers = { authorization: "Bearer " + await dbToken(c, base), "content-type": "application/json" };
+    const body = { warehouse_id: c.warehouse_id, statement: sql, disposition: "INLINE", format: "JSON_ARRAY",
+                   wait_timeout: Math.min(50, Math.max(5, CONFIG.statement_timeout_seconds)) + "s", on_wait_timeout: "CANCEL",
+                   parameters: Object.keys(params).map((k) => ({ name: k, value: params[k], type: "DATE" })) };
+    if (c.catalog) body.catalog = c.catalog;
+    if (c.schema_name) body.schema = c.schema_name;
+    let { d } = await fetchJson(`${base}/api/2.0/sql/statements`, { method: "POST", headers, body: JSON.stringify(body) }, "Databricks");
+    const deadline = Date.now() + (CONFIG.statement_timeout_seconds + 10) * 1000;
+    while (d.status && (d.status.state === "PENDING" || d.status.state === "RUNNING")) {
+      if (Date.now() > deadline) throw new Error("Databricks: the query is still running past statement_timeout_seconds");
+      await sleep(700);
+      d = (await fetchJson(`${base}/api/2.0/sql/statements/${d.statement_id}`, { headers }, "Databricks")).d;
+    }
+    if (d.status.state !== "SUCCEEDED") throw new Error(`Databricks: ${(d.status.error && d.status.error.message) || d.status.state}`);
+    const cols = d.manifest.schema.columns, kinds = cols.map((x) => x.type_name);
+    let res = d.result || {}, data = res.data_array || [];
+    while (res.next_chunk_internal_link && data.length <= CONFIG.max_rows) {
+      res = (await fetchJson(base + res.next_chunk_internal_link, { headers }, "Databricks")).d;
+      data = data.concat(res.data_array || []);
+    }
+    const columns = cols.map((x) => x.name), types = {};
+    kinds.forEach((k, i) => { types[columns[i]] = DB_NUMBER.test(k) ? "number" : DB_TIME.test(k) ? "time" : "text"; });
+    return { columns, types, rows: data.map((row) => row.map((v, i) => v === null ? null : DB_TIME.test(kinds[i]) ? iso(v) : DB_NUMBER.test(kinds[i]) ? num(v) : String(v))) };
+  },
+};
+""",
+    "clickhouse": r"""// ---- ClickHouse (Cloud or self-hosted) over its HTTPS interface. The query runs with readonly=2 (reads only) and
+// max_execution_time; the dates go in as typed query parameters ({from:Date}). A user the server already makes
+// read-only (readonly=1) can't change settings, so then the query is sent again without them.
+const CH_NUMBER = /^(U?Int\d+|Float\d+|Decimal)/, CH_TIME = /^(Date|DateTime)/;
+function chType(t) { t = t.replace(/^(Nullable|LowCardinality)\((.*)\)$/, "$2").replace(/^(Nullable|LowCardinality)\((.*)\)$/, "$2"); return CH_TIME.test(t) ? "time" : CH_NUMBER.test(t) ? "number" : t === "Bool" ? "bool" : "text"; }
+const ADAPTER = {
+  ident: (n) => "`" + String(n).replace(/\\/g, "\\\\").replace(/`/g, "\\`") + "`",
+  table: (t) => t.split(".").map(ADAPTER.ident).join("."),
+  since: (c, p) => `${c} >= {${p}:Date}`,
+  until: (c, p) => `${c} < {${p}:Date} + 1`,
+  async run(sql, params) {
+    const c = CONFIG.connection, url = new URL(c.url);
+    const base = { default_format: "JSONCompact" };
+    if (c.database) base.database = c.database;
+    Object.keys(params).forEach((k) => { base["param_" + k] = params[k]; });
+    const settings = { readonly: "2", max_execution_time: String(CONFIG.statement_timeout_seconds), date_time_output_format: "iso",
+                       output_format_json_quote_64bit_integers: "0", output_format_json_quote_decimals: "0" };
+    const headers = { "content-type": "text/plain", "X-ClickHouse-User": c.user || "default" };
+    const pw = env(c.password_env_var, false); if (pw) headers["X-ClickHouse-Key"] = pw;
+    const post = async (qs) => {
+      const u = new URL(url); Object.entries(qs).forEach(([k, v]) => u.searchParams.set(k, v));
+      const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), (CONFIG.statement_timeout_seconds + 10) * 1000);
+      try { const r = await fetch(u, { method: "POST", headers, body: sql, signal: ctl.signal }); return { status: r.status, text: await r.text() }; }
+      finally { clearTimeout(timer); }
+    };
+    let r = await post({ ...base, ...settings });
+    if (r.status !== 200 && /Code: 164\b/.test(r.text)) r = await post(base);  // already read-only on the server side
+    if (r.status !== 200) throw new Error(r.text.split("\n")[0].replace(/\(version [^)]*\)/, "").trim());
+    const d = JSON.parse(r.text), columns = d.meta.map((m) => m.name), types = {}, kinds = d.meta.map((m) => chType(m.type));
+    d.meta.forEach((m, i) => { types[m.name] = kinds[i] === "bool" ? "text" : kinds[i]; });
+    const rows = d.data.map((row) => row.map((v, i) => kinds[i] === "time" ? iso(v) : kinds[i] === "number" ? num(v) : v === null ? null
+                                                      : kinds[i] === "bool" ? String(v) : typeof v === "object" ? JSON.stringify(v) : String(v)));
+    return { columns, types, rows };
+  },
+};
+""",
+}

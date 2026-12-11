@@ -544985,11 +544985,35 @@
         "DashboardLive": {
           "additionalProperties": false,
           "properties": {
+            "bigquery": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LiveBigQuery"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "dialect bigquery: project, service account key, byte cap."
+            },
             "cache_seconds": {
               "default": 60,
               "description": "CDN cache for identical requests, so many viewers make one query (0 = none).",
               "title": "Cache Seconds",
               "type": "integer"
+            },
+            "clickhouse": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LiveClickHouse"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "dialect clickhouse: HTTPS URL, user, password env var."
             },
             "columns": {
               "anyOf": [
@@ -545007,10 +545031,35 @@
               "description": "Extra columns to fetch besides those the tiles and filters use, so tile settings can regroup by them.",
               "title": "Columns"
             },
+            "databricks": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LiveDatabricks"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "dialect databricks: host, SQL warehouse, token or OAuth M2M."
+            },
             "db_url_env_var": {
               "default": "DASHBOARD_DATABASE_URL",
-              "description": "Env var ON THE HOST (Vercel / Netlify) holding the postgres:// URL. Use a role that can only SELECT what the dashboard reads.",
+              "description": "postgres: env var ON THE HOST (Vercel / Netlify) holding the postgres:// URL. Use a role that can only SELECT what the dashboard reads.",
               "title": "Db Url Env Var",
+              "type": "string"
+            },
+            "dialect": {
+              "default": "postgres",
+              "description": "The database: postgres (Neon, Supabase, RDS...), snowflake, bigquery, databricks or clickhouse. Each but postgres needs its own block below.",
+              "enum": [
+                "postgres",
+                "snowflake",
+                "bigquery",
+                "databricks",
+                "clickhouse"
+              ],
+              "title": "Dialect",
               "type": "string"
             },
             "max_rows": {
@@ -545037,6 +545086,18 @@
               "description": "Refetch this often while the page is open (0 = when it opens and when the date range changes).",
               "title": "Refresh Seconds",
               "type": "integer"
+            },
+            "snowflake": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LiveSnowflake"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "dialect snowflake: account, user, key pair, warehouse, role."
             },
             "statement_timeout_seconds": {
               "default": 15,
@@ -546393,6 +546454,244 @@
             "context_name"
           ],
           "title": "DirectReceiptsConfig",
+          "type": "object"
+        },
+        "LiveBigQuery": {
+          "additionalProperties": false,
+          "properties": {
+            "credentials_env_var": {
+              "default": "GOOGLE_SERVICE_ACCOUNT_JSON",
+              "description": "Env var on the host with the service account's JSON key (roles: BigQuery Job User on the project, Data Viewer on the data).",
+              "title": "Credentials Env Var",
+              "type": "string"
+            },
+            "location": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Dataset location, e.g. US or EU.",
+              "title": "Location"
+            },
+            "max_bytes_billed": {
+              "default": 10000000000,
+              "description": "A query that would scan more than this fails instead of running (bytes).",
+              "title": "Max Bytes Billed",
+              "type": "integer"
+            },
+            "project": {
+              "description": "Project the query jobs run (and are billed) in.",
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          "required": [
+            "project"
+          ],
+          "title": "LiveBigQuery",
+          "type": "object"
+        },
+        "LiveClickHouse": {
+          "additionalProperties": false,
+          "properties": {
+            "database": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Database for unqualified names.",
+              "title": "Database"
+            },
+            "password_env_var": {
+              "default": "CLICKHOUSE_PASSWORD",
+              "description": "Env var on the host with the password (unset = none).",
+              "title": "Password Env Var",
+              "type": "string"
+            },
+            "url": {
+              "description": "HTTPS endpoint, e.g. https://abc123.us-east-1.aws.clickhouse.cloud:8443.",
+              "title": "Url",
+              "type": "string"
+            },
+            "user": {
+              "default": "default",
+              "description": "User (ideally one with readonly = 1 in its settings profile).",
+              "title": "User",
+              "type": "string"
+            }
+          },
+          "required": [
+            "url"
+          ],
+          "title": "LiveClickHouse",
+          "type": "object"
+        },
+        "LiveDatabricks": {
+          "additionalProperties": false,
+          "properties": {
+            "catalog": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Catalog for unqualified names.",
+              "title": "Catalog"
+            },
+            "client_id_env_var": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "OAuth M2M: env var with the service principal's client ID.",
+              "title": "Client Id Env Var"
+            },
+            "client_secret_env_var": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "OAuth M2M: env var with its client secret.",
+              "title": "Client Secret Env Var"
+            },
+            "host": {
+              "description": "Workspace host, e.g. dbc-1234.cloud.databricks.com.",
+              "title": "Host",
+              "type": "string"
+            },
+            "schema_name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Schema for unqualified names.",
+              "title": "Schema Name"
+            },
+            "token_env_var": {
+              "default": "DATABRICKS_TOKEN",
+              "description": "Env var on the host with a token (a service principal's is best). Or set client_id_env_var + client_secret_env_var for OAuth machine-to-machine.",
+              "title": "Token Env Var",
+              "type": "string"
+            },
+            "warehouse_id": {
+              "description": "SQL warehouse ID.",
+              "title": "Warehouse Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "host",
+            "warehouse_id"
+          ],
+          "title": "LiveDatabricks",
+          "type": "object"
+        },
+        "LiveSnowflake": {
+          "additionalProperties": false,
+          "properties": {
+            "account": {
+              "description": "Account identifier, e.g. myorg-myaccount (or the account locator).",
+              "title": "Account",
+              "type": "string"
+            },
+            "database": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Database for unqualified names.",
+              "title": "Database"
+            },
+            "private_key_env_var": {
+              "default": "SNOWFLAKE_PRIVATE_KEY",
+              "description": "Env var on the host with the PEM private key (unencrypted PKCS#8).",
+              "title": "Private Key Env Var",
+              "type": "string"
+            },
+            "role": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Role to use (default: the user's).",
+              "title": "Role"
+            },
+            "schema_name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Schema for unqualified names.",
+              "title": "Schema Name"
+            },
+            "user": {
+              "description": "User with a key pair (ALTER USER ... SET RSA_PUBLIC_KEY), and a role that can only SELECT.",
+              "title": "User",
+              "type": "string"
+            },
+            "warehouse": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Warehouse to run on (default: the user's).",
+              "title": "Warehouse"
+            }
+          },
+          "required": [
+            "account",
+            "user"
+          ],
+          "title": "LiveSnowflake",
           "type": "object"
         },
         "NavLink": {

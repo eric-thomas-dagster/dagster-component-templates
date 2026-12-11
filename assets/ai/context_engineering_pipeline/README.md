@@ -324,6 +324,12 @@ Right before `write_vector_store` the build reads each chunk's history from the 
   warns (or fails) when it is worse by more than `max_drop` -- "chunk size 300 was rated better than 500; consider rolling back". With too few outcomes it passes and
   says `insufficient_evidence` or `no_baseline` rather than guessing.
 
+**On Dagster+ Serverless (pgvector + Postgres receipts).** Nothing here is SQLite-only. Keep the receipts in Postgres with a
+`ContextReceiptStoreComponent` using `backend: sql` (`sql_url_env_var`, plus the `sql_schema` / `sql_table_prefix` the serving side writes with,
+e.g. `knowledge_search_server`'s `receipts_sql_*` fields), and use `quarantine: {mode: flag}` with `provider: pgvector`. `knowledge_search_server`
+and `hybrid_knowledge_search_server` drop flagged chunks. `mode: exclude` only leaves a chunk out of the write, so on pgvector the old row stays in the
+table. Thumbs from Slack come in through `slack_reply` (`watch_reactions`), which records each 👍/👎 as an outcome on the receipt its run produced.
+
 Feedback is scoped to the current recipe (`code_version`) by default, so a recipe change starts fresh instead of applying old ratings to different chunks
 (`scope_to_recipe: false` to opt out). Chroma merges metadata on upsert, so when a `feedback_*` key stops applying (stamping off, quarantine mode changed) the
 build writes `None` to delete it instead of leaving a stale flag behind. Python mode reads a `ContextReceiptStore` resource; `execution_mode: sql` on BigQuery, Snowflake or Databricks computes the same feedback in the warehouse (see [Receipts in SQL mode](#receipts-in-sql-mode)). The end-to-end proof is `tests/test_closed_loop.py`: a real build,

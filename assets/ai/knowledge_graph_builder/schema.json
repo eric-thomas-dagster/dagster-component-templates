@@ -228,7 +228,7 @@
     "quarantine_source": {
       "type": "object",
       "label": "Quarantine Source",
-      "description": "Point this at the SAME chromadb collection a context_engineering_pipeline receipts: quarantine policy writes feedback_quarantined=true into (chunk ids must match -- see this file's module docstring on byte-identical chunk ids), and any chunk already quarantined on the vector side is dropped before graph extraction -- this is the ONLY source of truth consulted here (no separate threshold is recomputed from raw receipts; this component has no other receipts connection). Fields: provider (only 'chromadb' is supported today -- a documented limitation, matching hybrid_knowledge_search_server's own chromadb-only point-lookup scope), connection_string, collection_name (required). Leave unset to skip the check entirely (the default).",
+      "description": "Point this at the SAME chromadb collection or pgvector table a context_engineering_pipeline receipts: quarantine policy writes feedback_quarantined=true into (chunk ids must match), and any chunk already quarantined on the vector side is dropped before graph extraction. Fields: provider ('chromadb' (default) or 'pgvector'), collection_name (required; the table for pgvector, 'schema.table' works), connection_string (chromadb path), api_key_env_var (pgvector: env var holding the Postgres URL, default DATABASE_URL). Leave unset to skip the check.",
       "required": false
     }
   }

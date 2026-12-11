@@ -1291,6 +1291,28 @@ def _quarantined_chunk_ids_from_chromadb(connection_string: Optional[str], colle
     return out
 
 
+def _quarantined_chunk_ids_from_pgvector(url_env_var: Optional[str], collection_name: str, chunk_ids: List[str]) -> set:
+    """Same check against a pgvector table written by context_engineering_pipeline's write_vector_store
+    (provider: pgvector): chunk_id primary key, metadata JSONB carrying feedback_quarantined as a boolean."""
+    if not chunk_ids:
+        return set()
+    import os
+    import psycopg
+    from psycopg import sql
+    url_var = url_env_var or "DATABASE_URL"
+    url = os.environ.get(url_var)
+    if not url:
+        raise ValueError(f"env var {url_var!r} (the Postgres URL) is not set")
+    ids = [str(c) for c in chunk_ids]
+    out: set = set()
+    stmt = sql.SQL("SELECT chunk_id FROM {} WHERE chunk_id = ANY(%s) AND (metadata->>'feedback_quarantined') = 'true'").format(
+        sql.Identifier(*collection_name.split(".")))
+    with psycopg.connect(url) as conn:
+        for i in range(0, len(ids), 1000):
+            out.update(r[0] for r in conn.execute(stmt, (ids[i:i + 1000],)).fetchall())
+    return out
+
+
 def _drop_quarantined_chunks(df: pd.DataFrame, quarantine_source: Optional[dict], context) -> pd.DataFrame:
     """No-op unless quarantine_source is set and df already has a chunk_id column -- called at
     every point a chunk_id column first becomes available (pre-chunked upstream, and this
@@ -1299,19 +1321,25 @@ def _drop_quarantined_chunks(df: pd.DataFrame, quarantine_source: Optional[dict]
     if not quarantine_source or "chunk_id" not in df.columns or df.empty:
         return df
     provider = quarantine_source.get("provider", "chromadb")
-    if provider != "chromadb":
+    if provider not in ("chromadb", "pgvector"):
         context.log.warning(
             f"knowledge_graph_builder: quarantine_source.provider={provider!r} is not supported "
-            "for the quarantine check (only 'chromadb' today) -- no chunks were filtered."
+            "for the quarantine check (only 'chromadb' and 'pgvector') -- no chunks were filtered."
         )
         return df
     if not quarantine_source.get("collection_name"):
         raise ValueError("knowledge_graph_builder: quarantine_source requires collection_name.")
     try:
-        quarantined = _quarantined_chunk_ids_from_chromadb(
-            quarantine_source.get("connection_string"), quarantine_source["collection_name"],
-            df["chunk_id"].astype(str).tolist(),
-        )
+        if provider == "pgvector":
+            quarantined = _quarantined_chunk_ids_from_pgvector(
+                quarantine_source.get("api_key_env_var"), quarantine_source["collection_name"],
+                df["chunk_id"].astype(str).tolist(),
+            )
+        else:
+            quarantined = _quarantined_chunk_ids_from_chromadb(
+                quarantine_source.get("connection_string"), quarantine_source["collection_name"],
+                df["chunk_id"].astype(str).tolist(),
+            )
     except Exception as e:  # noqa: BLE001 -- never fail the whole build over a quarantine lookup
         context.log.warning(f"knowledge_graph_builder: could not check quarantine status ({type(e).__name__}: {e}) -- no chunks were filtered.")
         return df
@@ -3115,16 +3143,16 @@ class KnowledgeGraphBuilderComponent(Component, Model, Resolvable):
     quarantine_source: Optional[Dict[str, Any]] = Field(
         default=None,
         description=(
-            "Point this at the SAME chromadb collection a context_engineering_pipeline "
+            "Point this at the SAME chromadb collection or pgvector table a context_engineering_pipeline "
             "receipts: quarantine policy writes feedback_quarantined=true into (chunk ids "
             "must match -- see this file's module docstring on byte-identical chunk ids), "
             "and any chunk already quarantined on the vector side is dropped before graph "
             "extraction -- this is the ONLY source of truth consulted here (no separate "
             "threshold is recomputed from raw receipts; this component has no other receipts "
-            "connection). Fields: provider (only 'chromadb' is supported today -- a "
-            "documented limitation, matching hybrid_knowledge_search_server's own "
-            "chromadb-only point-lookup scope), connection_string, collection_name "
-            "(required). Leave unset to skip the check entirely (the default)."
+            "connection). Fields: provider ('chromadb' (default) or 'pgvector'), "
+            "collection_name (required; the table for pgvector, 'schema.table' works), "
+            "connection_string (chromadb path), api_key_env_var (pgvector: env var holding "
+            "the Postgres URL, default DATABASE_URL). Leave unset to skip the check entirely (the default)."
         ),
     )
     steps: List[Dict[str, Any]] = Field(

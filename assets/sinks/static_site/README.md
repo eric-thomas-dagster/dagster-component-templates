@@ -279,7 +279,7 @@ attributes:
 - **Filters** default to a date range for time columns, a min/max for numbers and a multi-select (most common first, with search) for everything else. Set `type` to `select` or `search` to change that.
 - **The data** is the columns the tiles and filters use, plus up to 20 other short columns so tile settings can regroup by them. Long text is never sent. It's written into the page, so keep it under `max_rows` (200,000 by default). For more, aggregate upstream: one row per day per job with a `runs` column, charted with `value: runs`. Anyone who can open the page can read these rows.
 
-**Live dashboards (query the database when the page opens).** Add `live` to `dashboard`, and leave out `upstream_asset_key`. The page then embeds no rows; it asks a small serverless function written next to it, and the function queries Postgres (Neon, Supabase, RDS, anything `pg` reaches):
+**Live dashboards (query the database when the page opens).** Add `live` to `dashboard`, and leave out `upstream_asset_key`. The page then embeds no rows; it asks a small serverless function written next to it, and the function queries the database: Postgres (Neon, Supabase, RDS, anything `pg` reaches), Snowflake, BigQuery, Databricks or ClickHouse:
 
 ```yaml
 dashboard:
@@ -292,9 +292,21 @@ dashboard:
   tiles: [...]
 ```
 
-- **Files written:** `api/dash.js` (a Vercel function), `netlify/functions/dash.mjs` (a Netlify function at `/api/dash`), the shared `api/_dashsql.js`, and a `package.json` that adds `pg`. Deploy the folder to Vercel or Netlify and set `DASHBOARD_DATABASE_URL` in the project's environment variables. GitHub Pages and S3 can't run the function; use embedded rows there.
+- **Other warehouses:** set `dialect` and its block. Values in the YAML are identifiers, never secrets; each secret is an env var NAME, set on the host:
+
+| `dialect` | Block | Secret (env var on the host) | Read-only and limits |
+|---|---|---|---|
+| `postgres` (default) | — (`db_url_env_var`) | `DASHBOARD_DATABASE_URL` | `READ ONLY` transaction, `statement_timeout` |
+| `snowflake` | `snowflake: {account, user, warehouse, role, database, schema_name}` | `SNOWFLAKE_PRIVATE_KEY`: the user's PEM key pair ([key-pair auth](https://docs.snowflake.com/en/user-guide/key-pair-auth)) | a role that can only SELECT; one statement per request; `timeout` |
+| `bigquery` | `bigquery: {project, location, max_bytes_billed}` | `GOOGLE_SERVICE_ACCOUNT_JSON`: the service account's JSON key (Job User + Data Viewer) | `maximumBytesBilled` (10 GB by default) caps what one query can scan |
+| `databricks` | `databricks: {host, warehouse_id, catalog, schema_name}` | `DATABRICKS_TOKEN`, or `client_id_env_var` + `client_secret_env_var` for a service principal (OAuth M2M) | a principal with SELECT only; the statement is cancelled at the timeout |
+| `clickhouse` | `clickhouse: {url (https), user, database}` | `CLICKHOUSE_PASSWORD` | `readonly=2` and `max_execution_time` (or the user's own read-only profile) |
+
+  Only Postgres needs a package (`pg`); the others call the warehouse's HTTPS API with Node's built-in `fetch` and `crypto`. The adapters were tested against mocks of each documented API (signed JWTs, async polling, result partitions, pages and chunks, OAuth M2M), and the Postgres and ClickHouse ones against real servers. The date filter uses each warehouse's own syntax (BigQuery compares `CAST(column AS DATE)`, so it works for DATE, DATETIME and TIMESTAMP columns).
+- **Files written:** `api/dash.js` (a Vercel function), `netlify/functions/dash.mjs` (a Netlify function at `/api/dash`), the shared `api/_dashsql.js` with the chosen warehouse's adapter, and for Postgres a `package.json` that adds `pg`. Deploy the folder to Vercel or Netlify and set the env var(s) in the project's environment variables. GitHub Pages and S3 can't run the function; use embedded rows there.
 - **What the browser can do:** send a date range. The table or query, the columns (the ones the tiles, filters and `live.columns` name) and the env var name stay in the function. The page never sees them, and nothing it sends becomes SQL: the dates are bound parameters.
 - **How it queries:** each request runs in a `READ ONLY` transaction with `statement_timeout_seconds` (15). It returns the newest `max_rows` (50,000) in the range; the row count turns amber when it's cut short. Identical requests are cached at the CDN for `cache_seconds` (60), so a hundred viewers make one query.
+- **Warehouse cost:** every page load is a query. `cache_seconds` makes identical requests share one, `default_range` keeps the first query small, and pointing `table` at an aggregated table or view (one row per day per job) beats scanning raw events.
 - **Your part:** give the function a database role that can only `SELECT` what the dashboard reads, and protect the deployment (Vercel / Netlify password or SSO) if the data isn't public.
 - **Filters, clicks and tile settings** work as with embedded rows; the date range is applied in SQL, the rest in the page. `upstream_asset_key` is optional: when set, the build checks the tiles' columns against those rows (nothing is embedded).
 

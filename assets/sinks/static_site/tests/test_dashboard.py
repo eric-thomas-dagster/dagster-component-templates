@@ -1,5 +1,6 @@
 """site_type dashboard: config validation, the data the page gets (only what tiles can use, typed), and the page itself."""
 import json
+from pathlib import Path
 import re
 
 import pandas as pd
@@ -155,7 +156,7 @@ def test_live_dashboard_writes_the_function_and_embeds_no_rows(mod, tmp_path):
     assert "analytics.runs" not in html and "RUNS_DB_URL" not in html  # what to query and where stays on the server
     core = (tmp_path / "site" / "api" / "_dashsql.js").read_text(encoding="utf-8")
     conf = json.loads(re.search(r"const CONFIG = (\{.*?\n\});", core, re.S).group(1))
-    assert conf["table"] == "analytics.runs" and conf["db_url_env_var"] == "RUNS_DB_URL" and conf["time_column"] == "started_at"
+    assert conf["table"] == "analytics.runs" and conf["connection"] == {"url_env_var": "RUNS_DB_URL"} and conf["time_column"] == "started_at"
     assert set(conf["columns"]) == {"started_at", "status", "job", "team"}
     assert "BEGIN READ ONLY" in core and "statement_timeout" in core and "__CONFIG__" not in core
     assert json.loads((tmp_path / "site" / "package.json").read_text())["dependencies"]["pg"]
@@ -194,3 +195,64 @@ def test_live_page_fetches_and_reloads_by_date_range(mod, tmp_path):
     _live(mod, tmp_path, {"query": "select * from runs where env = 'prod'"}).write(None)
     html = _page(tmp_path)[0]
     assert "function liveFetch" in html and "setData(d)" in html and "refresh_seconds" in html
+
+
+WAREHOUSES = {
+    "snowflake": {"snowflake": {"account": "myorg-myaccount", "user": "dash_reader", "warehouse": "DASH_WH", "role": "DASH_RO",
+                                "database": "ANALYTICS", "schema_name": "PUBLIC"}},
+    "bigquery": {"bigquery": {"project": "my-proj", "location": "US", "max_bytes_billed": 2000000000}},
+    "databricks": {"databricks": {"host": "dbc-1234.cloud.databricks.com", "warehouse_id": "wh123", "catalog": "main", "schema_name": "ops"}},
+    "databricks_m2m": {"databricks": {"host": "dbc-1234.cloud.databricks.com", "warehouse_id": "wh123",
+                                      "client_id_env_var": "DBX_CLIENT_ID", "client_secret_env_var": "DBX_CLIENT_SECRET"}},
+    "clickhouse": {"clickhouse": {"url": "https://ch.example.com:8443", "user": "dash"}},
+}
+
+
+def _warehouse_site(mod, root, name, conn):
+    dialect = name.split("_")[0]
+    return mod.StaticSiteComponent(
+        asset_name="d", site_type="dashboard", output_dir=str(root / name),
+        dashboard={"time_column": "started_at", "live": {"dialect": dialect, "table": "my-proj.ops.runs" if dialect == "bigquery" else "ops.runs",
+                                                         "max_rows": 5000, **conn},
+                   "tiles": [{"title": "Runs", "kind": "bar", "x": "started_at", "group": "job"},
+                             {"title": "T", "kind": "table", "columns": ["started_at", "job", "status", "credits"]}]}).write(None)
+
+
+@pytest.mark.parametrize("name", list(WAREHOUSES))
+def test_each_warehouse_gets_only_its_adapter_and_no_secrets(mod, tmp_path, name):
+    out = _warehouse_site(mod, tmp_path, name, WAREHOUSES[name])
+    core = (tmp_path / name / "api" / "_dashsql.js").read_text(encoding="utf-8")
+    dialect = name.split("_")[0]
+    assert f"Warehouse: {dialect}." in core and "__ADAPTER__" not in core and "__JWT__" not in core
+    others = {"snowflake": "/api/v2/statements", "bigquery": "bigquery/v2/projects", "databricks": "/api/2.0/sql/statements",
+              "clickhouse": "X-ClickHouse-User", "postgres": 'require("pg")'}
+    assert [d for d, marker in others.items() if marker in core] == [dialect]
+    assert ("package.json" in out["files"]) is False  # only postgres needs a dependency
+    conf = json.loads(re.search(r"const CONFIG = (\{.*?\n\});", core, re.S).group(1))
+    assert not any(k.endswith(("key", "token", "password", "secret")) for k in conf["connection"])  # env var names only
+    html = (tmp_path / name / "index.html").read_text(encoding="utf-8")
+    assert "ops.runs" not in html and "dbc-1234" not in html and "myorg" not in html
+
+
+@pytest.mark.skipif(not __import__("shutil").which("node"), reason="needs node")
+def test_warehouse_adapters_speak_each_documented_protocol(mod, tmp_path):
+    """The generated functions against mocks of the Snowflake SQL API, BigQuery jobs.query and Databricks Statement Execution:
+    signed JWTs, async polling, partitions / pages / chunks, OAuth M2M, value decoding."""
+    import subprocess
+    for name, conn in WAREHOUSES.items():
+        if name != "clickhouse":
+            _warehouse_site(mod, tmp_path, name, conn)
+    script = Path(__file__).with_name("live_warehouse_mocks.js")
+    r = subprocess.run(["node", str(script), str(tmp_path)], capture_output=True, text=True, timeout=120)
+    assert "ALL MOCK CHECKS PASSED" in r.stdout, r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("live, msg", [
+    ({"dialect": "snowflake", "table": "runs"}, "needs a dashboard.live.snowflake block"),
+    ({"dialect": "snowflake", "table": "runs", "snowflake": {"account": "a", "user": "u", "private_key_env_var": "-----BEGIN PRIVATE KEY-----"}}, "env var NAME"),
+    ({"dialect": "clickhouse", "table": "runs", "clickhouse": {"url": "http://ch.example.com:8123"}}, "https"),
+    ({"dialect": "databricks", "table": "runs", "databricks": {"host": "h", "warehouse_id": "w", "client_id_env_var": "CID"}}, "both client_id_env_var"),
+])
+def test_warehouse_config_is_checked(mod, tmp_path, live, msg):
+    with pytest.raises(ValueError, match=msg):
+        _live(mod, tmp_path, live)

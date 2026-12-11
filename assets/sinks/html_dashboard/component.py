@@ -200,6 +200,11 @@ def _records(df: Any) -> List[Dict[str, Any]]:
     raise ValueError(f"expected a DataFrame or list of dicts, got {type(df).__name__}")
 
 
+def _chart_round(v: float) -> float:
+    """2 decimals for prices and other values >= 1 (what the hover tooltip shows); 4 for small ratios."""
+    return round(v, 2 if abs(v) >= 1 else 4)
+
+
 def build_series(points: List[Dict[str, Any]], spec: "ItemSeries") -> Dict[str, Dict[str, Any]]:
     """{item key (lowercase): Chart.js-ready {type, labels, datasets}} from a long DataFrame of points."""
     by_key: Dict[str, List[Dict[str, Any]]] = {}
@@ -211,7 +216,7 @@ def build_series(points: List[Dict[str, Any]], spec: "ItemSeries") -> Dict[str, 
         labels = [(r.get(spec.x_column).isoformat()[:10] if hasattr(r.get(spec.x_column), "isoformat") else str(r.get(spec.x_column)))
                   for r in rs]
         datasets = [{"label": (spec.labels or {}).get(col, col.replace("_", " ").upper() if col.startswith(("sma", "ema", "rsi")) else col.title()),
-                     "data": [round(float(r[col]), 4) if _is_number(r.get(col)) else None for r in rs]}
+                     "data": [_chart_round(float(r[col])) if _is_number(r.get(col)) else None for r in rs]}
                     for col in spec.y_columns if any(col in r for r in rs)]
         out[key] = {"type": spec.chart_type, "labels": labels, "datasets": datasets}
     return out

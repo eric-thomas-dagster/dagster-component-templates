@@ -213,3 +213,78 @@ def test_chat_page_renders_markdown_tables(mod, tmp_path):
     assert '<td style="text-align:right">sensor &lt;x&gt;</td>' in out  # escaped, never raw HTML
     assert "<code>31001693</code>" in out
     assert out.index("</table>") < out.index("<p>Patterns:</p>") and "<ul><li>all manual</li></ul>" in out
+
+
+def _mcp_site(mod, tmp_path, servers, **direct):
+    return mod.StaticSiteComponent(asset_name="s", site_type="chat", output_dir=str(tmp_path / "out"), site_title="Ask Acme",
+        chat={"backend": "direct", "direct": {"table": "public.kb", "mcp_servers": servers, **direct}})
+
+
+def _kb_cfg(files):
+    kb = files["api/_kb.js"]
+    return json.loads(kb.split("const CFG = ", 1)[1].split(";\n", 1)[0])
+
+
+def test_any_mcp_server_by_config(mod, tmp_path, monkeypatch):
+    """A remote MCP server is just config: the function gets the URL and header templates, never the secret."""
+    monkeypatch.setenv("GITHUB_TOKEN", "ghp_secret_value")
+    files = _mcp_site(mod, tmp_path, [{"name": "github", "url": "https://api.githubcopilot.com/mcp/x/pull_requests/readonly",
+                                      "label": "GitHub", "headers": {"Authorization": "Bearer ${GITHUB_TOKEN}"},
+                                      "instructions": "Recent pull requests."}]).direct_chat_files()
+    cfg = _kb_cfg(files)
+    assert cfg["agent"] is True and cfg["mcp_servers"] == [{
+        "name": "github", "url": "https://api.githubcopilot.com/mcp/x/pull_requests/readonly", "label": "GitHub",
+        "read_only": True, "allow": [], "headers": {"Authorization": "Bearer ${GITHUB_TOKEN}"}, "instructions": "Recent pull requests."}]
+    assert "ghp_secret_value" not in "".join(files.values())
+    assert "@modelcontextprotocol/sdk" in json.loads(files["package.json"])["dependencies"]
+    assert cfg["system_prompt"].startswith("You are the assistant on 'Ask Acme'.") and "Dagster" not in cfg["system_prompt"]
+
+
+def test_dagster_plus_is_shorthand_for_an_mcp_server(mod, tmp_path):
+    files = _mcp_site(mod, tmp_path, [{"name": "github", "url": "https://x.example/mcp"}],
+                      dagster_plus={"organization": "acme", "token_env_var": "DP_TOKEN", "deployment": "prod"}).direct_chat_files()
+    servers = {s["name"]: s for s in _kb_cfg(files)["mcp_servers"]}
+    assert set(servers) == {"dagster_plus", "github"}
+    assert servers["dagster_plus"]["headers"] == {"Authorization": "Bearer ${DP_TOKEN}", "Dagster-Cloud-Organization": "acme"}
+    assert "acme" in servers["dagster_plus"]["instructions"] and "prod" in servers["dagster_plus"]["instructions"]
+
+
+@pytest.mark.parametrize("server,msg", [
+    ({"name": "Git-Hub", "url": "https://x.example/mcp"}, "lowercase"),
+    ({"name": "gh", "url": "http://x.example/mcp"}, "https"),
+    ({"name": "gh", "url": "https://x.example/mcp", "headers": {"Authorization": "Bearer ghp_literal"}}, "looks secret"),
+    ({"name": "dagster_plus", "url": "https://x.example/mcp"}, "used twice"),
+])
+def test_mcp_server_validation(mod, tmp_path, server, msg):
+    with pytest.raises(Exception, match=msg):
+        _mcp_site(mod, tmp_path, [server], dagster_plus={"organization": "acme"})
+
+
+def test_mcp_read_only_filter_and_header_expansion(mod, tmp_path):
+    """The function's own readOnly() and expandHeaders(), run in node."""
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    files = _mcp_site(mod, tmp_path, [{"name": "svc", "url": "https://x.example/mcp", "allow": ["peek_*"]}]).direct_chat_files()
+    fn = tmp_path / "fn"
+    for k, v in files.items():
+        (fn / k).parent.mkdir(parents=True, exist_ok=True)
+        (fn / k).write_text(v, encoding="utf-8")
+    script = """
+const a = require("./api/_agent.js");
+const srv = {read_only: true, allow: ["peek_*"]};
+const names = ["list_prs", "get_pr", "merge_pr", "create_issue", "peek_queue", "delete_branch", "frobnicate"];
+const exposed = names.filter((n) => a.readOnly({name: n}, srv));
+exposed.push(a.readOnly({name: "frobnicate", annotations: {readOnlyHint: true}}, srv) ? "frobnicate(hint)" : "-");
+exposed.push(a.readOnly({name: "merge_pr"}, {read_only: false}) ? "merge_pr(read_only off)" : "-");
+process.env.TOK = "abc";
+let missing = ""; try { a.expandHeaders({X: "${NOT_SET_XYZ}"}); } catch (e) { missing = e.message; }
+console.log(JSON.stringify({exposed, headers: a.expandHeaders({Authorization: "Bearer ${TOK}", Plain: "v"}), missing}));
+"""
+    out = json.loads(subprocess.run([node, "-e", script], cwd=fn, capture_output=True, text=True, check=True).stdout)
+    assert out["exposed"] == ["list_prs", "get_pr", "peek_queue", "frobnicate(hint)", "merge_pr(read_only off)"]
+    assert out["headers"] == {"Authorization": "Bearer abc", "Plain": "v"}
+    assert out["missing"] == "NOT_SET_XYZ is not set on the host"

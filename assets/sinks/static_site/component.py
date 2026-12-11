@@ -502,11 +502,79 @@ def make_env():
 
 class DashboardTile(dg.Model):
     title: str = Field(description="Tile heading.")
-    kind: Literal["line", "bar", "area", "pie", "number", "table", "map"] = Field(
-        default="bar", description="line / bar / area / pie chart, number (one big value), table, or map (points).")
+    kind: Literal["line", "bar", "area", "pie", "scatter", "bubble", "heatmap", "number", "table", "pivot", "map", "sankey", "graph",
+                  "chord", "tree", "treemap", "sunburst", "rose", "polar", "radar", "gauge", "bullet", "spiral", "windrose", "venn",
+                  "gantt", "fan", "histogram", "density", "box", "violin", "candlestick", "stream", "waterfall", "funnel", "waffle",
+                  "marimekko", "parallel", "arc", "org"] = Field(
+        default="bar", description="line / bar / area / pie; scatter or bubble (x, y, size); heatmap (x by y); number (one big value); "
+                                   "table; pivot (rows x cols); map (points, clusters, heat or shaded regions); sankey (flows along "
+                                   "path); graph (network) or chord (source -> target); tree, treemap or sunburst (levels in path); rose "
+                                   "(nightingale); polar (radial bars); radar (spokes = x or columns); gauge; bullet (actual vs goal); spiral "
+                                   "(time wound per cycle); windrose (direction x, stacked by group); venn (sets); gantt (x start, end, y row); "
+                                   "fan (percentile bands over time, or lower/upper columns); histogram / density (of value); box / violin (value, "
+                                   "compared across x); candlestick (open/high/low/close, or value, per period); stream (time x split by "
+                                   "group); waterfall (running total across x); funnel (stages in x); waffle (100 squares); marimekko "
+                                   "(x widths, group shares); parallel (coordinates over columns); arc (source -> target on a line); org "
+                                   "(item and parent).")
+    tab: Optional[str] = Field(default=None, description="Put the tile on this tab. Tiles with a tab name show on that tab, tiles without one "
+                                                         "on every tab (a KPI row, say). Filters apply across tabs.")
     x: Optional[str] = Field(default=None, description="Column on the x axis: a time column (bucketed by `bucket`) or a category. "
                                                      "table: group rows by it (leave unset for raw rows).")
-    bucket: Literal["hour", "day", "week", "month"] = Field(default="day", description="Period for a time x axis (and number trends).")
+    bucket: Literal["hour", "day", "week", "month", "weekday", "hour_of_day", "month_of_year"] = Field(
+        default="day", description="Period for a time x axis (and number trends). weekday, hour_of_day and month_of_year fold time into "
+                                   "a repeating category, e.g. runs by hour of day.")
+    y: Optional[str] = Field(default=None, description="scatter / bubble: numeric y column. heatmap: the vertical category.")
+    y_bucket: Optional[Literal["hour", "day", "week", "month", "weekday", "hour_of_day", "month_of_year"]] = Field(
+        default=None, description="heatmap: period for a time y column, e.g. weekday with x bucketed by hour_of_day.")
+    size: Optional[str] = Field(default=None, description="bubble: numeric column for the bubble size.")
+    source: Optional[str] = Field(default=None, description="graph / chord (and sankey): the from column of each connection.")
+    target: Optional[str] = Field(default=None, description="graph / chord (and sankey): the to column of each connection.")
+    path: Optional[List[str]] = Field(default=None, description="sankey: the stages a row flows through, e.g. [region, job, status]. "
+                                                                "tree / treemap / sunburst: the levels, e.g. [team, job].")
+    rows: Optional[List[str]] = Field(default=None, description="pivot: columns down the side (one or more levels).")
+    cols: Optional[List[str]] = Field(default=None, description="pivot: columns across the top (one or more levels).")
+    totals: bool = Field(default=True, description="pivot: show row and column totals.")
+    value2: Optional[str] = Field(default=None, description="line / bar / area: a second measure, drawn as a line on a right-hand axis.")
+    agg2: Optional[Literal["count", "count_distinct", "sum", "avg", "min", "max"]] = Field(default=None, description="How to aggregate value2 (sum); bullet: goal_value.")
+    format2: Optional[Literal["number", "compact", "percent", "currency", "duration"]] = Field(default=None, description="Number format of the right-hand axis.")
+    label2: Optional[str] = Field(default=None, description="Legend name of the value2 line.")
+    horizontal: bool = Field(default=False, description="bar: horizontal bars (long category names read better).")
+    donut: bool = Field(default=False, description="pie: a donut (ring) instead of a full pie.")
+    goal: Optional[float] = Field(default=None, description="bullet: one goal for every bar.")
+    goal_value: Optional[str] = Field(default=None, description="bullet: a column whose aggregate (agg2) is each bar's goal.")
+    bands: Optional[List[float]] = Field(default=None, description="gauge / bullet: thresholds for the colored or shaded ranges, e.g. [0.5, 0.8]. "
+                                                                   "windrose: bins for a numeric group, e.g. speeds [2, 5, 10].")
+    min: Optional[float] = Field(default=None, description="gauge: the dial's low end (0).")
+    max: Optional[float] = Field(default=None, description="gauge: the dial's high end (1 for percent, else a bit above the value).")
+    invert: bool = Field(default=False, description="gauge / bullet: lower is better (green at the low end; under the goal is good).")
+    cycle: Optional[Literal["day", "week", "year"]] = Field(default=None, description="spiral: one turn per day, week (default) or year.")
+    sets: Optional[List[str]] = Field(default=None, description="venn: 2-3 true/false columns, one per set.")
+    item: Optional[str] = Field(default=None, description="venn (without sets): the item id column; x names each row's set.")
+    end: Optional[str] = Field(default=None, description="gantt: end column (x is the start; y labels the row, e.g. a task or room).")
+    lower: Optional[str] = Field(default=None, description="fan: lower bound column (with upper; value is the middle). Unset: bands are the "
+                                                          "10/25/75/90th percentiles of value per period.")
+    upper: Optional[str] = Field(default=None, description="fan: upper bound column.")
+    bins: Optional[int] = Field(default=None, description="histogram: about how many bins (auto by default).")
+    bin_width: Optional[float] = Field(default=None, description="histogram: exact bin width (instead of bins).")
+    open: Optional[str] = Field(default=None, description="candlestick: open column (with high, low, close). Unset: candles come from value.")
+    high: Optional[str] = Field(default=None, description="candlestick: high column.")
+    low: Optional[str] = Field(default=None, description="candlestick: low column.")
+    close: Optional[str] = Field(default=None, description="candlestick: close column.")
+    parent: Optional[str] = Field(default=None, description="org: the column naming each item's parent (empty at the top).")
+    lat2: Optional[str] = Field(default=None, description="map flows: latitude each row goes to (lat/lon is where it starts).")
+    lon2: Optional[str] = Field(default=None, description="map flows: longitude each row goes to.")
+    facet: Optional[str] = Field(default=None, description="line / bar / area: small multiples, one mini chart per value of this column "
+                                                          "(12 at most) on a shared scale.")
+    map_style: Optional[Literal["points", "cluster", "heat", "choropleth", "flows"]] = Field(
+        default=None, description="map: points (default), cluster (grouped markers), heat (a heat layer weighted by value) or "
+                                  "choropleth (regions shaded by value; needs region) or flows (lines from lat/lon to lat2/lon2). size sizes "
+                                  "the points (a bubble map).")
+    region: Optional[str] = Field(default=None, description="map choropleth: column naming each row's region (country name or ISO "
+                                                            "code, US state name...).")
+    geojson: Optional[str] = Field(default=None, description="map choropleth: region shapes: world (countries, the default), us_states, "
+                                                             "or an https URL of a GeoJSON file.")
+    geo_key: Optional[str] = Field(default=None, description="map choropleth: GeoJSON property to match region against (default: "
+                                                             "any name or code property).")
     group: Optional[str] = Field(default=None, description="Split into one series per value of this column (12 at most; the rest is 'other').")
     value: Optional[str] = Field(default=None, description="Column to aggregate. Unset: count rows.")
     agg: Optional[Literal["count", "count_distinct", "sum", "avg", "min", "max"]] = Field(
@@ -661,8 +729,41 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             for t in db.tiles:
                 if not 1 <= t.width <= 4:
                     raise ValueError(f"dashboard tile {t.title!r}: width is in quarters of the page, 1-4")
-                if t.kind == "map" and not (t.lat and t.lon):
-                    raise ValueError(f"dashboard tile {t.title!r}: kind map needs lat and lon")
+                need = {"scatter": ("x", "y"), "bubble": ("x", "y", "size"), "heatmap": ("x", "y"), "graph": ("source", "target"),
+                        "chord": ("source", "target"), "rose": ("x",), "polar": ("x",), "windrose": ("x",), "gantt": ("x", "end", "y"),
+                        "fan": ("x", "value"), "box": ("value",), "violin": ("value",), "stream": ("group",), "waterfall": ("x",),
+                        "funnel": ("x",), "waffle": ("x",), "marimekko": ("x", "group"), "arc": ("source", "target"),
+                        "org": ("item", "parent")}.get(t.kind, ())
+                gone = [f for f in need if not getattr(t, f)]
+                if gone:
+                    raise ValueError(f"dashboard tile {t.title!r}: kind {t.kind} needs {', '.join(gone)}")
+                if t.kind == "map":
+                    if (t.map_style == "choropleth" or (t.region and not t.lat)) and not t.region:
+                        raise ValueError(f"dashboard tile {t.title!r}: a choropleth map needs region")
+                    if t.map_style not in ("choropleth", "flows") and not t.region and not (t.lat and t.lon):
+                        raise ValueError(f"dashboard tile {t.title!r}: kind map needs lat and lon (or region for shaded regions)")
+                    if t.geojson and t.geojson not in ("world", "us_states") and not t.geojson.startswith("https://"):
+                        raise ValueError(f"dashboard tile {t.title!r}: geojson is world, us_states or an https:// URL")
+                if t.kind == "sankey" and len(t.path or []) < 2 and not (t.source and t.target):
+                    raise ValueError(f"dashboard tile {t.title!r}: kind sankey needs path (two or more columns) or source and target")
+                if t.kind in ("tree", "treemap", "sunburst") and not t.path:
+                    raise ValueError(f"dashboard tile {t.title!r}: kind {t.kind} needs path (the levels)")
+                if t.kind == "radar" and not (t.x or t.columns):
+                    raise ValueError(f"dashboard tile {t.title!r}: kind radar needs x (the spokes) or columns (numeric spokes)")
+                if t.kind == "venn" and not (2 <= len(t.sets or []) <= 3 or (t.x and t.item)):
+                    raise ValueError(f"dashboard tile {t.title!r}: kind venn needs 2-3 sets columns, or x (set name) and item")
+                if t.kind == "fan" and bool(t.lower) != bool(t.upper):
+                    raise ValueError(f"dashboard tile {t.title!r}: fan needs both lower and upper, or neither")
+                if t.kind in ("histogram", "density") and not (t.value or t.x):
+                    raise ValueError(f"dashboard tile {t.title!r}: kind {t.kind} needs value (the numeric column)")
+                if t.kind == "candlestick" and not (t.value or all([t.open, t.high, t.low, t.close])):
+                    raise ValueError(f"dashboard tile {t.title!r}: candlestick needs value, or open, high, low and close")
+                if t.kind == "parallel" and len(t.columns or []) < 2:
+                    raise ValueError(f"dashboard tile {t.title!r}: parallel needs two or more columns (the axes)")
+                if t.kind == "map" and t.map_style == "flows" and not (t.lat and t.lon and t.lat2 and t.lon2):
+                    raise ValueError(f"dashboard tile {t.title!r}: a flow map needs lat, lon, lat2 and lon2")
+                if t.kind == "pivot" and not (t.rows or t.cols):
+                    raise ValueError(f"dashboard tile {t.title!r}: kind pivot needs rows and/or cols")
         elif not (self.upstream_asset_key or self.content_asset_key):
             raise ValueError("set upstream_asset_key (rows) and/or content_asset_key (document)")
         if self.template_url and not self.template_url.startswith("https://"):
@@ -1000,7 +1101,10 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         df = rows if isinstance(rows, pd.DataFrame) else pd.DataFrame(_records(rows))
         used: List[str] = []
         for t in db.tiles:
-            used += [c for c in (t.x, t.group, t.value, t.lat, t.lon, t.sort_by) if c] + list(t.columns or []) + list(t.where or {})
+            used += [c for c in (t.x, t.y, t.size, t.source, t.target, t.region, t.group, t.value, t.lat, t.lon, t.sort_by, t.value2,
+                                 t.goal_value, t.item, t.end, t.lower, t.upper, t.open, t.high, t.low, t.close, t.parent, t.lat2, t.lon2,
+                                 t.facet) if c] + list(t.sets or [])
+            used += list(t.columns or []) + list(t.where or {}) + list(t.path or []) + list(t.rows or []) + list(t.cols or [])
         used += [f.column for f in db.filters or []] + ([db.time_column] if db.time_column else [])
         missing = sorted(set(used) - set(map(str, df.columns)))
         if missing:
@@ -1206,7 +1310,26 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 .dspark{height:46px;margin-top:6px;position:relative}.h-m .dspark,.h-l .dspark{height:60%}.dempty{color:var(--muted);font-size:14px;padding:30px 0;text-align:center}
 .dtable{position:absolute;inset:0;overflow:auto}.dtable table{border-collapse:collapse;width:100%;font-size:13px}.dtable th{position:sticky;top:0;background:var(--surface);text-align:left;font-weight:600}
 .dtable th,.dtable td{border-bottom:1px solid var(--border);padding:5px 8px;white-space:nowrap}.dtable tr.click{cursor:pointer}.dtable tr.click:hover td{background:var(--surface)}.dtable tr.on td{background:var(--accent);color:#fff}
-.dmap{position:absolute;inset:0;border-radius:8px;z-index:1}
+.dmap{position:absolute;inset:0;border-radius:8px;z-index:1}.dec{position:absolute;inset:0}
+.dzone{display:flex;flex-wrap:wrap;gap:4px;align-items:center;width:100%;padding:4px 6px;border:1px dashed var(--border);border-radius:8px;min-height:30px}.dzone.over{border-color:var(--accent);background:var(--bg)}
+.dzl{font-weight:600;margin-right:4px;min-width:62px}.dzchip{display:inline-flex;align-items:center;gap:2px;padding:2px 8px;border-radius:999px;background:var(--bg);border:1px solid var(--border);cursor:grab;color:var(--text)}
+.dzx{border:0;background:none;color:var(--muted);cursor:pointer;padding:0 0 0 4px;font-size:14px;line-height:1}.dzpal{border-style:solid}
+.dpivot td.pc{text-align:right;cursor:pointer;font-variant-numeric:tabular-nums}.dpivot td.pc:hover{outline:2px solid var(--accent);outline-offset:-2px}.dpivot .dim{opacity:.35}
+.dpivot th.prh{text-align:left;cursor:pointer;background:var(--surface)}.dpivot th.prh.rep{border-bottom-color:transparent}.dpivot th.pch{text-align:center}
+.dpivot .ptot{font-weight:700;text-align:right;background:var(--surface)}.dpivot tr.ptotr th,.dpivot tr.ptotr td{position:sticky;bottom:0;background:var(--surface)}
+.dlegend{background:var(--bg);color:var(--text);padding:6px 8px;border-radius:8px;font-size:12px;box-shadow:0 1px 4px rgba(0,0,0,.2);display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;max-width:260px}
+.dlegend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px}.dgrad{display:inline-block;width:90px;height:10px;border-radius:4px;background:linear-gradient(90deg,rgba(79,67,221,.08),rgba(79,67,221,.9))}
+.dmiss{width:100%;color:var(--muted);font-size:11px}
+.dtabs{display:flex;gap:2px;margin:0 0 14px;border-bottom:1px solid var(--border);overflow-x:auto}
+.dtab{border:0;background:none;color:var(--muted);font:inherit;font-weight:600;padding:9px 14px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.dtab:hover{color:var(--text)}.dtab[aria-selected=true]{color:var(--accent);border-bottom-color:var(--accent)}.dtile[hidden]{display:none}
+.dfacets{position:absolute;inset:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));grid-auto-rows:minmax(90px,1fr);gap:8px;overflow:auto}
+.dfacet{display:flex;flex-direction:column;min-height:0}.dfacet.dim{opacity:.35}.dfh{font-size:11.5px;font-weight:600;color:var(--muted);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.dfc{flex:1;position:relative;min-height:60px}
+.dwaffle{position:absolute;inset:0;display:flex;gap:14px;align-items:center;justify-content:center;flex-wrap:wrap}.dwgrid{display:grid;grid-template-columns:repeat(10,1fr);gap:3px;height:min(100%,240px);aspect-ratio:1}
+.dwgrid i{border-radius:3px;cursor:pointer}.dwleg{display:flex;flex-direction:column;gap:4px;font-size:12.5px}.dwleg span{cursor:pointer}.dwleg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+.leaflet-tooltip{background:rgba(17,24,39,.94);color:#f9fafb;border:0;border-radius:6px;padding:6px 8px;font:12px/1.45 inherit;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+.leaflet-tooltip-top:before,.leaflet-tooltip-bottom:before,.leaflet-tooltip-left:before,.leaflet-tooltip-right:before{display:none}
+.dvennwrap{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}.dvenn{width:100%;height:100%;max-height:100%}
 .charts figure.chart{margin:12px 0 4px;padding:10px;background:var(--surface);border:1px solid var(--border);border-radius:10px;max-width:640px}
 .chartctl{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:8px;font-size:12.5px;color:var(--muted)}.chartctl label{display:inline-flex;gap:4px;align-items:center}
 .chartctl select,.chartctl input[type=date]{width:auto;padding:2px 6px;border:1px solid var(--border);border-radius:7px;background:var(--bg);color:var(--text);font:inherit;font-size:12.5px}
@@ -2063,17 +2186,22 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
   function cell(i, c) { return D.rows[i][col[c]]; }
   function key(v) { return v == null || v === "" ? "(empty)" : String(v); }
   function esc(s) { return String(s).replace(/[&<>"']/g, function (ch) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[ch]; }); }
+  var WD = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], MO = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  var HOURS = []; for (var h = 0; h < 24; h++) HOURS.push((h < 10 ? "0" : "") + h + ":00");
+  var DERIVED = {weekday: WD, hour_of_day: HOURS, month_of_year: MO};  // buckets that fold time into a repeating category
+  var LISTS = {path: 1, rows: 1, cols: 1, columns: 1, sets: 1, bands: 1};  // tile settings that hold several columns (comma-separated in the URL)
+  function listOf(v) { return v == null || v === "" ? [] : Array.isArray(v) ? v : String(v).split(",").filter(Boolean); }
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
   // ---- state <-> URL: f.<col>=a|b (values), from, to, q.<col> (search), r.<col>=lo~hi (range), t<i>.<setting>
-  var S = {f: {}, q: {}, r: {}, from: "", to: "", tiles: {}};
+  var S = {f: {}, q: {}, r: {}, from: "", to: "", tiles: {}, tab: ""};
   (function load() {
     var p = new URLSearchParams(location.search);
     p.forEach(function (v, k) {
       if (k.indexOf("f.") === 0) S.f[k.slice(2)] = v.split("|");
       else if (k.indexOf("q.") === 0) S.q[k.slice(2)] = v;
       else if (k.indexOf("r.") === 0) S.r[k.slice(2)] = v.split("~").map(function (x) { return x === "" ? null : Number(x); });
-      else if (k === "from" || k === "to") S[k] = v;
+      else if (k === "from" || k === "to" || k === "tab") S[k] = v;
       else { var m = /^t(\d+)\.(\w+)$/.exec(k); if (m) { (S.tiles[m[1]] = S.tiles[m[1]] || {})[m[2]] = v; } }
     });
     if (!p.has("from") && !p.has("to") && C.default_range) S.from = presetFrom(C.default_range);
@@ -2085,6 +2213,7 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
     Object.keys(S.r).forEach(function (c) { var r = S.r[c]; if (r && (r[0] != null || r[1] != null)) p.set("r." + c, (r[0] == null ? "" : r[0]) + "~" + (r[1] == null ? "" : r[1])); });
     if (S.from) p.set("from", S.from);
     if (S.to) p.set("to", S.to);
+    if (S.tab && S.tab !== TABS[0]) p.set("tab", S.tab);
     if (!S.from && !S.to && C.default_range) p.set("from", "");
     Object.keys(S.tiles).forEach(function (i) { var o = S.tiles[i]; Object.keys(o).forEach(function (k) { if (o[k] !== undefined && o[k] !== null) p.set("t" + i + "." + k, o[k]); }); });
     var qs = p.toString();
@@ -2100,8 +2229,9 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
 
   // ---- filtering. A tile ignores value filters on its own x column, so the bars you clicked stay visible (highlighted).
   function rowsFor(skipCol) {
+    var skip = [].concat(skipCol || []);
     var tc = C.time_column, lo = S.from ? Date.parse(S.from) : null, hi = S.to ? Date.parse(S.to) + 86399999 : null;
-    var fcols = Object.keys(S.f).filter(function (c) { return c !== skipCol && S.f[c].length && col[c] !== undefined; });
+    var fcols = Object.keys(S.f).filter(function (c) { return skip.indexOf(c) < 0 && S.f[c].length && col[c] !== undefined; });
     var fsets = fcols.map(function (c) { var s = {}; S.f[c].forEach(function (v) { s[v] = 1; }); return s; });
     var qcols = Object.keys(S.q).filter(function (c) { return S.q[c] && col[c] !== undefined; });
     var qs = qcols.map(function (c) { return S.q[c].toLowerCase(); });
@@ -2143,20 +2273,41 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
     return d.getTime();
   }
   function nextT(t, b) { var d = new Date(t); if (b === "month") { d.setUTCMonth(d.getUTCMonth() + 1); return d.getTime(); } return t + (b === "hour" ? 3600e3 : b === "week" ? 7 * 86400e3 : 86400e3); }
+  // a row's value of column c as a category: time columns are bucketed (by period, or folded into weekday/hour/month)
+  function axisKey(i, c, b) {
+    if (T[c] !== "time") return key(cell(i, c));
+    var t = times[c][i]; if (isNaN(t)) return null;
+    var d = new Date(t);
+    if (b === "weekday") return WD[(d.getUTCDay() + 6) % 7];
+    if (b === "hour_of_day") return HOURS[d.getUTCHours()];
+    if (b === "month_of_year") return MO[d.getUTCMonth()];
+    return fmtT(floorT(t, b || "day"), b || "day");
+  }
+  // order of an axis's categories: fixed for weekday/hour/month, ascending for time and numbers, biggest first otherwise
+  function axisOrder(c, b, keys, total) {
+    if (T[c] === "time" && DERIVED[b]) return DERIVED[b].filter(function (k) { return keys.indexOf(k) >= 0; });
+    if (T[c] === "time") return keys.slice().sort();
+    if (T[c] === "number") return keys.slice().sort(function (a, z) { return Number(a) - Number(z); });
+    return keys.slice().sort(function (a, z) { return (total[z] || 0) - (total[a] || 0) || (a < z ? -1 : 1); });
+  }
   function fmtT(t, b) { var s = new Date(t).toISOString(); return b === "hour" ? s.slice(0, 13).replace("T", " ") + ":00" : b === "month" ? s.slice(0, 7) : s.slice(0, 10); }
 
   // A tile's spec with its URL overrides applied.
-  function spec(i) { var t = C.tiles[i], o = S.tiles[i] || {}, s = {}; for (var k in t) s[k] = t[k]; for (var k2 in o) s[k2] = o[k2] === "" ? null : o[k2]; return s; }
+  function spec(i) { var t = C.tiles[i], o = S.tiles[i] || {}, s = {}; for (var k in t) s[k] = t[k]; for (var k2 in o) s[k2] = o[k2] === "" ? null : o[k2];
+    for (var l in LISTS) if (o[l] !== undefined) s[l] = listOf(o[l]);
+    return s; }
+  function measureOf(s, i, c) { return s.value ? cell(i, s.value) : (aggOf(s) === "count_distinct" ? cell(i, c) : 1); }
   function aggOf(s) { return s.agg || (s.value ? "sum" : "count"); }
 
   // {labels, keys, series[{name, values}]} for a chart tile; keys are the raw x values (for clicks).
   function series(s, idx) {
-    var agg = aggOf(s), isTime = s.x && T[s.x] === "time", b = s.bucket || "day";
+    var b = s.bucket || "day", derived = s.x && T[s.x] === "time" && DERIVED[b];
+    var agg = aggOf(s), isTime = s.x && T[s.x] === "time" && !derived;
     var groups = {}, totals = {}, xs = {}, lo = Infinity, hi = -Infinity;
     for (var n = 0; n < idx.length; n++) {
       var i = idx[n], x;
       if (isTime) { var t = times[s.x][i]; if (isNaN(t)) continue; x = floorT(t, b); if (x < lo) lo = x; if (x > hi) hi = x; }
-      else x = key(cell(i, s.x));
+      else { x = axisKey(i, s.x, b); if (x == null) continue; }
       var g = s.group ? key(cell(i, s.group)) : (s.value ? s.value : "count");
       var gm = groups[g] || (groups[g] = {}), a = gm[x] || (gm[x] = acc());
       add(a, s.value ? cell(i, s.value) : (agg === "count_distinct" ? cell(i, s.x) : 1), agg);
@@ -2168,6 +2319,8 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
       if (S.from && C.time_column === s.x) lo = Math.min(lo, floorT(Date.parse(S.from), b));
       if (S.to && C.time_column === s.x && Date.parse(S.to) <= Date.now()) hi = Math.max(hi, floorT(Date.parse(S.to), b));
       keys = []; for (var k = lo; k <= hi && keys.length < 1000; k = nextT(k, b)) keys.push(k);
+    } else if (derived) {
+      keys = derived.slice();
     } else {
       var tot = {};
       Object.keys(groups).forEach(function (g) { Object.keys(groups[g]).forEach(function (x) { var a = tot[x] || (tot[x] = acc()); merge(a, groups[g][x]); }); });
@@ -2201,17 +2354,42 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
   var libs = {};
   function load(name, src, css) {
     if (!libs[name]) libs[name] = new Promise(function (ok, bad) {
-      if (css) { var l = document.createElement("link"); l.rel = "stylesheet"; l.href = css; document.head.appendChild(l); }
-      var s = document.createElement("script"); s.src = src; s.onload = function () { ok(); }; s.onerror = bad; document.head.appendChild(s);
+      [].concat(css || []).forEach(function (href) { var l = document.createElement("link"); l.rel = "stylesheet"; l.href = href; document.head.appendChild(l); });
+      var s = document.createElement("script"); s.crossOrigin = "anonymous"; s.src = src; s.onload = function () { ok(); }; s.onerror = bad; document.head.appendChild(s);
     });
     return libs[name];
   }
   var chartLib = function () { return load("chart", "https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"); };
+  var ecLib = function () { return load("echarts", "https://cdn.jsdelivr.net/npm/echarts@6.1.0/dist/echarts.min.js"); };
+  var heatLib = function () { return mapLib().then(function () { return load("heat", "https://cdn.jsdelivr.net/npm/leaflet.heat@0.2.0/dist/leaflet-heat.js"); }); };
+  var clusterLib = function () {
+    return mapLib().then(function () {
+      return load("cluster", "https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js",
+                  ["https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/MarkerCluster.css", "https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css"]);
+    });
+  };
+  var GEO = {world: "https://cdn.jsdelivr.net/gh/nvkelso/natural-earth-vector@v5.1.2/geojson/ne_110m_admin_0_countries.geojson",
+             us_states: "https://cdn.jsdelivr.net/gh/PublicaMundi/MappingAPI@master/data/geojson/us-states.json"};
+  var geoCache = {};
+  function geojson(src) { var u = GEO[src] || src; return geoCache[u] || (geoCache[u] = fetch(u).then(function (r) { if (!r.ok) throw new Error("GeoJSON " + r.status); return r.json(); })); }
   var mapLib = function () { return load("leaflet", "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js", "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"); };
 
   // ---- filter bar
   var bar = el("div", "dfilters"); root.appendChild(bar);
   var chipsRow = el("div", "dchips"); root.appendChild(chipsRow);
+  // tabs: tiles with a tab name show on that tab; tiles without one show on every tab. Filters apply across tabs.
+  var TABS = []; C.tiles.forEach(function (t) { if (t.tab && TABS.indexOf(t.tab) < 0) TABS.push(t.tab); });
+  var tabBar = el("div", "dtabs"); tabBar.setAttribute("role", "tablist");
+  if (TABS.length) root.appendChild(tabBar);
+  function activeTab() { return TABS.indexOf(S.tab) >= 0 ? S.tab : TABS[0]; }
+  function drawTabs() {
+    tabBar.innerHTML = "";
+    TABS.forEach(function (name) {
+      var b = el("button", "dtab", name); b.type = "button"; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(name === activeTab()));
+      b.addEventListener("click", function () { S.tab = name; refresh(); });
+      tabBar.appendChild(b);
+    });
+  }
   var grid = el("div", "dgrid"); root.appendChild(grid);
   function distinct(c) {
     var cnt = {}; for (var i = 0; i < N; i++) { var k = key(cell(i, c)); cnt[k] = (cnt[k] || 0) + 1; }
@@ -2274,7 +2452,7 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
       bar.appendChild(lab);
     });
     var reset = el("button", "dbtn", "Reset"); reset.type = "button";
-    reset.addEventListener("click", function () { S = {f: {}, q: {}, r: {}, from: C.default_range ? presetFrom(C.default_range) : "", to: "", tiles: {}}; tiles.forEach(function (t) { t.rebuild(); }); refresh(); });
+    reset.addEventListener("click", function () { S = {f: {}, q: {}, r: {}, from: C.default_range ? presetFrom(C.default_range) : "", to: "", tiles: {}, tab: S.tab}; tiles.forEach(function (t) { t.rebuild(); }); refresh(); });
     var count = el("span", "dcount"); bar.appendChild(reset); bar.appendChild(count);
     filterUi.push(function () { var n = rowsFor(null).length; count.textContent = n.toLocaleString() + " of " + N.toLocaleString() + " rows"; });
   }
@@ -2303,6 +2481,32 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
   function download(name, href) { var a = document.createElement("a"); a.href = href; a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
   function fileName(s, ext) { return ((s.title || "tile").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "tile") + "." + ext; }
 
+  // one tooltip look for every library: Chart.js, ECharts and Leaflet (the .leaflet-tooltip CSS matches it)
+  var TIP = {bg: "rgba(17,24,39,.94)", fg: "#f9fafb", radius: 6, pad: 8, size: 12};
+  function styleChartJs(Chart) {
+    var t = Chart.defaults.plugins.tooltip;
+    t.backgroundColor = TIP.bg; t.titleColor = TIP.fg; t.bodyColor = TIP.fg; t.footerColor = TIP.fg; t.cornerRadius = TIP.radius; t.padding = TIP.pad;
+    t.titleFont = {size: TIP.size, weight: "600"}; t.bodyFont = {size: TIP.size}; t.borderWidth = 0; t.boxPadding = 4; t.caretSize = 5;
+  }
+  function styleEchartsTip(tip) {
+    return Object.assign({backgroundColor: TIP.bg, borderWidth: 0, padding: [TIP.pad - 2, TIP.pad], textStyle: {color: TIP.fg, fontSize: TIP.size},
+                          extraCssText: "border-radius:" + TIP.radius + "px;box-shadow:0 4px 14px rgba(0,0,0,.25);font-family:inherit;line-height:1.45"}, tip || {});
+  }
+  var KINDS = [["line", "line"], ["bar", "bar"], ["area", "area"], ["pie", "pie"], ["scatter", "scatter"], ["bubble", "bubble"],
+               ["heatmap", "heatmap"], ["number", "big number"], ["table", "table"], ["pivot", "pivot table"], ["sankey", "sankey"],
+               ["graph", "network graph"], ["chord", "chord"], ["tree", "tree"], ["treemap", "treemap"], ["sunburst", "sunburst"],
+               ["rose", "nightingale rose"], ["polar", "polar bar"], ["radar", "radar"], ["gauge", "gauge"], ["bullet", "bullet"],
+               ["spiral", "spiral"], ["windrose", "wind rose"], ["venn", "Venn"], ["gantt", "Gantt"], ["fan", "fan (percentile bands)"],
+               ["histogram", "histogram"], ["density", "density"], ["box", "box plot"], ["violin", "violin"], ["candlestick", "candlestick"],
+               ["stream", "stream graph"], ["waterfall", "waterfall"], ["funnel", "funnel"], ["waffle", "waffle (square area)"], ["marimekko", "marimekko"],
+               ["parallel", "parallel coordinates"], ["arc", "arc diagram"], ["org", "org chart"]];
+  var CHARTJS = {line: 1, bar: 1, area: 1, pie: 1, scatter: 1, bubble: 1, gantt: 1, fan: 1, histogram: 1, density: 1};
+  var ECH = {heatmap: 1, sankey: 1, graph: 1, chord: 1, tree: 1, treemap: 1, sunburst: 1, rose: 1, polar: 1, radar: 1, gauge: 1, bullet: 1, spiral: 1, windrose: 1, box: 1, violin: 1, candlestick: 1, stream: 1, waterfall: 1, funnel: 1, marimekko: 1, parallel: 1, arc: 1, org: 1};
+  function family(kind) { return CHARTJS[kind] ? "chartjs" : ECH[kind] ? "ec" : kind === "map" ? "map" : "html"; }
+  function pathOf(s) { var p = listOf(s.path); return p.length ? p : s.source && s.target ? [s.source, s.target] : []; }
+  // a color between the surface and the accent, for heat shading (t in 0..1)
+  function shade(t) { return "rgba(79,67,221," + (0.08 + 0.82 * Math.max(0, Math.min(1, t))).toFixed(3) + ")"; }
+
   function makeTile(i) {
     var box = el("section", "dtile w" + (C.tiles[i].width || 2) + " h-" + (C.tiles[i].height || (C.tiles[i].kind === "number" ? "s" : "m")));
     var head = el("div", "dthead"), title = el("h3"), menuBtn = el("button", "dbtn dmenu", "⋯"), desc = el("p", "dtdesc");
@@ -2312,68 +2516,243 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
     var ctl = el("div", "dctl"); ctl.hidden = true; box.appendChild(ctl);
     var body = el("div", "dtbody"); box.appendChild(body); grid.appendChild(box);
     menuBtn.addEventListener("click", function () { ctl.hidden = !ctl.hidden; });
-    var chart = null, map = null, layer = null, last = null;
+    var minis = [], chart = null, ec = null, ecEpoch = -1, map = null, layer = null, mapExtras = [], mode = null, last = null, drawId = 0;
 
-    function setOpt(k, v) { (S.tiles[i] = S.tiles[i] || {})[k] = v; rebuild(); refresh(); }
+    function teardown() {
+      minis.forEach(function (m) { m.destroy(); }); minis = [];
+      if (chart) { chart.destroy(); chart = null; }
+      if (ec) { ec.dispose(); ec = null; }
+      if (map) { map.remove(); map = null; layer = null; mapExtras = []; }
+      body.innerHTML = "";
+    }
+    function empty(msg) { teardown(); mode = null; body.innerHTML = '<div class="dempty">' + esc(msg) + "</div>"; last = null; }
+    function isDark() { var c = (getComputedStyle(box).backgroundColor.match(/\d+/g) || [255, 255, 255]).map(Number); return 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2] < 128; }
+
+    // ---- settings menu
+    function setOpts(o) { var t = S.tiles[i] = S.tiles[i] || {}; for (var k in o) t[k] = o[k]; rebuild(); refresh(); }
+    function setOpt(k, v) { var o = {}; o[k] = v; setOpts(o); }
     function sel(label, k, opts, cur) {
       var l = el("label", null, label + " "), s = el("select");
       opts.forEach(function (o) { var op = el("option", null, o[1]); op.value = o[0]; if (String(cur == null ? "" : cur) === o[0]) op.selected = true; s.appendChild(op); });
       s.addEventListener("change", function () { setOpt(k, s.value); }); l.appendChild(s); ctl.appendChild(l); return l;
     }
+    var dragging = null;  // {col, from}: a column chip being dragged between zones
+    function zone(label, k, cur, others) {
+      var z = el("div", "dzone"); z.appendChild(el("span", "dzl", label));
+      cur.forEach(function (c) {
+        var chip = el("span", "dzchip", c), x = el("button", "dzx", "×"); x.type = "button"; x.setAttribute("aria-label", "Remove " + c);
+        chip.draggable = true;
+        chip.addEventListener("dragstart", function (e) { dragging = {col: c, from: k}; e.dataTransfer.setData("text/plain", c); });
+        x.addEventListener("click", function () { setOpt(k, cur.filter(function (v) { return v !== c; }).join(",")); });
+        chip.appendChild(x); z.appendChild(chip);
+      });
+      var add = el("select"); add.setAttribute("aria-label", "Add a column to " + label);
+      [["", "+ add"]].concat(D.columns.filter(function (c) { return cur.indexOf(c) < 0; }).map(function (c) { return [c, c]; })).forEach(function (o) { var op = el("option", null, o[1]); op.value = o[0]; add.appendChild(op); });
+      add.addEventListener("change", function () { if (add.value) setOpt(k, cur.concat([add.value]).join(",")); });
+      z.appendChild(add);
+      z.addEventListener("dragover", function (e) { e.preventDefault(); z.classList.add("over"); });
+      z.addEventListener("dragleave", function () { z.classList.remove("over"); });
+      z.addEventListener("drop", function (e) {
+        e.preventDefault(); z.classList.remove("over");
+        var c = (dragging && dragging.col) || e.dataTransfer.getData("text/plain"); if (!c || col[c] === undefined) return;
+        var o = {}; o[k] = cur.filter(function (v) { return v !== c; }).concat([c]).join(",");
+        if (dragging && dragging.from && dragging.from !== k && others[dragging.from]) o[dragging.from] = others[dragging.from].filter(function (v) { return v !== c; }).join(",");
+        dragging = null; setOpts(o);
+      });
+      ctl.appendChild(z);
+    }
+    function palette() {  // every column as a chip to drag into a zone
+      var p = el("div", "dzone dzpal"); p.appendChild(el("span", "dzl", "Columns"));
+      D.columns.forEach(function (c) {
+        var chip = el("span", "dzchip", c); chip.draggable = true;
+        chip.addEventListener("dragstart", function (e) { dragging = {col: c, from: null}; e.dataTransfer.setData("text/plain", c); });
+        p.appendChild(chip);
+      });
+      ctl.appendChild(p);
+    }
+    function measure(s) {
+      sel("Measure", "agg", [["count", "count of rows"], ["count_distinct", "distinct " + (s.value || s.x || "values")], ["sum", "sum"], ["avg", "average"], ["min", "min"], ["max", "max"]], aggOf(s));
+      var nums = D.columns.filter(function (c) { return T[c] === "number"; });
+      if (aggOf(s) !== "count") sel("of", "value", [["", "(none)"]].concat(D.columns.filter(function (c) { return aggOf(s) === "count_distinct" || nums.indexOf(c) >= 0; }).map(function (c) { return [c, c]; })), s.value);
+    }
+    function colOpts(filter, none) { return (none ? [["", none]] : []).concat(D.columns.filter(filter || function () { return true; }).map(function (c) { return [c, c + (T[c] === "time" ? " (time)" : "")]; })); }
+    var BUCKETS = [["hour", "hour"], ["day", "day"], ["week", "week"], ["month", "month"], ["weekday", "day of week"], ["hour_of_day", "hour of day"], ["month_of_year", "month of year"]];
     function rebuild() {
       ctl.innerHTML = "";
-      var s = spec(i), cols = D.columns;
-      sel("Type", "kind", [["line", "line"], ["bar", "bar"], ["area", "area"], ["pie", "pie"], ["number", "big number"], ["table", "table"]].concat(
-        C.tiles[i].kind === "map" ? [["map", "map"]] : []), s.kind);
-      if (s.kind !== "number" && s.kind !== "map") sel("X", "x", [["", "(none)"]].concat(cols.map(function (c) { return [c, c + (T[c] === "time" ? " (time)" : "")]; })), s.x);
-      if (s.x && T[s.x] === "time") sel("Per", "bucket", [["hour", "hour"], ["day", "day"], ["week", "week"], ["month", "month"]], s.bucket || "day");
-      if (s.kind !== "number") sel("Split by", "group", [["", "nothing"]].concat(cols.filter(function (c) { return T[c] !== "time" && c !== s.x; }).map(function (c) { return [c, c]; })), s.group);
-      sel("Measure", "agg", [["count", "count of rows"], ["count_distinct", "distinct " + (s.value || s.x || "values")], ["sum", "sum"], ["avg", "average"], ["min", "min"], ["max", "max"]], aggOf(s));
-      var nums = cols.filter(function (c) { return T[c] === "number"; });
-      if (aggOf(s) !== "count") sel("of", "value", [["", "(none)"]].concat(cols.filter(function (c) { return aggOf(s) === "count_distinct" || nums.indexOf(c) >= 0; }).map(function (c) { return [c, c]; })), s.value);
+      var s = spec(i), k = s.kind, isNum = function (c) { return T[c] === "number"; };
+      sel("Type", "kind", KINDS.concat(C.tiles[i].kind === "map" ? [["map", "map"]] : []), k);
+      if (k === "line" || k === "bar" || k === "area" || k === "pie" || k === "table") {
+        sel("X", "x", colOpts(null, "(none)"), s.x);
+        if (s.x && T[s.x] === "time") sel("Per", "bucket", BUCKETS, s.bucket || "day");
+        sel("Split by", "group", colOpts(function (c) { return T[c] !== "time" && c !== s.x; }, "nothing"), s.group);
+        measure(s);
+      } else if (k === "scatter" || k === "bubble") {
+        sel("X", "x", colOpts(function (c) { return T[c] !== "text"; }, "(pick)"), s.x);
+        sel("Y", "y", colOpts(isNum, "(pick)"), s.y);
+        if (k === "bubble") sel("Size", "size", colOpts(isNum, "(pick)"), s.size);
+        sel("Color by", "group", colOpts(function (c) { return T[c] === "text"; }, "nothing"), s.group);
+      } else if (k === "heatmap") {
+        sel("X", "x", colOpts(null, "(pick)"), s.x);
+        if (s.x && T[s.x] === "time") sel("Per", "bucket", BUCKETS, s.bucket || "day");
+        sel("Y", "y", colOpts(null, "(pick)"), s.y);
+        if (s.y && T[s.y] === "time") sel("Y per", "y_bucket", BUCKETS, s.y_bucket || "day");
+        measure(s);
+      } else if (k === "pivot") {
+        var others = {rows: listOf(s.rows), cols: listOf(s.cols)};
+        palette(); zone("Rows", "rows", others.rows, others); zone("Columns", "cols", others.cols, others);
+        if (others.rows.concat(others.cols).some(function (c) { return T[c] === "time"; })) sel("Per", "bucket", BUCKETS, s.bucket || "day");
+        measure(s);
+      } else if (k === "sankey" || k === "tree" || k === "treemap" || k === "sunburst") {
+        var p = pathOf(s); palette(); zone(k === "sankey" ? "Stages" : "Levels", "path", p, {path: p});
+        measure(s);
+      } else if (k === "graph" || k === "chord") {
+        sel("Source", "source", colOpts(null, "(pick)"), s.source); sel("Target", "target", colOpts(null, "(pick)"), s.target);
+        measure(s);
+      } else if (k === "rose" || k === "polar" || k === "bullet") {
+        sel("X", "x", colOpts(null, k === "bullet" ? "(one bar)" : "(pick)"), s.x);
+        if (s.x && T[s.x] === "time") sel("Per", "bucket", BUCKETS, s.bucket || "day");
+        measure(s);
+      } else if (k === "radar") {
+        sel("Spokes", "x", colOpts(null, "(columns)"), s.x);
+        sel("Series", "group", colOpts(function (c) { return T[c] === "text"; }, "one"), s.group);
+        measure(s);
+      } else if (k === "spiral") {
+        sel("Time", "x", colOpts(function (c) { return T[c] === "time"; }, "(dashboard time)"), s.x);
+        sel("One turn per", "cycle", [["day", "day"], ["week", "week"], ["year", "year"]], s.cycle || "week");
+        sel("Per", "bucket", BUCKETS.slice(0, 4), s.bucket || (s.cycle === "day" ? "hour" : "day"));
+        measure(s);
+      } else if (k === "windrose") {
+        sel("Direction", "x", colOpts(null, "(pick)"), s.x); sel("Stack by", "group", colOpts(null, "nothing"), s.group); measure(s);
+      } else if (k === "venn") {
+        var sv = listOf(s.sets); palette(); zone("Sets", "sets", sv, {sets: sv});
+        if (!sv.length) { sel("Set", "x", colOpts(function (c) { return T[c] === "text"; }, "(pick)"), s.x); sel("Item", "item", colOpts(null, "(pick)"), s.item); }
+      } else if (k === "gantt") {
+        sel("Start", "x", colOpts(function (c) { return T[c] !== "text"; }, "(pick)"), s.x); sel("End", "end", colOpts(function (c) { return T[c] !== "text"; }, "(pick)"), s.end);
+        sel("Row", "y", colOpts(null, "(pick)"), s.y); sel("Color by", "group", colOpts(function (c) { return T[c] === "text"; }, "nothing"), s.group);
+      } else if (k === "fan") {
+        sel("Time", "x", colOpts(function (c) { return T[c] === "time"; }, "(pick)"), s.x); sel("Per", "bucket", BUCKETS.slice(0, 4), s.bucket || "day");
+        sel("Value", "value", colOpts(function (c) { return T[c] === "number"; }, "(pick)"), s.value);
+      } else if (k === "histogram" || k === "density" || k === "box" || k === "violin") {
+        sel("Value", "value", colOpts(function (c) { return T[c] === "number"; }, "(pick)"), s.value || (k === "histogram" || k === "density" ? s.x : null));
+        if (k === "box" || k === "violin") sel("Compare by", "x", colOpts(function (c) { return T[c] !== "time"; }, "nothing"), s.x);
+        else sel("Split by", "group", colOpts(function (c) { return T[c] === "text"; }, "nothing"), s.group);
+        if (k === "histogram") sel("Bins", "bins", [["", "auto"], ["10", "10"], ["20", "20"], ["40", "40"], ["80", "80"]], s.bins);
+      } else if (k === "candlestick" || k === "stream") {
+        sel("Time", "x", colOpts(function (c) { return T[c] === "time"; }, "(dashboard time)"), s.x); sel("Per", "bucket", BUCKETS.slice(0, 4), s.bucket || "day");
+        if (k === "stream") { sel("Split by", "group", colOpts(function (c) { return T[c] === "text"; }, "(pick)"), s.group); measure(s); }
+        else sel("Value", "value", colOpts(function (c) { return T[c] === "number"; }, "(pick)"), s.value);
+      } else if (k === "waterfall" || k === "funnel" || k === "waffle" || k === "marimekko") {
+        sel(k === "funnel" ? "Stage" : "X", "x", colOpts(null, "(pick)"), s.x);
+        if (s.x && T[s.x] === "time") sel("Per", "bucket", BUCKETS, s.bucket || "day");
+        if (k === "marimekko") sel("Split by", "group", colOpts(function (c) { return T[c] !== "time" && c !== s.x; }, "(pick)"), s.group);
+        measure(s);
+      } else if (k === "parallel") {
+        var ax = listOf(s.columns); palette(); zone("Axes", "columns", ax, {columns: ax}); sel("Color by", "group", colOpts(function (c) { return T[c] === "text"; }, "nothing"), s.group);
+      } else if (k === "arc") {
+        sel("Source", "source", colOpts(null, "(pick)"), s.source); sel("Target", "target", colOpts(null, "(pick)"), s.target); measure(s);
+      } else if (k === "org") {
+        sel("Item", "item", colOpts(null, "(pick)"), s.item); sel("Parent", "parent", colOpts(null, "(pick)"), s.parent); sel("Subtitle", "y", colOpts(null, "nothing"), s.y);
+      } else if (k === "number" || k === "gauge") { measure(s); if (k === "gauge") sel("One dial per", "group", colOpts(function (c) { return T[c] === "text"; }, "nothing"), s.group); }
+      else if (k === "map") {
+        sel("Style", "map_style", [["points", "points"], ["cluster", "clustered points"], ["heat", "heat"]].concat(s.region ? [["choropleth", "shaded regions"]] : []).concat(s.lat2 ? [["flows", "flows"]] : []), mapStyle(s));
+        if (mapStyle(s) !== "choropleth") sel("Color by", "group", colOpts(function (c) { return T[c] === "text"; }, "nothing"), s.group);
+        if (mapStyle(s) === "choropleth" || mapStyle(s) === "heat") measure(s);
+      }
       var csv = el("button", "dbtn", "CSV"), png = el("button", "dbtn", "PNG"), undo = el("button", "dbtn", "Reset tile");
       csv.type = png.type = undo.type = "button"; ctl.appendChild(csv); ctl.appendChild(png); ctl.appendChild(undo);
       csv.addEventListener("click", function () { if (last) download(fileName(spec(i), "csv"), URL.createObjectURL(new Blob([csvOf(last.head, last.rows)], {type: "text/csv"}))); });
       png.addEventListener("click", function () {
+        var bg = getComputedStyle(box).backgroundColor || "#fff";
+        if (ec) return download(fileName(spec(i), "png"), ec.getDataURL({type: "png", pixelRatio: 2, backgroundColor: bg}));
         var cv = body.querySelector("canvas"); if (!cv) return;
         var out = document.createElement("canvas"); out.width = cv.width; out.height = cv.height;
-        var g = out.getContext("2d"); g.fillStyle = getComputedStyle(box).backgroundColor || "#fff"; g.fillRect(0, 0, out.width, out.height); g.drawImage(cv, 0, 0);
+        var g = out.getContext("2d"); g.fillStyle = bg; g.fillRect(0, 0, out.width, out.height); g.drawImage(cv, 0, 0);
         download(fileName(spec(i), "png"), out.toDataURL("image/png"));
       });
-      png.hidden = s.kind === "table" || s.kind === "number" || s.kind === "map";
+      png.hidden = family(k) === "html" || k === "map";
       undo.addEventListener("click", function () { delete S.tiles[i]; rebuild(); refresh(); });
     }
+    function mapStyle(s) { return s.map_style || (s.region && !(s.lat && s.lon) ? "choropleth" : "points"); }
 
+    // ---- render
+    function skipCols(s) {  // the tile's own columns: filters on them highlight instead of hiding
+      var k = s.kind;
+      if (k === "number" || k === "gauge" || k === "spiral" || k === "windrose" || k === "venn" || k === "fan") return [];
+      if (k === "radar" || k === "gantt" || k === "stream" || k === "parallel") return [s.group];
+      if (k === "histogram" || k === "density") return [];
+      if (k === "arc") return [s.source, s.target];
+      if (k === "org" || k === "candlestick") return [];
+      if (k === "map") return mapStyle(s) === "choropleth" ? [s.region] : [];
+      if (k === "scatter" || k === "bubble") return [s.group];
+      if (k === "heatmap") return [s.x, s.y];
+      if (k === "pivot") return listOf(s.rows).concat(listOf(s.cols));
+      if (k === "graph" || k === "chord") return [s.source, s.target];
+      if (k === "sankey" || k === "tree" || k === "treemap" || k === "sunburst") return pathOf(s);
+      return [s.x];
+    }
     function render() {
-      var s = spec(i), idx = rowsFor(s.kind === "number" || s.kind === "map" ? null : s.x);
+      var s = spec(i), idx = rowsFor(skipCols(s));
       if (s.where) Object.keys(s.where).forEach(function (c) {  // the tile's own filter
         var want = [].concat(s.where[c]).map(function (v) { return v === true ? "true" : v === false ? "false" : String(v); });
         idx = idx.filter(function (n) { return want.indexOf(key(cell(n, c))) >= 0; });
       });
       title.textContent = s.title || "";
-      if (s.kind !== "map" && map) { map.remove(); map = null; layer = null; }
-      if (s.kind !== "line" && s.kind !== "bar" && s.kind !== "area" && s.kind !== "pie" && chart) { chart.destroy(); chart = null; }
-      if (s.kind === "number") return number(s, idx);
-      if (s.kind === "table") return table(s, idx);
-      if (s.kind === "map") return drawMap(s, idx);
+      var fam = family(s.kind);
+      if (fam !== mode) { teardown(); mode = fam; }
+      drawId++;
+      var k = s.kind;
+      if (k === "number") return number(s, idx);
+      if (k === "table") return table(s, idx);
+      if (k === "pivot") return pivot(s, idx);
+      if (k === "map") return drawMap(s, idx);
+      if (k === "scatter" || k === "bubble") return drawScatter(s, idx);
+      if (k === "heatmap") return heatmap(s, idx);
+      if (k === "sankey") return sankey(s, idx);
+      if (k === "graph" || k === "chord") return network(s, idx);
+      if (k === "tree" || k === "treemap" || k === "sunburst") return hierarchy(s, idx);
+      if (k === "rose") return rose(s, idx);
+      if (k === "polar") return polarBar(s, idx);
+      if (k === "radar") return radar(s, idx);
+      if (k === "gauge") return gauge(s, idx);
+      if (k === "bullet") return bullet(s, idx);
+      if (k === "spiral") return spiral(s, idx);
+      if (k === "windrose") return windrose(s, idx);
+      if (k === "venn") return venn(s, idx);
+      if (k === "gantt") return gantt(s, idx);
+      if (k === "fan") return fan(s, idx);
+      if (k === "histogram") return histogram(s, idx);
+      if (k === "density") return density(s, idx);
+      if (k === "box" || k === "violin") return boxplot(s, idx);
+      if (k === "candlestick") return candlestick(s, idx);
+      if (k === "stream") return stream(s, idx);
+      if (k === "waterfall") return waterfall(s, idx);
+      if (k === "funnel") return funnel(s, idx);
+      if (k === "waffle") return waffle(s, idx);
+      if (k === "marimekko") return marimekko(s, idx);
+      if (k === "parallel") return parallel(s, idx);
+      if (k === "arc") return arc(s, idx);
+      if (k === "org") return org(s, idx);
       return drawChart(s, idx);
     }
     function number(s, idx) {
       var agg = aggOf(s), a = acc();
-      idx.forEach(function (r) { add(a, s.value ? cell(r, s.value) : (agg === "count_distinct" ? cell(r, s.x) : 1), agg); });
+      idx.forEach(function (r) { add(a, measureOf(s, r, s.x), agg); });
       var v = result(a, agg);
+      if (chart) { chart.destroy(); chart = null; }
       body.innerHTML = '<div class="dbig">' + esc(fmtNum(v, s.format)) + '</div>' + (s.subtitle ? '<div class="dsub">' + esc(s.subtitle) + "</div>" : "");
       last = {head: [s.title || "value"], rows: [[v]]};
       if (s.trend && C.time_column) {
-        var tr = series({x: C.time_column, bucket: s.bucket || "day", value: s.value, agg: agg}, idx);
+        var tr = series({x: C.time_column, bucket: s.bucket && !DERIVED[s.bucket] ? s.bucket : "day", value: s.value, agg: agg}, idx);
         var cv = el("canvas"); var w = el("div", "dspark"); w.appendChild(cv); body.appendChild(w);
         chartLib().then(function () {
+          styleChartJs(window.Chart);
           if (chart) chart.destroy();
           chart = new window.Chart(cv, {type: "line", data: {labels: tr.labels, datasets: [{data: tr.series[0] ? tr.series[0].values : [], borderColor: PALETTE[0], backgroundColor: PALETTE[0] + "33", fill: true, pointRadius: 0, tension: 0.3}]},
             options: {responsive: true, maintainAspectRatio: false, animation: false, interaction: {mode: "index", intersect: false}, plugins: {legend: {display: false}, tooltip: {enabled: true}}, scales: {x: {display: false}, y: {display: false, beginAtZero: true}}}});
         });
       }
     }
+    function cellText(v, s, c) { return typeof v === "number" ? fmtNum(v, s.format) : v == null ? "" : T[c] === "time" && typeof v === "string" ? v.replace("T", " ").replace(/(:\d\d)?(\.\d+)?Z$/, "") : v; }
     function table(s, idx) {
       var head, rows, clickCol = null;
       if (s.x) {
@@ -2381,7 +2760,7 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
         head = [s.x].concat(r.series.map(function (x) { return x.name; }));
         rows = r.labels.map(function (l, n) { return [l].concat(r.series.map(function (x) { return x.values[n]; })); });
       } else {
-        var cols = s.columns && s.columns.length ? s.columns : D.columns, sortCol = s.sort_by, desc = s.sort !== "asc";
+        var cols = s.columns && s.columns.length ? listOf(s.columns) : D.columns, sortCol = s.sort_by, desc = s.sort !== "asc";
         var sorted = idx.slice();
         if (sortCol && col[sortCol] !== undefined) sorted.sort(function (a, b) {
           var x = T[sortCol] === "time" ? times[sortCol][a] : cell(a, sortCol), y = T[sortCol] === "time" ? times[sortCol][b] : cell(b, sortCol);
@@ -2394,75 +2773,951 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
       body.innerHTML = '<div class="dtable"><table><thead><tr>' + head.map(function (h) { return "<th>" + esc(h) + "</th>"; }).join("") + "</tr></thead><tbody>" +
         rows.map(function (r) {
           return '<tr' + (clickCol ? ' class="click' + (sel.indexOf(String(r[0])) >= 0 ? " on" : "") + '" data-v="' + esc(r[0]) + '"' : "") + ">" +
-            r.map(function (v, k) {
-              var shown = typeof v === "number" ? fmtNum(v, s.format) : v == null ? "" : T[head[k]] === "time" && typeof v === "string" ? v.replace("T", " ").replace(/(:\d\d)?(\.\d+)?Z$/, "") : v;
-              return "<td>" + esc(shown) + "</td>";
-            }).join("") + "</tr>";
+            r.map(function (v, k) { return "<td>" + esc(cellText(v, s, head[k])) + "</td>"; }).join("") + "</tr>";
         }).join("") + "</tbody></table></div>";
       if (clickCol && C.cross_filter !== false) body.querySelectorAll("tr.click").forEach(function (tr) { tr.addEventListener("click", function () { toggleValue(clickCol, tr.getAttribute("data-v")); }); });
     }
-    function drawChart(s, idx) {
-      if (!s.x) { body.innerHTML = '<div class="dempty">Pick an X column in this tile\'s settings (⋯).</div>'; last = null; return; }
-      var r = series(s, idx), isTime = T[s.x] === "time", selected = isTime ? [] : (S.f[s.x] || []);
-      last = {head: [s.x].concat(r.series.map(function (x) { return x.name; })), rows: r.labels.map(function (l, n) { return [l].concat(r.series.map(function (x) { return x.values[n]; })); })};
-      if (!r.labels.length) { if (chart) { chart.destroy(); chart = null; } body.innerHTML = '<div class="dempty">No rows match the filters.</div>'; return; }
-      if (!body.querySelector("canvas")) { body.innerHTML = ""; var wrap = el("div", "dcanvas"); wrap.appendChild(el("canvas")); body.appendChild(wrap); }
-      var cv = body.querySelector("canvas");
-      chartLib().then(function () {
-        var Chart = window.Chart, pie = s.kind === "pie", fg = getComputedStyle(document.body).color;
-        Chart.defaults.color = fg; Chart.defaults.borderColor = getComputedStyle(document.body).getPropertyValue("--border") || "#e2e8f0";
-        var dim = function (c, n) { return selected.length && selected.indexOf(String(r.keys[n])) < 0 ? c + "40" : c; };
-        var data = {labels: r.labels, datasets: r.series.map(function (x, n) {
-          var c = PALETTE[n % PALETTE.length];
-          return {label: x.name, data: x.values, borderColor: pie ? "transparent" : c, tension: 0.25, pointRadius: r.labels.length > 60 ? 0 : 2,
-                  fill: s.kind === "area", spanGaps: true, stack: s.stacked ? "s" : undefined,
-                  backgroundColor: pie ? r.labels.map(function (_, k) { return dim(PALETTE[k % PALETTE.length], k); }) : (s.kind === "area" ? c + "55" : r.labels.map(function (_, k) { return dim(c, k); }))};
-        })};
-        var type = pie ? "pie" : s.kind === "area" ? "line" : s.kind;
-        if (chart && chart.config.type === type && chart.__epoch === themeEpoch) { chart.data = data; chart.update("none"); return; }
-        if (chart) chart.destroy();
-        chart = new Chart(cv, {type: type, data: data, options: {responsive: true, maintainAspectRatio: false, animation: false,
-          interaction: pie ? {mode: "nearest", intersect: true} : {mode: "index", intersect: false},  // hover anywhere in a column
-          plugins: {legend: {display: pie || r.series.length > 1, position: "bottom", labels: {boxWidth: 12}}},
-          scales: pie ? {} : {x: {stacked: !!s.stacked, ticks: {maxRotation: isTime ? 0 : 45, autoSkip: isTime || r.labels.length > 30}}, y: {stacked: !!s.stacked, beginAtZero: true}},
-          onClick: function (evt, els) {
-            var cur = spec(i); if (!els.length || C.cross_filter === false || !cur.x) return;
-            var k = chart.__keys[els[0].index];
-            if (T[cur.x] === "time") {  // a time bucket narrows the date range to it
-              if (cur.x !== C.time_column) return;
-              var b = cur.bucket || "day";
-              S.from = new Date(k).toISOString().slice(0, 10); S.to = new Date(nextT(k, b) - 86400000).toISOString().slice(0, 10);
-              if (b === "hour") S.to = S.from;
-              refresh();
-            } else toggleValue(cur.x, String(k));
-          },
-          onHover: function (evt, els) { evt.native.target.style.cursor = els.length && C.cross_filter !== false ? "pointer" : "default"; }}});
-        chart.__keys = r.keys; chart.__epoch = themeEpoch;
-      });
-      if (chart) chart.__keys = r.keys;
+    // Set several column filters at once (a heatmap cell, a pivot cell, a treemap block); the same click again clears them.
+    function pickAll(pairs) {
+      pairs = pairs.filter(function (p) { return p[0] && T[p[0]] !== "time" && p[1] != null; });
+      if (!pairs.length || C.cross_filter === false) return;
+      var on = pairs.every(function (p) { var f = S.f[p[0]] || []; return f.length === 1 && f[0] === String(p[1]); });
+      pairs.forEach(function (p) { if (on) delete S.f[p[0]]; else S.f[p[0]] = [String(p[1])]; });
+      refresh();
     }
+    function picked(c, v) { var f = S.f[c]; return !f || !f.length || f.indexOf(String(v)) >= 0; }
+
+    // ---- pivot table: rows x columns, any number of levels each, totals, shaded cells
+    function pivot(s, idx) {
+      var R = listOf(s.rows), K = listOf(s.cols), agg = aggOf(s), b = s.bucket || "day";
+      if (!R.length && !K.length) return empty("Drag columns onto Rows or Columns in this tile's settings (⋯).");
+      var cells = {}, rowT = {}, colT = {}, grand = acc(), rpre = {}, cpre = {};
+      var SEP = "\u0001";
+      idx.forEach(function (n) {
+        var rk = R.map(function (c) { return axisKey(n, c, b); }), ck = K.map(function (c) { return axisKey(n, c, b); });
+        if (rk.indexOf(null) >= 0 || ck.indexOf(null) >= 0) return;
+        var v = measureOf(s, n, R[0] || K[0]), rkey = rk.join(SEP), ckey = ck.join(SEP);
+        add(cells[rkey + "\u0002" + ckey] = cells[rkey + "\u0002" + ckey] || acc(), v, agg);
+        add(rowT[rkey] = rowT[rkey] || acc(), v, agg); add(colT[ckey] = colT[ckey] || acc(), v, agg); add(grand, v, agg);
+        for (var l = 1; l <= rk.length; l++) { var p = rk.slice(0, l).join(SEP); add(rpre[p] = rpre[p] || acc(), v, agg); }
+        for (var m = 1; m <= ck.length; m++) { var q = ck.slice(0, m).join(SEP); add(cpre[q] = cpre[q] || acc(), v, agg); }
+      });
+      // order level by level: each level by its own natural order (time, numbers) or by its subtotal, biggest first
+      function order(keys, cols, pre) {
+        return keys.sort(function (a, z) {
+          var A = a.split(SEP), Z = z.split(SEP);
+          for (var l = 0; l < cols.length; l++) {
+            if (A[l] === Z[l]) continue;
+            var c = cols[l];
+            if (T[c] === "time" && DERIVED[b]) return DERIVED[b].indexOf(A[l]) - DERIVED[b].indexOf(Z[l]);
+            if (T[c] === "time") return A[l] < Z[l] ? -1 : 1;
+            if (T[c] === "number") return Number(A[l]) - Number(Z[l]);
+            var pa = A.slice(0, l + 1).join(SEP), pz = Z.slice(0, l + 1).join(SEP);
+            return (result(pre[pz], agg) || 0) - (result(pre[pa], agg) || 0) || (A[l] < Z[l] ? -1 : 1);
+          }
+          return 0;
+        });
+      }
+      var rows = order(Object.keys(rowT), R, rpre).slice(0, Number(s.limit) || 200), cols = order(Object.keys(colT), K, cpre).slice(0, 60);
+      if (!K.length) cols = [""];
+      if (!R.length) rows = [""];
+      var vals = [], lo = Infinity, hi = -Infinity;
+      rows.forEach(function (r) { cols.forEach(function (c) { var v = result(cells[r + "\u0002" + c], agg); if (v != null && cells[r + "\u0002" + c]) { if (v < lo) lo = v; if (v > hi) hi = v; } }); });
+      var totals = s.totals !== false && s.totals !== "false", h = [];
+      // header: one row per column level, cells spanning equal prefixes
+      var levels = Math.max(K.length, 1);
+      for (var lv = 0; lv < levels; lv++) {
+        h.push("<tr>");
+        R.forEach(function (rc, n) { h.push(lv === levels - 1 ? '<th class="prh">' + esc(rc) + "</th>" : '<th class="prh"></th>'); });
+        if (!R.length) h.push('<th class="prh"></th>');
+        if (!K.length) h.push("<th>" + esc(s.value ? agg + " of " + s.value : agg) + "</th>");
+        else for (var c = 0; c < cols.length;) {
+          var parts = cols[c].split(SEP), pre = parts.slice(0, lv + 1).join(SEP), span = 1;
+          while (c + span < cols.length && cols[c + span].split(SEP).slice(0, lv + 1).join(SEP) === pre) span++;
+          h.push('<th colspan="' + span + '" class="pch">' + esc(lv === 0 ? K[0] + ": " : "") + esc(cellText(parts[lv], s, K[lv])) + "</th>");
+          c += span;
+        }
+        if (totals && K.length) h.push(lv === 0 ? '<th rowspan="' + levels + '" class="ptot">Total</th>' : "");
+        h.push("</tr>");
+      }
+      var bodyRows = rows.map(function (r, rn) {
+        var parts = r === "" ? [] : r.split(SEP), out = ["<tr>"];
+        parts.forEach(function (p, l) {
+          var prev = rn ? rows[rn - 1].split(SEP) : null;
+          var same = prev && prev.slice(0, l + 1).join(SEP) === parts.slice(0, l + 1).join(SEP);
+          out.push('<th class="prh' + (same ? " rep" : "") + (picked(R[l], p) ? "" : " dim") + '" data-c="' + esc(R[l]) + '" data-v="' + esc(p) + '">' + (same ? "" : esc(cellText(p, s, R[l]))) + "</th>");
+        });
+        if (!R.length) out.push('<th class="prh">' + esc(s.value ? agg + " of " + s.value : agg) + "</th>");
+        cols.forEach(function (c, cn) {
+          var a = cells[r + "\u0002" + c], v = a ? result(a, agg) : null;
+          var t = hi > lo ? (v - lo) / (hi - lo) : 1;
+          var dim = !parts.every(function (p, l) { return picked(R[l], p); }) || !(c === "" ? [] : c.split(SEP)).every(function (p, l) { return picked(K[l], p); });
+          out.push('<td class="pc' + (dim ? " dim" : "") + '" data-r="' + rn + '" data-k="' + cn + '"' + (v != null ? ' style="background:' + shade(t) + (t > 0.6 ? ";color:#fff" : "") + '"' : "") + ">" + esc(v == null ? "" : fmtNum(v, s.format)) + "</td>");
+        });
+        if (totals && K.length) out.push('<td class="ptot">' + esc(fmtNum(result(rowT[r], agg), s.format)) + "</td>");
+        return out.join("") + "</tr>";
+      });
+      if (totals && R.length) {
+        var tr = ['<tr class="ptotr"><th class="prh" colspan="' + R.length + '">Total</th>'];
+        cols.forEach(function (c) { tr.push('<td class="ptot">' + esc(K.length ? fmtNum(result(colT[c], agg), s.format) : fmtNum(result(grand, agg), s.format)) + "</td>"); });
+        if (K.length) tr.push('<td class="ptot">' + esc(fmtNum(result(grand, agg), s.format)) + "</td>");
+        bodyRows.push(tr.join("") + "</tr>");
+      }
+      body.innerHTML = '<div class="dtable dpivot"><table><thead>' + h.join("") + "</thead><tbody>" + bodyRows.join("") + "</tbody></table></div>";
+      last = {head: R.concat(K.length ? cols.map(function (c) { return c.split(SEP).join(" / "); }) : [s.value ? agg + " of " + s.value : agg]).concat(totals && K.length ? ["Total"] : []),
+              rows: rows.map(function (r) { return (r === "" ? [] : r.split(SEP)).concat(cols.map(function (c) { var a = cells[r + "\u0002" + c]; return a ? result(a, agg) : null; })).concat(totals && K.length ? [result(rowT[r], agg)] : []); })};
+      body.querySelectorAll("td.pc").forEach(function (td) {
+        td.addEventListener("click", function () {
+          var r = rows[+td.getAttribute("data-r")], c = cols[+td.getAttribute("data-k")];
+          var pairs = (r === "" ? [] : r.split(SEP)).map(function (v, l) { return [R[l], v]; }).concat((c === "" ? [] : c.split(SEP)).map(function (v, l) { return [K[l], v]; }));
+          pickAll(pairs);
+        });
+      });
+      body.querySelectorAll("th.prh[data-c]").forEach(function (th) { th.addEventListener("click", function () { if (T[th.getAttribute("data-c")] !== "time" && C.cross_filter !== false) toggleValue(th.getAttribute("data-c"), th.getAttribute("data-v")); }); });
+    }
+
+    // ---- Chart.js: line, bar, area, pie, scatter, bubble
+    function useChart(type, data, options, keys) {
+      if (!body.querySelector("canvas")) { body.innerHTML = ""; var wrap = el("div", "dcanvas"); wrap.appendChild(el("canvas")); body.appendChild(wrap); }
+      var cv = body.querySelector("canvas"), my = drawId;
+      return chartLib().then(function () {
+        if (my !== drawId) return;
+        var Chart = window.Chart;
+        styleChartJs(Chart); Chart.defaults.color = getComputedStyle(document.body).color; Chart.defaults.borderColor = getComputedStyle(document.body).getPropertyValue("--border") || "#e2e8f0";
+        var sig = JSON.stringify(spec(i));  // a changed tile setting redraws; a changed filter only swaps the data
+        if (chart && chart.config.type === type && chart.__epoch === themeEpoch && chart.__sig === sig) { chart.data = data; chart.options.plugins.tooltip = options.plugins.tooltip || chart.options.plugins.tooltip; chart.update("none"); }
+        else { if (chart) chart.destroy(); chart = new Chart(cv, {type: type, data: data, options: options}); chart.__epoch = themeEpoch; chart.__sig = sig; }
+        chart.__keys = keys;
+      });
+    }
+    function drawChart(s, idx) {
+      if (!s.x) return empty("Pick an X column in this tile's settings (⋯).");
+      if (s.facet && s.kind !== "pie") return facets(s, idx);
+      if (body.querySelector(".dfacets")) teardown();
+      var r = series(s, idx), isTime = T[s.x] === "time" && !DERIVED[s.bucket || "day"], derived = T[s.x] === "time" && DERIVED[s.bucket || "day"], selected = T[s.x] === "time" ? [] : (S.f[s.x] || []);
+      last = {head: [s.x].concat(r.series.map(function (x) { return x.name; })), rows: r.labels.map(function (l, n) { return [l].concat(r.series.map(function (x) { return x.values[n]; })); })};
+      if (!r.labels.length) return empty("No rows match the filters.");
+      var pie = s.kind === "pie";
+      var dim = function (c, n) { return selected.length && selected.indexOf(String(r.keys[n])) < 0 ? c + "40" : c; };
+      var data = {labels: r.labels, datasets: r.series.map(function (x, n) {
+        var c = PALETTE[n % PALETTE.length];
+        return {label: x.name, data: x.values, borderColor: pie ? "transparent" : c, tension: 0.25, pointRadius: r.labels.length > 60 ? 0 : 2,
+                fill: s.kind === "area", spanGaps: true, stack: s.stacked ? "s" : undefined,
+                backgroundColor: pie ? r.labels.map(function (_, k) { return dim(PALETTE[k % PALETTE.length], k); }) : (s.kind === "area" ? c + "55" : r.labels.map(function (_, k) { return dim(c, k); }))};
+      })};
+      if (s.value2 && !pie) {  // dual axis: a second measure, drawn as a line on a right-hand axis
+        var s2 = {x: s.x, bucket: s.bucket, value: s.value2, agg: s.agg2 || "sum", limit: s.limit, sort: s.sort}, r2 = series(s2, idx), at = {};
+        r2.keys.forEach(function (k, n) { at[k] = r2.series[0] ? r2.series[0].values[n] : null; });
+        var c2 = PALETTE[(r.series.length) % PALETTE.length];
+        data.datasets.push({label: (s.label2 || (s2.agg + " of " + s.value2)), data: r.keys.map(function (k) { return at[k] === undefined ? null : at[k]; }), type: "line", yAxisID: "y2",
+                            borderColor: c2, backgroundColor: c2, pointRadius: r.labels.length > 60 ? 0 : 2, tension: 0.25, spanGaps: true, order: -1});
+        last.head.push(s.label2 || s.value2); last.rows.forEach(function (row, n) { row.push(at[r.keys[n]]); });
+      }
+      var scales = pie ? {} : {x: {stacked: !!s.stacked, ticks: {maxRotation: isTime ? 0 : 45, autoSkip: isTime || r.labels.length > 30}}, y: {stacked: !!s.stacked, beginAtZero: true, ticks: {callback: function (v) { return fmtNum(v, s.format); }}}};
+      if (s.value2 && !pie) scales.y2 = {position: "right", beginAtZero: true, grid: {drawOnChartArea: false}, ticks: {callback: function (v) { return fmtNum(v, s.format2); }}};
+      if (s.horizontal && s.kind === "bar") { scales = {y: scales.x, x: scales.y}; scales.y.ticks = {autoSkip: r.labels.length > 40}; }
+      useChart(pie ? (s.donut ? "doughnut" : "pie") : s.kind === "area" ? "line" : s.kind, data, {responsive: true, maintainAspectRatio: false, animation: false, indexAxis: s.horizontal && s.kind === "bar" ? "y" : "x",
+        interaction: pie ? {mode: "nearest", intersect: true} : {mode: s.horizontal ? "nearest" : "index", intersect: false, axis: s.horizontal ? "y" : "x"},  // hover anywhere in a column
+        plugins: {legend: {display: pie || data.datasets.length > 1, position: "bottom", labels: {boxWidth: 12}}, tooltip: {}},
+        scales: scales,
+        onClick: function (evt, els) {
+          var cur = spec(i); if (!els.length || C.cross_filter === false || !cur.x || !chart) return;
+          var k = chart.__keys[els[0].index];
+          if (T[cur.x] === "time") {  // a time bucket narrows the date range to it
+            var b = cur.bucket || "day";
+            if (cur.x !== C.time_column || DERIVED[b]) return;
+            S.from = new Date(k).toISOString().slice(0, 10); S.to = new Date(nextT(k, b) - 86400000).toISOString().slice(0, 10);
+            if (b === "hour") S.to = S.from;
+            refresh();
+          } else toggleValue(cur.x, String(k));
+        },
+        onHover: function (evt, els) { evt.native.target.style.cursor = els.length && C.cross_filter !== false && !derived ? "pointer" : "default"; }}, r.keys);
+    }
+    // small multiples: one mini chart per value of facet (12 at most), sharing the x categories and the y scale
+    function facets(s, idx) {
+      teardown();
+      var cnt = {}; idx.forEach(function (n) { var k = key(cell(n, s.facet)); cnt[k] = (cnt[k] || 0) + 1; });
+      var vals = Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; }).slice(0, 12);
+      if (!vals.length) return empty("No rows match the filters.");
+      var all = series(s, idx), at = {}; all.keys.forEach(function (k, n) { at[k] = n; });
+      var per = vals.map(function (v) { var r = series(s, idx.filter(function (n) { return key(cell(n, s.facet)) === v; })), out = r.series.map(function (x) { var a = all.keys.map(function () { return null; }); r.keys.forEach(function (k, n) { if (at[k] !== undefined) a[at[k]] = x.values[n]; }); return {name: x.name, values: a}; }); return out; });
+      var ymax = 0; per.forEach(function (ss) { all.keys.forEach(function (_, j) { var t = 0; ss.forEach(function (x) { var v = x.values[j] || 0; if (s.stacked) t += v; else t = Math.max(t, v); }); ymax = Math.max(ymax, t); }); });
+      var names = all.series.map(function (x) { return x.name; });
+      last = {head: [s.facet, s.x].concat(names), rows: [].concat.apply([], vals.map(function (v, f) { return all.labels.map(function (l, j) { return [v, l].concat(names.map(function (nm) { var x = per[f].filter(function (y) { return y.name === nm; })[0]; return x ? x.values[j] : null; })); }); }))};
+      var wrap = el("div", "dfacets"); body.appendChild(wrap);
+      var sel = S.f[s.facet] || [];
+      chartLib().then(function () {
+        styleChartJs(window.Chart);
+        vals.forEach(function (v, f) {
+          var cellBox = el("div", "dfacet" + (sel.length && sel.indexOf(v) < 0 ? " dim" : "")), h = el("div", "dfh", v + " (" + cnt[v].toLocaleString() + ")"), cw = el("div", "dfc"), cv = el("canvas");
+          cw.appendChild(cv); cellBox.appendChild(h); cellBox.appendChild(cw); wrap.appendChild(cellBox);
+          h.addEventListener("click", function () { if (C.cross_filter !== false && T[s.facet] !== "time") toggleValue(s.facet, v); });
+          minis.push(new window.Chart(cv, {type: s.kind === "area" ? "line" : s.kind, data: {labels: all.labels, datasets: names.map(function (nm, n) {
+              var x = per[f].filter(function (y) { return y.name === nm; })[0], c = PALETTE[n % PALETTE.length];
+              return {label: nm, data: x ? x.values : [], borderColor: c, backgroundColor: s.kind === "area" ? c + "55" : c, fill: s.kind === "area", pointRadius: 0, borderWidth: s.kind === "bar" ? 0 : 1.5, tension: 0.25, spanGaps: true, stack: s.stacked ? "s" : undefined};
+            })},
+            options: {responsive: true, maintainAspectRatio: false, animation: false, interaction: {mode: "index", intersect: false}, plugins: {legend: {display: false}},
+                      scales: {x: {stacked: !!s.stacked, ticks: {display: false}, grid: {display: false}}, y: {stacked: !!s.stacked, beginAtZero: true, max: ymax * 1.05 || undefined, ticks: {maxTicksLimit: 3, font: {size: 9}, callback: function (q) { return fmtNum(q, "compact"); }}}}}}));
+        });
+      });
+    }
+    function drawScatter(s, idx) {
+      var bubble = s.kind === "bubble";
+      if (!s.x || !s.y || (bubble && !s.size)) return empty("Pick X, Y" + (bubble ? " and Size" : "") + " in this tile's settings (⋯).");
+      var xt = T[s.x] === "time", lim = Number(s.limit) || 5000, groups = {}, names = [], smax = 0, rows = [];
+      for (var n = 0; n < idx.length && rows.length < lim; n++) {
+        var r = idx[n], x = xt ? times[s.x][r] : Number(cell(r, s.x)), y = Number(cell(r, s.y)), z = bubble ? Number(cell(r, s.size)) : null;
+        if (cell(r, s.x) == null || cell(r, s.y) == null || isNaN(x) || isNaN(y) || (bubble && (cell(r, s.size) == null || isNaN(z)))) continue;
+        var g = s.group ? key(cell(r, s.group)) : s.y;
+        if (!groups[g]) { groups[g] = []; names.push(g); }
+        groups[g].push({x: x, y: y, z: z}); if (bubble && Math.abs(z) > smax) smax = Math.abs(z);
+        rows.push([xt ? new Date(x).toISOString() : x, y].concat(bubble ? [z] : []).concat(s.group ? [g] : []));
+      }
+      last = {head: [s.x, s.y].concat(bubble ? [s.size] : []).concat(s.group ? [s.group] : []), rows: rows};
+      if (!rows.length) return empty("No rows with numbers in " + s.x + " and " + s.y + ".");
+      names.sort(function (a, b) { return groups[b].length - groups[a].length; });
+      if (names.length > 12) { groups.other = []; names.slice(11).forEach(function (g) { groups.other = groups.other.concat(groups[g]); }); names = names.slice(0, 11).concat(["other"]); }
+      var selected = s.group ? (S.f[s.group] || []) : [];
+      var data = {datasets: names.map(function (g, n) {
+        var c = PALETTE[n % PALETTE.length], off = selected.length && selected.indexOf(g) < 0;
+        return {label: g, data: groups[g].map(function (p) { return bubble ? {x: p.x, y: p.y, r: 3 + 17 * Math.sqrt(Math.abs(p.z) / (smax || 1)), z: p.z} : {x: p.x, y: p.y}; }),
+                backgroundColor: c + (off ? "1a" : bubble ? "88" : "bb"), borderColor: c + (off ? "33" : ""), pointRadius: bubble ? undefined : (rows.length > 2000 ? 2 : 3)};
+      })};
+      var fx = function (v) { return xt ? new Date(v).toISOString().slice(0, 10) : fmtNum(v); };
+      useChart(bubble ? "bubble" : "scatter", data, {responsive: true, maintainAspectRatio: false, animation: false,
+        interaction: {mode: "nearest", intersect: true},
+        plugins: {legend: {display: names.length > 1, position: "bottom", labels: {boxWidth: 12}},
+                  tooltip: {callbacks: {label: function (c) { var p = c.raw; return (names.length > 1 ? c.dataset.label + ": " : "") + s.x + " " + fx(p.x) + ", " + s.y + " " + fmtNum(p.y, s.format) + (bubble ? ", " + s.size + " " + fmtNum(p.z) : ""); }}}},
+        scales: {x: {type: "linear", title: {display: true, text: s.x}, ticks: {callback: fx}}, y: {title: {display: true, text: s.y}, ticks: {callback: function (v) { return fmtNum(v, s.format); }}}},
+        onClick: function (evt, els) { var cur = spec(i); if (els.length && cur.group && C.cross_filter !== false && chart) toggleValue(cur.group, chart.data.datasets[els[0].datasetIndex].label); },
+        onHover: function (evt, els) { evt.native.target.style.cursor = els.length && s.group && C.cross_filter !== false ? "pointer" : "default"; }}, null);
+    }
+
+    // ---- ECharts: heatmap, sankey, network graph, chord, tree, treemap, sunburst
+    function echart(option, onClick) {
+      var my = drawId;
+      ecLib().then(function () {
+        if (my !== drawId) return;
+        if (ec && ecEpoch !== themeEpoch) { ec.dispose(); ec = null; }
+        if (!ec) {
+          body.innerHTML = ""; var d = el("div", "dec"); body.appendChild(d);
+          ec = window.echarts.init(d, isDark() ? "dark" : null); ecEpoch = themeEpoch;
+          if (window.ResizeObserver) new ResizeObserver(function () { if (ec && d.clientWidth > 0 && d.clientHeight > 0) ec.resize(); }).observe(d);  // not while on a hidden tab
+        }
+        option.backgroundColor = "transparent"; option.color = PALETTE; option.animation = false;
+        option.textStyle = {fontFamily: getComputedStyle(document.body).fontFamily};
+        option.tooltip = styleEchartsTip(option.tooltip || {trigger: "item"});
+        ec.setOption(option, true);
+        ec.off("click"); if (onClick) ec.on("click", onClick);
+      });
+    }
+    var tipFmt = function (s) { return function (v) { return fmtNum(v, s.format); }; };
+    function heatmap(s, idx) {
+      if (!s.x || !s.y) return empty("Pick X and Y in this tile's settings (⋯).");
+      var agg = aggOf(s), cells = {}, xt = {}, yt = {};
+      idx.forEach(function (n) {
+        var xk = axisKey(n, s.x, s.bucket), yk = axisKey(n, s.y, s.y_bucket); if (xk == null || yk == null) return;
+        var v = measureOf(s, n, s.x);
+        add(cells[xk + "\u0001" + yk] = cells[xk + "\u0001" + yk] || acc(), v, agg);
+        add(xt[xk] = xt[xk] || acc(), v, agg); add(yt[yk] = yt[yk] || acc(), v, agg);
+      });
+      var tot = function (m) { var o = {}; for (var k in m) o[k] = result(m[k], agg) || 0; return o; };
+      var lim = Number(s.limit) || 40;
+      var xs = axisOrder(s.x, s.bucket, Object.keys(xt), tot(xt)).slice(0, lim), ys = axisOrder(s.y, s.y_bucket, Object.keys(yt), tot(yt)).slice(0, lim);
+      if (!xs.length) return empty("No rows match the filters.");
+      if (T[s.y] !== "time" && T[s.y] !== "number") ys.reverse();  // biggest at the top
+      var data = [], lo = Infinity, hi = -Infinity;
+      ys.forEach(function (y, yi) { xs.forEach(function (x, xi) { var a = cells[x + "\u0001" + y]; if (!a) return; var v = result(a, agg); if (v == null) return; data.push([xi, yi, v]); lo = Math.min(lo, v); hi = Math.max(hi, v); }); });
+      last = {head: [s.y + " \\ " + s.x].concat(xs), rows: ys.slice().reverse().map(function (y) { return [y].concat(xs.map(function (x) { var a = cells[x + "\u0001" + y]; return a ? result(a, agg) : null; })); })};
+      var fx = S.f[s.x] || [], fy = S.f[s.y] || [];
+      echart({
+        tooltip: {position: "top", formatter: function (p) { return esc(s.y) + ": " + esc(ys[p.value[1]]) + "<br>" + esc(s.x) + ": " + esc(xs[p.value[0]]) + "<br><b>" + esc(fmtNum(p.value[2], s.format)) + "</b>"; }},
+        grid: {left: 8, right: 12, top: 8, bottom: 52, containLabel: true},
+        xAxis: {type: "category", data: xs, splitArea: {show: true}, axisLabel: {hideOverlap: true}},
+        yAxis: {type: "category", data: ys, splitArea: {show: true}},
+        visualMap: {min: lo === Infinity ? 0 : lo, max: hi === -Infinity ? 1 : hi, calculable: true, orient: "horizontal", left: "center", bottom: 0, itemHeight: 120, itemWidth: 10,
+                    inRange: {color: ["#ecebfb", "#a7a1ef", PALETTE[0], "#2a2190"]}, formatter: tipFmt(s), textStyle: {fontSize: 11}},
+        series: [{type: "heatmap", data: data.map(function (d) {
+          var off = (fx.length && fx.indexOf(xs[d[0]]) < 0) || (fy.length && fy.indexOf(ys[d[1]]) < 0);
+          return off ? {value: d, itemStyle: {opacity: 0.25}} : d;
+        }), label: {show: xs.length * ys.length <= 120, formatter: function (p) { return fmtNum(p.value[2], s.format === "percent" ? "percent" : "compact"); }, fontSize: 10},
+          emphasis: {itemStyle: {borderColor: "#111", borderWidth: 1}}}]
+      }, function (p) { if (p.value) pickAll([[s.x, xs[p.value[0]]], [s.y, ys[p.value[1]]]]); });
+    }
+    function sankey(s, idx) {
+      var p = pathOf(s), agg = aggOf(s);
+      if (p.length < 2) return empty("Add two or more columns under Stages in this tile's settings (⋯).");
+      var links = {}, SEP = "\u0002";
+      idx.forEach(function (n) {
+        var vals = p.map(function (c) { return axisKey(n, c, s.bucket); }), v = measureOf(s, n, p[0]);
+        for (var l = 0; l < p.length - 1; l++) {
+          if (vals[l] == null || vals[l + 1] == null) continue;
+          var k = l + SEP + vals[l] + "\u0001" + (l + 1) + SEP + vals[l + 1];
+          add(links[k] = links[k] || acc(), v, agg);
+        }
+      });
+      var list = Object.keys(links).map(function (k) { var ab = k.split("\u0001"); return {source: ab[0], target: ab[1], value: result(links[k], agg)}; })
+        .filter(function (l) { return l.value > 0; }).sort(function (a, b) { return b.value - a.value; }).slice(0, Number(s.limit) || 300);
+      if (!list.length) return empty("No flows match the filters.");
+      var nodes = {}; list.forEach(function (l) { nodes[l.source] = 1; nodes[l.target] = 1; });
+      var name = function (id) { return id.split(SEP)[1]; }, level = function (id) { return Number(id.split(SEP)[0]); };
+      last = {head: ["from_column", "from", "to_column", "to", s.value ? agg + " of " + s.value : agg],
+              rows: list.map(function (l) { return [p[level(l.source)], name(l.source), p[level(l.target)], name(l.target), l.value]; })};
+      echart({
+        tooltip: {trigger: "item", formatter: function (q) { return q.dataType === "edge" ? esc(name(q.data.source)) + " → " + esc(name(q.data.target)) + ": <b>" + esc(fmtNum(q.data.value, s.format)) + "</b>" : esc(p[level(q.name)]) + ": " + esc(name(q.name)) + " <b>" + esc(fmtNum(q.value, s.format)) + "</b>"; }},
+        series: [{type: "sankey", left: 8, right: 90, top: 8, bottom: 8, nodeGap: 8, emphasis: {focus: "adjacency"}, draggable: true,
+          data: Object.keys(nodes).map(function (id) { return {name: id, depth: level(id), itemStyle: picked(p[level(id)], name(id)) ? undefined : {opacity: 0.25}}; }),
+          links: list, lineStyle: {color: "gradient", opacity: 0.35}, label: {formatter: function (q) { return name(q.name); }, fontSize: 11}}]
+      }, function (q) {
+        if (q.dataType === "edge") pickAll([[p[level(q.data.source)], name(q.data.source)], [p[level(q.data.target)], name(q.data.target)]]);
+        else if (C.cross_filter !== false && T[p[level(q.name)]] !== "time") toggleValue(p[level(q.name)], name(q.name));
+      });
+    }
+    function network(s, idx) {
+      if (!s.source || !s.target) return empty("Pick Source and Target columns in this tile's settings (⋯).");
+      var agg = aggOf(s), edges = {}, chord = s.kind === "chord";
+      idx.forEach(function (n) {
+        var a = key(cell(n, s.source)), b = key(cell(n, s.target)); if (a === b && chord) return;
+        add(edges[a + "\u0001" + b] = edges[a + "\u0001" + b] || acc(), measureOf(s, n, s.source), agg);
+      });
+      var list = Object.keys(edges).map(function (k) { var ab = k.split("\u0001"); return {source: ab[0], target: ab[1], value: result(edges[k], agg)}; })
+        .filter(function (e) { return e.value > 0; }).sort(function (a, b) { return b.value - a.value; }).slice(0, Number(s.limit) || (chord ? 150 : 400));
+      if (!list.length) return empty("No connections match the filters.");
+      var w = {}, asSrc = {}, wmax = 0, emax = list[0].value;
+      list.forEach(function (e) { w[e.source] = (w[e.source] || 0) + e.value; w[e.target] = (w[e.target] || 0) + e.value; asSrc[e.source] = 1; });
+      for (var k in w) wmax = Math.max(wmax, w[k]);
+      var names = Object.keys(w).sort(function (a, b) { return w[b] - w[a]; });
+      var cat = function (nm) { return s.source === s.target ? 0 : asSrc[nm] ? 0 : 1; };
+      var colOf = function (nm) { return asSrc[nm] ? s.source : s.target; };
+      last = {head: [s.source, s.target, s.value ? agg + " of " + s.value : agg], rows: list.map(function (e) { return [e.source, e.target, e.value]; })};
+      var dimmed = function (nm) { return !(picked(s.source, nm) || picked(s.target, nm)) || (S.f[s.source] && S.f[s.source].length && S.f[s.target] && S.f[s.target].length && !(picked(s.source, nm) && picked(s.target, nm))); };
+      var nodeData = names.map(function (nm) {
+        return {name: nm, value: w[nm], category: cat(nm), symbolSize: chord ? undefined : 8 + 30 * Math.sqrt(w[nm] / (wmax || 1)), itemStyle: dimmed(nm) ? {opacity: 0.25} : undefined};
+      });
+      var tip = {trigger: "item", formatter: function (q) { return q.dataType === "edge" ? esc(q.data.source) + " → " + esc(q.data.target) + ": <b>" + esc(fmtNum(q.data.value, s.format)) + "</b>" : esc(q.name) + ": <b>" + esc(fmtNum(q.value, s.format)) + "</b>"; }};
+      var opt = chord ? {tooltip: tip, legend: {show: false},
+          series: [{type: "chord", center: ["50%", "50%"], radius: ["68%", "76%"], padAngle: 2, clockwise: false, label: {show: true, fontSize: 11}, lineStyle: {color: "source", opacity: 0.45},
+                    emphasis: {focus: "adjacency"}, data: nodeData.map(function (d) { return {name: d.name, itemStyle: d.itemStyle}; }), links: list}]}
+        : {tooltip: tip, legend: s.source !== s.target ? {data: [s.source, s.target], bottom: 0} : {show: false},
+          series: [{type: "graph", layout: "force", roam: true, draggable: true, data: nodeData, links: list.map(function (e) { return {source: e.source, target: e.target, value: e.value, lineStyle: {width: 1 + 5 * e.value / emax}}; }),
+                    categories: [{name: s.source}, {name: s.target}], edgeSymbol: ["none", "arrow"], edgeSymbolSize: 6,
+                    force: {repulsion: 160, edgeLength: [40, 140], gravity: 0.08}, label: {show: names.length <= 40, position: "right", fontSize: 11},
+                    lineStyle: {opacity: 0.5, curveness: 0.12, color: "source"}, emphasis: {focus: "adjacency"}}]};
+      echart(opt, function (q) {
+        if (C.cross_filter === false) return;
+        if (q.dataType === "edge") pickAll([[s.source, q.data.source], [s.target, q.data.target]]);
+        else if (q.dataType === "node" || q.name) toggleValue(colOf(q.name), q.name);
+      });
+    }
+    function hierarchy(s, idx) {
+      var p = pathOf(s), agg = aggOf(s), kind = s.kind;
+      if (!p.length) return empty("Add columns under Levels in this tile's settings (⋯).");
+      var root = {children: {}, a: acc()};
+      idx.forEach(function (n) {
+        var v = measureOf(s, n, p[p.length - 1]), node = root; add(root.a, v, agg);
+        for (var l = 0; l < p.length; l++) {
+          var k = axisKey(n, p[l], s.bucket); if (k == null) break;
+          node = node.children[k] || (node.children[k] = {name: k, children: {}, a: acc()});
+          add(node.a, v, agg);
+        }
+      });
+      var lim = Number(s.limit) || 50, rows = [];
+      function out(nd, depth, vals) {
+        var kids = Object.keys(nd.children).map(function (k) { return nd.children[k]; })
+          .map(function (c) { c.v = result(c.a, agg) || 0; return c; }).filter(function (c) { return kind === "tree" || c.v > 0; })
+          .sort(function (a, b) { return b.v - a.v; }).slice(0, lim);
+        return kids.map(function (c) {
+          var pv = vals.concat([c.name]), ok = pv.every(function (v, l) { return picked(p[l], v); });
+          if (depth === p.length - 1) rows.push(pv.concat([c.v]));
+          var o = {name: c.name, value: c.v, path: pv, itemStyle: ok ? undefined : {opacity: 0.3}};
+          var ch = depth < p.length - 1 ? out(c, depth + 1, pv) : [];
+          if (ch.length) o.children = ch;
+          return o;
+        });
+      }
+      var data = out(root, 0, []);
+      last = {head: p.concat([s.value ? agg + " of " + s.value : agg]), rows: rows};
+      if (!data.length) return empty("No rows match the filters.");
+      var tip = {formatter: function (q) { var d = q.data || {}; return esc((d.path || [q.name]).join(" › ")) + ": <b>" + esc(fmtNum(q.value, s.format)) + "</b>"; }};
+      var click = function (q) { var d = q.data; if (d && d.path) pickAll(d.path.map(function (v, l) { return [p[l], v]; })); };
+      if (kind === "tree") {
+        var top = {name: s.title || "all", value: result(root.a, agg), children: data};
+        echart({tooltip: tip, series: [{type: "tree", data: [top], left: 60, right: 140, top: 10, bottom: 10, orient: "LR", initialTreeDepth: 2, expandAndCollapse: true, roam: true,
+          symbolSize: 8, label: {position: "left", verticalAlign: "middle", align: "right", fontSize: 11, formatter: function (q) { return q.name + "  " + fmtNum(q.value, s.format === "percent" ? "percent" : "compact"); }},
+          leaves: {label: {position: "right", align: "left"}}, lineStyle: {width: 1.2}}]});
+        return;
+      }
+      if (kind === "treemap") echart({tooltip: tip, series: [{type: "treemap", data: data, nodeClick: false, roam: false, breadcrumb: {show: false}, left: 0, right: 0, top: 0, bottom: 0,
+        leafDepth: p.length, upperLabel: {show: p.length > 1, height: 18, fontSize: 11}, label: {fontSize: 11},
+        levels: [{itemStyle: {borderWidth: 2, gapWidth: 2}}, {colorSaturation: [0.35, 0.6], itemStyle: {gapWidth: 1, borderColorSaturation: 0.6}}]}]}, click);
+      else echart({tooltip: tip, series: [{type: "sunburst", data: data, nodeClick: false, radius: [0, "94%"], sort: null, itemStyle: {borderWidth: 1, borderColor: isDark() ? "#111827" : "#fff"},
+        label: {rotate: "radial", fontSize: 10, minAngle: 8}, emphasis: {focus: "ancestor"}}]}, click);
+    }
+
+    // ---- one category axis aggregated: [{k, v}] biggest first (or natural order), for rose / polar / radar / bullet
+    function cats(s, idx, valueCol, agg) {
+      var m = {}, b = s.bucket || "day";
+      idx.forEach(function (n) { var k = s.x ? axisKey(n, s.x, b) : "all"; if (k == null) return; add(m[k] = m[k] || acc(), valueCol ? cell(n, valueCol) : (agg === "count_distinct" ? cell(n, s.x) : 1), agg); });
+      var tot = {}; for (var k in m) tot[k] = result(m[k], agg) || 0;
+      var keys = s.x ? axisOrder(s.x, b, Object.keys(m), tot) : Object.keys(m);
+      return keys.slice(0, Number(s.limit) || 25).map(function (k) { return {k: k, v: result(m[k], agg)}; });
+    }
+    function rose(s, idx) {
+      if (!s.x) return empty("Pick an X column in this tile's settings (⋯).");
+      var agg = aggOf(s), r = cats(s, idx, s.value, agg), sel = S.f[s.x] || [];
+      last = {head: [s.x, s.value ? agg + " of " + s.value : agg], rows: r.map(function (d) { return [d.k, d.v]; })};
+      if (!r.length) return empty("No rows match the filters.");
+      echart({tooltip: {trigger: "item", formatter: function (q) { return esc(q.name) + ": <b>" + esc(fmtNum(q.value, s.format)) + "</b> (" + q.percent + "%)"; }},
+        legend: {bottom: 0, type: "scroll"},
+        series: [{type: "pie", roseType: "area", radius: ["12%", "78%"], center: ["50%", "46%"], itemStyle: {borderRadius: 4},
+          label: {fontSize: 11}, data: r.map(function (d) { return {name: d.k, value: d.v, itemStyle: sel.length && sel.indexOf(d.k) < 0 ? {opacity: 0.3} : undefined}; })}]},
+        function (q) { if (C.cross_filter !== false && T[s.x] !== "time") toggleValue(s.x, q.name); });
+    }
+    function polarBar(s, idx) {
+      if (!s.x) return empty("Pick an X column in this tile's settings (⋯).");
+      var agg = aggOf(s), r = cats(s, idx, s.value, agg), sel = S.f[s.x] || [];
+      last = {head: [s.x, s.value ? agg + " of " + s.value : agg], rows: r.map(function (d) { return [d.k, d.v]; })};
+      if (!r.length) return empty("No rows match the filters.");
+      echart({tooltip: {formatter: function (q) { return esc(q.name) + ": <b>" + esc(fmtNum(q.value, s.format)) + "</b>"; }},
+        polar: {radius: ["12%", "78%"]}, angleAxis: {type: "category", data: r.map(function (d) { return d.k; }), startAngle: 90, axisLabel: {fontSize: 10, interval: 0}},
+        radiusAxis: {axisLabel: {formatter: tipFmt(s), fontSize: 9}, splitLine: {lineStyle: {opacity: 0.25}}},
+        series: [{type: "bar", coordinateSystem: "polar", barWidth: "80%",
+          data: r.map(function (d, n) { return {value: d.v, name: d.k, itemStyle: {color: PALETTE[n % PALETTE.length], opacity: sel.length && sel.indexOf(d.k) < 0 ? 0.3 : 1}}; })}]},
+        function (q) { if (C.cross_filter !== false && T[s.x] !== "time") toggleValue(s.x, q.name); });
+    }
+    function radar(s, idx) {
+      var agg = aggOf(s), axes = listOf(s.columns), byCol = axes.length > 0;
+      if (!byCol && !s.x) return empty("Pick X (the spokes), or list numeric columns as the spokes, in this tile's settings (⋯).");
+      var groups = {}, names = [];
+      idx.forEach(function (n) {
+        var g = s.group ? key(cell(n, s.group)) : (s.value || "all"); if (!groups[g]) { groups[g] = {}; names.push(g); }
+        if (byCol) axes.forEach(function (c) { add(groups[g][c] = groups[g][c] || acc(), cell(n, c), agg === "count" ? "avg" : agg); });
+        else { var k = axisKey(n, s.x, s.bucket); if (k != null) add(groups[g][k] = groups[g][k] || acc(), measureOf(s, n, s.x), agg); }
+      });
+      if (!byCol) { var tot = {}; names.forEach(function (g) { for (var k in groups[g]) tot[k] = (tot[k] || 0) + (result(groups[g][k], agg) || 0); }); axes = axisOrder(s.x, s.bucket, Object.keys(tot), tot).slice(0, Number(s.limit) || 12); }
+      names.sort(function (a, b) { return Object.keys(groups[b]).length - Object.keys(groups[a]).length; }); names = names.slice(0, 8);
+      var a2 = byCol && agg === "count" ? "avg" : agg;
+      var vals = names.map(function (g) { return axes.map(function (c) { return result(groups[g][c], a2) || 0; }); });
+      if (!axes.length || !names.length) return empty("No rows match the filters.");
+      var mx = axes.map(function (_, j) { return Math.max.apply(null, vals.map(function (v) { return v[j]; })) * 1.1 || 1; });
+      last = {head: [s.group || "series"].concat(axes), rows: names.map(function (g, n) { return [g].concat(vals[n]); })};
+      echart({tooltip: {trigger: "item"}, legend: {bottom: 0, type: "scroll", show: names.length > 1},
+        radar: {indicator: axes.map(function (c, j) { return {name: c, max: mx[j]}; }), radius: "64%", center: ["50%", "48%"], axisName: {fontSize: 11}},
+        series: [{type: "radar", areaStyle: {opacity: 0.15}, symbolSize: 4,
+          data: names.map(function (g, n) { return {name: g, value: vals[n], lineStyle: {opacity: s.group && (S.f[s.group] || []).length && S.f[s.group].indexOf(g) < 0 ? 0.25 : 1}}; })}]},
+        function (q) { if (s.group && C.cross_filter !== false) toggleValue(s.group, q.name); });
+    }
+    function gauge(s, idx) {
+      if (s.group) return multiGauge(s, idx);
+      var agg = aggOf(s), a = acc(); idx.forEach(function (n) { add(a, measureOf(s, n, s.x), agg); });
+      var v = result(a, agg), pct = s.format === "percent", lo = s.min != null ? Number(s.min) : 0;
+      var bands = (s.bands || []).map(Number), hi = s.max != null ? Number(s.max) : pct ? 1 : Math.max(v || 0, bands[bands.length - 1] || 0) * 1.25 || 1;
+      last = {head: [s.title || "value"], rows: [[v]]};
+      var stops = bands.length ? bands.map(function (b, n) { return [(b - lo) / (hi - lo), ["#1f9d8b", "#d4a017", "#e2603f", "#c0392b"][n % 4]]; }).concat([[1, ["#1f9d8b", "#d4a017", "#e2603f", "#c0392b"][bands.length % 4]]]) : [[1, PALETTE[0]]];
+      if (s.invert && bands.length) stops = stops.map(function (st, n) { return [st[0], stops[stops.length - 1 - n][1]]; });
+      echart({series: [{type: "gauge", min: lo, max: hi, radius: "92%", center: ["50%", "60%"], startAngle: 200, endAngle: -20, progress: {show: !bands.length, width: 14},
+        axisLine: {lineStyle: {width: 14, color: bands.length ? stops : [[1, "rgba(127,127,127,.18)"]]}}, pointer: {show: !!bands.length, width: 5},
+        axisTick: {show: false}, splitLine: {length: 8, lineStyle: {width: 1}}, axisLabel: {distance: 18, fontSize: 10, formatter: tipFmt(s)},
+        detail: {valueAnimation: false, offsetCenter: [0, "38%"], fontSize: 26, fontWeight: 800, formatter: tipFmt(s)}, data: [{value: v == null ? 0 : v}]}]});
+    }
+    // several values on one dial: concentric rings, one per group value
+    function multiGauge(s, idx) {
+      var r = cats({x: s.group, limit: s.limit || 5}, idx, s.value, aggOf(s)), pct = s.format === "percent";
+      var hi = s.max != null ? Number(s.max) : pct ? 1 : Math.max.apply(null, r.map(function (d) { return d.v || 0; })) * 1.15 || 1, lo = s.min != null ? Number(s.min) : 0;
+      last = {head: [s.group, s.title || "value"], rows: r.map(function (d) { return [d.k, d.v]; })};
+      if (!r.length) return empty("No rows match the filters.");
+      var step = 64 / Math.max(r.length, 1);
+      echart({tooltip: {formatter: function (q) { return esc(q.name) + ": <b>" + esc(fmtNum(q.value, s.format)) + "</b>"; }}, legend: {bottom: 0, type: "scroll", data: r.map(function (d) { return d.k; })},
+        series: r.map(function (d, n) { return {type: "gauge", name: d.k, min: lo, max: hi, startAngle: 90, endAngle: -270, center: ["50%", "46%"], radius: (88 - n * step) + "%",
+          pointer: {show: false}, progress: {show: true, roundCap: true, width: Math.max(6, step * 0.9), itemStyle: {color: PALETTE[n % PALETTE.length]}},
+          axisLine: {lineStyle: {width: Math.max(6, step * 0.9), color: [[1, "rgba(127,127,127,.14)"]]}}, splitLine: {show: false}, axisTick: {show: false}, axisLabel: {show: false},
+          title: {show: false}, detail: {show: n === 0, offsetCenter: [0, 0], fontSize: 13, formatter: function () { return r.map(function (x) { return x.k + " " + fmtNum(x.v, s.format); }).slice(0, 3).join("\n"); }},
+          data: [{name: d.k, value: d.v || 0}]}; })});
+    }
+    function bullet(s, idx) {
+      var agg = aggOf(s), r = cats(s, idx, s.value, agg), goals = {}, bands = (s.bands || []).map(Number);
+      if (s.goal_value) { var g = cats(s, idx, s.goal_value, s.agg2 || agg); g.forEach(function (d) { goals[d.k] = d.v; }); }
+      r.forEach(function (d) { d.g = s.goal_value ? goals[d.k] : s.goal != null ? Number(s.goal) : null; });
+      if (!r.length) return empty("No rows match the filters.");
+      last = {head: [s.x || "", s.value ? agg + " of " + s.value : agg, "goal"], rows: r.map(function (d) { return [d.k, d.v, d.g]; })};
+      var mx = Math.max.apply(null, r.map(function (d) { return Math.max(d.v || 0, d.g || 0); }).concat(bands)) * 1.08 || 1;
+      var labels = r.map(function (d) { return d.k; }), edges = [0].concat(bands.filter(function (b) { return b < mx; })).concat([mx]);
+      var grey = isDark() ? ["#374151", "#2b3442", "#202834", "#1a2029"] : ["#d6d9df", "#e3e6ea", "#eef0f3", "#f6f7f9"];
+      var series = edges.slice(1).map(function (e, n) { return {type: "bar", stack: "bands", silent: true, barWidth: "70%", itemStyle: {color: grey[n % 4]}, data: labels.map(function () { return e - edges[n]; }), z: 1}; });
+      series.push({type: "bar", barWidth: "28%", barGap: "-70%", z: 3, data: r.map(function (d) { var off = s.x && (S.f[s.x] || []).length && S.f[s.x].indexOf(d.k) < 0; return {value: d.v, itemStyle: {color: off ? PALETTE[0] + "55" : (d.g != null && d.v >= d.g) !== !!s.invert ? "#1f9d8b" : PALETTE[0]}}; }), name: "actual"});
+      series.push({type: "scatter", z: 4, symbol: "rect", symbolSize: [3, 22], itemStyle: {color: isDark() ? "#f9fafb" : "#111827"}, data: r.map(function (d) { return d.g; }), name: "goal"});
+      echart({grid: {left: 8, right: 24, top: 8, bottom: 8, containLabel: true}, tooltip: {trigger: "axis", axisPointer: {type: "shadow"},
+          formatter: function (ps) { var d = r[ps[0].dataIndex]; return esc(d.k) + "<br>actual <b>" + esc(fmtNum(d.v, s.format)) + "</b>" + (d.g != null ? "<br>goal " + esc(fmtNum(d.g, s.format)) : ""); }},
+        xAxis: {type: "value", max: mx, axisLabel: {formatter: tipFmt(s)}, splitLine: {show: false}}, yAxis: {type: "category", data: labels, inverse: true, axisTick: {show: false}},
+        series: series}, function (q) { if (s.x && T[s.x] !== "time" && C.cross_filter !== false && q.seriesName === "actual") toggleValue(s.x, labels[q.dataIndex]); });
+    }
+    function spiral(s, idx) {
+      var tc = s.x || C.time_column; if (!tc || T[tc] !== "time") return empty("A spiral needs a time column as X.");
+      var cyc = s.cycle || "week", b = s.bucket && !DERIVED[s.bucket] ? s.bucket : cyc === "day" ? "hour" : "day";
+      var r = series({x: tc, bucket: b, value: s.value, agg: s.agg}, idx); if (!r.keys.length) return empty("No rows match the filters.");
+      var period = cyc === "day" ? 86400e3 : cyc === "year" ? 365.2425 * 86400e3 : 7 * 86400e3;
+      var origin = cyc === "week" ? floorT(r.keys[0], "week") : cyc === "year" ? Date.UTC(new Date(r.keys[0]).getUTCFullYear(), 0, 1) : floorT(r.keys[0], "day");
+      var vals = r.series[0] ? r.series[0].values : [], lo = Infinity, hi = -Infinity;
+      var pts = r.keys.map(function (k, n) { var f = (k - origin) / period, v = vals[n] || 0; lo = Math.min(lo, v); hi = Math.max(hi, v); return [f + 1, (f % 1) * 360, v, r.labels[n]]; });  // polar points are [radius, angle]
+      last = {head: [tc + " (" + b + ")", s.value ? aggOf(s) + " of " + s.value : aggOf(s)], rows: r.labels.map(function (l, n) { return [l, vals[n]]; })};
+      var ticks = cyc === "day" ? HOURS.filter(function (_, h) { return h % 3 === 0; }) : cyc === "week" ? WD : MO;
+      echart({tooltip: {formatter: function (q) { return esc(q.value[3]) + ": <b>" + esc(fmtNum(q.value[2], s.format)) + "</b>"; }},
+        polar: {radius: ["6%", "80%"]}, angleAxis: {type: "value", min: 0, max: 360, interval: 360 / ticks.length, startAngle: 90, clockwise: true,
+          axisLabel: {formatter: function (v) { return ticks[Math.round(v / (360 / ticks.length)) % ticks.length]; }, fontSize: 10}, splitLine: {show: true, lineStyle: {opacity: 0.3}}},
+        radiusAxis: {type: "value", min: 0, axisLabel: {show: false}, splitLine: {lineStyle: {opacity: 0.2}}},
+        visualMap: {show: true, dimension: 2, min: lo, max: hi, orient: "horizontal", left: "center", bottom: 0, itemHeight: 110, itemWidth: 10, calculable: true,
+          inRange: {color: ["#ecebfb", "#a7a1ef", PALETTE[0], "#2a2190"]}, formatter: tipFmt(s), textStyle: {fontSize: 10}},
+        series: [{type: "line", coordinateSystem: "polar", showSymbol: false, lineStyle: {width: 1, opacity: 0.35, color: "#888"}, data: pts, silent: true},
+                 {type: "scatter", coordinateSystem: "polar", symbolSize: Math.max(3, Math.min(10, 1400 / pts.length)), data: pts}]});
+    }
+    var COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+    function windrose(s, idx) {
+      if (!s.x) return empty("Pick the direction column (degrees or N/NE/...) as X in this tile's settings (⋯).");
+      var agg = aggOf(s), bands = (s.bands || []).map(Number).sort(function (a, b) { return a - b; }), cells = {}, groups = {};
+      var band = function (v) { if (!bands.length) return "all"; var x = Number(v); if (v == null || isNaN(x)) return null; for (var n = 0; n < bands.length; n++) if (x < bands[n]) return (n ? bands[n - 1] : 0) + "–" + bands[n]; return bands[bands.length - 1] + "+"; };
+      var labelsInOrder = bands.length ? bands.map(function (b, n) { return (n ? bands[n - 1] : 0) + "–" + b; }).concat([bands[bands.length - 1] + "+"]) : ["all"];
+      idx.forEach(function (n) {
+        var d = cell(n, s.x), sec;
+        if (typeof d === "number") sec = COMPASS[Math.round((((d % 360) + 360) % 360) / 22.5) % 16];
+        else { sec = String(d == null ? "" : d).trim().toUpperCase(); if (COMPASS.indexOf(sec) < 0) return; }
+        var g = s.group ? (T[s.group] === "number" && bands.length ? band(cell(n, s.group)) : key(cell(n, s.group))) : "all"; if (g == null) return;
+        groups[g] = 1; add(cells[sec + "\u0001" + g] = cells[sec + "\u0001" + g] || acc(), measureOf(s, n, s.x), agg);
+      });
+      var gnames = s.group && T[s.group] === "number" && bands.length ? labelsInOrder.filter(function (g) { return groups[g]; }) : Object.keys(groups).sort();
+      if (!gnames.length) return empty("No directions match the filters.");
+      var pct = agg === "count" && s.format !== "number", total = 0;
+      gnames.forEach(function (g) { COMPASS.forEach(function (c) { total += result(cells[c + "\u0001" + g], agg) || 0; }); });
+      var val = function (c, g) { var v = result(cells[c + "\u0001" + g], agg) || 0; return pct ? v / (total || 1) : v; };
+      last = {head: ["direction"].concat(gnames), rows: COMPASS.map(function (c) { return [c].concat(gnames.map(function (g) { return val(c, g); })); })};
+      var f = pct ? function (v) { return fmtNum(v, "percent"); } : tipFmt(s);
+      echart({tooltip: {trigger: "item", formatter: function (q) { return esc(q.name) + " · " + esc(q.seriesName) + ": <b>" + esc(f(q.value)) + "</b>"; }},
+        legend: {bottom: 0, show: gnames.length > 1, type: "scroll"}, polar: {radius: ["4%", "76%"], center: ["50%", "47%"]},
+        angleAxis: {type: "category", data: COMPASS, startAngle: 90 + 360 / 32, clockwise: true, axisLabel: {fontSize: 10}},
+        radiusAxis: {axisLabel: {formatter: f, fontSize: 9}, splitLine: {lineStyle: {opacity: 0.3}}},
+        series: gnames.map(function (g, n) { return {type: "bar", name: g, coordinateSystem: "polar", stack: "w", data: COMPASS.map(function (c) { return val(c, g); }), itemStyle: {color: PALETTE[n % PALETTE.length]}}; })});
+    }
+    // Venn: 2-3 sets, from true/false columns (sets) or from a set-name column (x) and an item id column (item)
+    function venn(s, idx) {
+      var names = [], members = [];
+      var truthy = function (v) { return v === true || v === 1 || /^(true|yes|y|1)$/i.test(String(v == null ? "" : v)); };
+      if (listOf(s.sets).length) {
+        names = listOf(s.sets).slice(0, 3);
+        idx.forEach(function (n) { members.push(names.map(function (c) { return truthy(cell(n, c)); })); });
+      } else if (s.x && s.item) {
+        var by = {}, cnt = {};
+        idx.forEach(function (n) { var it = key(cell(n, s.item)), st = key(cell(n, s.x)); (by[it] = by[it] || {})[st] = 1; cnt[st] = (cnt[st] || 0) + 1; });
+        names = Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; }).slice(0, 3);
+        Object.keys(by).forEach(function (it) { members.push(names.map(function (st) { return !!by[it][st]; })); });
+      } else return empty("List 2-3 true/false columns as sets, or pick a set column (X) and an item column, in this tile's settings (⋯).");
+      if (names.length < 2) return empty("A Venn diagram needs at least two sets.");
+      var region = {}, sizes = names.map(function () { return 0; });
+      members.forEach(function (m) { var k = m.map(function (b) { return b ? 1 : 0; }).join(""); if (k.indexOf("1") < 0) return; region[k] = (region[k] || 0) + 1; m.forEach(function (b, j) { if (b) sizes[j]++; }); });
+      var three = names.length === 3, W = 360, H = 240, R = 78;
+      var cx = three ? [140, 220, 180] : [145, 215], cy = three ? [100, 100, 165] : [120, 120];
+      var col = function (j) { return PALETTE[j]; }, txt = getComputedStyle(document.body).color;
+      var svg = ['<svg viewBox="0 0 ' + W + " " + H + '" class="dvenn" role="img" aria-label="Venn diagram of ' + esc(names.join(", ")) + '">'];
+      names.forEach(function (nm, j) { svg.push('<circle cx="' + cx[j] + '" cy="' + cy[j] + '" r="' + R + '" fill="' + col(j) + '" fill-opacity=".22" stroke="' + col(j) + '" stroke-width="1.5"/>'); });
+      var lab = three ? {"100": [105, 80], "010": [255, 80], "001": [180, 205], "110": [180, 72], "101": [140, 150], "011": [220, 150], "111": [180, 122]}
+                      : {"10": [110, 124], "01": [250, 124], "11": [180, 124]};
+      Object.keys(lab).forEach(function (k) { svg.push('<text x="' + lab[k][0] + '" y="' + lab[k][1] + '" text-anchor="middle" font-size="15" font-weight="700" fill="' + txt + '">' + esc(fmtNum(region[k] || 0)) + "</text>"); });
+      var nl = three ? [[60, 22, "start"], [300, 22, "end"], [180, 238, "middle"]] : [[70, 30, "start"], [290, 30, "end"]];
+      names.forEach(function (nm, j) { svg.push('<text x="' + nl[j][0] + '" y="' + nl[j][1] + '" text-anchor="' + nl[j][2] + '" font-size="12" font-weight="600" fill="' + col(j) + '">' + esc(nm) + " (" + esc(fmtNum(sizes[j])) + ")</text>"); });
+      svg.push("</svg>");
+      body.innerHTML = '<div class="dvennwrap">' + svg.join("") + "</div>";
+      last = {head: names.concat(["count"]), rows: Object.keys(region).sort().reverse().map(function (k) { return k.split("").map(function (b) { return b === "1" ? "yes" : "no"; }).concat([region[k]]); })};
+    }
+    function gantt(s, idx) {
+      if (!s.x || !s.end || !s.y) return empty("Pick Start (X), End and the row label (Y) in this tile's settings (⋯).");
+      var lim = Number(s.limit) || 200, rows = [], groups = {}, names = [];
+      var tv = function (n, c) { return T[c] === "time" ? times[c][n] : Number(cell(n, c)); };
+      var sorted = idx.filter(function (n) { return !isNaN(tv(n, s.x)) && !isNaN(tv(n, s.end)) && cell(n, s.x) != null && cell(n, s.end) != null; })
+        .sort(function (a, b) { return tv(a, s.x) - tv(b, s.x); }).slice(0, lim);
+      if (!sorted.length) return empty("No rows with both a start and an end.");
+      var ylabels = []; sorted.forEach(function (n) { var y = key(cell(n, s.y)); if (ylabels.indexOf(y) < 0) ylabels.push(y); });
+      sorted.forEach(function (n) {
+        var g = s.group ? key(cell(n, s.group)) : "task"; if (!groups[g]) { groups[g] = []; names.push(g); }
+        groups[g].push({x: [tv(n, s.x), tv(n, s.end)], y: key(cell(n, s.y))});
+        rows.push([key(cell(n, s.y)), cell(n, s.x), cell(n, s.end)].concat(s.group ? [g] : []));
+      });
+      last = {head: [s.y, s.x, s.end].concat(s.group ? [s.group] : []), rows: rows};
+      var xt = T[s.x] === "time", fx = function (v) { if (!xt) return fmtNum(v); var d = new Date(v).toISOString(); return d.slice(0, 10) + (d.slice(11, 16) !== "00:00" ? " " + d.slice(11, 16) : ""); };
+      var sel = s.group ? (S.f[s.group] || []) : [];
+      useChart("bar", {labels: ylabels, datasets: names.map(function (g, n) { return {label: g, data: groups[g], backgroundColor: PALETTE[n % PALETTE.length] + (sel.length && sel.indexOf(g) < 0 ? "40" : ""), borderRadius: 3, borderSkipped: false, barPercentage: 0.8, categoryPercentage: 0.9, grouped: false}; })},
+        {indexAxis: "y", responsive: true, maintainAspectRatio: false, animation: false, interaction: {mode: "nearest", intersect: true},
+         plugins: {legend: {display: names.length > 1, position: "bottom", labels: {boxWidth: 12}},
+                   tooltip: {callbacks: {label: function (c) { var p = c.raw; return (names.length > 1 ? c.dataset.label + ": " : "") + fx(p.x[0]) + " → " + fx(p.x[1]) + (xt ? " (" + fmtNum((p.x[1] - p.x[0]) / 1000, "duration") + ")" : ""); }}}},
+         scales: {x: {type: "linear", min: Math.min.apply(null, sorted.map(function (n) { return tv(n, s.x); })), ticks: {callback: fx, maxRotation: 0, autoSkip: true}},
+                  y: {type: "category", ticks: {autoSkip: ylabels.length > 40}}},
+         onClick: function (evt, els) { if (els.length && s.group && C.cross_filter !== false && chart) toggleValue(s.group, chart.data.datasets[els[0].datasetIndex].label); }}, null);
+    }
+    function quantile(sorted, q) { if (!sorted.length) return null; var p = (sorted.length - 1) * q, lo = Math.floor(p), hi = Math.ceil(p); return sorted[lo] + (sorted[hi] - sorted[lo]) * (p - lo); }
+    // Fan: per time bucket, the median with 25-75% and 10-90% bands of value (or given lower/upper columns around value)
+    function fan(s, idx) {
+      if (!s.x || T[s.x] !== "time" || !s.value) return empty("A fan chart needs a time X and a numeric value.");
+      var b = s.bucket && !DERIVED[s.bucket] ? s.bucket : "day", by = {}, lohi = s.lower && s.upper;
+      idx.forEach(function (n) {
+        var t = times[s.x][n], v = Number(cell(n, s.value)); if (isNaN(t) || cell(n, s.value) == null || isNaN(v)) return;
+        var k = floorT(t, b), e = by[k] = by[k] || {v: [], lo: [], hi: []};
+        e.v.push(v); if (lohi) { e.lo.push(Number(cell(n, s.lower))); e.hi.push(Number(cell(n, s.upper))); }
+      });
+      var keys = Object.keys(by).map(Number).sort(function (a, c) { return a - c; });
+      if (!keys.length) return empty("No rows match the filters.");
+      var labels = keys.map(function (k) { return fmtT(k, b); }), mean = function (a) { var t = 0, c = 0; a.forEach(function (x) { if (!isNaN(x)) { t += x; c++; } }); return c ? t / c : null; };
+      var ds, head;
+      if (lohi) {
+        var mid = keys.map(function (k) { return mean(by[k].v); }), lo = keys.map(function (k) { return mean(by[k].lo); }), hi = keys.map(function (k) { return mean(by[k].hi); });
+        ds = [{label: s.lower, data: lo, borderWidth: 0, pointRadius: 0, fill: false}, {label: s.lower + "–" + s.upper, data: hi, borderWidth: 0, pointRadius: 0, fill: "-1", backgroundColor: PALETTE[0] + "33"},
+              {label: s.value, data: mid, borderColor: PALETTE[0], pointRadius: 0, borderWidth: 2, fill: false}];
+        head = [s.x, s.lower, s.value, s.upper]; last = {head: head, rows: labels.map(function (l, n) { return [l, lo[n], mid[n], hi[n]]; })};
+      } else {
+        var q = keys.map(function (k) { var a = by[k].v.slice().sort(function (x, y) { return x - y; }); return [0.1, 0.25, 0.5, 0.75, 0.9].map(function (p) { return quantile(a, p); }); });
+        var line = function (j) { return q.map(function (r) { return r[j]; }); };
+        ds = [{label: "p10", data: line(0), borderWidth: 0, pointRadius: 0, fill: false}, {label: "p10–p90", data: line(4), borderWidth: 0, pointRadius: 0, fill: "-1", backgroundColor: PALETTE[0] + "22"},
+              {label: "p25", data: line(1), borderWidth: 0, pointRadius: 0, fill: false}, {label: "p25–p75", data: line(3), borderWidth: 0, pointRadius: 0, fill: "-1", backgroundColor: PALETTE[0] + "44"},
+              {label: "median", data: line(2), borderColor: PALETTE[0], borderWidth: 2, pointRadius: 0, fill: false}];
+        last = {head: [s.x, "p10", "p25", "median", "p75", "p90"], rows: labels.map(function (l, n) { return [l].concat(q[n]); })};
+      }
+      ds.forEach(function (d) { d.tension = 0.3; d.spanGaps = true; if (!d.borderColor) d.borderColor = "transparent"; });
+      useChart("line", {labels: labels, datasets: ds}, {responsive: true, maintainAspectRatio: false, animation: false, interaction: {mode: "index", intersect: false},
+        plugins: {legend: {display: true, position: "bottom", labels: {boxWidth: 12, filter: function (it) { return it.text.indexOf("–") >= 0 || it.text === "median" || it.text === s.value; }}},
+                  tooltip: {callbacks: {label: function (c) { return c.dataset.label.replace(/–.*/, "") === c.dataset.label ? c.dataset.label + ": " + fmtNum(c.raw, s.format) : c.dataset.label.split("–")[1] + ": " + fmtNum(c.raw, s.format); }}}},
+        scales: {x: {ticks: {maxRotation: 0, autoSkip: true}}, y: {ticks: {callback: function (v) { return fmtNum(v, s.format); }}}}}, null);
+    }
+
+    // ---- distributions: histogram, box plot, violin, density
+    function numsBy(s, idx, c) {  // {group: [numbers]} for column c
+      var out = {}, names = [];
+      idx.forEach(function (n) { var v = Number(cell(n, c)); if (cell(n, c) == null || isNaN(v)) return; var g = s.group ? key(cell(n, s.group)) : (s.x && s.kind !== "histogram" && s.kind !== "density" ? key(cell(n, s.x)) : c); if (!out[g]) { out[g] = []; names.push(g); } out[g].push(v); });
+      names.sort(function (a, b) { return out[b].length - out[a].length; });
+      return {groups: out, names: names.slice(0, Number(s.limit) || 12)};
+    }
+    function niceStep(span, n) { var raw = span / n, p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p; return (m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * p; }
+    function histogram(s, idx) {
+      var c = s.value || s.x; if (!c || T[c] !== "number") return empty("Pick a numeric Value in this tile's settings (⋯).");
+      var g = numsBy(s, idx, c), all = []; g.names.forEach(function (k) { all = all.concat(g.groups[k]); });
+      if (!all.length) return empty("No numbers match the filters.");
+      all.sort(function (a, b) { return a - b; });
+      var lo = s.min != null ? Number(s.min) : all[0], hi = s.max != null ? Number(s.max) : all[all.length - 1];
+      var step = s.bin_width ? Number(s.bin_width) : niceStep((hi - lo) || 1, Number(s.bins) || Math.min(40, Math.max(8, Math.ceil(Math.log2(all.length) + 1) * 2)));
+      var start = Math.floor(lo / step) * step, nb = Math.max(1, Math.ceil((hi - start) / step + 1e-9)); if (start + nb * step <= hi) nb++;
+      nb = Math.min(nb, 200);
+      var edges = []; for (var b = 0; b <= nb; b++) edges.push(+(start + b * step).toPrecision(12));
+      var counts = g.names.map(function (k) { var a = edges.slice(1).map(function () { return 0; }); g.groups[k].forEach(function (v) { if (v < lo || v > hi) return; var j = Math.min(nb - 1, Math.floor((v - start) / step)); a[j]++; }); return a; });
+      var labels = edges.slice(1).map(function (e, j) { return fmtNum(edges[j], s.format) + "–" + fmtNum(e, s.format); });
+      last = {head: ["from", "to"].concat(g.names), rows: labels.map(function (_, j) { return [edges[j], edges[j + 1]].concat(counts.map(function (a) { return a[j]; })); })};
+      var rng = S.r[c] || [null, null];
+      useChart("bar", {labels: labels, datasets: g.names.map(function (k, n) { var col0 = PALETTE[n % PALETTE.length]; return {label: k, data: counts[n], backgroundColor: edges.slice(1).map(function (e, j) { return (rng[0] != null || rng[1] != null) && (edges[j] < (rng[0] == null ? -Infinity : rng[0]) || e > (rng[1] == null ? Infinity : rng[1]) + step / 2) ? col0 + "40" : col0 + (g.names.length > 1 ? "aa" : ""); }), barPercentage: 1, categoryPercentage: 1, borderWidth: 0, stack: "h"}; })},
+        {responsive: true, maintainAspectRatio: false, animation: false, interaction: {mode: "index", intersect: false},
+         plugins: {legend: {display: g.names.length > 1, position: "bottom", labels: {boxWidth: 12}}, tooltip: {}},
+         scales: {x: {stacked: true, ticks: {maxRotation: 0, autoSkip: true}}, y: {stacked: true, beginAtZero: true, title: {display: true, text: "rows"}}},
+         onClick: function (evt, els) {  // a bin sets a range filter on the column
+           if (!els.length || C.cross_filter === false) return; var j = els[0].index, cur = S.r[c];
+           S.r[c] = cur && cur[0] === edges[j] && cur[1] === edges[j + 1] ? [null, null] : [edges[j], edges[j + 1]]; refresh();
+         }}, null);
+    }
+    function kde(vals, grid) {
+      var n = vals.length, mean = vals.reduce(function (a, b) { return a + b; }, 0) / n, sd = Math.sqrt(vals.reduce(function (a, b) { return a + (b - mean) * (b - mean); }, 0) / Math.max(1, n - 1)) || 1;
+      var h = 1.06 * sd * Math.pow(n, -0.2), k = 1 / (n * h * Math.sqrt(2 * Math.PI));
+      return grid.map(function (x) { var t = 0; for (var i = 0; i < n; i++) { var u = (x - vals[i]) / h; t += Math.exp(-0.5 * u * u); } return t * k; });
+    }
+    function sample(a, m) { if (a.length <= m) return a; var out = [], st = a.length / m; for (var i = 0; i < m; i++) out.push(a[Math.floor(i * st)]); return out; }
+    function density(s, idx) {
+      var c = s.value || s.x; if (!c || T[c] !== "number") return empty("Pick a numeric Value in this tile's settings (⋯).");
+      var g = numsBy(s, idx, c), all = []; g.names.forEach(function (k) { all = all.concat(g.groups[k]); });
+      if (all.length < 2) return empty("Not enough numbers for a density curve.");
+      all.sort(function (a, b) { return a - b; });
+      var lo = s.min != null ? Number(s.min) : quantile(all, 0.005), hi = s.max != null ? Number(s.max) : quantile(all, 0.995), grid = [];
+      for (var j = 0; j <= 120; j++) grid.push(lo + (hi - lo) * j / 120);
+      var curves = g.names.map(function (k) { return kde(sample(g.groups[k].slice().sort(function (a, b) { return a - b; }), 3000), grid); });
+      last = {head: [c].concat(g.names), rows: grid.map(function (x, j) { return [x].concat(curves.map(function (cv) { return cv[j]; })); })};
+      useChart("line", {labels: grid.map(function (x) { return fmtNum(x, s.format); }), datasets: g.names.map(function (k, n) { var col0 = PALETTE[n % PALETTE.length]; return {label: k, data: curves[n], borderColor: col0, backgroundColor: col0 + "30", fill: true, pointRadius: 0, tension: 0.3}; })},
+        {responsive: true, maintainAspectRatio: false, animation: false, interaction: {mode: "index", intersect: false},
+         plugins: {legend: {display: g.names.length > 1, position: "bottom", labels: {boxWidth: 12}}, tooltip: {callbacks: {label: function (q) { return q.dataset.label + ": " + q.raw.toPrecision(3); }}}},
+         scales: {x: {ticks: {maxRotation: 0, autoSkip: true, maxTicksLimit: 8}}, y: {beginAtZero: true, ticks: {display: false}, title: {display: true, text: "density"}}}}, null);
+    }
+    function boxStats(a) { a = a.slice().sort(function (x, y) { return x - y; }); var q1 = quantile(a, 0.25), q3 = quantile(a, 0.75), iqr = q3 - q1, lo = q1 - 1.5 * iqr, hi = q3 + 1.5 * iqr;
+      var inside = a.filter(function (v) { return v >= lo && v <= hi; }); return {box: [inside[0], q1, quantile(a, 0.5), q3, inside[inside.length - 1]], out: a.filter(function (v) { return v < lo || v > hi; }), n: a.length}; }
+    function boxplot(s, idx) {
+      var c = s.value; if (!c || T[c] !== "number") return empty("Pick a numeric Value (and optionally X to compare groups) in this tile's settings (⋯).");
+      var g = numsBy(s, idx, c); if (!g.names.length) return empty("No numbers match the filters.");
+      if (s.x && T[s.x] === "number") g.names.sort(function (a, b) { return Number(a) - Number(b); });
+      var st = g.names.map(function (k) { return boxStats(g.groups[k]); }), violin = s.kind === "violin";
+      last = {head: [s.x || s.group || "", "n", "min (whisker)", "q1", "median", "q3", "max (whisker)", "outliers"], rows: g.names.map(function (k, n) { return [k, st[n].n].concat(st[n].box).concat([st[n].out.length]); })};
+      var sel = s.x ? (S.f[s.x] || []) : [];
+      var series = [];
+      if (violin) {
+        var all = []; g.names.forEach(function (k) { all = all.concat(g.groups[k]); }); all.sort(function (a, b) { return a - b; });
+        var lo = quantile(all, 0.005), hi = quantile(all, 0.995), grid = []; for (var j = 0; j <= 60; j++) grid.push(lo + (hi - lo) * j / 60);
+        var dens = g.names.map(function (k) { return kde(sample(g.groups[k].slice().sort(function (a, b) { return a - b; }), 2000), grid); }), dmax = Math.max.apply(null, dens.map(function (d) { return Math.max.apply(null, d); }));
+        series.push({type: "custom", silent: true, data: g.names.map(function (_, n) { return n; }), renderItem: function (params, api) {
+          var n = api.value(0), w = api.size([1, 0])[0] * 0.42, d = dens[n], pts = [], back = [];
+          grid.forEach(function (y, j) { var p = api.coord([n, y]), dx = w * d[j] / (dmax || 1); pts.push([p[0] - dx, p[1]]); back.unshift([p[0] + dx, p[1]]); });
+          return {type: "polygon", shape: {points: pts.concat(back)}, style: {fill: PALETTE[n % PALETTE.length] + (sel.length && sel.indexOf(g.names[n]) < 0 ? "22" : "66"), stroke: PALETTE[n % PALETTE.length]}};
+        }});
+      }
+      series.push({type: "boxplot", name: c, boxWidth: violin ? [4, 10] : [8, 60], data: st.map(function (x, n) { return {value: x.box, itemStyle: {color: violin ? "#fff" : PALETTE[0] + "33", borderColor: violin ? "#333" : PALETTE[0], opacity: sel.length && sel.indexOf(g.names[n]) < 0 ? 0.3 : 1}}; }),
+        tooltip: {formatter: function (q) { var b = q.data.value || q.data, k = g.names[q.dataIndex]; return esc(k) + " (" + st[q.dataIndex].n + " rows)<br>max " + esc(fmtNum(b[b.length - 1], s.format)) + "<br>q3 " + esc(fmtNum(b[b.length - 2], s.format)) + "<br><b>median " + esc(fmtNum(b[b.length - 3], s.format)) + "</b><br>q1 " + esc(fmtNum(b[b.length - 4], s.format)) + "<br>min " + esc(fmtNum(b[b.length - 5], s.format)); }}});
+      if (!violin) series.push({type: "scatter", name: "outliers", symbolSize: 4, itemStyle: {color: PALETTE[1], opacity: 0.6}, data: [].concat.apply([], st.map(function (x, n) { return sample(x.out, 200).map(function (v) { return [n, v]; }); }))});
+      echart({tooltip: {trigger: "item"}, grid: {left: 8, right: 12, top: 12, bottom: 8, containLabel: true},
+        xAxis: {type: "category", data: g.names, axisLabel: {interval: 0, rotate: g.names.length > 6 ? 30 : 0}}, yAxis: {type: "value", scale: true, axisLabel: {formatter: tipFmt(s)}, splitLine: {lineStyle: {opacity: 0.3}}},
+        series: series}, function (q) { var k = g.names[q.dataIndex]; if (s.x && T[s.x] !== "time" && C.cross_filter !== false && k != null && q.seriesType === "boxplot") toggleValue(s.x, k); });
+    }
+    // ---- time: candlestick, stream graph
+    function candlestick(s, idx) {
+      var tc = s.x || C.time_column; if (!tc || T[tc] !== "time") return empty("A candlestick needs a time X.");
+      var ohlc = s.open && s.high && s.low && s.close;
+      if (!ohlc && !s.value) return empty("Pick a Value (or open/high/low/close columns) in this tile's settings (⋯).");
+      var b = s.bucket && !DERIVED[s.bucket] ? s.bucket : "day", by = {};
+      idx.forEach(function (n) {
+        var t = times[tc][n]; if (isNaN(t)) return; var k = floorT(t, b);
+        var o = ohlc ? Number(cell(n, s.open)) : Number(cell(n, s.value)), c = ohlc ? Number(cell(n, s.close)) : o, h = ohlc ? Number(cell(n, s.high)) : o, l = ohlc ? Number(cell(n, s.low)) : o;
+        if ([o, c, h, l].some(function (x) { return isNaN(x); })) return;
+        var e = by[k]; if (!e) e = by[k] = {ot: t, o: o, ct: t, c: c, h: h, l: l};
+        if (t < e.ot) { e.ot = t; e.o = o; } if (t >= e.ct) { e.ct = t; e.c = c; } e.h = Math.max(e.h, h); e.l = Math.min(e.l, l);
+      });
+      var keys = Object.keys(by).map(Number).sort(function (a, c) { return a - c; }); if (!keys.length) return empty("No rows match the filters.");
+      var labels = keys.map(function (k) { return fmtT(k, b); });
+      last = {head: [tc, "open", "high", "low", "close"], rows: keys.map(function (k, n) { var e = by[k]; return [labels[n], e.o, e.h, e.l, e.c]; })};
+      echart({tooltip: {trigger: "axis", axisPointer: {type: "cross"}}, grid: {left: 8, right: 12, top: 12, bottom: 40, containLabel: true},
+        xAxis: {type: "category", data: labels, boundaryGap: true}, yAxis: {scale: true, axisLabel: {formatter: tipFmt(s)}, splitLine: {lineStyle: {opacity: 0.3}}},
+        dataZoom: [{type: "inside"}, {type: "slider", height: 16, bottom: 6}],
+        series: [{type: "candlestick", name: s.value || s.close, data: keys.map(function (k) { var e = by[k]; return [e.o, e.c, e.l, e.h]; }),
+          itemStyle: {color: "#1f9d8b", color0: "#e2603f", borderColor: "#1f9d8b", borderColor0: "#e2603f"}}]});
+    }
+    function stream(s, idx) {
+      var tc = s.x || C.time_column; if (!tc || T[tc] !== "time" || !s.group) return empty("A stream graph needs a time X and a Split by column.");
+      var r = series({x: tc, bucket: s.bucket && !DERIVED[s.bucket] ? s.bucket : "day", group: s.group, value: s.value, agg: s.agg}, idx);
+      if (!r.labels.length) return empty("No rows match the filters.");
+      last = {head: [tc].concat(r.series.map(function (x) { return x.name; })), rows: r.labels.map(function (l, n) { return [l].concat(r.series.map(function (x) { return x.values[n]; })); })};
+      var data = []; r.series.forEach(function (x) { r.labels.forEach(function (l, n) { data.push([l, x.values[n] || 0, x.name]); }); });
+      echart({tooltip: {trigger: "axis", axisPointer: {type: "line"}}, legend: {bottom: 0, type: "scroll", data: r.series.map(function (x) { return x.name; })},
+        singleAxis: {type: "time", top: 10, bottom: 50, axisLabel: {hideOverlap: true}}, series: [{type: "themeRiver", data: data, label: {show: false}, emphasis: {focus: "self"}}]},
+        function (q) { if (q.data && C.cross_filter !== false) toggleValue(s.group, q.data[2]); });
+    }
+    // ---- parts of a whole: waterfall, funnel, waffle, marimekko
+    function waterfall(s, idx) {
+      if (!s.x) return empty("Pick an X column in this tile's settings (⋯).");
+      var agg = aggOf(s), keep = Object.assign({}, s); if (!s.sort && T[s.x] === "text") keep.sort = "desc";
+      var r = cats(keep, idx, s.value, agg); if (!r.length) return empty("No rows match the filters.");
+      var base = [], up = [], down = [], run = 0;
+      r.forEach(function (d) { var v = d.v || 0; if (v >= 0) { base.push(run); up.push(v); down.push(null); } else { base.push(run + v); up.push(null); down.push(-v); } run += v; });
+      var labels = r.map(function (d) { return d.k; }).concat(["Total"]); base.push(0); up.push(run >= 0 ? run : null); down.push(run < 0 ? -run : null);
+      last = {head: [s.x, "change", "running total"], rows: r.map(function (d, n) { var t = 0; for (var j = 0; j <= n; j++) t += r[j].v || 0; return [d.k, d.v, t]; }).concat([["Total", run, run]])};
+      var sel = S.f[s.x] || [], tot = labels.length - 1;
+      echart({tooltip: {trigger: "axis", axisPointer: {type: "shadow"}, formatter: function (ps) { var n = ps[0].dataIndex; return esc(labels[n]) + ": <b>" + esc(fmtNum(n === tot ? run : r[n].v, s.format)) + "</b>" + (n < tot ? "<br>running total " + esc(fmtNum(last.rows[n][2], s.format)) : ""); }},
+        grid: {left: 8, right: 12, top: 12, bottom: 8, containLabel: true}, xAxis: {type: "category", data: labels, axisLabel: {interval: 0, rotate: labels.length > 8 ? 30 : 0}},
+        yAxis: {type: "value", axisLabel: {formatter: tipFmt(s)}, splitLine: {lineStyle: {opacity: 0.3}}},
+        series: [{type: "bar", stack: "w", silent: true, itemStyle: {color: "transparent"}, data: base},
+                 {type: "bar", stack: "w", name: "increase", data: up.map(function (v, n) { return {value: v, itemStyle: {color: n === tot ? PALETTE[0] : "#1f9d8b", opacity: sel.length && n < tot && sel.indexOf(labels[n]) < 0 ? 0.3 : 1}}; })},
+                 {type: "bar", stack: "w", name: "decrease", data: down.map(function (v, n) { return {value: v, itemStyle: {color: n === tot ? PALETTE[0] : "#e2603f", opacity: sel.length && n < tot && sel.indexOf(labels[n]) < 0 ? 0.3 : 1}}; })}]},
+        function (q) { if (q.dataIndex < tot && T[s.x] !== "time" && C.cross_filter !== false) toggleValue(s.x, labels[q.dataIndex]); });
+    }
+    function funnel(s, idx) {
+      if (!s.x) return empty("Pick the stage column as X in this tile's settings (⋯).");
+      var agg = aggOf(s), r = cats(s, idx, s.value, agg); if (!r.length) return empty("No rows match the filters.");
+      var order = listOf(s.columns); if (order.length) r.sort(function (a, b) { var ia = order.indexOf(a.k), ib = order.indexOf(b.k); return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib); });
+      var top = r[0].v || 1, sel = S.f[s.x] || [];
+      last = {head: [s.x, s.value ? agg + " of " + s.value : agg, "of first stage"], rows: r.map(function (d) { return [d.k, d.v, (d.v || 0) / top]; })};
+      echart({tooltip: {trigger: "item", formatter: function (q) { return esc(q.name) + ": <b>" + esc(fmtNum(q.value, s.format)) + "</b> (" + esc(fmtNum((q.value || 0) / top, "percent")) + " of " + esc(r[0].k) + ")"; }},
+        series: [{type: "funnel", sort: order.length ? "none" : "descending", left: "8%", width: "84%", top: 8, bottom: 8, gap: 2, minSize: "8%",
+          label: {position: "inside", formatter: function (q) { return q.name + "  " + fmtNum(q.value, s.format === "percent" ? "percent" : "compact"); }, fontSize: 11},
+          data: r.map(function (d) { return {name: d.k, value: d.v, itemStyle: sel.length && sel.indexOf(d.k) < 0 ? {opacity: 0.3} : undefined}; })}]},
+        function (q) { if (T[s.x] !== "time" && C.cross_filter !== false) toggleValue(s.x, q.name); });
+    }
+    function waffle(s, idx) {
+      if (!s.x) return empty("Pick an X column in this tile's settings (⋯).");
+      var agg = aggOf(s), r = cats(s, idx, s.value, agg).filter(function (d) { return (d.v || 0) > 0; }); if (!r.length) return empty("No rows match the filters.");
+      if (r.length > 9) { var rest = r.slice(8).reduce(function (a, d) { return a + d.v; }, 0); r = r.slice(0, 8).concat([{k: "other", v: rest}]); }
+      var tot = r.reduce(function (a, d) { return a + d.v; }, 0), cellsN = r.map(function (d) { return Math.floor(100 * d.v / tot); }), left = 100 - cellsN.reduce(function (a, b) { return a + b; }, 0);
+      r.map(function (d, n) { return [n, 100 * d.v / tot - cellsN[n]]; }).sort(function (a, b) { return b[1] - a[1]; }).slice(0, left).forEach(function (p) { cellsN[p[0]]++; });  // largest remainders
+      var sq = [], sel = S.f[s.x] || [];
+      r.forEach(function (d, n) { for (var j = 0; j < cellsN[n]; j++) sq.push('<i title="' + esc(d.k) + ": " + esc(fmtNum(d.v, s.format)) + '" data-v="' + esc(d.k) + '" style="background:' + PALETTE[n % PALETTE.length] + (sel.length && sel.indexOf(d.k) < 0 ? "40" : "") + '"></i>'); });
+      body.innerHTML = '<div class="dwaffle"><div class="dwgrid">' + sq.join("") + '</div><div class="dwleg">' + r.map(function (d, n) { return '<span data-v="' + esc(d.k) + '"><i style="background:' + PALETTE[n % PALETTE.length] + '"></i>' + esc(d.k) + " <b>" + cellsN[n] + "%</b></span>"; }).join("") + "</div></div>";
+      last = {head: [s.x, s.value ? agg + " of " + s.value : agg, "squares (of 100)"], rows: r.map(function (d, n) { return [d.k, d.v, cellsN[n]]; })};
+      if (T[s.x] !== "time" && C.cross_filter !== false) body.querySelectorAll("[data-v]").forEach(function (e) { e.addEventListener("click", function () { if (e.getAttribute("data-v") !== "other") toggleValue(s.x, e.getAttribute("data-v")); }); });
+    }
+    function marimekko(s, idx) {
+      if (!s.x || !s.group) return empty("Pick X (column widths) and Split by (segments) in this tile's settings (⋯).");
+      var r = series(Object.assign({}, s, {kind: "bar"}), idx); if (!r.labels.length) return empty("No rows match the filters.");
+      var colTot = r.labels.map(function (_, j) { return r.series.reduce(function (a, x) { return a + Math.max(0, x.values[j] || 0); }, 0); }), grand = colTot.reduce(function (a, b) { return a + b; }, 0) || 1;
+      var rects = [], x0 = 0;
+      r.labels.forEach(function (l, j) {
+        var w = colTot[j] / grand, y0 = 0;
+        r.series.forEach(function (x, n) { var v = Math.max(0, x.values[j] || 0), h = colTot[j] ? v / colTot[j] : 0; if (h > 0) rects.push([x0, x0 + w, y0, y0 + h, n, j, v]); y0 += h; });
+        x0 += w;
+      });
+      last = {head: [s.x].concat(r.series.map(function (x) { return x.name; })).concat(["total"]), rows: r.labels.map(function (l, j) { return [l].concat(r.series.map(function (x) { return x.values[j]; })).concat([colTot[j]]); })};
+      var sel = S.f[s.x] || [];
+      echart({tooltip: {formatter: function (q) { var d = q.value; return esc(r.labels[d[5]]) + " · " + esc(r.series[d[4]].name) + ": <b>" + esc(fmtNum(d[6], s.format)) + "</b> (" + esc(fmtNum(d[3] - d[2], "percent")) + " of " + esc(r.labels[d[5]]) + ", which is " + esc(fmtNum(colTot[d[5]] / grand, "percent")) + " of all)"; }},
+        legend: {bottom: 0, type: "scroll", data: r.series.map(function (x) { return x.name; })}, grid: {left: 8, right: 12, top: 8, bottom: 34, containLabel: true},
+        xAxis: {type: "value", min: 0, max: 1, axisLabel: {formatter: function (v) { return Math.round(v * 100) + "%"; }}}, yAxis: {type: "value", min: 0, max: 1, axisLabel: {formatter: function (v) { return Math.round(v * 100) + "%"; }}},
+        series: r.series.map(function (x, n) { return {type: "custom", name: x.name, itemStyle: {color: PALETTE[n % PALETTE.length]}, encode: {x: [0, 1], y: [2, 3], tooltip: 6},
+          data: rects.filter(function (q) { return q[4] === n; }),
+          renderItem: function (params, api) {
+            var a = api.coord([api.value(0), api.value(3)]), b = api.coord([api.value(1), api.value(2)]), j = api.value(5), w = b[0] - a[0], h = b[1] - a[1];
+            var lab = w > 40 && h > 14 ? (api.value(2) === 0 || h > 26 ? r.labels[j] + "" : "") : "";
+            return {type: "rect", shape: {x: a[0] + 1, y: a[1] + 1, width: Math.max(0, w - 2), height: Math.max(0, h - 2)},
+                    style: {fill: PALETTE[n % PALETTE.length], opacity: sel.length && sel.indexOf(String(r.keys[j])) < 0 ? 0.3 : 0.9, text: n === 0 ? lab : "", textFill: "#fff", fontSize: 10}};
+          }}; })},
+        function (q) { var j = q.value && q.value[5]; if (j != null && T[s.x] !== "time" && C.cross_filter !== false) toggleValue(s.x, String(r.keys[j])); });
+    }
+    // ---- relations: parallel coordinates, arc diagram, org chart
+    function parallel(s, idx) {
+      var cols = listOf(s.columns); if (cols.length < 2) return empty("Add two or more columns under Axes in this tile's settings (⋯).");
+      var rows = sample(idx, Number(s.limit) || 1500), cats0 = {};
+      cols.forEach(function (c) { if (T[c] !== "number") { var seen = {}; rows.forEach(function (n) { seen[key(cell(n, c))] = 1; }); cats0[c] = Object.keys(seen).sort(); } });
+      var names = [], groups = {};
+      rows.forEach(function (n) { var g = s.group ? key(cell(n, s.group)) : "rows"; if (!groups[g]) { groups[g] = []; names.push(g); } groups[g].push(cols.map(function (c) { return T[c] === "number" ? cell(n, c) : key(cell(n, c)); })); });
+      last = {head: cols.concat(s.group ? [s.group] : []), rows: [].concat.apply([], names.map(function (g) { return groups[g].map(function (r) { return r.concat(s.group ? [g] : []); }); }))};
+      echart({tooltip: {}, legend: {bottom: 0, type: "scroll", show: names.length > 1}, parallel: {left: 40, right: 60, top: 26, bottom: names.length > 1 ? 40 : 16},
+        parallelAxis: cols.map(function (c, d) { return cats0[c] ? {dim: d, name: c, type: "category", data: cats0[c]} : {dim: d, name: c, scale: true, axisLabel: {formatter: function (v) { return fmtNum(v, "compact"); }}}; }),
+        series: names.slice(0, 12).map(function (g, n) { return {type: "parallel", name: g, data: groups[g], lineStyle: {width: 1, opacity: rows.length > 500 ? 0.15 : 0.4, color: PALETTE[n % PALETTE.length]}, smooth: true}; })});
+    }
+    function arc(s, idx) {
+      if (!s.source || !s.target) return empty("Pick Source and Target columns in this tile's settings (⋯).");
+      var agg = aggOf(s), edges = {};
+      idx.forEach(function (n) { var a = key(cell(n, s.source)), b = key(cell(n, s.target)); if (a === b) return; add(edges[a + "\u0001" + b] = edges[a + "\u0001" + b] || acc(), measureOf(s, n, s.source), agg); });
+      var list = Object.keys(edges).map(function (k) { var ab = k.split("\u0001"); return {source: ab[0], target: ab[1], value: result(edges[k], agg)}; }).filter(function (e) { return e.value > 0; })
+        .sort(function (a, b) { return b.value - a.value; }).slice(0, Number(s.limit) || 300);
+      if (!list.length) return empty("No connections match the filters.");
+      var w = {}; list.forEach(function (e) { w[e.source] = (w[e.source] || 0) + e.value; w[e.target] = (w[e.target] || 0) + e.value; });
+      var names = Object.keys(w).sort(), wmax = Math.max.apply(null, names.map(function (k) { return w[k]; })), emax = list[0].value;
+      last = {head: [s.source, s.target, s.value ? agg + " of " + s.value : agg], rows: list.map(function (e) { return [e.source, e.target, e.value]; })};
+      echart({tooltip: {formatter: function (q) { return q.dataType === "edge" ? esc(q.data.source) + " → " + esc(q.data.target) + ": <b>" + esc(fmtNum(q.data.value, s.format)) + "</b>" : esc(q.name) + ": <b>" + esc(fmtNum(q.value, s.format)) + "</b>"; }},
+        series: [{type: "graph", layout: "none", top: 20, bottom: 70, left: 30, right: 30, data: names.map(function (k, n) { return {name: k, value: w[k], x: n * 100, y: 0, symbolSize: 6 + 16 * Math.sqrt(w[k] / wmax), itemStyle: {color: PALETTE[n % PALETTE.length]},
+            label: {show: true, position: "bottom", rotate: names.length > 8 ? 45 : 0, fontSize: 10, align: names.length > 8 ? "right" : "center"}}; }),
+          links: list.map(function (e) { var i = names.indexOf(e.source), j = names.indexOf(e.target); return {source: e.source, target: e.target, value: e.value, lineStyle: {width: 1 + 6 * e.value / emax, curveness: i < j ? 0.6 : -0.6}}; }),
+          lineStyle: {color: "source", opacity: 0.45}, emphasis: {focus: "adjacency"}, edgeSymbol: ["none", "arrow"], edgeSymbolSize: 5}]},
+        function (q) { if (C.cross_filter === false) return; if (q.dataType === "edge") pickAll([[s.source, q.data.source], [s.target, q.data.target]]); else toggleValue(s.source, q.name); });
+    }
+    function org(s, idx) {
+      if (!s.item || !s.parent) return empty("Pick the Item (each box) and its Parent column in this tile's settings (⋯).");
+      var nodes = {}, kids = {}, agg = aggOf(s);
+      idx.forEach(function (n) { var it = key(cell(n, s.item)), p = cell(n, s.parent); var nd = nodes[it] = nodes[it] || {name: it, a: acc(), parent: null, sub: s.y ? cell(n, s.y) : null}; add(nd.a, measureOf(s, n, s.item), agg); if (p != null && p !== "") nd.parent = String(p); });
+      Object.keys(nodes).forEach(function (k) { var p = nodes[k].parent; if (p && nodes[p] && p !== k) (kids[p] = kids[p] || []).push(k); else nodes[k].parent = null; });
+      var roots = Object.keys(nodes).filter(function (k) { return !nodes[k].parent; });
+      if (!roots.length) return empty("No top of the tree: every row has a parent (a loop?).");
+      var seen = {};
+      function build(k) { if (seen[k]) return null; seen[k] = 1; var nd = nodes[k]; return {name: k, value: result(nd.a, agg), sub: nd.sub, children: (kids[k] || []).map(build).filter(Boolean)}; }
+      var tree = roots.length === 1 ? build(roots[0]) : {name: s.title || "all", children: roots.map(build)};
+      last = {head: [s.item, s.parent].concat(s.y ? [s.y] : []), rows: Object.keys(nodes).map(function (k) { return [k, nodes[k].parent].concat(s.y ? [nodes[k].sub] : []); })};
+      var dark = isDark();
+      echart({tooltip: {formatter: function (q) { return esc(q.name) + (q.data.sub ? "<br>" + esc(q.data.sub) : "") + (s.value ? "<br>" + esc(fmtNum(q.value, s.format)) : ""); }},
+        series: [{type: "tree", data: [tree], orient: "TB", top: 30, bottom: 50, left: 20, right: 20, roam: true, initialTreeDepth: 3, expandAndCollapse: true, edgeShape: "polyline",
+          symbol: "rect", symbolSize: [96, 32], itemStyle: {color: dark ? "#1f2937" : "#fff", borderColor: PALETTE[0], borderWidth: 1.5},
+          label: {position: "inside", fontSize: 10, color: dark ? "#f3f4f6" : "#111827", formatter: function (q) { return q.name + (q.data.sub ? "\n" + q.data.sub : ""); }, overflow: "truncate", width: 90},
+          leaves: {label: {position: "inside"}}, lineStyle: {color: "#9ca3af", width: 1}}]});
+    }
+
+    // ---- maps: points, clustered points, heat, shaded regions (choropleth)
     function drawMap(s, idx) {
-      if (!s.lat || !s.lon) { body.innerHTML = '<div class="dempty">Map tiles need lat and lon columns.</div>'; return; }
-      mapLib().then(function () {
+      var style = mapStyle(s), my = drawId;
+      if (style !== "choropleth" && style !== "flows" && (!s.lat || !s.lon)) return empty("Map tiles need lat and lon columns (or region for shaded regions).");
+      var ready = style === "heat" ? heatLib() : style === "cluster" ? clusterLib() : mapLib();
+      ready.then(function () {
+        if (my !== drawId) return;
         var L = window.L;
         if (!map) { body.innerHTML = ""; var d = el("div", "dmap"); body.appendChild(d); map = L.map(d, {scrollWheelZoom: false}); L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 18, attribution: "&copy; OpenStreetMap"}).addTo(map); }
-        if (layer) layer.remove();
-        layer = L.featureGroup(); var colors = {}, nc = 0, shown = 0, rows = [];
-        var popupCols = s.columns && s.columns.length ? s.columns : [];
-        idx.slice(0, Number(s.limit) || 5000).forEach(function (n) {
-          var la = Number(cell(n, s.lat)), lo = Number(cell(n, s.lon)); if (isNaN(la) || isNaN(lo)) return;
-          var g = s.group ? key(cell(n, s.group)) : "", c = s.group ? (colors[g] = colors[g] || PALETTE[nc++ % PALETTE.length]) : PALETTE[0];
-          var m = L.circleMarker([la, lo], {radius: 5, color: c, fillColor: c, fillOpacity: 0.7, weight: 1});
+        map.invalidateSize();  // the tile may have been on a hidden tab
+        if (layer) { layer.remove(); layer = null; }
+        mapExtras.forEach(function (x) { x.remove(); }); mapExtras = [];
+        if (style === "choropleth") return choropleth(s, idx, L, my);
+        var colors = {}, nc = 0, rows = [], pts = [], wmax = 0;
+        var popupCols = listOf(s.columns), agg = aggOf(s);
+        var group = style === "cluster" ? L.markerClusterGroup({showCoverageOnHover: false}) : L.featureGroup();
+        var sizeMax = 0; if (s.size) idx.forEach(function (n) { var z = Math.abs(Number(cell(n, s.size))); if (!isNaN(z) && z > sizeMax) sizeMax = z; });
+        if (style === "flows") return flows(s, idx, L);
+        idx.slice(0, Number(s.limit) || (style === "points" ? 5000 : 50000)).forEach(function (n) {
+          var la = Number(cell(n, s.lat)), lo = Number(cell(n, s.lon)); if (cell(n, s.lat) == null || isNaN(la) || isNaN(lo)) return;
+          var g = s.group ? key(cell(n, s.group)) : "";
+          rows.push([la, lo].concat(s.group ? [g] : []));
+          if (style === "heat") { var wv = s.value ? Number(cell(n, s.value)) : 1; if (!isNaN(wv)) { pts.push([la, lo, wv]); wmax = Math.max(wmax, wv); } return; }
+          var c = s.group ? (colors[g] = colors[g] || PALETTE[nc++ % PALETTE.length]) : PALETTE[0];
+          var rad = 5;
+          if (s.size) { var z = Number(cell(n, s.size)); rad = isNaN(z) ? 2 : 3 + 22 * Math.sqrt(Math.abs(z) / (sizeMax || 1)); }
+          var m = L.circleMarker([la, lo], {radius: rad, color: c, fillColor: c, fillOpacity: s.size ? 0.45 : 0.7, weight: 1});
           if (popupCols.length) m.bindPopup(popupCols.map(function (pc) { return "<b>" + esc(pc) + "</b>: " + esc(cell(n, pc) == null ? "" : cell(n, pc)); }).join("<br>"));
-          m.addTo(layer); shown++; rows.push([la, lo, g]);
+          m.addTo(group);
         });
-        layer.addTo(map);
-        if (shown) map.fitBounds(layer.getBounds().pad(0.1), {maxZoom: 10}); else map.setView([20, 0], 2);
-        last = {head: [s.lat, s.lon, s.group || ""], rows: rows};
+        last = {head: [s.lat, s.lon].concat(s.group ? [s.group] : []), rows: rows};
+        if (style === "heat") {
+          layer = L.heatLayer(pts, {radius: 22, blur: 18, maxZoom: 10, max: wmax || 1}).addTo(map);
+          if (rows.length) map.fitBounds(L.latLngBounds(rows.map(function (r) { return [r[0], r[1]]; })).pad(0.1), {maxZoom: 10}); else map.setView([20, 0], 2);
+          return;
+        }
+        layer = group.addTo(map);
+        if (rows.length) map.fitBounds(L.latLngBounds(rows.map(function (r) { return [r[0], r[1]]; })).pad(0.1), {maxZoom: 10}); else map.setView([20, 0], 2);
+        if (s.group && nc > 1) {
+          var legend = L.control({position: "bottomleft"});
+          legend.onAdd = function () { var dv = el("div", "dlegend"); dv.innerHTML = Object.keys(colors).map(function (g) { return '<span><i style="background:' + colors[g] + '"></i>' + esc(g) + "</span>"; }).join(""); return dv; };
+          legend.addTo(map); mapExtras.push(legend);
+        }
       });
     }
+    // connection / flow map: a line from (lat, lon) to (lat2, lon2) per pair, thicker for bigger values
+    function flows(s, idx, L) {
+      if (!s.lat2 || !s.lon2) return empty("A flow map needs lat2 and lon2 (where each row goes).");
+      var agg = aggOf(s), pairs = {};
+      idx.forEach(function (n) {
+        var p = [s.lat, s.lon, s.lat2, s.lon2].map(function (c) { return Number(cell(n, c)); }); if (p.some(isNaN)) return;
+        var k = p.map(function (v) { return v.toFixed(3); }).join(","), e = pairs[k] = pairs[k] || {p: p, a: acc(), label: s.group ? key(cell(n, s.group)) : ""};
+        add(e.a, measureOf(s, n, s.lat), agg);
+      });
+      var list = Object.keys(pairs).map(function (k) { var e = pairs[k]; e.v = result(e.a, agg) || 0; return e; }).sort(function (a, b) { return b.v - a.v; }).slice(0, Number(s.limit) || 500);
+      var vmax = list.length ? list[0].v : 1, g = L.featureGroup(), pts = [];
+      list.forEach(function (e) {
+        var a = [e.p[0], e.p[1]], b = [e.p[2], e.p[3]], mid = [(a[0] + b[0]) / 2 + (b[1] - a[1]) * 0.15, (a[1] + b[1]) / 2 - (b[0] - a[0]) * 0.15], line = [];
+        for (var t = 0; t <= 1.0001; t += 0.1) line.push([(1 - t) * (1 - t) * a[0] + 2 * (1 - t) * t * mid[0] + t * t * b[0], (1 - t) * (1 - t) * a[1] + 2 * (1 - t) * t * mid[1] + t * t * b[1]]);
+        L.polyline(line, {color: PALETTE[0], weight: 1 + 7 * e.v / (vmax || 1), opacity: 0.55}).bindTooltip((e.label ? esc(e.label) + ": " : "") + "<b>" + esc(fmtNum(e.v, s.format)) + "</b>", {sticky: true}).addTo(g);
+        L.circleMarker(b, {radius: 3, color: PALETTE[1], fillOpacity: 1, weight: 1}).addTo(g); pts.push(a, b);
+      });
+      layer = g.addTo(map);
+      if (pts.length) map.fitBounds(L.latLngBounds(pts).pad(0.1), {maxZoom: 8}); else map.setView([20, 0], 2);
+      last = {head: [s.lat, s.lon, s.lat2, s.lon2, s.value ? agg + " of " + s.value : agg], rows: list.map(function (e) { return e.p.concat([e.v]); })};
+    }
+    function choropleth(s, idx, L, my) {
+      var agg = aggOf(s), byRegion = {}, raw = {};
+      idx.forEach(function (n) { var r = cell(n, s.region); if (r == null || r === "") return; var k = String(r).trim().toLowerCase(); raw[k] = String(r); add(byRegion[k] = byRegion[k] || acc(), measureOf(s, n, s.region), agg); });
+      geojson(s.geojson || "world").then(function (gj) {
+        if (my !== drawId || !map) return;
+        var vals = {}, lo = Infinity, hi = -Infinity;
+        Object.keys(byRegion).forEach(function (k) { var v = result(byRegion[k], agg); vals[k] = v; if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); } });
+        // a feature matches a region by geo_key, or by any of its short text properties (name, ISO codes...)
+        var matched = {};
+        var regionOf = function (f) {
+          var pr = f.properties || {}, cands = s.geo_key ? [pr[s.geo_key]] : Object.keys(pr).map(function (k) { return pr[k]; }).concat([f.id]);
+          for (var n = 0; n < cands.length; n++) { var c = cands[n]; if (c == null || typeof c === "object") continue; var k = String(c).trim().toLowerCase(); if (vals[k] !== undefined) { matched[k] = 1; return k; } }
+          return null;
+        };
+        var sel = S.f[s.region] || [], lower = sel.map(function (v) { return v.toLowerCase(); });
+        var nameOf = function (f) { var pr = f.properties || {}; return pr.name || pr.NAME || pr.ADMIN || pr.NAME_LONG || f.id || ""; };
+        layer = L.geoJSON(gj, {
+          style: function (f) {
+            var k = regionOf(f), v = k ? vals[k] : null, t = hi > lo ? (v - lo) / (hi - lo) : 1, on = !lower.length || (k && lower.indexOf(k) >= 0);
+            return {weight: k && lower.indexOf(k) >= 0 ? 2.5 : 0.6, color: k && lower.indexOf(k) >= 0 ? "#111" : "#888", fillOpacity: v == null ? 0.05 : on ? 0.8 : 0.25, fillColor: v == null ? "#999" : shade(t)};
+          },
+          onEachFeature: function (f, lyr) {
+            var k = regionOf(f);
+            lyr.bindTooltip(esc(nameOf(f)) + (k ? ": <b>" + esc(fmtNum(vals[k], s.format)) + "</b>" : ": no data"), {sticky: true});
+            if (k) lyr.on("click", function () { if (C.cross_filter !== false) toggleValue(s.region, raw[k]); });
+          }
+        }).addTo(map);
+        var hit = L.featureGroup(); layer.eachLayer(function (l) { if (regionOf(l.feature)) hit.addLayer(L.geoJSON(l.feature)); });
+        if (hit.getLayers().length) map.fitBounds(hit.getBounds().pad(0.05), {maxZoom: 6}); else map.fitBounds(layer.getBounds());
+        var missing = Object.keys(vals).filter(function (k) { return !matched[k]; });
+        last = {head: [s.region, s.value ? agg + " of " + s.value : agg, "on_map"], rows: Object.keys(vals).map(function (k) { return [raw[k], vals[k], matched[k] ? "yes" : "no"]; })};
+        var legend = L.control({position: "bottomleft"});
+        legend.onAdd = function () {
+          var dv = el("div", "dlegend");
+          dv.innerHTML = (lo !== Infinity ? '<span>' + esc(fmtNum(lo, s.format)) + '</span><b class="dgrad"></b><span>' + esc(fmtNum(hi, s.format)) + "</span>" : "") +
+            (missing.length ? '<div class="dmiss">Not on the map: ' + esc(missing.slice(0, 6).map(function (k) { return raw[k]; }).join(", ") + (missing.length > 6 ? " +" + (missing.length - 6) : "")) + "</div>" : "");
+          return dv;
+        };
+        legend.addTo(map); mapExtras.push(legend);
+      }).catch(function (e) { if (my === drawId) empty("Couldn't load the region shapes (" + e.message + ")."); });
+    }
     rebuild();
-    return {render: render, rebuild: rebuild};
+    return {render: render, rebuild: rebuild, box: box};
   }
 
   // charts take their text and grid colors from the theme: redraw them when it changes
@@ -2473,7 +3728,9 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
     save();
     filterUi.forEach(function (f) { f(); });
     drawChips();
-    tiles.forEach(function (t) { t.render(); });
+    if (TABS.length) drawTabs();
+    var tab = activeTab();
+    tiles.forEach(function (t, n) { var show = !C.tiles[n].tab || C.tiles[n].tab === tab; t.box.hidden = !show; if (show) t.render(); });
   }
   buildFilters();
   C.tiles.forEach(function (_, i) { tiles.push(makeTile(i)); });

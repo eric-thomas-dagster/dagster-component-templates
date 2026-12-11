@@ -611,9 +611,10 @@ group_name=group_name,
                 _params_str = params_str
                 _body_str = body_str
                 _auth_type = auth_type
-                _auth_username = auth_username
-                _auth_password = auth_password
-                _auth_token = auth_token
+                # ${VAR} in credentials is read from the environment at run time (the docs promise it).
+                _auth_username = os.path.expandvars(auth_username) if auth_username else auth_username
+                _auth_password = os.path.expandvars(auth_password) if auth_password else auth_password
+                _auth_token = os.path.expandvars(auth_token) if auth_token else auth_token
                 _timeout = timeout
                 _response_path = response_path
                 _column_map = column_map

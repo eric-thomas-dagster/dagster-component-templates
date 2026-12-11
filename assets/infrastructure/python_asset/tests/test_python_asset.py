@@ -26,6 +26,11 @@ def test_inputs_bound_in_namespace(mod):
     assert out == 99
 
 
+def test_inputs_also_bound_by_name(mod):
+    out = mod._execute_isolated("result = copy['title'] + str(params['n'])", {"copy": {"title": "Hi"}, "params": 1}, {"n": 2}, 30)
+    assert out == "Hi2"  # an input named like a reserved name doesn't shadow it
+
+
 def test_arbitrary_picklable_object_round_trips(mod):
     from types import SimpleNamespace
 

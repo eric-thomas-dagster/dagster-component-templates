@@ -26,7 +26,7 @@
       "type": "object",
       "label": "Inputs",
       "required": false,
-      "description": "{name: upstream_asset_key} -- loads each upstream's full value via its IO manager and binds it to `inputs['name']` in the code's namespace.",
+      "description": "{name: upstream_asset_key} -- loads each upstream's full value via its IO manager and binds it to `inputs['name']` and to `name` itself in the code's namespace.",
       "default": null,
       "additionalProperties": {
         "type": "string"

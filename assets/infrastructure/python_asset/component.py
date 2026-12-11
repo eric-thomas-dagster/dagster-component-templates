@@ -130,7 +130,10 @@ def _worker_main():
     `python3 component.py --python-asset-worker`."""
     payload = pickle.loads(sys.stdin.buffer.read())
     try:
-        globals_ns: Dict[str, Any] = {"inputs": payload["inputs"], "params": payload["params"], "result": None}
+        # Each input is also bound under its own name (`copy`, not only `inputs['copy']`), unless that would
+        # shadow inputs/params/result.
+        globals_ns: Dict[str, Any] = {k: v for k, v in (payload["inputs"] or {}).items() if k not in ("inputs", "params", "result")}
+        globals_ns.update({"inputs": payload["inputs"], "params": payload["params"], "result": None})
         exec(compile(payload["code"], "<python_asset>", "exec"), globals_ns)  # noqa: S102 -- see module docstring security model
         sys.stdout.buffer.write(pickle.dumps({"ok": True, "result": globals_ns.get("result")}))
     except Exception as e:  # noqa: BLE001
@@ -156,7 +159,7 @@ class PythonAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     inputs: Optional[Dict[str, str]] = Field(
         default=None,
         description="{name: upstream_asset_key} -- loads each upstream's full value via its IO "
-                    "manager and binds it to `inputs['name']` in the code's namespace.",
+                    "manager and binds it to `inputs['name']` and to `name` itself in the code's namespace.",
     )
     deps: Optional[List[str]] = Field(
         default=None, description="Lineage-only upstream asset keys (no value loaded -- use `inputs` for that).",

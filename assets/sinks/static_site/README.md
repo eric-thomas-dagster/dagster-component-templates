@@ -172,13 +172,13 @@ The site gets `api/ask.js`, `api/feedback.js`, `api/share.js`, a shared `api/_kb
   - The id is 128 random bits and nothing lists shares, so the link is the only way in. If your page is behind `vercel_protection`, the link inherits that protection.
   - **Stop sharing** deletes the snapshot. It uses a token kept in the sharer's browser; only the token's SHA-256 is stored.
 
-**The same chat with agent tools:** add any of `knowledge_bases`, `skill_dir`, `dagster_plus` or `charts` under `direct`. The docs search still runs first, so a simple question is still one Claude call. For the rest, Claude can:
+**The same chat with agent tools:** add any of `knowledge_bases`, `skill_dir`, `mcp_servers`, `dagster_plus` or `charts` under `direct`. The docs search still runs first, so a simple question is still one Claude call. For the rest, Claude can:
 - search more pgvector knowledge bases (`search_<name>`, for example a GitHub repo and its issues);
 - read a bundled skill (SKILL.md goes in the system prompt, and `read_skill_file` reads its references);
-- ask the Dagster+ MCP server for live data (runs, failures, assets, freshness);
+- call any remote MCP server for live data: an API, a SaaS tool or your own service (`mcp_servers`; tools appear as `<name>__<tool>`). `dagster_plus` is a shorthand entry for the Dagster+ MCP server (runs, failures, assets, freshness);
 - draw charts under the answer (`make_chart`; give it records and a bucket and it counts per hour, day or week, filling empty buckets with 0).
 
-Only read-only Dagster+ tools are exposed. A tool is exposed when the server marks it `readOnlyHint`, or when its name starts with list/get/search/describe/find/query/count; anything that launches, cancels, edits or deletes is never offered. Even so, anyone who can open the page can ask about your organization, so keep the page behind `vercel_protection`, and prefer a read-only service user's token. Each knowledge base it searches records its own receipt, and the thumbs vote applies to all of them.
+MCP tools are read-only by default. A tool is exposed when the server marks it `readOnlyHint`, or when its name starts with list/get/search/describe/find/query/count/fetch/show/read (plus any `allow` patterns); anything that launches, cancels, edits or deletes is never offered. Even so, anyone who can open the page can use these tools, so keep the page behind `vercel_protection` and give each server a read-only token. Secrets never go in the YAML: a header value like `Bearer ${GITHUB_TOKEN}` is filled in on the host from its env var (set it with `static_site_publish` `vercel_env`), and a header that looks secret without a `${...}` placeholder is rejected. Each knowledge base it searches records its own receipt, and the thumbs vote applies to all of them.
 
 ```yaml
   chat:
@@ -195,6 +195,12 @@ Only read-only Dagster+ tools are exposed. A tool is exposed when the server mar
         url: https://mcp.agent.dagster.cloud/mcp   # EU: https://mcp.agent.eu.dagster.cloud/mcp
         token_env_var: DAGSTER_API_TOKEN           # on the host (vercel_env), sent as Authorization: Bearer
         deployment: prod
+      mcp_servers:                                 # any remote MCP server, e.g. GitHub's: read-only pull request tools
+        - name: github
+          url: https://api.githubcopilot.com/mcp/x/pull_requests/readonly
+          label: GitHub
+          headers: {Authorization: "Bearer ${GITHUB_TOKEN}"}   # on the host (vercel_env)
+          instructions: Recent and open pull requests in dagster-io/dagster (owner dagster-io, repo dagster).
       charts: true
 ```
 

@@ -142,6 +142,26 @@ class DirectDagsterPlus(dg.Model):
                                                                  "deletes is never exposed.")
 
 
+class DirectMcpServer(dg.Model):
+    """backend direct: any remote MCP server (streamable HTTP) whose tools Claude may call, e.g. GitHub's
+    https://api.githubcopilot.com/mcp/x/pull_requests/readonly. Same shape as the agent components' http mcp_servers."""
+    name: str = Field(description="Short name: tools are exposed as <name>__<tool>. Lowercase letters, digits, underscore.")
+    url: str = Field(description="https:// URL of the MCP server (streamable HTTP).")
+    headers: Optional[Dict[str, str]] = Field(default=None, description="HTTP headers sent to the server. Put secrets in env vars: "
+                                              "${ENV_VAR} is replaced on the host at request time, e.g. "
+                                              "Authorization: \"Bearer ${GITHUB_TOKEN}\". Set the env var on the host "
+                                              "(static_site_publish vercel_env).")
+    instructions: Optional[str] = Field(default=None, description="When Claude should use these tools (goes in the system prompt).")
+    read_only: bool = Field(default=True, description="Expose only read tools: ones the server marks readOnlyHint or whose "
+                                                      "names start with list/get/search/describe/find/query/count/fetch/show/"
+                                                      "read; anything that launches, cancels, edits or deletes is never exposed. "
+                                                      "Anyone who can open the page can use these tools: keep this on for "
+                                                      "public pages and give the server a read-only token.")
+    allow: Optional[List[str]] = Field(default=None, description="Extra tool-name patterns (fnmatch) to expose when read_only.")
+    label: Optional[str] = Field(default=None, description="Shown on the page while a tool runs (\"Checking <label>…\"). "
+                                                           "Default: the name.")
+
+
 class DirectChatConfig(dg.Model):
     """backend direct: the page's function answers by itself, in seconds: embed the question (OpenAI), search the pgvector
     table context_engineering_pipeline writes (skipping feedback_quarantined chunks), and stream Claude's cited answer."""
@@ -177,7 +197,10 @@ class DirectChatConfig(dg.Model):
                                      "function: SKILL.md goes in the system prompt and read_skill_file reads its references. "
                                      "A relative path resolves against this component's defs folder.")
     dagster_plus: Optional[DirectDagsterPlus] = Field(default=None, description="Agent tools: read-only Dagster+ MCP tools for live "
-                                                                                "questions (runs, failures, assets, freshness).")
+                                                                                "questions (runs, failures, assets, freshness). "
+                                                                                "Shorthand for an mcp_servers entry named dagster_plus.")
+    mcp_servers: Optional[List[DirectMcpServer]] = Field(default=None, description="Agent tools: any remote MCP servers (APIs, SaaS, "
+                                                         "your own services), read-only by default: tools appear as <name>__<tool>.")
     charts: bool = Field(default=False, description="Agent tools: make_chart, drawn on the page (line/bar/area/pie; from series or "
                                                     "from records bucketed by hour/day/week with zero-filled gaps).")
     max_tool_turns: int = Field(default=8, description="Agent tools: most Claude turns per question.")
@@ -560,6 +583,19 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                 dp = ch.direct.dagster_plus
                 if dp and not dp.url.startswith("https://"):
                     raise ValueError("chat.direct.dagster_plus.url must be https://")
+                names = ["dagster_plus"] if dp else []
+                for srv in ch.direct.mcp_servers or []:
+                    if not re.match(r"^[a-z][a-z0-9_]{0,30}$", srv.name):
+                        raise ValueError("chat.direct.mcp_servers name must be lowercase letters, digits and underscore (max 31)")
+                    if srv.name in names:
+                        raise ValueError(f"chat.direct.mcp_servers name {srv.name!r} is used twice (dagster_plus counts)")
+                    names.append(srv.name)
+                    if not srv.url.startswith("https://"):
+                        raise ValueError(f"chat.direct.mcp_servers {srv.name}: url must be https://")
+                    for hk, hv in (srv.headers or {}).items():
+                        if re.search(r"(?i)^(authorization|.*token.*|.*key.*|.*secret.*)$", hk) and "${" not in hv:
+                            raise ValueError(f"chat.direct.mcp_servers {srv.name}: header {hk} looks secret; use ${{ENV_VAR}} "
+                                             f"so the value stays out of the page's config")
             else:
                 if not (ch.graphql_url and ch.location_name and ch.asset_key):
                     raise ValueError("chat backend dagster needs graphql_url, location_name and asset_key")
@@ -862,18 +898,16 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                             if rc else None),
                "knowledge_bases": [{"name": kb.name, "tables": [t.strip().split(".") for t in kb.table.split(",") if t.strip()], "description": kb.description,
                                     "context_name": kb.context_name} for kb in (d.knowledge_bases or [])],
-               "dagster_plus": ({"url": d.dagster_plus.url, "organization": d.dagster_plus.organization,
-                                 "token_env_var": d.dagster_plus.token_env_var, "deployment": d.dagster_plus.deployment,
-                                 "allow": d.dagster_plus.allow or []} if d.dagster_plus else None),
+               "mcp_servers": _direct_mcp_servers(d),
                "charts": d.charts, "skill": bool(d.skill_dir), "max_tool_turns": d.max_tool_turns,
                "share_table": d.share_table.split(".") if d.share_links else None}
-        agent = bool(d.knowledge_bases or d.skill_dir or d.dagster_plus or d.charts)
+        agent = bool(d.knowledge_bases or d.skill_dir or cfg["mcp_servers"] or d.charts)
         cfg["agent"] = agent
         if agent and not d.system_prompt:
-            cfg["system_prompt"] = DIRECT_AGENT_SYSTEM_PROMPT
+            cfg["system_prompt"] = f"You are the assistant on {self.site_title!r}. " + DIRECT_AGENT_SYSTEM_PROMPT
         conf = json.dumps(cfg, indent=2)
         deps = {"@anthropic-ai/sdk": "^1.20.0", "pg": "^8.13.0"}
-        if d.dagster_plus:
+        if cfg["mcp_servers"]:
             deps["@modelcontextprotocol/sdk"] = "^1.20.0"
         files = {"api/_kb.js": DIRECT_KB_JS.replace("__CONFIG__", conf), "api/ask.js": DIRECT_ASK_JS,
                  "package.json": json.dumps({"private": True, "dependencies": deps}, indent=2) + "\n",
@@ -1767,16 +1801,32 @@ module.exports.retrieve = retrieve;  // for tests
 """
 
 
+def _direct_mcp_servers(d: "DirectChatConfig") -> List[Dict[str, Any]]:
+    """dagster_plus (shorthand) + mcp_servers, as the function's config: header values keep their ${ENV_VAR} placeholders."""
+    out = []
+    if d.dagster_plus:
+        dp = d.dagster_plus
+        out.append({"name": "dagster_plus", "url": dp.url, "label": "Dagster+", "read_only": True, "allow": dp.allow or [],
+                    "headers": {"Authorization": "Bearer ${" + dp.token_env_var + "}", "Dagster-Cloud-Organization": dp.organization},
+                    "instructions": (f"Live, read-only data about the Dagster+ organization {dp.organization}"
+                                     + (f" (default deployment {dp.deployment})" if dp.deployment else "")
+                                     + ": runs, failures, assets, freshness, schedules, sensors. Report real numbers and the "
+                                       "time window you used.")})
+    for srv in d.mcp_servers or []:
+        out.append({"name": srv.name, "url": srv.url, "label": srv.label or srv.name, "read_only": srv.read_only,
+                    "allow": srv.allow or [], "headers": dict(srv.headers or {}), "instructions": srv.instructions or ""})
+    return out
+
+
 DIRECT_AGENT_SYSTEM_PROMPT = (
-    "You answer questions about Dagster. The user's message starts with documentation passages for the question; when they "
-    "answer it, answer from them. Use your tools when they don't, or when the question needs them: search_<name> tools for "
-    "other knowledge bases (for example source code and GitHub issues: known bugs, workarounds, how something is "
-    "implemented), read_skill_file for the expert guide's reference files, dagster_plus__ tools for live data about this "
-    "Dagster+ organization (runs, failures, assets, freshness, schedules, sensors: report real numbers and the time window "
-    "you used), and make_chart when asked to chart, plot or trend something (pass the records you fetched with time_field, "
-    "group_field and bucket). Be concise. Use Markdown: **bold**, `code`, fenced code blocks, [title](url) links. Never invent "
-    "APIs, config keys, function names or numbers; if nothing covers the question, say so. End with a \"Sources\" list "
-    "linking every doc page, file or issue you used as [title](url) (live Dagster+ data needs no link)."
+    "The user's message starts with passages retrieved from the main knowledge base for the question; when they answer it, "
+    "answer from them. Use your tools when they don't, or when the question needs them: search_<name> tools for other "
+    "knowledge bases, read_skill_file for the guide's reference files, <server>__<tool> tools for live data from connected "
+    "services (see below for what each covers; report real numbers and the time window or filter you used), and make_chart "
+    "when asked to chart, plot or trend something (pass the records you fetched with time_field, group_field and bucket). "
+    "Be concise. Use Markdown: **bold**, `code`, fenced code blocks, tables, [title](url) links. Never invent APIs, config "
+    "keys, function names or numbers; if nothing covers the question, say so. End with a \"Sources\" list linking every "
+    "page, file, issue or pull request you used as [title](url) (other live data needs no link)."
 )
 
 
@@ -1800,27 +1850,35 @@ function globMatch(name, pat) {
   const re = new RegExp("^" + pat.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".") + "$");
   return re.test(name);
 }
-function readOnly(tool) {
+function readOnly(tool, srv) {
+  if (!srv.read_only) return true;
   if (WRITE_WORDS.test(tool.name) && !READ_PREFIX.test(tool.name)) return false;
   if (tool.annotations && tool.annotations.readOnlyHint === true) return true;
-  return READ_PREFIX.test(tool.name) || (CFG.dagster_plus.allow || []).some((p) => globMatch(tool.name, p));
+  return READ_PREFIX.test(tool.name) || (srv.allow || []).some((p) => globMatch(tool.name, p));
 }
-let mcp = null;
-async function dagsterPlus() {
-  if (mcp) return mcp;
-  const token = process.env[CFG.dagster_plus.token_env_var];
-  if (!token) throw new Error(`${CFG.dagster_plus.token_env_var} is not set on the host`);
+function expandHeaders(headers) {  // "${ENV_VAR}" -> its value on the host, at request time
+  const out = {};
+  for (const [k, v] of Object.entries(headers || {})) {
+    out[k] = String(v).replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, name) => {
+      if (!process.env[name]) throw new Error(`${name} is not set on the host`);
+      return process.env[name];
+    });
+  }
+  return out;
+}
+const mcpConns = new Map();  // server name -> {client, byName}, connected once per warm function instance
+async function connectMcp(srv) {
+  if (mcpConns.has(srv.name)) return mcpConns.get(srv.name);
   const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
   const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
-  const transport = new StreamableHTTPClientTransport(new URL(CFG.dagster_plus.url), {
-    requestInit: { headers: { Authorization: `Bearer ${token}`, "Dagster-Cloud-Organization": CFG.dagster_plus.organization } },
-  });
+  const transport = new StreamableHTTPClientTransport(new URL(srv.url), { requestInit: { headers: expandHeaders(srv.headers) } });
   const client = new Client({ name: "static-site-chat", version: "1.0.0" });
   await client.connect(transport);
   const { tools } = await client.listTools();
-  const exposed = tools.filter(readOnly);
-  mcp = { client, tools: exposed, byName: new Map(exposed.map((t) => ["dagster_plus__" + t.name.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 100), t])) };
-  return mcp;
+  const exposed = tools.filter((t) => readOnly(t, srv));
+  const conn = { client, byName: new Map(exposed.map((t) => [(srv.name + "__" + t.name.replace(/[^A-Za-z0-9_-]/g, "_")).slice(0, 64), t])) };
+  mcpConns.set(srv.name, conn);
+  return conn;
 }
 
 // ---- charts: records -> zero-filled buckets, the same idea as report_tools_server's make_chart
@@ -1874,25 +1932,29 @@ function toolDefs(mcpTools) {
         records: { type: "array", items: { type: "object" } }, time_field: { type: "string" }, group_field: { type: "string" },
         bucket: { type: "string", enum: ["hour", "day", "week"] } }, required: ["kind", "title"] } });
   }
-  for (const [name, t] of mcpTools) {
-    defs.push({ name, description: ("Dagster+ (live, read-only): " + (t.description || t.name)).slice(0, 4000),
+  for (const [name, { srv, tool: t }] of mcpTools) {
+    defs.push({ name, description: (`${srv.label} (live${srv.read_only ? ", read-only" : ""}): ` + (t.description || t.name)).slice(0, 4000),
       input_schema: t.inputSchema && t.inputSchema.type === "object" ? t.inputSchema : { type: "object", properties: {} } });
   }
   return defs;
 }
 
 async function run({ claude, embed, retrieve, recordReceipt, passages, question, messages, hits, send }) {
-  let mcpTools = new Map(), mcpError = null;
-  if (CFG.dagster_plus) {
-    try { mcpTools = (await dagsterPlus()).byName; } catch (e) { mcp = null; mcpError = String((e && e.message) || e).slice(0, 200); }
-  }
+  const mcpTools = new Map(), mcpNotes = [];
+  await Promise.all((CFG.mcp_servers || []).map(async (srv) => {
+    try {
+      const conn = await connectMcp(srv);
+      for (const [name, tool] of conn.byName) mcpTools.set(name, { srv, tool, conn });
+      mcpNotes.push(`- ${srv.name}__ tools (${srv.label}): ${srv.instructions || "live data from " + srv.label}`);
+    } catch (e) {
+      mcpConns.delete(srv.name);
+      mcpNotes.push(`- ${srv.label} is unavailable right now (${String((e && e.message) || e).slice(0, 200)}); say so if asked.`);
+    }
+  }));
   const tools = toolDefs(mcpTools);
   let system = CFG.system_prompt;
   if (CFG.skill) system += `\n\n# ${skill().name} guide\n\n${skill().body}`;
-  if (CFG.dagster_plus) {
-    system += mcpError ? `\n\nDagster+ live data is unavailable right now (${mcpError}); say so if asked.`
-      : `\n\nDagster+ organization: ${CFG.dagster_plus.organization}` + (CFG.dagster_plus.deployment ? `, deployment ${CFG.dagster_plus.deployment}.` : ".");
-  }
+  if (mcpNotes.length) system += "\n\nConnected services:\n" + mcpNotes.sort().join("\n");
   system += `\nToday is ${new Date().toISOString().slice(0, 10)} (UTC).`;
   const convo = messages.slice();
   convo.push({ role: "user", content: `Documentation passages:\n\n${passages(hits)}\n\nQuestion: ${question}` });
@@ -1925,10 +1987,10 @@ async function run({ claude, embed, retrieve, recordReceipt, passages, question,
       return { text: `Chart drawn under the answer (${series.length} series, ${labels.length} points: ` +
                      series.map((s) => `${s.name} total ${s.values.reduce((a, b) => a + (Number(b) || 0), 0)}`).join("; ") + ")." };
     }
-    const t = mcpTools.get(name);
-    if (t) {
-      send({ type: "tool", label: "Checking Dagster+…" });
-      const r = await mcp.client.callTool({ name: t.name, arguments: input });
+    const m = mcpTools.get(name);
+    if (m) {
+      send({ type: "tool", label: `Checking ${m.srv.label}…` });
+      const r = await m.conn.client.callTool({ name: m.tool.name, arguments: input });
       const text = (r.content || []).map((c) => (c.type === "text" ? c.text : JSON.stringify(c))).join("\n");
       return { error: !!r.isError, text: text || JSON.stringify(r.structuredContent || {}) };
     }
@@ -1965,7 +2027,7 @@ async function run({ claude, embed, retrieve, recordReceipt, passages, question,
   return { model, receipts, tools: used };
 }
 
-module.exports = { run, bucketRecords, readOnly };
+module.exports = { run, bucketRecords, readOnly, connectMcp, expandHeaders };
 """
 
 

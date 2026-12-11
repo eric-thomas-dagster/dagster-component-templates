@@ -261,3 +261,11 @@ def test_range_run_over_post_processing_partitions_fails_loudly(mod, fake_litell
     msgs = " ".join(e.event_specific_data.error.message + (e.event_specific_data.error.cause.message if e.event_specific_data.error.cause else "")
                     for e in res.get_step_failure_events())
     assert "covers several partitions" in msgs, msgs
+
+
+def test_upstream_asset_accepts_asset_key_alias_and_requires_a_key(mod):
+    defs = comp(mod, {"kind": "upstream_asset", "asset_key": "raw"}).build_defs(None)
+    deps = {k.to_user_string() for a in defs.assets for k in a.keys_by_input_name.values()}
+    assert "raw" in deps
+    with pytest.raises(ValueError, match="needs upstream_asset_key"):
+        comp(mod, {"kind": "upstream_asset"}).build_defs(None)

@@ -10762,6 +10762,12 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
         # default gets fabricated into a key that was never set.
         steps = [s.model_dump(exclude_unset=True, by_alias=True) for s in self.steps]
         source_config = dict(self.source)
+        if source_config.get("kind") == "upstream_asset" and not source_config.get("upstream_asset_key"):
+            # `asset_key` is the name other components use; accept it rather than fail with a bare KeyError.
+            alias = source_config.pop("asset_key", None)
+            if not alias:
+                raise ValueError("source kind 'upstream_asset' needs upstream_asset_key (the asset whose value feeds the pipeline)")
+            source_config["upstream_asset_key"] = alias
         outputs = dict(self.outputs)
         static_problems = _static_pipeline_checks(steps, source_config)
         if static_problems:

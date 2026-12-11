@@ -299,6 +299,25 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+_CURRENT_CLAUDE = __import__("re").compile(r"claude-(fable|mythos|opus-5|sonnet-5|haiku-5|opus-4-[78])")
+
+
+def _drop_unsupported_sampling(create_fn, kwargs: dict) -> dict:
+    """Remove temperature/top_p/top_k where they would fail: Anthropic SDK 2.x (API version 2026-10-21) no longer
+    accepts them, and current Claude models (Fable, Mythos, Opus 5.x / 4.7 / 4.8, Sonnet 5.x, Haiku 5.x) reject
+    them with a 400. Older models on an older SDK still get them."""
+    import inspect
+    try:
+        accepted = inspect.signature(create_fn).parameters
+    except (TypeError, ValueError):
+        accepted = {}
+    current = bool(_CURRENT_CLAUDE.search(str(kwargs.get("model", ""))))
+    for k in ("temperature", "top_p", "top_k"):
+        if k in kwargs and (kwargs[k] is None or current or (accepted and k not in accepted)):
+            kwargs.pop(k)
+    return kwargs
+
+
 class SentimentAnalyzerComponent(Component, Model, Resolvable):
     """Component for analyzing sentiment in text.
 
@@ -418,7 +437,7 @@ class SentimentAnalyzerComponent(Component, Model, Resolvable):
 
     temperature: float = Field(
         default=0.0,
-        description="Temperature for LLM (0.0 = deterministic)"
+        description="Temperature for LLM (0.0 = deterministic). With Anthropic, ignored on current Claude models (Fable, Opus 5.x / 4.7 / 4.8, Sonnet 5.x, Haiku 5.x) and by Anthropic SDK 2.x, which reject sampling parameters."
     )
 
     max_tokens: Optional[int] = Field(
@@ -918,12 +937,12 @@ Return your analysis as JSON:
                             result_text, _ = split_reasoning(response.choices[0].message.content)  # drop <think>...</think> before JSON parsing
 
                         elif provider == "anthropic":
-                            response = client.messages.create(
+                            response = client.messages.create(**_drop_unsupported_sampling(client.messages.create, dict(
                                 model=model,
                                 max_tokens=max_tokens or 500,
                                 temperature=temperature,
                                 messages=[{"role": "user", "content": prompt}]
-                            )
+                            )))
                             result_text = response.content[0].text
 
                         # Parse JSON result

@@ -243,6 +243,25 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+_CURRENT_CLAUDE = __import__("re").compile(r"claude-(fable|mythos|opus-5|sonnet-5|haiku-5|opus-4-[78])")
+
+
+def _drop_unsupported_sampling(create_fn, kwargs: dict) -> dict:
+    """Remove temperature/top_p/top_k where they would fail: Anthropic SDK 2.x (API version 2026-10-21) no longer
+    accepts them, and current Claude models (Fable, Mythos, Opus 5.x / 4.7 / 4.8, Sonnet 5.x, Haiku 5.x) reject
+    them with a 400. Older models on an older SDK still get them."""
+    import inspect
+    try:
+        accepted = inspect.signature(create_fn).parameters
+    except (TypeError, ValueError):
+        accepted = {}
+    current = bool(_CURRENT_CLAUDE.search(str(kwargs.get("model", ""))))
+    for k in ("temperature", "top_p", "top_k"):
+        if k in kwargs and (kwargs[k] is None or current or (accepted and k not in accepted)):
+            kwargs.pop(k)
+    return kwargs
+
+
 class AnthropicLLMComponent(Component, Model, Resolvable):
     """Component for processing text with Anthropic's Claude models.
 
@@ -324,17 +343,17 @@ class AnthropicLLMComponent(Component, Model, Resolvable):
 
     temperature: float = Field(
         default=1.0,
-        description="Temperature for response randomness (0.0-1.0). Lower = more deterministic."
+        description="Temperature for response randomness (0.0-1.0). Lower = more deterministic. Ignored on current Claude models (Fable, Opus 5.x / 4.7 / 4.8, Sonnet 5.x, Haiku 5.x) and by Anthropic SDK 2.x, which reject sampling parameters."
     )
 
     top_p: Optional[float] = Field(
         default=None,
-        description="Nucleus sampling parameter (0.0-1.0). Alternative to temperature."
+        description="Nucleus sampling parameter (0.0-1.0). Alternative to temperature. Ignored on current Claude models (Fable, Opus 5.x / 4.7 / 4.8, Sonnet 5.x, Haiku 5.x) and by Anthropic SDK 2.x, which reject sampling parameters."
     )
 
     top_k: Optional[int] = Field(
         default=None,
-        description="Top-K sampling parameter. Only consider top K tokens."
+        description="Top-K sampling parameter. Only consider top K tokens. Ignored on current Claude models (Fable, Opus 5.x / 4.7 / 4.8, Sonnet 5.x, Haiku 5.x) and by Anthropic SDK 2.x, which reject sampling parameters."
     )
 
     stream: bool = Field(
@@ -865,7 +884,7 @@ group_name=group_name,
                         # in this function and raise UnboundLocalError on the
                         # `if stream` line above).
                         response_chunks = []
-                        with client.messages.stream(**api_params) as stream_resp:
+                        with client.messages.stream(**_drop_unsupported_sampling(client.messages.stream, api_params)) as stream_resp:
                             for text in stream_resp.text_stream:
                                 response_chunks.append(text)
                         response_text = "".join(response_chunks)
@@ -873,7 +892,7 @@ group_name=group_name,
                         return response_text, 0, 0, 0, 0
                     else:
                         # Standard mode
-                        response = client.messages.create(**api_params)
+                        response = client.messages.create(**_drop_unsupported_sampling(client.messages.create, api_params))
                         response_text = response.content[0].text
                         tokens_in = response.usage.input_tokens
                         tokens_out = response.usage.output_tokens

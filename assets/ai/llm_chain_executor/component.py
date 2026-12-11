@@ -238,6 +238,25 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+_CURRENT_CLAUDE = __import__("re").compile(r"claude-(fable|mythos|opus-5|sonnet-5|haiku-5|opus-4-[78])")
+
+
+def _drop_unsupported_sampling(create_fn, kwargs: dict) -> dict:
+    """Remove temperature/top_p/top_k where they would fail: Anthropic SDK 2.x (API version 2026-10-21) no longer
+    accepts them, and current Claude models (Fable, Mythos, Opus 5.x / 4.7 / 4.8, Sonnet 5.x, Haiku 5.x) reject
+    them with a 400. Older models on an older SDK still get them."""
+    import inspect
+    try:
+        accepted = inspect.signature(create_fn).parameters
+    except (TypeError, ValueError):
+        accepted = {}
+    current = bool(_CURRENT_CLAUDE.search(str(kwargs.get("model", ""))))
+    for k in ("temperature", "top_p", "top_k"):
+        if k in kwargs and (kwargs[k] is None or current or (accepted and k not in accepted)):
+            kwargs.pop(k)
+    return kwargs
+
+
 class LLMChainExecutorComponent(Component, Model, Resolvable):
     """Component for executing LLM chains row-by-row over an upstream DataFrame.
 
@@ -267,7 +286,7 @@ class LLMChainExecutorComponent(Component, Model, Resolvable):
     provider: str = Field(description="LLM provider")
     model: str = Field(description="Model name")
     chain_steps: List[Dict[str, Any]] = Field(description="List of chain steps, each with 'prompt' and 'output_key'")
-    temperature: float = Field(default=0.7, description="Temperature")
+    temperature: float = Field(default=0.7, description="Temperature. With Anthropic, ignored on current Claude models (Fable, Opus 5.x / 4.7 / 4.8, Sonnet 5.x, Haiku 5.x) and by Anthropic SDK 2.x, which reject sampling parameters.")
     api_key: Optional[str] = Field(default=None, description="API key (use ${VAR_NAME} for environment variable)")
     description: Optional[str] = Field(default=None, description="Asset description")
     group_name: Optional[str] = Field(default=None, description="Asset group")
@@ -621,12 +640,12 @@ group_name=group_name,
                     elif provider == "anthropic":
                         import anthropic
                         client = anthropic.Anthropic(api_key=expanded_api_key)
-                        message = client.messages.create(
+                        message = client.messages.create(**_drop_unsupported_sampling(client.messages.create, dict(
                             model=model,
                             max_tokens=4096,
                             temperature=temperature,
                             messages=[{"role": "user", "content": prompt}]
-                        )
+                        )))
                         output = message.content[0].text
                     else:
                         raise ValueError(f"Unsupported provider: {provider}")

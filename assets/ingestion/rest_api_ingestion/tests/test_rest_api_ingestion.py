@@ -216,3 +216,22 @@ def test_post_body_as_dict_or_json_string(mod, monkeypatch):
         r = dg.materialize([c.build_defs(context=None).assets[0]], resources={"io_manager": dg.InMemoryIOManager()})
         assert r.success and list(r.output_for_node("gql")["id"]) == [7]
     assert [b for _, b in sent] == [gql, gql] and all(m == "POST" for m, _ in sent)
+
+
+def test_bearer_token_expands_env_var_at_run_time(mod, monkeypatch):
+    seen = []
+
+    def handle(method, url, **kwargs):
+        seen.append(kwargs.get("headers", {}).get("Authorization"))
+        resp = MagicMock()
+        resp.raise_for_status = lambda: None
+        resp.status_code = 200
+        resp.json.return_value = [{"id": 1}]
+        return resp
+
+    monkeypatch.setenv("MY_API_TOKEN", "s3cret")
+    monkeypatch.setattr(mod.requests, "request", handle)
+    c = mod.RestApiIngestionComponent(asset_name="rel", api_url="https://api.example.com/releases",
+                                      auth_type="bearer", auth_token="${MY_API_TOKEN}", output_format="dataframe")
+    r = dg.materialize([c.build_defs(context=None).assets[0]], resources={"io_manager": dg.InMemoryIOManager()})
+    assert r.success and seen == ["Bearer s3cret"]

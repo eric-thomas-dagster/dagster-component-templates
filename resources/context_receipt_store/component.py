@@ -5002,6 +5002,12 @@ def _query_vector_store(
         query = (sql.SQL("SELECT * FROM (") + sql.SQL(" UNION ALL ").join(one.format(sql.Identifier(*t.split("."))) for t in tables)
                  + sql.SQL(") AS hits ORDER BY distance LIMIT %s"))
         with psycopg.connect(url) as conn:
+            if len(tables) > 1:  # a source not built yet (no table) is skipped rather than failing the whole search
+                tables = [t for t in tables if conn.execute("SELECT to_regclass(%s)", [t]).fetchone()[0] is not None]
+                if not tables:
+                    return []
+                query = (sql.SQL("SELECT * FROM (") + sql.SQL(" UNION ALL ").join(one.format(sql.Identifier(*t.split("."))) for t in tables)
+                         + sql.SQL(") AS hits ORDER BY distance LIMIT %s"))
             rows = conn.execute(query, [a for _ in tables for a in (vec, top_k)] + [top_k]).fetchall()
         return [
             {"id": r[0], "metadata": r[2] if isinstance(r[2], dict) else json.loads(r[2] or "{}"), "document": r[1], "score": float(r[3])}

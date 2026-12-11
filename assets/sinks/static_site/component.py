@@ -1478,7 +1478,14 @@ async function embed(text) {
 
 async function retrieve(vec, tables) {
   // One table, or several (one per source) searched as one knowledge base: the nearest top_k across them.
-  const list = Array.isArray(tables) ? tables : [tables || kbTable];
+  let list = Array.isArray(tables) ? tables : [tables || kbTable];
+  if (list.length > 1) {  // a source not built yet (no table) is skipped rather than failing the whole search
+    const { rows: ok } = await db().query("SELECT t FROM unnest($1::text[]) AS t WHERE to_regclass(t) IS NOT NULL",
+      [list.map((t) => t.replace(/"/g, ""))]);
+    const have = new Set(ok.map((r) => r.t));
+    list = list.filter((t) => have.has(t.replace(/"/g, "")));
+    if (!list.length) return [];
+  }
   const one = (t) => `(SELECT chunk_id, document, metadata, embedding <=> $1::vector AS distance FROM ${t}
       WHERE COALESCE(metadata->>'feedback_quarantined', 'false') <> 'true' ORDER BY distance LIMIT $2)`;
   const { rows } = await db().query("SELECT * FROM (" + list.map(one).join(" UNION ALL ") + ") AS hits ORDER BY distance LIMIT $2",

@@ -1481,6 +1481,7 @@ def _completion(
     response = litellm.completion(**kwargs)
     latency_ms = int((time.time() - call_started_at) * 1000)
     msg = response.choices[0].message
+    finish_reason = getattr(response.choices[0], "finish_reason", None)
     # Reasoning models (Qwen3, DeepSeek-R1, ...) often inline their chain of thought as <think>…</think>. Keep it
     # out of the answer (downstream JSON parsing / routing would choke on it) and surface it as step metadata.
     content, _think = _split_reasoning(msg.content or "")
@@ -1565,6 +1566,7 @@ def _completion(
         "reasoning_content": reasoning_content,
         "cache_read_tokens": cache_read_tokens,
         "cache_creation_tokens": cache_creation_tokens,
+        "finish_reason": finish_reason,
     }
 
 
@@ -5140,6 +5142,23 @@ def _do_extract(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
             ) from e
 
     if extracted is None:
+        # Some models can't be forced to call a tool (Claude models with thinking always on: LiteLLM downgrades
+        # tool_choice to "auto") and answer with the JSON as text instead. Accept that when it parses.
+        _content = result.get("content") or ""
+        _start, _end = _content.find("{"), _content.rfind("}")
+        if _start != -1 and _end > _start:
+            try:
+                _parsed = json.loads(_content[_start:_end + 1])
+                if isinstance(_parsed, dict):
+                    extracted = _parsed
+            except json.JSONDecodeError:
+                pass
+    if extracted is None:
+        if result.get("finish_reason") in ("length", "max_tokens"):
+            raise RuntimeError(
+                f"extract: the response hit max_tokens ({step.get('max_tokens', 1024)}) before the model called the "
+                "extract_data tool. Raise this step's max_tokens: a thinking model's reasoning counts against it too."
+            )
         raise RuntimeError(
             "extract: LLM did not emit a tool call. This usually means the "
             "model doesn't support forced tool calls — try a different model."
@@ -5149,8 +5168,15 @@ def _do_extract(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
         required = output_schema.get("required") or []
         missing = [k for k in required if k not in extracted]
         if missing:
+            hint = ""
+            if result.get("finish_reason") in ("length", "max_tokens"):
+                hint = (
+                    f" The response hit max_tokens ({step.get('max_tokens', 1024)}) before the tool call was complete:"
+                    " raise this step's max_tokens (a thinking model's reasoning counts against it too)."
+                )
             raise RuntimeError(
-                f"extract (strict): missing required fields {missing} in extracted data."
+                f"extract (strict): missing required fields {missing} in extracted data"
+                f" (got keys {sorted(extracted)}).{hint}"
             )
 
     return {

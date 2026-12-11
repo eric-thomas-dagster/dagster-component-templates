@@ -1582,7 +1582,7 @@ def _do_embed_raw(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
 
 def _fetch_existing_embeddings(ids: List[str], cfg: dict) -> Dict[str, Tuple[Optional[str], Optional[str], Optional[List[float]]]]:
     """provider-dispatched lookup: {chunk_id: (content_hash, embedding_model, embedding_vector)}
-    for whichever of `ids` already exist in the target store. chromadb/qdrant/pinecone/lancedb
+    for whichever of `ids` already exist in the target store. chromadb/qdrant/pinecone/lancedb/pgvector
     each have their own "fetch by id, with vector and metadata" API -- s3vectors is deliberately
     not included here: it has no bulk "list all ids" or metadata-filter API to check staleness
     against (same gap documented on write_vector_store's own sync_mode limitation for s3vectors),
@@ -1652,7 +1652,29 @@ def _fetch_existing_embeddings(ids: List[str], cfg: dict) -> Dict[str, Tuple[Opt
             existing[row["chunk_id"]] = (row.get("content_hash"), row.get("embedding_model"), list(row["vector"]))
         return existing
 
-    raise ValueError(f"embed op reuse_from: unsupported provider {provider!r}. Valid: chromadb, qdrant, pinecone, lancedb.")
+    if provider == "pgvector":
+        # The table write_vector_store provider=pgvector made: content_hash and embedding_model live in metadata.
+        import json as _json
+        import psycopg
+        from psycopg import sql
+        url_var = cfg.get("api_key_env_var") or "DATABASE_URL"
+        url = os.environ.get(url_var)
+        if not url:
+            raise ValueError(f"embed op reuse_from: provider='pgvector' reads the Postgres URL from env var {url_var!r}, which is not set.")
+        table = sql.Identifier(*collection_name.split("."))
+        existing = {}
+        with psycopg.connect(url) as conn:
+            if conn.execute("SELECT to_regclass(%s)", [collection_name]).fetchone()[0] is None:
+                return {}  # nothing indexed yet
+            for i in range(0, len(ids), 5000):
+                rows = conn.execute(sql.SQL(
+                    "SELECT chunk_id, metadata->>'content_hash', metadata->>'embedding_model', embedding::text "
+                    "FROM {} WHERE chunk_id = ANY(%s)").format(table), [ids[i:i + 5000]]).fetchall()
+                for cid, digest, model, vec in rows:
+                    existing[cid] = (digest, model, _json.loads(vec) if vec else None)
+        return existing
+
+    raise ValueError(f"embed op reuse_from: unsupported provider {provider!r}. Valid: chromadb, qdrant, pinecone, lancedb, pgvector.")
 
 
 def _resolve_embedding_model_name(step: dict) -> str:

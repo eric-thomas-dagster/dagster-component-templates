@@ -4995,12 +4995,14 @@ def _query_vector_store(
         if not url:
             raise ValueError(f"KnowledgeSearch: provider='pgvector' reads the Postgres URL from env var {url_var!r}, which is not set.")
         vec = "[" + ",".join(repr(float(x)) for x in embedding) + "]"
+        # Several tables, comma-separated (one per source, same embedding model), are searched as one knowledge base:
+        # the nearest top_k across all of them.
+        tables = [t.strip() for t in collection_name.split(",") if t.strip()]
+        one = sql.SQL("(SELECT chunk_id, document, metadata, embedding <=> %s::vector AS distance FROM {} ORDER BY distance LIMIT %s)")
+        query = (sql.SQL("SELECT * FROM (") + sql.SQL(" UNION ALL ").join(one.format(sql.Identifier(*t.split("."))) for t in tables)
+                 + sql.SQL(") AS hits ORDER BY distance LIMIT %s"))
         with psycopg.connect(url) as conn:
-            rows = conn.execute(
-                sql.SQL("SELECT chunk_id, document, metadata, embedding <=> %s::vector AS distance FROM {} ORDER BY distance LIMIT %s")
-                .format(sql.Identifier(*collection_name.split("."))),
-                (vec, top_k),
-            ).fetchall()
+            rows = conn.execute(query, [a for _ in tables for a in (vec, top_k)] + [top_k]).fetchall()
         return [
             {"id": r[0], "metadata": r[2] if isinstance(r[2], dict) else json.loads(r[2] or "{}"), "document": r[1], "score": float(r[3])}
             for r in rows

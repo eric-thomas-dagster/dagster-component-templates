@@ -89,6 +89,15 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
     vercel_team_id: Optional[str] = Field(default=None, description="vercel: team ID, when the project belongs to a team.")
     vercel_token_env_var: str = Field(default="VERCEL_TOKEN", description="vercel: env var with an access token.", json_schema_extra={"ui:widget": "env_var"})
     vercel_production: bool = Field(default=True, description="vercel: deploy to production (the project's domain); false makes a preview deployment.")
+    vercel_env: Optional[Dict[str, str]] = Field(
+        default=None,
+        description="vercel: env vars to set on the project before deploying, as {NAME_ON_VERCEL: ENV_VAR_HERE}; each value is read "
+                    "from this run's environment and stored encrypted for production and preview. Use it for a function's secrets, "
+                    "e.g. a chat site's {DAGSTER_API_TOKEN: DAGSTER_CHAT_API_TOKEN}. Values never appear in YAML or the site files.")
+    vercel_protection: Optional[Literal["all", "previews"]] = Field(
+        default=None,
+        description="vercel: require Vercel login (your team) to open the site: 'all' deployments including production "
+                    "(needs a plan that allows it) or 'previews' only. Unset leaves the project's setting alone.")
     # local
     dest_dir: Optional[str] = Field(default=None, description="local: folder to copy into (e.g. a web server's docroot or a mounted share).")
     group_name: Optional[str] = Field(default=None, description="Asset group name.")
@@ -201,6 +210,29 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
         d = r.json()
         return {"deploy_id": d.get("id"), "url": d.get("ssl_url") or d.get("url"), "deploy_url": d.get("deploy_ssl_url")}
 
+    def _vercel_project_setup(self, headers: Dict[str, str], params: Optional[Dict[str, str]]) -> Dict[str, Any]:
+        """Create the project if needed, then set env vars and protection, so the deployment that follows uses them."""
+        api = "https://api.vercel.com"
+        name = self.vercel_project
+        if _http("GET", f"{api}/v9/projects/{name}", params=params, headers=headers).status_code == 404:
+            r = _http("POST", f"{api}/v11/projects", params=params, headers=headers, json={"name": name, "framework": None})
+            if r.status_code not in (200, 201, 409):
+                raise RuntimeError(f"Vercel project create failed: HTTP {r.status_code} {r.text[:300]}")
+        out: Dict[str, Any] = {}
+        if self.vercel_env:
+            q = dict(params or {}, upsert="true")
+            for key, src in self.vercel_env.items():
+                r = _http("POST", f"{api}/v10/projects/{name}/env", params=q, headers=headers,
+                          json={"key": key, "value": self._env(src), "type": "encrypted", "target": ["production", "preview"]})
+                if r.status_code not in (200, 201):
+                    raise RuntimeError(f"Vercel env {key} failed: HTTP {r.status_code} {r.text[:300]}")
+            out["env_set"] = sorted(self.vercel_env)
+        if self.vercel_protection:
+            kind = "all" if self.vercel_protection == "all" else "preview"
+            r = _http("PATCH", f"{api}/v9/projects/{name}", params=params, headers=headers, json={"ssoProtection": {"deploymentType": kind}})
+            out["protection"] = kind if r.status_code == 200 else f"not set (HTTP {r.status_code}: {r.text[:160]})"
+        return out
+
     def _vercel(self, folder: str, files: List[str]) -> Dict[str, Any]:
         payload_files = []
         for rel in files:
@@ -211,13 +243,15 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
         if self.vercel_production:
             body["target"] = "production"
         params = {"teamId": self.vercel_team_id} if self.vercel_team_id else None
-        r = _http("POST", "https://api.vercel.com/v13/deployments", params=params, json=body,
-                  headers={"Authorization": f"Bearer {self._env(self.vercel_token_env_var)}"})
+        headers = {"Authorization": f"Bearer {self._env(self.vercel_token_env_var)}"}
+        setup = self._vercel_project_setup(headers, params) if (self.vercel_env or self.vercel_protection) else {}
+        r = _http("POST", "https://api.vercel.com/v13/deployments", params=params, json=body, headers=headers)
         if r.status_code not in (200, 201):
             raise RuntimeError(f"Vercel deploy failed: HTTP {r.status_code} {r.text[:300]}")
         d = r.json()
         url = d.get("url")
-        return {"deploy_id": d.get("id"), "url": (f"https://{url}" if url and not url.startswith("http") else url)}
+        return {"deploy_id": d.get("id"), "url": (f"https://{url}" if url and not url.startswith("http") else url),
+                "production_url": f"https://{self.vercel_project}.vercel.app" if self.vercel_production else None, **setup}
 
     def _local(self, folder: str, files: List[str]) -> Dict[str, Any]:
         for rel in files:
@@ -231,6 +265,10 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
         folder, files = resolve_source(upstream, self.source_dir, self.only_changed and self.target not in ("netlify", "vercel"))
         if not files:
             raise ValueError(f"nothing to publish in {folder}")
+        functions = [f for f in files if f.replace("\\", "/").startswith("api/") and f.endswith(".js")]
+        if functions and self.target != "vercel":
+            raise ValueError(f"{functions} are serverless functions (e.g. a static_site chat page's api/ask.js) that {self.target} "
+                             "can't run; publish this site with target: vercel")
         info: Dict[str, Any] = {}
         if not self.dry_run:
             info = {"s3": self._s3, "gcs": self._gcs, "azure_blob": self._azure, "github_pages": self._github,

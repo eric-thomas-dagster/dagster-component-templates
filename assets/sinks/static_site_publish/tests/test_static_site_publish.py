@@ -187,3 +187,36 @@ def test_vercel_deploys_whole_folder_inline(mod, site, monkeypatch):
     assert out["url"] == "https://stocks-abc.vercel.app" and out["deploy_id"] == "dpl_1"
     with pytest.raises(Exception, match="needs vercel_project"):
         mod.StaticSitePublishComponent(asset_name="p", target="vercel", source_dir="x")
+
+
+def test_vercel_env_protection_and_functions_only_on_vercel(mod, tmp_path, monkeypatch):
+    site = tmp_path / "chat"
+    (site / "api").mkdir(parents=True)
+    (site / "index.html").write_text("<h1>chat</h1>")
+    (site / "api" / "ask.js").write_text("module.exports = () => {}")
+    calls = []
+
+    def fake(method, url, **kw):
+        calls.append((method, url, kw.get("params"), kw.get("json")))
+        if method == "GET":
+            return types.SimpleNamespace(status_code=404, json=lambda: {}, text="")
+        return types.SimpleNamespace(status_code=200, json=lambda: {"id": "dpl_2", "url": "chat-x.vercel.app"}, text="")
+
+    monkeypatch.setattr(mod, "_http", fake)
+    monkeypatch.setenv("VERCEL_TOKEN", "v")
+    monkeypatch.setenv("DAGSTER_CHAT_API_TOKEN", "dagster-secret")
+    out = mod.StaticSitePublishComponent(asset_name="p", target="vercel", source_dir=str(site), vercel_project="chat",
+                                         vercel_env={"DAGSTER_API_TOKEN": "DAGSTER_CHAT_API_TOKEN"},
+                                         vercel_protection="all").publish()
+    steps = [(m, u.replace("https://api.vercel.com", "")) for m, u, _, _ in calls]
+    assert steps == [("GET", "/v9/projects/chat"), ("POST", "/v11/projects"), ("POST", "/v10/projects/chat/env"),
+                     ("PATCH", "/v9/projects/chat"), ("POST", "/v13/deployments")]
+    env = calls[2]
+    assert env[2] == {"upsert": "true"} and env[3]["key"] == "DAGSTER_API_TOKEN" and env[3]["value"] == "dagster-secret"
+    assert env[3]["type"] == "encrypted" and calls[3][3] == {"ssoProtection": {"deploymentType": "all"}}
+    assert sorted(f["file"] for f in calls[4][3]["files"]) == ["api/ask.js", "index.html"]
+    assert "dagster-secret" not in json.dumps(calls[4][3])
+    assert out["env_set"] == ["DAGSTER_API_TOKEN"] and out["protection"] == "all" and out["production_url"] == "https://chat.vercel.app"
+    monkeypatch.setenv("GITHUB_TOKEN", "t")
+    with pytest.raises(ValueError, match="target: vercel"):
+        mod.StaticSitePublishComponent(asset_name="p", target="github_pages", source_dir=str(site), repo="me/chat").publish()

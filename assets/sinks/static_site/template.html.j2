@@ -5,7 +5,7 @@
     Context: site{title,tagline,nav,footer,logo_url,base_url} kind page{title,description} theme theme_toggle accent colors
     font_family custom_css preview_banner root (relative path to the site root, "" or "../")
     kind = blog_index (posts) | article (post, prev, next) | directory (items, filters, sort_options, intro) | detail (item)
-         | landing (doc) | changelog (entries, intro) | map (points, intro). -#}
+         | landing (doc) | changelog (entries, intro) | map (points, intro) | chat (chat{examples,placeholder,welcome,...}, intro). -#}
 {%- set themes = {
   "light": {"bg": "#ffffff", "surface": "#f8fafc", "card": "#ffffff", "border": "#e2e8f0", "text": "#0f172a", "muted": "#64748b"},
   "dark": {"bg": "#0b0f17", "surface": "#111723", "card": "#141b29", "border": "#232c3d", "text": "#e6e9ef", "muted": "#8f99ad"}
@@ -111,6 +111,18 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 .plist{max-height:560px;overflow:auto;display:flex;flex-direction:column;gap:10px}.pitem{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px 14px;cursor:pointer}
 .pitem:hover{border-color:var(--accent)}.pitem h3{font-size:15.5px;margin:0 0 3px}.pitem p{margin:0;font-size:13.5px;color:var(--muted)}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--accent);margin-right:6px}
+.chatwrap{max-width:820px;margin:0 auto;padding:0 22px 40px;display:flex;flex-direction:column;min-height:calc(100vh - 170px)}
+.chatwrap .page-head{padding:40px 0 18px}.chatlog{flex:1;display:flex;flex-direction:column;gap:14px;padding:6px 0 20px}
+.msg{max-width:88%;padding:12px 16px;border-radius:16px;border:1px solid var(--border);background:var(--card);font-size:15.5px;line-height:1.6;overflow-wrap:anywhere}
+.msg.user{align-self:flex-end;background:var(--accent);border-color:var(--accent);color:#fff;white-space:pre-wrap}
+.msg.bot p{margin:0 0 10px}.msg.bot p:last-child{margin:0}.msg.bot ul,.msg.bot ol{margin:0 0 10px;padding-left:22px}
+.msg.bot pre{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 12px;overflow:auto;font-size:13.5px}
+.msg.bot code{background:var(--surface);border-radius:5px;padding:1px 5px;font-size:.9em}.msg.bot pre code{background:none;padding:0}
+.msg.bot h3,.msg.bot h4{font-size:16px;margin:12px 0 6px}.msg .meta{margin-top:8px;font-size:12.5px;color:var(--muted)}
+.msg.err{border-color:#fca5a5;background:#fef2f2;color:#991b1b}.thinking{color:var(--muted);font-style:italic}
+.examples{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.askbar{position:sticky;bottom:0;background:var(--bg);padding:12px 0 6px;display:flex;gap:10px;align-items:flex-end;border-top:1px solid var(--border)}
+.askbar textarea{flex:1;min-height:48px;max-height:180px;resize:vertical;padding:12px 14px;border-radius:12px;border:1px solid var(--border);background:var(--card);color:var(--text);font:inherit;font-size:15.5px}
 .site-foot{border-top:1px solid var(--border);padding:28px 0 40px;color:var(--muted);font-size:14px}.site-foot .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
 {{ (custom_css or "")|safe }}
 </style>
@@ -233,6 +245,15 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
   </div>
   <script type="application/json" id="points">{{ points|json }}</script>
 </div>
+{% elif kind == "chat" %}
+<div class="chatwrap">
+  <div class="page-head">{% if site.tagline %}<div class="eyebrow">{{ site.tagline }}</div>{% endif %}<h1>{{ page.title or site.title }}</h1>{% if intro %}<div class="lede">{{ intro|rich }}</div>{% endif %}</div>
+  <div class="chatlog" id="chatlog" aria-live="polite">{% if chat.welcome %}<div class="msg bot">{{ chat.welcome|md }}</div>{% endif %}</div>
+  {% if chat.examples %}<div class="examples" id="examples">{% for q in chat.examples %}<button type="button" class="chip" data-q="{{ q }}">{{ q }}</button>{% endfor %}</div>{% endif %}
+  <form class="askbar" id="askform"><textarea id="q" rows="1" maxlength="{{ chat.max_question_chars }}" placeholder="{{ chat.placeholder }}" aria-label="Your question"></textarea>
+    <button class="btn" type="submit" id="askbtn">Ask</button></form>
+  <script type="application/json" id="chatcfg">{{ chat|json }}</script>
+</div>
 {% endif %}
 </main>
 <footer class="site-foot"><div class="wrap"><div>{% if site.footer %}{{ site.footer|rich }}{% else %}&copy; {{ site.title }}{% endif %}</div>{% if generated_at %}<div>Updated {{ generated_at }}</div>{% endif %}</div></footer>
@@ -303,6 +324,75 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
       el.addEventListener("click", function () { var m = markers[+el.getAttribute("data-i")]; map.setView(m.getLatLng(), 12); m.openPopup(); });
     });
   }
+})();
+</script>
+{% endif %}
+{% if kind == "chat" %}
+<script>
+(function () {
+  var cfg = JSON.parse(document.getElementById("chatcfg").textContent);
+  var log = document.getElementById("chatlog"), form = document.getElementById("askform"), box = document.getElementById("q"), btn = document.getElementById("askbtn");
+  var api = "{{ r }}api/ask", history = [], busy = false;
+  function esc(t) { return String(t).replace(/[&<>"']/g, function (ch) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[ch]; }); }
+  function safeUrl(u) { return /^https?:\/\//i.test(u) ? u : null; }
+  function inline(t) {
+    var codes = [];
+    t = t.replace(/`([^`]+)`/g, function (_, c) { codes.push(c); return "\u0000" + (codes.length - 1) + "\u0000"; });
+    t = esc(t);
+    t = t.replace(/&lt;(https?:\/\/[^|&]+)\|([^&]+)&gt;/g, function (m, u, label) { return '<a href="' + u + '" target="_blank" rel="noopener">' + label + "</a>"; });
+    t = t.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, function (m, label, u) { var s = safeUrl(u.replace(/&amp;/g, "&")); return s ? '<a href="' + esc(s) + '" target="_blank" rel="noopener">' + label + "</a>" : label; });
+    t = t.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, function (m, pre, u) { return pre + '<a href="' + u + '" target="_blank" rel="noopener">' + u + "</a>"; });
+    t = t.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<strong>$2</strong>").replace(/(^|\W)_([^_\n]+)_(?=\W|$)/g, "$1<em>$2</em>");
+    return t.replace(/\u0000(\d+)\u0000/g, function (_, i) { return "<code>" + esc(codes[+i]) + "</code>"; });
+  }
+  function md(text) {
+    var out = [], lines = String(text || "").replace(/\r/g, "").split("\n"), i = 0, para = [], list = null;
+    function flush() { if (para.length) { out.push("<p>" + inline(para.join(" ")) + "</p>"); para = []; } if (list) { out.push("<" + list.t + ">" + list.items.map(function (x) { return "<li>" + inline(x) + "</li>"; }).join("") + "</" + list.t + ">"); list = null; } }
+    while (i < lines.length) {
+      var l = lines[i];
+      if (/^```/.test(l)) { flush(); var code = []; i++; while (i < lines.length && !/^```/.test(lines[i])) code.push(lines[i++]); out.push("<pre><code>" + esc(code.join("\n")) + "</code></pre>"); i++; continue; }
+      var h = l.match(/^(#{1,4})\s+(.*)/), ul = l.match(/^\s*[-*•]\s+(.*)/), ol = l.match(/^\s*\d+[.)]\s+(.*)/);
+      if (h) { flush(); out.push("<h4>" + inline(h[2]) + "</h4>"); }
+      else if (ul || ol) { var t = ul ? "ul" : "ol"; if (para.length) { out.push("<p>" + inline(para.join(" ")) + "</p>"); para = []; } if (!list || list.t !== t) { if (list) flush(); list = {t: t, items: []}; } list.items.push((ul || ol)[1]); }
+      else if (!l.trim()) flush();
+      else { if (list) flush(); para.push(l.trim()); }
+      i++;
+    }
+    flush(); return out.join("");
+  }
+  function add(cls, html) { var d = document.createElement("div"); d.className = "msg " + cls; d.innerHTML = html; log.appendChild(d); d.scrollIntoView({block: "end", behavior: "smooth"}); return d; }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  async function ask(q) {
+    if (busy || !q.trim()) return; busy = true; btn.disabled = true; box.value = "";
+    add("user", esc(q));
+    var bot = add("bot", '<span class="thinking">Starting a Dagster run…</span>'), t0 = Date.now();
+    try {
+      var r = await fetch(api, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({question: q, history: history.slice(-cfg.history_turns)})});
+      var j = await r.json().catch(function () { return {error: "HTTP " + r.status}; });
+      if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+      var runId = j.run_id, status = "QUEUED", res = {};
+      while (Date.now() - t0 < cfg.timeout_seconds * 1000) {
+        await sleep(1500);
+        var g = await fetch(api + "?run_id=" + encodeURIComponent(runId));
+        res = await g.json().catch(function () { return {}; });
+        status = res.status || status;
+        bot.innerHTML = '<span class="thinking">' + ({QUEUED: "Queued", NOT_STARTED: "Queued", STARTING: "Starting", STARTED: "Thinking"}[status] || "Working") + "… " + Math.round((Date.now() - t0) / 1000) + "s</span>";
+        if (["SUCCESS", "FAILURE", "CANCELED"].indexOf(status) !== -1) break;
+      }
+      var link = res.run_url ? ' · <a href="' + esc(res.run_url) + '" target="_blank" rel="noopener">Dagster run</a>' : "";
+      var took = Math.round((Date.now() - t0) / 1000) + "s";
+      if (status === "SUCCESS" && res.answer) { bot.innerHTML = md(res.answer) + '<div class="meta">Answered in ' + took + link + "</div>"; history.push({q: q, a: res.answer}); }
+      else if (status === "SUCCESS" || status === "FAILURE" || status === "CANCELED") { bot.className = "msg err"; bot.innerHTML = "The run " + (status === "SUCCESS" ? "finished without an answer" : "ended: " + status.toLowerCase()) + "." + link; }
+      else { bot.className = "msg err"; bot.innerHTML = "No answer after " + cfg.timeout_seconds + "s; the run may still be queued." + link; }
+    } catch (e) {
+      bot.className = "msg err"; bot.textContent = "Couldn't ask: " + e.message + (location.protocol === "file:" ? " (open the hosted site: the api/ask function runs on the host)" : "");
+    }
+    busy = false; btn.disabled = false; box.focus();
+  }
+  form.addEventListener("submit", function (e) { e.preventDefault(); ask(box.value); });
+  box.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(box.value); } });
+  var ex = document.getElementById("examples");
+  if (ex) ex.addEventListener("click", function (e) { var b = e.target.closest("[data-q]"); if (b) ask(b.getAttribute("data-q")); });
 })();
 </script>
 {% endif %}

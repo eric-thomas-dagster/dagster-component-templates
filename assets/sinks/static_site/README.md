@@ -2,7 +2,7 @@
 
 Builds a small, good-looking static **website** from your data, with **the same design every run**. Only the content changes.
 
-One component covers five kinds of site, picked with `site_type`:
+One component covers six kinds of site, picked with `site_type`:
 
 | `site_type` | What you get | Good for |
 |---|---|---|
@@ -11,8 +11,9 @@ One component covers five kinds of site, picked with `site_type`:
 | `landing` | A hero, stats, features, sections, testimonials, an FAQ, a call to action and an optional **sign-up / registration form**. | Camp registration, an event page, a product launch. |
 | `changelog` | Releases with typed changes (added / fixed / changed / removed / security), plus `feed.xml`. | Release notes built from merged PRs or a tickets table. |
 | `map` | Points on an interactive Leaflet + OpenStreetMap map, with a clickable side list. | Incidents, listings, store sites, shipwrecks. |
+| `chat` | A chat page plus `api/ask.js`, a serverless function that launches **one Dagster run per question** and shows the answer it produced. Host it on Vercel. | An internal docs or data assistant whose every answer is a run you can open, with the same assets, evals and receipts as a Slack bot. |
 
-Content comes from two inputs; set at least one:
+Content comes from two inputs; set at least one (a `chat` site needs neither, only a `chat` block):
 
 - **`upstream_asset_key`**: a DataFrame (or list of dicts) with one row per post / item / change / point. Map your column names with `columns`, e.g. `{title: name, image: photo_url, lat: latitude}`.
 - **`content_asset_key`**: a **site document**, usually an `agentic_pipeline` step with `op: extract`. A dict or JSON string works too. The model writes words, never HTML. A landing page needs this input.
@@ -86,6 +87,51 @@ attributes:
 
 **Camp registration:** a `landing` document with a `form` block. The page is static, so the form posts to a form service you own (Formspree, Tally, Basin, a Supabase or Airtable webhook). Dagster can ingest those submissions on a schedule. Without `form.action`, the submit button stays disabled.
 
+**A chat page that answers with Dagster runs:** each question launches one run of an agent asset, such as `anthropic_agent`, whose prompt reads the question from a run tag. The page shows the answer from the asset's output metadata (`final_answer`) and links to the run.
+
+```yaml
+# the asset each question runs
+type: dagster_community_components.AnthropicAgentComponent
+attributes:
+  asset_name: web_answer
+  mcp_servers: [{server_resource_key: docs_search_mcp}]
+  prompt: |
+    Earlier in this conversation (may be empty):
+    {tag.chat/history}
+
+    Question: {tag.chat/question}
+---
+type: dagster_community_components.StaticSiteComponent
+attributes:
+  asset_name: chat_site
+  site_type: chat
+  output_dir: out/chat
+  site_title: Ask Dagster
+  chat:
+    graphql_url: https://<org>.dagster.cloud/<deployment>/graphql
+    location_name: my_project            # the code location that owns web_answer
+    asset_key: web_answer
+    run_tags: {dagster/priority: 10}     # jump ahead of batch runs in a full queue
+    run_url_base: https://<org>.dagster.cloud/<deployment>
+    examples: [How do I schedule an asset?]
+---
+type: dagster_community_components.StaticSitePublishComponent
+attributes:
+  asset_name: chat_published
+  upstream_asset_key: chat_site
+  target: vercel                         # GitHub Pages can't run api/ask.js
+  vercel_project: ask-dagster-chat
+  vercel_env: {DAGSTER_API_TOKEN: DAGSTER_CHAT_API_TOKEN}
+  vercel_protection: all                 # only your Vercel team can open it
+```
+
+How it works:
+- **The token stays on the server.** The function reads a Dagster+ API token from its host's env (`chat.token_env_var`, default `DAGSTER_API_TOKEN`), which `static_site_publish`'s `vercel_env` copies from a Dagster env var. It never appears in the page, the YAML or the site files.
+- **Visitors can launch only that one asset.** The question goes in the `chat/question` tag (earlier turns in `chat/history`), and the function only reads back runs it tagged `chat/source: web`.
+- **Fast starts.** Runs are tagged `dagster/isolation: disabled` and use the in-process executor by default (`non_isolated`, `in_process`), so they start on the standing code server. On Dagster+, enable `non_isolated_runs` in the deployment settings and raise `max_concurrent_non_isolated_runs` above 1 if several people ask at once.
+- **Private by default.** These pages are for internal use: set `vercel_protection: all`, or put the site behind your own SSO.
+- **Why not call Dagster from the browser?** Dagster+ answers a browser's CORS preflight with a login redirect, so a page can't call its API directly, and a token in the page would be public.
+
 **Shipwrecks on a map:** `site_type: map` with `columns: {lat: latitude, lon: longitude}`. `fields: [depth_m]` adds values to each popup, and a `color` column (hex) colors each marker.
 
 ## Make it look the way you want
@@ -107,7 +153,7 @@ Copy [`template.html.j2`](template.html.j2), change it, commit it, and set `temp
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Name of the asset this component creates. |
-| `site_type` | `Literal['blog', 'directory', 'landing', 'changelog', 'map']` | blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS) or map (Leaflet). |
+| `site_type` | `Literal['blog', 'directory', 'landing', 'changelog', 'map',…` | blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS), map (Leaflet) or chat (a chat page whose api/ask function launches a Dagster run per question; host on Vercel). |
 | `output_dir` | `str` | Folder to write the site into (index.html, pages, feed.xml, sitemap.xml, data.json). |
 
 ### Connection
@@ -136,6 +182,7 @@ Copy [`template.html.j2`](template.html.j2), change it, commit it, and set `temp
 |---|---|---|---|
 | `upstream_asset_key` | `str` | — | DataFrame (or list of dicts) with one row per post / item / change / point. |
 | `content_asset_key` | `str` | — | Document asset (dict / JSON / agentic_pipeline op: extract): landing page content, posts, entries, points, or intro text. Shapes are in the README. |
+| `chat` | `ChatConfig` | — | site_type chat: the Dagster run each question launches. |
 | `columns` | `Dict[str, str]` | — | Map page fields to your column names, e.g. {title: name, image: photo_url, lat: latitude}. Fields: title, subtitle, summary, body, image, url, date, author, tags, badge, score, slug, lat, lon, color, version, type, text. |
 | `site_title` | `str` | `"My site"` | Site name in the header and browser tab. |
 | `tagline` | `str` | — | Small line above page titles. |

@@ -35,15 +35,9 @@
     },
     "site_type": {
       "type": "string",
-      "enum": [
-        "blog",
-        "directory",
-        "landing",
-        "changelog",
-        "map"
-      ],
+      "enum": ["blog", "directory", "landing", "changelog", "map", "chat"],
       "label": "Site Type",
-      "description": "blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS) or map (Leaflet).",
+      "description": "blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS), map (Leaflet) or chat (a page plus api/ask.js that answers each question with a Dagster run; host on Vercel).",
       "required": true
     },
     "output_dir": {
@@ -51,6 +45,12 @@
       "label": "Output Dir",
       "description": "Folder to write the site into (index.html, pages, feed.xml, sitemap.xml, data.json).",
       "required": true
+    },
+    "chat": {
+      "type": "object",
+      "label": "Chat",
+      "description": "site_type chat: {graphql_url, location_name, asset_key, answer_metadata_key (final_answer), token_env_var (DAGSTER_API_TOKEN, read on the host, never in the page), run_tags, non_isolated (true), in_process (true), run_url_base, examples, welcome, placeholder}. Each question launches one run of asset_key with the question in the chat/question tag.",
+      "required": false
     },
     "upstream_asset_key": {
       "type": "string",

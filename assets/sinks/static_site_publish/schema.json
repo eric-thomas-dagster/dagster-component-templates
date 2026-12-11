@@ -211,6 +211,22 @@
       "description": "vercel: deploy to production (the project's domain); false makes a preview deployment.",
       "required": false,
       "default": true
+    },
+    "vercel_env": {
+      "type": "object",
+      "label": "Vercel Env",
+      "description": "vercel: env vars to set on the project before deploying, as {NAME_ON_VERCEL: ENV_VAR_HERE}; each value is read from this run's environment and stored encrypted for production and preview. Use it for a function's secrets, e.g. a chat site's {DAGSTER_API_TOKEN: DAGSTER_CHAT_API_TOKEN}. Values never appear in YAML or the site files.",
+      "required": false
+    },
+    "vercel_protection": {
+      "type": "string",
+      "enum": [
+        "all",
+        "previews"
+      ],
+      "label": "Vercel Protection",
+      "description": "vercel: require Vercel login (your team) to open the site: 'all' deployments including production (needs a plan that allows it) or 'previews' only. Unset leaves the project's setting alone.",
+      "required": false
     }
   }
 }

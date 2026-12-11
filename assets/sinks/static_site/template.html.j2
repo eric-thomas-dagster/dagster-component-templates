@@ -444,7 +444,8 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
       if (chart) chart.destroy();
       chart = new Chart(cv, {type: pie ? "pie" : (spec.kind === "area" ? "line" : spec.kind), data: {labels: spec.labels, datasets: spec.series.map(function (s, i) {
         var c = palette[i % palette.length]; return {label: s.name, data: s.values, borderColor: c, backgroundColor: pie ? palette : (spec.kind === "area" ? c + "55" : c), fill: spec.kind === "area", tension: 0.2};
-      })}, options: {responsive: true, animation: false, plugins: {title: {display: !!spec.title, text: spec.title}, legend: {display: pie || spec.series.length > 1}},
+      })}, options: {responsive: true, animation: false, interaction: pie ? {mode: "nearest", intersect: true} : {mode: "index", intersect: false},
+        plugins: {title: {display: !!spec.title, text: spec.title}, legend: {display: pie || spec.series.length > 1}},
         scales: pie ? {} : {x: {title: {display: !!spec.x_label, text: spec.x_label}}, y: {beginAtZero: true, title: {display: !!spec.y_label, text: spec.y_label}}}}});
     }
     function opt(sel, value, text, on) { var o = document.createElement("option"); o.value = value; o.textContent = text; if (on) o.selected = true; sel.appendChild(o); return o; }

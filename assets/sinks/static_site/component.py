@@ -404,6 +404,8 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         score = self._get(row, "score")
         tags = _tags(self._get(row, "tags"))
         fields = [{"label": c.replace("_", " ").title(), "value": _fmt(row.get(c))} for c in (self.fields or []) if not _blank(row.get(c))]
+        for f in fields:  # a long value (an install command, a URL) gets the card's full width instead of wrapping per word
+            f["wide"] = len(f["value"]) > 18
         facets = {f: "|".join(_tags(row.get(f))) for f in (self.filters or [])}
         sort = {s: ("" if _blank(row.get(s)) else str(row.get(s))) for s in (self.sort_by or [])}
         text = " ".join(str(x) for x in [title, self._get(row, "subtitle") or "", self._get(row, "summary") or "", " ".join(tags),
@@ -725,7 +727,7 @@ a.card:hover{text-decoration:none;transform:translateY(-2px);box-shadow:0 10px 3
 .card .top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}.card h3{font-size:18px;line-height:1.3}
 .rank{font-weight:800;color:var(--accent);margin-right:6px}.badge{font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;background:var(--surface);border:1px solid var(--border);white-space:nowrap}
 .score{font-weight:800;font-size:15px;color:var(--accent);white-space:nowrap}
-.fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;margin-top:auto;padding-top:6px}
+.fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;margin-top:auto;padding-top:6px}.fields .f.wide{grid-column:1/-1}.fields .v{overflow-wrap:anywhere}
 .f .l{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}.f .v{font-weight:650;font-size:14.5px}
 .empty{display:none;color:var(--muted);padding:30px 0 70px}
 .detail{display:grid;grid-template-columns:1.2fr 1fr;gap:36px;padding:44px 0 70px}.detail img{border-radius:16px}
@@ -821,7 +823,7 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
         {% if it.subtitle %}<div class="muted small">{{ it.subtitle }}</div>{% endif %}
         {% if it.summary %}<div>{{ it.summary|rich }}</div>{% endif %}
         {{ tags_list(it.tags) }}
-        {% if it.fields %}<div class="fields">{% for f in it.fields %}<div class="f"><div class="l">{{ f.label }}</div><div class="v">{{ f.value }}</div></div>{% endfor %}</div>{% endif %}
+        {% if it.fields %}<div class="fields">{% for f in it.fields %}<div class="f{% if f.wide %} wide{% endif %}"><div class="l">{{ f.label }}</div><div class="v">{{ f.value }}</div></div>{% endfor %}</div>{% endif %}
       </div>
     </{{ "a" if it.href else "div" }}>
   {% endfor %}
@@ -836,7 +838,7 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
     {% if item.subtitle %}<p class="lede">{{ item.subtitle }}</p>{% endif %}
     {% if item.badge %}<p><span class="badge">{{ item.badge }}</span></p>{% endif %}
     {{ tags_list(item.tags) }}
-    {% if item.fields %}<div class="fields" style="margin-top:20px">{% for f in item.fields %}<div class="f"><div class="l">{{ f.label }}</div><div class="v">{{ f.value }}</div></div>{% endfor %}</div>{% endif %}
+    {% if item.fields %}<div class="fields" style="margin-top:20px">{% for f in item.fields %}<div class="f{% if f.wide %} wide{% endif %}"><div class="l">{{ f.label }}</div><div class="v">{{ f.value }}</div></div>{% endfor %}</div>{% endif %}
     {% if item.url %}<p style="margin-top:24px"><a class="btn" href="{{ item.url }}" rel="noopener">Visit &rarr;</a></p>{% endif %}
   </div>
 </div></div>
@@ -871,7 +873,7 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
   </div></form>
 </div></section>{% endif %}
 {% if d.faq %}<section class="section"><div class="wrap narrow"><h2>{{ d.faq_title or "Questions" }}</h2><div class="faq">{% for q in d.faq %}<details><summary>{{ q.q }}</summary><p>{{ q.a|rich }}</p></details>{% endfor %}</div></div></section>{% endif %}
-{% if d.cta %}<div class="wrap"><div class="cta-band"><h2>{{ d.cta.headline }}</h2>{% if d.cta.body %}<p>{{ d.cta.body }}</p>{% endif %}{% if d.cta.label %}<a class="btn" href="{{ d.cta.href }}">{{ d.cta.label }}</a>{% endif %}</div></div>{% endif %}
+{% if d.cta and (d.cta.headline or d.cta.body or d.cta.label) %}<div class="wrap"><div class="cta-band"><h2>{{ d.cta.headline }}</h2>{% if d.cta.body %}<p>{{ d.cta.body }}</p>{% endif %}{% if d.cta.label %}<a class="btn" href="{{ d.cta.href }}">{{ d.cta.label }}</a>{% endif %}</div></div>{% endif %}
 {% elif kind == "changelog" %}
 <div class="wrap narrow">
   <div class="page-head">{% if site.tagline %}<div class="eyebrow">{{ site.tagline }}</div>{% endif %}<h1>{{ page.title or "Changelog" }}</h1>{% if intro %}<div class="lede">{{ intro|rich }}</div>{% endif %}</div>

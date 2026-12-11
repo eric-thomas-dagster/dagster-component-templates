@@ -286,3 +286,23 @@ def test_component_registers_resource_under_key(monkeypatch):
     defs = comp.build_defs(None)
     assert "databricks_jobs_resource" in defs.resources
     assert isinstance(defs.resources["databricks_jobs_resource"], mod.DatabricksJobsResource)
+
+
+def test_python_named_params_sql_params_dbt_commands_and_only_are_passed_through(monkeypatch):
+    """The remaining Airflow DatabricksRunNowOperator fields (the Airflow-to-Dagster converter routes them here)."""
+    client = FakeDatabricksClient()
+    resource = _resource(monkeypatch, client)
+    resource.run_now_and_wait(job_id=123, python_named_params={"date": "2026-01-15", "n": 2}, sql_params={"d": "2026-01-15"},
+                              dbt_commands=["dbt deps", "dbt build"], only=["transform"])
+    call = client.jobs.run_now_calls[0]
+    assert call["python_named_params"] == {"date": "2026-01-15", "n": "2"}
+    assert call["sql_params"] == {"d": "2026-01-15"}
+    assert call["dbt_commands"] == ["dbt deps", "dbt build"]
+    assert call["only"] == ["transform"]
+
+
+def test_unset_new_run_now_fields_are_not_sent(monkeypatch):
+    client = FakeDatabricksClient()
+    resource = _resource(monkeypatch, client)
+    resource.run_now_and_wait(job_id=123)
+    assert set(client.jobs.run_now_calls[0]) == {"job_id"}

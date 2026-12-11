@@ -18,7 +18,7 @@
     "server_hostname": {
       "type": "string",
       "label": "Server Hostname",
-      "description": "Databricks workspace hostname, e.g. 'dbc-a1b2345c-d6e7.cloud.databricks.com' (no scheme/path).",
+      "description": "Databricks workspace hostname, e.g. 'dbc-a1b2345c-d6e7.cloud.databricks.com'. A workspace URL ('https://.../') is accepted: the scheme and path are stripped.",
       "required": true
     },
     "http_path": {

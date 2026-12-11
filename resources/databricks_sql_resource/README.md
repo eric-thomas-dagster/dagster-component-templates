@@ -55,7 +55,7 @@ the same workspace.
 
 | Field | Type | Description |
 |---|---|---|
-| `server_hostname` | `str` | Databricks workspace hostname, e.g. 'dbc-a1b2345c-d6e7.cloud.databricks.com' (no scheme/path). |
+| `server_hostname` | `str` | Databricks workspace hostname, e.g. 'dbc-a1b2345c-d6e7.cloud.databricks.com'. A workspace URL ('https://.../') is accepted: the scheme and path are stripped. |
 | `http_path` | `str` | SQL Warehouse HTTP path, e.g. '/sql/1.0/warehouses/a1b234c567d8e9fa' (from the warehouse's Connection Details tab). |
 | `access_token_env_var` | `str` | Env var holding a Databricks personal access token (or an OAuth token). Token-based auth only -- see the component docstring for scope. |
 

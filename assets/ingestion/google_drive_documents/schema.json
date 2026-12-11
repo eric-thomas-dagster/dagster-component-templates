@@ -35,7 +35,7 @@
     "drive_folder_id": {
       "type": "string",
       "label": "Drive Folder Id",
-      "required": true,
+      "required": false,
       "description": "Google Drive folder ID to read every file from (any type -- PDFs, Google Sheets, Google Slides, uploaded .docx/.pptx/.xlsx/images/etc). The folder itself IS the source (like document_corpus/document_ingestion's own source_dir) -- there is no upstream_asset_key mode here."
     },
     "recursive": {
@@ -286,6 +286,20 @@
       "description": "Max rows to include in the preview when include_preview_metadata is True.",
       "required": false,
       "default": 10
+    },
+    "drive_folder_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "required": false,
+      "description": "Several folders or shared drives to read, as IDs or Drive URLs. Use this OR drive_folder_id. A shared drive's ID (starts with 0A) works like a folder."
+    },
+    "credentials_env_var": {
+      "type": "string",
+      "required": false,
+      "ui:widget": "env_var",
+      "description": "Env var holding the credentials JSON itself: a service account key, or an authorized_user JSON (a person's OAuth refresh token). Use this on Dagster+."
     }
   },
   "tags": [

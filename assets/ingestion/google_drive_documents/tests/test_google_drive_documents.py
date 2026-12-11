@@ -324,3 +324,28 @@ def test_missing_credentials_raises_a_clear_error(monkeypatch):
     comp = GoogleDriveDocumentsComponent(asset_name="x", drive_folder_id=FOLDER)
     with pytest.raises(ValueError, match="credentials"):
         comp.build_defs(None)
+
+
+def test_shared_drives_by_url_with_credentials_from_env(monkeypatch):
+    import json
+    files = {
+        "0AGAdrive1": [{"id": "pol", "name": "Privacy Policy", "mimeType": "application/vnd.google-apps.document", "modifiedTime": "t"}],
+        "0AOLdrive2": [{"id": "sla", "name": "SLA", "mimeType": "application/vnd.google-apps.document", "modifiedTime": "t"}],
+    }
+    install_fake_google_drive(monkeypatch, files, export_by_id={("pol", "text/plain"): b"we keep data 30 days",
+                                                               ("sla", "text/plain"): b"99.9% uptime"})
+    monkeypatch.setenv("DRIVE_SA_JSON", json.dumps({"type": "service_account", "client_email": "sa@example.com"}))
+    comp = GoogleDriveDocumentsComponent(
+        asset_name="drive_docs", credentials_env_var="DRIVE_SA_JSON",
+        drive_folder_ids=["https://drive.google.com/drive/u/0/folders/0AGAdrive1", "0AOLdrive2"])
+    df = _materialize(comp).output_for_node("drive_docs")
+    assert set(df["doc_id"]) == {"pol", "sla"}
+    import googleapiclient.discovery as discovery
+    assert discovery.build().files().list_kwargs == {"supportsAllDrives": True, "includeItemsFromAllDrives": True, "corpora": "allDrives"}
+
+
+def test_env_var_credentials_are_read_at_run_time_and_need_a_folder(monkeypatch):
+    # loading must not fail when the env var only exists on the run worker
+    GoogleDriveDocumentsComponent(asset_name="d", credentials_env_var="NOT_SET_HERE", drive_folder_id="x").build_defs(None)
+    with pytest.raises(ValueError, match="drive_folder_id"):
+        GoogleDriveDocumentsComponent(asset_name="d", credentials_env_var="X")

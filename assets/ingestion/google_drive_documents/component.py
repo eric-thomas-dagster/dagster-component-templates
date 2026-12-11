@@ -347,14 +347,21 @@ class GoogleDriveDocumentsComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Output asset name.")
 
     # Auth
-    credentials: Optional[Dict[str, Any]] = Field(default=None, description="Service account credentials as a dict. Set this OR credentials_path OR rely on GOOGLE_APPLICATION_CREDENTIALS.")
+    credentials: Optional[Dict[str, Any]] = Field(default=None, description="Service account credentials as a dict. Prefer credentials_env_var: this puts a secret in YAML.")
+    credentials_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var holding the credentials JSON itself (the whole key file's text): a service account key, or an "
+                    "authorized_user JSON (an OAuth refresh token for a person's account). The way to pass credentials on "
+                    "Dagster+, where there is no key file on disk.",
+        json_schema_extra={"ui:widget": "env_var"})
     credentials_path: Optional[str] = Field(
         default=None,
         description="Path to service-account JSON. Falls back to GOOGLE_APPLICATION_CREDENTIALS.",
     )
 
     # Source
-    drive_folder_id: str = Field(
+    drive_folder_id: Optional[str] = Field(
+        default=None,
         description=(
             "Google Drive folder ID to read every file from (any type -- PDFs, Google Sheets, "
             "Google Slides, uploaded .docx/.pptx/.xlsx/images/etc). The folder itself IS the "
@@ -362,6 +369,11 @@ class GoogleDriveDocumentsComponent(Component, Model, Resolvable):
             "upstream_asset_key mode here."
         ),
     )
+    drive_folder_ids: Optional[List[str]] = Field(
+        default=None,
+        description="Several folders or shared drives to read, as IDs or Drive URLs (e.g. "
+                    "https://drive.google.com/drive/folders/0AGA...). Use this OR drive_folder_id. A shared drive's ID "
+                    "(starts with 0A) works like a folder: its whole tree is read when recursive is true.")
     recursive: bool = Field(
         default=False,
         description=(
@@ -476,7 +488,38 @@ class GoogleDriveDocumentsComponent(Component, Model, Resolvable):
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
-        return coerce_field_shapes(data, lists=('deps', 'owners', 'kinds'), csv=('partition_values',), tags=('tags',))
+        return coerce_field_shapes(data, lists=('deps', 'owners', 'kinds', 'drive_folder_ids'), csv=('partition_values',), tags=('tags',))
+
+    @model_validator(mode="after")
+    def _check_folders(self):
+        if not (self.drive_folder_id or self.drive_folder_ids):
+            raise ValueError("set drive_folder_id or drive_folder_ids")
+        return self
+
+    def _folder_ids(self) -> List[str]:
+        """IDs from drive_folder_id / drive_folder_ids, accepting Drive URLs too."""
+        out = []
+        for v in ([self.drive_folder_id] if self.drive_folder_id else []) + list(self.drive_folder_ids or []):
+            v = str(v).strip().rstrip("/").split("?")[0]
+            out.append(v.rsplit("/", 1)[-1] if "/" in v else v)
+        return list(dict.fromkeys(out))
+
+    def _resolve_credentials(self) -> Dict[str, Any]:
+        if self.credentials is not None:
+            return self.credentials
+        if self.credentials_env_var:
+            raw = os.environ.get(self.credentials_env_var)
+            if not raw:
+                raise ValueError(f"GoogleDriveDocumentsComponent: env var {self.credentials_env_var} is not set")
+            return json.loads(raw)
+        cred_path = self.credentials_path or os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
+        if cred_path:
+            with open(cred_path, "r") as fh:
+                return json.load(fh)
+        raise ValueError(
+            "GoogleDriveDocumentsComponent: provide one of `credentials_env_var`, `credentials`, "
+            "`credentials_path`, or set GOOGLE_APPLICATION_CREDENTIALS."
+        )
 
     @classmethod
     def get_form_config(cls):
@@ -504,18 +547,11 @@ class GoogleDriveDocumentsComponent(Component, Model, Resolvable):
                 backoff=(None if (self.retry_policy_backoff or "fixed").lower() == "fixed" else Backoff[(self.retry_policy_backoff or "fixed").upper()]),
             )
 
-        # Resolve credentials.
-        creds_dict = self.credentials
-        if creds_dict is None:
-            cred_path = self.credentials_path or os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
-            if cred_path:
-                with open(cred_path, "r") as fh:
-                    creds_dict = json.load(fh)
-        if creds_dict is None:
-            raise ValueError(
-                "GoogleDriveDocumentsComponent: provide one of `credentials`, "
-                "`credentials_path`, or set GOOGLE_APPLICATION_CREDENTIALS."
-            )
+        # Credentials are read when the asset runs (an env var may only exist on the run worker); a file or inline
+        # dict is checked now so a typo shows up at load time, as before.
+        component = self
+        if self.credentials is None and not self.credentials_env_var:
+            self._resolve_credentials()
 
         partitions_def = _build_partitions_def(
             self.partition_type, self.partition_start, self.partition_values,
@@ -527,7 +563,7 @@ class GoogleDriveDocumentsComponent(Component, Model, Resolvable):
         partition_static_column = self.partition_static_column
 
         asset_name = self.asset_name
-        drive_folder_id = self.drive_folder_id
+        folder_ids = self._folder_ids()
         recursive = self.recursive
         include_trashed = self.include_trashed
         max_files = self.max_files
@@ -562,9 +598,13 @@ class GoogleDriveDocumentsComponent(Component, Model, Resolvable):
                     "pip install google-auth google-api-python-client"
                 )
 
-            sa_creds = service_account.Credentials.from_service_account_info(
-                creds_dict, scopes=["https://www.googleapis.com/auth/drive.readonly"],
-            )
+            creds_dict = component._resolve_credentials()
+            scopes = ["https://www.googleapis.com/auth/drive.readonly"]
+            if creds_dict.get("type") == "authorized_user":
+                from google.oauth2.credentials import Credentials as _UserCredentials
+                sa_creds = _UserCredentials.from_authorized_user_info(creds_dict, scopes=scopes)
+            else:
+                sa_creds = service_account.Credentials.from_service_account_info(creds_dict, scopes=scopes)
             drive_svc = build("drive", "v3", credentials=sa_creds, cache_discovery=False)
 
             # ---- Phase 1: list every file in the folder (optionally recursive). ----
@@ -572,7 +612,7 @@ class GoogleDriveDocumentsComponent(Component, Model, Resolvable):
             list_fields = "nextPageToken, files(id, name, mimeType, modifiedTime, webViewLink, size)"
 
             all_files: List[Dict[str, Any]] = []
-            queue: List[str] = [drive_folder_id]
+            queue: List[str] = list(folder_ids)
             seen_folders = set()
             while queue and len(all_files) < max_files:
                 folder_id = queue.pop(0)
@@ -586,6 +626,10 @@ class GoogleDriveDocumentsComponent(Component, Model, Resolvable):
                         fields=list_fields,
                         pageSize=min(100, max(1, max_files - len(all_files))),
                         pageToken=page_token,
+                        # Shared drives (IDs starting 0A) and folders inside them only list with these set.
+                        supportsAllDrives=True,
+                        includeItemsFromAllDrives=True,
+                        corpora="allDrives",
                     ).execute()
                     for f in resp.get("files", []):
                         if f.get("mimeType") == _FOLDER_MIME:
@@ -600,7 +644,7 @@ class GoogleDriveDocumentsComponent(Component, Model, Resolvable):
                         break
 
             context.log.info(
-                f"google_drive_documents: found {len(all_files)} file(s) in folder {drive_folder_id!r} "
+                f"google_drive_documents: found {len(all_files)} file(s) in {folder_ids!r} "
                 f"(recursive={recursive})"
             )
 
@@ -634,7 +678,7 @@ class GoogleDriveDocumentsComponent(Component, Model, Resolvable):
                         if not ext:
                             skipped_files.append({"filename": name, "doc_id": file_id, "reason": f"no extension in name and no mimeType mapping for {mime!r}"})
                             continue
-                        request = drive_svc.files().get_media(fileId=file_id)
+                        request = drive_svc.files().get_media(fileId=file_id, supportsAllDrives=True)
                         buf = io.BytesIO()
                         downloader = MediaIoBaseDownload(buf, request)
                         done = False

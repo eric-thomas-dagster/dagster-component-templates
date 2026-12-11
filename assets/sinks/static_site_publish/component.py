@@ -98,6 +98,58 @@ _INLINE = {"a", "b", "strong", "i", "em", "code", "s", "del", "strike", "u", "sp
 _INTERACTIVE = re.compile(r"<(script|canvas|iframe)\b|id=[\"'](map|chart)", re.I)
 
 
+# BEGIN upstream-asset-key normalization (inlined per component; keep copies identical — see tests/test_upstream_keys.py)
+from typing import List, Optional, Union  # noqa: E402,F401
+from pydantic import model_validator  # noqa: E402,F401
+
+
+def normalize_upstream_keys(single, plural=None) -> List[str]:
+    """Merge ``upstream_asset_key`` / ``upstream_asset_keys`` into one clean list.
+
+    Each argument may be a str, a list/tuple of str, or None. Entries are
+    stripped, empties dropped, and duplicates removed (order preserved).
+    """
+    out: List[str] = []
+    for value in (single, plural):
+        if value is None:
+            continue
+        items = [value] if isinstance(value, str) else value
+        if not isinstance(items, (list, tuple)):
+            raise ValueError(
+                f"upstream asset key(s) must be a string or a list of strings, got {value!r}"
+            )
+        for item in items:
+            if not isinstance(item, str):
+                raise ValueError(f"upstream asset keys must be strings, got {item!r}")
+            item = item.strip()
+            if item and item not in out:
+                out.append(item)
+    return out
+
+
+def coerce_upstream_input(data, *, component: str, mode: str, optional: bool = True):
+    """Rewrite raw component input so both spellings/shapes land on the declared field(s).
+
+    mode "single": declared field is ``upstream_asset_key`` (str); >1 key is an error.
+    mode "multi":  declared field is ``upstream_asset_keys`` (list).
+    mode "both":   both fields are declared; everything is merged into the plural one.
+    """
+    if not isinstance(data, dict):
+        return data
+    if "upstream_asset_key" not in data and "upstream_asset_keys" not in data:
+        return data
+    keys = normalize_upstream_keys(data.get("upstream_asset_key"), data.get("upstream_asset_keys"))
+    out = {k: v for k, v in data.items() if k not in ("upstream_asset_key", "upstream_asset_keys")}
+    if mode == "single":
+        if len(keys) > 1:
+            raise ValueError(f"{component} takes exactly one upstream asset, got {keys}")
+        out["upstream_asset_key"] = keys[0] if keys else (None if optional else "")
+    else:
+        out["upstream_asset_keys"] = keys or (None if optional else [])
+    return out
+# END upstream-asset-key normalization
+
+
 class _Node:
     __slots__ = ("tag", "attrs", "children")
 
@@ -360,7 +412,7 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
     target: Literal["s3", "gcs", "azure_blob", "github_pages", "netlify", "vercel", "notion", "local"] = Field(
         description="Where to publish: s3, gcs, azure_blob, github_pages, netlify, vercel, notion (HTML converted to Notion "
                     "pages), or local (copy to dest_dir).")
-    upstream_asset_key: Optional[str] = Field(default=None, description="Asset whose value is html_dashboard's {output_dir, files} or a folder path.")
+    upstream_asset_key: Optional[Union[str, List[str]]] = Field(default=None, description="Asset whose value is html_dashboard's {output_dir, files} or a folder path.")
     source_dir: Optional[str] = Field(default=None, description="Folder to publish when there is no upstream asset (or to override it).")
     only_changed: bool = Field(default=True, description="Publish only the files the upstream wrote this run (ignored by netlify and vercel, which deploy the whole folder).")
     prefix: str = Field(default="", description="Path inside the bucket / container / repo / folder, e.g. dashboards/stocks.")
@@ -412,6 +464,11 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
     dest_dir: Optional[str] = Field(default=None, description="local: folder to copy into (e.g. a web server's docroot or a mounted share).")
     group_name: Optional[str] = Field(default=None, description="Asset group name.")
     description: Optional[str] = Field(default=None, description="Asset description.")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_upstream_asset_keys(cls, data):
+        return coerce_upstream_input(data, component=cls.__name__, mode="single", optional=True)
 
     @model_validator(mode="after")
     def _check(self):

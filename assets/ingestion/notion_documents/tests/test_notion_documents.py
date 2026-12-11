@@ -625,6 +625,7 @@ def test_rate_limit_is_retried_with_retry_after(mod, monkeypatch):
     monkeypatch.setattr(mod.time, "sleep", lambda s: sleeps.append(s))
     assert [b["type"] for b in mod._get_block_children("b", {})] == ["paragraph"]
     assert len(calls) == 3 and sleeps == [2.0, 2.0]
+    assert mod._RETRY_STATS["retries"] >= 2
 
 
 def test_rate_limit_gives_up_after_max_retries(mod, monkeypatch):
@@ -637,3 +638,35 @@ def test_rate_limit_gives_up_after_max_retries(mod, monkeypatch):
     monkeypatch.setattr(mod.time, "sleep", lambda s: None)
     with pytest.raises(requests.HTTPError, match="429"):
         mod._get_block_children("b", {})
+
+
+def test_waits_and_progress_show_in_the_run_log(mod, monkeypatch):
+    """Rate-limit waits and page progress reach the Dagster run's log as they happen, not only at the end."""
+    pages = [notion_page_obj(f"p{i}", title=f"Page {i}") for i in range(12)]
+    first_block_call = []
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        return FakeResponse(json_body={"results": pages, "has_more": False, "next_cursor": None})
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        if "/databases/" in url:
+            return FakeResponse(json_body=_database("db-1"))
+        if not first_block_call:
+            first_block_call.append(url)
+            r = FakeResponse(json_body={"object": "error", "code": "rate_limited", "message": "slow down"}, status_code=429)
+            r.headers = {"Retry-After": "1"}
+            return r
+        return FakeResponse(json_body={"results": [notion_block("paragraph", rich_text=["x"])], "has_more": False, "next_cursor": None})
+
+    install_fake_requests(monkeypatch, mod, post=fake_post, get=fake_get)
+    install_fake_dlt(monkeypatch, mod)
+    monkeypatch.setattr(mod.time, "sleep", lambda s: None)
+    instance = dg.DagsterInstance.ephemeral()
+    asset_def = _build_component(mod, rate_limit_delay=0).build_defs(context=None).assets[0]
+    result = dg.materialize([asset_def], resources={"io_manager": dg.InMemoryIOManager()}, instance=instance)
+    assert result.success
+    msgs = [e.user_message for e in instance.all_logs(result.run_id)]
+    assert any("rate limited (429)" in m and "waiting 1s" in m for m in msgs)
+    progress = [m for m in msgs if m.startswith("Notion progress")]
+    assert any(m.startswith("Notion progress: 10/12") for m in progress)
+    assert any("12/12" in m and "waited out 1" in m for m in progress)

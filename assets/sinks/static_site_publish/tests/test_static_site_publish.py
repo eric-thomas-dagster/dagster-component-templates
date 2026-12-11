@@ -115,6 +115,9 @@ def test_github_pages_updates_with_sha(mod, site, monkeypatch):
     assert puts[0][3]["sha"] == "abc" and puts[0][3]["branch"] == "gh-pages"
     assert base64.b64decode(puts[0][3]["content"]) == b"<h1>today</h1>" and "sha" not in puts[1][3]
     assert out["commits"] == ["c1", "c1", "c1"]
+    posts = [s[1] for s in seen if s[0] == "POST"]
+    assert posts == ["https://api.github.com/repos/me/site/pages", "https://api.github.com/repos/me/site/pages/builds"]
+    assert out["pages"] == "enabled now; build requested"
 
 
 def test_netlify_deploys_whole_folder_as_zip(mod, site, monkeypatch):

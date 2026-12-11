@@ -1,0 +1,101 @@
+"""site_type chat, backend direct: the page's own Vercel function answers from the pgvector knowledge base.
+
+The function is JavaScript, so it can't share the Python receipt writers. These tests pin what it writes to the
+receipt store's own schema and outcome format, so the web page's receipts and votes stay readable by
+context_engineering_pipeline's receipts: policy (the same guard knowledge_search_server has)."""
+import datetime as dt
+import importlib.util
+import json
+import re
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+NOW = dt.datetime(2026, 12, 10, 9, 0)
+STORE_PY = Path(__file__).resolve().parents[4] / "resources" / "context_receipt_store" / "component.py"
+DIRECT = {"backend": "direct", "welcome": "Ask about **Dagster**.", "examples": ["What is an asset?"],
+          "direct": {"table": "public.askdagster_docs_kb",
+                     "receipts": {"schema": "public", "table_prefix": "askdagster_", "context_name": "docs_kb"}}}
+
+
+def _site(mod, tmp_path, chat):
+    return mod.StaticSiteComponent(asset_name="site", output_dir=str(tmp_path / "site"), site_type="chat", site_title="Ask", chat=chat)
+
+
+def _store_module():
+    spec = importlib.util.spec_from_file_location("context_receipt_store_for_direct_chat", STORE_PY)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def test_direct_chat_writes_functions_and_keeps_keys_on_the_host(mod, tmp_path, monkeypatch):
+    for k in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "KB_DATABASE_URL"):
+        monkeypatch.setenv(k, f"secret-{k}")
+    out = _site(mod, tmp_path, DIRECT).write(now=NOW)
+    assert sorted(out["files"]) == ["api/_kb.js", "api/ask.js", "api/feedback.js", "index.html", "package.json", "vercel.json"]
+    site = tmp_path / "site"
+    every = "".join((site / f).read_text(encoding="utf-8") for f in out["files"])
+    assert "secret-" not in every
+    kb = (site / "api/_kb.js").read_text(encoding="utf-8")
+    cfg = json.loads(kb.split("const CFG = ", 1)[1].split(";\n", 1)[0])
+    assert cfg["table"] == ["public", "askdagster_docs_kb"] and cfg["db_url_env_var"] == "KB_DATABASE_URL"
+    assert cfg["model"] == "claude-opus-5-5" and cfg["receipts"] == {"schema": "public", "prefix": "askdagster_", "context_name": "docs_kb"}
+    html = (site / "index.html").read_text(encoding="utf-8")
+    page = json.loads(html.split('id="chatcfg">', 1)[1].split("</script>", 1)[0])
+    assert page["backend"] == "direct" and page["feedback"] is True and "api/feedback" in html
+    ask = (site / "api/ask.js").read_text(encoding="utf-8")
+    assert "feedback_quarantined" in ask  # downvoted chunks the rebuild flagged are never served
+    assert json.loads((site / "package.json").read_text())["dependencies"].keys() == {"@anthropic-ai/sdk", "pg"}
+
+
+def test_direct_chat_without_receipts_has_no_feedback(mod, tmp_path):
+    chat = {**DIRECT, "direct": {"table": "kb"}}
+    out = _site(mod, tmp_path, chat).write(now=NOW)
+    assert "api/feedback.js" not in out["files"]
+    html = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
+    assert json.loads(html.split('id="chatcfg">', 1)[1].split("</script>", 1)[0])["feedback"] is False
+
+
+@pytest.mark.parametrize("chat, msg", [
+    ({"backend": "direct"}, "needs chat.direct"),
+    ({"backend": "direct", "direct": {"table": "kb; drop table x"}}, "table or schema.table"),
+    ({"backend": "direct", "direct": {"table": "kb", "receipts": {"schema": "a-b", "context_name": "kb"}}}, "letters, digits"),
+    ({"graphql_url": "https://x/graphql"}, "graphql_url, location_name and asset_key"),
+])
+def test_direct_chat_validation(mod, tmp_path, chat, msg):
+    with pytest.raises(ValueError, match=re.escape(msg)):
+        _site(mod, tmp_path, chat)
+
+
+def _insert_columns(js: str, table: str) -> set:
+    m = re.search(r'receiptTable\("' + table + r'"\)\} \(([^)]*)\)', js)
+    assert m, f"no INSERT into {table}"
+    return {c.strip() for c in m.group(1).split(",")}
+
+
+def test_receipt_writes_match_the_receipt_store_schema(mod, tmp_path):
+    files = _site(mod, tmp_path, DIRECT).direct_chat_files()
+    js = files["api/ask.js"] + files["api/feedback.js"]
+    store_mod = _store_module()
+    db = str(tmp_path / "r.sqlite3")
+    store = store_mod.ContextReceiptStore(db)
+    rid = store.record_retrieval(context_name="kb", items=[{"item_id": "c1"}])  # the first write creates the canonical tables
+    store.record_outcome(rid, signal="thumbs_up")
+    con = sqlite3.connect(db)
+    for table in ("context_receipts", "context_receipt_items", "context_receipt_events"):
+        cols = {r[1] for r in con.execute(f"PRAGMA table_info({table})")}
+        required = {r[1] for r in con.execute(f"PRAGMA table_info({table})") if r[3] and r[4] is None}
+        written = _insert_columns(js, table)
+        assert written <= cols, (table, written - cols)
+        assert required <= written, (table, required - written)
+
+
+def test_votes_use_the_receipt_store_outcome_format(mod, tmp_path):
+    fb = _site(mod, tmp_path, DIRECT).direct_chat_files()["api/feedback.js"]
+    signals = _store_module().OUTCOME_SIGNALS
+    values = dict(re.findall(r"(thumbs_up|thumbs_down): (-?[0-9.]+)", fb))
+    assert {k: float(v) for k, v in values.items()} == {k: float(signals[k]) for k in ("thumbs_up", "thumbs_down")}
+    keys = set(re.findall(r"(\w+)[,:]", re.sub(r"`[^`]*`|\"[^\"]*\"", "", re.search(r"JSON\.stringify\(\{(.*?)\}\);", fb).group(1))))
+    assert keys == {"outcome_ref", "signal", "source", "value"}  # the payload slack_reply and the search servers write

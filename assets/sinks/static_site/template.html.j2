@@ -111,6 +111,7 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 .plist{max-height:560px;overflow:auto;display:flex;flex-direction:column;gap:10px}.pitem{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px 14px;cursor:pointer}
 .pitem:hover{border-color:var(--accent)}.pitem h3{font-size:15.5px;margin:0 0 3px}.pitem p{margin:0;font-size:13.5px;color:var(--muted)}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--accent);margin-right:6px}
+.rate{display:inline-flex;gap:4px;margin-left:10px;vertical-align:middle}.rate button{background:transparent;border:1px solid var(--border);border-radius:8px;padding:0 7px;cursor:pointer;font-size:13px;line-height:1.6;opacity:.75}.rate button:hover{opacity:1}.rate button.on{border-color:var(--accent);background:var(--surface);opacity:1}
 .chatwrap{max-width:820px;margin:0 auto;padding:0 22px 40px;display:flex;flex-direction:column;min-height:calc(100vh - 170px)}
 .chatwrap .page-head{padding:40px 0 18px}.chatlog{flex:1;display:flex;flex-direction:column;gap:14px;padding:6px 0 20px}
 .msg{max-width:88%;padding:12px 16px;border-radius:16px;border:1px solid var(--border);background:var(--card);font-size:15.5px;line-height:1.6;overflow-wrap:anywhere}
@@ -362,10 +363,54 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
   }
   function add(cls, html) { var d = document.createElement("div"); d.className = "msg " + cls; d.innerHTML = html; log.appendChild(d); d.scrollIntoView({block: "end", behavior: "smooth"}); return d; }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  var voter = null;
+  try { voter = localStorage.getItem("chat_voter"); if (!voter) { voter = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()); localStorage.setItem("chat_voter", voter); } } catch (e) { voter = "anon-" + Date.now(); }
+  function rate(wrap, receiptId, signal, el) {
+    fetch("{{ r }}api/feedback", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({receipt_id: receiptId, signal: signal, voter: voter})})
+      .then(function (r) { if (r.ok) { [].forEach.call(wrap.querySelectorAll("button"), function (b) { b.classList.toggle("on", b === el); }); } });
+  }
+  async function askDirect(q, bot, t0) {
+    var r = await fetch(api, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({question: q, history: history.slice(-cfg.history_turns)})});
+    if (!r.ok || !r.body) { var j = await r.json().catch(function () { return {error: "HTTP " + r.status}; }); throw new Error(j.error || ("HTTP " + r.status)); }
+    bot.innerHTML = '<span class="thinking">Searching the docs…</span>';
+    var reader = r.body.getReader(), dec = new TextDecoder(), buf = "", text = "", fin = null, first = null;
+    while (true) {
+      var chunk = await reader.read();
+      if (chunk.done) break;
+      buf += dec.decode(chunk.value, {stream: true});
+      var nl;
+      while ((nl = buf.indexOf("\n")) !== -1) {
+        var line = buf.slice(0, nl); buf = buf.slice(nl + 1);
+        if (!line.trim()) continue;
+        var ev = JSON.parse(line);
+        if (ev.type === "delta") { if (first === null) first = Date.now() - t0; text += ev.text; bot.innerHTML = md(text); }
+        else if (ev.type === "done") fin = ev;
+        else if (ev.type === "error") throw new Error(ev.error);
+      }
+    }
+    if (!text) throw new Error("no answer came back");
+    history.push({q: q, a: text});
+    var meta = document.createElement("div"); meta.className = "meta";
+    meta.textContent = "Answered in " + ((Date.now() - t0) / 1000).toFixed(1) + "s" + (first !== null ? " (first words " + (first / 1000).toFixed(1) + "s)" : "");
+    if (cfg.feedback && fin && fin.receipt_id) {
+      var wrap = document.createElement("span"); wrap.className = "rate";
+      [["thumbs_up", "\ud83d\udc4d", "Helpful"], ["thumbs_down", "\ud83d\udc4e", "Not helpful"]].forEach(function (b) {
+        var el = document.createElement("button"); el.type = "button"; el.textContent = b[1]; el.title = b[2]; el.setAttribute("aria-label", b[2]);
+        el.addEventListener("click", function () { rate(wrap, fin.receipt_id, b[0], el); }); wrap.appendChild(el);
+      });
+      meta.appendChild(wrap);
+    }
+    bot.appendChild(meta);
+  }
   async function ask(q) {
     if (busy || !q.trim()) return; busy = true; btn.disabled = true; box.value = "";
     add("user", esc(q));
-    var bot = add("bot", '<span class="thinking">Starting a Dagster run…</span>'), t0 = Date.now();
+    var bot = add("bot", '<span class="thinking">' + (cfg.backend === "direct" ? "Thinking…" : "Starting a Dagster run…") + "</span>"), t0 = Date.now();
+    if (cfg.backend === "direct") {
+      try { await askDirect(q, bot, t0); }
+      catch (e) { bot.className = "msg err"; bot.textContent = "Couldn't answer: " + e.message + (location.protocol === "file:" ? " (open the hosted site: the api/ask function runs on the host)" : ""); }
+      busy = false; btn.disabled = false; box.focus(); return;
+    }
     try {
       var r = await fetch(api, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({question: q, history: history.slice(-cfg.history_turns)})});
       var j = await r.json().catch(function () { return {error: "HTTP " + r.status}; });

@@ -9,3 +9,4 @@ openpyxl
 # only for the stdio MCP server entrypoint (python -m ...component); the toolset + resource
 # (resource_key path, no mcp_server_resource_key) do not need it
 mcp>=1.30,<3
+anyio>=4.9,<4.15  # Dagster+ Serverless: its OpenTelemetry layer shadows typing_extensions; anyio 4.15+ needs a newer one (see docs/DEPLOYING_TO_DAGSTER_PLUS.md)

@@ -182,6 +182,10 @@ Filter with `dagster-component search "" --produces schedule` to list every sche
 
 ---
 
+## Deploying to Dagster+
+
+See [docs/DEPLOYING_TO_DAGSTER_PLUS.md](docs/DEPLOYING_TO_DAGSTER_PLUS.md): the version pins Dagster+ Serverless needs, where secrets and state go, and LLM token budgets.
+
 ## Component Structure
 
 Every component follows the same layout:

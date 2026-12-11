@@ -7,3 +7,4 @@ requests
 mcp>=1.30,<3
 # Windows without a system tz database: the per-day order count uses America/New_York
 tzdata; sys_platform == "win32"
+anyio>=4.9,<4.15  # Dagster+ Serverless: its OpenTelemetry layer shadows typing_extensions; anyio 4.15+ needs a newer one (see docs/DEPLOYING_TO_DAGSTER_PLUS.md)

@@ -17,3 +17,4 @@ mcp>=1.30,<3
 # trino                        # warehouse='trino'
 # pyathena                     # warehouse='athena'
 # (warehouse='motherduck' needs only the `duckdb` package already required above)
+anyio>=4.9,<4.15  # Dagster+ Serverless: its OpenTelemetry layer shadows typing_extensions; anyio 4.15+ needs a newer one (see docs/DEPLOYING_TO_DAGSTER_PLUS.md)

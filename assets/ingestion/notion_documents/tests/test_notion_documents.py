@@ -573,3 +573,37 @@ def test_notion_error_message_is_in_the_exception(mod, monkeypatch):
     install_fake_requests(monkeypatch, mod, post=fake_post, get=fake_get)
     with pytest.raises(requests.HTTPError, match="shared with your integration"):
         mod._query_database_pages("db-1", {"Authorization": "Bearer x"})
+
+
+def test_unreadable_block_is_skipped_not_fatal(mod, monkeypatch):
+    """A synced block or a link into a page the integration can't see returns 404; the rest still loads."""
+    page_ok, page_locked = notion_page_obj("page-ok", title="OK"), notion_page_obj("page-locked", title="Locked")
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        return FakeResponse(json_body={"results": [page_ok, page_locked], "has_more": False, "next_cursor": None})
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        if "/databases/" in url:
+            return FakeResponse(json_body=_database("db-1"))
+        if "/blocks/page-ok/children" in url:
+            return FakeResponse(json_body={"results": [notion_block("paragraph", rich_text=["Readable"])], "has_more": False, "next_cursor": None})
+        return FakeResponse(json_body={"object": "error", "code": "object_not_found",
+                                       "message": "Could not find block. Make sure the relevant pages are shared with your integration."},
+                            status_code=404)
+
+    install_fake_requests(monkeypatch, mod, post=fake_post, get=fake_get)
+    fake_pipeline = install_fake_dlt(monkeypatch, mod)
+    assert _materialize(_build_component(mod, rate_limit_delay=0)).success
+    rows = {r["doc_id"]: r for r in fake_pipeline.run_calls[-1][0]}
+    assert "Readable" in rows["page-ok"]["content"] and rows["page-locked"]["content"] == ""
+
+
+def test_other_errors_still_fail(mod, monkeypatch):
+    import requests
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        return FakeResponse(json_body={"object": "error", "code": "unauthorized", "message": "API token is invalid."}, status_code=401)
+
+    install_fake_requests(monkeypatch, mod, get=fake_get)
+    with pytest.raises(requests.HTTPError, match="invalid"):
+        mod._walk_blocks("b", {"Authorization": "x"}, [])

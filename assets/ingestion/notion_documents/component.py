@@ -252,7 +252,7 @@ def _get_block_children(block_id: str, headers: Dict[str, str], page_size: int =
     return children
 
 
-def _walk_blocks(block_id: str, headers: Dict[str, str]):
+def _walk_blocks(block_id: str, headers: Dict[str, str], skipped: Optional[List[str]] = None):
     """Recursively walk block_id's children (a page's top-level blocks on the first
     call), rendering markdown lines and separately collecting any child_page/
     child_database block ids discovered along the way -- those are documents in
@@ -260,7 +260,16 @@ def _walk_blocks(block_id: str, headers: Dict[str, str]):
     lines: List[str] = []
     child_page_ids: List[str] = []
     child_database_ids: List[str] = []
-    children = _get_block_children(block_id, headers)
+    try:
+        children = _get_block_children(block_id, headers)
+    except requests.HTTPError as e:
+        # A block the integration can't read (a synced block or link into a page not shared with it, or a page
+        # restricted inside a shared database) is skipped, so one page doesn't fail the whole run.
+        status = getattr(getattr(e, "response", None), "status_code", None)
+        if skipped is None or status not in (403, 404):
+            raise
+        skipped.append(f"{block_id}: {e}")
+        return lines, child_page_ids, child_database_ids
     for block in children:
         btype = block.get("type")
         if btype == "child_page":
@@ -273,15 +282,15 @@ def _walk_blocks(block_id: str, headers: Dict[str, str]):
         if md_line:
             lines.append(md_line)
         if block.get("has_children"):
-            nested_lines, nested_pages, nested_dbs = _walk_blocks(block["id"], headers)
+            nested_lines, nested_pages, nested_dbs = _walk_blocks(block["id"], headers, skipped)
             lines.extend(nested_lines)
             child_page_ids.extend(nested_pages)
             child_database_ids.extend(nested_dbs)
     return lines, child_page_ids, child_database_ids
 
 
-def _render_page_content(page_id: str, headers: Dict[str, str]):
-    lines, child_pages, child_dbs = _walk_blocks(page_id, headers)
+def _render_page_content(page_id: str, headers: Dict[str, str], skipped: Optional[List[str]] = None):
+    lines, child_pages, child_dbs = _walk_blocks(page_id, headers, skipped)
     return "\n\n".join(lines), child_pages, child_dbs
 
 
@@ -1104,13 +1113,14 @@ class NotionDocumentsComponent(Component, Model, Resolvable):
             headers = _notion_headers(api_key)
 
             rows: List[Dict[str, Any]] = []
+            skipped: List[str] = []  # blocks the integration can't read (403/404): skipped, then reported
 
             if database_id:
                 context.log.info(f"Querying Notion database {database_id!r}...")
                 page_objs = _query_database_pages(database_id, headers)
                 context.log.info(f"Database {database_id!r} has {len(page_objs)} page(s); walking block content...")
                 for page_obj in page_objs:
-                    content, _child_pages, _child_dbs = _render_page_content(page_obj["id"], headers)
+                    content, _child_pages, _child_dbs = _render_page_content(page_obj["id"], headers, skipped)
                     rows.append(_row_from_notion_page(page_obj, content))
                     time.sleep(rate_limit_delay)
             else:
@@ -1124,7 +1134,7 @@ class NotionDocumentsComponent(Component, Model, Resolvable):
                         continue
                     seen.add(page_id)
                     page_obj = _get_page(page_id, headers)
-                    content, child_pages, child_dbs = _render_page_content(page_id, headers)
+                    content, child_pages, child_dbs = _render_page_content(page_id, headers, skipped)
                     rows.append(_row_from_notion_page(page_obj, content))
                     queue.extend(cp for cp in child_pages if cp not in seen)
                     if include_child_databases:
@@ -1135,6 +1145,11 @@ class NotionDocumentsComponent(Component, Model, Resolvable):
                             db_pages = _query_database_pages(db_id, headers)
                             queue.extend(dp["id"] for dp in db_pages if dp["id"] not in seen)
                     time.sleep(rate_limit_delay)
+
+            if skipped:
+                context.log.warning(
+                    f"Skipped {len(skipped)} Notion block(s) the integration can't read (share their pages with it to "
+                    f"include them): " + "; ".join(skipped[:10]) + (" ..." if len(skipped) > 10 else ""))
 
             @dlt.resource(name="pages")
             def _pages_resource():

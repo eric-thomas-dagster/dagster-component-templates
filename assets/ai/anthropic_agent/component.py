@@ -416,7 +416,7 @@ class AnthropicAgentComponent(Component, Model, Resolvable):
     )
     api_key_env_var: str = Field(default="ANTHROPIC_API_KEY", description="Env var with the Anthropic API key.", json_schema_extra={"ui:widget": "env_var"})
     base_url_env_var: Optional[str] = Field(default=None, description="Optional env var with a custom base_url.", json_schema_extra={"ui:widget": "env_var"})
-    temperature: float = Field(default=0.0, description="Sampling temperature.")
+    temperature: float = Field(default=0.0, description="Sampling temperature. Ignored on current Claude models (Fable, Opus 5.x / 4.7 / 4.8, Sonnet 5.x, Haiku 5.x) and by Anthropic SDK 2.x, which reject sampling parameters.")
     max_tokens: int = Field(default=2048, description="Max tokens per model call.")
     thinking_budget: Optional[int] = Field(
         default=None,
@@ -1274,6 +1274,25 @@ def _skill_tool_definitions() -> List[Dict[str, Any]]:
     ]
 
 
+
+_CURRENT_CLAUDE = __import__("re").compile(r"claude-(fable|mythos|opus-5|sonnet-5|haiku-5|opus-4-[78])")
+
+
+def _drop_unsupported_sampling(create_fn, kwargs: dict) -> dict:
+    """Remove temperature/top_p/top_k where they would fail: Anthropic SDK 2.x (API version 2026-10-21) no longer
+    accepts them, and current Claude models (Fable, Mythos, Opus 5.x / 4.7 / 4.8, Sonnet 5.x, Haiku 5.x) reject
+    them with a 400. Older models on an older SDK still get them."""
+    import inspect
+    try:
+        accepted = inspect.signature(create_fn).parameters
+    except (TypeError, ValueError):
+        accepted = {}
+    current = bool(_CURRENT_CLAUDE.search(str(kwargs.get("model", ""))))
+    for k in ("temperature", "top_p", "top_k"):
+        if k in kwargs and (kwargs[k] is None or current or (accepted and k not in accepted)):
+            kwargs.pop(k)
+    return kwargs
+
 async def _run_agent(
     log,
     prompt: str,
@@ -1408,17 +1427,19 @@ async def _run_agent(
             # billed as output tokens and appear as a `thinking` block in the
             # response alongside the visible `text` block.
             if thinking_budget is not None:
-                kwargs["thinking"] = {
-                    "type": "enabled",
-                    "budget_tokens": int(thinking_budget),
-                }
+                # Current models (Fable, Opus 5.x / 4.7 / 4.8, Sonnet 5.x, Haiku 5.x) reject budget_tokens with a 400;
+                # they think adaptively, so ask for that instead.
+                kwargs["thinking"] = (
+                    {"type": "adaptive"} if _CURRENT_CLAUDE.search(str(model))
+                    else {"type": "enabled", "budget_tokens": int(thinking_budget)}
+                )
             if hosted_skills:
                 container_param: Dict[str, Any] = {"skills": hosted_skills}
                 if container_id:
                     container_param["id"] = container_id
                 kwargs["container"] = container_param
 
-            response = await client.messages.create(**kwargs)
+            response = await client.messages.create(**_drop_unsupported_sampling(client.messages.create, kwargs))
             response_container = getattr(response, "container", None)
             if response_container is not None:
                 container_id = getattr(response_container, "id", None) or container_id

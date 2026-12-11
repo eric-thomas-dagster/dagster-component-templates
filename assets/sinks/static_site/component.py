@@ -1043,6 +1043,7 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 .msg.bot p{margin:0 0 10px}.msg.bot p:last-child{margin:0}.msg.bot ul,.msg.bot ol{margin:0 0 10px;padding-left:22px}
 .msg.bot pre{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 12px;overflow:auto;font-size:13.5px}
 .msg.bot code{background:var(--surface);border-radius:5px;padding:1px 5px;font-size:.9em}.msg.bot pre code{background:none;padding:0}
+.msg.bot .tbl{overflow-x:auto;margin:0 0 10px}.msg.bot table{border-collapse:collapse;font-size:14px;width:max-content;max-width:none}.msg.bot th,.msg.bot td{border:1px solid var(--border);padding:5px 10px;text-align:left;vertical-align:top;overflow-wrap:normal}.msg.bot th{background:var(--surface);font-weight:600}
 .msg.bot h3,.msg.bot h4{font-size:16px;margin:12px 0 6px}.msg .meta{margin-top:8px;font-size:12.5px;color:var(--muted)}
 .msg.err{border-color:#fca5a5;background:#fef2f2;color:#991b1b}.thinking{color:var(--muted);font-style:italic}
 .sharebar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.sharebar .chip{font-size:12.5px;padding:4px 10px}
@@ -1284,6 +1285,16 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
     while (i < lines.length) {
       var l = lines[i];
       if (/^```/.test(l)) { flush(); var code = []; i++; while (i < lines.length && !/^```/.test(lines[i])) code.push(lines[i++]); out.push("<pre><code>" + esc(code.join("\n")) + "</code></pre>"); i++; continue; }
+      if (/^\s*\|.*\|\s*$/.test(l) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[i + 1])) {
+        flush();
+        var cells = function (row) { return row.trim().replace(/^\|/, "").replace(/\|$/, "").split(/(?<!\\)\|/).map(function (c) { return c.trim().replace(/\\\|/g, "|"); }); };
+        var head = cells(l), aligns = cells(lines[i + 1]).map(function (c) { return /^:-+:$/.test(c) ? "center" : (/-:$/.test(c) ? "right" : ""); });
+        var cell = function (tag, c, k) { return "<" + tag + (aligns[k] ? ' style="text-align:' + aligns[k] + '"' : "") + ">" + inline(c) + "</" + tag + ">"; };
+        var body = []; i += 2;
+        while (i < lines.length && /^\s*\|/.test(lines[i])) { var r = cells(lines[i++]); body.push("<tr>" + head.map(function (_, k) { return cell("td", r[k] || "", k); }).join("") + "</tr>"); }
+        out.push('<div class="tbl"><table><thead><tr>' + head.map(function (c, k) { return cell("th", c, k); }).join("") + "</tr></thead><tbody>" + body.join("") + "</tbody></table></div>");
+        continue;
+      }
       var h = l.match(/^(#{1,4})\s+(.*)/), ul = l.match(/^\s*[-*•]\s+(.*)/), ol = l.match(/^\s*\d+[.)]\s+(.*)/);
       if (h) { flush(); out.push("<h4>" + inline(h[2]) + "</h4>"); }
       else if (ul || ol) { var t = ul ? "ul" : "ol"; if (para.length) { out.push("<p>" + inline(para.join(" ")) + "</p>"); para = []; } if (!list || list.t !== t) { if (list) flush(); list = {t: t, items: []}; } list.items.push((ul || ol)[1]); }

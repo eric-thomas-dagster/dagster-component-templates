@@ -195,3 +195,24 @@ def test_single_run_backfill_sink_partition_dim_column_is_assigned_per_row(mod, 
     rows = verify_conn.execute("SELECT id, sale_date FROM sales_sink ORDER BY id").fetchall()
     verify_conn.close()
     assert rows == [(1, "2024-01-02"), (2, "2024-01-02"), (3, "2024-01-03")]
+
+
+def test_post_body_as_dict_or_json_string(mod, monkeypatch):
+    sent = []
+
+    def handle(method, url, **kwargs):
+        sent.append((method, kwargs.get("json")))
+        resp = MagicMock()
+        resp.raise_for_status = lambda: None
+        resp.status_code = 200
+        resp.json.return_value = {"data": [{"id": 7}]}
+        return resp
+
+    gql = {"query": "{ viewer { login } }"}
+    for body in (gql, '{"query": "{ viewer { login } }"}'):
+        c = mod.RestApiIngestionComponent(asset_name="gql", api_url="https://api.example.com/graphql",
+                                          method="POST", body=body, json_path="data", output_format="dataframe")
+        monkeypatch.setattr(mod.requests, "request", handle)
+        r = dg.materialize([c.build_defs(context=None).assets[0]], resources={"io_manager": dg.InMemoryIOManager()})
+        assert r.success and list(r.output_for_node("gql")["id"]) == [7]
+    assert [b for _, b in sent] == [gql, gql] and all(m == "POST" for m, _ in sent)

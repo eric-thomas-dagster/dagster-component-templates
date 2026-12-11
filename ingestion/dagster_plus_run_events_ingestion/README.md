@@ -22,6 +22,7 @@ Generate one in your Dagster+ deployment's Settings → Tokens.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `page_size` | `int` | `500` | Per-page limit |
+| `max_records` | `int` | `20000` | Stop after this many records (newest first). |
 
 ### Catalog metadata
 
@@ -61,12 +62,14 @@ Generate one in your Dagster+ deployment's Settings → Tokens.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `user_token_env` | `str` | `"DAGSTER_PLUS_USER_TOKEN"` | Env var holding Dagster+ user token |
-| `query` | `str` | — | Override GraphQL query (defaults to a best-guess query — validate against your schema) |
+| `query` | `str` | — | Override the GraphQL query. The default (runsOrError with runId, status, jobName, times, tags) works as is; keep $cursor and $limit in an override so paging works. |
 | `variables` | `dict` | — | Extra GraphQL variables to pass through (merged with auto-paging vars) |
 | `result_path` | `str` | `"runsOrError.results"` | Dot-path to the list of records inside the GraphQL response |
 | `cursor_path` | `str` | — | Dot-path to the next-page cursor (None if not paginated) |
 | `has_more_path` | `str` | — | Dot-path to the boolean has-more flag |
-| `lookback_minutes` | `int` | `60` | Time window to fetch (None = unbounded) |
+| `cursor_record_field` | `str` | `"runId"` | When the response has no cursor (Dagster's runsOrError doesn't), page by passing the last record's value of this field as $cursor. Used only if the query declares $cursor and cursor_path is unset. |
+| `derived_columns` | `bool` | `true` | Add created_at, started_at, ended_at (UTC datetimes), duration_seconds and is_failure (1/0) from the raw fields, ready for charts and dashboards. |
+| `lookback_minutes` | `int` | `60` | Only runs created in the last N minutes. null = all history (up to max_records), e.g. for a run-history dashboard. |
 | `include_preview_metadata` | `bool` | `true` | — |
 | `preview_rows` | `int` | `20` | — |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition when partition_type='dynamic'. |
@@ -76,10 +79,37 @@ Generate one in your Dagster+ deployment's Settings → Tokens.
 ## GraphQL endpoint
 Pattern: `https://{org}.dagster.cloud/{deployment}/graphql`
 
-## Validate the default query
-The shipped `default_query` is a best-guess. The exact GraphQL field names may
-differ in your Dagster+ schema. Inspect the GraphQL playground in your
-deployment, then override via the `query` field if needed.
+## Columns
+One row per run, newest first: `runId`, `status` (SUCCESS, FAILURE, CANCELED, STARTED, QUEUED, ...), `jobName`,
+`pipelineName`, `mode`, `creationTime` / `startTime` / `endTime` (epoch seconds), `runConfigYaml`, `tags`
+(`[{key, value}]`). With `derived_columns` (on by default) it adds:
+
+| Column | |
+|---|---|
+| `created_at`, `started_at`, `ended_at` | UTC datetimes; `started_at` falls back to the creation time for runs that never started |
+| `duration_seconds` | end minus start; empty while a run is in progress |
+| `is_failure` | 1 for FAILURE, else 0, so its average is the failure rate |
+
+## Paging and history
+The default query is checked against a real Dagster GraphQL server. `runsOrError` has no cursor in its response, so
+the component pages by run ID: each page asks for the runs after the last one it got, `page_size` at a time, until
+a short page or `max_records` (20,000 by default). `lookback_minutes` (60 by default) keeps only recent runs; set
+it to `null` for all history.
+
+## Run-history dashboard
+Feed it straight into `static_site` with `site_type: dashboard`; no prep step is needed:
+
+```yaml
+dashboard:
+  time_column: started_at
+  filters: [{column: jobName, type: multiselect, label: Job}, {column: status, type: multiselect, label: Status}]
+  tiles:
+    - {title: Runs, kind: number, agg: count, trend: true}
+    - {title: Failure rate, kind: number, value: is_failure, agg: avg, format: percent}
+    - {title: Avg duration, kind: number, value: duration_seconds, agg: avg, format: duration}
+    - {title: Runs per day, kind: bar, x: started_at, bucket: day, group: status, stacked: true}
+    - {title: Runs by weekday and hour, kind: heatmap, x: started_at, bucket: hour_of_day, y: started_at, y_bucket: weekday}
+```
 
 ## See also
 - [Schema](schema.json) · [Example](example.yaml)

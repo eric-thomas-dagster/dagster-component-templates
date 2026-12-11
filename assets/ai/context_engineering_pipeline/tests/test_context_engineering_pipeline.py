@@ -461,7 +461,7 @@ def test_embed_provider_litellm_calls_litellm_embedding(mod):
     with patch("litellm.embedding", return_value=fake_resp) as mock_embed:
         out = mod._do_embed(df, {"provider": "litellm", "model": "text-embedding-3-small"}, _FakeContext())
     mock_embed.assert_called_once()
-    assert out["embedding"].tolist() == [[0.1, 0.2], [0.3, 0.4]]
+    assert [list(map(float, v)) for v in out["embedding"]] == [pytest.approx([0.1, 0.2]), pytest.approx([0.3, 0.4])]  # float32 arrays
 
 
 def test_classify_mode_llm_calls_litellm_completion_and_validates_category(mod):

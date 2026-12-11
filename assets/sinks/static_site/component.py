@@ -791,7 +791,8 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                                                   "max_question_chars": ch.max_question_chars, "backend": ch.backend,
                                                   "feedback": bool(ch.backend == "direct" and ch.direct.receipts),
                                                   "charts": bool(ch.backend == "direct" and ch.direct.charts),
-                                                  "share": bool(ch.backend == "direct" and ch.direct.share_links)}}))
+                                                  "share": bool(ch.backend == "direct" and ch.direct.share_links)},
+                                         "chart_js": CHART_HELPERS_JS if (ch.backend == "direct" and ch.direct.charts) else ""}))
         else:  # map
             doc_points = doc.get("points") if isinstance(doc.get("points"), list) else []
             points = [p for p in (self._point(r) for r in recs + doc_points) if p]
@@ -1069,6 +1070,9 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 .pitem:hover{border-color:var(--accent)}.pitem h3{font-size:15.5px;margin:0 0 3px}.pitem p{margin:0;font-size:13.5px;color:var(--muted)}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--accent);margin-right:6px}
 .charts figure.chart{margin:12px 0 4px;padding:10px;background:var(--surface);border:1px solid var(--border);border-radius:10px;max-width:640px}
+.chartctl{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:8px;font-size:12.5px;color:var(--muted)}.chartctl label{display:inline-flex;gap:4px;align-items:center}
+.chartctl select,.chartctl input[type=date]{width:auto;padding:2px 6px;border:1px solid var(--border);border-radius:7px;background:var(--bg);color:var(--text);font:inherit;font-size:12.5px}
+.chartctl button{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:7px;padding:2px 9px;cursor:pointer;font:inherit;font-size:12.5px}.chartctl button:hover{border-color:var(--accent)}.chartctl [hidden]{display:none}
 .rate{display:inline-flex;gap:4px;margin-left:10px;vertical-align:middle}.rate button{background:transparent;border:1px solid var(--border);border-radius:8px;padding:0 7px;cursor:pointer;font-size:13px;line-height:1.6;opacity:.75}.rate button:hover{opacity:1}.rate button.on{border-color:var(--accent);background:var(--surface);opacity:1}
 .chatwrap{max-width:820px;margin:0 auto;padding:0 22px 40px;display:flex;flex-direction:column;min-height:calc(100vh - 170px)}
 .chatwrap .page-head{padding:40px 0 18px}.chatlog{flex:1;display:flex;flex-direction:column;gap:14px;padding:6px 0 20px}
@@ -1219,6 +1223,8 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
   <form class="askbar" id="askform"><textarea id="q" rows="1" maxlength="{{ chat.max_question_chars }}" placeholder="{{ chat.placeholder }}" aria-label="Your question"></textarea>
     <button class="btn" type="submit" id="askbtn">Ask</button></form>
   <script type="application/json" id="chatcfg">{{ chat|json }}</script>
+  {% if chart_js %}<script>window.ChartData = (function () { {{ chart_js|safe }}
+    return { bucketRecords: bucketRecords, categoryCounts: categoryCounts, fieldValues: fieldValues }; })();</script>{% endif %}
 </div>
 {% endif %}
 </main>
@@ -1351,16 +1357,78 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
     if (!chartLib) chartLib = new Promise(function (ok, bad) { var sc = document.createElement("script"); sc.src = "https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"; sc.onload = function () { ok(window.Chart); }; sc.onerror = bad; document.head.appendChild(sc); });
     return chartLib;
   }
+  // A chart can be reworked here without asking again: chart type, and when the answer sent its records, what is on
+  // the x axis, the period, the split, count or sum, and the date range. CSV and PNG download what is shown.
+  var palette = ["#4f43dd", "#e2603f", "#1f9d8b", "#d4a017", "#8e44ad", "#2c7be5", "#c0392b", "#7f8c8d", "#16a085", "#e67e22", "#34495e", "#95a5a6"];
+  function chartFile(spec, ext) { return ((spec.title || "chart").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "chart") + "." + ext; }
+  function download(name, href) { var a = document.createElement("a"); a.href = href; a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
   function drawChart(where, spec) {
     var box = document.createElement("figure"); box.className = "chart"; var cv = document.createElement("canvas"); box.appendChild(cv); where.appendChild(box);
-    var palette = ["#4f43dd", "#e2603f", "#1f9d8b", "#d4a017", "#8e44ad", "#2c7be5", "#c0392b", "#7f8c8d"];
-    loadChartLib().then(function (Chart) {
+    var chart = null, D = window.ChartData, data = D && spec.data && spec.data.records ? spec.data : null;
+    function paint(Chart) {
       var pie = spec.kind === "pie";
-      new Chart(cv, {type: pie ? "pie" : (spec.kind === "area" ? "line" : spec.kind), data: {labels: spec.labels, datasets: spec.series.map(function (s, i) {
+      if (chart) chart.destroy();
+      chart = new Chart(cv, {type: pie ? "pie" : (spec.kind === "area" ? "line" : spec.kind), data: {labels: spec.labels, datasets: spec.series.map(function (s, i) {
         var c = palette[i % palette.length]; return {label: s.name, data: s.values, borderColor: c, backgroundColor: pie ? palette : (spec.kind === "area" ? c + "55" : c), fill: spec.kind === "area", tension: 0.2};
-      })}, options: {responsive: true, plugins: {title: {display: !!spec.title, text: spec.title}, legend: {display: pie || spec.series.length > 1}},
+      })}, options: {responsive: true, animation: false, plugins: {title: {display: !!spec.title, text: spec.title}, legend: {display: pie || spec.series.length > 1}},
         scales: pie ? {} : {x: {title: {display: !!spec.x_label, text: spec.x_label}}, y: {beginAtZero: true, title: {display: !!spec.y_label, text: spec.y_label}}}}});
-    }).catch(function () { box.textContent = "Couldn't load the chart library."; });
+    }
+    function opt(sel, value, text, on) { var o = document.createElement("option"); o.value = value; o.textContent = text; if (on) o.selected = true; sel.appendChild(o); return o; }
+    function control(bar, label, el) { var l = document.createElement("label"); l.textContent = label + " "; l.appendChild(el); bar.appendChild(l); return l; }
+    function controls(Chart) {
+      var bar = document.createElement("div"); bar.className = "chartctl"; box.appendChild(bar);
+      var kind = document.createElement("select");
+      ["line", "bar", "area", "pie"].forEach(function (k) { opt(kind, k, k, k === spec.kind); });
+      control(bar, "Type", kind);
+      kind.addEventListener("change", function () { spec.kind = kind.value; paint(Chart); });
+      if (data) {
+        var v = data.view, f = data.fields;
+        var x = document.createElement("select"), period = document.createElement("select"), split = document.createElement("select");
+        var measure = document.createElement("select"), from = document.createElement("input"), to = document.createElement("input");
+        f.time.forEach(function (n) { opt(x, "t:" + n, n + " (over time)", v.x_time && v.x === n); });
+        f.category.forEach(function (n) { opt(x, "c:" + n, n, !v.x_time && v.x === n); });
+        ["hour", "day", "week", "month"].forEach(function (b) { opt(period, b, b, v.bucket === b); });
+        opt(split, "", "nothing", !v.group); f.category.forEach(function (n) { opt(split, n, n, v.group === n); });
+        opt(measure, "", "count", !v.value); f.number.forEach(function (n) { opt(measure, n, "sum of " + n, v.value === n); });
+        from.type = to.type = "date"; from.value = String(v.from || "").slice(0, 10); to.value = String(v.to || "").slice(0, 10);
+        control(bar, "X", x); var lp = control(bar, "Per", period); control(bar, "Split by", split);
+        var lm = control(bar, "Measure", measure); var lf = control(bar, "From", from), lt = control(bar, "To", to);
+        if (!f.number.length) lm.hidden = true;
+        var rangeField = v.x_time ? v.x : (f.time[0] || "");  // the date range applies to the last time field on the x axis
+        var sync = function () { lp.hidden = !v.x_time; lf.hidden = lt.hidden = !rangeField; };
+        sync();
+        var redo = function () {
+          v.x_time = x.value.charAt(0) === "t"; v.x = x.value.slice(2); v.bucket = period.value; v.group = split.value === v.x ? "" : split.value;
+          v.value = measure.value; v.from = from.value; v.to = to.value ? to.value + "T23:59:59Z" : "";
+          if (v.x_time) rangeField = v.x;
+          var lo = v.from ? new Date(v.from).getTime() : null, hi = v.to ? new Date(v.to).getTime() : null;
+          var recs = v.x_time || !rangeField || (lo === null && hi === null) ? data.records : data.records.filter(function (r) {
+            var raw = D.fieldValues(r, rangeField)[0], t = new Date(typeof raw === "number" && raw < 1e12 ? raw * 1000 : raw).getTime();
+            return !isNaN(t) && (lo === null || t >= lo) && (hi === null || t <= hi);
+          });
+          var r = v.x_time ? D.bucketRecords(recs, v.x, v.group || null, v.bucket, v.value || null, null, v.from || null, v.to || null)
+                           : D.categoryCounts(recs, v.x, v.group || null, v.value || null, null);
+          spec.labels = r.labels; spec.series = r.series;
+          spec.x_label = v.x_time ? v.bucket : v.x; spec.y_label = v.value ? "sum of " + v.value : "count";
+          sync(); paint(Chart);
+        };
+        [x, period, split, measure, from, to].forEach(function (el) { el.addEventListener("change", redo); });
+      }
+      var csv = document.createElement("button"), png = document.createElement("button");
+      csv.type = png.type = "button"; csv.textContent = "CSV"; png.textContent = "PNG"; bar.appendChild(csv); bar.appendChild(png);
+      csv.addEventListener("click", function () {
+        var q = function (t) { t = String(t); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+        var rows = [[spec.x_label || "label"].concat(spec.series.map(function (s) { return s.name; }))].concat(
+          spec.labels.map(function (l, i) { return [l].concat(spec.series.map(function (s) { return s.values[i]; })); }));
+        download(chartFile(spec, "csv"), URL.createObjectURL(new Blob([rows.map(function (r) { return r.map(q).join(","); }).join("\n") + "\n"], {type: "text/csv"})));
+      });
+      png.addEventListener("click", function () {
+        var out = document.createElement("canvas"); out.width = cv.width; out.height = cv.height;
+        var g = out.getContext("2d"); g.fillStyle = getComputedStyle(box).backgroundColor || "#fff"; g.fillRect(0, 0, out.width, out.height); g.drawImage(cv, 0, 0);
+        download(chartFile(spec, "png"), out.toDataURL("image/png"));
+      });
+    }
+    loadChartLib().then(function (Chart) { paint(Chart); controls(Chart); }).catch(function () { box.textContent = "Couldn't load the chart library."; });
   }
   async function askDirect(q, bot, t0) {
     var r = await fetch(api, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({question: q, history: history.slice(-cfg.history_turns)})});
@@ -1823,11 +1891,140 @@ DIRECT_AGENT_SYSTEM_PROMPT = (
     "answer from them. Use your tools when they don't, or when the question needs them: search_<name> tools for other "
     "knowledge bases, read_skill_file for the guide's reference files, <server>__<tool> tools for live data from connected "
     "services (see below for what each covers; report real numbers and the time window or filter you used), and make_chart "
-    "when asked to chart, plot or trend something (pass the records you fetched with time_field, group_field and bucket). "
+    "when asked to chart, plot or trend anything: fetch the data with the live tools (collect_pages for many pages), then pass "
+    "the result handles (r1, r2 ...) to make_chart with time_field + bucket or category_field; never copy records by hand. "
     "Be concise. Use Markdown: **bold**, `code`, fenced code blocks, tables, [title](url) links. Never invent APIs, config "
     "keys, function names or numbers; if nothing covers the question, say so. End with a \"Sources\" list linking every "
     "page, file, issue or pull request you used as [title](url) (other live data needs no link)."
 )
+
+
+CHART_HELPERS_JS = r"""// field paths: "created_at", "user.login", "labels.name" (an array of objects gives each value)
+function fieldValues(r, path) {
+  if (r && typeof r === "object" && !Array.isArray(r) && Object.prototype.hasOwnProperty.call(r, path)) {
+    const v = r[path];  // a flat "job.name" key, as in the trimmed records the page gets
+    return (Array.isArray(v) ? v : [v]).filter((x) => x !== undefined && x !== null && x !== "");
+  }
+  let vals = [r];
+  for (const k of String(path).split(".")) {
+    vals = vals.flatMap((v) => (v == null ? [] : Array.isArray(v) ? v.map((x) => x && x[k]) : [v[k]]));
+  }
+  return vals.flatMap((v) => (Array.isArray(v) ? v : [v])).filter((v) => v !== undefined && v !== null && v !== "");
+}
+function fieldValue(r, path) { const v = fieldValues(r, path); return v.length ? v[0] : undefined; }
+function floorBucket(d, bucket) {
+  const t = new Date(typeof d === "number" && d < 1e12 ? d * 1000 : d);
+  if (isNaN(t)) return null;
+  t.setUTCMinutes(0, 0, 0);
+  if (bucket !== "hour") t.setUTCHours(0);
+  if (bucket === "week") t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7));
+  if (bucket === "month") t.setUTCDate(1);
+  return t;
+}
+function nextBucket(k, bucket) {
+  const t = new Date(k);
+  if (bucket === "month") { t.setUTCMonth(t.getUTCMonth() + 1); return t.getTime(); }
+  return k + (bucket === "hour" ? 3600e3 : bucket === "week" ? 7 * 86400e3 : 86400e3);
+}
+function matches(r, where) {
+  return Object.entries(where || {}).every(([f, want]) => {
+    const got = fieldValues(r, f).map(String);
+    return Array.isArray(want) ? want.map(String).some((w) => got.includes(w)) : got.includes(String(want));
+  });
+}
+const amount = (r, valueField) => (valueField ? Number(fieldValue(r, valueField)) || 0 : 1);
+function bucketRecords(records, timeField, groupField, bucket, valueField, where, from, to) {
+  bucket = bucket || "day";
+  const counts = new Map(); let lo = null, hi = null;
+  const fromT = from ? new Date(from).getTime() : null, toT = to ? new Date(to).getTime() : null;
+  for (const r of records || []) {
+    if (!r || !matches(r, where)) continue;
+    const raw = fieldValue(r, timeField);
+    const at = new Date(typeof raw === "number" && raw < 1e12 ? raw * 1000 : raw).getTime();
+    if (isNaN(at) || (fromT !== null && at < fromT) || (toT !== null && at > toT)) continue;
+    const t = floorBucket(raw, bucket);
+    if (!t) continue;
+    const key = t.getTime();
+    for (const g of groupField ? (fieldValues(r, groupField).length ? fieldValues(r, groupField) : ["unknown"]) : [valueField || "count"]) {
+      if (!counts.has(String(g))) counts.set(String(g), new Map());
+      const m = counts.get(String(g));
+      m.set(key, (m.get(key) || 0) + amount(r, valueField));
+    }
+    lo = lo === null ? key : Math.min(lo, key); hi = hi === null ? key : Math.max(hi, key);
+  }
+  if (lo === null) return { labels: [], series: [] };
+  if (fromT !== null) lo = Math.min(lo, floorBucket(fromT, bucket).getTime());  // show the whole asked-for range,
+  if (toT !== null && toT <= Date.now()) hi = Math.max(hi, floorBucket(toT, bucket).getTime());  // empty periods as 0
+  const keys = []; for (let k = lo; k <= hi && keys.length < 500; k = nextBucket(k, bucket)) keys.push(k);
+  const fmt = (k) => new Date(k).toISOString().slice(0, bucket === "hour" ? 13 : bucket === "month" ? 7 : 10).replace("T", " ") + (bucket === "hour" ? ":00" : "");
+  let series = [...counts.entries()].map(([name, m]) => ({ name, values: keys.map((k) => m.get(k) || 0) }));
+  series.sort((a, b) => b.values.reduce((x, y) => x + y, 0) - a.values.reduce((x, y) => x + y, 0));
+  if (series.length > 12) {  // keep the 11 biggest groups, fold the rest into "other"
+    const other = { name: "other", values: keys.map((_, i) => series.slice(11).reduce((x, s) => x + s.values[i], 0)) };
+    series = series.slice(0, 11).concat([other]);
+  }
+  return { labels: keys.map(fmt), series };
+}
+function categoryCounts(records, categoryField, groupField, valueField, where, limit) {
+  const cats = new Map(), groups = new Set();
+  for (const r of records || []) {
+    if (!r || !matches(r, where)) continue;
+    const cs = fieldValues(r, categoryField); if (!cs.length) cs.push("unknown");
+    const gs = groupField ? (fieldValues(r, groupField).length ? fieldValues(r, groupField) : ["unknown"]) : [valueField || "count"];
+    for (const c of cs) for (const g of gs) {
+      if (!cats.has(String(c))) cats.set(String(c), new Map());
+      cats.get(String(c)).set(String(g), (cats.get(String(c)).get(String(g)) || 0) + amount(r, valueField));
+      groups.add(String(g));
+    }
+  }
+  const total = (m) => [...m.values()].reduce((x, y) => x + y, 0);
+  const labels = [...cats.keys()].sort((a, b) => total(cats.get(b)) - total(cats.get(a))).slice(0, limit || 25);
+  return { labels, series: [...groups].map((g) => ({ name: g, values: labels.map((c) => cats.get(c).get(g) || 0) })) };
+}
+
+// ---- what the page gets with a chart: the charted records, trimmed to the fields worth regrouping by
+const MAX_CHART_DATA_BYTES = 150000;
+function fieldStats(records) {
+  const stats = new Map();
+  const note = (p, v) => {
+    if (v === null || v === undefined || v === "" || typeof v === "object") return;
+    let s = stats.get(p); if (!s) stats.set(p, (s = { values: new Set(), n: 0, time: 0, num: 0, long: 0 }));
+    s.n++; if (s.values.size <= 200) s.values.add(String(v));
+    if (typeof v === "number") s.num++;
+    if (typeof v === "string" && v.length > 80) s.long++;
+    if ((typeof v === "string" && /^\d{4}-\d\d-\d\d/.test(v)) || (typeof v === "number" && v > 1e8 && /time|date|_at$|At$/.test(p))) s.time++;
+  };
+  for (const r of records.slice(0, 300)) for (const [k, v] of Object.entries(r)) {
+    if (Array.isArray(v)) v.slice(0, 20).forEach((x) => (x && typeof x === "object" ? Object.entries(x).forEach(([k2, v2]) => note(`${k}.${k2}`, v2)) : note(k, x)));
+    else if (v && typeof v === "object") Object.entries(v).forEach(([k2, v2]) => note(`${k}.${k2}`, v2));
+    else note(k, v);
+  }
+  return stats;
+}
+function chartData(records, view) {
+  if (!records.length || records.length > 20000) return null;
+  const stats = fieldStats(records), seen = Math.min(records.length, 300);
+  const time = [], category = [], number = [];
+  for (const [p, s] of stats) {
+    if (s.time >= s.n * 0.8) time.push(p);
+    else if (s.num >= s.n * 0.8) { if (!/(^|[._])(id|number|[a-z]*_id|[a-z]*Id)$/.test(p) && s.values.size > 1) number.push(p); }
+    else if (!s.long && s.values.size >= 2 && s.values.size <= 200 && s.n >= seen * 0.1) category.push(p);  // many values fold into "other"
+  }
+  const used = [view.x, view.group, view.value].filter(Boolean);
+  const pick = (list, n) => used.filter((f) => list.includes(f)).concat(list.filter((f) => !used.includes(f))).slice(0, n);
+  let fields = { time: pick(time, 4), category: pick(category, 10), number: pick(number, 4) };
+  for (const f of used) if (![...fields.time, ...fields.category, ...fields.number].includes(f)) (view.x_time && f === view.x ? fields.time : fields.category).push(f);
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const keys = [...fields.time, ...fields.category, ...fields.number];
+    const slim = records.map((r) => { const o = {}; for (const k of keys) { const v = fieldValues(r, k); if (v.length) o[k] = v.length > 1 ? v : v[0]; } return o; });
+    const data = { records: slim, fields, view };
+    if (JSON.stringify(data).length <= MAX_CHART_DATA_BYTES) return data;
+    const keep = (list, n) => list.filter((f) => used.includes(f)).concat(list.filter((f) => !used.includes(f)).slice(0, n));
+    fields = { time: keep(fields.time, 1 - Math.min(attempt, 1)), category: keep(fields.category, [5, 2, 0, 0][attempt]), number: keep(fields.number, [2, 0, 0, 0][attempt]) };
+  }
+  return null;
+}
+"""
 
 
 DIRECT_AGENT_JS = r"""// api/_agent.js -- written by the static_site component (chat backend direct, with agent tools). Claude's tool loop:
@@ -1882,31 +2079,48 @@ async function connectMcp(srv) {
 }
 
 // ---- charts: records -> zero-filled buckets, the same idea as report_tools_server's make_chart
-function floorBucket(d, bucket) {
-  const t = new Date(d);
-  if (isNaN(t)) return null;
-  t.setUTCMinutes(0, 0, 0);
-  if (bucket !== "hour") t.setUTCHours(0);
-  if (bucket === "week") t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7));
-  return t;
-}
-function bucketRecords(records, timeField, groupField, bucket) {
-  const step = bucket === "hour" ? 3600e3 : bucket === "week" ? 7 * 86400e3 : 86400e3;
-  const counts = new Map(); let lo = null, hi = null;
-  for (const r of records || []) {
-    const raw = r && r[timeField];
-    const t = floorBucket(typeof raw === "number" && raw < 1e12 ? raw * 1000 : raw, bucket);
-    if (!t) continue;
-    const g = groupField ? String(r[groupField] ?? "unknown") : "count";
-    const key = t.getTime();
-    if (!counts.has(g)) counts.set(g, new Map());
-    counts.get(g).set(key, (counts.get(g).get(key) || 0) + 1);
-    lo = lo === null ? key : Math.min(lo, key); hi = hi === null ? key : Math.max(hi, key);
+/*CHART_HELPERS*/
+// ---- tool results kept in this request (r1, r2 ...), so charts read data without it passing through the model
+function parseRecords(text) {
+  const docs = [];
+  try { docs.push(JSON.parse(text)); } catch (e) {
+    for (const part of String(text).split(/\n(?=[\[{])/)) { try { docs.push(JSON.parse(part)); } catch (e2) { /* not JSON */ } }
   }
-  if (lo === null) return { labels: [], series: [] };
-  const keys = []; for (let k = lo; k <= hi && keys.length < 500; k += step) keys.push(k);
-  const fmt = (k) => new Date(k).toISOString().slice(0, bucket === "hour" ? 13 : 10).replace("T", " ") + (bucket === "hour" ? ":00" : "");
-  return { labels: keys.map(fmt), series: [...counts.entries()].map(([name, m]) => ({ name, values: keys.map((k) => m.get(k) || 0) })) };
+  let best = null;
+  const visit = (v, depth) => {
+    if (Array.isArray(v)) {
+      if (v.length && v.every((x) => x && typeof x === "object" && !Array.isArray(x)) && (!best || v.length > best.length)) best = v;
+      if (depth < 4) v.slice(0, 3).forEach((x) => visit(x, depth + 1));
+    } else if (v && typeof v === "object" && depth < 4) Object.values(v).forEach((x) => visit(x, depth + 1));
+  };
+  docs.forEach((d) => visit(d, 0));
+  if (!best && docs.length === 1 && docs[0] && typeof docs[0] === "object" && !Array.isArray(docs[0])) best = [docs[0]];
+  return { records: best || [], docs };
+}
+function fieldList(records) {
+  const seen = new Map();
+  for (const r of records.slice(0, 50)) for (const [k, v] of Object.entries(r)) {
+    if (seen.has(k)) continue;
+    seen.set(k, v && typeof v === "object" && !Array.isArray(v) ? `${k}{${Object.keys(v).slice(0, 6).join(",")}}` : k);
+  }
+  return [...seen.values()].slice(0, 40).join(", ");
+}
+function recordKey(r) { const k = r.id ?? r.node_id ?? r.runId ?? r.run_id ?? r.number ?? r.key; return k === undefined ? null : String(k); }
+function findCursor(docs) {
+  // explicit next-cursor keys first; a plain "cursor" (what Dagster's GraphQL returns) only as a fallback
+  for (const pattern of [/^(next_?cursor|end_?cursor|next_?page_?token|after)$/i, /^cursor$/i]) {
+    let found = null;
+    const visit = (v, depth) => {
+      if (!v || typeof v !== "object" || depth > 4 || found !== null) return;
+      for (const [k, x] of Object.entries(v)) {
+        if (pattern.test(k) && (typeof x === "string" || typeof x === "number") && x !== "") { found = x; return; }
+      }
+      Object.values(v).forEach((x) => visit(x, depth + 1));
+    };
+    docs.forEach((d) => visit(d, 0));
+    if (found !== null) return found;
+  }
+  return null;
 }
 
 function toolDefs(mcpTools) {
@@ -1922,15 +2136,36 @@ function toolDefs(mcpTools) {
       input_schema: { type: "object", properties: { path: { type: "string", description: "A path from the list, e.g. references/assets/INDEX.md" } }, required: ["path"] } });
   }
   if (CFG.charts) {
-    defs.push({ name: "make_chart", description: "Draw a chart under the answer. Give EITHER labels + series, OR records (objects from another tool) " +
-      "with time_field (+ optional group_field) and bucket: records are counted per hour/day/week with empty buckets filled with 0.",
+    defs.push({ name: "make_chart", description: "Draw a chart under the answer from ANY tool's data. Best: results (the r1, r2 ... " +
+      "handles shown at the top of tool results; several pages are merged and de-duplicated) + time_field and bucket to count " +
+      "(or sum value_field) per hour/day/week/month with empty periods as 0, or + category_field to count per category " +
+      "(e.g. failures by job). group_field splits into series; where filters ({state: \"closed\"}). Field paths can be nested " +
+      "(user.login, labels.name). Or give labels + series you computed (e.g. from several search total_counts).",
       input_schema: { type: "object", properties: {
         kind: { type: "string", enum: ["line", "bar", "area", "pie"] }, title: { type: "string" },
         x_label: { type: "string" }, y_label: { type: "string" },
+        results: { type: "array", items: { type: "string" }, description: "Tool result handles, e.g. [\"r2\", \"r3\"]." },
+        time_field: { type: "string" }, bucket: { type: "string", enum: ["hour", "day", "week", "month"] },
+        category_field: { type: "string" }, group_field: { type: "string" }, value_field: { type: "string" },
+        where: { type: "object", description: "Keep records whose field equals this value (or one of a list)." },
+        from: { type: "string", description: "With time_field: drop records before this ISO date. Set it whenever the question names a period: list filters like GitHub's since often mean updated-since, not created-since." },
+        to: { type: "string", description: "With time_field: drop records after this ISO date." },
         labels: { type: "array", items: { type: "string" } },
         series: { type: "array", items: { type: "object", properties: { name: { type: "string" }, values: { type: "array", items: { type: "number" } } }, required: ["name", "values"] } },
-        records: { type: "array", items: { type: "object" } }, time_field: { type: "string" }, group_field: { type: "string" },
-        bucket: { type: "string", enum: ["hour", "day", "week"] } }, required: ["kind", "title"] } });
+        records: { type: "array", items: { type: "object" }, description: "Only for a few records you typed yourself; prefer results." } },
+        required: ["kind", "title"] } });
+  }
+  if (mcpTools.size) {
+    defs.push({ name: "collect_pages", description: "Call one of the live tools page after page and keep every page as ONE result " +
+      "handle, for charts or counts over many records (\"issues over the last 6 months\", \"failed runs this month\"). Pages are " +
+      "numbered (page_param, default page) or, if the tool returns a next cursor, followed by cursor (cursor_param). Stops at an " +
+      "empty page, a repeat, or max_pages. Ask for the biggest page size the tool allows (e.g. perPage: 100) and filter in the " +
+      "arguments (dates, state) so fewer pages are needed. The records stay on the server (you see a count, the " +
+      "field names and the first record), so don't narrow the fields returned: the page lets people regroup the chart by any field.",
+      input_schema: { type: "object", properties: {
+        tool: { type: "string", description: "A live tool's name, e.g. github__list_issues." },
+        arguments: { type: "object" }, page_param: { type: "string" }, cursor_param: { type: "string" },
+        max_pages: { type: "integer", minimum: 1, maximum: 30 } }, required: ["tool"] } });
   }
   for (const [name, { srv, tool: t }] of mcpTools) {
     defs.push({ name, description: (`${srv.label} (live${srv.read_only ? ", read-only" : ""}): ` + (t.description || t.name)).slice(0, 4000),
@@ -1960,6 +2195,15 @@ async function run({ claude, embed, retrieve, recordReceipt, passages, question,
   convo.push({ role: "user", content: `Documentation passages:\n\n${passages(hits)}\n\nQuestion: ${question}` });
   const receipts = [], used = [];
   let model = null;
+  const stored = new Map();  // "r1" -> {tool, records}
+  const keep = (tool, records) => { const id = "r" + (stored.size + 1); stored.set(id, { tool, records }); return id; };
+  const handleLine = (id, records) => `[result ${id}: ${records.length} record(s)` + (records.length ? `; fields: ${fieldList(records)}` : "") + "]\n";
+  const callMcp = async (m, args) => {
+    const r = await m.conn.client.callTool({ name: m.tool.name, arguments: args });
+    const text = (r.content || []).map((c) => (c.type === "text" ? c.text : JSON.stringify(c))).join("\n")
+      || JSON.stringify(r.structuredContent || {});
+    return { r, text };
+  };
   const runTool = async (block) => {
     const name = block.name, input = block.input || {};
     used.push(name);
@@ -1976,23 +2220,68 @@ async function run({ claude, embed, retrieve, recordReceipt, passages, question,
       const f = skill().files[String(input.path || "").replace(/^\.?\//, "")];
       return f ? { text: f } : { error: true, text: "No such file. Use one of the listed paths." };
     }
+    if (name === "collect_pages") {
+      const m = mcpTools.get(String(input.tool || ""));
+      if (!m) return { error: true, text: `collect_pages: ${input.tool} is not one of the live tools.` };
+      const maxPages = Math.min(Math.max(Number(input.max_pages) || 10, 1), 30);
+      const pageParam = input.page_param || "page", cursorParam = input.cursor_param || null;
+      const all = [], seen = new Set();
+      let cursor = null, pages = 0, stop = "max_pages";
+      for (let p = 1; p <= maxPages; p++) {
+        send({ type: "tool", label: `Collecting from ${m.srv.label}… page ${p}` });
+        const args = { ...(input.arguments || {}) };
+        if (cursorParam) { if (cursor !== null) args[cursorParam] = cursor; } else args[pageParam] = p;
+        const { r, text } = await callMcp(m, args);
+        if (r.isError) { if (p === 1) return { error: true, text: clip(text) }; stop = "error on page " + p; break; }
+        const { records, docs } = parseRecords(text);
+        pages++;
+        let fresh = 0;
+        for (const rec of records) { const k = recordKey(rec); if (k !== null && seen.has(k)) continue; if (k !== null) seen.add(k); all.push(rec); fresh++; }
+        if (!records.length || !fresh) { stop = records.length ? "repeated page" : "empty page"; break; }
+        if (cursorParam) { const next = findCursor(docs); if (next === null || next === cursor) { stop = "no next cursor"; break; } cursor = next; }
+      }
+      const id = keep(m.tool.name, all);
+      return { text: handleLine(id, all) + `Collected ${all.length} record(s) from ${pages} page(s) of ${input.tool} (stopped: ${stop}). ` +
+                     `Use make_chart with results ["${id}"]` + (all.length ? `. First record: ${clip(JSON.stringify(all[0])).slice(0, 1500)}` : "") };
+    }
     if (name === "make_chart") {
       let labels = input.labels || [], series = input.series || [];
-      if (Array.isArray(input.records) && input.time_field) {
-        ({ labels, series } = bucketRecords(input.records, input.time_field, input.group_field, input.bucket || "day"));
+      let records = Array.isArray(input.records) ? input.records : null;
+      if (Array.isArray(input.results) && input.results.length) {
+        const missing = input.results.filter((id) => !stored.has(id));
+        if (missing.length) return { error: true, text: `Unknown result handle(s): ${missing.join(", ")}. Known: ${[...stored.keys()].join(", ") || "none"}.` };
+        const seen = new Set(); records = [];
+        for (const id of input.results) for (const rec of stored.get(id).records) {
+          const k = recordKey(rec); if (k !== null && seen.has(k)) continue; if (k !== null) seen.add(k); records.push(rec);
+        }
       }
-      if (!labels.length || !series.length) return { error: true, text: "No data to chart: pass labels+series or records+time_field." };
+      let data = null;
+      if (records && (input.time_field || input.category_field)) {
+        const view = { x: input.time_field || input.category_field, x_time: !!input.time_field, bucket: input.bucket || "day",
+                       group: input.group_field || "", value: input.value_field || "", from: input.from || "", to: input.to || "" };
+        try { data = chartData(records.filter((r) => r && matches(r, input.where)), view); } catch (e) { data = null; }
+      }
+      if (records && input.time_field) {
+        ({ labels, series } = bucketRecords(records, input.time_field, input.group_field, input.bucket || "day", input.value_field, input.where, input.from, input.to));
+      } else if (records && input.category_field) {
+        ({ labels, series } = categoryCounts(records, input.category_field, input.group_field, input.value_field, input.where));
+      } else if (records) {
+        return { error: true, text: "make_chart: give time_field (with bucket) or category_field to chart these records." };
+      }
+      if (!labels.length || !series.length) return { error: true, text: "No data to chart: no records had that field. " +
+        (records && records.length ? `Fields available: ${fieldList(records)}` : "Pass results, or labels + series.") };
       send({ type: "chart", spec: { kind: input.kind || "line", title: String(input.title || ""), x_label: input.x_label || "",
-                                    y_label: input.y_label || "", labels, series } });
+                                    y_label: input.y_label || "", labels, series, ...(data ? { data } : {}) } });
       return { text: `Chart drawn under the answer (${series.length} series, ${labels.length} points: ` +
                      series.map((s) => `${s.name} total ${s.values.reduce((a, b) => a + (Number(b) || 0), 0)}`).join("; ") + ")." };
     }
     const m = mcpTools.get(name);
     if (m) {
       send({ type: "tool", label: `Checking ${m.srv.label}…` });
-      const r = await m.conn.client.callTool({ name: m.tool.name, arguments: input });
-      const text = (r.content || []).map((c) => (c.type === "text" ? c.text : JSON.stringify(c))).join("\n");
-      return { error: !!r.isError, text: text || JSON.stringify(r.structuredContent || {}) };
+      const { r, text } = await callMcp(m, input);
+      if (r.isError) return { error: true, text };
+      const { records } = parseRecords(text);
+      return { text: (CFG.charts && records.length ? handleLine(keep(m.tool.name, records), records) : "") + text };
     }
     return { error: true, text: `unknown tool ${name}` };
   };
@@ -2027,8 +2316,9 @@ async function run({ claude, embed, retrieve, recordReceipt, passages, question,
   return { model, receipts, tools: used };
 }
 
-module.exports = { run, bucketRecords, readOnly, connectMcp, expandHeaders };
+module.exports = { run, bucketRecords, categoryCounts, chartData, parseRecords, findCursor, fieldValues, readOnly, connectMcp, expandHeaders };
 """
+DIRECT_AGENT_JS = DIRECT_AGENT_JS.replace("/*CHART_HELPERS*/\n", CHART_HELPERS_JS)
 
 
 DIRECT_SHARE_JS = r"""// api/share.js -- written by the static_site component (site_type: chat, backend: direct, share_links).

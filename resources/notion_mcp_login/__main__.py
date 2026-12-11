@@ -39,7 +39,26 @@ import webbrowser
 from typing import Any, Dict, Optional, Tuple
 
 # BEGIN notion mcp oauth (inlined per component; keep copies identical — see tests/test_notion_mcp_oauth_drift.py)
-import fcntl as _nmo_fcntl  # noqa: E402,F401
+try:
+    import fcntl as _nmo_fcntl  # noqa: E402,F401
+except ImportError:  # Windows has no fcntl: the same blocking flock() on one byte of the lock file, through msvcrt
+    import msvcrt as _nmo_msvcrt  # noqa: E402
+
+    class _nmo_fcntl:  # noqa: N801
+        LOCK_EX, LOCK_UN = 2, 8
+
+        @staticmethod
+        def flock(fd, op):
+            _nmo_os.lseek(fd, 0, 0)
+            if op == _nmo_fcntl.LOCK_UN:
+                _nmo_msvcrt.locking(fd, _nmo_msvcrt.LK_UNLCK, 1)
+                return
+            while True:  # LK_LOCK gives up after about 10 s; keep waiting, as flock(LOCK_EX) does
+                try:
+                    _nmo_msvcrt.locking(fd, _nmo_msvcrt.LK_LOCK, 1)
+                    return
+                except OSError:
+                    pass
 import json as _nmo_json  # noqa: E402,F401
 import os as _nmo_os  # noqa: E402,F401
 import re as _nmo_re  # noqa: E402,F401

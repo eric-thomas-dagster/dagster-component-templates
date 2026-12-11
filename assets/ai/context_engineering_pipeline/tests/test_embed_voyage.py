@@ -1,3 +1,4 @@
+import pytest
 """embed provider='voyage' calls Voyage's REST API directly (no SDK): chunks go up as input_type
 'document' in batches, come back reordered by index, and the search servers embed questions as
 input_type 'query' with the same model. Fakes only urllib's urlopen."""
@@ -40,7 +41,7 @@ def test_pipeline_embed_op_uses_voyage_documents(monkeypatch):
     assert [c[0] for c in calls] == ["https://api.voyageai.com/v1/embeddings"] * 2
     assert calls[0][1] == "Bearer vk-test"
     assert calls[0][2] == {"input": ["x", "yy"], "model": "voyage-4", "input_type": "document", "output_dimension": 512}
-    assert out["embedding"].tolist() == [[1.0, 0.0], [2.0, 1.0], [3.0, 0.0]]
+    assert [list(map(float, v)) for v in out["embedding"]] == [[1.0, 0.0], [2.0, 1.0], [3.0, 0.0]]  # float32 arrays
     assert out["embedding_model"].iloc[0] == "voyage-4"
     assert out.attrs["embedding_stats"]["embedding_tokens"] == 14
 

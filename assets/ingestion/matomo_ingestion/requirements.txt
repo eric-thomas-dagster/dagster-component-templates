@@ -1,2 +1,2 @@
-dlt[matomo]>=0.4.0
+dlt[matomo,duckdb]>=0.4.0
 pandas>=1.5.0

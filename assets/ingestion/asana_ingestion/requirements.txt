@@ -1,2 +1,2 @@
-dlt[asana]>=0.4.0
+dlt[asana,duckdb]>=0.4.0
 pandas>=1.5.0

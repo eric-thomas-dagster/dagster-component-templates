@@ -1,2 +1,2 @@
-dlt[jira]>=0.4.0
+dlt[jira,duckdb]>=0.4.0
 pandas>=1.5.0

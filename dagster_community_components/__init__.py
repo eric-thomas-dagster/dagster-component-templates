@@ -1695,6 +1695,7 @@ _CLASS_PATHS: dict[str, str] = {
     "VictoriaMetricsResourceComponent": "resources/victoriametrics_resource/component.py",
     "VictoriaMetricsSnapshotJobComponent": "jobs/victoriametrics_snapshot_job/component.py",
     "VideoAudioExtractAssetComponent": "assets/transforms/video_audio_extract_asset/component.py",
+    "VideoComposeComponent": "assets/transforms/video_compose/component.py",
     "VideoFrameExtractAssetComponent": "assets/transforms/video_frame_extract_asset/component.py",
     "VideoMetadataExtractorComponent": "assets/transforms/video_metadata_extractor/component.py",
     "VideoSceneSummarizerComponent": "assets/ai/video_scene_summarizer/component.py",

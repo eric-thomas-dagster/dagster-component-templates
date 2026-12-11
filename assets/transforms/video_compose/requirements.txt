@@ -1,0 +1,4 @@
+dagster>=1.8.0
+pandas>=1.5.0
+pillow>=10.1
+imageio-ffmpeg>=0.5  # bundles a static ffmpeg, so Dagster+ Serverless needs no system install

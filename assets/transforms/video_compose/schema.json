@@ -1,0 +1,192 @@
+{
+  "name": "Video Compose",
+  "component_type": "dagster_community_components.VideoComposeComponent",
+  "description": "Join per-scene clips (e.g. veo_video_generation), voice-overs (e.g. litellm_text_to_speech) and captions into one H.264/AAC MP4 with ffmpeg, plus an index.html that plays it and lists the storyboard. Each scene is scaled and cropped to 9:16, 16:9 or 1:1, its narration laid over it (holding the last frame if the narration runs long) and its caption burned in with Pillow, so no font file is needed. Returns {output_dir, files, video_path}, the shape static_site_publish takes, so the page can go straight to GitHub Pages. ffmpeg comes from PATH or imageio-ffmpeg's bundled binary, so it works on Dagster+ Serverless.",
+  "summary": "Stitch clips + voice-over + captions into one MP4 and a publishable page.",
+  "category": "transforms",
+  "icon": "Film",
+  "tags": [
+    "video",
+    "ffmpeg",
+    "video editing",
+    "voice-over",
+    "captions",
+    "social",
+    "marketing",
+    "publishing"
+  ],
+  "x-dagster-io": {
+    "inputs": {
+      "type": "dataframe",
+      "required": true,
+      "description": "One row per scene with a clip path; optional audio path and caption columns (or a second asset with the voice-over rows)"
+    },
+    "outputs": {
+      "type": "dict",
+      "description": "{output_dir, files, video_path, duration_seconds, scenes} for static_site_publish"
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Output asset name.",
+      "required": true
+    },
+    "upstream_asset_key": {
+      "type": "string",
+      "label": "Upstream Asset Key",
+      "description": "One row per scene with a clip path (e.g. veo_video_generation's output).",
+      "required": true
+    },
+    "video_column": {
+      "type": "string",
+      "label": "Video Column",
+      "description": "Column with each scene's clip path. Rows without a clip are skipped.",
+      "required": false,
+      "default": "video_path"
+    },
+    "audio_asset_key": {
+      "type": "string",
+      "label": "Audio Asset Key",
+      "description": "Optional second asset with the voice-over rows (e.g. litellm_text_to_speech), joined to the scenes by position.",
+      "required": false
+    },
+    "audio_column": {
+      "type": "string",
+      "label": "Audio Column",
+      "description": "Column with each scene's voice-over path (in upstream or audio_asset_key). Missing files mean a silent scene.",
+      "required": false,
+      "default": "audio_path"
+    },
+    "caption_column": {
+      "type": "string",
+      "label": "Caption Column",
+      "description": "Column with the on-screen caption per scene (leave unset for none).",
+      "required": false
+    },
+    "order_column": {
+      "type": "string",
+      "label": "Order Column",
+      "description": "Sort scenes by this column (default: row order).",
+      "required": false
+    },
+    "aspect_ratio": {
+      "type": "string",
+      "label": "Aspect Ratio",
+      "description": "Output frame: 9:16 is 720x1280, 16:9 is 1280x720, 1:1 is 1080x1080.",
+      "required": false,
+      "enum": [
+        "9:16",
+        "16:9",
+        "1:1"
+      ],
+      "default": "9:16"
+    },
+    "fps": {
+      "type": "integer",
+      "label": "Fps",
+      "description": "Output frame rate.",
+      "required": false,
+      "default": 30
+    },
+    "extend_to_audio": {
+      "type": "boolean",
+      "label": "Extend To Audio",
+      "description": "Hold a clip's last frame when its narration runs longer than the clip.",
+      "required": false,
+      "default": true
+    },
+    "tail_seconds": {
+      "type": "number",
+      "label": "Tail Seconds",
+      "description": "Silence after each scene's narration before the next scene.",
+      "required": false,
+      "default": 0.4
+    },
+    "caption_position": {
+      "type": "string",
+      "label": "Caption Position",
+      "description": "Where captions sit.",
+      "required": false,
+      "enum": [
+        "bottom",
+        "top",
+        "center"
+      ],
+      "default": "bottom"
+    },
+    "caption_font_size": {
+      "type": "integer",
+      "label": "Caption Font Size",
+      "description": "Caption size in pixels at the output resolution.",
+      "required": false,
+      "default": 44
+    },
+    "keep_clip_audio": {
+      "type": "boolean",
+      "label": "Keep Clip Audio",
+      "description": "Mix the clip's own soundtrack under the narration (most generated clips are silent or off-topic).",
+      "required": false,
+      "default": false
+    },
+    "output_dir": {
+      "type": "string",
+      "label": "Output Dir",
+      "description": "Folder for the video, index.html and storyboard.json.",
+      "required": true
+    },
+    "video_filename": {
+      "type": "string",
+      "label": "Video Filename",
+      "description": "Name of the joined MP4 in output_dir.",
+      "required": false,
+      "default": "video.mp4"
+    },
+    "title": {
+      "type": "string",
+      "label": "Title",
+      "description": "Page title (also shown above the video).",
+      "required": false,
+      "default": "Video"
+    },
+    "subtitle": {
+      "type": "string",
+      "label": "Subtitle",
+      "description": "Line under the title, e.g. the week covered.",
+      "required": false
+    },
+    "write_page": {
+      "type": "boolean",
+      "label": "Write Page",
+      "description": "Write index.html (video player + storyboard) next to the MP4.",
+      "required": false,
+      "default": true
+    },
+    "keep_history": {
+      "type": "boolean",
+      "label": "Keep History",
+      "description": "Also copy the MP4 to archive/<date>.mp4 so past videos stay published.",
+      "required": false,
+      "default": true
+    },
+    "ffmpeg_path": {
+      "type": "string",
+      "label": "Ffmpeg Path",
+      "description": "ffmpeg binary (default: PATH, then imageio-ffmpeg's bundled binary).",
+      "required": false
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Asset group name.",
+      "required": false
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false
+    }
+  }
+}

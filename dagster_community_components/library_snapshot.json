@@ -544844,6 +544844,1020 @@
           "title": "ChatConfig",
           "type": "object"
         },
+        "DashboardConfig": {
+          "additionalProperties": false,
+          "properties": {
+            "cross_filter": {
+              "default": true,
+              "description": "Clicking a bar, slice or table row filters the other tiles by it.",
+              "title": "Cross Filter",
+              "type": "boolean"
+            },
+            "currency": {
+              "default": "USD",
+              "description": "Currency for format: currency.",
+              "title": "Currency",
+              "type": "string"
+            },
+            "default_range": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Date range when the page opens, e.g. 30d, 12w, 6m, 1y (default: all).",
+              "title": "Default Range"
+            },
+            "filters": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/DashboardFilter"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Filter bar: each applies to every tile.",
+              "title": "Filters"
+            },
+            "max_rows": {
+              "default": 200000,
+              "description": "Most rows written into the page; pre-aggregate upstream for more.",
+              "title": "Max Rows",
+              "type": "integer"
+            },
+            "tiles": {
+              "description": "The tiles, laid out left to right in a 4-column grid.",
+              "items": {
+                "$ref": "#/$defs/DashboardTile"
+              },
+              "title": "Tiles",
+              "type": "array"
+            },
+            "time_column": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "The dashboard's date column: adds a date-range filter (presets and custom) and is what clicking a time bucket narrows to.",
+              "title": "Time Column"
+            }
+          },
+          "required": [
+            "tiles"
+          ],
+          "title": "DashboardConfig",
+          "type": "object"
+        },
+        "DashboardFilter": {
+          "additionalProperties": false,
+          "properties": {
+            "column": {
+              "description": "Column to filter on.",
+              "title": "Column",
+              "type": "string"
+            },
+            "label": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Label in the filter bar (default: the column name).",
+              "title": "Label"
+            },
+            "type": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "multiselect",
+                    "select",
+                    "date_range",
+                    "range",
+                    "search"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Default: date_range for time columns, range for numbers, multiselect otherwise.",
+              "title": "Type"
+            }
+          },
+          "required": [
+            "column"
+          ],
+          "title": "DashboardFilter",
+          "type": "object"
+        },
+        "DashboardTile": {
+          "additionalProperties": false,
+          "properties": {
+            "agg": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "count",
+                    "count_distinct",
+                    "sum",
+                    "avg",
+                    "min",
+                    "max"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "How to aggregate `value` (default sum when value is set, else count).",
+              "title": "Agg"
+            },
+            "agg2": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "count",
+                    "count_distinct",
+                    "sum",
+                    "avg",
+                    "min",
+                    "max"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "How to aggregate value2 (sum); bullet: goal_value.",
+              "title": "Agg2"
+            },
+            "bands": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "gauge / bullet: thresholds for the colored or shaded ranges, e.g. [0.5, 0.8]. windrose: bins for a numeric group, e.g. speeds [2, 5, 10].",
+              "title": "Bands"
+            },
+            "bin_width": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "histogram: exact bin width (instead of bins).",
+              "title": "Bin Width"
+            },
+            "bins": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "histogram: about how many bins (auto by default).",
+              "title": "Bins"
+            },
+            "bucket": {
+              "default": "day",
+              "description": "Period for a time x axis (and number trends). weekday, hour_of_day and month_of_year fold time into a repeating category, e.g. runs by hour of day.",
+              "enum": [
+                "hour",
+                "day",
+                "week",
+                "month",
+                "weekday",
+                "hour_of_day",
+                "month_of_year"
+              ],
+              "title": "Bucket",
+              "type": "string"
+            },
+            "close": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "candlestick: close column.",
+              "title": "Close"
+            },
+            "cols": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "pivot: columns across the top (one or more levels).",
+              "title": "Cols"
+            },
+            "columns": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "table: columns to show; map: columns in each point's popup.",
+              "title": "Columns"
+            },
+            "cycle": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "day",
+                    "week",
+                    "year"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "spiral: one turn per day, week (default) or year.",
+              "title": "Cycle"
+            },
+            "description": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "A line under the tile title.",
+              "title": "Description"
+            },
+            "donut": {
+              "default": false,
+              "description": "pie: a donut (ring) instead of a full pie.",
+              "title": "Donut",
+              "type": "boolean"
+            },
+            "end": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "gantt: end column (x is the start; y labels the row, e.g. a task or room).",
+              "title": "End"
+            },
+            "facet": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "line / bar / area: small multiples, one mini chart per value of this column (12 at most) on a shared scale.",
+              "title": "Facet"
+            },
+            "format": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "number",
+                    "compact",
+                    "percent",
+                    "currency",
+                    "duration"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "How numbers read: percent expects a ratio (0.42), duration expects seconds.",
+              "title": "Format"
+            },
+            "format2": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "number",
+                    "compact",
+                    "percent",
+                    "currency",
+                    "duration"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Number format of the right-hand axis.",
+              "title": "Format2"
+            },
+            "geo_key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "map choropleth: GeoJSON property to match region against (default: any name or code property).",
+              "title": "Geo Key"
+            },
+            "geojson": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "map choropleth: region shapes: world (countries, the default), us_states, or an https URL of a GeoJSON file.",
+              "title": "Geojson"
+            },
+            "goal": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "bullet: one goal for every bar.",
+              "title": "Goal"
+            },
+            "goal_value": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "bullet: a column whose aggregate (agg2) is each bar's goal.",
+              "title": "Goal Value"
+            },
+            "group": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Split into one series per value of this column (12 at most; the rest is 'other').",
+              "title": "Group"
+            },
+            "height": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "s",
+                    "m",
+                    "l"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Tile height (default m; s for number tiles).",
+              "title": "Height"
+            },
+            "high": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "candlestick: high column.",
+              "title": "High"
+            },
+            "horizontal": {
+              "default": false,
+              "description": "bar: horizontal bars (long category names read better).",
+              "title": "Horizontal",
+              "type": "boolean"
+            },
+            "invert": {
+              "default": false,
+              "description": "gauge / bullet: lower is better (green at the low end; under the goal is good).",
+              "title": "Invert",
+              "type": "boolean"
+            },
+            "item": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "venn (without sets): the item id column; x names each row's set.",
+              "title": "Item"
+            },
+            "kind": {
+              "default": "bar",
+              "description": "line / bar / area / pie; scatter or bubble (x, y, size); heatmap (x by y); number (one big value); table; pivot (rows x cols); map (points, clusters, heat or shaded regions); sankey (flows along path); graph (network) or chord (source -> target); tree, treemap or sunburst (levels in path); rose (nightingale); polar (radial bars); radar (spokes = x or columns); gauge; bullet (actual vs goal); spiral (time wound per cycle); windrose (direction x, stacked by group); venn (sets); gantt (x start, end, y row); fan (percentile bands over time, or lower/upper columns); histogram / density (of value); box / violin (value, compared across x); candlestick (open/high/low/close, or value, per period); stream (time x split by group); waterfall (running total across x); funnel (stages in x); waffle (100 squares); marimekko (x widths, group shares); parallel (coordinates over columns); arc (source -> target on a line); org (item and parent).",
+              "enum": [
+                "line",
+                "bar",
+                "area",
+                "pie",
+                "scatter",
+                "bubble",
+                "heatmap",
+                "number",
+                "table",
+                "pivot",
+                "map",
+                "sankey",
+                "graph",
+                "chord",
+                "tree",
+                "treemap",
+                "sunburst",
+                "rose",
+                "polar",
+                "radar",
+                "gauge",
+                "bullet",
+                "spiral",
+                "windrose",
+                "venn",
+                "gantt",
+                "fan",
+                "histogram",
+                "density",
+                "box",
+                "violin",
+                "candlestick",
+                "stream",
+                "waterfall",
+                "funnel",
+                "waffle",
+                "marimekko",
+                "parallel",
+                "arc",
+                "org"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "label2": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Legend name of the value2 line.",
+              "title": "Label2"
+            },
+            "lat": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "map: latitude column.",
+              "title": "Lat"
+            },
+            "lat2": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "map flows: latitude each row goes to (lat/lon is where it starts).",
+              "title": "Lat2"
+            },
+            "limit": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Categories shown (25), table rows (100) or map points (5000).",
+              "title": "Limit"
+            },
+            "lon": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "map: longitude column.",
+              "title": "Lon"
+            },
+            "lon2": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "map flows: longitude each row goes to.",
+              "title": "Lon2"
+            },
+            "low": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "candlestick: low column.",
+              "title": "Low"
+            },
+            "lower": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "fan: lower bound column (with upper; value is the middle). Unset: bands are the 10/25/75/90th percentiles of value per period.",
+              "title": "Lower"
+            },
+            "map_style": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "points",
+                    "cluster",
+                    "heat",
+                    "choropleth",
+                    "flows"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "map: points (default), cluster (grouped markers), heat (a heat layer weighted by value) or choropleth (regions shaded by value; needs region) or flows (lines from lat/lon to lat2/lon2). size sizes the points (a bubble map).",
+              "title": "Map Style"
+            },
+            "max": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "gauge: the dial's high end (1 for percent, else a bit above the value).",
+              "title": "Max"
+            },
+            "min": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "gauge: the dial's low end (0).",
+              "title": "Min"
+            },
+            "open": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "candlestick: open column (with high, low, close). Unset: candles come from value.",
+              "title": "Open"
+            },
+            "parent": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "org: the column naming each item's parent (empty at the top).",
+              "title": "Parent"
+            },
+            "path": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "sankey: the stages a row flows through, e.g. [region, job, status]. tree / treemap / sunburst: the levels, e.g. [team, job].",
+              "title": "Path"
+            },
+            "region": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "map choropleth: column naming each row's region (country name or ISO code, US state name...).",
+              "title": "Region"
+            },
+            "rows": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "pivot: columns down the side (one or more levels).",
+              "title": "Rows"
+            },
+            "sets": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "venn: 2-3 true/false columns, one per set.",
+              "title": "Sets"
+            },
+            "size": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "bubble: numeric column for the bubble size.",
+              "title": "Size"
+            },
+            "sort": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Category / table order (default: biggest first).",
+              "title": "Sort"
+            },
+            "sort_by": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "table without x: column to sort raw rows by.",
+              "title": "Sort By"
+            },
+            "source": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "graph / chord (and sankey): the from column of each connection.",
+              "title": "Source"
+            },
+            "stacked": {
+              "default": false,
+              "description": "bar/area: stack the series.",
+              "title": "Stacked",
+              "type": "boolean"
+            },
+            "subtitle": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "number: a small line under the value.",
+              "title": "Subtitle"
+            },
+            "tab": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Put the tile on this tab. Tiles with a tab name show on that tab, tiles without one on every tab (a KPI row, say). Filters apply across tabs.",
+              "title": "Tab"
+            },
+            "target": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "graph / chord (and sankey): the to column of each connection.",
+              "title": "Target"
+            },
+            "title": {
+              "description": "Tile heading.",
+              "title": "Title",
+              "type": "string"
+            },
+            "totals": {
+              "default": true,
+              "description": "pivot: show row and column totals.",
+              "title": "Totals",
+              "type": "boolean"
+            },
+            "trend": {
+              "default": false,
+              "description": "number: a sparkline of the value over the dashboard's time_column.",
+              "title": "Trend",
+              "type": "boolean"
+            },
+            "upper": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "fan: upper bound column.",
+              "title": "Upper"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Column to aggregate. Unset: count rows.",
+              "title": "Value"
+            },
+            "value2": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "line / bar / area: a second measure, drawn as a line on a right-hand axis.",
+              "title": "Value2"
+            },
+            "where": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "This tile only: keep rows whose column equals a value or one of a list, e.g. {status: FAILURE} or {job: [etl, dbt_build]}.",
+              "title": "Where"
+            },
+            "width": {
+              "default": 2,
+              "description": "Width in quarters of the page (1-4).",
+              "title": "Width",
+              "type": "integer"
+            },
+            "x": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Column on the x axis: a time column (bucketed by `bucket`) or a category. table: group rows by it (leave unset for raw rows).",
+              "title": "X"
+            },
+            "y": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "scatter / bubble: numeric y column. heatmap: the vertical category.",
+              "title": "Y"
+            },
+            "y_bucket": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "hour",
+                    "day",
+                    "week",
+                    "month",
+                    "weekday",
+                    "hour_of_day",
+                    "month_of_year"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "heatmap: period for a time y column, e.g. weekday with x bucketed by hour_of_day.",
+              "title": "Y Bucket"
+            }
+          },
+          "required": [
+            "title"
+          ],
+          "title": "DashboardTile",
+          "type": "object"
+        },
         "DirectChatConfig": {
           "additionalProperties": false,
           "description": "backend direct: the page's function answers by itself, in seconds: embed the question (OpenAI), search the pgvector\ntable context_engineering_pipeline writes (skipping feedback_quarantined chunks), and stream Claude's cited answer.",
@@ -544871,7 +545885,7 @@
                 }
               ],
               "default": null,
-              "description": "Agent tools: read-only Dagster+ MCP tools for live questions (runs, failures, assets, freshness)."
+              "description": "Agent tools: read-only Dagster+ MCP tools for live questions (runs, failures, assets, freshness). Shorthand for an mcp_servers entry named dagster_plus."
             },
             "db_url_env_var": {
               "default": "KB_DATABASE_URL",
@@ -544947,6 +545961,22 @@
               "description": "Agent tools: most Claude turns per question.",
               "title": "Max Tool Turns",
               "type": "integer"
+            },
+            "mcp_servers": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/DirectMcpServer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Agent tools: any remote MCP servers (APIs, SaaS, your own services), read-only by default: tools appear as <name>__<tool>.",
+              "title": "Mcp Servers"
             },
             "model": {
               "default": "claude-opus-5-5",
@@ -545160,6 +546190,92 @@
           "title": "DirectKnowledgeBase",
           "type": "object"
         },
+        "DirectMcpServer": {
+          "additionalProperties": false,
+          "description": "backend direct: any remote MCP server (streamable HTTP) whose tools Claude may call, e.g. GitHub's\nhttps://api.githubcopilot.com/mcp/x/pull_requests/readonly. Same shape as the agent components' http mcp_servers.",
+          "properties": {
+            "allow": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Extra tool-name patterns (fnmatch) to expose when read_only.",
+              "title": "Allow"
+            },
+            "headers": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "HTTP headers sent to the server. Put secrets in env vars: ${ENV_VAR} is replaced on the host at request time, e.g. Authorization: \"Bearer ${GITHUB_TOKEN}\". Set the env var on the host (static_site_publish vercel_env).",
+              "title": "Headers"
+            },
+            "instructions": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "When Claude should use these tools (goes in the system prompt).",
+              "title": "Instructions"
+            },
+            "label": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Shown on the page while a tool runs (\"Checking <label>\u2026\"). Default: the name.",
+              "title": "Label"
+            },
+            "name": {
+              "description": "Short name: tools are exposed as <name>__<tool>. Lowercase letters, digits, underscore.",
+              "title": "Name",
+              "type": "string"
+            },
+            "read_only": {
+              "default": true,
+              "description": "Expose only read tools: ones the server marks readOnlyHint or whose names start with list/get/search/describe/find/query/count/fetch/show/read; anything that launches, cancels, edits or deletes is never exposed. Anyone who can open the page can use these tools: keep this on for public pages and give the server a read-only token.",
+              "title": "Read Only",
+              "type": "boolean"
+            },
+            "url": {
+              "description": "https:// URL of the MCP server (streamable HTTP).",
+              "title": "Url",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "url"
+          ],
+          "title": "DirectMcpServer",
+          "type": "object"
+        },
         "DirectReceiptsConfig": {
           "additionalProperties": false,
           "description": "backend direct: where each answer's retrieval receipt and its thumbs-up/down go (the receipt tables a\nknowledge_search_server / context_receipt_store with backend: sql use, so context_engineering_pipeline's receipts: learns from them).",
@@ -545308,6 +546424,21 @@
           ],
           "default": null,
           "title": "Custom Css"
+        },
+        "dashboard": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DashboardConfig"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dashboard"
         },
         "description": {
           "anyOf": [
@@ -545526,7 +546657,8 @@
                 "landing",
                 "changelog",
                 "map",
-                "chat"
+                "chat",
+                "dashboard"
               ],
               "type": "string"
             },
@@ -545534,7 +546666,7 @@
               "type": "string"
             }
           ],
-          "description": "blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS), map (Leaflet) or chat (a chat page whose api/ask function launches a Dagster run per question; host on Vercel).",
+          "description": "blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS), map (Leaflet), chat (a chat page whose api/ask function launches a Dagster run per question; host on Vercel) or dashboard (tiles, a filter bar and cross-filtering over the upstream rows, all in the browser).",
           "title": "Site Type"
         },
         "sort_by": {
@@ -545659,6 +546791,7 @@
         "upstream_asset_key",
         "content_asset_key",
         "chat",
+        "dashboard",
         "columns",
         "site_title",
         "tagline",

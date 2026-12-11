@@ -1,7 +1,7 @@
 {
   "name": "Static Site",
   "component_type": "dagster_community_components.StaticSiteComponent",
-  "description": "Build a small, good-looking static WEBSITE from data with the same design every run: a blog / newsletter (index, post pages, RSS, archive that grows run to run), a searchable and filterable directory or leaderboard (cards, chips, sort, ranks, optional detail pages), a landing page (hero, stats, features, testimonials, FAQ, call to action, and a sign-up / registration form posting to a form endpoint you own), a changelog (typed changes, RSS) or a map (Leaflet + OpenStreetMap with a side list). Content comes from DataFrame rows (map columns) and/or an agent-written document; styled with theme/auto/toggle, accent, colors, font and CSS, or your own template via template_url. Writes index.html, pages, feed.xml, sitemap.xml and data.json; pair with static_site_publish to host it.",
+  "description": "Build a small, good-looking static WEBSITE from data with the same design every run: a blog / newsletter (index, post pages, RSS, archive that grows run to run), a searchable and filterable directory or leaderboard (cards, chips, sort, ranks, optional detail pages), a landing page (hero, stats, features, testimonials, FAQ, call to action, and a sign-up / registration form posting to a form endpoint you own), a changelog (typed changes, RSS), a map (Leaflet + OpenStreetMap with a side list) or an interactive dashboard (40 chart types, pivot tables, maps, tabs, filters and cross-filtering). Content comes from DataFrame rows (map columns) and/or an agent-written document; styled with theme/auto/toggle, accent, colors, font and CSS, or your own template via template_url. Writes index.html, pages, feed.xml, sitemap.xml and data.json; pair with static_site_publish to host it.",
   "summary": "Static website (blog, directory, landing page, changelog or map) from data, same design every run.",
   "category": "sink",
   "icon": "Globe",
@@ -35,9 +35,9 @@
     },
     "site_type": {
       "type": "string",
-      "enum": ["blog", "directory", "landing", "changelog", "map", "chat"],
+      "enum": ["blog", "directory", "landing", "changelog", "map", "chat", "dashboard"],
       "label": "Site Type",
-      "description": "blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS), map (Leaflet) or chat (a page plus api/ask.js that answers each question with a Dagster run; host on Vercel).",
+      "description": "blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS), map (Leaflet), dashboard (Superset-style tiles, filters, cross-filtering, tabs; see dashboard) or chat (a page plus api/ask.js that answers each question with a Dagster run; host on Vercel).",
       "required": true
     },
     "output_dir": {
@@ -45,6 +45,58 @@
       "label": "Output Dir",
       "description": "Folder to write the site into (index.html, pages, feed.xml, sitemap.xml, data.json).",
       "required": true
+    },
+    "dashboard": {
+      "type": "object",
+      "label": "Dashboard",
+      "description": "site_type dashboard. {time_column (date column: date-range filter + trend sparklines), filters [column or {column, type: select|search|range|date}], max_rows (200000), tiles: [{title, kind, tab, width (1-4 quarters), height s|m|l, x, bucket (hour|day|week|month|weekday|hour_of_day|month_of_year), group, value, agg (count|count_distinct|sum|avg|min|max), format (number|compact|percent|currency|duration), where {col: value}, limit, ...kind fields}]}. kind: number (trend), line|bar|area (stacked, horizontal, value2/agg2/format2 = dual axis, facet = small multiples), pie (donut), table (columns, sort_by), pivot (rows, cols, totals), scatter (x, y), bubble (x, y, size), heatmap (x, y, y_bucket), parallel (columns), histogram|density (value, bins, bin_width), box|violin (value, x), candlestick (value or open/high/low/close), stream (x, group), fan (x, value, lower/upper), spiral (cycle day|week|year), gantt (x start, end, y), rose, polar, waffle, waterfall, funnel (x), marimekko (x, group), radar (x or columns), gauge (bands, min, max, invert, group), bullet (goal or goal_value, bands), venn (sets, or x + item), windrose (x degrees/compass), sankey (path, or source + target), graph|chord|arc (source, target), tree|treemap|sunburst (path), org (item, parent), map (lat/lon or region; map_style points|cluster|heat|choropleth|flows, geojson world|us_states|https URL, geo_key, lat2/lon2, size). Clicking a chart element filters the other tiles; tiles have a settings menu, CSV/PNG download; filters, tab and tile settings live in the URL. Data is written into the page: anyone who can open it can read the rows.",
+      "x-example": {
+        "time_column": "started_at",
+        "filters": [
+          "job",
+          "status"
+        ],
+        "tiles": [
+          {
+            "title": "Runs",
+            "kind": "number",
+            "trend": true,
+            "width": 1
+          },
+          {
+            "title": "Runs per day",
+            "kind": "bar",
+            "x": "started_at",
+            "bucket": "day",
+            "group": "status",
+            "width": 3
+          },
+          {
+            "title": "Credits by team/job x status",
+            "kind": "pivot",
+            "rows": [
+              "team",
+              "job"
+            ],
+            "cols": [
+              "status"
+            ],
+            "value": "credits",
+            "agg": "sum",
+            "tab": "Tables"
+          },
+          {
+            "title": "Team -> job -> status",
+            "kind": "sankey",
+            "path": [
+              "team",
+              "job",
+              "status"
+            ],
+            "tab": "Flows"
+          }
+        ]
+      }
     },
     "chat": {
       "type": "object",

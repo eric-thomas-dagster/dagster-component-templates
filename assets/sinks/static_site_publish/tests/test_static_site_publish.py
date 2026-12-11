@@ -91,37 +91,6 @@ def test_gcs_and_azure(mod, site, monkeypatch):
     assert ("az", "index.html", "text/html; charset=utf-8") in uploaded
 
 
-def test_github_pages_updates_with_sha(mod, site, monkeypatch):
-    seen = []
-
-    class R:
-        def __init__(self, code, body):
-            self.status_code, self._b, self.text = code, body, json.dumps(body)
-
-        def json(self):
-            return self._b
-
-    def fake(method, url, **kw):
-        seen.append((method, url, kw.get("params"), kw.get("json")))
-        if method == "GET":
-            if url == "https://api.github.com/repos/me/site":
-                return R(200, {})
-            return R(200, {"sha": "abc"}) if url.endswith("index.html") else R(404, {})
-        return R(201, {"commit": {"sha": "c1"}})
-
-    monkeypatch.setattr(mod, "_http", fake)
-    monkeypatch.setenv("GITHUB_TOKEN", "t")
-    out = mod.StaticSitePublishComponent(asset_name="p", target="github_pages", upstream_asset_key="d", repo="me/site").publish(site)
-    puts = [s for s in seen if s[0] == "PUT"]
-    assert puts[0][1] == "https://api.github.com/repos/me/site/contents/index.html"
-    assert puts[0][3]["sha"] == "abc" and puts[0][3]["branch"] == "gh-pages"
-    assert base64.b64decode(puts[0][3]["content"]) == b"<h1>today</h1>" and "sha" not in puts[1][3]
-    assert out["commits"] == ["c1", "c1", "c1"]
-    posts = [s[1] for s in seen if s[0] == "POST"]
-    assert posts == ["https://api.github.com/repos/me/site/pages", "https://api.github.com/repos/me/site/pages/builds"]
-    assert out["pages"] == "enabled now; build requested"
-
-
 def test_netlify_deploys_whole_folder_as_zip(mod, site, monkeypatch):
     got = {}
 
@@ -224,8 +193,12 @@ def test_vercel_env_protection_and_functions_only_on_vercel(mod, tmp_path, monke
         mod.StaticSitePublishComponent(asset_name="p", target="github_pages", source_dir=str(site), repo="me/chat").publish()
 
 
-def test_github_pages_creates_missing_repo(mod, site, monkeypatch):
-    seen = []
+class FakeGitHub:
+    """Just enough of the GitHub REST API: repos, contents (first commit), Git Data refs/commits/trees/blobs, Pages."""
+
+    def __init__(self, repo_exists=True, branch_exists=True, login="me"):
+        self.repo_exists, self.branch_exists, self.login = repo_exists, branch_exists, login
+        self.calls, self.trees, self.n = [], [], 0
 
     class R:
         def __init__(self, code, body):
@@ -234,20 +207,85 @@ def test_github_pages_creates_missing_repo(mod, site, monkeypatch):
         def json(self):
             return self._b
 
-    def fake(method, url, **kw):
-        seen.append((method, url, kw.get("json")))
-        if method == "GET":
-            return R(200, {"login": "Me"}) if url.endswith("/user") else R(404, {})
-        return R(201, {"commit": {"sha": "c1"}})
+    def __call__(self, method, url, **kw):
+        body = kw.get("json")
+        self.calls.append((method, url.replace("https://api.github.com", ""), body))
+        path = url.replace("https://api.github.com", "")
+        R = self.R
+        if path == "/user":
+            return R(200, {"login": self.login})
+        if method == "GET" and path.count("/") == 3:  # /repos/o/n
+            return R(200, {}) if self.repo_exists else R(404, {})
+        if method == "POST" and path.endswith("/repos"):
+            self.repo_exists = True
+            return R(201, {})
+        if method == "PUT" and "/contents/" in path:
+            self.branch_exists = True
+            return R(201, {"commit": {"sha": "c0"}})
+        if method == "GET" and "/git/ref/heads/" in path:
+            return R(200, {"object": {"sha": "c0"}}) if self.branch_exists else R(404, {})
+        if method == "GET" and "/git/commits/" in path:
+            return R(200, {"tree": {"sha": "t0"}})
+        if method == "POST" and path.endswith("/git/blobs"):
+            return R(201, {"sha": "b1"})
+        if method == "POST" and path.endswith("/git/trees"):
+            self.n += 1
+            self.trees.append(body)
+            return R(201, {"sha": f"t{self.n}"})
+        if method == "POST" and path.endswith("/git/commits"):
+            return R(201, {"sha": "c1"})
+        if method == "PATCH" and "/git/refs/heads/" in path:
+            return R(200, {})
+        if method == "GET" and path.endswith("/pages"):
+            return R(404, {})
+        return R(201, {})
 
-    monkeypatch.setattr(mod, "_http", fake)
+
+def test_github_pages_publishes_one_commit(mod, site, monkeypatch):
+    gh = FakeGitHub()
+    monkeypatch.setattr(mod, "_http", gh)
+    monkeypatch.setenv("GITHUB_TOKEN", "t")
+    out = mod.StaticSitePublishComponent(asset_name="p", target="github_pages", upstream_asset_key="d", repo="me/site").publish(site)
+    assert out["commits"] == ["c1"] and len(out["files"]) == 3
+    (tree,) = gh.trees
+    assert tree["base_tree"] == "t0"
+    index = next(e for e in tree["tree"] if e["path"] == "index.html")
+    assert index["content"] == "<h1>today</h1>" and index["mode"] == "100644"
+    commit = next(c for c in gh.calls if c[1].endswith("/git/commits") and c[0] == "POST")
+    assert commit[2]["tree"] == "t1" and commit[2]["parents"] == ["c0"]
+    assert ("PATCH", "/repos/me/site/git/refs/heads/gh-pages", {"sha": "c1"}) in gh.calls
+    posts = [c[1] for c in gh.calls if c[0] == "POST"]
+    assert posts[-2:] == ["/repos/me/site/pages", "/repos/me/site/pages/builds"]
+    assert out["pages"] == "enabled now; build requested"
+    assert not any(c[0] == "PUT" for c in gh.calls)  # no per-file commits
+
+
+def test_github_pages_creates_missing_repo_and_branch(mod, site, monkeypatch):
+    gh = FakeGitHub(repo_exists=False, branch_exists=False, login="Me")
+    monkeypatch.setattr(mod, "_http", gh)
     monkeypatch.setenv("GITHUB_TOKEN", "t")
     mod.StaticSitePublishComponent(asset_name="p", target="github_pages", upstream_asset_key="d", repo="me/site").publish(site)
-    create = [s for s in seen if s[0] == "POST" and s[1].endswith("/repos")]
-    assert create == [("POST", "https://api.github.com/user/repos",
-                       {"name": "site", "private": False, "auto_init": False, "description": "Published by Dagster (p)"})]
-    seen.clear()
-    monkeypatch.setattr(mod, "_http", lambda method, url, **kw: R(404, {}))
+    assert ("POST", "/user/repos", {"name": "site", "private": False, "auto_init": False,
+                                    "description": "Published by Dagster (p)"}) in gh.calls
+    put = next(c for c in gh.calls if c[0] == "PUT")
+    assert put[1] == "/repos/me/site/contents/.nojekyll" and put[2]["branch"] == "gh-pages"
     with pytest.raises(RuntimeError, match="doesn't exist"):
+        monkeypatch.setattr(mod, "_http", FakeGitHub(repo_exists=False))
         mod.StaticSitePublishComponent(asset_name="p", target="github_pages", upstream_asset_key="d", repo="org/site",
                                        create_repo=False).publish(site)
+
+
+def test_github_pages_binary_files_go_as_blobs_and_big_sites_chunk(mod, tmp_path, monkeypatch):
+    folder = tmp_path / "big"
+    (folder / "items").mkdir(parents=True)
+    for i in range(450):
+        (folder / "items" / f"{i}.html").write_text(f"<p>{i}</p>")
+    (folder / "logo.png").write_bytes(b"\x89PNG\x00\xff")
+    gh = FakeGitHub()
+    monkeypatch.setattr(mod, "_http", gh)
+    monkeypatch.setenv("GITHUB_TOKEN", "t")
+    out = mod.StaticSitePublishComponent(asset_name="p", target="github_pages", upstream_asset_key="d", repo="me/site",
+                                         only_changed=False).publish({"output_dir": str(folder)})
+    assert len(out["files"]) == 451 and len(gh.trees) == 2 and gh.trees[1]["base_tree"] == "t1"
+    png = next(e for t in gh.trees for e in t["tree"] if e["path"] == "logo.png")
+    assert png["sha"] == "b1" and "content" not in png

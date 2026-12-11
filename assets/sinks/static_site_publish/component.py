@@ -167,24 +167,47 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
         return {}
 
     def _github(self, folder: str, files: List[str]) -> Dict[str, Any]:
+        """All files in ONE commit via the Git Data API (one tree, one commit, one Pages build), so a site with
+        thousands of pages publishes in seconds instead of one commit per file."""
         headers = {"Authorization": f"Bearer {self._env(self.github_token_env_var)}", "Accept": "application/vnd.github+json",
                    "X-GitHub-Api-Version": "2022-11-28"}
+        api = f"https://api.github.com/repos/{self.repo}"
         self._github_repo_ready(headers)
-        commits = []
-        for rel in files:
-            url = f"https://api.github.com/repos/{self.repo}/contents/{self._key(rel)}"
-            existing = _http("GET", url, headers=headers, params={"ref": self.branch})
-            sha = existing.json().get("sha") if existing.status_code == 200 else None
-            with open(os.path.join(folder, rel), "rb") as f:
-                body = {"message": f"{self.commit_message}: {rel}", "branch": self.branch,
-                        "content": base64.b64encode(f.read()).decode("ascii")}
-            if sha:
-                body["sha"] = sha
-            r = _http("PUT", url, headers=headers, json=body)
+
+        def ok(r, what):
             if r.status_code not in (200, 201):
-                raise RuntimeError(f"GitHub upload of {rel} failed: HTTP {r.status_code} {r.text[:300]}")
-            commits.append(r.json().get("commit", {}).get("sha"))
-        return {"commits": commits, "pages": self._github_pages_ready(headers)}
+                raise RuntimeError(f"GitHub {what} failed: HTTP {r.status_code} {r.text[:300]}")
+            return r.json()
+
+        ref = _http("GET", f"{api}/git/ref/heads/{self.branch}", headers=headers)
+        if ref.status_code != 200:
+            # The Git Data API refuses an empty repository: start the branch with .nojekyll (serve files as-is).
+            r = _http("PUT", f"{api}/contents/.nojekyll", headers=headers,
+                      json={"message": "Start Pages branch", "branch": self.branch, "content": ""})
+            ok(r, "creating the branch")
+            ref = _http("GET", f"{api}/git/ref/heads/{self.branch}", headers=headers)
+        parent = ok(ref, "reading the branch")["object"]["sha"]
+        tree = ok(_http("GET", f"{api}/git/commits/{parent}", headers=headers), "reading the last commit")["tree"]["sha"]
+
+        entries = []
+        for rel in files:
+            with open(os.path.join(folder, rel), "rb") as f:
+                data = f.read()
+            entry = {"path": self._key(rel), "mode": "100644", "type": "blob"}
+            try:
+                entry["content"] = data.decode("utf-8")
+            except UnicodeDecodeError:
+                blob = ok(_http("POST", f"{api}/git/blobs", headers=headers,
+                                json={"content": base64.b64encode(data).decode("ascii"), "encoding": "base64"}), f"uploading {rel}")
+                entry["sha"] = blob["sha"]
+            entries.append(entry)
+        for i in range(0, len(entries), 400):  # keep each request a few MB
+            tree = ok(_http("POST", f"{api}/git/trees", headers=headers,
+                            json={"base_tree": tree, "tree": entries[i:i + 400]}), "building the tree")["sha"]
+        commit = ok(_http("POST", f"{api}/git/commits", headers=headers,
+                          json={"message": self.commit_message, "tree": tree, "parents": [parent]}), "committing")["sha"]
+        ok(_http("PATCH", f"{api}/git/refs/heads/{self.branch}", headers=headers, json={"sha": commit}), "moving the branch")
+        return {"commits": [commit], "pages": self._github_pages_ready(headers)}
 
     def _github_repo_ready(self, headers: Dict[str, str]) -> None:
         """Create the repository when it's missing (create_repo). Empty, so the first upload starts `branch`."""
@@ -202,9 +225,8 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
             raise RuntimeError(f"Creating GitHub repository {self.repo} failed: HTTP {r.status_code} {r.text[:300]}")
 
     def _github_pages_ready(self, headers: Dict[str, str]) -> str:
-        """Make sure Pages serves the branch, then ask for one build of the final state. Each file upload is its
-        own commit, and on a new repo the burst of per-commit builds can leave Pages 'errored' until a rebuild.
-        Best effort: a token without Pages permission still publishes the files."""
+        """Make sure Pages serves the branch, then ask for one build of the final state (a new repo's first
+        automatic build can end 'errored'). Best effort: a token without Pages permission still publishes the files."""
         api = f"https://api.github.com/repos/{self.repo}/pages"
         status = "enabled"
         if _http("GET", api, headers=headers).status_code == 404:

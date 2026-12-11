@@ -97,7 +97,7 @@ execution namespace under its own name as well as under `inputs[name]`.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `inputs` | `Dict[str, str]` | — | {name: upstream_asset_key} -- loads each upstream's full value via its IO manager and binds it to `inputs['name']` in the code's namespace. |
+| `inputs` | `Dict[str, str]` | — | {name: upstream_asset_key} -- loads each upstream's full value via its IO manager and binds it to `inputs['name']` and to `name` itself in the code's namespace. |
 
 [//]: # (FIELDS:END)
 

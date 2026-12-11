@@ -41,6 +41,8 @@ way `dagster-community/mcp-server` is stamped by `mcp_tool_call` rather than by
 
 ## Source: git, local, or a download URL
 
+A relative `local_path` is resolved against the folder holding this component's `defs.yaml` (when the skill is there), so a skill bundled next to it works on Dagster+ Serverless whatever the working directory is.
+
 Exactly one of `git_url`, `local_path`, or `url` is required -- setting more than one,
 or none, raises a clear error at component load:
 

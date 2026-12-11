@@ -594,6 +594,14 @@ class SkillResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='Skill Resource', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        # A relative local_path is resolved against this component's own defs folder when the skill is there, so a
+        # skill bundled next to defs.yaml works wherever the code server's working directory happens to be.
+        if self.local_path and not Path(self.local_path).is_absolute():
+            base = Path(getattr(context, "path", "") or ".")
+            base = base.parent if base.is_file() else base
+            candidate = (base / self.local_path).resolve()
+            if candidate.exists():
+                object.__setattr__(self, "local_path", str(candidate))
         if self.mode == "collection":
             return self._build_collection_defs()
         return self._build_single_defs()

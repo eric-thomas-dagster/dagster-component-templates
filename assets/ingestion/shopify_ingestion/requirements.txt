@@ -1,2 +1,2 @@
-dlt[shopify]>=0.4.0
+dlt[shopify,duckdb]>=0.4.0
 pandas>=1.5.0

@@ -1,2 +1,2 @@
-dlt>=1.0.0
+dlt[duckdb]>=1.0.0
 requests

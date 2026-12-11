@@ -1,2 +1,2 @@
-dlt[freshdesk]>=0.4.0
+dlt[freshdesk,duckdb]>=0.4.0
 pandas>=1.5.0

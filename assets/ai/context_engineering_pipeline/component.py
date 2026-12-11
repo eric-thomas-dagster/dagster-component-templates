@@ -1547,8 +1547,28 @@ def _do_embed_raw(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
             # against litellm.types.utils.EmbeddingResponse (installed version) -- but a provider
             # litellm proxies to may not report usage at all, so this stays best-effort.
             total_tokens = _accumulate_tokens(total_tokens, getattr(getattr(resp, "usage", None), "total_tokens", None))
+    elif provider == "voyage":
+        # Voyage AI (voyage-4 family; all share one embedding space). input_type "document" here and "query" in
+        # the search servers -- Voyage's asymmetric retrieval. Plain HTTPS, no SDK. output_dimension optional (1024 default).
+        import json as _json
+        import os
+        import urllib.request as _urlreq
+        model_name = model or "voyage-4"
+        api_key_env_var = step.get("api_key_env_var", "VOYAGE_API_KEY")
+        dims = step.get("output_dimension")
+        vbatch = min(int(batch_size), 1000)  # Voyage takes at most 1,000 inputs per request
+        for i in range(0, len(texts), vbatch):
+            body = {"input": texts[i:i + vbatch], "model": model_name, "input_type": "document"}
+            if dims:
+                body["output_dimension"] = int(dims)
+            req = _urlreq.Request("https://api.voyageai.com/v1/embeddings", data=_json.dumps(body).encode("utf-8"),
+                                  headers={"Content-Type": "application/json", "Authorization": "Bearer " + os.environ.get(api_key_env_var, "")})
+            with _urlreq.urlopen(req, timeout=120) as resp:
+                payload = _json.loads(resp.read())
+            embeddings.extend(d["embedding"] for d in sorted(payload["data"], key=lambda d: d["index"]))
+            total_tokens = _accumulate_tokens(total_tokens, (payload.get("usage") or {}).get("total_tokens"))
     else:
-        raise ValueError(f"embed op: unsupported provider {provider!r}. Valid: sentence_transformers, openai, cohere, litellm.")
+        raise ValueError(f"embed op: unsupported provider {provider!r}. Valid: sentence_transformers, openai, cohere, litellm, voyage.")
 
     out[output_column] = embeddings
     out["embedding_model"] = model_name

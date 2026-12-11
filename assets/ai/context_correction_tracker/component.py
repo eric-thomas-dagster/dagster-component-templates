@@ -154,7 +154,17 @@ def _embed_texts(texts: List[str], provider: str, model: Optional[str], api_key_
         api_key = os.environ.get(api_key_env_var) if api_key_env_var else None
         resp = litellm.embedding(model=model or "text-embedding-3-small", input=texts, api_key=api_key)
         return [d["embedding"] for d in resp.data]
-    raise ValueError(f"unsupported embed_provider {provider!r}. Valid: sentence_transformers, openai, cohere, litellm.")
+    if provider == "voyage":
+        import json as _json
+        import urllib.request as _urlreq
+        _out: List[List[float]] = []
+        for _i in range(0, len(texts), 128):
+            _req = _urlreq.Request("https://api.voyageai.com/v1/embeddings", data=_json.dumps({"input": texts[_i:_i + 128], "model": model or "voyage-4"}).encode("utf-8"),
+                                   headers={"Content-Type": "application/json", "Authorization": "Bearer " + os.environ.get(api_key_env_var or "VOYAGE_API_KEY", "")})
+            with _urlreq.urlopen(_req, timeout=120) as _resp:
+                _out.extend(d["embedding"] for d in sorted(_json.loads(_resp.read())["data"], key=lambda d: d["index"]))
+        return _out
+    raise ValueError(f"unsupported embed_provider {provider!r}. Valid: sentence_transformers, openai, cohere, litellm, voyage.")
 # END embed-helpers
 
 
@@ -474,7 +484,7 @@ class ContextCorrectionTrackerComponent(dg.Component, dg.Model, dg.Resolvable):
     corroboration_similarity_threshold: float = Field(default=0.85, description="Cosine-similarity floor (over topic + correct_understanding embeddings) for two corrections to count as the same claim. Tighter than resolve's own entity-merge threshold -- a false-positive cluster here directly opens an unreviewed-feeling PR.")
     min_distinct_threads: int = Field(default=2, description="A cluster qualifies for promotion once it has at least this many DISTINCT thread_ids, OR at least min_distinct_users distinct user_ids (OR-combined -- either signal alone is real corroboration).")
     min_distinct_users: int = Field(default=2, description="See min_distinct_threads.")
-    embed_provider: Literal["sentence_transformers", "openai", "cohere", "litellm"] = Field(default="sentence_transformers", description="Embedding provider for corroboration clustering.")
+    embed_provider: Literal["sentence_transformers", "openai", "cohere", "litellm", "voyage"] = Field(default="sentence_transformers", description="Embedding provider for corroboration clustering.")
     embed_model: Optional[str] = Field(default=None, description="Embedding model name.")
     embed_api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the embedding provider's API key.", json_schema_extra={"ui:widget": "env_var"})
     sensor_name: str = Field(default="context_correction_promotion_sensor", description="Name of the promotion sensor.")

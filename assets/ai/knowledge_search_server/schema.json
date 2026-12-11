@@ -68,7 +68,8 @@
         "sentence_transformers",
         "openai",
         "cohere",
-        "litellm"
+        "litellm",
+        "voyage"
       ],
       "label": "Embed Provider",
       "description": "Must match the embed provider the knowledge base was built with (the embed step's own provider).",

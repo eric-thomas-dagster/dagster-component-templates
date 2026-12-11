@@ -76,7 +76,14 @@ def _embed_query_text(text: str, provider: str, model: Optional[str], api_key_en
             raise ImportError("embed_provider='litellm' requires: pip install litellm")
         api_key = os.environ.get(api_key_env_var) if api_key_env_var else None
         return litellm.embedding(model=model or "text-embedding-3-small", input=[text], api_key=api_key).data[0]["embedding"]
-    raise ValueError(f"VectorStoreQueryComponent: unsupported embed_provider {provider!r}. Valid: sentence_transformers, openai, cohere, litellm.")
+    if provider == "voyage":
+        import json as _json
+        import urllib.request as _urlreq
+        _req = _urlreq.Request("https://api.voyageai.com/v1/embeddings", data=_json.dumps({"input": [text], "model": model or "voyage-4", "input_type": "query"}).encode("utf-8"),
+                               headers={"Content-Type": "application/json", "Authorization": "Bearer " + os.environ.get(api_key_env_var or "VOYAGE_API_KEY", "")})
+        with _urlreq.urlopen(_req, timeout=60) as _resp:
+            return _json.loads(_resp.read())["data"][0]["embedding"]
+    raise ValueError(f"VectorStoreQueryComponent: unsupported embed_provider {provider!r}. Valid: sentence_transformers, openai, cohere, litellm, voyage.")
 
 
 def _infer_embed_model_from_asset(instance, asset_key_str: str) -> Optional[str]:

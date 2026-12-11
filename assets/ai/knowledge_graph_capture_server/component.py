@@ -195,7 +195,17 @@ def _embed_texts(texts: List[str], provider: str, model: Optional[str], api_key_
         api_key = os.environ.get(api_key_env_var) if api_key_env_var else None
         resp = litellm.embedding(model=model or "text-embedding-3-small", input=texts, api_key=api_key)
         return [d["embedding"] for d in resp.data]
-    raise ValueError(f"resolve op: unsupported embed_provider {provider!r}. Valid: sentence_transformers, openai, cohere, litellm.")
+    if provider == "voyage":
+        import json as _json
+        import urllib.request as _urlreq
+        _out: List[List[float]] = []
+        for _i in range(0, len(texts), 128):
+            _req = _urlreq.Request("https://api.voyageai.com/v1/embeddings", data=_json.dumps({"input": texts[_i:_i + 128], "model": model or "voyage-4"}).encode("utf-8"),
+                                   headers={"Content-Type": "application/json", "Authorization": "Bearer " + os.environ.get(api_key_env_var or "VOYAGE_API_KEY", "")})
+            with _urlreq.urlopen(_req, timeout=120) as _resp:
+                _out.extend(d["embedding"] for d in sorted(_json.loads(_resp.read())["data"], key=lambda d: d["index"]))
+        return _out
+    raise ValueError(f"resolve op: unsupported embed_provider {provider!r}. Valid: sentence_transformers, openai, cohere, litellm, voyage.")
 # END embed-helpers
 
 
@@ -517,7 +527,17 @@ def _embed_texts(texts: List[str], provider: str, model: Optional[str], api_key_
         api_key = os.environ.get(api_key_env_var) if api_key_env_var else None
         resp = litellm.embedding(model=model or "text-embedding-3-small", input=texts, api_key=api_key)
         return [d["embedding"] for d in resp.data]
-    raise ValueError(f"auto_discover: unsupported embed_provider {provider!r}. Valid: sentence_transformers, openai, cohere, litellm.")
+    if provider == "voyage":
+        import json as _json
+        import urllib.request as _urlreq
+        _out: List[List[float]] = []
+        for _i in range(0, len(texts), 128):
+            _req = _urlreq.Request("https://api.voyageai.com/v1/embeddings", data=_json.dumps({"input": texts[_i:_i + 128], "model": model or "voyage-4"}).encode("utf-8"),
+                                   headers={"Content-Type": "application/json", "Authorization": "Bearer " + os.environ.get(api_key_env_var or "VOYAGE_API_KEY", "")})
+            with _urlreq.urlopen(_req, timeout=120) as _resp:
+                _out.extend(d["embedding"] for d in sorted(_json.loads(_resp.read())["data"], key=lambda d: d["index"]))
+        return _out
+    raise ValueError(f"auto_discover: unsupported embed_provider {provider!r}. Valid: sentence_transformers, openai, cohere, litellm, voyage.")
 
 
 def _cosine(a: List[float], b: List[float]) -> float:
@@ -676,7 +696,7 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
             "capture_triple directly instead."
         ),
     )
-    embed_provider: Literal["sentence_transformers", "openai", "cohere", "litellm"] = Field(default="sentence_transformers", description="auto_discover and/or embedding_similarity_threshold: embedding provider, shared by both features.")
+    embed_provider: Literal["sentence_transformers", "openai", "cohere", "litellm", "voyage"] = Field(default="sentence_transformers", description="auto_discover and/or embedding_similarity_threshold: embedding provider, shared by both features.")
     embed_model: Optional[str] = Field(default=None, description="auto_discover and/or embedding_similarity_threshold: embedding model name (provider-specific default if unset).")
     embed_api_key_env_var: Optional[str] = Field(default=None, description="auto_discover and/or embedding_similarity_threshold: env var holding the embedding provider's API key.", json_schema_extra={"ui:widget": "env_var"})
     embedding_similarity_threshold: Optional[float] = Field(
@@ -1311,7 +1331,7 @@ class KnowledgeGraphCaptureServerComponent(dg.Component, dg.Model, dg.Resolvable
     auto_discover: bool = Field(default=False, description="Runs auto-discovery after every successful capture -- see KnowledgeGraphCaptureResource's own field description.")
     embedding_similarity_threshold: Optional[float] = Field(default=None, description="Off by default (exact-match-only entity resolution). See KnowledgeGraphCaptureResource's own field description.")
     max_entities_for_embedding_resolve: int = Field(default=500, description="embedding_similarity_threshold only: size cap before falling back to exact-match. See KnowledgeGraphCaptureResource's own field description.")
-    embed_provider: Literal["sentence_transformers", "openai", "cohere", "litellm"] = Field(default="sentence_transformers", description="auto_discover and/or embedding_similarity_threshold: embedding provider, shared by both features.")
+    embed_provider: Literal["sentence_transformers", "openai", "cohere", "litellm", "voyage"] = Field(default="sentence_transformers", description="auto_discover and/or embedding_similarity_threshold: embedding provider, shared by both features.")
     embed_model: Optional[str] = Field(default=None, description="auto_discover and/or embedding_similarity_threshold: embedding model name.")
     embed_api_key_env_var: Optional[str] = Field(default=None, description="auto_discover and/or embedding_similarity_threshold: env var holding the embedding provider's API key.", json_schema_extra={"ui:widget": "env_var"})
     auto_link_min_similarity: float = Field(default=0.65, description="auto_discover only: minimum cosine similarity to become an embedding-channel candidate.")

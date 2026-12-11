@@ -173,7 +173,21 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
             if r.status_code not in (200, 201):
                 raise RuntimeError(f"GitHub upload of {rel} failed: HTTP {r.status_code} {r.text[:300]}")
             commits.append(r.json().get("commit", {}).get("sha"))
-        return {"commits": commits}
+        return {"commits": commits, "pages": self._github_pages_ready(headers)}
+
+    def _github_pages_ready(self, headers: Dict[str, str]) -> str:
+        """Make sure Pages serves the branch, then ask for one build of the final state. Each file upload is its
+        own commit, and on a new repo the burst of per-commit builds can leave Pages 'errored' until a rebuild.
+        Best effort: a token without Pages permission still publishes the files."""
+        api = f"https://api.github.com/repos/{self.repo}/pages"
+        status = "enabled"
+        if _http("GET", api, headers=headers).status_code == 404:
+            r = _http("POST", api, headers=headers, json={"source": {"branch": self.branch, "path": "/"}})
+            if r.status_code not in (201, 409):
+                return f"files published; enabling Pages failed (HTTP {r.status_code}) - turn it on in the repo's Settings > Pages"
+            status = "enabled now"
+        r = _http("POST", api + "/builds", headers=headers)
+        return f"{status}; build requested" if r.status_code in (200, 201) else f"{status}; build request HTTP {r.status_code}"
 
     def _netlify(self, folder: str, files: List[str]) -> Dict[str, Any]:
         buf = io.BytesIO()

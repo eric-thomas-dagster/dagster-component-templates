@@ -155,3 +155,67 @@ def test_bearer_auth_header_is_sent_on_every_request(monkeypatch):
 
     assert result.success
     assert seen_headers[0]["Authorization"] == "Bearer ghp_secret_value"
+
+
+def test_rate_limit_is_waited_out_and_progress_is_logged(monkeypatch):
+    """A 403 rate limit is retried after Retry-After, and both the wait and the listing's progress reach the run log."""
+    calls, sleeps = [], []
+    pages = 12
+    item = lambda i: {"id": i, "number": i, "title": f"t{i}", "body": "b", "html_url": f"u{i}",
+                      "updated_at": "2024-01-01T00:00:00Z", **({"pull_request": {}} if i % 2 else {})}
+
+    def _send(self, prepared_request, **kwargs):
+        calls.append(prepared_request.url)
+        resp = requests.Response()
+        resp.url = prepared_request.url
+        resp.request = prepared_request
+        if len(calls) == 2:  # the second request hits the rate limit once
+            resp.status_code = 403
+            resp.headers["X-RateLimit-Remaining"] = "0"
+            resp.headers["Retry-After"] = "7"
+            resp._content = b'{"message": "API rate limit exceeded"}'
+            return resp
+        import re
+        m_page = re.search(r"[?&]page=(\d+)", prepared_request.url)
+        n = int(m_page.group(1)) if m_page else 1
+        resp.status_code = 200
+        resp.headers["X-RateLimit-Remaining"] = "4321"
+        if n < pages:
+            resp.headers["Link"] = f'<https://api.github.example/repos/acme/widgets/issues?per_page=1&page={n + 1}>; rel="next"'
+        resp._content = json.dumps([item(n)]).encode()
+        return resp
+
+    component = GithubDocumentsComponent(asset_name="pg_progress", owner="acme", repo="widgets", resources="issues,prs",
+                                         per_page=1, api_base_url="https://api.github.example")
+    asset_def = component.build_defs(context=None).assets[0]
+    instance = dg.DagsterInstance.ephemeral()
+    with monkeypatch.context() as m:
+        m.setattr(requests.Session, "send", _send)
+        m.setattr("time.sleep", lambda s: sleeps.append(s))
+        result = dg.materialize([asset_def], resources={"io_manager": dg.InMemoryIOManager()}, instance=instance)
+    assert result.success
+    assert sleeps == [7.0]
+    msgs = [e.user_message for e in instance.all_logs(result.run_id)]
+    assert any("GitHub rate limited (403)" in x and "waiting 7s, retry 1/6" in x for x in msgs)
+    assert any(x.startswith("GitHub issues/PRs: 10 page(s), 10 so far") and "(5 PRs)" in x and "4321 API calls left" in x
+               for x in msgs)
+    assert any(x.startswith("GitHub issues/PRs: done, 12 in 12 page(s)") for x in msgs)
+
+
+def test_persistent_server_error_still_fails(monkeypatch):
+    def _send(self, prepared_request, **kwargs):
+        resp = requests.Response()
+        resp.status_code = 502
+        resp.url = prepared_request.url
+        resp.request = prepared_request
+        resp._content = b"bad gateway"
+        return resp
+
+    component = GithubDocumentsComponent(asset_name="pg_502", owner="acme", repo="widgets", resources="issues",
+                                         api_base_url="https://api.github.example")
+    asset_def = component.build_defs(context=None).assets[0]
+    with monkeypatch.context() as m:
+        m.setattr(requests.Session, "send", _send)
+        m.setattr("time.sleep", lambda s: None)
+        result = dg.materialize([asset_def], resources={"io_manager": dg.InMemoryIOManager()}, raise_on_error=False)
+    assert not result.success

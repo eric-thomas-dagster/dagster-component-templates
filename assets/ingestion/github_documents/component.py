@@ -139,6 +139,84 @@ def _github_headers(token: Optional[str]) -> Dict[str, str]:
     return headers
 
 
+GITHUB_MAX_RETRIES = 6
+GITHUB_MAX_WAIT_SECONDS = 900  # a primary rate limit resets within the hour; wait at most 15 minutes per retry
+
+
+def _github_log():
+    from dagster import get_dagster_logger
+
+    return get_dagster_logger()
+
+
+def _github_get(session, url, params=None, headers=None, timeout=60):
+    """session.get with GitHub's rate limits and transient errors waited out and logged as they happen.
+
+    Retries 429, 403 with X-RateLimit-Remaining 0 or a secondary-limit message (waiting Retry-After, else until
+    X-RateLimit-Reset, capped at 15 minutes), and 500/502/503/504 with exponential backoff.
+    """
+    import time
+
+    resp = None
+    for attempt in range(GITHUB_MAX_RETRIES + 1):
+        resp = session.get(url, params=params, headers=headers, timeout=timeout)
+        code = getattr(resp, "status_code", 200)
+        hdrs = getattr(resp, "headers", None) or {}
+        limited = code == 429 or (code == 403 and (str(hdrs.get("X-RateLimit-Remaining", "")) == "0"
+                                                   or "rate limit" in (getattr(resp, "text", "") or "").lower()))
+        if not (limited or code in (500, 502, 503, 504)) or attempt == GITHUB_MAX_RETRIES:
+            return resp
+        wait = None
+        if hdrs.get("Retry-After"):
+            try:
+                wait = float(hdrs["Retry-After"])
+            except ValueError:
+                wait = None
+        if wait is None and limited and hdrs.get("X-RateLimit-Reset"):
+            try:
+                wait = float(hdrs["X-RateLimit-Reset"]) - time.time() + 1
+            except ValueError:
+                wait = None
+        if wait is None:
+            wait = 60.0 * (attempt + 1) if limited else float(2 ** attempt)
+        wait = min(max(wait, 1.0), GITHUB_MAX_WAIT_SECONDS)
+        reason = "rate limited" if limited else f"server error {code}"
+        _github_log().warning(f"GitHub {reason} ({code}) on {url.split('?')[0]}: waiting {wait:.0f}s, retry "
+                              f"{attempt + 1}/{GITHUB_MAX_RETRIES}")
+        time.sleep(wait)
+    return resp
+
+
+class _PageProgress:
+    """Logs a paginated listing's progress every 10 pages or 60 seconds, with GitHub's remaining hourly quota."""
+
+    def __init__(self, what):
+        import time
+
+        self.what, self.pages, self.items = what, 0, 0
+        self.started = self.last = time.monotonic()
+
+    def page(self, resp, n_items, extra=""):
+        import time
+
+        self.pages += 1
+        self.items += n_items
+        now = time.monotonic()
+        if self.pages % 10 and now - self.last < 60:
+            return
+        self.last = now
+        hdrs = getattr(resp, "headers", None) or {}
+        quota = f"; {hdrs['X-RateLimit-Remaining']} API calls left this hour" if hdrs.get("X-RateLimit-Remaining") else ""
+        _github_log().info(f"GitHub {self.what}: {self.pages} page(s), {self.items:,} so far in {now - self.started:.0f}s"
+                           f"{extra}{quota}")
+
+    def done(self):
+        import time
+
+        _github_log().info(f"GitHub {self.what}: done, {self.items:,} in {self.pages} page(s), "
+                           f"{time.monotonic() - self.started:.0f}s")
+
+
 def _path_excluded(path, exclude_globs):
     """True when `path` matches any fnmatch pattern in exclude_globs ('*' crosses '/', so '*/tests/*' excludes every
     tests folder at any depth)."""
@@ -151,7 +229,7 @@ def _github_tree_paths(session, api_base, owner, repo, ref, headers, path_prefix
     """GET /repos/{owner}/{repo}/git/trees/{ref}?recursive=1 -- returns the matched file
     paths (type == 'blob' entries only, filtered by path_prefix/extensions) and whether
     the response was truncated (repo too large for one recursive listing)."""
-    resp = session.get(
+    resp = _github_get(session, 
         f"{api_base}/repos/{owner}/{repo}/git/trees/{ref}",
         params={"recursive": "1"},
         headers=headers,
@@ -178,7 +256,7 @@ def _github_fetch_file_content(session, api_base, owner, repo, ref, path, header
     """GET /repos/{owner}/{repo}/contents/{path}?ref=... -- returns {content, html_url, sha,
     size} with content base64-decoded to text, or None if the path isn't a plain file with
     inline content (a directory matched by mistake, or a file too large for this endpoint)."""
-    resp = session.get(
+    resp = _github_get(session, 
         f"{api_base}/repos/{owner}/{repo}/contents/{path}",
         params={"ref": ref},
         headers=headers,
@@ -208,7 +286,7 @@ def _github_archive_files(session, api_base, owner, repo, ref, headers, path_pre
     import io
     import tarfile
 
-    resp = session.get(f"{api_base}/repos/{owner}/{repo}/tarball/{ref}", headers=headers, timeout=600)
+    resp = _github_get(session, f"{api_base}/repos/{owner}/{repo}/tarball/{ref}", headers=headers, timeout=600)
     resp.raise_for_status()
     out = []
     with tarfile.open(fileobj=io.BytesIO(resp.content), mode="r:gz") as tar:
@@ -246,10 +324,14 @@ def _github_fetch_issue_comments(session, api_base, owner, repo, headers, since,
     params: Optional[Dict[str, Any]] = {"per_page": per_page, "sort": "created", "direction": "asc"}
     if since:
         params["since"] = since
+    progress = _PageProgress("issue/PR comments")
     while url:
-        resp = session.get(url, params=params, headers=headers, timeout=60)
+        resp = _github_get(session, url, params=params, headers=headers, timeout=60)
         resp.raise_for_status()
-        for c in resp.json():
+        page = resp.json()
+        last = (page[-1].get("created_at") or "")[:10] if page else ""
+        progress.page(resp, len(page), f" (up to {last})" if last else "")
+        for c in page:
             try:
                 number = int(str(c.get("issue_url") or "").rstrip("/").rsplit("/", 1)[-1])
             except ValueError:
@@ -264,6 +346,7 @@ def _github_fetch_issue_comments(session, api_base, owner, repo, headers, since,
                     break
         url = next_url
         params = None
+    progress.done()
     return by_issue
 
 
@@ -297,11 +380,15 @@ def _github_fetch_issues(session, api_base, owner, repo, headers, state, since, 
     params: Optional[Dict[str, Any]] = {"state": state, "per_page": per_page}
     if since:
         params["since"] = since
+    progress = _PageProgress("issues/PRs")
     while url:
-        resp = session.get(url, params=params, headers=headers, timeout=60)
+        resp = _github_get(session, url, params=params, headers=headers, timeout=60)
         resp.raise_for_status()
-        items.extend(resp.json())
+        page = resp.json()
+        items.extend(page)
+        progress.page(resp, len(page), f" ({sum(1 for i in items if 'pull_request' in i):,} PRs)")
         if max_records is not None and len(items) >= max_records:
+            progress.done()
             return items[:max_records]
         link_header = resp.headers.get("Link") or resp.headers.get("link")
         next_url = None
@@ -312,6 +399,7 @@ def _github_fetch_issues(session, api_base, owner, repo, headers, state, since, 
                     break
         url = next_url
         params = None  # the next URL from the Link header already carries every query param
+    progress.done()
     return items
 
 
@@ -1305,7 +1393,9 @@ class GithubDocumentsComponent(Component, Model, Resolvable):
                     paths = paths[:max_records]
                 context.log.info(f"Fetching content for {len(paths)} matched file(s)...")
                 file_rows = []
-                for path in paths:
+                for n_done, path in enumerate(paths, 1):
+                    if n_done % 100 == 0:
+                        context.log.info(f"GitHub files: {n_done:,}/{len(paths):,} fetched")
                     file_data = _github_fetch_file_content(session, api_base_url, owner, repo, ref, path, headers)
                     if file_data is None:
                         context.log.warning(f"Skipping {path!r}: no inline content available.")

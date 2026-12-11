@@ -75,6 +75,26 @@ _BADGE_TONES = {"buy": "positive", "strong buy": "positive", "bullish": "positiv
                 "reduce": "warning", "hold": "neutral", "neutral": "neutral", "watch": "warning"}
 
 
+
+SNAPSHOT_MAX_BYTES = 25_000_000
+
+
+def folder_snapshot(folder: str) -> Optional[Dict[str, str]]:
+    """Every file under folder as {relative path: base64}, so the asset value carries the site itself. On Dagster+
+    Serverless each run starts in a fresh container, so a later run's static_site_publish can't rely on this folder
+    still existing. None when the folder is larger than SNAPSHOT_MAX_BYTES (publish then needs the same run)."""
+    import base64 as _b64
+    out, total = {}, 0
+    for root, _, names in os.walk(folder):
+        for n in names:
+            p = os.path.join(root, n)
+            total += os.path.getsize(p)
+            if total > SNAPSHOT_MAX_BYTES:
+                return None
+            with open(p, "rb") as f:
+                out[os.path.relpath(p, folder).replace("\\", "/")] = _b64.b64encode(f.read()).decode("ascii")
+    return out
+
 class ItemData(dg.Model):
     upstream_asset_key: str = Field(description="DataFrame asset with one row per item (e.g. technical_indicators with output=latest).")
     key_column: str = Field(default="symbol", description="Column matched (case-insensitive) to each item's key.")
@@ -638,7 +658,7 @@ class HtmlDashboardComponent(dg.Component, dg.Model, dg.Resolvable):
                 json.dump(slim, f, indent=2, default=str)
             files.append("data.json")
         return {"output_dir": os.path.abspath(self.output_dir), "index_path": os.path.abspath(index), "files": files,
-                "items": len(ctx["items"]), "bytes": len(page.encode("utf-8"))}
+                "items": len(ctx["items"]), "bytes": len(page.encode("utf-8")), "snapshot": folder_snapshot(self.output_dir)}
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         component = self

@@ -87148,7 +87148,7 @@
         "output_type": "dict",
         "requires_resources": [],
         "side_effects": "Writes files to output_dir.",
-        "anti_uses": "Not for BI dashboards over a warehouse (use the Looker/Tableau/Superset/etc. components) or PDFs (pdf_report) / slides (report_tools_server make_pptx). Not hosting -- pair with static_site_publish. Fields: `asset_name`, `output_dir`, `content_asset_key`, `item_data` (upstream_asset_key, key_column, metrics_columns, metric_labels, chart_column, title_column), `tables` (upstream_asset_key, title, columns, max_rows), `title`, `subtitle`, `footer`, `theme`, `accent`, `max_width`, `card_min_width`, `max_sources`, `template_path`, `template_url`, `template_token_env_var`, `colors`, `alt_colors`, `theme_toggle`, `layout`, `font_family`, `custom_css`, `item_series` (upstream_asset_key, key_column, x_column, y_columns, labels, last_n, chart_type), `timezone`, `keep_history`, `history_links`, `write_json`.",
+        "anti_uses": "Not for BI dashboards over a table (use static_site site_type: dashboard: tiles, filters, cross-filtering, 40 chart types) or over an existing BI tool (Looker/Tableau/Superset components) or PDFs (pdf_report) / slides (report_tools_server make_pptx). Not hosting -- pair with static_site_publish. Fields: `asset_name`, `output_dir`, `content_asset_key`, `item_data` (upstream_asset_key, key_column, metrics_columns, metric_labels, chart_column, title_column), `tables` (upstream_asset_key, title, columns, max_rows), `title`, `subtitle`, `footer`, `theme`, `accent`, `max_width`, `card_min_width`, `max_sources`, `template_path`, `template_url`, `template_token_env_var`, `colors`, `alt_colors`, `theme_toggle`, `layout`, `font_family`, `custom_css`, `item_series` (upstream_asset_key, key_column, x_column, y_columns, labels, last_n, chart_type), `timezone`, `keep_history`, `history_links`, `write_json`.",
         "example_prompts": [
           "Build a stock insights dashboard for META and NVDA refreshed every morning",
           "Make a daily KPI web page that looks the same every day",
@@ -87261,7 +87261,7 @@
       "component_type": "dagster_community_components.StaticSiteComponent",
       "name": "Static Site",
       "category": "sink",
-      "description": "Build a small, good-looking static WEBSITE from data with the same design every run: a blog / newsletter (index, post pages, RSS, archive that grows run to run), a searchable and filterable directory or leaderboard (cards, chips, sort, ranks, optional detail pages), a landing page (hero, stats, features, testimonials, FAQ, call to action, and a sign-up / registration form posting to a form endpoint you own), a changelog (typed changes, RSS) or a map (Leaflet + OpenStreetMap with a side list). Content comes from DataFrame rows (map columns) and/or an agent-written document; styled with theme/auto/toggle, accent, colors, font and CSS, or your own template via template_url. Writes index.html, pages, feed.xml, sitemap.xml and data.json; pair with static_site_publish to host it.",
+      "description": "Build a small, good-looking static WEBSITE from data with the same design every run: a blog / newsletter (index, post pages, RSS, archive that grows run to run), a searchable and filterable directory or leaderboard (cards, chips, sort, ranks, optional detail pages), a landing page (hero, stats, features, testimonials, FAQ, call to action, and a sign-up / registration form posting to a form endpoint you own), a changelog (typed changes, RSS), a map (Leaflet + OpenStreetMap with a side list) or an interactive dashboard (40 chart types, pivot tables, maps, tabs, filters and cross-filtering). Content comes from DataFrame rows (map columns) and/or an agent-written document; styled with theme/auto/toggle, accent, colors, font and CSS, or your own template via template_url. Writes index.html, pages, feed.xml, sitemap.xml and data.json; pair with static_site_publish to host it.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/sinks/static_site",
@@ -87296,19 +87296,21 @@
         "asset"
       ],
       "agent_hints": {
-        "when_to_use": "User wants a WEBSITE that is not a dashboard, rebuilt from data on a schedule with a fixed design: a blog / newsletter / AI-written weekly post (site_type: blog, RSS, archive grows run to run), a searchable + filterable directory, catalog or ranked leaderboard ('Hot or Not', camp finder, house hunt, vendor list; site_type: directory with filters, sort_by, rank_by, detail_pages), a landing page with a sign-up or registration form that posts to a form endpoint the user owns (site_type: landing; content from an agentic_pipeline op: extract document), a changelog / release notes (site_type: changelog) or a map of points (site_type: map, Leaflet + OpenStreetMap). Rows come from upstream_asset_key (map names with columns), words from content_asset_key. Styled with theme light/dark/auto + theme_toggle, accent, colors, font_family, custom_css, or a GitHub-hosted template_url. Pair with static_site_publish to host. KPI / insights pages with charts are html_dashboard instead; printable reports are pdf_report.",
+        "when_to_use": "User wants a WEBSITE rebuilt from data on a schedule with a fixed design: an interactive BI-style DASHBOARD over a table (site_type: dashboard -- Superset/Looker-style tiles in a 4-column grid with optional tabs, filters (date range, multi-select, min/max), click-to-cross-filter, per-tile settings, CSV/PNG download and URL state; 40 tile kinds: number, line/bar/area (dual axis via value2, small multiples via facet), pie/donut, table, pivot, scatter, bubble, heatmap, histogram, density, box, violin, candlestick, stream, fan, spiral, gantt, rose, polar, radar, gauge, bullet, venn, windrose, waterfall, funnel, waffle, marimekko, parallel coordinates, sankey, network graph, chord, arc, tree, treemap, sunburst, org chart, and maps (points, clusters, heat, choropleth, flows); the rows are embedded in the page, so aggregate upstream past ~200k rows; full field list in the README),  a blog / newsletter / AI-written weekly post (site_type: blog, RSS, archive grows run to run), a searchable + filterable directory, catalog or ranked leaderboard ('Hot or Not', camp finder, house hunt, vendor list; site_type: directory with filters, sort_by, rank_by, detail_pages), a landing page with a sign-up or registration form that posts to a form endpoint the user owns (site_type: landing; content from an agentic_pipeline op: extract document), a changelog / release notes (site_type: changelog) or a map of points (site_type: map, Leaflet + OpenStreetMap). Rows come from upstream_asset_key (map names with columns), words from content_asset_key. Styled with theme light/dark/auto + theme_toggle, accent, colors, font_family, custom_css, or a GitHub-hosted template_url. Pair with static_site_publish to host. An agent-written insights page (summary, verdict cards per item) is html_dashboard instead; printable reports are pdf_report.",
         "inputs": "upstream_asset_key: DataFrame or list of dicts, one row per post / item / change / point. content_asset_key: dict / JSON / agentic_pipeline step output (site document: hero, features, form, faq, posts, items, entries, points). At least one.",
         "outputs": "Files in output_dir: index.html, posts/*.html or items/*.html, feed.xml (blog, changelog), sitemap.xml (with base_url), data.json, posts.json (blog archive). Asset value {output_dir, index_path, files, pages} for static_site_publish.",
         "requires_resources": [],
         "side_effects": "Writes files to output_dir; reads posts.json there for the blog archive. The landing form posts from visitors' browsers to form.action (https only); Dagster never receives submissions directly.",
-        "anti_uses": "Not a dashboard (html_dashboard), not a PDF (pdf_report), not hosting (static_site_publish). Forms need an external form endpoint; there is no server-side code. Fields: `site_type`, `output_dir`, `upstream_asset_key`, `content_asset_key`, `columns`, `site_title`, `tagline`, `page_title`, `intro`, `nav`, `footer`, `logo_url`, `base_url`, `noun`, `filters`, `sort_by`, `fields`, `rank_by`, `detail_pages`, `max_items`, `keep_posts`, `theme`, `theme_toggle`, `accent`, `colors`, `font_family`, `custom_css`, `template_url`, `template_token_env_var`, `timezone`.",
+        "anti_uses": "Not an agent-written narrative report (html_dashboard), not a PDF (pdf_report), not hosting (static_site_publish). Dashboards are a snapshot of the rows at build time (rebuilt each run), not live queries. Forms need an external form endpoint; there is no server-side code. Fields: `site_type`, `output_dir`, `upstream_asset_key`, `content_asset_key`, `dashboard` (time_column, filters, max_rows, tiles [{title, kind, tab, width, height, x, bucket, group, value, agg, format, where, ...}]), `chat`, `columns`, `site_title`, `tagline`, `page_title`, `intro`, `nav`, `footer`, `logo_url`, `base_url`, `noun`, `filters`, `sort_by`, `fields`, `rank_by`, `detail_pages`, `max_items`, `keep_posts`, `theme`, `theme_toggle`, `accent`, `colors`, `font_family`, `custom_css`, `template_url`, `template_token_env_var`, `timezone`.",
         "example_prompts": [
           "Publish a weekly dinner ideas blog written by an agent",
           "Build a searchable directory of summer camps from my table, with filters by city",
           "Make a landing page with a registration form for our camp",
           "Turn our merged PRs into a changelog page with RSS",
           "Put the shipwrecks table on an interactive map website",
-          "A Hot or Not leaderboard site ranked by votes"
+          "A Hot or Not leaderboard site ranked by votes",
+          "A Superset-style dashboard of our pipeline runs with filters and a pivot table",
+          "Dashboard tabs with a sankey of team -> job -> status, a choropleth by country and a histogram of durations"
         ],
         "requires_pip": [
           "dagster>=1.8.0",
@@ -87331,7 +87333,12 @@
         "release notes",
         "map",
         "leaflet",
-        "rss"
+        "rss",
+        "dashboard",
+        "charts",
+        "pivot table",
+        "superset",
+        "cross-filter"
       ]
     },
     {

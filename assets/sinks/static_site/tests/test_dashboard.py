@@ -138,3 +138,59 @@ def test_columns_named_by_new_fields_are_sent(mod, tmp_path):
     assert {"dest", "parent", "lo", "hi"} <= set(_page(tmp_path)[2]["columns"])
     with pytest.raises(ValueError, match="not in the upstream rows"):
         _dash(mod, tmp_path, tiles=[{"title": "s", "kind": "sankey", "path": ["job", "nope"]}]).write(_runs())
+
+
+def _live(mod, tmp_path, live, **kw):
+    return mod.StaticSiteComponent(asset_name="ops", site_type="dashboard", output_dir=str(tmp_path / "site"),
+                                   dashboard={"time_column": "started_at", "filters": [{"column": "job"}], "live": live,
+                                              "tiles": [{"title": "Runs", "kind": "bar", "x": "started_at", "group": "status"}]}, **kw)
+
+
+def test_live_dashboard_writes_the_function_and_embeds_no_rows(mod, tmp_path):
+    out = _live(mod, tmp_path, {"table": "analytics.runs", "db_url_env_var": "RUNS_DB_URL", "refresh_seconds": 60, "columns": ["team"]}).write(None)
+    assert {"api/_dashsql.js", "api/dash.js", "netlify/functions/dash.mjs", "package.json"} <= set(out["files"])
+    html, cfg, data = _page(tmp_path)
+    assert data == {"columns": [], "types": {}, "rows": []}
+    assert cfg["live"] == {"endpoint": "api/dash", "refresh_seconds": 60, "max_rows": 50000}
+    assert "analytics.runs" not in html and "RUNS_DB_URL" not in html  # what to query and where stays on the server
+    core = (tmp_path / "site" / "api" / "_dashsql.js").read_text(encoding="utf-8")
+    conf = json.loads(re.search(r"const CONFIG = (\{.*?\n\});", core, re.S).group(1))
+    assert conf["table"] == "analytics.runs" and conf["db_url_env_var"] == "RUNS_DB_URL" and conf["time_column"] == "started_at"
+    assert set(conf["columns"]) == {"started_at", "status", "job", "team"}
+    assert "BEGIN READ ONLY" in core and "statement_timeout" in core and "__CONFIG__" not in core
+    assert json.loads((tmp_path / "site" / "package.json").read_text())["dependencies"]["pg"]
+    assert 'path: "/api/dash"' in (tmp_path / "site" / "netlify" / "functions" / "dash.mjs").read_text()
+
+
+def test_live_dashboard_checks_columns_against_upstream_rows_when_given(mod, tmp_path):
+    comp = _live(mod, tmp_path, {"table": "runs"}, upstream_asset_key="runs")
+    comp.write(_runs())
+    assert _page(tmp_path)[2]["rows"] == []  # the sample is only for checking, never embedded
+    with pytest.raises(ValueError, match="not in the upstream rows"):
+        _live(mod, tmp_path, {"table": "runs", "columns": ["nope"]}, upstream_asset_key="runs").write(_runs())
+
+
+@pytest.mark.parametrize("live, msg", [
+    ({}, "exactly one of table or query"),
+    ({"table": "runs", "query": "select 1"}, "exactly one of table or query"),
+    ({"table": "runs; drop table x"}, "plain name"),
+    ({"query": "select * from runs; delete from runs"}, "single SELECT"),
+    ({"query": "delete from runs"}, "single SELECT"),
+    ({"table": "runs", "db_url_env_var": "postgres://u:p@host/db"}, "env var NAME"),
+    ({"table": "runs", "refresh_seconds": 3}, "at least 10"),
+])
+def test_live_config_is_checked(mod, tmp_path, live, msg):
+    with pytest.raises(ValueError, match=msg):
+        _live(mod, tmp_path, live)
+
+
+def test_dashboard_needs_rows_or_live(mod, tmp_path):
+    with pytest.raises(ValueError, match="upstream_asset_key .* or dashboard.live"):
+        mod.StaticSiteComponent(asset_name="ops", site_type="dashboard", output_dir=str(tmp_path),
+                                dashboard={"tiles": [{"title": "n", "kind": "number"}]})
+
+
+def test_live_page_fetches_and_reloads_by_date_range(mod, tmp_path):
+    _live(mod, tmp_path, {"query": "select * from runs where env = 'prod'"}).write(None)
+    html = _page(tmp_path)[0]
+    assert "function liveFetch" in html and "setData(d)" in html and "refresh_seconds" in html

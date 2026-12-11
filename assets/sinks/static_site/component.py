@@ -604,6 +604,22 @@ class DashboardFilter(dg.Model):
     label: Optional[str] = Field(default=None, description="Label in the filter bar (default: the column name).")
 
 
+class DashboardLive(dg.Model):
+    table: Optional[str] = Field(default=None, description="Table or view to read, e.g. analytics.runs (one of table / query).")
+    query: Optional[str] = Field(default=None, description="Or one fixed SELECT (no semicolons), e.g. a join or a pre-aggregation. "
+                                                           "Written here at build time; the browser can only send a date range.")
+    db_url_env_var: str = Field(default="DASHBOARD_DATABASE_URL", description="Env var ON THE HOST (Vercel / Netlify) holding the "
+                                "postgres:// URL. Use a role that can only SELECT what the dashboard reads.")
+    columns: Optional[List[str]] = Field(default=None, description="Extra columns to fetch besides those the tiles and filters use, "
+                                                                   "so tile settings can regroup by them.")
+    max_rows: int = Field(default=50000, description="Most rows per request (the newest, by time_column). Function responses are "
+                                                     "capped near 4.5 MB on Vercel and 6 MB on Netlify.")
+    refresh_seconds: int = Field(default=0, description="Refetch this often while the page is open (0 = when it opens and when "
+                                                        "the date range changes).")
+    cache_seconds: int = Field(default=60, description="CDN cache for identical requests, so many viewers make one query (0 = none).")
+    statement_timeout_seconds: int = Field(default=15, description="Cancel a query that runs longer than this.")
+
+
 class DashboardConfig(dg.Model):
     tiles: List[DashboardTile] = Field(description="The tiles, laid out left to right in a 4-column grid.")
     filters: Optional[List[DashboardFilter]] = Field(default=None, description="Filter bar: each applies to every tile.")
@@ -613,6 +629,9 @@ class DashboardConfig(dg.Model):
     cross_filter: bool = Field(default=True, description="Clicking a bar, slice or table row filters the other tiles by it.")
     currency: str = Field(default="USD", description="Currency for format: currency.")
     max_rows: int = Field(default=200000, description="Most rows written into the page; pre-aggregate upstream for more.")
+    live: Optional[DashboardLive] = Field(default=None, description="Query Postgres (Neon, Supabase, RDS...) when the page opens, "
+                                          "through a serverless function written next to it (api/dash.js for Vercel, "
+                                          "netlify/functions/dash.mjs for Netlify), instead of embedding rows at build time.")
 
 
 # ---------------------------------------------------------------------------- the component
@@ -722,8 +741,22 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             db = self.dashboard
             if not db or not db.tiles:
                 raise ValueError("site_type dashboard needs a dashboard block with tiles")
-            if not self.upstream_asset_key:
-                raise ValueError("site_type dashboard needs upstream_asset_key: the rows its tiles read")
+            lv = db.live
+            if not self.upstream_asset_key and not lv:
+                raise ValueError("site_type dashboard needs upstream_asset_key (rows embedded at build time) or dashboard.live (queried when the page opens)")
+            if lv:
+                if bool(lv.table) == bool(lv.query):
+                    raise ValueError("dashboard.live needs exactly one of table or query")
+                if lv.table and not re.match(r"^[A-Za-z_][A-Za-z0-9_$]*(\.[A-Za-z_][A-Za-z0-9_$]*){0,2}$", lv.table):
+                    raise ValueError("dashboard.live.table must be a plain name like runs or analytics.runs")
+                if lv.query and (";" in lv.query or not re.match(r"^\s*(select|with)\b", lv.query, re.I)):
+                    raise ValueError("dashboard.live.query must be a single SELECT (or WITH ... SELECT) with no semicolons")
+                if not re.match(r"^[A-Z_][A-Z0-9_]*$", lv.db_url_env_var):
+                    raise ValueError("dashboard.live.db_url_env_var must be an env var NAME like DASHBOARD_DATABASE_URL, not the URL itself")
+                if not 1 <= lv.max_rows <= 500000 or lv.refresh_seconds < 0 or lv.cache_seconds < 0 or not 1 <= lv.statement_timeout_seconds <= 300:
+                    raise ValueError("dashboard.live: max_rows 1-500000, refresh_seconds and cache_seconds >= 0, statement_timeout_seconds 1-300")
+                if lv.refresh_seconds and lv.refresh_seconds < 10:
+                    raise ValueError("dashboard.live.refresh_seconds must be 0 or at least 10")
             if db.default_range and not re.match(r"^\d+[dwmy]$", db.default_range):
                 raise ValueError("dashboard.default_range must look like 30d, 12w, 6m or 1y")
             for t in db.tiles:
@@ -960,7 +993,7 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             cfg, payload = self._dashboard(rows)
             pages.append(("index.html", {**common, "kind": "dashboard", "page": page, "root": "", "dashboard": cfg,
                                          "dashboard_data": payload, "dashboard_js": DASHBOARD_JS}))
-            data["dashboard"] = {"tiles": [t["title"] for t in cfg["tiles"]], "rows": len(payload["rows"])}
+            data["dashboard"] = {"tiles": [t["title"] for t in cfg["tiles"]], "rows": len(payload["rows"]), "live": bool(self.dashboard.live)}
         else:  # map
             doc_points = doc.get("points") if isinstance(doc.get("points"), list) else []
             points = [p for p in (self._point(r) for r in recs + doc_points) if p]
@@ -1032,6 +1065,9 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                 put("api/ask.js", self.chat_function())
         else:
             put("data.json", json.dumps(built["data"], indent=2, default=str))
+        if self.site_type == "dashboard" and self.dashboard.live:
+            for rel, text in self.dashboard_live_files().items():
+                put(rel, text)
         if self.site_type == "blog" and self.keep_posts:
             put("posts.json", json.dumps(built["posts"], indent=2, default=str))
         return {"output_dir": os.path.abspath(self.output_dir), "index_path": os.path.abspath(os.path.join(self.output_dir, "index.html")),
@@ -1094,11 +1130,9 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             files["api/share.js"] = DIRECT_SHARE_JS
         return files
 
-    def _dashboard(self, rows: Any) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-        """(config for the page, {columns, types, rows}): only the columns the tiles and filters use, times as ISO UTC strings."""
-        import pandas as pd
+    def _dashboard_columns(self) -> List[str]:
+        """Every column a tile, filter or the time column names, in first-seen order."""
         db = self.dashboard
-        df = rows if isinstance(rows, pd.DataFrame) else pd.DataFrame(_records(rows))
         used: List[str] = []
         for t in db.tiles:
             used += [c for c in (t.x, t.y, t.size, t.source, t.target, t.region, t.group, t.value, t.lat, t.lon, t.sort_by, t.value2,
@@ -1106,6 +1140,36 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                                  t.facet) if c] + list(t.sets or [])
             used += list(t.columns or []) + list(t.where or {}) + list(t.path or []) + list(t.rows or []) + list(t.cols or [])
         used += [f.column for f in db.filters or []] + ([db.time_column] if db.time_column else [])
+        used += list(db.live.columns or []) if db.live else []
+        return list(dict.fromkeys(used))
+
+    def dashboard_live_files(self) -> Dict[str, str]:
+        """site_type dashboard with live: the serverless function (Vercel + Netlify) and its package.json."""
+        lv = self.dashboard.live
+        conf = json.dumps({"table": lv.table, "query": lv.query, "db_url_env_var": lv.db_url_env_var, "columns": self._dashboard_columns(),
+                           "time_column": self.dashboard.time_column, "max_rows": lv.max_rows, "cache_seconds": lv.cache_seconds,
+                           "statement_timeout_seconds": lv.statement_timeout_seconds}, indent=2)
+        return {"api/_dashsql.js": DASH_SQL_JS.replace("__CONFIG__", conf), "api/dash.js": DASH_VERCEL_JS,
+                "netlify/functions/dash.mjs": DASH_NETLIFY_JS,
+                "package.json": json.dumps({"name": "static-site-dashboard", "private": True, "dependencies": {"pg": "^8.13.0"}}, indent=2) + "\n"}
+
+    def _dashboard(self, rows: Any) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+        """(config for the page, {columns, types, rows}): only the columns the tiles and filters use, times as ISO UTC strings."""
+        import pandas as pd
+        db = self.dashboard
+        used = self._dashboard_columns()
+        if db.live:
+            cfg = db.model_dump(exclude_none=True)
+            cfg.pop("max_rows", None)
+            lv = db.live
+            cfg["live"] = {"endpoint": "api/dash", "refresh_seconds": lv.refresh_seconds, "max_rows": lv.max_rows}  # no table, query or env names in the page
+            if rows is not None:  # optional: check the tiles' columns against a sample of the same table at build time
+                df = rows if isinstance(rows, pd.DataFrame) else pd.DataFrame(_records(rows))
+                missing = sorted(set(used) - set(map(str, df.columns)))
+                if missing:
+                    raise ValueError(f"dashboard: column(s) {missing} not in the upstream rows; columns are {sorted(map(str, df.columns))}")
+            return cfg, {"columns": [], "types": {}, "rows": []}
+        df = rows if isinstance(rows, pd.DataFrame) else pd.DataFrame(_records(rows))
         missing = sorted(set(used) - set(map(str, df.columns)))
         if missing:
             raise ValueError(f"dashboard: column(s) {missing} not in the upstream rows; columns are {sorted(map(str, df.columns))}")
@@ -1329,6 +1393,7 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 .dwgrid i{border-radius:3px;cursor:pointer}.dwleg{display:flex;flex-direction:column;gap:4px;font-size:12.5px}.dwleg span{cursor:pointer}.dwleg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
 .leaflet-tooltip{background:rgba(17,24,39,.94);color:#f9fafb;border:0;border-radius:6px;padding:6px 8px;font:12px/1.45 inherit;box-shadow:0 4px 14px rgba(0,0,0,.25)}
 .leaflet-tooltip-top:before,.leaflet-tooltip-bottom:before,.leaflet-tooltip-left:before,.leaflet-tooltip-right:before{display:none}
+.dcount.dtrunc{color:#b45309;cursor:help}.dliveerr{border:1px solid var(--border);border-radius:8px;padding:12px}
 .dvennwrap{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}.dvenn{width:100%;height:100%;max-height:100%}
 .charts figure.chart{margin:12px 0 4px;padding:10px;background:var(--surface);border:1px solid var(--border);border-radius:10px;max-width:640px}
 .chartctl{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:8px;font-size:12.5px;color:var(--muted)}.chartctl label{display:inline-flex;gap:4px;align-items:center}
@@ -2177,12 +2242,15 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
   var D = JSON.parse(document.getElementById("dashdata").textContent);
   var root = document.getElementById("dash");
   var PALETTE = ["#4f43dd", "#e2603f", "#1f9d8b", "#d4a017", "#8e44ad", "#2c7be5", "#c0392b", "#16a085", "#e67e22", "#34495e", "#7f8c8d", "#95a5a6"];
-  var col = {}; D.columns.forEach(function (c, i) { col[c] = i; });
-  var T = D.types, N = D.rows.length;
-  var times = {};
-  D.columns.forEach(function (c) {
-    if (T[c] === "time") times[c] = D.rows.map(function (r) { var v = r[col[c]]; return v == null ? NaN : (typeof v === "number" ? (v < 1e12 ? v * 1000 : v) : Date.parse(v)); });
-  });
+  var col, T, N, times, dataEpoch = 0;
+  function setData(d) {  // the rows embedded in the page, or (live mode) the rows api/dash just returned
+    D = d; col = {}; D.columns.forEach(function (c, i) { col[c] = i; });
+    T = D.types || {}; N = D.rows.length; times = {}; dataEpoch++;
+    D.columns.forEach(function (c) {
+      if (T[c] === "time") times[c] = D.rows.map(function (r) { var v = r[col[c]]; return v == null ? NaN : (typeof v === "number" ? (v < 1e12 ? v * 1000 : v) : Date.parse(v)); });
+    });
+  }
+  setData(D);
   function cell(i, c) { return D.rows[i][col[c]]; }
   function key(v) { return v == null || v === "" ? "(empty)" : String(v); }
   function esc(s) { return String(s).replace(/[&<>"']/g, function (ch) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[ch]; }); }
@@ -2430,9 +2498,9 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
       } else {  // multiselect / select: a dropdown of values, most common first
         var dd = el("details", "ddrop"), sum = el("summary"), panel = el("div", "ddpanel"), find = el("input"), list = el("div", "ddlist");
         find.type = "search"; find.placeholder = "Find…"; panel.appendChild(find); panel.appendChild(list); dd.appendChild(sum); dd.appendChild(panel); lab.appendChild(dd);
-        var vals = null, single = type === "select";
+        var vals = null, valsEpoch = -1, single = type === "select";
         var draw = function () {
-          vals = vals || distinct(f.column);
+          if (valsEpoch !== dataEpoch) { vals = distinct(f.column); valsEpoch = dataEpoch; }
           var sel = S.f[f.column] || [], needle = find.value.toLowerCase();
           list.innerHTML = "";
           vals.filter(function (v) { return !needle || v.toLowerCase().indexOf(needle) >= 0; }).slice(0, 200).forEach(function (v) {
@@ -2454,7 +2522,14 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
     var reset = el("button", "dbtn", "Reset"); reset.type = "button";
     reset.addEventListener("click", function () { S = {f: {}, q: {}, r: {}, from: C.default_range ? presetFrom(C.default_range) : "", to: "", tiles: {}, tab: S.tab}; tiles.forEach(function (t) { t.rebuild(); }); refresh(); });
     var count = el("span", "dcount"); bar.appendChild(reset); bar.appendChild(count);
-    filterUi.push(function () { var n = rowsFor(null).length; count.textContent = n.toLocaleString() + " of " + N.toLocaleString() + " rows"; });
+    filterUi.push(function () {
+      var n = rowsFor(null).length; count.textContent = n.toLocaleString() + " of " + N.toLocaleString() + " rows";
+      if (C.live) {
+        count.textContent += live.at ? " · live, " + new Date(live.at).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) : " · loading…";
+        count.title = live.truncated ? "Only the newest " + N.toLocaleString() + " rows in this date range were loaded: narrow the range to see all of them." : "Queried from the database when the page loaded" + (C.live.refresh_seconds ? " and every " + C.live.refresh_seconds + "s" : "") + ".";
+        count.classList.toggle("dtrunc", !!live.truncated);
+      }
+    });
   }
   function drawChips() {
     chipsRow.innerHTML = "";
@@ -3724,7 +3799,30 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
   var themeEpoch = 0;
   new MutationObserver(function () { themeEpoch++; refresh(); }).observe(document.documentElement, {attributes: true, attributeFilter: ["data-theme"]});
   if (window.matchMedia) window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", function () { themeEpoch++; refresh(); });
+  // ---- live mode: rows come from api/dash (a serverless function next to the page that queries the database), refetched when
+  // the date range changes and every refresh_seconds. The date range is applied in SQL; every other filter stays in the page.
+  var live = {range: null, at: 0, truncated: false, busy: false, started: false};
+  function liveFetch(force) {
+    var range = (S.from || "") + "~" + (S.to || "");
+    if (live.busy || (!force && range === live.range)) return;
+    live.busy = true;
+    var u = (C.live.endpoint || "api/dash") + "?from=" + encodeURIComponent(S.from || "") + "&to=" + encodeURIComponent(S.to || "");
+    fetch(u, {headers: {accept: "application/json"}}).then(function (r) {
+      return r.json().catch(function () { return {error: "api/dash returned " + r.status + " (it runs on Vercel or Netlify, not on a plain file host)"}; });
+    }).then(function (d) {
+      live.busy = false;
+      if (d.error) throw new Error(d.error);
+      live.range = range; live.at = Date.now(); live.truncated = !!d.truncated;
+      setData(d);
+      if (!live.started) { live.started = true; start(); } else refresh();
+    }).catch(function (e) {
+      live.busy = false;
+      if (!live.started) { root.insertBefore(el("p", "dempty dliveerr", "Couldn't load live data: " + e.message), root.firstChild); }
+      else console.warn("live refresh failed:", e.message);
+    });
+  }
   function refresh() {
+    if (C.live && live.started) liveFetch(false);
     save();
     filterUi.forEach(function (f) { f(); });
     drawChips();
@@ -3732,9 +3830,16 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
     var tab = activeTab();
     tiles.forEach(function (t, n) { var show = !C.tiles[n].tab || C.tiles[n].tab === tab; t.box.hidden = !show; if (show) t.render(); });
   }
-  buildFilters();
-  C.tiles.forEach(function (_, i) { tiles.push(makeTile(i)); });
-  refresh();
+  function start() {
+    buildFilters();
+    C.tiles.forEach(function (_, i) { tiles.push(makeTile(i)); });
+    refresh();
+  }
+  if (!C.live) start();
+  else {
+    liveFetch(true);
+    if (C.live.refresh_seconds) setInterval(function () { if (!document.hidden && live.started) liveFetch(true); }, C.live.refresh_seconds * 1000);
+  }
   window.addEventListener("popstate", function () { location.reload(); });
 })();
 """
@@ -4265,4 +4370,115 @@ async function handler(req, res) {
 }
 
 module.exports = handler;
+"""
+
+
+DASH_SQL_JS = r"""// api/_dashsql.js -- written by the static_site component (site_type: dashboard, live). Shared by api/dash.js (Vercel)
+// and netlify/functions/dash.mjs (Netlify). It runs ONE fixed query, chosen in the component's YAML at build time:
+// the browser only sends a date range, passed as bound parameters, never SQL. The database URL is read from the host's
+// environment and never reaches the page. Each query runs in a READ ONLY transaction with a statement timeout.
+// Give it a database role that can only SELECT the table or view the dashboard reads.
+const { Pool, types } = require("pg");
+
+const CONFIG = __CONFIG__;
+// int8 and numeric come back from pg as strings (to keep precision); a dashboard wants numbers
+types.setTypeParser(20, (v) => (v === null ? null : Number(v)));
+types.setTypeParser(1700, (v) => (v === null ? null : Number(v)));
+// timestamps and dates as ISO strings in UTC (a timestamp without a time zone is taken as UTC)
+types.setTypeParser(1114, (v) => (v === null ? null : v.replace(" ", "T").replace(/(\.\d+)?$/, "") + "Z"));
+types.setTypeParser(1184, (v) => (v === null ? null : new Date(v).toISOString().replace(/\.\d{3}Z$/, "Z")));
+types.setTypeParser(1082, (v) => (v === null ? null : v + "T00:00:00Z"));
+
+const TIME = new Set([1082, 1114, 1184]);
+const NUMBER = new Set([20, 21, 23, 26, 700, 701, 790, 1700]);
+let pool = null;
+
+function ident(name) { return '"' + String(name).replace(/"/g, '""') + '"'; }
+function source() {
+  if (CONFIG.query) return "(" + CONFIG.query + ") AS dash_src";
+  return CONFIG.table.split(".").map(ident).join(".");
+}
+function day(s) { return /^\d{4}-\d{2}-\d{2}$/.test(s || "") ? s : null; }
+
+async function runQuery(from, to) {
+  const url = process.env[CONFIG.db_url_env_var];
+  if (!url) throw Object.assign(new Error(`${CONFIG.db_url_env_var} isn't set on this host`), { status: 500 });
+  pool = pool || new Pool({ connectionString: url, max: 2, idleTimeoutMillis: 10000, connectionTimeoutMillis: 8000 });  // TLS as the URL says (sslmode=require for Neon, Supabase, RDS)
+  const cols = CONFIG.columns && CONFIG.columns.length ? CONFIG.columns.map(ident).join(", ") : "*";
+  const where = [], args = [];
+  const tc = CONFIG.time_column;
+  if (tc && day(from)) { args.push(day(from)); where.push(`${ident(tc)} >= $${args.length}::date`); }
+  if (tc && day(to)) { args.push(day(to)); where.push(`${ident(tc)} < ($${args.length}::date + 1)`); }
+  args.push(CONFIG.max_rows + 1);
+  const sql = `SELECT ${cols} FROM ${source()}` + (where.length ? " WHERE " + where.join(" AND ") : "") +
+              (tc ? ` ORDER BY ${ident(tc)} DESC` : "") + ` LIMIT $${args.length}`;
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN READ ONLY");
+    await client.query(`SET LOCAL statement_timeout = ${Math.round(CONFIG.statement_timeout_seconds * 1000)}`);
+    const res = await client.query({ text: sql, values: args, rowMode: "array" });
+    await client.query("COMMIT");
+    const truncated = res.rows.length > CONFIG.max_rows;
+    const rows = truncated ? res.rows.slice(0, CONFIG.max_rows) : res.rows;
+    const columns = res.fields.map((f) => f.name), typesOut = {};
+    res.fields.forEach((f, i) => {
+      typesOut[f.name] = TIME.has(f.dataTypeID) ? "time" : NUMBER.has(f.dataTypeID) ? "number" : "text";
+      if (f.dataTypeID === 16) rows.forEach((r) => { if (r[i] !== null) r[i] = String(r[i]); });  // booleans as true/false labels
+      else if (typesOut[f.name] === "text") rows.forEach((r) => { if (r[i] !== null && typeof r[i] === "object") r[i] = JSON.stringify(r[i]); });
+    });
+    return { columns, types: typesOut, rows, truncated, as_of: new Date().toISOString() };
+  } catch (e) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+// what the page sees when something fails: the database's message, minus anything that looks like a connection string
+function publicError(e) {
+  return String((e && e.message) || e).replace(/[a-z+]+:\/\/[^\s"']+/gi, "<url>").slice(0, 300);
+}
+
+module.exports = { runQuery, publicError, cacheSeconds: CONFIG.cache_seconds };
+"""
+
+DASH_VERCEL_JS = r"""// api/dash.js -- written by the static_site component (site_type: dashboard, live). A Vercel function (Node 18+):
+// GET /api/dash?from=YYYY-MM-DD&to=YYYY-MM-DD returns the dashboard's rows. Set the database URL in the project's env.
+const { runQuery, publicError, cacheSeconds } = require("./_dashsql.js");
+
+module.exports = async (req, res) => {
+  const u = new URL(req.url, "http://localhost");
+  try {
+    const out = await runQuery(u.searchParams.get("from"), u.searchParams.get("to"));
+    res.setHeader("Cache-Control", cacheSeconds ? `public, s-maxage=${cacheSeconds}, stale-while-revalidate=${cacheSeconds}` : "no-store");
+    res.setHeader("Content-Type", "application/json");
+    res.statusCode = 200;
+    res.end(JSON.stringify(out));
+  } catch (e) {
+    res.statusCode = 500;
+    res.setHeader("Content-Type", "application/json");
+    res.setHeader("Cache-Control", "no-store");
+    res.end(JSON.stringify({ error: publicError(e) }));
+  }
+};
+"""
+
+DASH_NETLIFY_JS = r"""// netlify/functions/dash.mjs -- written by the static_site component (site_type: dashboard, live). A Netlify function
+// served at /api/dash, same contract as api/dash.js. Set the database URL in the site's environment variables.
+import core from "../../api/_dashsql.js";
+
+export default async (req) => {
+  const u = new URL(req.url);
+  const headers = { "content-type": "application/json" };
+  try {
+    const out = await core.runQuery(u.searchParams.get("from"), u.searchParams.get("to"));
+    headers["cache-control"] = core.cacheSeconds ? `public, max-age=0, s-maxage=${core.cacheSeconds}` : "no-store";
+    return new Response(JSON.stringify(out), { status: 200, headers });
+  } catch (e) {
+    return new Response(JSON.stringify({ error: core.publicError(e) }), { status: 500, headers: { ...headers, "cache-control": "no-store" } });
+  }
+};
+
+export const config = { path: "/api/dash" };
 """

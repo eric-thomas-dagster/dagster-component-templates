@@ -104,6 +104,8 @@ def test_github_pages_updates_with_sha(mod, site, monkeypatch):
     def fake(method, url, **kw):
         seen.append((method, url, kw.get("params"), kw.get("json")))
         if method == "GET":
+            if url == "https://api.github.com/repos/me/site":
+                return R(200, {})
             return R(200, {"sha": "abc"}) if url.endswith("index.html") else R(404, {})
         return R(201, {"commit": {"sha": "c1"}})
 
@@ -220,3 +222,32 @@ def test_vercel_env_protection_and_functions_only_on_vercel(mod, tmp_path, monke
     monkeypatch.setenv("GITHUB_TOKEN", "t")
     with pytest.raises(ValueError, match="target: vercel"):
         mod.StaticSitePublishComponent(asset_name="p", target="github_pages", source_dir=str(site), repo="me/chat").publish()
+
+
+def test_github_pages_creates_missing_repo(mod, site, monkeypatch):
+    seen = []
+
+    class R:
+        def __init__(self, code, body):
+            self.status_code, self._b, self.text = code, body, json.dumps(body)
+
+        def json(self):
+            return self._b
+
+    def fake(method, url, **kw):
+        seen.append((method, url, kw.get("json")))
+        if method == "GET":
+            return R(200, {"login": "Me"}) if url.endswith("/user") else R(404, {})
+        return R(201, {"commit": {"sha": "c1"}})
+
+    monkeypatch.setattr(mod, "_http", fake)
+    monkeypatch.setenv("GITHUB_TOKEN", "t")
+    mod.StaticSitePublishComponent(asset_name="p", target="github_pages", upstream_asset_key="d", repo="me/site").publish(site)
+    create = [s for s in seen if s[0] == "POST" and s[1].endswith("/repos")]
+    assert create == [("POST", "https://api.github.com/user/repos",
+                       {"name": "site", "private": False, "auto_init": False, "description": "Published by Dagster (p)"})]
+    seen.clear()
+    monkeypatch.setattr(mod, "_http", lambda method, url, **kw: R(404, {}))
+    with pytest.raises(RuntimeError, match="doesn't exist"):
+        mod.StaticSitePublishComponent(asset_name="p", target="github_pages", upstream_asset_key="d", repo="org/site",
+                                       create_repo=False).publish(site)

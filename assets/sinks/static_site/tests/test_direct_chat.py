@@ -332,3 +332,46 @@ console.log(JSON.stringify({n: p.records.length, cursor: a.findCursor(p.docs), d
     assert out["monthly"] == {"labels": ["2026-01", "2026-02", "2026-03"], "series": [{"name": "count", "values": [1, 1, 0]}]}
     assert out["labels"]["labels"][0] == "bug" and out["labels"]["series"][0]["values"][0] == 2
     assert out["loose"] == 1
+
+
+def test_chart_data_for_page_controls(mod, tmp_path):
+    """The page gets the charted records trimmed to fields worth regrouping by, and the same helpers to redraw."""
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    files = _mcp_site(mod, tmp_path, [{"name": "svc", "url": "https://x.example/mcp"}], charts=True).direct_chat_files()
+    fn = tmp_path / "fn"
+    for k, v in files.items():
+        (fn / k).parent.mkdir(parents=True, exist_ok=True)
+        (fn / k).write_text(v, encoding="utf-8")
+    script = r"""
+const a = require("./api/_agent.js");
+const recs = [];
+for (let i = 0; i < 60; i++) recs.push({number: i, title: "t".repeat(120), body: "x".repeat(500), state: i % 3 ? "OPEN" : "CLOSED",
+  created_at: new Date(Date.UTC(2026, 0, 1 + i)).toISOString(), user: {login: "u" + (i % 7)}, comments: i % 5,
+  labels: i % 4 === 0 ? [] : [{name: i % 2 ? "bug" : "ui"}]});
+const d = a.chartData(recs, {x: "created_at", x_time: true, bucket: "week", group: "state", value: "", from: "", to: ""});
+const again = a.bucketRecords(d.records, "created_at", "user.login", "month");
+console.log(JSON.stringify({fields: d.fields, first: d.records[1], months: again.labels, users: again.series.length,
+                            bytes: JSON.stringify(d).length}));
+"""
+    out = json.loads(subprocess.run([node, "-e", script], cwd=fn, capture_output=True, text=True, check=True).stdout)
+    assert out["fields"]["time"] == ["created_at"]
+    assert set(out["fields"]["category"]) == {"state", "user.login", "labels.name"}
+    assert out["fields"]["number"] == ["comments"]  # "number" is an id, not a measure
+    assert "title" not in out["first"] and "body" not in out["first"] and out["first"]["user.login"] == "u1"
+    assert out["months"] == ["2026-01", "2026-02", "2026-03"] and out["users"] == 7
+    assert out["bytes"] < 20000
+
+
+def test_chat_page_ships_chart_helpers(mod, tmp_path):
+    site = _mcp_site(mod, tmp_path, [{"name": "svc", "url": "https://x.example/mcp"}], charts=True)
+    site.write()
+    html = (Path(site.output_dir) / "index.html").read_text(encoding="utf-8")
+    assert "window.ChartData" in html and "function bucketRecords" in html and "chartctl" in html
+    plain = _mcp_site(mod, tmp_path / "plain", [{"name": "svc", "url": "https://x.example/mcp"}])
+    plain.write()
+    assert "window.ChartData = (" not in (Path(plain.output_dir) / "index.html").read_text(encoding="utf-8")

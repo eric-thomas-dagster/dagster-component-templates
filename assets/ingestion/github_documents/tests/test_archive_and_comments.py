@@ -49,6 +49,9 @@ def test_archive_reads_matching_files_in_one_request():
     assert calls == ["https://api.github.com/repos/dagster-io/dagster/tarball/master"]
     got = {p: d["content"] for p, d in out}
     assert got == {"docs/a.md": "# A", "python_modules/x.py": "print(1)"}
+    out2 = _mod._github_archive_files(S(), "https://api.github.com", "dagster-io", "dagster", "master", {}, None,
+                                      (".md", ".py"), 40, ["python_modules/*"])
+    assert [p for p, _ in out2] == ["docs/a.md"]
     assert dict(out)["docs/a.md"]["html_url"] == "https://github.com/dagster-io/dagster/blob/master/docs/a.md"
 
 

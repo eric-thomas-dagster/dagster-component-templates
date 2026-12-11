@@ -94,6 +94,15 @@
       "required": false,
       "default": "api"
     },
+    "exclude_globs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Exclude Globs",
+      "description": "'files': skip paths matching any of these fnmatch patterns ('*' also matches '/'), e.g. ['*/tests/*', '*_tests/*'].",
+      "required": false
+    },
     "max_file_bytes": {
       "type": "integer",
       "label": "Max File Bytes",

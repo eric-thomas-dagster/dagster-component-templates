@@ -27,6 +27,7 @@ attributes:
   resources: files,issues
   files_source: archive
   file_extensions: .md,.mdx,.rst,.py,.yaml
+  exclude_globs: ["*/tests/*", "*_tests/*", "*/test_*.py"]   # skip test code
   include_issue_comments: true
   issues_since: "2024-01-01T00:00:00Z"
 ```

@@ -289,3 +289,98 @@ def test_github_pages_binary_files_go_as_blobs_and_big_sites_chunk(mod, tmp_path
     assert len(out["files"]) == 451 and len(gh.trees) == 2 and gh.trees[1]["base_tree"] == "t1"
     png = next(e for t in gh.trees for e in t["tree"] if e["path"] == "logo.png")
     assert png["sha"] == "b1" and "content" not in png
+
+
+class FakeNotion:
+    """Just enough of the Notion API: pages, their child blocks, and the calls made."""
+
+    def __init__(self, root="a" * 32):
+        self.root, self.calls, self.blocks, self.titles, self.n = root, [], {root: []}, {root: "Old"}, 0
+
+    def __call__(self, method, url, **kw):
+        from types import SimpleNamespace
+        path = url.split("/v1/", 1)[1]
+        self.calls.append((method, path, kw.get("json")))
+        ok = lambda d: SimpleNamespace(status_code=200, json=lambda: d, text="", headers={})
+        if method == "GET" and path.startswith("blocks/"):
+            return ok({"results": self.blocks[path.split("/")[1]], "has_more": False})
+        if method == "POST" and path == "pages":
+            self.n += 1
+            pid = f"{self.n:032x}"
+            parent = kw["json"]["parent"]["page_id"]
+            self.blocks[pid] = []
+            self.titles[pid] = kw["json"]["properties"]["title"]["title"][0]["text"]["content"]
+            self.blocks[parent].append({"id": pid, "type": "child_page", "child_page": {"title": self.titles[pid]}})
+            return ok({"id": pid})
+        if method == "PATCH" and path.startswith("pages/"):
+            self.titles[path.split("/")[1]] = kw["json"]["properties"]["title"]["title"][0]["text"]["content"]
+            return ok({})
+        if method == "PATCH" and path.endswith("/children"):
+            pid = path.split("/")[1]
+            for i, b in enumerate(kw["json"]["children"]):
+                self.blocks[pid].append(dict(b, id=f"{pid}-{len(self.blocks[pid])}"))
+            return ok({})
+        if method == "DELETE":
+            bid = path.split("/")[1]
+            for k in self.blocks:
+                self.blocks[k] = [b for b in self.blocks[k] if b["id"] != bid]
+            return ok({})
+        raise AssertionError((method, path))
+
+
+def _notion_site(tmp_path):
+    d = tmp_path / "site"
+    (d / "posts").mkdir(parents=True)
+    (d / "index.html").write_text(
+        "<html><head><title>Team Blog</title><script>x()</script></head><body><nav>menu</nav>"
+        "<h1>Welcome</h1><p>Read <a href='posts/first.html'>the <b>first</b> post</a> or <a href='https://dagster.io'>Dagster</a>.</p>"
+        "<ul><li>One<ul><li>Nested</li></ul></li><li>Two</li></ul><div id='map'></div>"
+        "<img src='img/logo.png' alt='Logo'></body></html>", encoding="utf-8")
+    (d / "posts" / "first.html").write_text(
+        "<title>First post</title><h2>Hello</h2><pre><code class='language-py'>print(1)</code></pre>"
+        "<table><thead><tr><th>a</th><th>b</th></tr></thead><tr><td>1</td><td>2</td></tr></table>"
+        "<blockquote>quoted</blockquote><hr><p><a href='../index.html'>home</a></p>", encoding="utf-8")
+    return d
+
+
+def test_notion_converts_pages_and_updates_in_place(mod, tmp_path, monkeypatch):
+    site = _notion_site(tmp_path)
+    fake = FakeNotion()
+    monkeypatch.setattr(mod, "_http", fake)
+    monkeypatch.setenv("NOTION_API_KEY", "secret")
+    c = mod.StaticSitePublishComponent(asset_name="p", target="notion", source_dir=str(site),
+                                       notion_page_id="https://www.notion.so/Blog-" + "a" * 32, public_url="https://blog.example.com/")
+    r = c.publish()
+    child = r["notion_pages"]["posts/first.html"]
+    assert r["url"] == "https://www.notion.so/" + "a" * 32 and r["notion_created"] == ["posts/first.html"]
+    assert fake.titles["a" * 32] == "Team Blog" and fake.titles[child] == "First post"
+    home = [b for b in fake.blocks["a" * 32] if b["type"] != "child_page"]
+    kinds = [b["type"] for b in home]
+    assert kinds[:3] == ["callout", "heading_1", "paragraph"] and "menu" not in str(home)  # nav and scripts dropped
+    links = [t["text"].get("link", {}).get("url") for t in home[2]["paragraph"]["rich_text"]]
+    assert f"https://www.notion.so/{child}" in links and "https://dagster.io" in links
+    assert any(t.get("annotations", {}).get("bold") for t in home[2]["paragraph"]["rich_text"])
+    assert home[3]["bulleted_list_item"]["children"][0]["type"] == "bulleted_list_item"
+    assert home[-1]["image"]["external"]["url"] == "https://blog.example.com/img/logo.png"
+    post = fake.blocks[child]
+    assert [b["type"] for b in post] == ["heading_2", "code", "table", "quote", "divider", "paragraph"]
+    assert post[1]["code"]["language"] == "python" and post[2]["table"]["has_column_header"]
+    # republish with the last run's map: same pages, content replaced rather than appended, nothing new created
+    before = len(fake.blocks[child])
+    r2 = c.publish(notion_page_map=r["notion_pages"])
+    assert r2["notion_created"] == [] and r2["notion_pages"] == r["notion_pages"] and len(fake.blocks[child]) == before
+    assert sum(1 for b in fake.blocks["a" * 32] if b["type"] == "child_page") == 1
+    # lost map: the child page is found again by its title
+    assert c.publish()["notion_created"] == []
+
+
+def test_notion_validation_and_chat_pages(mod, tmp_path):
+    import pytest
+    with pytest.raises(ValueError, match="notion_page_id"):
+        mod.StaticSitePublishComponent(asset_name="p", target="notion", source_dir=str(tmp_path))
+    (tmp_path / "api").mkdir()
+    (tmp_path / "api" / "ask.js").write_text("x")
+    (tmp_path / "index.html").write_text("<p>hi</p>")
+    c = mod.StaticSitePublishComponent(asset_name="p", target="notion", source_dir=str(tmp_path), notion_page_id="b" * 32, dry_run=True)
+    with pytest.raises(ValueError, match="can't run in Notion"):
+        c.publish()

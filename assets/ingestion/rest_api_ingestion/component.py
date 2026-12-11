@@ -146,9 +146,12 @@ class RestApiIngestionComponent(Component, Model, Resolvable):
         description="Query parameters — YAML dict or JSON string (dict form recommended)."
     )
 
-    body: Optional[str] = Field(
+    body: Optional[Union[str, Dict[str, Any], List[Any]]] = Field(
         default=None,
-        description="JSON string of request body for POST/PUT requests"
+        description=(
+            "Request body for POST/PUT: a YAML dict/list (recommended; e.g. {query: '...'} for GraphQL) or a JSON string. "
+            "Dagster's YAML loader can turn a JSON-looking string into a dict, so both forms are accepted."
+        ),
     )
 
     auth_type: Optional[str] = Field(
@@ -767,7 +770,9 @@ group_name=group_name,
 
                 # Parse body
                 body = None
-                if _body_str:
+                if isinstance(_body_str, (dict, list)):
+                    body = _body_str
+                elif _body_str:
                     try:
                         body = json.loads(_body_str)
                     except json.JSONDecodeError as e:

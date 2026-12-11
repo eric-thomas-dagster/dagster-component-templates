@@ -142,7 +142,7 @@ jobs:
         # torch from the CPU-only index (the default one pulls a 2GB+ CUDA build) before sentence-transformers
         run: |
           pip install torch --index-url https://download.pytorch.org/whl/cpu || echo "::warning::could not install torch"
-          for pkg in sentence-transformers pillow reportlab matplotlib "openpyxl>=3.0.0" "python-docx>=0.8.11" slack_sdk \
+          for pkg in sentence-transformers pillow reportlab pypdf matplotlib "openpyxl>=3.0.0" "python-docx>=0.8.11" slack_sdk \
                      snowflake-connector-python; do
             pip install "$pkg" || echo "::warning::could not install $pkg"
           done

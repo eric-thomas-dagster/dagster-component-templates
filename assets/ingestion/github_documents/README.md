@@ -12,6 +12,25 @@ Extract GitHub repo **file content** (README/markdown/text) and **issue/PR text 
 - Combine with `document_chunker` (`source_column: content`) for an end-to-end GitHub-to-vector-store pipeline
 - Persist straight into Snowflake/BigQuery/Postgres/etc. via `destination`, skipping a separate warehouse-load step
 
+## A whole repo, with its issue discussions
+
+For a large repository (all of dagster-io/dagster, say), set `files_source: archive`: the tree comes down as one tarball and is filtered locally, instead of one Contents API call per file. `include_issue_comments: true` appends each issue's comments to its text, so the answer in a thread is searchable along with the question; comments come from GitHub's repo-wide comments listing in one paginated pass. Bound it with `issues_since`, and set `access_token_env_var` (unauthenticated GitHub allows only 60 requests an hour).
+
+```yaml
+type: dagster_community_components.GithubDocumentsComponent
+attributes:
+  asset_name: dagster_github_docs
+  owner: dagster-io
+  repo: dagster
+  ref: master
+  access_token_env_var: GITHUB_TOKEN
+  resources: files,issues
+  files_source: archive
+  file_extensions: .md,.mdx,.rst,.py,.yaml
+  include_issue_comments: true
+  issues_since: "2024-01-01T00:00:00Z"
+```
+
 ## Dependencies
 
 - `dlt>=1.0.0`

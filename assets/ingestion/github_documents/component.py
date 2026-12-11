@@ -190,6 +190,84 @@ def _github_fetch_file_content(session, api_base, owner, repo, ref, path, header
     return {"content": text, "html_url": body.get("html_url"), "sha": body.get("sha"), "size": body.get("size")}
 
 
+def _github_archive_files(session, api_base, owner, repo, ref, headers, path_prefix, extensions, max_file_bytes):
+    """GET /repos/{owner}/{repo}/tarball/{ref} -- the whole tree in ONE request (no per-file Contents API call, so
+    no rate-limit cost per file and no tree-truncation limit). Returns [(path, file_data)] for matching text files,
+    skipping files over max_file_bytes and any that don't decode as UTF-8."""
+    import io
+    import tarfile
+
+    resp = session.get(f"{api_base}/repos/{owner}/{repo}/tarball/{ref}", headers=headers, timeout=600)
+    resp.raise_for_status()
+    out = []
+    with tarfile.open(fileobj=io.BytesIO(resp.content), mode="r:gz") as tar:
+        for member in tar:
+            if not member.isfile():
+                continue
+            path = member.name.split("/", 1)[1] if "/" in member.name else member.name  # drop the "{owner}-{repo}-{sha}/" root
+            if path_prefix and not path.startswith(path_prefix):
+                continue
+            if extensions and not any(path.endswith(ext) for ext in extensions):
+                continue
+            if max_file_bytes and member.size > max_file_bytes:
+                continue
+            fh = tar.extractfile(member)
+            if fh is None:
+                continue
+            try:
+                text = fh.read().decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+            out.append((path, {"content": text, "html_url": f"https://github.com/{owner}/{repo}/blob/{ref}/{path}",
+                               "sha": None, "size": member.size}))
+    return out
+
+
+def _github_fetch_issue_comments(session, api_base, owner, repo, headers, since, per_page):
+    """GET /repos/{owner}/{repo}/issues/comments -- every issue/PR comment in the repo, paginated (one listing for
+    the whole repo instead of one call per issue). Returns {issue_number: [comment, ...]} oldest first."""
+    import requests.utils
+
+    by_issue: Dict[int, List[Dict[str, Any]]] = {}
+    url = f"{api_base}/repos/{owner}/{repo}/issues/comments"
+    params: Optional[Dict[str, Any]] = {"per_page": per_page, "sort": "created", "direction": "asc"}
+    if since:
+        params["since"] = since
+    while url:
+        resp = session.get(url, params=params, headers=headers, timeout=60)
+        resp.raise_for_status()
+        for c in resp.json():
+            try:
+                number = int(str(c.get("issue_url") or "").rstrip("/").rsplit("/", 1)[-1])
+            except ValueError:
+                continue
+            by_issue.setdefault(number, []).append(c)
+        next_url = None
+        link_header = resp.headers.get("Link") or resp.headers.get("link")
+        if link_header:
+            for link in requests.utils.parse_header_links(link_header):
+                if link.get("rel") == "next":
+                    next_url = link.get("url")
+                    break
+        url = next_url
+        params = None
+    return by_issue
+
+
+def _with_comments(row, comments, max_comments):
+    """Appends an issue's discussion to its text, so answers given in the comments are searchable with the question."""
+    if not comments:
+        return row
+    parts = [row["content"] or ""]
+    for c in comments[:max_comments]:
+        who = ((c.get("user") or {}).get("login")) or "someone"
+        parts.append(f"\n\n---\n**{who}** commented:\n{c.get('body') or ''}")
+    content = "".join(parts)
+    row = dict(row, content=content, comment_count=len(comments))
+    row["content_hash"] = hashlib.sha256(content.encode("utf-8")).hexdigest()
+    return row
+
+
 def _github_fetch_issues(session, api_base, owner, repo, headers, state, since, per_page, max_records):
     """GET /repos/{owner}/{repo}/issues?state=...&per_page=...&since=... -- returns raw
     issue/PR JSON items (both share this one endpoint; caller splits by the `pull_request`
@@ -689,6 +767,26 @@ class GithubDocumentsComponent(Component, Model, Resolvable):
             "to only fetch files under a docs directory. Unset (default): the whole tree."
         ),
     )
+    files_source: Literal["api", "archive"] = Field(
+        default="api",
+        description=(
+            "How 'files' are read. 'api' (default): the tree listing plus one Contents API call per file -- fine for a "
+            "docs folder. 'archive': one tarball download of `ref`, filtered locally -- use it for a whole large repo "
+            "(no per-file rate-limit cost, no tree-truncation limit)."
+        ),
+    )
+    max_file_bytes: Optional[int] = Field(
+        default=200_000,
+        description="Skip files larger than this many bytes (generated files, vendored data). None = no limit.",
+    )
+    include_issue_comments: bool = Field(
+        default=False,
+        description=(
+            "Append each issue's/PR's comments to its text, so answers in the discussion are searchable with the "
+            "question. Read with GitHub's repo-wide comments listing (paginated, one pass), honoring issues_since."
+        ),
+    )
+    max_comments_per_issue: int = Field(default=50, description="include_issue_comments: keep at most this many comments per issue, oldest first.")
     issue_state: Literal["open", "closed", "all"] = Field(
         default="all",
         description="Filter 'issues'/'prs' by state (GitHub's 'state' param on GET .../issues).",
@@ -1065,6 +1163,10 @@ class GithubDocumentsComponent(Component, Model, Resolvable):
         file_extensions = tuple(e.strip() for e in self.file_extensions.split(",") if e.strip())
         path_prefix = self.path_prefix
         issue_state = self.issue_state
+        files_source = self.files_source
+        max_file_bytes = self.max_file_bytes
+        include_issue_comments = self.include_issue_comments
+        max_comments_per_issue = self.max_comments_per_issue
         issues_since = self.issues_since
         per_page = self.per_page
         max_records = self.max_records
@@ -1163,7 +1265,15 @@ class GithubDocumentsComponent(Component, Model, Resolvable):
             fetched_at = dt.datetime.now(dt.timezone.utc).isoformat()
             out: Dict[str, List[Dict[str, Any]]] = {}
 
-            if "files" in selected:
+            if "files" in selected and files_source == "archive":
+                context.log.info(f"Downloading the {owner}/{repo}@{ref} archive...")
+                matched = _github_archive_files(session, api_base_url, owner, repo, ref, headers, path_prefix,
+                                                file_extensions, max_file_bytes)
+                if max_records is not None:
+                    matched = matched[:max_records]
+                context.log.info(f"{len(matched)} matching file(s) in the archive.")
+                out["files"] = [_row_from_github_file(path, data, fetched_at) for path, data in matched]
+            elif "files" in selected:
                 paths, truncated = _github_tree_paths(
                     session, api_base_url, owner, repo, ref, headers, path_prefix, file_extensions
                 )
@@ -1189,9 +1299,14 @@ class GithubDocumentsComponent(Component, Model, Resolvable):
                 items = _github_fetch_issues(
                     session, api_base_url, owner, repo, headers, issue_state, issues_since, per_page, max_records
                 )
+                comments = {}
+                if include_issue_comments:
+                    context.log.info("Fetching issue/PR comments...")
+                    comments = _github_fetch_issue_comments(session, api_base_url, owner, repo, headers, issues_since, per_page)
                 issue_rows, pr_rows = [], []
                 for item in items:
                     row, is_pr = _row_from_github_issue(item)
+                    row = _with_comments(row, comments.get(item.get("number")), max_comments_per_issue)
                     (pr_rows if is_pr else issue_rows).append(row)
                 if "issues" in selected:
                     out["issues"] = issue_rows[:max_records] if max_records is not None else issue_rows

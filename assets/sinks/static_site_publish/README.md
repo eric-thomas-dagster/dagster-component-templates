@@ -10,12 +10,30 @@ Publishes a folder of static files so people can open them in a browser. Usually
 | `github_pages` | `repo`, `GITHUB_TOKEN` (contents: write) | Commits all the files to `branch` (default `gh-pages`) in one commit, creating the repository (public) if it doesn't exist (`create_repo`) and turning on Pages for that branch. |
 | `netlify` | `site_id`, `NETLIFY_AUTH_TOKEN` | Deploys the whole folder as a zip. Each run is one atomic deploy. |
 | `vercel` | `vercel_project`, `VERCEL_TOKEN` (+ `vercel_team_id` for team projects) | One deployment per run with the whole folder: production by default, or a preview with `vercel_production: false`. Vercel creates the project on the first deploy. `vercel_env` sets the project's env vars from Dagster env vars before deploying (secrets for functions such as a `static_site` chat page's `api/ask.js`); `vercel_protection` makes the site require a Vercel login. Vercel is the only target that runs `api/*.js` functions; the others refuse a folder that has them. |
+| `notion` | `notion_page_id` (ID or URL), `NOTION_API_KEY` | Converts the HTML into Notion pages: `index.html` replaces that page's content, and every other page becomes a child page under it. See **Publishing to Notion** below. |
 | `local` | `dest_dir` | Copies the files into a web server's docroot or a mounted share. |
 
 - **Which files:** `only_changed` (default) uploads only the files the upstream wrote this run, e.g. `index.html`, today's archive page and `data.json`. Netlify and Vercel always deploy the whole folder, because each deploy replaces the site.
 - **Where the files go:** `prefix` puts them under a sub-path.
 - **Where people open it:** `public_url` is shown in the asset metadata.
 - **Testing:** `dry_run: true` lists what would be published without uploading anything.
+
+**Publishing to Notion:** a blog, changelog, directory, landing page or report reads well in Notion, even without a web server.
+- **What carries over:** headings, paragraphs, bold/italic/code/links, lists (one level nested), tables, code blocks, quotes, dividers, `<details>` toggles and images. Links between pages point at the matching Notion pages. Relative images need `public_url` to become absolute.
+- **What doesn't:** scripts, maps, charts and search can't run in Notion. A page that had them starts with a note linking to its web version at `public_url`, so publish the site to a web target as well. The site's header, navigation and footer are left out (only `<main>` is converted). A `static_site` chat page is refused, because it needs its `api/` functions.
+- **Updates in place:** each publish rewrites the pages' content but keeps the pages, their URLs and comments. The asset remembers which file went to which page in its metadata (`notion_pages`); if that is lost, child pages are matched by title. Child pages that already sit under the home page are never deleted.
+- **Setup:** create an integration at notion.so/profile/integrations, put its secret in `NOTION_API_KEY`, and share the home page with it (page **...** menu → **Connections**).
+- **Other Notion components:** `notion_brief_page` (a new page per run from extracted fields), `notion_page_sync` (one page's properties from a row) and `notion_database_upsert` (rows into a database) write data, not whole sites.
+
+```yaml
+type: dagster_community_components.StaticSitePublishComponent
+attributes:
+  asset_name: changelog_in_notion
+  upstream_asset_key: changelog_site
+  target: notion
+  notion_page_id: https://www.notion.so/acme/Changelog-0123456789abcdef0123456789abcdef
+  public_url: https://acme.github.io/changelog/   # the web version, for maps/charts
+```
 
 **Other hosts:**
 - **Cloudflare Pages:** publish to a local folder and run `wrangler pages deploy`, or put Cloudflare in front of S3, GCS or GitHub Pages.

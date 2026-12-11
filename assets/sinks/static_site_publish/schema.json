@@ -1,8 +1,8 @@
 {
   "name": "Static Site Publish",
   "component_type": "dagster_community_components.StaticSitePublishComponent",
-  "description": "Publish a folder of static files -- usually html_dashboard's output -- so people can open it: an S3 static website (optionally invalidating CloudFront), a GCS bucket, Azure Storage's $web container, GitHub Pages, Netlify, Vercel, or a local/mounted folder. Uploads only the files changed this run (Netlify deploys the whole folder); credentials from env vars or the cloud SDK's default chain.",
-  "summary": "Host a dashboard or report site on S3/CloudFront, GCS, Azure, GitHub Pages, Netlify, Vercel or a folder.",
+  "description": "Publish a folder of static files -- usually html_dashboard's output -- so people can open it: an S3 static website (optionally invalidating CloudFront), a GCS bucket, Azure Storage's $web container, GitHub Pages, Netlify, Vercel, a Notion page (the HTML converted to Notion pages, updated in place), or a local/mounted folder. Uploads only the files changed this run (Netlify deploys the whole folder); credentials from env vars or the cloud SDK's default chain.",
+  "summary": "Host a dashboard or report site on S3/CloudFront, GCS, Azure, GitHub Pages, Netlify, Vercel, Notion or a folder.",
   "category": "sink",
   "icon": "Globe",
   "tags": [
@@ -11,7 +11,8 @@
     "s3",
     "github pages",
     "netlify",
-    "publish"
+    "publish",
+    "notion"
   ],
   "x-dagster-io": {
     "inputs": {
@@ -188,9 +189,10 @@
         "github_pages",
         "netlify",
         "vercel",
+        "notion",
         "local"
       ],
-      "description": "Where to publish: s3, gcs, azure_blob, github_pages, netlify, vercel, or local (copy to dest_dir)."
+      "description": "Where to publish: s3, gcs, azure_blob, github_pages, netlify, vercel, notion (HTML converted to Notion pages), or local (copy to dest_dir)."
     },
     "vercel_project": {
       "type": "string",
@@ -234,6 +236,23 @@
       "label": "Vercel Protection",
       "description": "vercel: require Vercel login (your team) to open the site: 'all' deployments including production (needs a plan that allows it) or 'previews' only. Unset leaves the project's setting alone.",
       "required": false
+    },
+    "notion_page_id": {
+      "type": "string",
+      "required": false,
+      "description": "notion: the page that becomes the site's home page (its ID or URL). index.html replaces its content and every other page becomes a child page under it. Share the page with your Notion integration first."
+    },
+    "notion_token_env_var": {
+      "type": "string",
+      "required": false,
+      "default": "NOTION_API_KEY",
+      "description": "notion: env var with the integration's secret.",
+      "ui:widget": "env_var"
+    },
+    "notion_page_map": {
+      "type": "object",
+      "required": false,
+      "description": "notion: {file path: page ID} from an earlier publish, so pages update in place. Filled in from the asset's last materialization automatically."
     }
   }
 }

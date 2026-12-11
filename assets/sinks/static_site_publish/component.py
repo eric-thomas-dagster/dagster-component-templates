@@ -1,18 +1,25 @@
 """StaticSitePublishComponent -- publish a folder of static files (a dashboard, a report site) to where people can
 open it: an S3 static website (optionally invalidating CloudFront), a GCS bucket, Azure Storage's $web container,
-GitHub Pages, Netlify, Vercel, or a local/mounted folder.
+GitHub Pages, Netlify, Vercel, a Notion page, or a local/mounted folder.
 
 Upstream is usually html_dashboard (its value is {output_dir, files}); any asset whose value is a folder path, or
 `source_dir`, works too. `only_changed` uploads just the files the upstream wrote this run (e.g. index.html, today's
 archive page, data.json) instead of the whole folder; Netlify always deploys the whole folder (a deploy replaces the
 site; the same for Vercel). Credentials come from env vars or each cloud SDK's default chain, never from YAML.
+
+Notion has no web server, so `target: notion` converts the HTML instead: index.html replaces the content of
+`notion_page_id`, and every other page becomes a child page under it, updated in place on the next publish. Headings,
+paragraphs, lists, tables, code, quotes, links and images (absolute, or relative with public_url) carry over; scripts,
+maps and charts can't, so pages that had them get a note linking to public_url.
 """
 import base64
 import io
 import mimetypes
 import os
+import re
 import shutil
 import zipfile
+from html.parser import HTMLParser
 from typing import Any, Dict, List, Literal, Optional, Tuple
 
 import dagster as dg
@@ -56,12 +63,289 @@ def resolve_source(upstream: Any, source_dir: Optional[str], only_changed: bool)
     return folder, files
 
 
+# ---- Notion ---------------------------------------------------------------------------------------------------
+NOTION_BASE_URL = "https://api.notion.com/v1"
+NOTION_VERSION = "2026-03-11"
+
+
+def _notion_headers(api_key: str) -> Dict[str, str]:
+    return {
+        "Authorization": f"Bearer {api_key}",
+        "Notion-Version": NOTION_VERSION,
+        "Content-Type": "application/json",
+    }
+
+
+_VOID = {"br", "hr", "img", "meta", "link", "input", "source", "area", "base", "col", "embed", "wbr", "track", "param"}
+_SKIP = {"script", "style", "noscript", "svg", "canvas", "form", "button", "input", "select", "textarea", "template",
+         "head", "title", "nav", "iframe", "dialog"}
+_INLINE = {"a", "b", "strong", "i", "em", "code", "s", "del", "strike", "u", "span", "small", "mark", "sub", "sup",
+           "abbr", "time", "label", "kbd", "cite", "q", "br"}
+_INTERACTIVE = re.compile(r"<(script|canvas|iframe)\b|id=[\"'](map|chart)", re.I)
+
+
+class _Node:
+    __slots__ = ("tag", "attrs", "children")
+
+    def __init__(self, tag: str, attrs: Dict[str, str]):
+        self.tag, self.attrs, self.children = tag, attrs, []
+
+
+class _Tree(HTMLParser):
+    """A forgiving HTML -> _Node tree (unclosed <p>/<li> are closed by their parent's end tag)."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.root = _Node("root", {})
+        self.stack = [self.root]
+        self.title = ""
+        self._in_title = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "title":
+            self._in_title = True
+        node = _Node(tag, {k: (v or "") for k, v in attrs})
+        self.stack[-1].children.append(node)
+        if tag not in _VOID:
+            self.stack.append(node)
+
+    def handle_startendtag(self, tag, attrs):
+        self.stack[-1].children.append(_Node(tag, {k: (v or "") for k, v in attrs}))
+
+    def handle_endtag(self, tag):
+        if tag == "title":
+            self._in_title = False
+        for i in range(len(self.stack) - 1, 0, -1):
+            if self.stack[i].tag == tag:
+                del self.stack[i:]
+                return
+
+    def handle_data(self, data):
+        if self._in_title:
+            self.title += data
+        self.stack[-1].children.append(data)
+
+
+def _rich(text: str, ann: Dict[str, bool], link: Optional[str]) -> List[Dict[str, Any]]:
+    out = []
+    for i in range(0, len(text), 2000):  # Notion's limit per text object
+        t: Dict[str, Any] = {"type": "text", "text": {"content": text[i:i + 2000]}}
+        if link:
+            t["text"]["link"] = {"url": link}
+        if ann:
+            t["annotations"] = dict(ann)
+        out.append(t)
+    return out
+
+
+class _NotionConverter:
+    """HTML (as static_site / html_dashboard write it) -> Notion blocks. `resolve(href)` maps a link to a URL or None."""
+
+    def __init__(self, resolve):
+        self.resolve = resolve
+
+    def inline(self, node, ann=None, link=None, pre=False) -> List[Dict[str, Any]]:
+        ann = ann or {}
+        out: List[Dict[str, Any]] = []
+        for c in node.children:
+            if isinstance(c, str):
+                text = c if pre else re.sub(r"\s+", " ", c)
+                if text:
+                    out += _rich(text, ann, link)
+                continue
+            if c.tag in _SKIP:
+                continue
+            if c.tag == "br":
+                out += _rich("\n", ann, link)
+                continue
+            a = dict(ann)
+            if c.tag in ("b", "strong"):
+                a["bold"] = True
+            elif c.tag in ("i", "em", "cite"):
+                a["italic"] = True
+            elif c.tag in ("code", "kbd"):
+                a["code"] = True
+            elif c.tag in ("s", "del", "strike"):
+                a["strikethrough"] = True
+            elif c.tag == "u":
+                a["underline"] = True
+            href = self.resolve(c.attrs.get("href", "")) if c.tag == "a" else None
+            out += self.inline(c, a, href or link, pre)
+        return out
+
+    @staticmethod
+    def _trim(rich: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        while rich and not rich[0]["text"]["content"].strip():
+            rich = rich[1:]
+        while rich and not rich[-1]["text"]["content"].strip():
+            rich = rich[:-1]
+        if rich:
+            rich[0]["text"]["content"] = rich[0]["text"]["content"].lstrip()
+            rich[-1]["text"]["content"] = rich[-1]["text"]["content"].rstrip()
+        return rich[:100]  # Notion's limit per block
+
+    def _block(self, kind: str, rich, **extra) -> Optional[Dict[str, Any]]:
+        rich = self._trim(rich)
+        if not rich and kind not in ("divider",):
+            return None
+        body = {"rich_text": rich, **extra}
+        return {"object": "block", "type": kind, kind: body}
+
+    def _list(self, node, kind: str, depth: int) -> List[Dict[str, Any]]:
+        out = []
+        for li in node.children:
+            if isinstance(li, str) or li.tag != "li":
+                continue
+            inline_part = _Node("li", {})
+            nested: List[Dict[str, Any]] = []
+            for c in li.children:
+                if not isinstance(c, str) and c.tag in ("ul", "ol"):
+                    nested += self._list(c, "bulleted_list_item" if c.tag == "ul" else "numbered_list_item", depth + 1)
+                elif not isinstance(c, str) and c.tag not in _INLINE and c.tag not in _SKIP and c.tag != "p":
+                    nested += self.blocks(c, depth + 1)
+                else:
+                    inline_part.children.extend(c.children if not isinstance(c, str) and c.tag == "p" else [c])
+            b = self._block(kind, self.inline(inline_part)) or (self._block(kind, _rich(" ", {}, None)) if nested else None)
+            if not b:
+                continue
+            if nested and depth < 1:  # one level of nesting per request; deeper items follow flat
+                b[kind]["children"] = nested[:100]
+                out.append(b)
+            else:
+                out.append(b)
+                out += nested
+        return out
+
+    def _table(self, node) -> List[Dict[str, Any]]:
+        rows = []
+
+        def walk(n):
+            for c in n.children:
+                if isinstance(c, str):
+                    continue
+                if c.tag == "tr":
+                    rows.append([self._trim(self.inline(cell)) for cell in c.children
+                                 if not isinstance(cell, str) and cell.tag in ("td", "th")])
+                elif c.tag in ("thead", "tbody", "tfoot"):
+                    walk(c)
+        walk(node)
+        rows = [r for r in rows if r][:100]
+        if not rows:
+            return []
+        width = max(len(r) for r in rows)
+        has_header = any(not isinstance(c, str) and c.tag == "thead" for c in node.children) or \
+            any(not isinstance(c, str) and c.tag == "th" for tr in node.children if not isinstance(tr, str) for c in tr.children)
+        return [{"object": "block", "type": "table", "table": {
+            "table_width": width, "has_column_header": bool(has_header), "has_row_header": False,
+            "children": [{"object": "block", "type": "table_row", "table_row": {"cells": r + [[]] * (width - len(r))}} for r in rows]}}]
+
+    def blocks(self, node, depth: int = 0) -> List[Dict[str, Any]]:
+        out: List[Dict[str, Any]] = []
+        run = _Node("p", {})  # loose inline content collects into one paragraph
+
+        def flush():
+            if run.children:
+                b = self._block("paragraph", self.inline(run))
+                if b:
+                    out.append(b)
+                run.children = []
+        for c in node.children:
+            if isinstance(c, str) or c.tag in _INLINE:
+                run.children.append(c)
+                continue
+            flush()
+            t = c.tag
+            if t in _SKIP:
+                continue
+            if t in ("h1", "h2", "h3", "h4", "h5", "h6"):
+                b = self._block({"h1": "heading_1", "h2": "heading_2"}.get(t, "heading_3"), self.inline(c))
+                out += [b] if b else []
+            elif t == "p":
+                b = self._block("paragraph", self.inline(c))
+                out += [b] if b else []
+            elif t in ("ul", "ol"):
+                out += self._list(c, "bulleted_list_item" if t == "ul" else "numbered_list_item", depth)
+            elif t == "pre":
+                code = next((x for x in c.children if not isinstance(x, str) and x.tag == "code"), c)
+                m = re.search(r"language-([\w+#-]+)", code.attrs.get("class", "") + " " + c.attrs.get("class", ""))
+                lang = (m.group(1).lower() if m else "plain text")
+                lang = {"py": "python", "js": "javascript", "ts": "typescript", "sh": "shell", "yml": "yaml", "text": "plain text"}.get(lang, lang)
+                b = self._block("code", self.inline(code, pre=True), language=lang if lang in _NOTION_CODE_LANGS else "plain text")
+                out += [b] if b else []
+            elif t == "blockquote":
+                b = self._block("quote", self.inline(c))
+                out += [b] if b else []
+            elif t == "hr":
+                out.append({"object": "block", "type": "divider", "divider": {}})
+            elif t == "img":
+                url = self.resolve(c.attrs.get("src", ""), asset=True)
+                if url:
+                    img: Dict[str, Any] = {"type": "external", "external": {"url": url}}
+                    if c.attrs.get("alt"):
+                        img["caption"] = _rich(c.attrs["alt"][:2000], {}, None)
+                    out.append({"object": "block", "type": "image", "image": img})
+            elif t == "table":
+                out += self._table(c)
+            elif t == "details":
+                summary = next((x for x in c.children if not isinstance(x, str) and x.tag == "summary"), None)
+                rest = _Node("div", {})
+                rest.children = [x for x in c.children if x is not summary]
+                b = self._block("toggle", self.inline(summary) if summary else _rich("Details", {}, None))
+                if b:
+                    inner = self.blocks(rest, depth + 1)
+                    if inner and depth < 1:
+                        b["toggle"]["children"] = inner[:100]
+                        out.append(b)
+                    else:
+                        out += [b] + inner
+            else:  # div, section, article, main, header, footer, figure, ...
+                out += self.blocks(c, depth)
+        flush()
+        return out
+
+
+_NOTION_CODE_LANGS = {
+    "bash", "c", "c#", "c++", "css", "docker", "go", "graphql", "html", "java", "javascript", "json", "kotlin", "markdown",
+    "plain text", "powershell", "python", "ruby", "rust", "scala", "shell", "sql", "swift", "typescript", "xml", "yaml",
+}
+
+
+def html_to_notion(html: str, resolve) -> Tuple[str, List[Dict[str, Any]]]:
+    """(page title, blocks) for one HTML page."""
+    tree = _Tree()
+    tree.feed(html)
+    body = next((c for c in tree.root.children if not isinstance(c, str) and c.tag == "html"), tree.root)
+    body = next((c for c in body.children if not isinstance(c, str) and c.tag == "body"), body)
+    title = re.sub(r"\s+", " ", tree.title).strip()
+
+    def find_main(n):
+        for c in n.children:
+            if not isinstance(c, str):
+                if c.tag == "main":
+                    return c
+                got = find_main(c)
+                if got:
+                    return got
+        return None
+    # The site's header and footer (brand, nav, copyright) are chrome a Notion page doesn't need.
+    return title, _NotionConverter(resolve).blocks(find_main(body) or body)
+
+
+def _notion_id(value: str) -> str:
+    """A page ID or a Notion page URL -> the 32-hex ID."""
+    m = re.findall(r"[0-9a-f]{32}", value.replace("-", "").lower())
+    if not m:
+        raise ValueError(f"notion_page_id {value!r} is not a Notion page ID or URL")
+    return m[-1]
+
+
 class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
     """Publish a folder of static files (e.g. html_dashboard's output) to S3, GCS, Azure $web, GitHub Pages, Netlify or a folder."""
 
     asset_name: str = Field(description="Name of the asset this component creates (one row per published file).")
-    target: Literal["s3", "gcs", "azure_blob", "github_pages", "netlify", "vercel", "local"] = Field(
-        description="Where to publish: s3, gcs, azure_blob, github_pages, netlify, vercel, or local (copy to dest_dir).")
+    target: Literal["s3", "gcs", "azure_blob", "github_pages", "netlify", "vercel", "notion", "local"] = Field(
+        description="Where to publish: s3, gcs, azure_blob, github_pages, netlify, vercel, notion (HTML converted to Notion "
+                    "pages), or local (copy to dest_dir).")
     upstream_asset_key: Optional[str] = Field(default=None, description="Asset whose value is html_dashboard's {output_dir, files} or a folder path.")
     source_dir: Optional[str] = Field(default=None, description="Folder to publish when there is no upstream asset (or to override it).")
     only_changed: bool = Field(default=True, description="Publish only the files the upstream wrote this run (ignored by netlify and vercel, which deploy the whole folder).")
@@ -99,6 +383,17 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description="vercel: require Vercel login (your team) to open the site: 'all' deployments including production "
                     "(needs a plan that allows it) or 'previews' only. Unset leaves the project's setting alone.")
+    # notion
+    notion_page_id: Optional[str] = Field(
+        default=None,
+        description="notion: the page that becomes the site's home page (its ID or URL). index.html replaces its content and "
+                    "every other page becomes a child page under it. Share the page with your Notion integration first.")
+    notion_token_env_var: str = Field(default="NOTION_API_KEY", description="notion: env var with the integration's secret.",
+                                      json_schema_extra={"ui:widget": "env_var"})
+    notion_page_map: Optional[Dict[str, str]] = Field(
+        default=None,
+        description="notion: {file path: page ID} from an earlier publish, so pages update in place. The asset fills this in "
+                    "from its last materialization automatically; set it only to adopt pages made another way.")
     # local
     dest_dir: Optional[str] = Field(default=None, description="local: folder to copy into (e.g. a web server's docroot or a mounted share).")
     group_name: Optional[str] = Field(default=None, description="Asset group name.")
@@ -108,7 +403,7 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
     def _check(self):
         if not (self.upstream_asset_key or self.source_dir):
             raise ValueError("set upstream_asset_key or source_dir")
-        need = {"s3": "bucket", "gcs": "bucket", "github_pages": "repo", "netlify": "site_id", "vercel": "vercel_project", "local": "dest_dir"}.get(self.target)
+        need = {"s3": "bucket", "gcs": "bucket", "github_pages": "repo", "netlify": "site_id", "vercel": "vercel_project", "notion": "notion_page_id", "local": "dest_dir"}.get(self.target)
         if need and not getattr(self, need):
             raise ValueError(f"target {self.target} needs {need}")
         return self
@@ -299,21 +594,122 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
             shutil.copy2(os.path.join(folder, rel), dest)
         return {}
 
-    def publish(self, upstream: Any = None) -> Dict[str, Any]:
+    def _notion(self, folder: str, files: List[str], page_map: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+        """index.html -> notion_page_id's content; other .html files -> child pages, found again by page_map (the
+        last publish's) or by title, so links and comments on them survive a republish."""
+        headers = _notion_headers(self._env(self.notion_token_env_var))
+        root = _notion_id(self.notion_page_id)
+        pages = [f for f in files if f.endswith(".html")]
+        if not pages:
+            raise ValueError("target notion converts HTML pages, and there are none to publish")
+        if "index.html" not in pages:
+            pages.insert(0, "index.html") if os.path.isfile(os.path.join(folder, "index.html")) else None
+
+        def call(method, path, **kw):
+            r = _http(method, f"{NOTION_BASE_URL}/{path}", headers=headers, **kw)
+            if r.status_code == 429:
+                import time
+                time.sleep(float(r.headers.get("Retry-After", "1") if hasattr(r, "headers") else 1))
+                r = _http(method, f"{NOTION_BASE_URL}/{path}", headers=headers, **kw)
+            if r.status_code not in (200, 201):
+                hint = " (share the page with your integration: ... menu > Connections)" if r.status_code == 404 else ""
+                raise RuntimeError(f"Notion {method} {path} failed: HTTP {r.status_code} {r.text[:300]}{hint}")
+            return r.json()
+
+        def children(block_id):
+            got, cursor = [], None
+            while True:
+                q = {"page_size": 100, **({"start_cursor": cursor} if cursor else {})}
+                d = call("GET", f"blocks/{block_id}/children", params=q)
+                got += d.get("results", [])
+                if not d.get("has_more"):
+                    return got
+                cursor = d.get("next_cursor")
+
+        parsed = {}
+        for rel in pages:
+            with open(os.path.join(folder, rel), encoding="utf-8", errors="replace") as f:
+                html = f.read()
+            parsed[rel] = html
+        # 1. a page for every file, reusing the last publish's (or a same-titled child page) so URLs stay put
+        existing = {b["id"].replace("-", ""): (b.get("child_page") or {}).get("title", "")
+                    for b in children(root) if b.get("type") == "child_page"}
+        by_title = {t: i for i, t in existing.items()}
+        ids: Dict[str, str] = {"index.html": root}
+        previous = dict(self.notion_page_map or {}, **(page_map or {}))
+        titles = {rel: (html_to_notion(parsed[rel], lambda *a, **k: None)[0] or rel.rsplit("/", 1)[-1][:-5].replace("-", " ").title())
+                  for rel in pages}
+        created = []
+        for rel in pages:
+            if rel == "index.html":
+                continue
+            pid = (previous.get(rel) or "").replace("-", "")
+            if pid not in existing:
+                pid = by_title.get(titles[rel], "")
+            if not pid:
+                d = call("POST", "pages", json={"parent": {"page_id": root},
+                                                "properties": {"title": {"title": _rich(titles[rel][:2000], {}, None)}}})
+                pid = d["id"].replace("-", "")
+                created.append(rel)
+            ids[rel] = pid
+        base = (self.public_url or "").rstrip("/") + "/" if self.public_url else ""
+
+        def resolver(rel):
+            here = os.path.dirname(rel)
+
+            def resolve(href: str, asset: bool = False) -> Optional[str]:
+                href = (href or "").strip()
+                if not href or href.startswith(("#", "javascript:", "data:", "mailto:")):
+                    return href if href.startswith("mailto:") else None
+                if re.match(r"^https?://", href):
+                    return href
+                path = os.path.normpath(os.path.join(here, href.split("#")[0].split("?")[0])).replace("\\", "/").lstrip("./")
+                if not asset:
+                    for cand in (path, path.rstrip("/") + "/index.html", path + ".html", path + "index.html"):
+                        if cand in ids:
+                            return f"https://www.notion.so/{ids[cand]}"
+                return base + path if base else None
+            return resolve
+
+        # 2. replace each page's content (child pages stay; everything else is rewritten)
+        for rel in pages:
+            title, blocks = html_to_notion(parsed[rel], resolver(rel))
+            if _INTERACTIVE.search(parsed[rel]):
+                note = "Charts, maps and other interactive parts are on the web version" + ("" if base else ".")
+                rich = _rich(note, {}, None) + (_rich(": " + base + (rel if rel != "index.html" else ""), {}, base + (rel if rel != "index.html" else "")) if base else [])
+                blocks.insert(0, {"object": "block", "type": "callout", "callout": {"rich_text": rich, "icon": {"type": "emoji", "emoji": "ℹ️"}}})
+            pid = ids[rel]
+            if rel != "index.html" or title:
+                call("PATCH", f"pages/{pid}", json={"properties": {"title": {"title": _rich((title or titles[rel])[:2000], {}, None)}}})
+            for b in children(pid):
+                if b.get("type") not in ("child_page", "child_database"):
+                    call("DELETE", f"blocks/{b['id']}")
+            for i in range(0, len(blocks), 100):
+                call("PATCH", f"blocks/{pid}/children", json={"children": blocks[i:i + 100]})
+        return {"url": f"https://www.notion.so/{root}", "notion_pages": ids, "notion_created": created}
+
+    def publish(self, upstream: Any = None, notion_page_map: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
         """Publish and return {target, files, url, ...}. Usable without Dagster."""
         folder, files = resolve_source(upstream, self.source_dir, self.only_changed and self.target not in ("netlify", "vercel"))
         if not files:
             raise ValueError(f"nothing to publish in {folder}")
         functions = [f for f in files if f.replace("\\", "/").startswith("api/") and f.endswith(".js")]
+        if functions and self.target == "notion":
+            raise ValueError(f"{functions} are serverless functions (e.g. a static_site chat page): an interactive page like that "
+                             "can't run in Notion; publish it with target: vercel")
         if functions and self.target != "vercel":
             raise ValueError(f"{functions} are serverless functions (e.g. a static_site chat page's api/ask.js) that {self.target} "
                              "can't run; publish this site with target: vercel")
         info: Dict[str, Any] = {}
-        if not self.dry_run:
+        if not self.dry_run and self.target == "notion":
+            info = self._notion(folder, files, notion_page_map)
+        elif not self.dry_run:
             info = {"s3": self._s3, "gcs": self._gcs, "azure_blob": self._azure, "github_pages": self._github,
                     "netlify": self._netlify, "vercel": self._vercel, "local": self._local}[self.target](folder, files)
         return {"target": self.target, "source_dir": folder, "files": [self._key(f) for f in files], "dry_run": self.dry_run,
-                "url": self.public_url or info.get("url"), **{k: v for k, v in info.items() if k != "url"}}
+                # Notion's page is the published site; public_url there is only the web version interactive parts link to
+                "url": (info.get("url") or self.public_url) if self.target == "notion" else (self.public_url or info.get("url")),
+                **{k: v for k, v in info.items() if k != "url"}}
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         component = self
@@ -323,10 +719,17 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
                   description=self.description or f"Static files published to {self.target}.")
         def _publish(context: dg.AssetExecutionContext, **kwargs):
             import pandas as pd
-            result = component.publish(kwargs.get("upstream"))
+            previous = None
+            if component.target == "notion":  # update the pages the last publish made instead of adding new ones
+                ev = context.instance.get_latest_materialization_event(context.asset_key)
+                meta_prev = ev.asset_materialization.metadata.get("notion_pages") if ev and ev.asset_materialization else None
+                previous = meta_prev.value if meta_prev is not None else None
+            result = component.publish(kwargs.get("upstream"), previous)
             meta = {"target": result["target"], "files": dg.MetadataValue.json(result["files"]), "dry_run": result["dry_run"]}
             if result.get("url"):
                 meta["url"] = dg.MetadataValue.url(result["url"])
+            if result.get("notion_pages"):
+                meta["notion_pages"] = dg.MetadataValue.json(result["notion_pages"])
             for k in ("deploy_id", "invalidation_id"):
                 if result.get(k):
                     meta[k] = result[k]

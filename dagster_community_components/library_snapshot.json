@@ -386669,6 +386669,31 @@
           "default": true,
           "title": "Include Preview Metadata"
         },
+        "incremental_cache_table": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Incremental Cache Table"
+        },
+        "incremental_cache_url_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Incremental Cache Url Env Var",
+          "ui:widget": "env_var"
+        },
         "kinds": {
           "anyOf": [
             {
@@ -386964,6 +386989,8 @@
         "database_id",
         "root_page_ids",
         "include_child_databases",
+        "incremental_cache_url_env_var",
+        "incremental_cache_table",
         "rate_limit_delay",
         "hash_columns",
         "hash_salt",

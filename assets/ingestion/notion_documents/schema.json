@@ -620,6 +620,18 @@
       "label": "Write Disposition",
       "description": "dlt write disposition for the destination table. 'replace' (default): each run fully replaces the table. dlt's own default is 'append', which has no notion of a previous run's pages becoming stale -- every re-run keeps adding another full copy of every page on top of the last (a real, previously-shipped bug: row_count doubled on every rerun against an unchanged database/page tree, with no way to tell the loads apart downstream). 'merge': upserts keyed on `doc_id` (the Notion page id). 'append': the old behavior, kept as an explicit opt-in for anyone who deliberately wants a historical log of every extraction rather than current-state pages.",
       "required": false
+    },
+    "incremental_cache_url_env_var": {
+      "type": "string",
+      "label": "Incremental Cache Url Env Var",
+      "description": "Turns on incremental mode (database_id mode only): name of an env var holding a SQLAlchemy URL (e.g. postgresql://..., sqlite:///notion.db) for a table of already-read pages. Each run then lists the database's pages (cheap: one request per 100 pages), reads blocks only for pages that are new or whose last_edited_time changed, reuses the cache for the rest, and drops pages that left the database. The output still contains every current page. The first run reads everything and saves as it goes, so a failed run keeps its progress. Unset (default): every run reads every page.",
+      "required": false
+    },
+    "incremental_cache_table": {
+      "type": "string",
+      "label": "Incremental Cache Table",
+      "description": "Table for the incremental page cache, optionally schema-qualified (e.g. 'public.notion_page_cache'). Default: '<asset_name>_page_cache'. Created if missing. Drop it to force a full re-read.",
+      "required": false
     }
   }
 }

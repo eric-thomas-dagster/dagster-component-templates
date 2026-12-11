@@ -32,7 +32,7 @@
     "query": {
       "type": "string",
       "label": "Query",
-      "description": "Override GraphQL query (defaults to a best-guess query \u2014 validate against your schema)",
+      "description": "Override the GraphQL query. The default (runsOrError with runId, status, jobName, times, tags) works as is; keep $cursor and $limit in an override so paging works.",
       "required": false
     },
     "variables": {
@@ -70,7 +70,7 @@
     "lookback_minutes": {
       "type": "integer",
       "label": "Lookback Minutes",
-      "description": "Time window to fetch (None = unbounded)",
+      "description": "Only runs created in the last N minutes. null = all history (up to max_records), e.g. for a run-history dashboard.",
       "required": false,
       "default": 60
     },
@@ -193,6 +193,24 @@
       "description": "Name for DynamicPartitionsDefinition when partition_type='dynamic'.",
       "required": false,
       "default": null
+    },
+    "cursor_record_field": {
+      "type": "string",
+      "label": "Cursor Record Field",
+      "description": "When the response has no cursor (Dagster's runsOrError doesn't), page by passing the last record's value of this field as $cursor. Used only if the query declares $cursor and cursor_path is unset.",
+      "required": false
+    },
+    "max_records": {
+      "type": "integer",
+      "label": "Max Records",
+      "description": "Stop after this many records (newest first).",
+      "required": false
+    },
+    "derived_columns": {
+      "type": "boolean",
+      "label": "Derived Columns",
+      "description": "Add created_at, started_at, ended_at (UTC datetimes), duration_seconds and is_failure (1/0) from the raw fields, ready for charts and dashboards.",
+      "required": false
     }
   }
 }

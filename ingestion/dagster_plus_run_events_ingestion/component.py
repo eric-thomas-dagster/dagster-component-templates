@@ -17,10 +17,11 @@ Override via `endpoint_url` if you self-host the agent or use a custom deploymen
 
 Query override
 --------------
-A best-guess GraphQL query is shipped in `default_query`. **Validate against your
-actual Dagster+ schema** — the GraphQL field names may have evolved. Use the
-`query` field to pass an exact query, and `result_path` to point at the list of
-records to flatten.
+The shipped `DEFAULT_QUERY` (runsOrError: runId, status, jobName, creation/start/end
+times, tags, ...) is checked against a real Dagster GraphQL server. It pages by run ID
+(newest first) up to `max_records`. Set `lookback_minutes: null` for full history.
+Use `query` only to fetch different fields, and keep `$cursor` / `$limit` in it so
+paging still works.
 """
 
 import json
@@ -91,6 +92,29 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def add_run_time_columns(df: pd.DataFrame) -> pd.DataFrame:
+    """created_at / started_at / ended_at as UTC datetimes, duration_seconds and is_failure (1 for FAILURE, so its average is the
+    failure rate), from Dagster's epoch-second floats.
+    started_at falls back to the creation time for runs that are queued or never started."""
+    df = df.copy()
+    def ts(col):
+        return pd.to_datetime(pd.to_numeric(df[col], errors="coerce"), unit="s", utc=True) if col in df else None
+    created, started, ended = ts("creationTime"), ts("startTime"), ts("endTime")
+    if created is not None:
+        df["created_at"] = created
+    if started is not None:
+        df["started_at"] = started.fillna(created) if created is not None else started
+    elif created is not None:
+        df["started_at"] = created
+    if ended is not None:
+        df["ended_at"] = ended
+    if "status" in df:
+        df["is_failure"] = (df["status"] == "FAILURE").astype(int)  # avg = failure rate
+    if started is not None and ended is not None:
+        df["duration_seconds"] = (pd.to_numeric(df["endTime"], errors="coerce") - pd.to_numeric(df["startTime"], errors="coerce")).round(3)
+    return df
+
+
 def _require_env(name: str) -> str:
     """Read an env var via dagster.EnvVar, with an actionable message when it is unset."""
     from dagster import EnvVar
@@ -110,13 +134,21 @@ class DagsterPlusRunEventsIngestionComponent(dg.Component, dg.Model, dg.Resolvab
     asset_name: str = Field(description="Dagster asset name")
     endpoint_url: str = Field(description="Dagster+ GraphQL endpoint (e.g. 'https://acme.dagster.cloud/prod/graphql')")
     user_token_env: str = Field(default="DAGSTER_PLUS_USER_TOKEN", description="Env var holding Dagster+ user token")
-    query: Optional[str] = Field(default=None, description="Override GraphQL query (defaults to a best-guess query — validate against your schema)")
+    query: Optional[str] = Field(default=None, description="Override the GraphQL query. The default (runsOrError with runId, status, jobName, "
+                                                         "times, tags) works as is; keep $cursor and $limit in an override so paging works.")
     variables: Optional[dict] = Field(default=None, description="Extra GraphQL variables to pass through (merged with auto-paging vars)")
     result_path: str = Field(default='runsOrError.results', description="Dot-path to the list of records inside the GraphQL response")
     cursor_path: Optional[str] = Field(default=None, description="Dot-path to the next-page cursor (None if not paginated)")
     has_more_path: Optional[str] = Field(default=None, description="Dot-path to the boolean has-more flag")
     page_size: int = Field(default=500, description="Per-page limit")
-    lookback_minutes: Optional[int] = Field(default=60, description="Time window to fetch (None = unbounded)")
+    cursor_record_field: Optional[str] = Field(default="runId", description="When the response has no cursor (Dagster's runsOrError "
+                                               "doesn't), page by passing the last record's value of this field as $cursor. Used only "
+                                               "if the query declares $cursor and cursor_path is unset.")
+    max_records: int = Field(default=20000, description="Stop after this many records (newest first).")
+    derived_columns: bool = Field(default=True, description="Add created_at, started_at, ended_at (UTC datetimes), duration_seconds and "
+                                                            "is_failure (1/0) from the raw fields, ready for charts and dashboards.")
+    lookback_minutes: Optional[int] = Field(default=60, description="Only runs created in the last N minutes. null = all history "
+                                                                    "(up to max_records), e.g. for a run-history dashboard.")
     description: Optional[str] = Field(default=None)
     group_name: str = Field(default="dagster_plus")
     owners: Optional[list[str]] = Field(default=None)
@@ -251,7 +283,7 @@ class DagsterPlusRunEventsIngestionComponent(dg.Component, dg.Model, dg.Resolvab
             while True:
                 page_count += 1
                 vars_payload = dict(base_vars)
-                if cursor and _self.cursor_path:
+                if cursor:
                     vars_payload["cursor"] = cursor
                 r = requests.post(_self.endpoint_url, json={"query": query, "variables": vars_payload}, headers=headers, timeout=120)
                 r.raise_for_status()
@@ -261,16 +293,31 @@ class DagsterPlusRunEventsIngestionComponent(dg.Component, dg.Model, dg.Resolvab
                 data = body.get("data") or {}
                 page_records = _get(data, _self.result_path) or []
                 all_records.extend(page_records)
-                next_cursor = _get(data, _self.cursor_path) if _self.cursor_path else None
-                has_more = _get(data, _self.has_more_path) if _self.has_more_path else False
-                if not _self.cursor_path or not next_cursor or not has_more:
+                if _self.cursor_path:
+                    next_cursor = _get(data, _self.cursor_path)
+                    has_more = _get(data, _self.has_more_path) if _self.has_more_path else bool(next_cursor)
+                elif _self.cursor_record_field and "$cursor" in query and page_records:
+                    # runsOrError pages by run ID: ask for the runs after the last one we got
+                    next_cursor = page_records[-1].get(_self.cursor_record_field) if isinstance(page_records[-1], dict) else None
+                    has_more = len(page_records) >= _self.page_size
+                else:
+                    next_cursor, has_more = None, False
+                if len(all_records) >= _self.max_records:
+                    all_records = all_records[: _self.max_records]
+                    context.log.info(f"reached max_records={_self.max_records}; stopping")
+                    break
+                if not next_cursor or not has_more or next_cursor == cursor:
                     break
                 cursor = next_cursor
-                if page_count > 100:
-                    context.log.warning("hit 100-page safety limit; stopping")
+                if page_count > 1000:
+                    context.log.warning("hit 1000-page safety limit; stopping")
                     break
+                if page_count % 10 == 0:
+                    context.log.info(f"fetched {len(all_records)} records so far ({page_count} pages)")
 
             df = pd.DataFrame(all_records)
+            if _self.derived_columns and len(df):
+                df = add_run_time_columns(df)
             metadata = {
                 "dagster/row_count": dg.MetadataValue.int(len(df)),
                 "endpoint": dg.MetadataValue.text(_self.endpoint_url),

@@ -18265,12 +18265,9 @@
         "last_validated": "2026-05-11"
       },
       "agent_hints": {
-        "inputs": "None (root ingestion) \u2014 reads run-level events from Dagster+.",
-        "outputs": "DataFrame of run events (run_id, status, started_at, ended_at, failure_reason).",
-        "side_effects": "Requires Dagster+ API token.",
-        "requires_resources": [
-          "dagster_plus_resource"
-        ],
+        "inputs": "None (root ingestion) \u2014 reads runs from the Dagster+ GraphQL API (endpoint https://{org}.dagster.cloud/{deployment}/graphql, token from the env var named by user_token_env).",
+        "outputs": "DataFrame, one row per run, newest first: runId, status, jobName, creationTime/startTime/endTime (epoch s), tags, plus created_at/started_at/ended_at (UTC datetimes), duration_seconds and is_failure (1/0; avg = failure rate). Ready for static_site site_type: dashboard with no prep step (heatmap: x started_at bucket hour_of_day, y started_at y_bucket weekday).",
+        "side_effects": "Read-only GraphQL calls. The default query works as is and pages by run ID up to max_records (20000); lookback_minutes defaults to 60, so set lookback_minutes: null for full run history. Don't override query unless you need other fields.",
         "output_type": "pd.DataFrame"
       },
       "produces": [

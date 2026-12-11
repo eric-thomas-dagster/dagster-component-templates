@@ -121768,6 +121768,30 @@
           "default": null,
           "title": "Cursor Path"
         },
+        "cursor_record_field": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "runId",
+          "title": "Cursor Record Field"
+        },
+        "derived_columns": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Derived Columns"
+        },
         "description": {
           "anyOf": [
             {
@@ -121885,6 +121909,18 @@
           ],
           "default": 60,
           "title": "Lookback Minutes"
+        },
+        "max_records": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 20000,
+          "title": "Max Records"
         },
         "owners": {
           "anyOf": [
@@ -122060,6 +122096,9 @@
         "cursor_path",
         "has_more_path",
         "page_size",
+        "cursor_record_field",
+        "max_records",
+        "derived_columns",
         "lookback_minutes",
         "description",
         "group_name",

@@ -2,7 +2,7 @@
 
 Builds a small, good-looking static **website** from your data, with **the same design every run**. Only the content changes.
 
-One component covers six kinds of site, picked with `site_type`:
+One component covers seven kinds of site, picked with `site_type`:
 
 | `site_type` | What you get | Good for |
 |---|---|---|
@@ -11,6 +11,7 @@ One component covers six kinds of site, picked with `site_type`:
 | `landing` | A hero, stats, features, sections, testimonials, an FAQ, a call to action and an optional **sign-up / registration form**. | Camp registration, an event page, a product launch. |
 | `changelog` | Releases with typed changes (added / fixed / changed / removed / security), plus `feed.xml`. | Release notes built from merged PRs or a tickets table. |
 | `map` | Points on an interactive Leaflet + OpenStreetMap map, with a clickable side list. | Incidents, listings, store sites, shipwrecks. |
+| `dashboard` | A Superset-style dashboard: big-number, line, bar, area, pie, table and map **tiles** in a 4-column grid, a **filter bar** (date range with presets, multi-selects, numeric ranges, search), **cross-filtering** (click a bar, slice or table row), per-tile settings (type, x axis, period, split, measure) and CSV/PNG downloads. Every setting lives in the URL, so a link reopens the same view. All in the browser: no server. | Pipeline health, spend, KPIs, incident and listing explorers, anything one DataFrame describes. |
 | `chat` | A chat page plus `api/ask.js`, a serverless function that either launches **one Dagster run per question** (`backend: dagster`) or answers **directly from the pgvector knowledge base in seconds** (`backend: direct`). Host it on Vercel. | An internal docs or data assistant whose every answer is a run you can open, with the same assets, evals and receipts as a Slack bot. |
 
 Content comes from two inputs; set at least one (a `chat` site needs neither, only a `chat` block):
@@ -204,6 +205,44 @@ MCP tools are read-only by default. A tool is exposed when the server marks it `
       charts: true
 ```
 
+**A pipeline-health dashboard:** an upstream asset returns one row per run (`job`, `status`, `started_at`, `duration_s`, `credits`, plus a 0/1 `failed` column). Point `upstream_asset_key` at it:
+
+```yaml
+type: dagster_component_templates.StaticSiteComponent
+attributes:
+  asset_name: ops_dashboard
+  site_type: dashboard
+  upstream_asset_key: dagster_runs
+  output_dir: /tmp/ops_dashboard
+  page_title: Pipeline health
+  dashboard:
+    time_column: started_at       # adds the date-range filter; clicking a time bar narrows to it
+    default_range: 30d            # 7d, 12w, 6m, 1y... (default: all)
+    filters: [{column: job}, {column: status}, {column: duration_s, label: Duration (s)}]
+    tiles:
+      - {title: Runs, kind: number, trend: true, width: 1}
+      - {title: Failure rate, kind: number, value: failed, agg: avg, format: percent, width: 1}
+      - {title: Credits, kind: number, value: credits, format: compact, width: 1}
+      - {title: Avg run time, kind: number, value: duration_s, agg: avg, format: duration, width: 1}
+      - {title: Runs per day by status, kind: bar, x: started_at, bucket: day, group: status, stacked: true, width: 4}
+      - {title: Failures by job, kind: bar, x: job, value: failed}
+      - {title: Credits by job, kind: pie, x: job, value: credits}
+      - {title: Recent failures, kind: table, where: {status: FAILURE}, columns: [started_at, job, duration_s],
+         sort_by: started_at, limit: 50, width: 4}
+```
+
+- **Tiles:** `kind` is `number`, `line`, `bar`, `area`, `pie`, `table` or `map`.
+  - `x` is a time column (bucketed by `bucket`: hour, day, week or month, with empty periods shown) or a category (biggest first, `limit` 25).
+  - `value` plus `agg` (`count`, `count_distinct`, `sum`, `avg`, `min`, `max`) is what's measured. With no `value`, rows are counted.
+  - `group` splits into series (12 at most; the rest fold into "other").
+  - `where` filters one tile, e.g. `{status: FAILURE}`.
+  - `width` is in quarters of the page; `height` is `s`, `m` or `l`.
+  - `format` is `number`, `compact`, `percent` (a ratio), `currency` or `duration` (seconds).
+  - A `table` without `x` lists raw rows (`columns`, `sort_by`); with `x` it's an aggregate.
+  - A `map` takes `lat`/`lon`, colors by `group` and shows `columns` in each popup.
+- **Filters** default to a date range for time columns, a min/max for numbers and a multi-select (most common first, with search) for everything else. Set `type` to `select` or `search` to change that.
+- **The data** is the columns the tiles and filters use, plus up to 20 other short columns so tile settings can regroup by them. Long text is never sent. It's written into the page, so keep it under `max_rows` (200,000 by default). For more, aggregate upstream: one row per day per job with a `runs` column, charted with `value: runs`. Anyone who can open the page can read these rows.
+
 **Shipwrecks on a map:** `site_type: map` with `columns: {lat: latitude, lon: longitude}`. `fields: [depth_m]` adds values to each popup, and a `color` column (hex) colors each marker.
 
 ## Make it look the way you want
@@ -225,7 +264,7 @@ Copy [`template.html.j2`](template.html.j2), change it, commit it, and set `temp
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Name of the asset this component creates. |
-| `site_type` | `Literal['blog', 'directory', 'landing', 'changelog', 'map',…` | blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS), map (Leaflet) or chat (a chat page whose api/ask function launches a Dagster run per question; host on Vercel). |
+| `site_type` | `Literal['blog', 'directory', 'landing', 'changelog', 'map',…` | blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS), map (Leaflet), chat (a chat page whose api/ask function launches a Dagster run per question; host on Vercel) or dashboard (tiles, a filter bar and cross-filtering over the upstream rows, all in the browser). |
 | `output_dir` | `str` | Folder to write the site into (index.html, pages, feed.xml, sitemap.xml, data.json). |
 
 ### Connection
@@ -255,6 +294,7 @@ Copy [`template.html.j2`](template.html.j2), change it, commit it, and set `temp
 | `upstream_asset_key` | `str` | — | DataFrame (or list of dicts) with one row per post / item / change / point. |
 | `content_asset_key` | `str` | — | Document asset (dict / JSON / agentic_pipeline op: extract): landing page content, posts, entries, points, or intro text. Shapes are in the README. |
 | `chat` | `ChatConfig` | — | site_type chat: the Dagster run each question launches. |
+| `dashboard` | `DashboardConfig` | — | site_type dashboard: tiles, filters and the time column. |
 | `columns` | `Dict[str, str]` | — | Map page fields to your column names, e.g. {title: name, image: photo_url, lat: latitude}. Fields: title, subtitle, summary, body, image, url, date, author, tags, badge, score, slug, lat, lon, color, version, type, text. |
 | `site_title` | `str` | `"My site"` | Site name in the header and browser tab. |
 | `tagline` | `str` | — | Small line above page titles. |

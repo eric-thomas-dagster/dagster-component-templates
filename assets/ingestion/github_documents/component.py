@@ -139,7 +139,15 @@ def _github_headers(token: Optional[str]) -> Dict[str, str]:
     return headers
 
 
-def _github_tree_paths(session, api_base, owner, repo, ref, headers, path_prefix, extensions):
+def _path_excluded(path, exclude_globs):
+    """True when `path` matches any fnmatch pattern in exclude_globs ('*' crosses '/', so '*/tests/*' excludes every
+    tests folder at any depth)."""
+    import fnmatch
+
+    return bool(exclude_globs) and any(fnmatch.fnmatch(path, g) for g in exclude_globs)
+
+
+def _github_tree_paths(session, api_base, owner, repo, ref, headers, path_prefix, extensions, exclude_globs=None):
     """GET /repos/{owner}/{repo}/git/trees/{ref}?recursive=1 -- returns the matched file
     paths (type == 'blob' entries only, filtered by path_prefix/extensions) and whether
     the response was truncated (repo too large for one recursive listing)."""
@@ -159,6 +167,8 @@ def _github_tree_paths(session, api_base, owner, repo, ref, headers, path_prefix
         if path_prefix and not path.startswith(path_prefix):
             continue
         if extensions and not any(path.endswith(ext) for ext in extensions):
+            continue
+        if _path_excluded(path, exclude_globs):
             continue
         paths.append(path)
     return paths, bool(body.get("truncated"))
@@ -190,7 +200,8 @@ def _github_fetch_file_content(session, api_base, owner, repo, ref, path, header
     return {"content": text, "html_url": body.get("html_url"), "sha": body.get("sha"), "size": body.get("size")}
 
 
-def _github_archive_files(session, api_base, owner, repo, ref, headers, path_prefix, extensions, max_file_bytes):
+def _github_archive_files(session, api_base, owner, repo, ref, headers, path_prefix, extensions, max_file_bytes,
+                          exclude_globs=None):
     """GET /repos/{owner}/{repo}/tarball/{ref} -- the whole tree in ONE request (no per-file Contents API call, so
     no rate-limit cost per file and no tree-truncation limit). Returns [(path, file_data)] for matching text files,
     skipping files over max_file_bytes and any that don't decode as UTF-8."""
@@ -210,6 +221,8 @@ def _github_archive_files(session, api_base, owner, repo, ref, headers, path_pre
             if extensions and not any(path.endswith(ext) for ext in extensions):
                 continue
             if max_file_bytes and member.size > max_file_bytes:
+                continue
+            if _path_excluded(path, exclude_globs):
                 continue
             fh = tar.extractfile(member)
             if fh is None:
@@ -775,6 +788,11 @@ class GithubDocumentsComponent(Component, Model, Resolvable):
             "(no per-file rate-limit cost, no tree-truncation limit)."
         ),
     )
+    exclude_globs: Optional[List[str]] = Field(
+        default=None,
+        description="'files': skip paths matching any of these fnmatch patterns ('*' also matches '/'), e.g. "
+                    "['*/tests/*', '*_tests/*', '*/test_*.py'].",
+    )
     max_file_bytes: Optional[int] = Field(
         default=200_000,
         description="Skip files larger than this many bytes (generated files, vendored data). None = no limit.",
@@ -1165,6 +1183,7 @@ class GithubDocumentsComponent(Component, Model, Resolvable):
         issue_state = self.issue_state
         files_source = self.files_source
         max_file_bytes = self.max_file_bytes
+        exclude_globs = list(self.exclude_globs or [])
         include_issue_comments = self.include_issue_comments
         max_comments_per_issue = self.max_comments_per_issue
         issues_since = self.issues_since
@@ -1268,14 +1287,14 @@ class GithubDocumentsComponent(Component, Model, Resolvable):
             if "files" in selected and files_source == "archive":
                 context.log.info(f"Downloading the {owner}/{repo}@{ref} archive...")
                 matched = _github_archive_files(session, api_base_url, owner, repo, ref, headers, path_prefix,
-                                                file_extensions, max_file_bytes)
+                                                file_extensions, max_file_bytes, exclude_globs)
                 if max_records is not None:
                     matched = matched[:max_records]
                 context.log.info(f"{len(matched)} matching file(s) in the archive.")
                 out["files"] = [_row_from_github_file(path, data, fetched_at) for path, data in matched]
             elif "files" in selected:
                 paths, truncated = _github_tree_paths(
-                    session, api_base_url, owner, repo, ref, headers, path_prefix, file_extensions
+                    session, api_base_url, owner, repo, ref, headers, path_prefix, file_extensions, exclude_globs
                 )
                 if truncated:
                     context.log.warning(

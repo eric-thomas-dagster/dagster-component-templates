@@ -122,6 +122,15 @@ jobs:
           done
       - name: Run tests
         run: python -m pytest $TEST_DIRS -q -p no:cacheprovider -W ignore
+      - name: TEMP regenerate library snapshot
+        if: always()
+        run: python tools/gen_library_snapshot.py --fix && cp dagster_community_components/library_snapshot.json "$RUNNER_TEMP/library_snapshot.json"
+      - name: TEMP upload snapshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: library-snapshot-${{ matrix.python-version }}
+          path: ${{ runner.temp }}/library_snapshot.json
       - name: MCP SDK 1.x compatibility (the step above runs the latest mcp, currently 2.x)
         # the MCP server + client code supports both majors; re-run just the real-server MCP tests against mcp<2
         run: |

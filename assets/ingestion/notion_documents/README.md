@@ -142,3 +142,21 @@ attributes:
   root_page_ids: "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4,b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5"
   include_child_databases: true
 ```
+
+## Incremental mode
+
+Reading every block of every page is slow on a large workspace: Notion allows about 3 requests per second, and a
+page takes one request per block that has nested blocks. With `database_id`, set `incremental_cache_url_env_var` to
+the name of an env var holding a SQLAlchemy URL (Postgres, SQLite, ...):
+
+```yaml
+database_id: "9cf8..."
+incremental_cache_url_env_var: NOTION_CACHE_DB_URL      # e.g. postgresql://...
+incremental_cache_table: public.notion_page_cache       # optional; default <asset_name>_page_cache
+```
+
+Each run lists the database's pages (one request per 100 pages), reads blocks only for pages that are new or whose
+`last_edited_time` changed, takes the rest from the cache table, and drops pages that left the database. The output
+still holds every current page, so downstream assets don't change. The first run reads everything and saves every
+25 pages, so a failed run keeps its progress. Pages edited within two minutes of being read are read again next run,
+because Notion's timestamps are rounded to the minute. Drop the cache table to force a full re-read.

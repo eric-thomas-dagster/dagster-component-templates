@@ -670,3 +670,108 @@ def test_waits_and_progress_show_in_the_run_log(mod, monkeypatch):
     progress = [m for m in msgs if m.startswith("Notion progress")]
     assert any(m.startswith("Notion progress: 10/12") for m in progress)
     assert any("12/12" in m and "waited out 1" in m for m in progress)
+
+
+# --- incremental mode -------------------------------------------------------------------------------------------
+
+def _incremental_env(mod, monkeypatch, tmp_path, pages, block_text):
+    """Fake Notion database `db-1` with `pages`; records which pages' blocks were read."""
+    read = []
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        return FakeResponse(json_body={"results": pages(), "has_more": False, "next_cursor": None})
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        if "/databases/" in url:
+            return FakeResponse(json_body=_database("db-1"))
+        page_id = url.split("/blocks/")[1].split("/")[0]
+        read.append(page_id)
+        return FakeResponse(json_body={"results": [notion_block("paragraph", rich_text=[block_text(page_id)])],
+                                       "has_more": False, "next_cursor": None})
+
+    install_fake_requests(monkeypatch, mod, post=fake_post, get=fake_get)
+    fake_pipeline = install_fake_dlt(monkeypatch, mod)
+    monkeypatch.setenv("NOTION_CACHE_URL", f"sqlite:///{(tmp_path / 'cache.db').as_posix()}")
+    return read, fake_pipeline
+
+
+def _page(pid, edited):
+    p = notion_page_obj(pid, title=pid)
+    p["last_edited_time"] = edited
+    return p
+
+
+def test_incremental_reads_only_new_and_edited_pages(mod, monkeypatch, tmp_path):
+    import datetime as _dt
+    monkeypatch.setattr(mod, "_SAME_MINUTE_SLACK_SECONDS", 0)  # exact timestamps in this test
+    state = {"pages": [_page("a", "2026-01-01T00:00:00.000Z"), _page("b", "2026-01-01T00:00:00.000Z"),
+                       _page("c", "2026-01-01T00:00:00.000Z")], "version": 1}
+    read, fake_pipeline = _incremental_env(mod, monkeypatch, tmp_path, lambda: state["pages"],
+                                           lambda pid: f"{pid} v{state['version']}")
+    comp = _build_component(mod, rate_limit_delay=0, incremental_cache_url_env_var="NOTION_CACHE_URL")
+
+    assert _materialize(comp).success
+    assert sorted(read) == ["a", "b", "c"]  # first run reads everything
+
+    read.clear()
+    state["version"] = 2
+    state["pages"] = [_page("a", "2026-01-01T00:00:00.000Z"),       # unchanged
+                      _page("b", "2026-02-01T00:00:00.000Z"),       # edited
+                      _page("d", "2026-02-01T00:00:00.000Z")]       # new; c was removed
+    assert _materialize(comp).success
+    assert sorted(read) == ["b", "d"]
+    rows = {r["doc_id"]: r for r in fake_pipeline.run_calls[-1][0]}
+    assert sorted(rows) == ["a", "b", "d"]                        # output: every current page, c dropped
+    assert "a v1" in rows["a"]["content"] and "b v2" in rows["b"]["content"] and "d v2" in rows["d"]["content"]
+
+    read.clear()
+    assert _materialize(comp).success
+    assert read == []                                             # nothing changed: no block reads at all
+
+
+def test_incremental_rereads_pages_edited_in_the_minute_they_were_read(mod, monkeypatch, tmp_path):
+    from datetime import datetime, timezone
+    now_minute = datetime.now(timezone.utc).replace(second=0, microsecond=0).isoformat().replace("+00:00", ".000Z")
+    read, _ = _incremental_env(mod, monkeypatch, tmp_path, lambda: [_page("a", now_minute)], lambda pid: pid)
+    comp = _build_component(mod, rate_limit_delay=0, incremental_cache_url_env_var="NOTION_CACHE_URL")
+    assert _materialize(comp).success and _materialize(comp).success
+    assert read == ["a", "a"]  # same timestamp, but too close to when it was read to trust
+
+
+def test_incremental_keeps_progress_when_a_run_fails(mod, monkeypatch, tmp_path):
+    pages = [_page(f"p{i:02d}", "2026-01-01T00:00:00.000Z") for i in range(30)]
+    read, _ = _incremental_env(mod, monkeypatch, tmp_path, lambda: pages, lambda pid: pid)
+    real_render = mod._render_page_content
+
+    def flaky(page_id, headers, skipped=None):
+        if page_id == "p27":
+            raise RuntimeError("boom")
+        return real_render(page_id, headers, skipped)
+
+    monkeypatch.setattr(mod, "_render_page_content", flaky)
+    comp = _build_component(mod, rate_limit_delay=0, incremental_cache_url_env_var="NOTION_CACHE_URL")
+    with pytest.raises(Exception):
+        dg.materialize([comp.build_defs(context=None).assets[0]], resources={"io_manager": dg.InMemoryIOManager()})
+    monkeypatch.setattr(mod, "_render_page_content", real_render)
+    monkeypatch.setattr(mod, "_SAME_MINUTE_SLACK_SECONDS", 0)
+    read.clear()
+    assert _materialize(comp).success
+    assert sorted(read) == ["p25", "p26", "p27", "p28", "p29"]  # the first 25 were saved before the failure
+
+
+def test_incremental_requires_database_mode(mod):
+    with pytest.raises(Exception, match="database_id only"):
+        mod.NotionDocumentsComponent(asset_name="x", api_key_env_var="K", root_page_ids="abc",
+                                     incremental_cache_url_env_var="NOTION_CACHE_URL")
+
+
+def test_incremental_cache_table_is_validated(mod):
+    with pytest.raises(Exception, match="must be a table name"):
+        mod.NotionDocumentsComponent(asset_name="x", api_key_env_var="K", database_id="d",
+                                     incremental_cache_url_env_var="U", incremental_cache_table="x; drop table y")
+
+
+def test_postgres_url_uses_installed_driver(mod):
+    url = mod._normalize_sqlalchemy_url("postgres://u:p@h/db")
+    assert url.startswith("postgresql")
+    assert mod._normalize_sqlalchemy_url("sqlite:///x.db") == "sqlite:///x.db"

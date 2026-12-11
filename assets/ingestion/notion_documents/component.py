@@ -344,6 +344,90 @@ def _row_from_notion_page(page_obj: Dict[str, Any], content: str) -> Dict[str, A
     }
 
 
+_CACHE_COLUMNS = ("doc_id", "content", "title", "url", "source_type", "updated_at", "content_hash")
+# Notion rounds last_edited_time to the minute: a page edited again in the same minute it was read keeps the same
+# timestamp. Pages whose last_edited_time is this close to (or after) when they were read are read again next run.
+_SAME_MINUTE_SLACK_SECONDS = 120
+
+
+def _utc_now_iso() -> str:
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _normalize_sqlalchemy_url(url: str) -> str:
+    """postgres:// and postgresql:// default to psycopg2 in SQLAlchemy; use psycopg (v3) when only that is installed."""
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://"):]
+    if url.startswith("postgresql://"):
+        try:
+            import psycopg2  # noqa: F401
+        except ImportError:
+            try:
+                import psycopg  # noqa: F401
+                url = "postgresql+psycopg://" + url[len("postgresql://"):]
+            except ImportError:
+                pass
+    return url
+
+
+class _NotionPageCache:
+    """Rendered pages from earlier runs, in a SQL table (any SQLAlchemy URL), keyed by Notion page id.
+
+    Incremental mode reads blocks only for pages that are new or whose last_edited_time changed, takes every other
+    page from here, and deletes pages that left the database. Saved in batches, so a failed run keeps its progress.
+    """
+
+    def __init__(self, url: str, table: str):
+        import sqlalchemy as sa
+
+        schema, _, name = table.rpartition(".")
+        self._sa = sa
+        self.engine = sa.create_engine(_normalize_sqlalchemy_url(url), pool_pre_ping=True)
+        md = sa.MetaData()
+        self.table = sa.Table(
+            name, md,
+            sa.Column("doc_id", sa.String(64), primary_key=True),
+            *[sa.Column(c, sa.Text) for c in _CACHE_COLUMNS[1:]],
+            sa.Column("fetched_at", sa.Text),
+            schema=schema or None,
+        )
+        md.create_all(self.engine, checkfirst=True)
+
+    def load(self) -> Dict[str, Dict[str, Any]]:
+        with self.engine.connect() as conn:
+            return {r["doc_id"]: dict(r) for r in conn.execute(self._sa.select(self.table)).mappings()}
+
+    @staticmethod
+    def needs_fetch(page_obj: Dict[str, Any], cached: Optional[Dict[str, Any]]) -> bool:
+        if not cached or cached.get("updated_at") != page_obj.get("last_edited_time"):
+            return True
+        try:  # edited in the same minute it was read: Notion's timestamp can't show a second edit
+            from datetime import datetime
+
+            edited = datetime.fromisoformat(str(page_obj["last_edited_time"]).replace("Z", "+00:00"))
+            fetched = datetime.fromisoformat(str(cached.get("fetched_at")).replace("Z", "+00:00"))
+            return (fetched - edited).total_seconds() < _SAME_MINUTE_SLACK_SECONDS
+        except Exception:
+            return True
+
+    def save(self, rows: List[Dict[str, Any]], fetched_at: str) -> None:
+        if not rows:
+            return
+        records = [{**{c: (str(r.get(c)).replace("\x00", "") if r.get(c) is not None else None) for c in _CACHE_COLUMNS},
+                    "fetched_at": fetched_at} for r in rows]
+        with self.engine.begin() as conn:  # delete + insert: an upsert that works on every SQL dialect
+            conn.execute(self.table.delete().where(self.table.c.doc_id.in_([r["doc_id"] for r in records])))
+            conn.execute(self.table.insert(), records)
+
+    def delete(self, doc_ids) -> None:
+        doc_ids = list(doc_ids)
+        for i in range(0, len(doc_ids), 500):
+            with self.engine.begin() as conn:
+                conn.execute(self.table.delete().where(self.table.c.doc_id.in_(doc_ids[i:i + 500])))
+
+
 def _dedupe_by_doc_id(df: "pd.DataFrame") -> Tuple["pd.DataFrame", int]:
     """Safety net against duplicate doc_id rows in the returned DataFrame, regardless of
     write_disposition -- keeps the row with the latest `updated_at` per doc_id (ties broken by
@@ -693,6 +777,25 @@ class NotionDocumentsComponent(Component, Model, Resolvable):
             "not just the page tree you named)."
         ),
     )
+    incremental_cache_url_env_var: Optional[str] = Field(
+        default=None,
+        description=(
+            "Turns on incremental mode (database_id mode only): name of an env var holding a SQLAlchemy URL "
+            "(e.g. postgresql://..., sqlite:///notion.db) for a table of already-read pages. Each run then lists "
+            "the database's pages (cheap: one request per 100 pages), reads blocks only for pages that are new or "
+            "whose last_edited_time changed, reuses the cache for the rest, and drops pages that left the database. "
+            "The output still contains every current page. The first run reads everything and saves as it goes, so "
+            "a failed run keeps its progress. Unset (default): every run reads every page."
+        ),
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    incremental_cache_table: Optional[str] = Field(
+        default=None,
+        description=(
+            "Table for the incremental page cache, optionally schema-qualified (e.g. 'public.notion_page_cache'). "
+            "Default: '<asset_name>_page_cache'. Created if missing. Drop it to force a full re-read."
+        ),
+    )
     rate_limit_delay: float = Field(
         default=0.34,
         ge=0,
@@ -975,6 +1078,16 @@ class NotionDocumentsComponent(Component, Model, Resolvable):
                 "database) or 'root_page_ids' (comma-separated page IDs to walk as page "
                 "trees) to be set -- not both, not neither."
             )
+        if self.incremental_cache_url_env_var and not self.database_id:
+            raise ValueError(
+                "incremental_cache_url_env_var works with database_id only: a page tree has to be walked to find "
+                "its pages, so there is nothing to skip.")
+        if self.incremental_cache_table is not None:
+            import re as _re
+            if not _re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?", self.incremental_cache_table):
+                raise ValueError(
+                    f"incremental_cache_table {self.incremental_cache_table!r} must be a table name, optionally "
+                    f"schema-qualified (letters, digits, underscores).")
         return self
 
     def _resolve_destination(self):
@@ -1064,6 +1177,8 @@ class NotionDocumentsComponent(Component, Model, Resolvable):
         root_page_ids = self.root_page_ids
         include_child_databases = self.include_child_databases
         rate_limit_delay = self.rate_limit_delay
+        incremental_cache_url_env_var = self.incremental_cache_url_env_var
+        incremental_cache_table = self.incremental_cache_table or f"{asset_name}_page_cache"
 
         _inferred_kinds = list(self.kinds or [])
         if destination:
@@ -1167,12 +1282,44 @@ class NotionDocumentsComponent(Component, Model, Resolvable):
             if database_id:
                 context.log.info(f"Querying Notion database {database_id!r}...")
                 page_objs = _query_database_pages(database_id, headers)
-                context.log.info(f"Database {database_id!r} has {len(page_objs)} page(s); walking block content...")
-                for page_obj in page_objs:
+                cache, cached = None, {}
+                if incremental_cache_url_env_var:
+                    cache = _NotionPageCache(_require_env(incremental_cache_url_env_var), incremental_cache_table)
+                    cached = cache.load()
+                todo = [p for p in page_objs if _NotionPageCache.needs_fetch(p, cached.get(p["id"]))] if cache else page_objs
+                current_ids = {p["id"] for p in page_objs}
+                removed = [d for d in cached if d not in current_ids]
+                if cache:
+                    context.log.info(
+                        f"Incremental: database {database_id!r} has {len(page_objs)} page(s); "
+                        f"{len(todo)} new or edited to read, {len(page_objs) - len(todo)} unchanged from the cache "
+                        f"({incremental_cache_table}), {len(removed)} removed.")
+                else:
+                    context.log.info(f"Database {database_id!r} has {len(page_objs)} page(s); walking block content...")
+                fresh: Dict[str, Dict[str, Any]] = {}
+                batch: List[Dict[str, Any]] = []
+                for page_obj in todo:
                     content, _child_pages, _child_dbs = _render_page_content(page_obj["id"], headers, skipped)
-                    rows.append(_row_from_notion_page(page_obj, content))
-                    _progress(len(rows), len(page_objs))
+                    row = _row_from_notion_page(page_obj, content)
+                    fresh[row["doc_id"]] = row
+                    batch.append(row)
+                    if cache and len(batch) >= 25:  # save as we go: a failed run keeps its progress
+                        cache.save(batch, _utc_now_iso())
+                        batch = []
+                    _progress(len(fresh), len(todo))
                     time.sleep(rate_limit_delay)
+                if cache:
+                    cache.save(batch, _utc_now_iso())
+                    if removed:
+                        cache.delete(removed)
+                rows = [fresh.get(p["id"]) or {c: cached[p["id"]].get(c) for c in _CACHE_COLUMNS} for p in page_objs]
+                if cache:
+                    context.add_output_metadata({
+                        "incremental_pages_read": MetadataValue.int(len(fresh)),
+                        "incremental_pages_reused": MetadataValue.int(len(page_objs) - len(fresh)),
+                        "incremental_pages_removed": MetadataValue.int(len(removed)),
+                        "incremental_cache_table": MetadataValue.text(incremental_cache_table),
+                    })
             else:
                 root_ids = [p.strip() for p in root_page_ids.split(",") if p.strip()]
                 context.log.info(f"Walking {len(root_ids)} root page tree(s): {root_ids!r}")

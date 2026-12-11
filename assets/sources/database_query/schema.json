@@ -38,8 +38,14 @@
     "database_url": {
       "type": "string",
       "label": "Database Url",
-      "description": "Database connection URL (use ${DB_URL} for env var)",
-      "required": true
+      "description": "SQLAlchemy connection URL. ${VAR} references are expanded from the environment at run time.",
+      "required": false
+    },
+    "database_url_env_var": {
+      "type": "string",
+      "label": "Database Url Env Var",
+      "description": "Name of an env var holding the connection URL, read at run time (keeps the secret out of YAML). Use this or database_url.",
+      "required": false
     },
     "query": {
       "type": "string",

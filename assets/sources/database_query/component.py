@@ -185,6 +185,23 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_database_url(url: Optional[str], env_var: Optional[str]) -> str:
+    """The connection URL at run time: from env_var, or url with ${VAR}/$VAR expanded. Postgres URLs from
+    Neon/Heroku-style providers (postgres://) are normalized for SQLAlchemy."""
+    import os
+    if env_var:
+        resolved = os.environ.get(env_var)
+        if not resolved:
+            raise ValueError(f"env var {env_var} is not set")
+    else:
+        resolved = os.path.expandvars(url or "")
+        if "$" in resolved:
+            raise ValueError(f"database_url references an env var that is not set: {url}")
+    if resolved.startswith("postgres://"):
+        resolved = "postgresql://" + resolved[len("postgres://"):]
+    return resolved
+
+
 class DatabaseQueryComponent(Component, Model, Resolvable):
     """Component for executing SQL queries and materializing results.
 
@@ -196,7 +213,7 @@ class DatabaseQueryComponent(Component, Model, Resolvable):
         type: dagster_community_components.DatabaseQueryComponent
         attributes:
           asset_name: daily_sales
-          database_url: ${DATABASE_URL}
+          database_url_env_var: DATABASE_URL
           query: "SELECT * FROM sales WHERE date = CURRENT_DATE"
         ```
     """
@@ -205,8 +222,15 @@ class DatabaseQueryComponent(Component, Model, Resolvable):
         description="Name of the asset"
     )
 
-    database_url: str = Field(
-        description="Database connection URL (use ${DB_URL} for env var)"
+    database_url: Optional[str] = Field(
+        default=None,
+        description="SQLAlchemy connection URL. ${VAR} references are expanded from the environment at run time.",
+    )
+
+    database_url_env_var: Optional[str] = Field(
+        default=None,
+        description="Name of an env var holding the connection URL, read at run time (keeps the secret out of YAML). Use this or database_url.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     query: str = Field(
@@ -415,6 +439,9 @@ class DatabaseQueryComponent(Component, Model, Resolvable):
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
         asset_name = self.asset_name
         database_url = self.database_url
+        database_url_env_var = self.database_url_env_var
+        if not (database_url or database_url_env_var):
+            raise ValueError("set database_url or database_url_env_var")
         query = self.query
         cache_to_parquet = self.cache_to_parquet
         cache_path = self.cache_path
@@ -558,7 +585,7 @@ group_name=group_name,
                 param_sets.append({})
 
             context.log.info(f"Connecting to database...")
-            engine = create_engine(database_url)
+            engine = create_engine(_resolve_database_url(database_url, database_url_env_var))
 
             context.log.info(f"Executing query: {query[:100]}...")
 

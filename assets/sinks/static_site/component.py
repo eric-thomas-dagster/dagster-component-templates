@@ -584,6 +584,10 @@ class DashboardTile(dg.Model):
     stacked: bool = Field(default=False, description="bar/area: stack the series.")
     limit: Optional[int] = Field(default=None, description="Categories shown (25), table rows (100) or map points (5000).")
     sort: Optional[Literal["asc", "desc"]] = Field(default=None, description="Category / table order (default: biggest first).")
+    links: Optional[Dict[str, str]] = Field(default=None, description="table: make a column's cells links, {column: URL template}. "
+                                            "{name} is replaced with that row's value of column name (URL-encoded), e.g. "
+                                            "{runId: 'https://acme.dagster.cloud/prod/runs/{runId}'}. Raw rows can use any column; "
+                                            "with x only {x's column}. http(s) only; opens in a new tab.")
     sort_by: Optional[str] = Field(default=None, description="table without x: column to sort raw rows by, highest / newest first "
                                                              "(sort: asc for oldest first).")
     columns: Optional[List[str]] = Field(default=None, description="table: columns to show; map: columns in each point's popup.")
@@ -827,6 +831,11 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                 gone = [f for f in need if not getattr(t, f)]
                 if gone:
                     raise ValueError(f"dashboard tile {t.title!r}: kind {t.kind} needs {', '.join(gone)}")
+                for lc, tpl in (t.links or {}).items():
+                    if not re.match(r"^https?://", str(tpl)):
+                        raise ValueError(f"dashboard tile {t.title!r}: links.{lc} must be an http(s) URL template")
+                    if t.x and any(k != t.x for k in re.findall(r"\{([^{}]+)\}", tpl)):
+                        raise ValueError(f"dashboard tile {t.title!r}: links.{lc} can only use {{{t.x}}} on a grouped table (x is set)")
                 if t.kind == "map":
                     if (t.map_style == "choropleth" or (t.region and not t.lat)) and not t.region:
                         raise ValueError(f"dashboard tile {t.title!r}: a choropleth map needs region")
@@ -1196,6 +1205,8 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                                  t.goal_value, t.item, t.end, t.lower, t.upper, t.open, t.high, t.low, t.close, t.parent, t.lat2, t.lon2,
                                  t.facet) if c] + list(t.sets or [])
             used += list(t.columns or []) + list(t.where or {}) + list(t.path or []) + list(t.rows or []) + list(t.cols or [])
+            for tpl in (t.links or {}).values():
+                used += re.findall(r"\{([^{}]+)\}", tpl)
         used += [f.column for f in db.filters or []] + ([db.time_column] if db.time_column else [])
         used += list(db.live.columns or []) if db.live else []
         return list(dict.fromkeys(used))
@@ -1446,9 +1457,9 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 .dlegend{background:var(--bg);color:var(--text);padding:6px 8px;border-radius:8px;font-size:12px;box-shadow:0 1px 4px rgba(0,0,0,.2);display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;max-width:260px}
 .dlegend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px}.dgrad{display:inline-block;width:90px;height:10px;border-radius:4px;background:linear-gradient(90deg,rgba(79,67,221,.08),rgba(79,67,221,.9))}
 .dmiss{width:100%;color:var(--muted);font-size:11px}
-.dtabs{display:flex;gap:2px;margin:0 0 14px;border-bottom:1px solid var(--border);overflow-x:auto}
-.dtab{border:0;background:none;color:var(--muted);font:inherit;font-weight:600;padding:9px 14px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
-.dtab:hover{color:var(--text)}.dtab[aria-selected=true]{color:var(--accent);border-bottom-color:var(--accent)}.dtile[hidden]{display:none}
+.dtabs{display:flex;gap:2px;margin:0 0 14px;box-shadow:inset 0 -1px 0 var(--border);overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
+.dtab{border:0;background:none;color:var(--muted);font:inherit;font-weight:600;padding:9px 14px;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap;flex:none}
+.dlink{color:var(--accent);text-decoration:none}.dlink:hover{text-decoration:underline}.dtab:hover{color:var(--text)}.dtab[aria-selected=true]{color:var(--accent);border-bottom-color:var(--accent)}.dtile[hidden]{display:none}
 .dfacets{position:absolute;inset:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));grid-auto-rows:minmax(90px,1fr);gap:8px;overflow:auto}
 .dfacet{display:flex;flex-direction:column;min-height:0}.dfacet.dim{opacity:.35}.dfh{font-size:11.5px;font-weight:600;color:var(--muted);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.dfc{flex:1;position:relative;min-height:60px}
 .dwaffle{position:absolute;inset:0;display:flex;gap:14px;align-items:center;justify-content:center;flex-wrap:wrap}.dwgrid{display:grid;grid-template-columns:repeat(10,1fr);gap:3px;height:min(100%,240px);aspect-ratio:1}
@@ -2891,7 +2902,17 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
     }
     function cellText(v, s, c) { return typeof v === "number" ? fmtNum(v, s.format) : v == null ? "" : T[c] === "time" && typeof v === "string" ? v.replace("T", " ").replace(/(:\d\d)?(\.\d+)?Z$/, "") : v; }
     function table(s, idx) {
-      var head, rows, clickCol = null;
+      var head, rows, clickCol = null, rowIdx = null;
+      // A column with a links template: {name} -> that row's value (raw rows: any column; grouped: the x column only).
+      function linkFor(c, i, r) {
+        var t = s.links && s.links[c]; if (!t) return null;
+        var ok = true, u = String(t).replace(/\{([^{}]+)\}/g, function (_, k) {
+          var v = rowIdx ? cell(rowIdx[i], k) : (k === s.x ? r[0] : null);
+          if (v == null || v === "") { ok = false; return ""; }
+          return encodeURIComponent(v);
+        });
+        return ok && /^https?:\/\//i.test(u) ? u : null;
+      }
       if (s.x) {
         var r = series(s, idx); clickCol = T[s.x] === "time" ? null : s.x;
         head = [s.x].concat(r.series.map(function (x) { return x.name; }));
@@ -2903,16 +2924,20 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
           var x = T[sortCol] === "time" ? times[sortCol][a] : cell(a, sortCol), y = T[sortCol] === "time" ? times[sortCol][b] : cell(b, sortCol);
           return (x < y ? -1 : x > y ? 1 : 0) * (desc ? -1 : 1);
         });
-        head = cols; rows = sorted.slice(0, Number(s.limit) || 100).map(function (n) { return cols.map(function (c) { return cell(n, c); }); });
+        var shown = sorted.slice(0, Number(s.limit) || 100); rowIdx = shown;
+        head = cols; rows = shown.map(function (n) { return cols.map(function (c) { return cell(n, c); }); });
       }
       last = {head: head, rows: rows};
       var sel = clickCol ? (S.f[clickCol] || []) : [];
       body.innerHTML = '<div class="dtable"><table><thead><tr>' + head.map(function (h) { return "<th>" + esc(h) + "</th>"; }).join("") + "</tr></thead><tbody>" +
-        rows.map(function (r) {
+        rows.map(function (r, i) {
           return '<tr' + (clickCol ? ' class="click' + (sel.indexOf(String(r[0])) >= 0 ? " on" : "") + '" data-v="' + esc(r[0]) + '"' : "") + ">" +
-            r.map(function (v, k) { return "<td>" + esc(cellText(v, s, head[k])) + "</td>"; }).join("") + "</tr>";
+            r.map(function (v, k) {
+              var txt = esc(cellText(v, s, head[k])), href = linkFor(head[k], i, r);
+              return "<td>" + (href ? '<a class="dlink" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' + txt + "</a>" : txt) + "</td>";
+            }).join("") + "</tr>";
         }).join("") + "</tbody></table></div>";
-      if (clickCol && C.cross_filter !== false) body.querySelectorAll("tr.click").forEach(function (tr) { tr.addEventListener("click", function () { toggleValue(clickCol, tr.getAttribute("data-v")); }); });
+      if (clickCol && C.cross_filter !== false) body.querySelectorAll("tr.click").forEach(function (tr) { tr.addEventListener("click", function (e) { if (e.target.closest("a")) return; toggleValue(clickCol, tr.getAttribute("data-v")); }); });
     }
     // Set several column filters at once (a heatmap cell, a pivot cell, a treemap block); the same click again clears them.
     function pickAll(pairs) {
@@ -3022,11 +3047,15 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
         var Chart = window.Chart;
         styleChartJs(Chart); Chart.defaults.color = getComputedStyle(document.body).color; Chart.defaults.borderColor = getComputedStyle(document.body).getPropertyValue("--border") || "#e2e8f0";
         var sig = JSON.stringify(spec(i));  // a changed tile setting redraws; a changed filter only swaps the data
-        if (chart && chart.config.type === type && chart.__epoch === themeEpoch && chart.__sig === sig) { chart.data = data; chart.options.plugins.tooltip = options.plugins.tooltip || chart.options.plugins.tooltip; chart.update("none"); }
+        if (chart && chart.config.type === type && chart.__epoch === themeEpoch && chart.__sig === sig) { chart.data = data; chart.options.plugins.tooltip = options.plugins.tooltip || chart.options.plugins.tooltip;
+          if (chart.tooltip) chart.tooltip.setActiveElements([], {x: 0, y: 0});  // a tooltip from before a filter click would show stale numbers
+          chart.update("none"); }
         else { if (chart) chart.destroy(); chart = new Chart(cv, {type: type, data: data, options: options}); chart.__epoch = themeEpoch; chart.__sig = sig; }
         chart.__keys = keys;
       });
     }
+    // The group value a dataset stands for (not the merged "other", empty values or the value2 line).
+    function groupOf(ds) { return ds && !ds.yAxisID && ds.label !== "other" && ds.label !== "(empty)" ? String(ds.label) : null; }
     function drawChart(s, idx) {
       if (!s.x) return empty("Pick an X column in this tile's settings (⋯).");
       if (s.facet && s.kind !== "pie") return facets(s, idx);
@@ -3055,10 +3084,20 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
       if (s.horizontal && s.kind === "bar") { scales = {y: scales.x, x: scales.y}; scales.y.ticks = {autoSkip: r.labels.length > 40}; }
       useChart(pie ? (s.donut ? "doughnut" : "pie") : s.kind === "area" ? "line" : s.kind, data, {responsive: true, maintainAspectRatio: false, animation: false, indexAxis: s.horizontal && s.kind === "bar" ? "y" : "x",
         interaction: pie ? {mode: "nearest", intersect: true} : {mode: s.horizontal ? "nearest" : "index", intersect: false, axis: s.horizontal ? "y" : "x"},  // hover anywhere in a column
-        plugins: {legend: {display: pie || data.datasets.length > 1, position: "bottom", labels: {boxWidth: 12}}, tooltip: {}},
+        plugins: {legend: {display: pie || data.datasets.length > 1, position: "bottom", labels: {boxWidth: 12},
+          onClick: function (e, item, legend) {  // with a group, a legend entry filters to it (like clicking its bars); else show/hide
+            var cur = spec(i), ds = legend.chart.data.datasets[item.datasetIndex], g = !pie && cur.group && ds && groupOf(ds);
+            if (g && C.cross_filter !== false) toggleValue(cur.group, g);
+            else window.Chart.defaults.plugins.legend.onClick.call(this, e, item, legend);
+          }}, tooltip: {}},
         scales: scales,
         onClick: function (evt, els) {
-          var cur = spec(i); if (!els.length || C.cross_filter === false || !cur.x || !chart) return;
+          var cur = spec(i); if (C.cross_filter === false || !chart) return;
+          if (cur.group && !pie) {  // a stacked / grouped bar segment (or a line's point) filters to its group, e.g. status FAILURE
+            var hit = chart.getElementsAtEventForMode(evt, "nearest", {intersect: true}, false), g = hit.length && groupOf(chart.data.datasets[hit[0].datasetIndex]);
+            if (g) return toggleValue(cur.group, g);
+          }
+          if (!els.length || !cur.x) return;
           var k = chart.__keys[els[0].index];
           if (T[cur.x] === "time") {  // a time bucket narrows the date range to it
             var b = cur.bucket || "day";

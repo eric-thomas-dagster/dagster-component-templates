@@ -264,3 +264,23 @@ def test_preview_assets_match_the_component(mod):
     here = Path(__file__).resolve().parents[1]
     for name, text in mod.dashboard_preview_assets().items():
         assert (here / name).read_text(encoding="utf-8") == text, f"{name} is stale; regenerate it from dashboard_preview_assets()"
+
+
+def test_table_links(mod, tmp_path):
+    rows = pd.DataFrame({"started_at": pd.to_datetime(["2026-01-02T10:00:00Z", "2026-01-03T10:00:00Z"]), "jobName": ["etl", "ml"],
+                         "runId": ["a1", "b2"], "status": ["FAILURE", "FAILURE"]})
+    tiles = [{"title": "Failures", "kind": "table", "columns": ["started_at", "jobName", "status"],
+              "links": {"jobName": "https://acme.dagster.cloud/prod/runs/{runId}"}},
+             {"title": "By job", "kind": "table", "x": "jobName", "links": {"jobName": "https://acme.dagster.cloud/prod/jobs/{jobName}"}}]
+    comp = mod.StaticSiteComponent(asset_name="d", site_type="dashboard", upstream_asset_key="runs", output_dir=str(tmp_path / "s"),
+                                   dashboard={"time_column": "started_at", "tiles": tiles})
+    assert "runId" in comp._dashboard_columns()  # a column used only by a link template still reaches the page
+    comp.write(rows)
+    html = (tmp_path / "s" / "index.html").read_text(encoding="utf-8")
+    assert '"runId"' in html and "dlink" in html
+    with pytest.raises(ValueError, match="http"):
+        mod.StaticSiteComponent(asset_name="d", site_type="dashboard", upstream_asset_key="runs", output_dir=str(tmp_path / "x"),
+                                dashboard={"tiles": [{"title": "T", "kind": "table", "links": {"a": "javascript:alert(1)//{a}"}}]})
+    with pytest.raises(ValueError, match="only use"):
+        mod.StaticSiteComponent(asset_name="d", site_type="dashboard", upstream_asset_key="runs", output_dir=str(tmp_path / "y"),
+                                dashboard={"tiles": [{"title": "T", "kind": "table", "x": "jobName", "links": {"jobName": "https://h/{runId}"}}]})

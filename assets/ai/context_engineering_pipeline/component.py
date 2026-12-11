@@ -1773,6 +1773,17 @@ def _per_step_tags(all_tags: Dict[str, str], asset_name: str, step_id: str, is_l
     return tags
 
 
+def _strip_nul(value: Any) -> Any:
+    """Drop NUL characters from every string in a (nested) value: Postgres text and jsonb reject them."""
+    if isinstance(value, str):
+        return value.replace("\x00", "")
+    if isinstance(value, dict):
+        return {_strip_nul(k): _strip_nul(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_strip_nul(v) for v in value]
+    return value
+
+
 def _do_write_vector_store(df: pd.DataFrame, step: dict, id_column: str, context, stamp: Optional[Dict[str, Any]] = None) -> pd.DataFrame:
     """Index chunks. Knobs: provider (chromadb|pinecone|qdrant|s3vectors|lancedb|pgvector), sync_mode
     (replace_sources default | upsert | replace_all), batch_size, metadata_columns. `stamp` (see
@@ -2071,8 +2082,9 @@ def _do_write_vector_store(df: pd.DataFrame, step: dict, id_column: str, context
         asset_key = (stamp or {}).get("source_asset_key")
         rows = []
         for pos in range(len(df)):
-            meta = dict(metadatas[pos])
-            meta[text_column] = str(df[text_column].iloc[pos])
+            # Postgres text and jsonb can't hold NUL (\x00), which PDF/Office text extraction sometimes leaves in.
+            meta = _strip_nul(dict(metadatas[pos]))
+            meta[text_column] = str(df[text_column].iloc[pos]).replace("\x00", "")
             vec = "[" + ",".join(repr(float(x)) for x in df[embedding_column].iloc[pos]) + "]"
             rows.append((ids[pos], meta[text_column], json.dumps(meta, default=str), vec))
         orphans_deleted = 0

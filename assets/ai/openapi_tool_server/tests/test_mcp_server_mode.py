@@ -12,6 +12,8 @@ import pytest
 from .conftest import SAMPLE_SPEC, SAMPLE_SPEC_RELATIVE_SERVER, load_component_module
 
 fastmcp = pytest.importorskip("fastmcp")
+if int(fastmcp.__version__.split(".")[0]) < 3:  # mcp-canary also runs fastmcp 2.x for other components
+    pytest.skip("mode='mcp_server' requires fastmcp>=3.0", allow_module_level=True)
 
 
 @pytest.fixture()

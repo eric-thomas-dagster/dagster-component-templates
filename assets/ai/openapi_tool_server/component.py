@@ -481,7 +481,8 @@ class OpenApiMcpServerResource(dg.ConfigurableResource):
             from fastmcp.server.providers.openapi import MCPType
         except ImportError as e:
             raise ImportError(
-                "fastmcp required for mode='mcp_server': pip install 'fastmcp>=2.0'"
+                "fastmcp>=3.0 required for mode='mcp_server' (fastmcp 2.x has a different OpenAPI API): "
+                "pip install 'fastmcp>=3.0'"
             ) from e
 
         try:

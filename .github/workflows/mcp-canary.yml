@@ -131,10 +131,21 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: Install dependencies
-        # the subset of tests.yml's dependency list that the MCP tests import (no sqlglot/duckdb pins needed here)
+        # what the listed MCP components' tests import (pins match tests.yml). dlt: notion_mcp_documents imports it at
+        # module load; networkx/chromadb: the knowledge-graph and hybrid search servers; duckdb + duckdb-engine +
+        # sqlalchemy: context_sql_tool_server, schema_drift_narrator, the checkpoint reproduction test.
         run: |
           pip install --upgrade pip
-          pip install "dagster>=1.10.0" pandas pytest pyyaml requests jsonschema litellm cryptography
+          pip install "dagster>=1.10.0" pandas pytest pyyaml requests jsonschema litellm cryptography dlt networkx chromadb \
+                      "duckdb==1.5.6" "duckdb-engine==0.17.0" "sqlalchemy>=2"
+      - name: Install optional libraries (tests that need a missing one fail or skip, the rest still run)
+        # torch from the CPU-only index (the default one pulls a 2GB+ CUDA build) before sentence-transformers
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu || echo "::warning::could not install torch"
+          for pkg in sentence-transformers pillow reportlab pypdf matplotlib "openpyxl>=3.0.0" "python-docx>=0.8.11" slack_sdk \
+                     snowflake-connector-python; do
+            pip install "$pkg" || echo "::warning::could not install $pkg"
+          done
       - name: Install MCP SDK under test
         run: |
           pip install ${{ matrix.pre }} --upgrade "${{ matrix.spec }}"

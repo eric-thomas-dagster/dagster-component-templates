@@ -242,6 +242,19 @@ async def _nmo_call_tool_async(oauth_dir: str, tool_name: str, arguments: Option
         return "\n".join(p for p in parts if p)
 
 
+def _nmo_run_coro(coro):
+    """asyncio.run(coro), unless this thread already runs an event loop -- mcp 1.x's FastMCP calls a sync tool
+    function on its own loop, where asyncio.run() raises -- then on a worker thread with a loop of its own."""
+    import asyncio
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    import concurrent.futures
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, coro).result()
+
+
 def _nmo_call_tool(
     oauth_dir: str, tool_name: str, arguments: Optional[Dict[str, Any]], rate_limiter: "NotionMcpRateLimiter",
     max_retries: int = 5, on_rate_limit=None, timeout_seconds: float = 60.0,
@@ -257,7 +270,7 @@ def _nmo_call_tool(
     while True:
         rate_limiter.acquire()
         try:
-            text = asyncio.run(_nmo_call_tool_async(oauth_dir, tool_name, arguments, timeout_seconds))
+            text = _nmo_run_coro(_nmo_call_tool_async(oauth_dir, tool_name, arguments, timeout_seconds))
         except NotionMcpAuthError:
             raise
         except Exception as e:

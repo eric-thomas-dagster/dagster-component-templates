@@ -282,8 +282,10 @@ def _free_port():
 
 def test_concurrent_http_calls_share_one_server_without_cross_talk_or_fd_leak(mod, srv_dir):
     port = _free_port()
+    # stderr is never read here: a PIPE fills up (mcp 1.x logs a line per request) and the server blocks on it,
+    # stalling every client after a few dozen calls.
     p = subprocess.Popen([sys.executable, str(srv_dir / "mini_mcp_server.py"), "http", str(port)],
-                         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         deadline = time.time() + 30
         while time.time() < deadline:

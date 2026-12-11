@@ -266,6 +266,19 @@ async def _hmo_list_tools_async(mcp_url: str, oauth_dir: str, token_endpoint: st
         return [t.name for t in result.tools]
 
 
+def _hmo_run_coro(coro):
+    """asyncio.run(coro), unless this thread already runs an event loop -- mcp 1.x's FastMCP calls a sync tool
+    function on its own loop, where asyncio.run() raises -- then on a worker thread with a loop of its own."""
+    import asyncio
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    import concurrent.futures
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, coro).result()
+
+
 def _hmo_call_tool(
     mcp_url: str, oauth_dir: str, token_endpoint: str, tool_name: str, arguments: Optional[Dict[str, Any]],
     rate_limiter: "HostedMcpRateLimiter", max_retries: int = 5, on_rate_limit=None, timeout_seconds: float = 60.0,
@@ -283,7 +296,7 @@ def _hmo_call_tool(
     while True:
         rate_limiter.acquire()
         try:
-            text = asyncio.run(_hmo_call_tool_async(mcp_url, oauth_dir, token_endpoint, tool_name, arguments, timeout_seconds))
+            text = _hmo_run_coro(_hmo_call_tool_async(mcp_url, oauth_dir, token_endpoint, tool_name, arguments, timeout_seconds))
         except HostedMcpAuthError:
             raise
         except Exception as e:

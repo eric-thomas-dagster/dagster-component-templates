@@ -524,7 +524,7 @@ class DashboardTile(dg.Model):
     subtitle: Optional[str] = Field(default=None, description="number: a small line under the value.")
     lat: Optional[str] = Field(default=None, description="map: latitude column.")
     lon: Optional[str] = Field(default=None, description="map: longitude column.")
-    width: int = Field(default=2, ge=1, le=4, description="Width in quarters of the page (1-4).")
+    width: int = Field(default=2, description="Width in quarters of the page (1-4).")
     height: Optional[Literal["s", "m", "l"]] = Field(default=None, description="Tile height (default m; s for number tiles).")
     description: Optional[str] = Field(default=None, description="A line under the tile title.")
 
@@ -659,6 +659,8 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             if db.default_range and not re.match(r"^\d+[dwmy]$", db.default_range):
                 raise ValueError("dashboard.default_range must look like 30d, 12w, 6m or 1y")
             for t in db.tiles:
+                if not 1 <= t.width <= 4:
+                    raise ValueError(f"dashboard tile {t.title!r}: width is in quarters of the page, 1-4")
                 if t.kind == "map" and not (t.lat and t.lon):
                     raise ValueError(f"dashboard tile {t.title!r}: kind map needs lat and lon")
         elif not (self.upstream_asset_key or self.content_asset_key):
@@ -1514,7 +1516,8 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
       if (chart) chart.destroy();
       chart = new Chart(cv, {type: pie ? "pie" : (spec.kind === "area" ? "line" : spec.kind), data: {labels: spec.labels, datasets: spec.series.map(function (s, i) {
         var c = palette[i % palette.length]; return {label: s.name, data: s.values, borderColor: c, backgroundColor: pie ? palette : (spec.kind === "area" ? c + "55" : c), fill: spec.kind === "area", tension: 0.2};
-      })}, options: {responsive: true, animation: false, plugins: {title: {display: !!spec.title, text: spec.title}, legend: {display: pie || spec.series.length > 1}},
+      })}, options: {responsive: true, animation: false, interaction: pie ? {mode: "nearest", intersect: true} : {mode: "index", intersect: false},
+        plugins: {title: {display: !!spec.title, text: spec.title}, legend: {display: pie || spec.series.length > 1}},
         scales: pie ? {} : {x: {title: {display: !!spec.x_label, text: spec.x_label}}, y: {beginAtZero: true, title: {display: !!spec.y_label, text: spec.y_label}}}}});
     }
     function opt(sel, value, text, on) { var o = document.createElement("option"); o.value = value; o.textContent = text; if (on) o.selected = true; sel.appendChild(o); return o; }
@@ -2367,7 +2370,7 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
         chartLib().then(function () {
           if (chart) chart.destroy();
           chart = new window.Chart(cv, {type: "line", data: {labels: tr.labels, datasets: [{data: tr.series[0] ? tr.series[0].values : [], borderColor: PALETTE[0], backgroundColor: PALETTE[0] + "33", fill: true, pointRadius: 0, tension: 0.3}]},
-            options: {responsive: true, maintainAspectRatio: false, animation: false, plugins: {legend: {display: false}, tooltip: {enabled: true}}, scales: {x: {display: false}, y: {display: false, beginAtZero: true}}}});
+            options: {responsive: true, maintainAspectRatio: false, animation: false, interaction: {mode: "index", intersect: false}, plugins: {legend: {display: false}, tooltip: {enabled: true}}, scales: {x: {display: false}, y: {display: false, beginAtZero: true}}}});
         });
       }
     }
@@ -2419,6 +2422,7 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
         if (chart && chart.config.type === type && chart.__epoch === themeEpoch) { chart.data = data; chart.update("none"); return; }
         if (chart) chart.destroy();
         chart = new Chart(cv, {type: type, data: data, options: {responsive: true, maintainAspectRatio: false, animation: false,
+          interaction: pie ? {mode: "nearest", intersect: true} : {mode: "index", intersect: false},  // hover anywhere in a column
           plugins: {legend: {display: pie || r.series.length > 1, position: "bottom", labels: {boxWidth: 12}}},
           scales: pie ? {} : {x: {stacked: !!s.stacked, ticks: {maxRotation: isTime ? 0 : 45, autoSkip: isTime || r.labels.length > 30}}, y: {stacked: !!s.stacked, beginAtZero: true}},
           onClick: function (evt, els) {

@@ -55,6 +55,9 @@ MCP_COMPONENTS = {
     "assets/ai/cloudflare_mcp_server": "server (local stdio proxy to Cloudflare's hosted MCP server)",
     "assets/ai/atlassian_mcp_server": "server (local stdio proxy to Atlassian's hosted MCP server)",
     "assets/ai/schema_drift_narrator": "server",
+    "assets/ai/tavily_tool_server": "server",
+    "assets/ai/sequential_thinking_server": "server",
+    "assets/ai/alpaca_trading_tools": "server",
 }
 SKIP_DIRS = {".git", ".claude", "node_modules", ".venv", "venv", "site-packages", "__pycache__"}
 

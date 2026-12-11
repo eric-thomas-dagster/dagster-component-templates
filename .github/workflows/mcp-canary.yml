@@ -53,6 +53,9 @@ on:
       - "assets/ai/cloudflare_mcp_server/**"
       - "assets/ai/atlassian_mcp_server/**"
       - "assets/ai/schema_drift_narrator/**"
+      - "assets/ai/tavily_tool_server/**"
+      - "assets/ai/sequential_thinking_server/**"
+      - "assets/ai/alpaca_trading_tools/**"
       - "tests/test_mcp_*.py"
       - ".github/workflows/mcp-canary.yml"
 
@@ -102,6 +105,9 @@ env:
     assets/ai/cloudflare_mcp_server/tests
     assets/ai/atlassian_mcp_server/tests
     assets/ai/schema_drift_narrator/tests
+    assets/ai/tavily_tool_server/tests
+    assets/ai/sequential_thinking_server/tests
+    assets/ai/alpaca_trading_tools/tests
 
 jobs:
   mcp:

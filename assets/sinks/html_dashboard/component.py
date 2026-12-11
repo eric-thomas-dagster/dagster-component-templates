@@ -95,8 +95,60 @@ def folder_snapshot(folder: str) -> Optional[Dict[str, str]]:
                 out[os.path.relpath(p, folder).replace("\\", "/")] = _b64.b64encode(f.read()).decode("ascii")
     return out
 
+# BEGIN upstream-asset-key normalization (inlined per component; keep copies identical — see tests/test_upstream_keys.py)
+from typing import List, Optional, Union  # noqa: E402,F401
+from pydantic import model_validator  # noqa: E402,F401
+
+
+def normalize_upstream_keys(single, plural=None) -> List[str]:
+    """Merge ``upstream_asset_key`` / ``upstream_asset_keys`` into one clean list.
+
+    Each argument may be a str, a list/tuple of str, or None. Entries are
+    stripped, empties dropped, and duplicates removed (order preserved).
+    """
+    out: List[str] = []
+    for value in (single, plural):
+        if value is None:
+            continue
+        items = [value] if isinstance(value, str) else value
+        if not isinstance(items, (list, tuple)):
+            raise ValueError(
+                f"upstream asset key(s) must be a string or a list of strings, got {value!r}"
+            )
+        for item in items:
+            if not isinstance(item, str):
+                raise ValueError(f"upstream asset keys must be strings, got {item!r}")
+            item = item.strip()
+            if item and item not in out:
+                out.append(item)
+    return out
+
+
+def coerce_upstream_input(data, *, component: str, mode: str, optional: bool = True):
+    """Rewrite raw component input so both spellings/shapes land on the declared field(s).
+
+    mode "single": declared field is ``upstream_asset_key`` (str); >1 key is an error.
+    mode "multi":  declared field is ``upstream_asset_keys`` (list).
+    mode "both":   both fields are declared; everything is merged into the plural one.
+    """
+    if not isinstance(data, dict):
+        return data
+    if "upstream_asset_key" not in data and "upstream_asset_keys" not in data:
+        return data
+    keys = normalize_upstream_keys(data.get("upstream_asset_key"), data.get("upstream_asset_keys"))
+    out = {k: v for k, v in data.items() if k not in ("upstream_asset_key", "upstream_asset_keys")}
+    if mode == "single":
+        if len(keys) > 1:
+            raise ValueError(f"{component} takes exactly one upstream asset, got {keys}")
+        out["upstream_asset_key"] = keys[0] if keys else (None if optional else "")
+    else:
+        out["upstream_asset_keys"] = keys or (None if optional else [])
+    return out
+# END upstream-asset-key normalization
+
+
 class ItemData(dg.Model):
-    upstream_asset_key: str = Field(description="DataFrame asset with one row per item (e.g. technical_indicators with output=latest).")
+    upstream_asset_key: Union[str, List[str]] = Field(description="DataFrame asset with one row per item (e.g. technical_indicators with output=latest).")
     key_column: str = Field(default="symbol", description="Column matched (case-insensitive) to each item's key.")
     metrics_columns: Optional[List[str]] = Field(
         default=None, description="Columns shown as card metrics, in order. Default: every numeric column plus short text columns.")
@@ -104,9 +156,14 @@ class ItemData(dg.Model):
     chart_column: Optional[str] = Field(default="chart_path", description="Column with a PNG/SVG path to embed in the card (skipped if absent).")
     title_column: Optional[str] = Field(default=None, description="Card title when there is no document item for a row (default: the key).")
 
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_upstream_asset_keys(cls, data):
+        return coerce_upstream_input(data, component=cls.__name__, mode="single", optional=False)
+
 
 class ItemSeries(dg.Model):
-    upstream_asset_key: str = Field(description="Long DataFrame of points per item, e.g. market_data_ingestion bars or technical_indicators output=all.")
+    upstream_asset_key: Union[str, List[str]] = Field(description="Long DataFrame of points per item, e.g. market_data_ingestion bars or technical_indicators output=all.")
     key_column: str = Field(default="symbol", description="Column matched (case-insensitive) to each item's key.")
     x_column: str = Field(default="timestamp", description="X axis column (dates are shown as YYYY-MM-DD).")
     y_columns: List[str] = Field(default_factory=lambda: ["close"], description="One line per column, e.g. [close, sma_20, sma_50].")
@@ -114,12 +171,22 @@ class ItemSeries(dg.Model):
     last_n: int = Field(default=120, description="Most recent points to plot per item.")
     chart_type: Literal["line", "bar"] = Field(default="line", description="Chart.js chart type.")
 
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_upstream_asset_keys(cls, data):
+        return coerce_upstream_input(data, component=cls.__name__, mode="single", optional=False)
+
 
 class TableSpec(dg.Model):
-    upstream_asset_key: str = Field(description="DataFrame asset to render as a table.")
+    upstream_asset_key: Union[str, List[str]] = Field(description="DataFrame asset to render as a table.")
     title: Optional[str] = Field(default=None, description="Heading above the table (default: the asset name).")
     columns: Optional[List[str]] = Field(default=None, description="Columns to show, in order (default: all).")
     max_rows: int = Field(default=50, description="Most rows to show.")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_upstream_asset_keys(cls, data):
+        return coerce_upstream_input(data, component=cls.__name__, mode="single", optional=False)
 
 
 # ---------------------------------------------------------------------------- data shaping (pure functions)

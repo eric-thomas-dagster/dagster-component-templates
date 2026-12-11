@@ -86154,7 +86154,7 @@
         "evidence": "tests/ in the component dir through real Dagster materializations with the HTTP call faked: little-text escaping and hashtag conversion, versioned headers and request body, agent text split into posts, article links, length check before any send, cap, ledger dedupe and one-new-post-per-run drip, readable 426 error. Not run against the live LinkedIn API."
       },
       "produces": [
-        "dataframe"
+        "asset"
       ],
       "agent_hints": {
         "when_to_use": "User wants to publish posts to LinkedIn (their profile or a company page) -- typically copy an agentic_pipeline step wrote (upstream_asset_key: <prefix>/<step_id>, post_separator to split several posts), or a DataFrame column of post text (text_column, optional link_column for an article link per row). Dry run by default; max_posts_per_run caps each run; ledger_path makes retries / re-runs never double-post and lets a daily schedule drip one new post per run from a batch.",
@@ -86226,7 +86226,7 @@
         "evidence": "tests/ in the component dir through real Dagster materializations with the HTTP call faked: dry run by default, cap, oauth2 header, threads chained by in_reply_to_tweet_id, weighted length check before any send, ledger dedupe across runs, readable 403 error, oauth1 missing-key error. Not run against the live X API."
       },
       "produces": [
-        "dataframe"
+        "asset"
       ],
       "agent_hints": {
         "when_to_use": "User wants to publish posts or threads to X (Twitter) -- typically copy an agentic_pipeline step wrote (upstream_asset_key: <prefix>/<step_id>, post_separator for several posts, thread_separator to publish each as a reply chain), or a DataFrame column of post text. Dry run by default; max_posts_per_run caps each run; X's weighted length (URLs 23, emoji/CJK 2) is checked for every post before anything is sent; ledger_path prevents double-posting on retries and re-runs.",
@@ -86304,7 +86304,7 @@
         "evidence": "tests/ in the component dir on synthetic bars: SMA values and warm-up NaNs, RSI 100 with no losses, golden cross detected exactly once, breakout + volume spike + overbought on the last bar, signal counting, column mapping, pattern subset and config validation, and a real Dagster materialization that writes one PNG chart per symbol."
       },
       "produces": [
-        "dataframe"
+        "asset"
       ],
       "agent_hints": {
         "when_to_use": "User wants technical indicators, trading patterns or charts from price bars -- e.g. a daily trading report: SMA 20/50 golden/death cross, RSI overbought/oversold, 20-day breakouts, MACD and Bollinger crosses, volume spikes, a bullish/bearish/neutral signal and one PNG chart per symbol (chart_dir). Upstream is usually market_data_ingestion (unpartitioned, lookback_days >= ~1.5x the slowest window, e.g. 120). Use this instead of a custom PythonAsset for that logic. For news per symbol chain tavily_ingestion (query_template '{symbol} stock news', carry_columns [symbol]) -> top_n_per_group (group_by symbol, sort_by score, n 3) -> summarize (headlines: {col: title, agg: concat}) -> dataframe_join on symbol. For a hosted daily page, feed output=latest to html_dashboard as item_data (metrics + embedded charts) and publish with static_site_publish.",
@@ -86382,7 +86382,8 @@
         "evidence": "tests/ in the component dir run real headless Chromium against a local two-origin test site: JS-added links found, 404 page, dead end, broken external link with its source page, console error, SEO and form-label findings, pages asset timings, a 16-step journey on an emulated iPhone (type, extract/${var}, evaluate, optional step, wait_for_url, go_back, expect_status 404, screenshot), a failing journey with screenshot and trace, and every asset check through dg.materialize."
       },
       "produces": [
-        "dataframe"
+        "multi_asset",
+        "asset_check"
       ],
       "agent_hints": {
         "when_to_use": "User wants to test or monitor a website in a real browser: crawl JS-rendered pages and find broken pages/links, dead ends, slow pages, console/JS errors, failed resources, mixed content, redirect chains, SEO and accessibility issues (axe-core with axe_script_path), and/or run scripted multi-step user journeys (goto, click, click_text, click_role, fill/type with value_env secrets, select, check, upload, drag, download, new tabs, iframes, extract-and-reuse variables, many expect_* assertions) across emulated devices with screenshots, traces and videos on failure. Schedule it against production or run it after deploys against staging (basic auth, storage_state_path for logged-in audits, extra headers).",
@@ -87138,7 +87139,7 @@
         "evidence": "tests/ in the component dir: document parsing (dict, fenced JSON text, agentic extract output), merge with per-item rows (metrics formatting, tones, embedded PNG chart, rows without a document item), HTML escaping, identical <style> across days, archive + previous-day links, custom Jinja2 template, and a real dg.materialize from upstream assets. A sample META/NVDA page with real technical_indicators charts was rendered and checked in a browser. Also: theme/color/font/CSS overrides, interactive Chart.js series built from a long DataFrame, template_url fetched per run, and template.html.j2 kept identical to the built-in template. Also: theme auto + toggle (persisted, charts repainted) and grid/columns/stack layouts, checked in a browser."
       },
       "produces": [
-        "file"
+        "asset"
       ],
       "agent_hints": {
         "when_to_use": "User wants a dashboard / report / insights WEB PAGE (sleek, easy to scan, refreshed on a schedule, consistent look day to day) -- e.g. a daily stock insights page, a KPI summary, a competitor or news digest page. Renders a FIXED template (built-in dark/light theme or a Jinja2 file) so the look never changes; content comes from an agentic_pipeline op: extract step emitting DOCUMENT_SCHEMA (summary, headline_metrics, items with badge/summary/sections/bullets/sources, page sections), deterministic numbers + charts come from item_data (a DataFrame with one row per card, e.g. technical_indicators output=latest joined on symbol), plus optional tables. Never ask an LLM to write the HTML. Writes index.html (images embedded), archive/<date>.html with previous-day links, and data.json. Chain static_site_publish to host it; ask the user where (S3/CloudFront, GCS, Azure, GitHub Pages, Netlify, or a local folder). Styling: theme dark/light, accent, colors {bg, panel, panel2, border, text, muted, accent, positive, negative, warning, neutral, chart_bg}, font_family, custom_css -- when the user asks for a different look (e.g. 'navy background'), change these, not the template. item_series gives each card an interactive Chart.js chart (hover tooltips) from a long DataFrame such as technical_indicators output=all (y_columns [close, sma_20, sma_50]). template_url fetches the user's own copy of template.html.j2 from GitHub (raw URL) on every run so they can tweak the layout there; template_token_env_var for private repos. Light/dark: theme auto follows the visitor's system; theme_toggle: true adds a Theme switch (remembered per browser); alt_colors overrides the other mode's colors. Layout: layout grid (default), columns (all items side by side in one row), or stack (one full-width card per item, chart left / sections right). These are config changes, not a custom template.",
@@ -87214,7 +87215,7 @@
         "evidence": "tests/ in the component dir: every target with its SDK or HTTP API faked (S3 put_object + CloudFront paths, GCS, Azure $web, GitHub contents API create/update with sha, Netlify zip deploy of the whole folder, Vercel deployment API with inline files and team id), local copy with prefix, only_changed vs all files, dry_run, validation, missing token, and a real html_dashboard -> static_site_publish dg.materialize chain."
       },
       "produces": [
-        "dataframe"
+        "asset"
       ],
       "agent_hints": {
         "when_to_use": "User wants a generated page or report site HOSTED where people can open it (a URL), usually after html_dashboard: S3 static website (+ CloudFront invalidation), GCS bucket, Azure Storage $web, GitHub Pages (commits to gh-pages), Netlify (zip deploy), Vercel (deployment API) or a local/mounted folder (web server docroot). If the user didn't say where to host, ask (it's a blocking choice) with these options. Uploads only files changed this run. Google Sites has no upload API: host with a target here, then embed the URL in the Site (Insert > Embed). Cloudflare Pages: local target + wrangler, or Cloudflare in front of S3/GCS/GitHub Pages.",
@@ -87292,7 +87293,7 @@
         "evidence": "tests/ in the component dir: blog posts, markdown, escaping, prev/next, RSS, sitemap and an archive that grows across runs; directory filters, sort, rank_by ordering, unsafe javascript: links dropped and detail pages; landing from fenced-JSON agent output with the https-only form rule; changelog grouping + RSS anchors; map points with bad coordinates skipped; validation, theme/colors/font/CSS, template.html.j2 kept identical to the built-in template, template_url, and a real dg.materialize. Sample sites of all five types were rendered and checked in a browser (search, filter chips and sort exercised), and the template renders every page kind in Nunjucks too."
       },
       "produces": [
-        "file"
+        "asset"
       ],
       "agent_hints": {
         "when_to_use": "User wants a WEBSITE that is not a dashboard, rebuilt from data on a schedule with a fixed design: a blog / newsletter / AI-written weekly post (site_type: blog, RSS, archive grows run to run), a searchable + filterable directory, catalog or ranked leaderboard ('Hot or Not', camp finder, house hunt, vendor list; site_type: directory with filters, sort_by, rank_by, detail_pages), a landing page with a sign-up or registration form that posts to a form endpoint the user owns (site_type: landing; content from an agentic_pipeline op: extract document), a changelog / release notes (site_type: changelog) or a map of points (site_type: map, Leaflet + OpenStreetMap). Rows come from upstream_asset_key (map names with columns), words from content_asset_key. Styled with theme light/dark/auto + theme_toggle, accent, colors, font_family, custom_css, or a GitHub-hosted template_url. Pair with static_site_publish to host. KPI / insights pages with charts are html_dashboard instead; printable reports are pdf_report.",
@@ -87371,8 +87372,7 @@
         "evidence": "tests/ in the component dir, against a fake google-genai client built on the real google.genai.types (SDK 3.9.0 signatures checked): prompt template, GenerateVideosConfig fields, polling, the max_videos cost guard, skip_existing on re-runs, Gemini-API URI download, safety-filtered and errored operations, image-to-video, missing images, dry_run, timeouts, validation, and a real dg.materialize. Not called against the live Veo API (paid)."
       },
       "produces": [
-        "file",
-        "dataframe"
+        "asset"
       ],
       "agent_hints": {
         "when_to_use": "User wants to GENERATE videos (AI video, text-to-video, image-to-video): product teasers, social clips for Reels/Shorts/TikTok (aspect_ratio 9:16), explainer scenes, weekly recap videos. One MP4 per DataFrame row via Google Veo (google-genai; Gemini API key or Vertex AI). Prompt from prompt_column or prompt_template over the row; image_column animates a still from gemini_image_generation. max_videos (default 3) is a cost guard because Veo bills per second; dry_run plans prompts without calling the API; skip_existing avoids paying twice. For narration pair with litellm_text_to_speech / cloud_text_to_speech_asset. OpenAI Sora's Videos API was shut down on 2026-09-24, so do not recommend Sora.",
@@ -87411,6 +87411,7 @@
     },
     {
       "id": "video_compose",
+      "component_type": "dagster_community_components.VideoComposeComponent",
       "name": "Video Compose",
       "category": "transforms",
       "description": "Join per-scene clips (e.g. veo_video_generation), voice-overs (e.g. litellm_text_to_speech) and captions into one H.264/AAC MP4 with ffmpeg, plus an index.html that plays it and lists the storyboard. Each scene is scaled and cropped to 9:16, 16:9 or 1:1, its narration laid over it (holding the last frame if the narration runs long) and its caption burned in with Pillow, so no font file is needed. Returns {output_dir, files, video_path}, the shape static_site_publish takes, so the page can go straight to GitHub Pages. ffmpeg comes from PATH or imageio-ffmpeg's bundled binary, so it works on Dagster+ Serverless.",

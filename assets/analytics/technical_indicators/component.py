@@ -136,11 +136,63 @@ def render_chart(df: pd.DataFrame, symbol: str, path: str, sma_windows: List[int
     return path
 
 
+# BEGIN upstream-asset-key normalization (inlined per component; keep copies identical — see tests/test_upstream_keys.py)
+from typing import List, Optional, Union  # noqa: E402,F401
+from pydantic import model_validator  # noqa: E402,F401
+
+
+def normalize_upstream_keys(single, plural=None) -> List[str]:
+    """Merge ``upstream_asset_key`` / ``upstream_asset_keys`` into one clean list.
+
+    Each argument may be a str, a list/tuple of str, or None. Entries are
+    stripped, empties dropped, and duplicates removed (order preserved).
+    """
+    out: List[str] = []
+    for value in (single, plural):
+        if value is None:
+            continue
+        items = [value] if isinstance(value, str) else value
+        if not isinstance(items, (list, tuple)):
+            raise ValueError(
+                f"upstream asset key(s) must be a string or a list of strings, got {value!r}"
+            )
+        for item in items:
+            if not isinstance(item, str):
+                raise ValueError(f"upstream asset keys must be strings, got {item!r}")
+            item = item.strip()
+            if item and item not in out:
+                out.append(item)
+    return out
+
+
+def coerce_upstream_input(data, *, component: str, mode: str, optional: bool = True):
+    """Rewrite raw component input so both spellings/shapes land on the declared field(s).
+
+    mode "single": declared field is ``upstream_asset_key`` (str); >1 key is an error.
+    mode "multi":  declared field is ``upstream_asset_keys`` (list).
+    mode "both":   both fields are declared; everything is merged into the plural one.
+    """
+    if not isinstance(data, dict):
+        return data
+    if "upstream_asset_key" not in data and "upstream_asset_keys" not in data:
+        return data
+    keys = normalize_upstream_keys(data.get("upstream_asset_key"), data.get("upstream_asset_keys"))
+    out = {k: v for k, v in data.items() if k not in ("upstream_asset_key", "upstream_asset_keys")}
+    if mode == "single":
+        if len(keys) > 1:
+            raise ValueError(f"{component} takes exactly one upstream asset, got {keys}")
+        out["upstream_asset_key"] = keys[0] if keys else (None if optional else "")
+    else:
+        out["upstream_asset_keys"] = keys or (None if optional else [])
+    return out
+# END upstream-asset-key normalization
+
+
 class TechnicalIndicatorsComponent(dg.Component, dg.Model, dg.Resolvable):
     """Technical indicators, pattern detection and per-symbol charts for OHLCV bars."""
 
     asset_name: str = Field(description="Name of the asset this component creates.")
-    upstream_asset_key: str = Field(description="Asset with OHLCV bars, one row per (symbol, bar), e.g. market_data_ingestion.")
+    upstream_asset_key: Union[str, List[str]] = Field(description="Asset with OHLCV bars, one row per (symbol, bar), e.g. market_data_ingestion.")
     output: Literal["latest", "all"] = Field(
         default="latest", description="'latest': one row per symbol (last bar, its patterns and a bullish/bearish/neutral signal). 'all': every bar with every indicator.")
     symbol_column: str = Field(default="symbol", description="Column identifying the instrument.")
@@ -165,6 +217,11 @@ class TechnicalIndicatorsComponent(dg.Component, dg.Model, dg.Resolvable):
     chart_bars: int = Field(default=120, description="How many of the most recent bars each chart shows.")
     group_name: Optional[str] = Field(default=None, description="Asset group name.")
     description: Optional[str] = Field(default=None, description="Asset description.")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_upstream_asset_keys(cls, data):
+        return coerce_upstream_input(data, component=cls.__name__, mode="single", optional=False)
 
     @model_validator(mode="before")
     @classmethod

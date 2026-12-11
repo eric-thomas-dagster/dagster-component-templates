@@ -610,7 +610,7 @@ async def _connect_mcp(stack, log, mcp_servers, allowed_tools=None):
             def _env_ref(m, _k=k):
                 val = _hdr_os.environ.get(m.group(1))
                 if val is None:
-                    raise ValueError(f"MCP server {server_name!r} header {_k!r} references env var {m.group(1)!r}, but it isn't set.")
+                    raise ValueError(f"MCP server {name!r} header {_k!r} references env var {m.group(1)!r}, but it isn't set.")
                 return val
             headers[k] = _hdr_re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", _env_ref, str(v))
         for header_name, env_var in (cfg.get("headers_env") or {}).items():

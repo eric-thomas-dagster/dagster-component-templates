@@ -35,6 +35,9 @@ from pathlib import Path
 from typing import Any
 
 _OBJECT_ADDRESS_RE = re.compile(r" at 0x[0-9a-fA-F]+>")
+# Python < 3.11 prints `typing.Annotated[...]` in an auto-generated signature docstring, 3.11+ prints
+# `Annotated[...]`; CI runs 3.10 and 3.12 against the same file, so use the newer spelling.
+_TYPING_ANNOTATED_RE = re.compile(r"\btyping\.Annotated\[")
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PKG_INIT = REPO_ROOT / "dagster_community_components" / "__init__.py"
@@ -95,7 +98,7 @@ def _normalize_doc(doc: str | None) -> str | None:
     code changes. Normalize it out so the drift test is deterministic."""
     if doc is None:
         return None
-    return _OBJECT_ADDRESS_RE.sub(" at 0x...>", doc)
+    return _TYPING_ANNOTATED_RE.sub("Annotated[", _OBJECT_ADDRESS_RE.sub(" at 0x...>", doc))
 
 
 def _spec_to_dict(spec: Any) -> dict:

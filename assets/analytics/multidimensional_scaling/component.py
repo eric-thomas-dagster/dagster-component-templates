@@ -400,7 +400,10 @@ class MultidimensionalScalingComponent(Component, Model, Resolvable):
             df = upstream
             from sklearn.manifold import MDS
             X = df[_self.feature_columns].astype(float).to_numpy()
-            mds = MDS(n_components=_self.n_components, random_state=_self.random_state, metric=_self.metric, normalized_stress="auto")
+            import inspect as _inspect
+            # scikit-learn 1.8 renamed the metric/non-metric switch `metric` -> `metric_mds`; `metric` is now the distance metric.
+            _metric_kw = "metric_mds" if "metric_mds" in _inspect.signature(MDS).parameters else "metric"
+            mds = MDS(n_components=_self.n_components, random_state=_self.random_state, normalized_stress="auto", **{_metric_kw: _self.metric})
             coords = mds.fit_transform(X)
             df = df.copy()
             for i in range(_self.n_components):

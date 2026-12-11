@@ -124,6 +124,10 @@ class DatabricksJobsResource(dg.ConfigurableResource):
         jar_params: Optional[List[str]] = None,
         spark_submit_params: Optional[List[str]] = None,
         idempotency_token: Optional[str] = None,
+        python_named_params: Optional[Dict[str, Any]] = None,
+        sql_params: Optional[Dict[str, Any]] = None,
+        dbt_commands: Optional[List[str]] = None,
+        only: Optional[List[str]] = None,
         poll_timeout_seconds: int = 3600,
         poll_interval_seconds: float = 5.0,
         fail_on_non_success: bool = True,
@@ -149,6 +153,14 @@ class DatabricksJobsResource(dg.ConfigurableResource):
             run_now_kwargs["spark_submit_params"] = [str(v) for v in spark_submit_params]
         if idempotency_token:
             run_now_kwargs["idempotency_token"] = idempotency_token
+        if python_named_params:
+            run_now_kwargs["python_named_params"] = {str(k): str(v) for k, v in python_named_params.items()}
+        if sql_params:
+            run_now_kwargs["sql_params"] = {str(k): str(v) for k, v in sql_params.items()}
+        if dbt_commands:
+            run_now_kwargs["dbt_commands"] = [str(v) for v in dbt_commands]
+        if only:
+            run_now_kwargs["only"] = [str(v) for v in only]
 
         waiter = client.jobs.run_now(**run_now_kwargs)
         return self._wait_and_summarize(

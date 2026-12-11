@@ -28,10 +28,20 @@ class DatabricksSqlResource(dg.ConfigurableResource):
     catalog: Optional[str] = None
     schema_name: Optional[str] = None
 
+    @staticmethod
+    def normalize_hostname(value: str) -> str:
+        """`https://dbc-x.cloud.databricks.com/` -> `dbc-x.cloud.databricks.com`: databricks-sql-connector wants a bare hostname, while a
+        workspace URL (what Airflow connections and DATABRICKS_HOST usually hold) carries a scheme and sometimes a trailing slash or path."""
+        v = (value or "").strip()
+        for prefix in ("https://", "http://"):
+            if v.lower().startswith(prefix):
+                v = v[len(prefix):]
+        return v.split("/", 1)[0]
+
     def get_connection(self):
         from databricks import sql
         kwargs = {
-            "server_hostname": self.server_hostname,
+            "server_hostname": self.normalize_hostname(self.server_hostname),
             "http_path": self.http_path,
             "access_token": self.access_token,
         }
@@ -40,6 +50,19 @@ class DatabricksSqlResource(dg.ConfigurableResource):
         if self.schema_name:
             kwargs["schema"] = self.schema_name
         return sql.connect(**kwargs)
+
+    def execute(self, statements, return_last: bool = True):
+        """Run one statement or a list of statements in order on one cursor (one SQL statement each: the warehouse
+        runs a single statement per call). Returns the last statement's rows as a list of tuples (None when it returns no
+        rows), or with return_last=False one such entry per statement -- the shape Airflow's DatabricksSqlOperator pushed
+        to XCom with its default handler."""
+        stmts = [statements] if isinstance(statements, str) else list(statements)
+        results = []
+        with self.get_connection() as conn, conn.cursor() as cur:
+            for stmt in stmts:
+                cur.execute(stmt)
+                results.append([tuple(r) for r in cur.fetchall()] if cur.description else None)
+        return results[-1] if return_last and results else results
 
 
 class DatabricksSqlResourceComponent(dg.Component, dg.Model, dg.Resolvable):
@@ -62,7 +85,7 @@ class DatabricksSqlResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Key used to register this resource. Other components reference it via resource_key.",
     )
     server_hostname: str = Field(
-        description="Databricks workspace hostname, e.g. 'dbc-a1b2345c-d6e7.cloud.databricks.com' (no scheme/path)."
+        description="Databricks workspace hostname, e.g. 'dbc-a1b2345c-d6e7.cloud.databricks.com'. A workspace URL ('https://.../') is accepted: the scheme and path are stripped."
     )
     http_path: str = Field(
         description="SQL Warehouse HTTP path, e.g. '/sql/1.0/warehouses/a1b234c567d8e9fa' (from the warehouse's Connection Details tab)."

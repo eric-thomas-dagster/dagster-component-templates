@@ -7,7 +7,7 @@ Publishes a folder of static files so people can open them in a browser. Usually
 | `s3` | `bucket`, AWS credentials (default chain) | Turn on the bucket's static website hosting, or put CloudFront in front. Set `cloudfront_distribution_id` to invalidate the changed paths. |
 | `gcs` | `bucket`, Google credentials (ADC) | Make the objects public, or serve them through a load balancer. |
 | `azure_blob` | `AZURE_STORAGE_CONNECTION_STRING` | Turn on the storage account's static website; `$web` is the default container. |
-| `github_pages` | `repo`, `GITHUB_TOKEN` (contents: write) | Commits each file to `branch` (default `gh-pages`). Turn on Pages for that branch. |
+| `github_pages` | `repo`, `GITHUB_TOKEN` (contents: write) | Commits each file to `branch` (default `gh-pages`), creating the repository (public) if it doesn't exist (`create_repo`) and turning on Pages for that branch. |
 | `netlify` | `site_id`, `NETLIFY_AUTH_TOKEN` | Deploys the whole folder as a zip. Each run is one atomic deploy. |
 | `vercel` | `vercel_project`, `VERCEL_TOKEN` (+ `vercel_team_id` for team projects) | One deployment per run with the whole folder: production by default, or a preview with `vercel_production: false`. Vercel creates the project on the first deploy. `vercel_env` sets the project's env vars from Dagster env vars before deploying (secrets for functions such as a `static_site` chat page's `api/ask.js`); `vercel_protection` makes the site require a Vercel login. Vercel is the only target that runs `api/*.js` functions; the others refuse a folder that has them. |
 | `local` | `dest_dir` | Copies the files into a web server's docroot or a mounted share. |
@@ -73,6 +73,7 @@ See `html_dashboard`'s README for a complete daily stock-dashboard recipe that e
 | `branch` | `str` | `"gh-pages"` | github_pages: branch Pages serves from. |
 | `github_token_env_var` | `str` | `"GITHUB_TOKEN"` | github_pages: env var with a token that can write contents. |
 | `commit_message` | `str` | `"Update dashboard"` | github_pages: commit message. |
+| `create_repo` | `bool` | `true` | github_pages: create the repository (public, empty) when it doesn't exist yet; the token then needs permission to create repositories. |
 | `site_id` | `str` | — | netlify: site ID (or name.netlify.app). |
 | `netlify_token_env_var` | `str` | `"NETLIFY_AUTH_TOKEN"` | netlify: env var with a personal access token. |
 | `vercel_project` | `str` | — | vercel: project name (created on first deploy if it doesn't exist). |

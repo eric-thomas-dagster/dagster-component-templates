@@ -81,6 +81,7 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
     branch: str = Field(default="gh-pages", description="github_pages: branch Pages serves from.")
     github_token_env_var: str = Field(default="GITHUB_TOKEN", description="github_pages: env var with a token that can write contents.", json_schema_extra={"ui:widget": "env_var"})
     commit_message: str = Field(default="Update dashboard", description="github_pages: commit message.")
+    create_repo: bool = Field(default=True, description="github_pages: create the repository (public, empty) when it doesn't exist yet; the token then needs permission to create repositories.")
     # netlify
     site_id: Optional[str] = Field(default=None, description="netlify: site ID (or name.netlify.app).")
     netlify_token_env_var: str = Field(default="NETLIFY_AUTH_TOKEN", description="netlify: env var with a personal access token.", json_schema_extra={"ui:widget": "env_var"})
@@ -168,6 +169,7 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
     def _github(self, folder: str, files: List[str]) -> Dict[str, Any]:
         headers = {"Authorization": f"Bearer {self._env(self.github_token_env_var)}", "Accept": "application/vnd.github+json",
                    "X-GitHub-Api-Version": "2022-11-28"}
+        self._github_repo_ready(headers)
         commits = []
         for rel in files:
             url = f"https://api.github.com/repos/{self.repo}/contents/{self._key(rel)}"
@@ -183,6 +185,21 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
                 raise RuntimeError(f"GitHub upload of {rel} failed: HTTP {r.status_code} {r.text[:300]}")
             commits.append(r.json().get("commit", {}).get("sha"))
         return {"commits": commits, "pages": self._github_pages_ready(headers)}
+
+    def _github_repo_ready(self, headers: Dict[str, str]) -> None:
+        """Create the repository when it's missing (create_repo). Empty, so the first upload starts `branch`."""
+        if _http("GET", f"https://api.github.com/repos/{self.repo}", headers=headers).status_code != 404:
+            return
+        if not self.create_repo:
+            raise RuntimeError(f"GitHub repository {self.repo} doesn't exist (create it, or set create_repo: true)")
+        owner, name = self.repo.split("/", 1)
+        me = _http("GET", "https://api.github.com/user", headers=headers)
+        login = me.json().get("login", "") if me.status_code == 200 else ""
+        url = "https://api.github.com/user/repos" if owner.lower() == login.lower() else f"https://api.github.com/orgs/{owner}/repos"
+        r = _http("POST", url, headers=headers, json={"name": name, "private": False, "auto_init": False,
+                                                      "description": f"Published by Dagster ({self.asset_name})"})
+        if r.status_code not in (201, 422):  # 422: created meanwhile
+            raise RuntimeError(f"Creating GitHub repository {self.repo} failed: HTTP {r.status_code} {r.text[:300]}")
 
     def _github_pages_ready(self, headers: Dict[str, str]) -> str:
         """Make sure Pages serves the branch, then ask for one build of the final state. Each file upload is its

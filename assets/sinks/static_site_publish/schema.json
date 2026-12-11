@@ -131,6 +131,13 @@
       "default": "GITHUB_TOKEN",
       "ui:widget": "env_var"
     },
+    "create_repo": {
+      "type": "boolean",
+      "label": "Create Repo",
+      "description": "github_pages: create the repository (public, empty) when it doesn't exist yet; the token then needs permission to create repositories.",
+      "default": true,
+      "required": false
+    },
     "commit_message": {
       "type": "string",
       "label": "Commit Message",

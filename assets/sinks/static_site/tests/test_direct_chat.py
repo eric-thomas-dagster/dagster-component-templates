@@ -186,3 +186,30 @@ def test_asset_value_carries_a_snapshot_of_the_site(mod, tmp_path):
     snap = out["snapshot"]
     assert set(out["files"]) <= set(snap)
     assert base64.b64decode(snap["index.html"]) == (tmp_path / "site" / "index.html").read_bytes()
+
+
+def test_chat_page_renders_markdown_tables(mod, tmp_path):
+    """An answer with a Markdown table renders as a table, not one run-together paragraph."""
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    _site(mod, tmp_path, DIRECT).write(now=NOW)
+    html = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
+    js = html[html.index("function esc(t)"):html.index("function add(cls, html)")]
+    answer = ("8 runs failed today:\n\n"
+              "| Time (UTC) | Run ID | Location | Launched by |\n"
+              "|---|---|:---:|---:|\n"
+              "| 18:53 | `31001693` | **ask_dagster_bot** | UI |\n"
+              "| 03:48 | `c1a22bc0` | ask-dagster-bot | sensor <x> |\n"
+              "\nPatterns:\n\n* all manual")
+    script = js + "\nprocess.stdout.write(md(" + json.dumps(answer) + "));"
+    out = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True).stdout
+    assert '<div class="tbl"><table><thead><tr><th>Time (UTC)</th>' in out
+    assert out.count("<tr>") == 3 and out.count("<td") == 8
+    assert '<td style="text-align:center"><strong>ask_dagster_bot</strong></td>' in out
+    assert '<td style="text-align:right">sensor &lt;x&gt;</td>' in out  # escaped, never raw HTML
+    assert "<code>31001693</code>" in out
+    assert out.index("</table>") < out.index("<p>Patterns:</p>") and "<ul><li>all manual</li></ul>" in out

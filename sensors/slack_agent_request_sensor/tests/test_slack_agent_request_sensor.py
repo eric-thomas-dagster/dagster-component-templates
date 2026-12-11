@@ -531,3 +531,13 @@ def test_explicit_list_selection_skips_sibling_discovery(chat_agent_asset):
     component = _component()
     sensor_def = component.build_defs(context=_ExplosiveLoadContext()).sensors[0]
     assert sensor_def is not None
+
+
+def test_run_tags_add_priority_but_cannot_override_sensor_tags(monkeypatch, chat_agent_asset):
+    component = _component(run_tags={"dagster/priority": 10, "slack/channel": "spoofed"})
+    sensor_def = component.build_defs(context=None).sensors[0]
+    client = _FakeClient(root_messages=[_msg("100.001", "U1", "<@UBOT> hi")])
+    monkeypatch.setattr(mod, "_get_slack_client", lambda env: client)
+    tags = sensor_def(_ctx({"last_ts": "100.000", "threads": {}})).run_requests[0].tags
+    assert tags["dagster/priority"] == "10"
+    assert tags["slack/channel"] != "spoofed" and tags["dagster/isolation"] == "disabled"

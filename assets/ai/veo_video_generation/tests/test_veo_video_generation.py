@@ -109,7 +109,7 @@ def test_dry_run_timeout_and_validation(mod, tmp_path):
 def test_dagster_materialize(mod, tmp_path, monkeypatch):
     import dagster as dg
     fake = FakeClient()
-    monkeypatch.setattr(mod, "make_client", lambda *a: fake)
+    monkeypatch.setattr(mod, "make_client", lambda *a, **k: fake)
 
     @dg.asset
     def products():
@@ -122,3 +122,45 @@ def test_dagster_materialize(mod, tmp_path, monkeypatch):
     assert list(out["video_status"]) == ["generated", "skipped_max_videos", "skipped_max_videos"]
     mat = res.get_asset_materialization_events()[-1].materialization
     assert mat.metadata["videos_generated"].value == 1
+
+
+class FakeOmniClient:
+    """Stands in for client.interactions.create on the Gemini API (v1beta)."""
+
+    def __init__(self, video=True, text=None):
+        self.calls, self.video, self.text = [], video, text
+        self.interactions = SimpleNamespace(create=self._create)
+
+    def _create(self, **kw):
+        import base64
+        self.calls.append(kw)
+        parts = []
+        if self.text:
+            parts.append(SimpleNamespace(type="text", text=self.text))
+        if self.video:
+            parts.append(SimpleNamespace(type="video", data=base64.b64encode(b"MP4DATA").decode()))
+        return SimpleNamespace(steps=[SimpleNamespace(type="user_input", content=None),
+                                      SimpleNamespace(type="model_output", content=parts)])
+
+
+def test_gemini_omni_interactions(mod, tmp_path):
+    client = FakeOmniClient()
+    c = _comp(mod, tmp_path, video_model="gemini-omni-1.2-flash", aspect_ratio="9:16", duration_seconds=8,
+              negative_prompt="text, logos", person_generation="dont_allow", max_videos=2)
+    out = c.run(ROWS, client=client)
+    assert list(out["video_status"]) == ["generated", "generated", "skipped_max_videos"]
+    assert open(out["video_path"][0], "rb").read() == b"MP4DATA"
+    call = client.calls[0]
+    assert call["model"] == "models/gemini-omni-1.2-flash"
+    assert call["response_modalities"] == ["video"] and call["response_format"] == {"type": "video", "duration": "8s"}
+    assert "Vertical 9:16" in call["input"] and "Avoid: text, logos." in call["input"] and "No people." in call["input"]
+
+    refused = _comp(mod, tmp_path, video_model="gemini-omni-1.2-flash", output_dir=str(tmp_path / "r")).run(
+        ROWS.head(1), client=FakeOmniClient(video=False, text="I can't make that."))
+    assert refused["video_status"][0] == "filtered" and "can't make that" in refused["video_error"][0]
+
+    assert mod.is_omni("models/gemini-omni-1.2-flash") and not mod.is_omni("veo-3.1-generate-001")
+    with pytest.raises(ValueError, match="gemini_api"):
+        _comp(mod, tmp_path, video_model="gemini-omni-1.2-flash", backend="vertex_ai")
+    with pytest.raises(ValueError, match="Veo-only"):
+        _comp(mod, tmp_path, video_model="gemini-omni-1.2-flash", image_column="still")

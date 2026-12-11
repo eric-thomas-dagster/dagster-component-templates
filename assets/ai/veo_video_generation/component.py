@@ -12,7 +12,11 @@ generates; rows past the cap are returned with status 'skipped_max_videos', neve
 Output: the upstream rows plus video_path, video_status ('generated' | 'failed' | 'filtered' |
 'skipped_max_videos' | 'dry_run'), video_error and video_prompt columns.
 
-Note: OpenAI's Sora 2 video models and Videos API were shut down on 2026-09-24, so this component targets Veo.
+Models: Veo (`veo-3.1-generate-001`, `veo-3.1-fast-generate-001`) through `generate_videos`, or Gemini Omni
+(`gemini-omni-1.2-flash`) through the Gemini API's interactions endpoint, which returns the clip in one call. Omni
+works with a plain Gemini API key, so it is the easy path when you have no Veo access.
+
+Note: OpenAI's Sora 2 video models and Videos API were shut down on 2026-09-24, so this component targets Google.
 """
 import os
 import re
@@ -24,7 +28,12 @@ import pandas as pd
 from pydantic import Field, model_validator
 
 
-def make_client(backend: str, api_key_env_var: str, project_env_var: str, location: str):
+def is_omni(model: str) -> bool:
+    """Gemini Omni models make video through the interactions API, not generate_videos."""
+    return "gemini-omni" in str(model).lower()
+
+
+def make_client(backend: str, api_key_env_var: str, project_env_var: str, location: str, api_version: Optional[str] = None):
     """A google-genai client for the Gemini API (API key) or Vertex AI (application-default credentials)."""
     try:
         from google import genai
@@ -38,7 +47,7 @@ def make_client(backend: str, api_key_env_var: str, project_env_var: str, locati
     key = os.environ.get(api_key_env_var) or os.environ.get("GOOGLE_API_KEY")
     if not key:
         raise ValueError(f"{api_key_env_var} is not set (GOOGLE_API_KEY also works)")
-    return genai.Client(api_key=key)
+    return genai.Client(api_key=key, http_options={"api_version": api_version}) if api_version else genai.Client(api_key=key)
 
 
 def _slug(text: Any) -> str:
@@ -56,7 +65,9 @@ class VeoVideoGenerationComponent(dg.Component, dg.Model, dg.Resolvable):
                                   "Used when prompt_column is not set.")
     image_column: Optional[str] = Field(
         default=None, description="Optional column with a local image path or gs:// URI to use as the first frame (image-to-video).")
-    video_model: str = Field(default="veo-3.1-generate-001", description="Veo model id, e.g. veo-3.1-generate-001 or veo-3.1-fast-generate-001.")
+    video_model: str = Field(default="veo-3.1-generate-001", description=(
+        "Veo model id (veo-3.1-generate-001, veo-3.1-fast-generate-001), or a Gemini Omni model "
+        "(gemini-omni-1.2-flash; Gemini API key only), which uses the interactions API."))
     backend: Literal["gemini_api", "vertex_ai"] = Field(
         default="gemini_api", description="gemini_api (an API key from Google AI Studio) or vertex_ai (application-default credentials).")
     api_key_env_var: str = Field(
@@ -87,6 +98,10 @@ class VeoVideoGenerationComponent(dg.Component, dg.Model, dg.Resolvable):
 
     @model_validator(mode="after")
     def _check(self):
+        if is_omni(self.video_model) and self.backend != "gemini_api":
+            raise ValueError("Gemini Omni models need backend: gemini_api (the interactions API is not on Vertex AI)")
+        if is_omni(self.video_model) and self.image_column:
+            raise ValueError("image_column is Veo-only; Gemini Omni here is text-to-video")
         if not (self.prompt_column or self.prompt_template):
             raise ValueError("set prompt_column or prompt_template")
         if self.max_videos < 0:
@@ -138,8 +153,43 @@ class VeoVideoGenerationComponent(dg.Component, dg.Model, dg.Resolvable):
             raise FileNotFoundError(f"image not found: {ref}")
         return types.Image.from_file(location=ref)
 
+    def _omni_prompt(self, prompt: str) -> str:
+        """Omni takes framing and exclusions in the prompt itself."""
+        extra = ["Vertical 9:16 framing." if self.aspect_ratio == "9:16" else "Landscape 16:9 framing."]
+        if self.negative_prompt:
+            extra.append(f"Avoid: {self.negative_prompt}.")
+        if self.person_generation == "dont_allow":
+            extra.append("No people.")
+        return f"{prompt.rstrip()} {' '.join(extra)}"
+
+    def generate_one_omni(self, client, prompt: str, path: str, log=None) -> Dict[str, Any]:
+        """One Gemini Omni interaction; the video comes back inline (base64) in the model output."""
+        import base64
+        model = self.video_model if self.video_model.startswith("models/") else f"models/{self.video_model}"
+        fmt: Dict[str, Any] = {"type": "video"}
+        if self.duration_seconds:
+            fmt["duration"] = f"{int(self.duration_seconds)}s"
+        it = client.interactions.create(model=model, input=self._omni_prompt(prompt),
+                                        generation_config={"max_output_tokens": 65536},
+                                        response_modalities=["video"], response_format=fmt)
+        texts = []
+        for step in getattr(it, "steps", None) or []:
+            if getattr(step, "type", None) != "model_output":
+                continue
+            for part in getattr(step, "content", None) or []:
+                if getattr(part, "type", None) == "video" and getattr(part, "data", None):
+                    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+                    with open(path, "wb") as fh:
+                        fh.write(base64.b64decode(part.data))
+                    return {"status": "generated", "error": None}
+                if getattr(part, "type", None) == "text" and getattr(part, "text", None):
+                    texts.append(part.text)
+        return {"status": "filtered", "error": ("no video returned: " + " ".join(texts)[:300]) if texts else "no video returned"}
+
     def generate_one(self, client, types, prompt: str, image_ref: Any, path: str, log=None) -> Dict[str, Any]:
         """Start one generation, poll it, save the MP4. Returns {status, error}."""
+        if is_omni(self.video_model):
+            return self.generate_one_omni(client, prompt, path, log)
         kwargs: Dict[str, Any] = {"model": self.video_model, "prompt": prompt, "config": self._config(types)}
         image = self._image(types, image_ref) if self.image_column else None
         if image is not None:
@@ -185,8 +235,9 @@ class VeoVideoGenerationComponent(dg.Component, dg.Model, dg.Resolvable):
                 status, err, p = "skipped_max_videos", f"max_videos={self.max_videos} reached", None
             else:
                 if client is None:
-                    client = make_client(self.backend, self.api_key_env_var, self.project_env_var, self.location)
-                if types is None:
+                    client = make_client(self.backend, self.api_key_env_var, self.project_env_var, self.location,
+                                         api_version="v1beta" if is_omni(self.video_model) else None)
+                if types is None and not is_omni(self.video_model):
                     from google.genai import types as _types
                     types = _types
                 made += 1

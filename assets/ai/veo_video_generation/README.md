@@ -101,3 +101,26 @@ Veo is billed **per second of generated video**, so a 500-row table should never
 | `dry_run` | `bool` | `false` | Plan only: fill video_prompt and status 'dry_run' without calling the API. |
 
 [//]: # (FIELDS:END)
+
+## Gemini Omni
+
+With only a Gemini API key, set `video_model: gemini-omni-1.2-flash`. The component then calls the Gemini API's
+interactions endpoint (v1beta), which returns the MP4 in one call with no polling. `aspect_ratio`, `negative_prompt`
+and `person_generation: dont_allow` are added to the prompt; `duration_seconds` sets the clip length. Omni needs
+`backend: gemini_api` and is text-to-video here (no `image_column`).
+
+```yaml
+type: dagster_community_components.VeoVideoGenerationComponent
+attributes:
+  asset_name: release_clips
+  upstream_asset_key: release_scenes
+  prompt_column: prompt
+  video_model: gemini-omni-1.2-flash
+  api_key_env_var: GEMINI_API_KEY
+  aspect_ratio: "9:16"
+  duration_seconds: 8
+  negative_prompt: text, logos
+  output_dir: out/videos
+  filename_template: "scene_{index}.mp4"
+  max_videos: 4
+```

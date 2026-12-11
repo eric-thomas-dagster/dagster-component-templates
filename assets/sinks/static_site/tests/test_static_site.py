@@ -165,3 +165,15 @@ def test_dates_render_readably_and_other_change_type_has_no_badge(mod, tmp_path)
                                   content_asset_key="doc").write(content=doc)
     html = open(out["index_path"], encoding="utf-8").read()
     assert 'class="ctype fixed"' in html and 'class="ctype other"' not in html and "Faster ticks" in html
+
+
+def test_long_fields_span_the_card_and_empty_cta_is_hidden(mod, tmp_path):
+    rows = [{"title": "AWS MCP", "install": "dagster-component add aws_api_mcp_server", "stars": 3}]
+    out = mod.StaticSiteComponent(asset_name="d", site_type="directory", output_dir=str(tmp_path / "d"), site_title="D",
+                                  upstream_asset_key="r", fields=["install", "stars"]).write(rows=rows)
+    html = open(out["index_path"], encoding="utf-8").read()
+    assert '<div class="f wide"><div class="l">Install</div>' in html and '<div class="f"><div class="l">Stars</div>' in html
+    doc = {"hero": {"headline": "Hi"}, "cta": {"href": "https://example.com"}}
+    out = mod.StaticSiteComponent(asset_name="l", site_type="landing", output_dir=str(tmp_path / "l"), site_title="L",
+                                  content_asset_key="doc").write(content=doc)
+    assert 'class="cta-band"' not in open(out["index_path"], encoding="utf-8").read()

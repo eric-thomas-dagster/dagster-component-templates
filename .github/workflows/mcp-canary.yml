@@ -134,7 +134,7 @@ jobs:
         # the subset of tests.yml's dependency list that the MCP tests import (no sqlglot/duckdb pins needed here)
         run: |
           pip install --upgrade pip
-          pip install "dagster>=1.10.0" pandas pytest pyyaml requests jsonschema litellm cryptography
+          pip install "dagster>=1.10.0" pandas pytest pyyaml requests jsonschema litellm cryptography dlt   # dlt: notion_mcp_documents imports it (its requirements.txt lists dlt[duckdb])
       - name: Install MCP SDK under test
         run: |
           pip install ${{ matrix.pre }} --upgrade "${{ matrix.spec }}"

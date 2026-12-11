@@ -1,21 +1,24 @@
 name: TEMP diag uvloop (to be removed)
 on:
   pull_request:
-    paths: [".github/workflows/tmp-diag-uvloop.yml"]
+    paths: [".github/workflows/tmp-diag-uvloop.yml", ".github/tmp-diag/**"]
 jobs:
   diag:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        uvloop: ["with", "without"]
+        mcp: ["mcp<2", "mcp>=2"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: |
-          pip install "dagster>=1.10.0" pandas pytest pyyaml requests jsonschema litellm "mcp<2" uvicorn httptools
-          if [ "${{ matrix.uvloop }}" = "with" ]; then pip install uvloop; else pip uninstall -y uvloop || true; fi
-          pip list 2>/dev/null | grep -iE "^(mcp|uvloop|uvicorn|httptools|anyio|httpx) "
-      - run: timeout 400 python -m pytest "assets/ai/agentic_pipeline/tests/test_mcp_client_robustness.py::test_concurrent_http_calls_share_one_server_without_cross_talk_or_fd_leak" -q -p no:cacheprovider -W ignore
+      - run: pip install "dagster>=1.10.0" pandas pytest pyyaml requests jsonschema litellm "${{ matrix.mcp }}" uvicorn
+      - name: plain SDK clients x50
+        if: matrix.mcp == 'mcp<2'
+        run: timeout 300 python .github/tmp-diag/load.py assets/ai/agentic_pipeline/tests/fixtures/mini_mcp_server.py 50 || true
+      - name: component client x50
+        run: timeout 300 python .github/tmp-diag/load2.py assets/ai/agentic_pipeline/component.py assets/ai/agentic_pipeline/tests/fixtures/mini_mcp_server.py 50 || true
+      - name: component client x10
+        run: timeout 300 python .github/tmp-diag/load2.py assets/ai/agentic_pipeline/component.py assets/ai/agentic_pipeline/tests/fixtures/mini_mcp_server.py 10 || true

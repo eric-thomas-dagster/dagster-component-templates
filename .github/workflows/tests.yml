@@ -120,13 +120,6 @@ jobs:
           for pkg in dagster-gcp snowflake-connector-python databricks-sql-connector psycopg2-binary pymysql mcp graphql-core; do
             pip install "$pkg" || echo "::warning::could not install $pkg; its contract tests will skip"
           done
-      - name: TEMP regenerate library snapshot
-        run: python tools/gen_library_snapshot.py --fix && cp dagster_community_components/library_snapshot.json "$RUNNER_TEMP/library_snapshot.json"
-      - name: TEMP upload snapshot
-        uses: actions/upload-artifact@v4
-        with:
-          name: library-snapshot-${{ matrix.python-version }}
-          path: ${{ runner.temp }}/library_snapshot.json
       - name: Run tests
         run: python -m pytest $TEST_DIRS -q -p no:cacheprovider -W ignore
       - name: MCP SDK 1.x compatibility (the step above runs the latest mcp, currently 2.x)

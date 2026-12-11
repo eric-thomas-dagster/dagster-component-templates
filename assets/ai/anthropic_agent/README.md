@@ -95,7 +95,14 @@ mcp_servers:
     headers:
       Dagster-Cloud-Organization: my-org
     headers_env:
-      Authorization: DAGSTER_PLUS_BEARER
+      Authorization: DAGSTER_PLUS_BEARER   # env var holding the whole value, "Bearer user:..."
+
+  - name: dgp_token_only               # same server, when the env var holds only the token
+    type: http
+    url: https://mcp.agent.dagster.cloud/mcp/
+    headers:
+      Dagster-Cloud-Organization: my-org
+      Authorization: "Bearer ${DAGSTER_API_TOKEN}"   # ${ENV_VAR} in a literal header is read from the env
 
   - name: legacy
     type: sse

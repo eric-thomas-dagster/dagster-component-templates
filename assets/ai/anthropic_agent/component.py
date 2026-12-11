@@ -1056,8 +1056,17 @@ def _resolve_headers(cfg: Dict[str, Any], server_name: str) -> Dict[str, str]:
     import os
 
     headers: Dict[str, str] = {}
+    import os as _hdr_os
+    import re as _hdr_re
     for k, v in (cfg.get("headers") or {}).items():
-        headers[k] = str(v)
+        # "${ENV_VAR}" in a literal header is read from the env, e.g. Authorization: "Bearer ${MY_TOKEN}"
+        # when the env var holds only the token.
+        def _env_ref(m, _k=k):
+            val = _hdr_os.environ.get(m.group(1))
+            if val is None:
+                raise ValueError(f"MCP server {server_name!r} header {_k!r} references env var {m.group(1)!r}, but it isn't set.")
+            return val
+        headers[k] = _hdr_re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", _env_ref, str(v))
     for header_name, env_var in (cfg.get("headers_env") or {}).items():
         val = os.environ.get(env_var)
         if val is None:

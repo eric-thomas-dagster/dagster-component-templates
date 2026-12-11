@@ -11,7 +11,7 @@ One component covers six kinds of site, picked with `site_type`:
 | `landing` | A hero, stats, features, sections, testimonials, an FAQ, a call to action and an optional **sign-up / registration form**. | Camp registration, an event page, a product launch. |
 | `changelog` | Releases with typed changes (added / fixed / changed / removed / security), plus `feed.xml`. | Release notes built from merged PRs or a tickets table. |
 | `map` | Points on an interactive Leaflet + OpenStreetMap map, with a clickable side list. | Incidents, listings, store sites, shipwrecks. |
-| `chat` | A chat page plus `api/ask.js`, a serverless function that launches **one Dagster run per question** and shows the answer it produced. Host it on Vercel. | An internal docs or data assistant whose every answer is a run you can open, with the same assets, evals and receipts as a Slack bot. |
+| `chat` | A chat page plus `api/ask.js`, a serverless function that either launches **one Dagster run per question** (`backend: dagster`) or answers **directly from the pgvector knowledge base in seconds** (`backend: direct`). Host it on Vercel. | An internal docs or data assistant whose every answer is a run you can open, with the same assets, evals and receipts as a Slack bot. |
 
 Content comes from two inputs; set at least one (a `chat` site needs neither, only a `chat` block):
 
@@ -131,6 +131,38 @@ How it works:
 - **Fast starts.** Runs are tagged `dagster/isolation: disabled` and use the in-process executor by default (`non_isolated`, `in_process`), so they start on the standing code server. On Dagster+, enable `non_isolated_runs` in the deployment settings and raise `max_concurrent_non_isolated_runs` above 1 if several people ask at once.
 - **Private by default.** These pages are for internal use: set `vercel_protection: all`, or put the site behind your own SSO.
 - **Why not call Dagster from the browser?** Dagster+ answers a browser's CORS preflight with a login redirect, so a page can't call its API directly, and a token in the page would be public.
+
+**A chat page that answers in seconds (`backend: direct`):** the knowledge base is the Dagster part; the page's own function answers. It embeds the question, searches the pgvector table `context_engineering_pipeline` built (skipping chunks its `receipts:` policy flagged `feedback_quarantined`), and streams Claude's answer from those passages. First words arrive in a few seconds, against about a minute for a Dagster run. With `receipts`, each answer records a retrieval receipt in the same tables `knowledge_search_server` and `slack_reply` use, and the 👍/👎 under it records an outcome, so the next rebuild learns from web votes exactly as it does from Slack reactions.
+
+```yaml
+type: dagster_community_components.StaticSiteComponent
+attributes:
+  asset_name: chat_site
+  site_type: chat
+  output_dir: out/chat
+  site_title: Ask Dagster
+  chat:
+    backend: direct
+    direct:
+      table: public.askdagster_docs_kb       # write_vector_store's collection_name (provider: pgvector)
+      embed_model: text-embedding-3-small    # the build's embed model
+      receipts: {schema: public, table_prefix: askdagster_, context_name: docs_kb}
+    examples: [How do I schedule an asset?]
+---
+type: dagster_community_components.StaticSitePublishComponent
+attributes:
+  asset_name: chat_published
+  upstream_asset_key: chat_site
+  target: vercel
+  vercel_project: ask-dagster-chat
+  vercel_env:                              # copied from Dagster env vars to the Vercel project; never in the files
+    ANTHROPIC_API_KEY: ANTHROPIC_API_KEY
+    OPENAI_API_KEY: OPENAI_API_KEY
+    KB_DATABASE_URL: RECEIPTS_DB_URL
+  vercel_protection: all
+```
+
+The site gets `api/ask.js`, `api/feedback.js`, a shared `api/_kb.js`, and a `package.json` (`@anthropic-ai/sdk`, `pg`) that Vercel installs. The model defaults to `claude-opus-5-5` at `effort: low`, with server-side refusal fallbacks on. A vote is accepted only for an answer this page produced, and a second vote by the same browser on the same answer replaces the first. The function's receipt and vote writes are JavaScript, not the Python writers, so `tests/test_direct_chat.py` pins them to `context_receipt_store`'s schema and outcome format.
 
 **Shipwrecks on a map:** `site_type: map` with `columns: {lat: latitude, lon: longitude}`. `fields: [depth_m]` adds values to each popup, and a `color` column (hex) colors each marker.
 

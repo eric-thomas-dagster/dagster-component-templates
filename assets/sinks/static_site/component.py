@@ -35,13 +35,52 @@ DEFAULT_COLUMNS = {
 }
 
 
+class DirectReceiptsConfig(dg.Model):
+    """backend direct: where each answer's retrieval receipt and its thumbs-up/down go (the receipt tables a
+    knowledge_search_server / context_receipt_store with backend: sql use, so context_engineering_pipeline's receipts: learns from them)."""
+    schema_name: str = Field(default="public", alias="schema", description="Postgres schema holding the receipt tables.")
+    table_prefix: str = Field(default="", description="Prefix of the receipt tables (knowledge_search_server's receipts_sql_table_prefix).")
+    context_name: str = Field(description="Knowledge base name the receipts belong to: the context_engineering_pipeline asset_name, "
+                                          "e.g. docs_kb (knowledge_search_server's knowledge_base).")
+
+
+class DirectChatConfig(dg.Model):
+    """backend direct: the page's function answers by itself, in seconds: embed the question (OpenAI), search the pgvector
+    table context_engineering_pipeline writes (skipping feedback_quarantined chunks), and stream Claude's cited answer."""
+    table: str = Field(description="pgvector table written by context_engineering_pipeline's write_vector_store "
+                                   "(its collection_name), e.g. public.askdagster_docs_kb.")
+    db_url_env_var: str = Field(default="KB_DATABASE_URL", description="Env var on the host holding the Postgres URL "
+                                                                       "(set it with static_site_publish vercel_env).",
+                                json_schema_extra={"ui:widget": "env_var"})
+    embed_model: str = Field(default="text-embedding-3-small", description="OpenAI embedding model; must match the build's embed step.")
+    openai_api_key_env_var: str = Field(default="OPENAI_API_KEY", description="Env var on the host holding the OpenAI key (embeddings).",
+                                        json_schema_extra={"ui:widget": "env_var"})
+    anthropic_api_key_env_var: str = Field(default="ANTHROPIC_API_KEY", description="Env var on the host holding the Anthropic key.",
+                                           json_schema_extra={"ui:widget": "env_var"})
+    model: str = Field(default="claude-opus-5-5", description="Claude model that writes the answer.")
+    effort: Literal["low", "medium", "high"] = Field(default="low", description="Claude effort: low answers fastest.")
+    max_tokens: int = Field(default=2000, description="Longest answer, in tokens.")
+    top_k: int = Field(default=6, description="Passages retrieved per question.")
+    title_key: str = Field(default="title", description="Chunk metadata key with the page title (for citations).")
+    url_key: str = Field(default="url", description="Chunk metadata key with the page URL (for citations).")
+    system_prompt: Optional[str] = Field(default=None, description="System prompt. Default: answer only from the passages, cite them, "
+                                                                   "say so when they don't cover the question.")
+    receipts: Optional[DirectReceiptsConfig] = Field(default=None, description="Record a retrieval receipt per answer and accept "
+                                                                               "thumbs-up/down on it (api/feedback). Omit for no receipts or ratings.")
+
+
 class ChatConfig(dg.Model):
-    """site_type chat: where the page's /api/ask function launches a Dagster run and reads the answer back."""
-    graphql_url: str = Field(description="Dagster GraphQL endpoint, e.g. https://<org>.dagster.cloud/<deployment>/graphql "
-                                         "(or http://localhost:3000/graphql against dagster dev).")
-    location_name: str = Field(description="Code location that owns the answer asset.")
-    asset_key: str = Field(description="Asset each question materializes, e.g. web_answer. Its prompt reads the question from "
-                                       "the {tag.chat/question} run tag (and earlier turns from {tag.chat/history}).")
+    """site_type chat: how the page answers. backend dagster: its /api/ask function launches a Dagster run and reads the answer back.
+    backend direct: the function searches the knowledge base and calls Claude itself (seconds, not a run)."""
+    backend: Literal["dagster", "direct"] = Field(default="dagster", description="dagster: one Dagster run per question (every answer is a "
+                                                                                  "run you can open; ~1 minute). direct: the function answers "
+                                                                                  "itself from a pgvector knowledge base (streams in seconds).")
+    direct: Optional[DirectChatConfig] = Field(default=None, description="backend direct: the knowledge base and model.")
+    graphql_url: Optional[str] = Field(default=None, description="backend dagster: Dagster GraphQL endpoint, e.g. https://<org>.dagster.cloud/<deployment>/graphql "
+                                                                 "(or http://localhost:3000/graphql against dagster dev).")
+    location_name: Optional[str] = Field(default=None, description="backend dagster: code location that owns the answer asset.")
+    asset_key: Optional[str] = Field(default=None, description="backend dagster: asset each question materializes, e.g. web_answer. Its prompt reads the question from "
+                                                               "the {tag.chat/question} run tag (and earlier turns from {tag.chat/history}).")
     answer_metadata_key: str = Field(default="final_answer", description="Output-metadata entry on that asset holding the answer "
                                                                           "(anthropic_agent writes final_answer).")
     token_env_var: str = Field(default="DAGSTER_API_TOKEN", description="Env var the hosted function reads the Dagster+ API token "
@@ -347,10 +386,23 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
     @model_validator(mode="after")
     def _check(self):
         if self.site_type == "chat":
-            if not self.chat:
-                raise ValueError("site_type chat needs a chat block (graphql_url, location_name, asset_key)")
-            if not re.match(r"^https?://", self.chat.graphql_url):
-                raise ValueError("chat.graphql_url must be an http(s) URL")
+            ch = self.chat
+            if not ch:
+                raise ValueError("site_type chat needs a chat block (backend dagster: graphql_url, location_name, asset_key; "
+                                 "backend direct: direct.table)")
+            if ch.backend == "direct":
+                if not ch.direct:
+                    raise ValueError("chat backend direct needs chat.direct (table, ...)")
+                if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$", ch.direct.table):
+                    raise ValueError("chat.direct.table must be table or schema.table (letters, digits, underscore)")
+                rc = ch.direct.receipts
+                if rc and not (re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", rc.schema_name) and re.match(r"^[A-Za-z0-9_]*$", rc.table_prefix)):
+                    raise ValueError("chat.direct.receipts schema / table_prefix may contain only letters, digits and underscore")
+            else:
+                if not (ch.graphql_url and ch.location_name and ch.asset_key):
+                    raise ValueError("chat backend dagster needs graphql_url, location_name and asset_key")
+                if not re.match(r"^https?://", ch.graphql_url):
+                    raise ValueError("chat.graphql_url must be an http(s) URL")
         elif not (self.upstream_asset_key or self.content_asset_key):
             raise ValueError("set upstream_asset_key (rows) and/or content_asset_key (document)")
         if self.template_url and not self.template_url.startswith("https://"):
@@ -538,7 +590,8 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             pages.append(("index.html", {**common, "kind": "chat", "page": page, "root": "",
                                          "chat": {"examples": ch.examples or [], "placeholder": ch.placeholder, "welcome": doc.get("welcome") or ch.welcome,
                                                   "timeout_seconds": ch.timeout_seconds, "history_turns": ch.history_turns,
-                                                  "max_question_chars": ch.max_question_chars}}))
+                                                  "max_question_chars": ch.max_question_chars, "backend": ch.backend,
+                                                  "feedback": bool(ch.backend == "direct" and ch.direct.receipts)}}))
         else:  # map
             doc_points = doc.get("points") if isinstance(doc.get("points"), list) else []
             points = [p for p in (self._point(r) for r in recs + doc_points) if p]
@@ -603,7 +656,11 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             urls = "".join(f"<url><loc>{_html.escape(base + rel)}</loc></url>" for rel, _ in built["pages"])
             put("sitemap.xml", f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>\n')
         if self.site_type == "chat":
-            put("api/ask.js", self.chat_function())
+            if self.chat.backend == "direct":
+                for rel, text in self.direct_chat_files().items():
+                    put(rel, text)
+            else:
+                put("api/ask.js", self.chat_function())
         else:
             put("data.json", json.dumps(built["data"], indent=2, default=str))
         if self.site_type == "blog" and self.keep_posts:
@@ -623,6 +680,25 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                "in_process": ch.in_process, "run_url_base": ch.run_url_base, "max_question_chars": ch.max_question_chars,
                "history_turns": ch.history_turns, "max_history_chars": 3000}
         return CHAT_FUNCTION_JS.replace("__CONFIG__", json.dumps(cfg, indent=2))
+
+    def direct_chat_files(self) -> Dict[str, str]:
+        """backend direct: api/ask.js (retrieve + stream Claude's answer), api/feedback.js (thumbs), package.json, vercel.json.
+        Keys and the database URL come from the host's env; none of them reach the page or the site files."""
+        ch, d = self.chat, self.chat.direct
+        rc = d.receipts
+        cfg = {"table": d.table.split("."), "db_url_env_var": d.db_url_env_var, "embed_model": d.embed_model,
+               "openai_api_key_env_var": d.openai_api_key_env_var, "anthropic_api_key_env_var": d.anthropic_api_key_env_var,
+               "model": d.model, "effort": d.effort, "max_tokens": d.max_tokens, "top_k": d.top_k,
+               "title_key": d.title_key, "url_key": d.url_key, "system_prompt": d.system_prompt or DIRECT_SYSTEM_PROMPT,
+               "max_question_chars": ch.max_question_chars, "history_turns": ch.history_turns, "max_history_chars": 6000,
+               "receipts": ({"schema": rc.schema_name, "prefix": rc.table_prefix, "context_name": rc.context_name} if rc else None)}
+        conf = json.dumps(cfg, indent=2)
+        files = {"api/_kb.js": DIRECT_KB_JS.replace("__CONFIG__", conf), "api/ask.js": DIRECT_ASK_JS,
+                 "package.json": json.dumps({"private": True, "dependencies": {"@anthropic-ai/sdk": "^1.20.0", "pg": "^8.13.0"}}, indent=2) + "\n",
+                 "vercel.json": json.dumps({"functions": {"api/ask.js": {"maxDuration": 60}, "api/feedback.js": {"maxDuration": 10}}}, indent=2) + "\n"}
+        if rc:
+            files["api/feedback.js"] = DIRECT_FEEDBACK_JS
+        return files
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         component = self
@@ -760,6 +836,7 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 .plist{max-height:560px;overflow:auto;display:flex;flex-direction:column;gap:10px}.pitem{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px 14px;cursor:pointer}
 .pitem:hover{border-color:var(--accent)}.pitem h3{font-size:15.5px;margin:0 0 3px}.pitem p{margin:0;font-size:13.5px;color:var(--muted)}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--accent);margin-right:6px}
+.rate{display:inline-flex;gap:4px;margin-left:10px;vertical-align:middle}.rate button{background:transparent;border:1px solid var(--border);border-radius:8px;padding:0 7px;cursor:pointer;font-size:13px;line-height:1.6;opacity:.75}.rate button:hover{opacity:1}.rate button.on{border-color:var(--accent);background:var(--surface);opacity:1}
 .chatwrap{max-width:820px;margin:0 auto;padding:0 22px 40px;display:flex;flex-direction:column;min-height:calc(100vh - 170px)}
 .chatwrap .page-head{padding:40px 0 18px}.chatlog{flex:1;display:flex;flex-direction:column;gap:14px;padding:6px 0 20px}
 .msg{max-width:88%;padding:12px 16px;border-radius:16px;border:1px solid var(--border);background:var(--card);font-size:15.5px;line-height:1.6;overflow-wrap:anywhere}
@@ -1011,10 +1088,54 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
   }
   function add(cls, html) { var d = document.createElement("div"); d.className = "msg " + cls; d.innerHTML = html; log.appendChild(d); d.scrollIntoView({block: "end", behavior: "smooth"}); return d; }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  var voter = null;
+  try { voter = localStorage.getItem("chat_voter"); if (!voter) { voter = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()); localStorage.setItem("chat_voter", voter); } } catch (e) { voter = "anon-" + Date.now(); }
+  function rate(wrap, receiptId, signal, el) {
+    fetch("{{ r }}api/feedback", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({receipt_id: receiptId, signal: signal, voter: voter})})
+      .then(function (r) { if (r.ok) { [].forEach.call(wrap.querySelectorAll("button"), function (b) { b.classList.toggle("on", b === el); }); } });
+  }
+  async function askDirect(q, bot, t0) {
+    var r = await fetch(api, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({question: q, history: history.slice(-cfg.history_turns)})});
+    if (!r.ok || !r.body) { var j = await r.json().catch(function () { return {error: "HTTP " + r.status}; }); throw new Error(j.error || ("HTTP " + r.status)); }
+    bot.innerHTML = '<span class="thinking">Searching the docs…</span>';
+    var reader = r.body.getReader(), dec = new TextDecoder(), buf = "", text = "", fin = null, first = null;
+    while (true) {
+      var chunk = await reader.read();
+      if (chunk.done) break;
+      buf += dec.decode(chunk.value, {stream: true});
+      var nl;
+      while ((nl = buf.indexOf("\n")) !== -1) {
+        var line = buf.slice(0, nl); buf = buf.slice(nl + 1);
+        if (!line.trim()) continue;
+        var ev = JSON.parse(line);
+        if (ev.type === "delta") { if (first === null) first = Date.now() - t0; text += ev.text; bot.innerHTML = md(text); }
+        else if (ev.type === "done") fin = ev;
+        else if (ev.type === "error") throw new Error(ev.error);
+      }
+    }
+    if (!text) throw new Error("no answer came back");
+    history.push({q: q, a: text});
+    var meta = document.createElement("div"); meta.className = "meta";
+    meta.textContent = "Answered in " + ((Date.now() - t0) / 1000).toFixed(1) + "s" + (first !== null ? " (first words " + (first / 1000).toFixed(1) + "s)" : "");
+    if (cfg.feedback && fin && fin.receipt_id) {
+      var wrap = document.createElement("span"); wrap.className = "rate";
+      [["thumbs_up", "\ud83d\udc4d", "Helpful"], ["thumbs_down", "\ud83d\udc4e", "Not helpful"]].forEach(function (b) {
+        var el = document.createElement("button"); el.type = "button"; el.textContent = b[1]; el.title = b[2]; el.setAttribute("aria-label", b[2]);
+        el.addEventListener("click", function () { rate(wrap, fin.receipt_id, b[0], el); }); wrap.appendChild(el);
+      });
+      meta.appendChild(wrap);
+    }
+    bot.appendChild(meta);
+  }
   async function ask(q) {
     if (busy || !q.trim()) return; busy = true; btn.disabled = true; box.value = "";
     add("user", esc(q));
-    var bot = add("bot", '<span class="thinking">Starting a Dagster run…</span>'), t0 = Date.now();
+    var bot = add("bot", '<span class="thinking">' + (cfg.backend === "direct" ? "Thinking…" : "Starting a Dagster run…") + "</span>"), t0 = Date.now();
+    if (cfg.backend === "direct") {
+      try { await askDirect(q, bot, t0); }
+      catch (e) { bot.className = "msg err"; bot.textContent = "Couldn't answer: " + e.message + (location.protocol === "file:" ? " (open the hosted site: the api/ask function runs on the host)" : ""); }
+      busy = false; btn.disabled = false; box.focus(); return;
+    }
     try {
       var r = await fetch(api, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({question: q, history: history.slice(-cfg.history_turns)})});
       var j = await r.json().catch(function () { return {error: "HTTP " + r.status}; });
@@ -1131,4 +1252,204 @@ async function handler(req, res) {
 
 module.exports = handler;
 module.exports.CFG = CFG;
+"""
+
+
+DIRECT_SYSTEM_PROMPT = (
+    "You answer questions using ONLY the documentation passages in the user's message. Be concise. Use Markdown: **bold**, "
+    "`code`, fenced code blocks, and [title](url) links. Never invent APIs, config keys or function names; if the passages "
+    "don't cover the question, say so plainly. End with a \"Sources\" list linking every page you used as [title](url)."
+)
+
+
+DIRECT_KB_JS = r"""// api/_kb.js -- written by the static_site component (site_type: chat, backend: direct). Shared by api/ask.js and
+// api/feedback.js; files starting with _ are not routes. Keys and the database URL come from the host's env only.
+const crypto = require("crypto");
+const CFG = __CONFIG__;
+
+let pool = null;
+function db() {
+  if (!pool) {
+    const url = process.env[CFG.db_url_env_var];
+    if (!url) throw new Error(`${CFG.db_url_env_var} is not set on the host`);
+    const { Pool } = require("pg");
+    pool = new Pool({ connectionString: url, max: 3, idleTimeoutMillis: 10000 });
+  }
+  return pool;
+}
+
+const ident = (name) => '"' + String(name).replace(/"/g, '""') + '"';
+const kbTable = CFG.table.map(ident).join(".");
+const receiptTable = (name) => ident(CFG.receipts.schema) + "." + ident(CFG.receipts.prefix + name);
+
+// Time-sortable ULID, the same scheme context_receipt_store and knowledge_search_server use.
+const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+function newReceiptId() {
+  let v = (BigInt(Date.now()) << 80n) | BigInt("0x" + crypto.randomBytes(10).toString("hex"));
+  let out = "";
+  for (let i = 0; i < 26; i++) { out = CROCKFORD[Number(v & 31n)] + out; v >>= 5n; }
+  return out;
+}
+
+function readBody(req) {
+  if (req.body && typeof req.body === "object") return req.body;
+  try { return JSON.parse(req.body || "{}"); } catch (e) { return {}; }
+}
+
+module.exports = { CFG, db, kbTable, receiptTable, newReceiptId, readBody };
+"""
+
+
+DIRECT_ASK_JS = r"""// api/ask.js -- written by the static_site component (site_type: chat, backend: direct). A Vercel function (Node 18+).
+// POST {question, history} -> streams newline-delimited JSON: {"type":"delta","text"} ... then {"type":"done","receipt_id"}.
+// It embeds the question (OpenAI), searches the pgvector table context_engineering_pipeline built (chunks flagged
+// feedback_quarantined by its receipts: policy are skipped), and streams Claude's answer from those passages.
+// With receipts configured it records which chunks were retrieved, in the same tables Dagster reads.
+const crypto = require("crypto");
+const { CFG, db, kbTable, receiptTable, newReceiptId, readBody } = require("./_kb.js");
+
+let client = null;
+function claude() {
+  if (!client) {
+    const mod = require("@anthropic-ai/sdk");
+    const Anthropic = mod.default || mod.Anthropic || mod;
+    client = new Anthropic({ apiKey: process.env[CFG.anthropic_api_key_env_var] });
+  }
+  return client;
+}
+
+async function embed(text) {
+  const key = process.env[CFG.openai_api_key_env_var];
+  if (!key) throw new Error(`${CFG.openai_api_key_env_var} is not set on the host`);
+  const r = await fetch("https://api.openai.com/v1/embeddings", {
+    method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+    body: JSON.stringify({ model: CFG.embed_model, input: text }),
+  });
+  if (!r.ok) throw new Error(`embedding failed: HTTP ${r.status}`);
+  return (await r.json()).data[0].embedding;
+}
+
+async function retrieve(vec) {
+  const { rows } = await db().query(
+    `SELECT chunk_id, document, metadata, embedding <=> $1::vector AS distance FROM ${kbTable}
+      WHERE COALESCE(metadata->>'feedback_quarantined', 'false') <> 'true' ORDER BY distance LIMIT $2`,
+    ["[" + vec.join(",") + "]", CFG.top_k]);
+  return rows.map((r) => ({ id: r.chunk_id, text: r.document, meta: r.metadata || {}, score: Number(r.distance) }));
+}
+
+async function recordReceipt(question, hits) {
+  const id = newReceiptId();
+  const c = await db().connect();
+  try {
+    await c.query("BEGIN");
+    await c.query(
+      `INSERT INTO ${receiptTable("context_receipts")} (receipt_id, created_at, context_name, purpose, query_hash, eligible_count, excluded_count)
+       VALUES ($1, now(), $2, 'web_chat', $3, $4, 0)`,
+      [id, CFG.receipts.context_name, crypto.createHash("sha256").update(question).digest("hex"), hits.length]);
+    for (let i = 0; i < hits.length; i++) {
+      const m = hits[i].meta;
+      await c.query(
+        `INSERT INTO ${receiptTable("context_receipt_items")} (receipt_id, item_id, source_asset_key, source_version, source_partition,
+           source_code_version, rank, score, selection) VALUES ($1, $2, $3, $4, NULL, $5, $6, $7, 'ranked')`,
+        [id, m.chunk_id || hits[i].id, m.source_asset_key || null, m.source_version || null, m.source_code_version || null, i, hits[i].score]);
+    }
+    await c.query("COMMIT");
+    return id;
+  } catch (e) {
+    await c.query("ROLLBACK").catch(() => {});
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+
+function passages(hits) {
+  return hits.map((h, i) => {
+    const title = h.meta[CFG.title_key] || h.meta[CFG.url_key] || h.id;
+    const url = h.meta[CFG.url_key] ? ` (${h.meta[CFG.url_key]})` : "";
+    return `[${i + 1}] ${title}${url}\n${h.text}`;
+  }).join("\n\n");
+}
+
+async function handler(req, res) {
+  if (req.method !== "POST") { res.setHeader("Allow", "POST"); return res.status(405).json({ error: "method not allowed" }); }
+  const body = readBody(req);
+  const question = String(body.question || "").trim();
+  if (!question) return res.status(400).json({ error: "Ask a question." });
+  if (question.length > CFG.max_question_chars) return res.status(400).json({ error: `Keep questions under ${CFG.max_question_chars} characters.` });
+  const turns = Array.isArray(body.history) && CFG.history_turns > 0 ? body.history.slice(-CFG.history_turns) : [];
+  const messages = [];
+  let budget = CFG.max_history_chars;
+  for (const t of turns.slice().reverse()) {
+    const q = String((t && t.q) || "").slice(0, 2000), a = String((t && t.a) || "").slice(0, 4000);
+    if (!q || !a || (budget -= q.length + a.length) < 0) break;
+    messages.unshift({ role: "user", content: q }, { role: "assistant", content: a });
+  }
+  const t0 = Date.now();
+  let hits;
+  try {
+    const last = turns.length ? String(turns[turns.length - 1].q || "") : "";
+    hits = await retrieve(await embed(last ? `${last}\n${question}` : question));
+  } catch (e) {
+    return res.status(502).json({ error: String((e && e.message) || e).slice(0, 300) });
+  }
+  const receipt = CFG.receipts ? recordReceipt(question, hits).catch((e) => { console.error("receipt not recorded:", e.message); return null; }) : null;
+  res.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no" });
+  const send = (o) => res.write(JSON.stringify(o) + "\n");
+  try {
+    messages.push({ role: "user", content: `Documentation passages:\n\n${passages(hits)}\n\nQuestion: ${question}` });
+    const stream = claude().beta.messages.stream({
+      model: CFG.model, max_tokens: CFG.max_tokens, system: CFG.system_prompt, messages,
+      output_config: { effort: CFG.effort },
+      betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",  // a declined request is retried on a fallback model
+    });
+    for await (const ev of stream) {
+      if (ev.type === "content_block_delta" && ev.delta.type === "text_delta") send({ type: "delta", text: ev.delta.text });
+    }
+    const final = await stream.finalMessage();
+    if (final.stop_reason === "refusal") send({ type: "error", error: "The model declined to answer this one." });
+    send({ type: "done", receipt_id: receipt ? await receipt : null, model: final.model, retrieved: hits.length, ms: Date.now() - t0 });
+  } catch (e) {
+    send({ type: "error", error: String((e && e.message) || e).slice(0, 300) });
+  }
+  res.end();
+}
+
+module.exports = handler;
+"""
+
+
+DIRECT_FEEDBACK_JS = r"""// api/feedback.js -- written by the static_site component (site_type: chat, backend: direct).
+// POST {receipt_id, signal: thumbs_up|thumbs_down, voter} -> records an outcome on a receipt this page created, in the
+// format slack_reply and knowledge_search_server write, so context_engineering_pipeline's receipts: policy learns from it.
+// A later vote by the same voter on the same answer supersedes the earlier one (same outcome_ref).
+const crypto = require("crypto");
+const { CFG, db, receiptTable, readBody } = require("./_kb.js");
+
+const VALUES = { thumbs_up: 1.0, thumbs_down: -1.0 };
+
+async function handler(req, res) {
+  res.setHeader("Cache-Control", "no-store");
+  if (req.method !== "POST") { res.setHeader("Allow", "POST"); return res.status(405).json({ error: "method not allowed" }); }
+  const b = readBody(req);
+  const receiptId = String(b.receipt_id || ""), signal = String(b.signal || ""), voter = String(b.voter || "");
+  if (!/^[0-9A-HJKMNP-TV-Z]{26}$/.test(receiptId) || !(signal in VALUES) || !/^[A-Za-z0-9-]{6,64}$/.test(voter)) {
+    return res.status(400).json({ error: "bad request" });
+  }
+  try {
+    const found = await db().query(
+      `SELECT 1 FROM ${receiptTable("context_receipts")} WHERE receipt_id = $1 AND purpose = 'web_chat' AND context_name = $2`,
+      [receiptId, CFG.receipts.context_name]);
+    if (!found.rowCount) return res.status(404).json({ error: "unknown answer" });
+    const payload = JSON.stringify({ outcome_ref: `web:${voter}`, signal, source: "web_chat", value: VALUES[signal] });
+    await db().query(
+      `INSERT INTO ${receiptTable("context_receipt_events")} (event_id, receipt_id, event_type, occurred_at, payload_json)
+       VALUES ($1, $2, 'outcome', now(), $3)`, [crypto.randomUUID(), receiptId, payload]);
+    res.status(200).json({ ok: true });
+  } catch (e) {
+    res.status(502).json({ error: String((e && e.message) || e).slice(0, 300) });
+  }
+}
+
+module.exports = handler;
 """

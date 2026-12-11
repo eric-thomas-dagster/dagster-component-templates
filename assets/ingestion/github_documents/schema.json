@@ -83,6 +83,38 @@
       "description": "Scope the 'files' resource to paths starting with this prefix, e.g. 'docs/' to only fetch files under a docs directory. Unset (default): the whole tree.",
       "required": false
     },
+    "files_source": {
+      "type": "string",
+      "enum": [
+        "api",
+        "archive"
+      ],
+      "label": "Files Source",
+      "description": "How 'files' are read. 'api' (default): tree listing plus one Contents API call per file. 'archive': one tarball download of ref, filtered locally -- for a whole large repo.",
+      "required": false,
+      "default": "api"
+    },
+    "max_file_bytes": {
+      "type": "integer",
+      "label": "Max File Bytes",
+      "description": "Skip files larger than this many bytes. None = no limit.",
+      "required": false,
+      "default": 200000
+    },
+    "include_issue_comments": {
+      "type": "boolean",
+      "label": "Include Issue Comments",
+      "description": "Append each issue's/PR's comments to its text so answers in the discussion are searchable. Read from the repo-wide comments listing, honoring issues_since.",
+      "required": false,
+      "default": false
+    },
+    "max_comments_per_issue": {
+      "type": "integer",
+      "label": "Max Comments Per Issue",
+      "description": "include_issue_comments: keep at most this many comments per issue, oldest first.",
+      "required": false,
+      "default": 50
+    },
     "issue_state": {
       "type": "string",
       "enum": [

@@ -41,7 +41,7 @@ def test_direct_chat_writes_functions_and_keeps_keys_on_the_host(mod, tmp_path, 
     kb = (site / "api/_kb.js").read_text(encoding="utf-8")
     cfg = json.loads(kb.split("const CFG = ", 1)[1].split(";\n", 1)[0])
     assert cfg["table"] == ["public", "askdagster_docs_kb"] and cfg["db_url_env_var"] == "KB_DATABASE_URL"
-    assert cfg["model"] == "claude-opus-5-5" and cfg["receipts"] == {"schema": "public", "prefix": "askdagster_", "context_name": "docs_kb"}
+    assert cfg["model"] == "claude-opus-5-5" and cfg["receipts"] == {"schema": "public", "prefix": "askdagster_", "context_name": "docs_kb", "contexts": ["docs_kb"]}
     html = (site / "index.html").read_text(encoding="utf-8")
     page = json.loads(html.split('id="chatcfg">', 1)[1].split("</script>", 1)[0])
     assert page["backend"] == "direct" and page["feedback"] is True and "api/feedback" in html
@@ -99,3 +99,30 @@ def test_votes_use_the_receipt_store_outcome_format(mod, tmp_path):
     assert {k: float(v) for k, v in values.items()} == {k: float(signals[k]) for k in ("thumbs_up", "thumbs_down")}
     keys = set(re.findall(r"(\w+)[,:]", re.sub(r"`[^`]*`|\"[^\"]*\"", "", re.search(r"JSON\.stringify\(\{(.*?)\}\);", fb).group(1))))
     assert keys == {"outcome_ref", "signal", "source", "value"}  # the payload slack_reply and the search servers write
+
+
+def test_agent_tools_bundle_the_skill_and_dagster_plus(mod, tmp_path):
+    skill = tmp_path / "defs" / "dagster-expert"
+    (skill / "references").mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: dagster-expert\ndescription: d\n---\nGuide body\n", encoding="utf-8")
+    (skill / "references" / "a.md").write_text("Ref A", encoding="utf-8")
+    c = mod.StaticSiteComponent(asset_name="s", site_type="chat", output_dir=str(tmp_path / "out"), site_title="Ask",
+        chat={"backend": "direct", "direct": {"table": "public.kb",
+              "receipts": {"schema": "public", "table_prefix": "p_", "context_name": "docs_kb"},
+              "knowledge_bases": [{"name": "github", "table": "public.gh", "description": "repo", "context_name": "github_kb"}],
+              "skill_dir": str(skill), "dagster_plus": {"organization": "acme", "token_env_var": "DP_TOKEN"}, "charts": True}})
+    files = c.direct_chat_files()
+    assert {"api/_agent.js", "api/_skill.json"} <= set(files)
+    bundled = json.loads(files["api/_skill.json"])
+    assert bundled["name"] == "dagster-expert" and bundled["body"] == "Guide body" and bundled["files"] == {"references/a.md": "Ref A"}
+    assert "@modelcontextprotocol/sdk" in json.loads(files["package.json"])["dependencies"]
+    cfg = files["api/_kb.js"]
+    assert '"agent": true' in cfg and '"contexts": [\n      "docs_kb",\n      "github_kb"\n    ]' in cfg
+    assert "DP_TOKEN" in cfg and "user:" not in cfg  # the env var name, never a token
+
+
+def test_no_agent_files_without_agent_tools(mod, tmp_path):
+    c = mod.StaticSiteComponent(asset_name="s", site_type="chat", output_dir=str(tmp_path / "out"), site_title="Ask",
+        chat={"backend": "direct", "direct": {"table": "public.kb"}})
+    files = c.direct_chat_files()
+    assert "api/_agent.js" not in files and '"agent": false' in files["api/_kb.js"]

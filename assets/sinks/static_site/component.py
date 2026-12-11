@@ -21,6 +21,7 @@ import datetime as _dt
 import html as _html
 import json
 import os
+from pathlib import Path
 import re
 from typing import Any, Dict, List, Literal, Optional
 
@@ -42,6 +43,30 @@ class DirectReceiptsConfig(dg.Model):
     table_prefix: str = Field(default="", description="Prefix of the receipt tables (knowledge_search_server's receipts_sql_table_prefix).")
     context_name: str = Field(description="Knowledge base name the receipts belong to: the context_engineering_pipeline asset_name, "
                                           "e.g. docs_kb (knowledge_search_server's knowledge_base).")
+
+
+class DirectKnowledgeBase(dg.Model):
+    """backend direct: one more pgvector knowledge base the agent can search (embedded with the same provider/model as `table`)."""
+    name: str = Field(description="Short name; the tool is search_<name>, e.g. github -> search_github.")
+    table: str = Field(description="pgvector table (schema.table) its context_engineering_pipeline writes.")
+    description: str = Field(description="What it holds and when to search it (shown to Claude in the tool description).")
+    context_name: Optional[str] = Field(default=None, description="receipts: its context_engineering_pipeline asset_name, e.g. github_kb. "
+                                                                   "Unset: searches of it record no receipt.")
+
+
+class DirectDagsterPlus(dg.Model):
+    """backend direct: live questions about a Dagster+ organization through its hosted MCP server, read-only."""
+    organization: str = Field(description="Dagster+ organization (the Dagster-Cloud-Organization header).")
+    url: str = Field(default="https://mcp.agent.dagster.cloud/mcp", description="Dagster+ MCP server URL: "
+                     "https://mcp.agent.dagster.cloud/mcp (US) or https://mcp.agent.eu.dagster.cloud/mcp (EU).")
+    token_env_var: str = Field(default="DAGSTER_API_TOKEN", description="Env var on the host holding a Dagster+ user token "
+                               "(sent as Authorization: Bearer). A read-only service user's token is best: anyone who can open "
+                               "the page can ask about this organization.", json_schema_extra={"ui:widget": "env_var"})
+    deployment: Optional[str] = Field(default=None, description="Deployment the agent should look at by default, e.g. prod or serverless.")
+    allow: Optional[List[str]] = Field(default=None, description="Extra tool-name patterns (fnmatch) to expose. By default only tools the "
+                                                                 "server marks readOnlyHint or whose names start with list/get/search/describe/"
+                                                                 "find/query/count are exposed, and anything that launches, cancels, edits or "
+                                                                 "deletes is never exposed.")
 
 
 class DirectChatConfig(dg.Model):
@@ -73,6 +98,17 @@ class DirectChatConfig(dg.Model):
                                                                    "say so when they don't cover the question.")
     receipts: Optional[DirectReceiptsConfig] = Field(default=None, description="Record a retrieval receipt per answer and accept "
                                                                                "thumbs-up/down on it (api/feedback). Omit for no receipts or ratings.")
+    knowledge_bases: Optional[List[DirectKnowledgeBase]] = Field(default=None, description="Agent tools: more pgvector knowledge bases "
+                                                                 "Claude can search (search_<name>), e.g. a GitHub repo + issues KB.")
+    skill_dir: Optional[str] = Field(default=None, description="Agent tools: a skill folder (SKILL.md + references/) bundled into the "
+                                     "function: SKILL.md goes in the system prompt and read_skill_file reads its references. "
+                                     "A relative path resolves against this component's defs folder.")
+    dagster_plus: Optional[DirectDagsterPlus] = Field(default=None, description="Agent tools: read-only Dagster+ MCP tools for live "
+                                                                                "questions (runs, failures, assets, freshness).")
+    charts: bool = Field(default=False, description="Agent tools: make_chart, drawn on the page (line/bar/area/pie; from series or "
+                                                    "from records bucketed by hour/day/week with zero-filled gaps).")
+    max_tool_turns: int = Field(default=8, description="Agent tools: most Claude turns per question.")
+    max_duration_seconds: int = Field(default=60, description="Vercel maxDuration for api/ask (60 on Hobby; Pro allows more).")
 
 
 class ChatConfig(dg.Model):
@@ -115,6 +151,33 @@ class NavLink(dg.Model):
 
 
 # ---------------------------------------------------------------------------- helpers
+
+def _read_skill_dir(path: str) -> Dict[str, Any]:
+    """Bundles a skill folder for the chat function: SKILL.md's body (front matter dropped) and every other text file."""
+    root = os.path.abspath(path)
+    md = os.path.join(root, "SKILL.md")
+    if not os.path.isfile(md):
+        raise ValueError(f"chat.direct.skill_dir: no SKILL.md in {root}")
+    body = open(md, encoding="utf-8").read()
+    name = os.path.basename(root)
+    m = re.match(r"^---\s*\n(.*?)\n---\s*\n", body, re.S)
+    if m:
+        nm = re.search(r"^name:\s*(.+)$", m.group(1), re.M)
+        name = nm.group(1).strip() if nm else name
+        body = body[m.end():]
+    files: Dict[str, str] = {}
+    for dirpath, _dirs, names in os.walk(root):
+        for n in sorted(names):
+            full = os.path.join(dirpath, n)
+            rel = os.path.relpath(full, root).replace(os.sep, "/")
+            if rel == "SKILL.md" or not rel.endswith((".md", ".txt", ".yaml", ".yml", ".py", ".json")):
+                continue
+            try:
+                files[rel] = open(full, encoding="utf-8").read()
+            except (UnicodeDecodeError, OSError):
+                continue
+    return {"name": name, "body": body.strip(), "files": files}
+
 
 def _safe_url(u: Any) -> Optional[str]:
     """http(s), mailto, data:image, or a relative path; anything else (javascript:, ...) is dropped."""
@@ -404,6 +467,14 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                 rc = ch.direct.receipts
                 if rc and not (re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", rc.schema_name) and re.match(r"^[A-Za-z0-9_]*$", rc.table_prefix)):
                     raise ValueError("chat.direct.receipts schema / table_prefix may contain only letters, digits and underscore")
+                for kb in ch.direct.knowledge_bases or []:
+                    if not re.match(r"^[a-z][a-z0-9_]{0,30}$", kb.name):
+                        raise ValueError("chat.direct.knowledge_bases name must be lowercase letters, digits and underscore")
+                    if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$", kb.table):
+                        raise ValueError("chat.direct.knowledge_bases table must be table or schema.table")
+                dp = ch.direct.dagster_plus
+                if dp and not dp.url.startswith("https://"):
+                    raise ValueError("chat.direct.dagster_plus.url must be https://")
             else:
                 if not (ch.graphql_url and ch.location_name and ch.asset_key):
                     raise ValueError("chat backend dagster needs graphql_url, location_name and asset_key")
@@ -597,7 +668,8 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                                          "chat": {"examples": ch.examples or [], "placeholder": ch.placeholder, "welcome": doc.get("welcome") or ch.welcome,
                                                   "timeout_seconds": ch.timeout_seconds, "history_turns": ch.history_turns,
                                                   "max_question_chars": ch.max_question_chars, "backend": ch.backend,
-                                                  "feedback": bool(ch.backend == "direct" and ch.direct.receipts)}}))
+                                                  "feedback": bool(ch.backend == "direct" and ch.direct.receipts),
+                                                  "charts": bool(ch.backend == "direct" and ch.direct.charts)}}))
         else:  # map
             doc_points = doc.get("points") if isinstance(doc.get("points"), list) else []
             points = [p for p in (self._point(r) for r in recs + doc_points) if p]
@@ -699,17 +771,44 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                "model": d.model, "effort": d.effort, "max_tokens": d.max_tokens, "top_k": d.top_k,
                "title_key": d.title_key, "url_key": d.url_key, "system_prompt": d.system_prompt or DIRECT_SYSTEM_PROMPT,
                "max_question_chars": ch.max_question_chars, "history_turns": ch.history_turns, "max_history_chars": 6000,
-               "receipts": ({"schema": rc.schema_name, "prefix": rc.table_prefix, "context_name": rc.context_name} if rc else None)}
+               "receipts": ({"schema": rc.schema_name, "prefix": rc.table_prefix, "context_name": rc.context_name,
+                             "contexts": [rc.context_name] + [kb.context_name for kb in (d.knowledge_bases or []) if kb.context_name]}
+                            if rc else None),
+               "knowledge_bases": [{"name": kb.name, "table": kb.table.split("."), "description": kb.description,
+                                    "context_name": kb.context_name} for kb in (d.knowledge_bases or [])],
+               "dagster_plus": ({"url": d.dagster_plus.url, "organization": d.dagster_plus.organization,
+                                 "token_env_var": d.dagster_plus.token_env_var, "deployment": d.dagster_plus.deployment,
+                                 "allow": d.dagster_plus.allow or []} if d.dagster_plus else None),
+               "charts": d.charts, "skill": bool(d.skill_dir), "max_tool_turns": d.max_tool_turns}
+        agent = bool(d.knowledge_bases or d.skill_dir or d.dagster_plus or d.charts)
+        cfg["agent"] = agent
+        if agent and not d.system_prompt:
+            cfg["system_prompt"] = DIRECT_AGENT_SYSTEM_PROMPT
         conf = json.dumps(cfg, indent=2)
+        deps = {"@anthropic-ai/sdk": "^1.20.0", "pg": "^8.13.0"}
+        if d.dagster_plus:
+            deps["@modelcontextprotocol/sdk"] = "^1.20.0"
         files = {"api/_kb.js": DIRECT_KB_JS.replace("__CONFIG__", conf), "api/ask.js": DIRECT_ASK_JS,
-                 "package.json": json.dumps({"private": True, "dependencies": {"@anthropic-ai/sdk": "^1.20.0", "pg": "^8.13.0"}}, indent=2) + "\n",
-                 "vercel.json": json.dumps({"functions": {"api/ask.js": {"maxDuration": 60}, "api/feedback.js": {"maxDuration": 10}}}, indent=2) + "\n"}
+                 "package.json": json.dumps({"private": True, "dependencies": deps}, indent=2) + "\n",
+                 "vercel.json": json.dumps({"functions": {"api/ask.js": {"maxDuration": d.max_duration_seconds},
+                                                          "api/feedback.js": {"maxDuration": 10}}}, indent=2) + "\n"}
+        if agent:
+            files["api/_agent.js"] = DIRECT_AGENT_JS
+        if d.skill_dir:
+            files["api/_skill.json"] = json.dumps(_read_skill_dir(d.skill_dir))
         if rc:
             files["api/feedback.js"] = DIRECT_FEEDBACK_JS
         return files
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         component = self
+        d = self.chat.direct if self.chat else None
+        if d and d.skill_dir and not os.path.isabs(d.skill_dir):
+            base = Path(getattr(context, "path", "") or ".")
+            base = base.parent if base.is_file() else base
+            cand = (base / d.skill_dir).resolve()
+            if cand.exists():
+                object.__setattr__(d, "skill_dir", str(cand))
         ins: Dict[str, dg.AssetIn] = {}
         if self.upstream_asset_key:
             ins["rows"] = dg.AssetIn(key=dg.AssetKey.from_user_string(self.upstream_asset_key))
@@ -844,6 +943,7 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 .plist{max-height:560px;overflow:auto;display:flex;flex-direction:column;gap:10px}.pitem{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px 14px;cursor:pointer}
 .pitem:hover{border-color:var(--accent)}.pitem h3{font-size:15.5px;margin:0 0 3px}.pitem p{margin:0;font-size:13.5px;color:var(--muted)}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--accent);margin-right:6px}
+.charts figure.chart{margin:12px 0 4px;padding:10px;background:var(--surface);border:1px solid var(--border);border-radius:10px;max-width:640px}
 .rate{display:inline-flex;gap:4px;margin-left:10px;vertical-align:middle}.rate button{background:transparent;border:1px solid var(--border);border-radius:8px;padding:0 7px;cursor:pointer;font-size:13px;line-height:1.6;opacity:.75}.rate button:hover{opacity:1}.rate button.on{border-color:var(--accent);background:var(--surface);opacity:1}
 .chatwrap{max-width:820px;margin:0 auto;padding:0 22px 40px;display:flex;flex-direction:column;min-height:calc(100vh - 170px)}
 .chatwrap .page-head{padding:40px 0 18px}.chatlog{flex:1;display:flex;flex-direction:column;gap:14px;padding:6px 0 20px}
@@ -1098,15 +1198,35 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   var voter = null;
   try { voter = localStorage.getItem("chat_voter"); if (!voter) { voter = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()); localStorage.setItem("chat_voter", voter); } } catch (e) { voter = "anon-" + Date.now(); }
-  function rate(wrap, receiptId, signal, el) {
-    fetch("{{ r }}api/feedback", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({receipt_id: receiptId, signal: signal, voter: voter})})
+  function rate(wrap, receiptIds, signal, el) {
+    fetch("{{ r }}api/feedback", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({receipt_ids: receiptIds, signal: signal, voter: voter})})
       .then(function (r) { if (r.ok) { [].forEach.call(wrap.querySelectorAll("button"), function (b) { b.classList.toggle("on", b === el); }); } });
+  }
+  var chartLib = null;
+  function loadChartLib() {
+    if (!chartLib) chartLib = new Promise(function (ok, bad) { var sc = document.createElement("script"); sc.src = "https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"; sc.onload = function () { ok(window.Chart); }; sc.onerror = bad; document.head.appendChild(sc); });
+    return chartLib;
+  }
+  function drawChart(where, spec) {
+    var box = document.createElement("figure"); box.className = "chart"; var cv = document.createElement("canvas"); box.appendChild(cv); where.appendChild(box);
+    var palette = ["#4f43dd", "#e2603f", "#1f9d8b", "#d4a017", "#8e44ad", "#2c7be5", "#c0392b", "#7f8c8d"];
+    loadChartLib().then(function (Chart) {
+      var pie = spec.kind === "pie";
+      new Chart(cv, {type: pie ? "pie" : (spec.kind === "area" ? "line" : spec.kind), data: {labels: spec.labels, datasets: spec.series.map(function (s, i) {
+        var c = palette[i % palette.length]; return {label: s.name, data: s.values, borderColor: c, backgroundColor: pie ? palette : (spec.kind === "area" ? c + "55" : c), fill: spec.kind === "area", tension: 0.2};
+      })}, options: {responsive: true, plugins: {title: {display: !!spec.title, text: spec.title}, legend: {display: pie || spec.series.length > 1}},
+        scales: pie ? {} : {x: {title: {display: !!spec.x_label, text: spec.x_label}}, y: {beginAtZero: true, title: {display: !!spec.y_label, text: spec.y_label}}}}});
+    }).catch(function () { box.textContent = "Couldn't load the chart library."; });
   }
   async function askDirect(q, bot, t0) {
     var r = await fetch(api, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({question: q, history: history.slice(-cfg.history_turns)})});
     if (!r.ok || !r.body) { var j = await r.json().catch(function () { return {error: "HTTP " + r.status}; }); throw new Error(j.error || ("HTTP " + r.status)); }
-    bot.innerHTML = '<span class="thinking">Searching the docs…</span>';
-    var reader = r.body.getReader(), dec = new TextDecoder(), buf = "", text = "", fin = null, first = null;
+    bot.innerHTML = "";
+    var body = document.createElement("div"), charts = document.createElement("div"); charts.className = "charts";
+    bot.appendChild(body); bot.appendChild(charts);
+    body.innerHTML = '<span class="thinking">Searching the docs…</span>';
+    var reader = r.body.getReader(), dec = new TextDecoder(), buf = "", text = "", fin = null, first = null, status = "";
+    function paint() { body.innerHTML = md(text) + (status ? '<div class="thinking">' + esc(status) + "</div>" : ""); }
     while (true) {
       var chunk = await reader.read();
       if (chunk.done) break;
@@ -1116,20 +1236,24 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
         var line = buf.slice(0, nl); buf = buf.slice(nl + 1);
         if (!line.trim()) continue;
         var ev = JSON.parse(line);
-        if (ev.type === "delta") { if (first === null) first = Date.now() - t0; text += ev.text; bot.innerHTML = md(text); }
+        if (ev.type === "delta") { if (first === null && ev.text.trim()) first = Date.now() - t0; text += ev.text; status = ""; paint(); }
+        else if (ev.type === "tool") { status = ev.label || "Working…"; paint(); }
+        else if (ev.type === "chart") drawChart(charts, ev.spec);
         else if (ev.type === "done") fin = ev;
         else if (ev.type === "error") throw new Error(ev.error);
       }
     }
-    if (!text) throw new Error("no answer came back");
+    status = ""; paint();
+    if (!text.trim()) throw new Error("no answer came back");
     history.push({q: q, a: text});
     var meta = document.createElement("div"); meta.className = "meta";
     meta.textContent = "Answered in " + ((Date.now() - t0) / 1000).toFixed(1) + "s" + (first !== null ? " (first words " + (first / 1000).toFixed(1) + "s)" : "");
-    if (cfg.feedback && fin && fin.receipt_id) {
+    var rids = fin ? (fin.receipt_ids && fin.receipt_ids.length ? fin.receipt_ids : (fin.receipt_id ? [fin.receipt_id] : [])) : [];
+    if (cfg.feedback && rids.length) {
       var wrap = document.createElement("span"); wrap.className = "rate";
       [["thumbs_up", "\ud83d\udc4d", "Helpful"], ["thumbs_down", "\ud83d\udc4e", "Not helpful"]].forEach(function (b) {
         var el = document.createElement("button"); el.type = "button"; el.textContent = b[1]; el.title = b[2]; el.setAttribute("aria-label", b[2]);
-        el.addEventListener("click", function () { rate(wrap, fin.receipt_id, b[0], el); }); wrap.appendChild(el);
+        el.addEventListener("click", function () { rate(wrap, rids, b[0], el); }); wrap.appendChild(el);
       });
       meta.appendChild(wrap);
     }
@@ -1287,7 +1411,8 @@ function db() {
 }
 
 const ident = (name) => '"' + String(name).replace(/"/g, '""') + '"';
-const kbTable = CFG.table.map(ident).join(".");
+const tableName = (parts) => parts.map(ident).join(".");
+const kbTable = tableName(CFG.table);
 const receiptTable = (name) => ident(CFG.receipts.schema) + "." + ident(CFG.receipts.prefix + name);
 
 // Time-sortable ULID, the same scheme context_receipt_store and knowledge_search_server use.
@@ -1304,7 +1429,7 @@ function readBody(req) {
   try { return JSON.parse(req.body || "{}"); } catch (e) { return {}; }
 }
 
-module.exports = { CFG, db, kbTable, receiptTable, newReceiptId, readBody };
+module.exports = { CFG, db, ident, tableName, kbTable, receiptTable, newReceiptId, readBody };
 """
 
 
@@ -1314,7 +1439,7 @@ DIRECT_ASK_JS = r"""// api/ask.js -- written by the static_site component (site_
 // feedback_quarantined by its receipts: policy are skipped), and streams Claude's answer from those passages.
 // With receipts configured it records which chunks were retrieved, in the same tables Dagster reads.
 const crypto = require("crypto");
-const { CFG, db, kbTable, receiptTable, newReceiptId, readBody } = require("./_kb.js");
+const { CFG, db, tableName, kbTable, receiptTable, newReceiptId, readBody } = require("./_kb.js");
 
 let client = null;
 function claude() {
@@ -1350,15 +1475,15 @@ async function embed(text) {
   return (await r.json()).data[0].embedding;
 }
 
-async function retrieve(vec) {
+async function retrieve(vec, table) {
   const { rows } = await db().query(
-    `SELECT chunk_id, document, metadata, embedding <=> $1::vector AS distance FROM ${kbTable}
+    `SELECT chunk_id, document, metadata, embedding <=> $1::vector AS distance FROM ${table || kbTable}
       WHERE COALESCE(metadata->>'feedback_quarantined', 'false') <> 'true' ORDER BY distance LIMIT $2`,
     ["[" + vec.join(",") + "]", CFG.top_k]);
   return rows.map((r) => ({ id: r.chunk_id, text: r.document, meta: r.metadata || {}, score: Number(r.distance) }));
 }
 
-async function recordReceipt(question, hits) {
+async function recordReceipt(question, hits, contextName) {
   const id = newReceiptId();
   const c = await db().connect();
   try {
@@ -1366,7 +1491,7 @@ async function recordReceipt(question, hits) {
     await c.query(
       `INSERT INTO ${receiptTable("context_receipts")} (receipt_id, created_at, context_name, purpose, query_hash, eligible_count, excluded_count)
        VALUES ($1, now(), $2, 'web_chat', $3, $4, 0)`,
-      [id, CFG.receipts.context_name, crypto.createHash("sha256").update(question).digest("hex"), hits.length]);
+      [id, contextName || CFG.receipts.context_name, crypto.createHash("sha256").update(question).digest("hex"), hits.length]);
     for (let i = 0; i < hits.length; i++) {
       const m = hits[i].meta;
       await c.query(
@@ -1417,6 +1542,18 @@ async function handler(req, res) {
   const receipt = CFG.receipts ? recordReceipt(question, hits).catch((e) => { console.error("receipt not recorded:", e.message); return null; }) : null;
   res.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no" });
   const send = (o) => res.write(JSON.stringify(o) + "\n");
+  if (CFG.agent) {
+    // Agent tools configured: the docs passages above still go in first (one Claude call answers most questions),
+    // and Claude may search more knowledge bases, read the skill, ask Dagster+ or draw charts.
+    try {
+      const out = await require("./_agent.js").run({ claude, embed, retrieve, recordReceipt, passages, question, messages, hits, send });
+      const ids = [await receipt, ...(await Promise.all(out.receipts))].filter(Boolean);
+      send({ type: "done", receipt_id: ids[0] || null, receipt_ids: ids, model: out.model, retrieved: hits.length, tools: out.tools, ms: Date.now() - t0 });
+    } catch (e) {
+      send({ type: "error", error: String((e && e.message) || e).slice(0, 300) });
+    }
+    return res.end();
+  }
   try {
     messages.push({ role: "user", content: `Documentation passages:\n\n${passages(hits)}\n\nQuestion: ${question}` });
     const stream = claude().beta.messages.stream({
@@ -1440,6 +1577,208 @@ module.exports = handler;
 """
 
 
+DIRECT_AGENT_SYSTEM_PROMPT = (
+    "You answer questions about Dagster. The user's message starts with documentation passages for the question; when they "
+    "answer it, answer from them. Use your tools when they don't, or when the question needs them: search_<name> tools for "
+    "other knowledge bases (for example source code and GitHub issues: known bugs, workarounds, how something is "
+    "implemented), read_skill_file for the expert guide's reference files, dagster_plus__ tools for live data about this "
+    "Dagster+ organization (runs, failures, assets, freshness, schedules, sensors: report real numbers and the time window "
+    "you used), and make_chart when asked to chart, plot or trend something (pass the records you fetched with time_field, "
+    "group_field and bucket). Be concise. Use Markdown: **bold**, `code`, fenced code blocks, [title](url) links. Never invent "
+    "APIs, config keys, function names or numbers; if nothing covers the question, say so. End with a \"Sources\" list "
+    "linking every doc page, file or issue you used as [title](url) (live Dagster+ data needs no link)."
+)
+
+
+DIRECT_AGENT_JS = r"""// api/_agent.js -- written by the static_site component (chat backend direct, with agent tools). Claude's tool loop:
+// more pgvector knowledge bases, the bundled skill's reference files, read-only Dagster+ MCP tools, and charts the page draws.
+const { CFG, tableName } = require("./_kb.js");
+
+const MAX_RESULT_CHARS = 20000;
+const clip = (t) => (t.length > MAX_RESULT_CHARS ? t.slice(0, MAX_RESULT_CHARS) + "\n…(truncated)" : t);
+
+let SKILL = null;
+function skill() {
+  if (!SKILL && CFG.skill) SKILL = require("./_skill.json");
+  return SKILL;
+}
+
+// ---- Dagster+ MCP (read-only), connected once per warm function instance
+const READ_PREFIX = /^(list|get|search|describe|find|query|count|fetch|show|read)[_-]/i;
+const WRITE_WORDS = /(launch|cancel|terminate|delete|wipe|remove|update|create|set|start|stop|trigger|materiali[sz]e|reexecute|re_execute|backfill|edit|write|pause|resume|enable|disable|add|report)/i;
+function globMatch(name, pat) {
+  const re = new RegExp("^" + pat.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".") + "$");
+  return re.test(name);
+}
+function readOnly(tool) {
+  if (WRITE_WORDS.test(tool.name) && !READ_PREFIX.test(tool.name)) return false;
+  if (tool.annotations && tool.annotations.readOnlyHint === true) return true;
+  return READ_PREFIX.test(tool.name) || (CFG.dagster_plus.allow || []).some((p) => globMatch(tool.name, p));
+}
+let mcp = null;
+async function dagsterPlus() {
+  if (mcp) return mcp;
+  const token = process.env[CFG.dagster_plus.token_env_var];
+  if (!token) throw new Error(`${CFG.dagster_plus.token_env_var} is not set on the host`);
+  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+  const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
+  const transport = new StreamableHTTPClientTransport(new URL(CFG.dagster_plus.url), {
+    requestInit: { headers: { Authorization: `Bearer ${token}`, "Dagster-Cloud-Organization": CFG.dagster_plus.organization } },
+  });
+  const client = new Client({ name: "static-site-chat", version: "1.0.0" });
+  await client.connect(transport);
+  const { tools } = await client.listTools();
+  const exposed = tools.filter(readOnly);
+  mcp = { client, tools: exposed, byName: new Map(exposed.map((t) => ["dagster_plus__" + t.name.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 100), t])) };
+  return mcp;
+}
+
+// ---- charts: records -> zero-filled buckets, the same idea as report_tools_server's make_chart
+function floorBucket(d, bucket) {
+  const t = new Date(d);
+  if (isNaN(t)) return null;
+  t.setUTCMinutes(0, 0, 0);
+  if (bucket !== "hour") t.setUTCHours(0);
+  if (bucket === "week") t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7));
+  return t;
+}
+function bucketRecords(records, timeField, groupField, bucket) {
+  const step = bucket === "hour" ? 3600e3 : bucket === "week" ? 7 * 86400e3 : 86400e3;
+  const counts = new Map(); let lo = null, hi = null;
+  for (const r of records || []) {
+    const raw = r && r[timeField];
+    const t = floorBucket(typeof raw === "number" && raw < 1e12 ? raw * 1000 : raw, bucket);
+    if (!t) continue;
+    const g = groupField ? String(r[groupField] ?? "unknown") : "count";
+    const key = t.getTime();
+    if (!counts.has(g)) counts.set(g, new Map());
+    counts.get(g).set(key, (counts.get(g).get(key) || 0) + 1);
+    lo = lo === null ? key : Math.min(lo, key); hi = hi === null ? key : Math.max(hi, key);
+  }
+  if (lo === null) return { labels: [], series: [] };
+  const keys = []; for (let k = lo; k <= hi && keys.length < 500; k += step) keys.push(k);
+  const fmt = (k) => new Date(k).toISOString().slice(0, bucket === "hour" ? 13 : 10).replace("T", " ") + (bucket === "hour" ? ":00" : "");
+  return { labels: keys.map(fmt), series: [...counts.entries()].map(([name, m]) => ({ name, values: keys.map((k) => m.get(k) || 0) })) };
+}
+
+function toolDefs(mcpTools) {
+  const defs = [];
+  for (const kb of CFG.knowledge_bases) {
+    defs.push({ name: `search_${kb.name}`, description: `Search the ${kb.name} knowledge base: ${kb.description}`,
+      input_schema: { type: "object", properties: { query: { type: "string", description: "What to look for." } }, required: ["query"] } });
+  }
+  if (CFG.skill) {
+    const s = skill();
+    defs.push({ name: "read_skill_file", description: `Read a reference file of the ${s.name} guide (its SKILL.md is in your instructions). Files: ` +
+      Object.keys(s.files).join(", ").slice(0, 6000),
+      input_schema: { type: "object", properties: { path: { type: "string", description: "A path from the list, e.g. references/assets/INDEX.md" } }, required: ["path"] } });
+  }
+  if (CFG.charts) {
+    defs.push({ name: "make_chart", description: "Draw a chart under the answer. Give EITHER labels + series, OR records (objects from another tool) " +
+      "with time_field (+ optional group_field) and bucket: records are counted per hour/day/week with empty buckets filled with 0.",
+      input_schema: { type: "object", properties: {
+        kind: { type: "string", enum: ["line", "bar", "area", "pie"] }, title: { type: "string" },
+        x_label: { type: "string" }, y_label: { type: "string" },
+        labels: { type: "array", items: { type: "string" } },
+        series: { type: "array", items: { type: "object", properties: { name: { type: "string" }, values: { type: "array", items: { type: "number" } } }, required: ["name", "values"] } },
+        records: { type: "array", items: { type: "object" } }, time_field: { type: "string" }, group_field: { type: "string" },
+        bucket: { type: "string", enum: ["hour", "day", "week"] } }, required: ["kind", "title"] } });
+  }
+  for (const [name, t] of mcpTools) {
+    defs.push({ name, description: ("Dagster+ (live, read-only): " + (t.description || t.name)).slice(0, 4000),
+      input_schema: t.inputSchema && t.inputSchema.type === "object" ? t.inputSchema : { type: "object", properties: {} } });
+  }
+  return defs;
+}
+
+async function run({ claude, embed, retrieve, recordReceipt, passages, question, messages, hits, send }) {
+  let mcpTools = new Map(), mcpError = null;
+  if (CFG.dagster_plus) {
+    try { mcpTools = (await dagsterPlus()).byName; } catch (e) { mcp = null; mcpError = String((e && e.message) || e).slice(0, 200); }
+  }
+  const tools = toolDefs(mcpTools);
+  let system = CFG.system_prompt;
+  if (CFG.skill) system += `\n\n# ${skill().name} guide\n\n${skill().body}`;
+  if (CFG.dagster_plus) {
+    system += mcpError ? `\n\nDagster+ live data is unavailable right now (${mcpError}); say so if asked.`
+      : `\n\nDagster+ organization: ${CFG.dagster_plus.organization}` + (CFG.dagster_plus.deployment ? `, deployment ${CFG.dagster_plus.deployment}.` : ".");
+  }
+  system += `\nToday is ${new Date().toISOString().slice(0, 10)} (UTC).`;
+  const convo = messages.slice();
+  convo.push({ role: "user", content: `Documentation passages:\n\n${passages(hits)}\n\nQuestion: ${question}` });
+  const receipts = [], used = [];
+  let model = null;
+  const runTool = async (block) => {
+    const name = block.name, input = block.input || {};
+    used.push(name);
+    if (name.startsWith("search_")) {
+      const kb = CFG.knowledge_bases.find((k) => `search_${k.name}` === name);
+      if (!kb) return { error: true, text: "unknown knowledge base" };
+      send({ type: "tool", label: `Searching ${kb.name}…` });
+      const found = await retrieve(await embed(String(input.query || question)), tableName(kb.table));
+      if (CFG.receipts && kb.context_name) receipts.push(recordReceipt(question, found, kb.context_name).catch(() => null));
+      return { text: passages(found) || "No results." };
+    }
+    if (name === "read_skill_file") {
+      send({ type: "tool", label: "Reading the expert guide…" });
+      const f = skill().files[String(input.path || "").replace(/^\.?\//, "")];
+      return f ? { text: f } : { error: true, text: "No such file. Use one of the listed paths." };
+    }
+    if (name === "make_chart") {
+      let labels = input.labels || [], series = input.series || [];
+      if (Array.isArray(input.records) && input.time_field) {
+        ({ labels, series } = bucketRecords(input.records, input.time_field, input.group_field, input.bucket || "day"));
+      }
+      if (!labels.length || !series.length) return { error: true, text: "No data to chart: pass labels+series or records+time_field." };
+      send({ type: "chart", spec: { kind: input.kind || "line", title: String(input.title || ""), x_label: input.x_label || "",
+                                    y_label: input.y_label || "", labels, series } });
+      return { text: `Chart drawn under the answer (${series.length} series, ${labels.length} points: ` +
+                     series.map((s) => `${s.name} total ${s.values.reduce((a, b) => a + (Number(b) || 0), 0)}`).join("; ") + ")." };
+    }
+    const t = mcpTools.get(name);
+    if (t) {
+      send({ type: "tool", label: "Checking Dagster+…" });
+      const r = await mcp.client.callTool({ name: t.name, arguments: input });
+      const text = (r.content || []).map((c) => (c.type === "text" ? c.text : JSON.stringify(c))).join("\n");
+      return { error: !!r.isError, text: text || JSON.stringify(r.structuredContent || {}) };
+    }
+    return { error: true, text: `unknown tool ${name}` };
+  };
+  for (let turn = 0; turn < CFG.max_tool_turns; turn++) {
+    const last = turn === CFG.max_tool_turns - 1;
+    const stream = claude().beta.messages.stream({
+      model: CFG.model, max_tokens: CFG.max_tokens, system, messages: convo,
+      ...(tools.length && !last ? { tools } : {}),
+      output_config: { effort: CFG.effort },
+      betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
+    });
+    for await (const ev of stream) {
+      if (ev.type === "content_block_delta" && ev.delta.type === "text_delta") send({ type: "delta", text: ev.delta.text });
+    }
+    const final = await stream.finalMessage();
+    model = final.model;
+    if (final.stop_reason === "refusal") { send({ type: "error", error: "The model declined to answer this one." }); break; }
+    const calls = final.content.filter((b) => b.type === "tool_use");
+    if (final.stop_reason !== "tool_use" || !calls.length) break;
+    send({ type: "delta", text: "\n\n" });
+    convo.push({ role: "assistant", content: final.content });
+    const results = await Promise.all(calls.map(async (b) => {
+      try {
+        const r = await runTool(b);
+        return { type: "tool_result", tool_use_id: b.id, content: clip(String(r.text)), is_error: !!r.error };
+      } catch (e) {
+        return { type: "tool_result", tool_use_id: b.id, content: "Tool failed: " + String((e && e.message) || e).slice(0, 300), is_error: true };
+      }
+    }));
+    convo.push({ role: "user", content: results });
+  }
+  return { model, receipts, tools: used };
+}
+
+module.exports = { run, bucketRecords, readOnly };
+"""
+
+
 DIRECT_FEEDBACK_JS = r"""// api/feedback.js -- written by the static_site component (site_type: chat, backend: direct).
 // POST {receipt_id, signal: thumbs_up|thumbs_down, voter} -> records an outcome on a receipt this page created, in the
 // format slack_reply and knowledge_search_server write, so context_engineering_pipeline's receipts: policy learns from it.
@@ -1453,20 +1792,24 @@ async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST") { res.setHeader("Allow", "POST"); return res.status(405).json({ error: "method not allowed" }); }
   const b = readBody(req);
-  const receiptId = String(b.receipt_id || ""), signal = String(b.signal || ""), voter = String(b.voter || "");
-  if (!/^[0-9A-HJKMNP-TV-Z]{26}$/.test(receiptId) || !(signal in VALUES) || !/^[A-Za-z0-9-]{6,64}$/.test(voter)) {
+  // One answer may carry several receipts (one per knowledge base it searched); the vote applies to each.
+  const ids = (Array.isArray(b.receipt_ids) ? b.receipt_ids : [b.receipt_id]).map((x) => String(x || "")).slice(0, 8);
+  const signal = String(b.signal || ""), voter = String(b.voter || "");
+  if (!ids.length || !ids.every((x) => /^[0-9A-HJKMNP-TV-Z]{26}$/.test(x)) || !(signal in VALUES) || !/^[A-Za-z0-9-]{6,64}$/.test(voter)) {
     return res.status(400).json({ error: "bad request" });
   }
   try {
     const found = await db().query(
-      `SELECT 1 FROM ${receiptTable("context_receipts")} WHERE receipt_id = $1 AND purpose = 'web_chat' AND context_name = $2`,
-      [receiptId, CFG.receipts.context_name]);
+      `SELECT receipt_id FROM ${receiptTable("context_receipts")} WHERE receipt_id = ANY($1) AND purpose = 'web_chat' AND context_name = ANY($2)`,
+      [ids, CFG.receipts.contexts || [CFG.receipts.context_name]]);
     if (!found.rowCount) return res.status(404).json({ error: "unknown answer" });
     const payload = JSON.stringify({ outcome_ref: `web:${voter}`, signal, source: "web_chat", value: VALUES[signal] });
-    await db().query(
-      `INSERT INTO ${receiptTable("context_receipt_events")} (event_id, receipt_id, event_type, occurred_at, payload_json)
-       VALUES ($1, $2, 'outcome', now(), $3)`, [crypto.randomUUID(), receiptId, payload]);
-    res.status(200).json({ ok: true });
+    for (const row of found.rows) {
+      await db().query(
+        `INSERT INTO ${receiptTable("context_receipt_events")} (event_id, receipt_id, event_type, occurred_at, payload_json)
+         VALUES ($1, $2, 'outcome', now(), $3)`, [crypto.randomUUID(), row.receipt_id, payload]);
+    }
+    res.status(200).json({ ok: true, recorded: found.rowCount });
   } catch (e) {
     res.status(502).json({ error: String((e && e.message) || e).slice(0, 300) });
   }

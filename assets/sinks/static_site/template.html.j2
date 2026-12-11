@@ -111,6 +111,7 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 .plist{max-height:560px;overflow:auto;display:flex;flex-direction:column;gap:10px}.pitem{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px 14px;cursor:pointer}
 .pitem:hover{border-color:var(--accent)}.pitem h3{font-size:15.5px;margin:0 0 3px}.pitem p{margin:0;font-size:13.5px;color:var(--muted)}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--accent);margin-right:6px}
+.charts figure.chart{margin:12px 0 4px;padding:10px;background:var(--surface);border:1px solid var(--border);border-radius:10px;max-width:640px}
 .rate{display:inline-flex;gap:4px;margin-left:10px;vertical-align:middle}.rate button{background:transparent;border:1px solid var(--border);border-radius:8px;padding:0 7px;cursor:pointer;font-size:13px;line-height:1.6;opacity:.75}.rate button:hover{opacity:1}.rate button.on{border-color:var(--accent);background:var(--surface);opacity:1}
 .chatwrap{max-width:820px;margin:0 auto;padding:0 22px 40px;display:flex;flex-direction:column;min-height:calc(100vh - 170px)}
 .chatwrap .page-head{padding:40px 0 18px}.chatlog{flex:1;display:flex;flex-direction:column;gap:14px;padding:6px 0 20px}
@@ -365,15 +366,35 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   var voter = null;
   try { voter = localStorage.getItem("chat_voter"); if (!voter) { voter = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()); localStorage.setItem("chat_voter", voter); } } catch (e) { voter = "anon-" + Date.now(); }
-  function rate(wrap, receiptId, signal, el) {
-    fetch("{{ r }}api/feedback", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({receipt_id: receiptId, signal: signal, voter: voter})})
+  function rate(wrap, receiptIds, signal, el) {
+    fetch("{{ r }}api/feedback", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({receipt_ids: receiptIds, signal: signal, voter: voter})})
       .then(function (r) { if (r.ok) { [].forEach.call(wrap.querySelectorAll("button"), function (b) { b.classList.toggle("on", b === el); }); } });
+  }
+  var chartLib = null;
+  function loadChartLib() {
+    if (!chartLib) chartLib = new Promise(function (ok, bad) { var sc = document.createElement("script"); sc.src = "https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"; sc.onload = function () { ok(window.Chart); }; sc.onerror = bad; document.head.appendChild(sc); });
+    return chartLib;
+  }
+  function drawChart(where, spec) {
+    var box = document.createElement("figure"); box.className = "chart"; var cv = document.createElement("canvas"); box.appendChild(cv); where.appendChild(box);
+    var palette = ["#4f43dd", "#e2603f", "#1f9d8b", "#d4a017", "#8e44ad", "#2c7be5", "#c0392b", "#7f8c8d"];
+    loadChartLib().then(function (Chart) {
+      var pie = spec.kind === "pie";
+      new Chart(cv, {type: pie ? "pie" : (spec.kind === "area" ? "line" : spec.kind), data: {labels: spec.labels, datasets: spec.series.map(function (s, i) {
+        var c = palette[i % palette.length]; return {label: s.name, data: s.values, borderColor: c, backgroundColor: pie ? palette : (spec.kind === "area" ? c + "55" : c), fill: spec.kind === "area", tension: 0.2};
+      })}, options: {responsive: true, plugins: {title: {display: !!spec.title, text: spec.title}, legend: {display: pie || spec.series.length > 1}},
+        scales: pie ? {} : {x: {title: {display: !!spec.x_label, text: spec.x_label}}, y: {beginAtZero: true, title: {display: !!spec.y_label, text: spec.y_label}}}}});
+    }).catch(function () { box.textContent = "Couldn't load the chart library."; });
   }
   async function askDirect(q, bot, t0) {
     var r = await fetch(api, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({question: q, history: history.slice(-cfg.history_turns)})});
     if (!r.ok || !r.body) { var j = await r.json().catch(function () { return {error: "HTTP " + r.status}; }); throw new Error(j.error || ("HTTP " + r.status)); }
-    bot.innerHTML = '<span class="thinking">Searching the docs…</span>';
-    var reader = r.body.getReader(), dec = new TextDecoder(), buf = "", text = "", fin = null, first = null;
+    bot.innerHTML = "";
+    var body = document.createElement("div"), charts = document.createElement("div"); charts.className = "charts";
+    bot.appendChild(body); bot.appendChild(charts);
+    body.innerHTML = '<span class="thinking">Searching the docs…</span>';
+    var reader = r.body.getReader(), dec = new TextDecoder(), buf = "", text = "", fin = null, first = null, status = "";
+    function paint() { body.innerHTML = md(text) + (status ? '<div class="thinking">' + esc(status) + "</div>" : ""); }
     while (true) {
       var chunk = await reader.read();
       if (chunk.done) break;
@@ -383,20 +404,24 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
         var line = buf.slice(0, nl); buf = buf.slice(nl + 1);
         if (!line.trim()) continue;
         var ev = JSON.parse(line);
-        if (ev.type === "delta") { if (first === null) first = Date.now() - t0; text += ev.text; bot.innerHTML = md(text); }
+        if (ev.type === "delta") { if (first === null && ev.text.trim()) first = Date.now() - t0; text += ev.text; status = ""; paint(); }
+        else if (ev.type === "tool") { status = ev.label || "Working…"; paint(); }
+        else if (ev.type === "chart") drawChart(charts, ev.spec);
         else if (ev.type === "done") fin = ev;
         else if (ev.type === "error") throw new Error(ev.error);
       }
     }
-    if (!text) throw new Error("no answer came back");
+    status = ""; paint();
+    if (!text.trim()) throw new Error("no answer came back");
     history.push({q: q, a: text});
     var meta = document.createElement("div"); meta.className = "meta";
     meta.textContent = "Answered in " + ((Date.now() - t0) / 1000).toFixed(1) + "s" + (first !== null ? " (first words " + (first / 1000).toFixed(1) + "s)" : "");
-    if (cfg.feedback && fin && fin.receipt_id) {
+    var rids = fin ? (fin.receipt_ids && fin.receipt_ids.length ? fin.receipt_ids : (fin.receipt_id ? [fin.receipt_id] : [])) : [];
+    if (cfg.feedback && rids.length) {
       var wrap = document.createElement("span"); wrap.className = "rate";
       [["thumbs_up", "\ud83d\udc4d", "Helpful"], ["thumbs_down", "\ud83d\udc4e", "Not helpful"]].forEach(function (b) {
         var el = document.createElement("button"); el.type = "button"; el.textContent = b[1]; el.title = b[2]; el.setAttribute("aria-label", b[2]);
-        el.addEventListener("click", function () { rate(wrap, fin.receipt_id, b[0], el); }); wrap.appendChild(el);
+        el.addEventListener("click", function () { rate(wrap, rids, b[0], el); }); wrap.appendChild(el);
       });
       meta.appendChild(wrap);
     }

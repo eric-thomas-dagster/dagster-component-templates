@@ -164,6 +164,32 @@ attributes:
 
 The site gets `api/ask.js`, `api/feedback.js`, a shared `api/_kb.js`, and a `package.json` (`@anthropic-ai/sdk`, `pg`) that Vercel installs. The model defaults to `claude-opus-5-5` at `effort: low`, with server-side refusal fallbacks on. A vote is accepted only for an answer this page produced, and a second vote by the same browser on the same answer replaces the first. The function's receipt and vote writes are JavaScript, not the Python writers, so `tests/test_direct_chat.py` pins them to `context_receipt_store`'s schema and outcome format.
 
+**The same chat with agent tools:** add any of `knowledge_bases`, `skill_dir`, `dagster_plus` or `charts` under `direct`. The docs search still runs first, so a simple question is still one Claude call. For the rest, Claude can:
+- search more pgvector knowledge bases (`search_<name>`, for example a GitHub repo and its issues);
+- read a bundled skill (SKILL.md goes in the system prompt, and `read_skill_file` reads its references);
+- ask the Dagster+ MCP server for live data (runs, failures, assets, freshness);
+- draw charts under the answer (`make_chart`; give it records and a bucket and it counts per hour, day or week, filling empty buckets with 0).
+
+Only read-only Dagster+ tools are exposed. A tool is exposed when the server marks it `readOnlyHint`, or when its name starts with list/get/search/describe/find/query/count; anything that launches, cancels, edits or deletes is never offered. Even so, anyone who can open the page can ask about your organization, so keep the page behind `vercel_protection`, and prefer a read-only service user's token. Each knowledge base it searches records its own receipt, and the thumbs vote applies to all of them.
+
+```yaml
+  chat:
+    backend: direct
+    direct:
+      table: public.askdagster_docs_kb
+      receipts: {schema: public, table_prefix: askdagster_, context_name: docs_kb}
+      knowledge_bases:
+        - {name: github, table: public.askdagster_github_kb, context_name: github_kb,
+           description: "dagster-io/dagster source and issues with their discussions: known bugs, workarounds, internals"}
+      skill_dir: ../../skills/dagster-expert       # relative to this defs folder
+      dagster_plus:
+        organization: my-org
+        url: https://mcp.agent.dagster.cloud/mcp   # EU: https://mcp.agent.eu.dagster.cloud/mcp
+        token_env_var: DAGSTER_API_TOKEN           # on the host (vercel_env), sent as Authorization: Bearer
+        deployment: prod
+      charts: true
+```
+
 **Shipwrecks on a map:** `site_type: map` with `columns: {lat: latitude, lon: longitude}`. `fields: [depth_m]` adds values to each popup, and a `color` column (hex) colors each marker.
 
 ## Make it look the way you want

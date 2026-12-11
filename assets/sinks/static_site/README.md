@@ -145,7 +145,7 @@ attributes:
     backend: direct
     direct:
       table: public.askdagster_docs_kb       # write_vector_store's collection_name (provider: pgvector)
-      embed_model: text-embedding-3-small    # the build's embed model
+      embed_model: text-embedding-3-small    # the build's embed model (embed_provider: voyage + voyage-4 also works)
       receipts: {schema: public, table_prefix: askdagster_, context_name: docs_kb}
     examples: [How do I schedule an asset?]
 ---

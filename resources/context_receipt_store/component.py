@@ -4834,7 +4834,14 @@ def _embed_query(query: str, provider: str, model: Optional[str], api_key_env_va
         resp = litellm.embedding(model=model or "text-embedding-3-small", input=[query], api_key=api_key)
         return resp.data[0]["embedding"]
 
-    raise ValueError(f"KnowledgeSearch: unsupported embed_provider {provider!r}. Valid: sentence_transformers, openai, cohere, litellm.")
+    if provider == "voyage":
+        import json as _json
+        import urllib.request as _urlreq
+        _req = _urlreq.Request("https://api.voyageai.com/v1/embeddings", data=_json.dumps({"input": [query], "model": model or "voyage-4", "input_type": "query"}).encode("utf-8"),
+                               headers={"Content-Type": "application/json", "Authorization": "Bearer " + os.environ.get(api_key_env_var or "VOYAGE_API_KEY", "")})
+        with _urlreq.urlopen(_req, timeout=60) as _resp:
+            return _json.loads(_resp.read())["data"][0]["embedding"]
+    raise ValueError(f"KnowledgeSearch: unsupported embed_provider {provider!r}. Valid: sentence_transformers, openai, cohere, litellm, voyage.")
 
 
 def _build_s3vectors_client(region_name: str) -> Any:

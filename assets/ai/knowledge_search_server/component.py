@@ -148,7 +148,14 @@ def _embed_query(query: str, provider: str, model: Optional[str], api_key_env_va
         resp = litellm.embedding(model=model or "text-embedding-3-small", input=[query], api_key=api_key)
         return resp.data[0]["embedding"]
 
-    raise ValueError(f"KnowledgeSearch: unsupported embed_provider {provider!r}. Valid: sentence_transformers, openai, cohere, litellm.")
+    if provider == "voyage":
+        import json as _json
+        import urllib.request as _urlreq
+        _req = _urlreq.Request("https://api.voyageai.com/v1/embeddings", data=_json.dumps({"input": [query], "model": model or "voyage-4", "input_type": "query"}).encode("utf-8"),
+                               headers={"Content-Type": "application/json", "Authorization": "Bearer " + os.environ.get(api_key_env_var or "VOYAGE_API_KEY", "")})
+        with _urlreq.urlopen(_req, timeout=60) as _resp:
+            return _json.loads(_resp.read())["data"][0]["embedding"]
+    raise ValueError(f"KnowledgeSearch: unsupported embed_provider {provider!r}. Valid: sentence_transformers, openai, cohere, litellm, voyage.")
 
 
 def _build_s3vectors_client(region_name: str) -> Any:
@@ -1139,7 +1146,7 @@ class KnowledgeSearchResource(dg.ConfigurableResource):
         ),
     )
     api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the vector store's credential: the API key (pinecone/qdrant), or the Postgres connection URL (pgvector; default DATABASE_URL).", json_schema_extra={"ui:widget": "env_var"})
-    embed_provider: Literal["sentence_transformers", "openai", "cohere", "litellm"] = Field(default="sentence_transformers", description="Must match the embed provider the knowledge base was built with.")
+    embed_provider: Literal["sentence_transformers", "openai", "cohere", "litellm", "voyage"] = Field(default="sentence_transformers", description="Must match the embed provider the knowledge base was built with.")
     embed_model: Optional[str] = Field(default=None, description="Must match the embed model the knowledge base was built with.")
     embed_api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the embed provider's API key (openai/cohere/litellm).", json_schema_extra={"ui:widget": "env_var"})
     text_metadata_key: str = Field(default="chunk_text", description="Metadata key holding chunk text for non-chromadb stores (chromadb always has it via its own documents field regardless). Must match write_vector_store's own text_column if it was customized.")
@@ -1425,7 +1432,7 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     collection_name: str = Field(description="Collection/index name the knowledge base was written to (write_vector_store's own collection_name).")
     api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the vector store's credential: the API key (pinecone/qdrant), or the Postgres connection URL (pgvector; default DATABASE_URL).", json_schema_extra={"ui:widget": "env_var"})
-    embed_provider: Literal["sentence_transformers", "openai", "cohere", "litellm"] = Field(default="sentence_transformers", description="Must match the embed provider the knowledge base was built with (the embed step's own provider).")
+    embed_provider: Literal["sentence_transformers", "openai", "cohere", "litellm", "voyage"] = Field(default="sentence_transformers", description="Must match the embed provider the knowledge base was built with (the embed step's own provider).")
     embed_model: Optional[str] = Field(default=None, description="Must match the embed model the knowledge base was built with (the embed step's own model).")
     embed_api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the embed provider's API key (openai/cohere/litellm).", json_schema_extra={"ui:widget": "env_var"})
     text_metadata_key: str = Field(default="chunk_text", description="Metadata key holding chunk text for non-chromadb stores. Must match write_vector_store's own text_column if it was customized -- and that column must have been included in metadata_columns, since write_vector_store excludes the text column from metadata by default.")

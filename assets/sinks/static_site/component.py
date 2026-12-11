@@ -52,9 +52,15 @@ class DirectChatConfig(dg.Model):
     db_url_env_var: str = Field(default="KB_DATABASE_URL", description="Env var on the host holding the Postgres URL "
                                                                        "(set it with static_site_publish vercel_env).",
                                 json_schema_extra={"ui:widget": "env_var"})
-    embed_model: str = Field(default="text-embedding-3-small", description="OpenAI embedding model; must match the build's embed step.")
-    openai_api_key_env_var: str = Field(default="OPENAI_API_KEY", description="Env var on the host holding the OpenAI key (embeddings).",
-                                        json_schema_extra={"ui:widget": "env_var"})
+    embed_provider: Literal["openai", "voyage"] = Field(default="openai", description="Who embeds the question; must match the "
+                                                        "build's embed step (provider openai or voyage).")
+    embed_model: Optional[str] = Field(default=None, description="Embedding model; must match the build's embed step. "
+                                                                  "Default text-embedding-3-small (openai) or voyage-4 (voyage).")
+    output_dimension: Optional[int] = Field(default=None, description="voyage only: the build's output_dimension, if it set one.")
+    openai_api_key_env_var: str = Field(default="OPENAI_API_KEY", description="Env var on the host holding the OpenAI key "
+                                        "(embed_provider openai).", json_schema_extra={"ui:widget": "env_var"})
+    voyage_api_key_env_var: str = Field(default="VOYAGE_API_KEY", description="Env var on the host holding the Voyage key "
+                                        "(embed_provider voyage).", json_schema_extra={"ui:widget": "env_var"})
     anthropic_api_key_env_var: str = Field(default="ANTHROPIC_API_KEY", description="Env var on the host holding the Anthropic key.",
                                            json_schema_extra={"ui:widget": "env_var"})
     model: str = Field(default="claude-opus-5-5", description="Claude model that writes the answer.")
@@ -686,7 +692,9 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         Keys and the database URL come from the host's env; none of them reach the page or the site files."""
         ch, d = self.chat, self.chat.direct
         rc = d.receipts
-        cfg = {"table": d.table.split("."), "db_url_env_var": d.db_url_env_var, "embed_model": d.embed_model,
+        cfg = {"table": d.table.split("."), "db_url_env_var": d.db_url_env_var, "embed_provider": d.embed_provider,
+               "embed_model": d.embed_model or ("voyage-4" if d.embed_provider == "voyage" else "text-embedding-3-small"),
+               "output_dimension": d.output_dimension, "voyage_api_key_env_var": d.voyage_api_key_env_var,
                "openai_api_key_env_var": d.openai_api_key_env_var, "anthropic_api_key_env_var": d.anthropic_api_key_env_var,
                "model": d.model, "effort": d.effort, "max_tokens": d.max_tokens, "top_k": d.top_k,
                "title_key": d.title_key, "url_key": d.url_key, "system_prompt": d.system_prompt or DIRECT_SYSTEM_PROMPT,
@@ -1319,6 +1327,19 @@ function claude() {
 }
 
 async function embed(text) {
+  if (CFG.embed_provider === "voyage") {
+    // input_type "query" pairs with the build's "document" embeddings (Voyage asymmetric retrieval).
+    const vkey = process.env[CFG.voyage_api_key_env_var];
+    if (!vkey) throw new Error(`${CFG.voyage_api_key_env_var} is not set on the host`);
+    const body = { model: CFG.embed_model, input: [text], input_type: "query" };
+    if (CFG.output_dimension) body.output_dimension = CFG.output_dimension;
+    const vr = await fetch("https://api.voyageai.com/v1/embeddings", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${vkey}` },
+      body: JSON.stringify(body),
+    });
+    if (!vr.ok) throw new Error(`embedding failed: HTTP ${vr.status}`);
+    return (await vr.json()).data[0].embedding;
+  }
   const key = process.env[CFG.openai_api_key_env_var];
   if (!key) throw new Error(`${CFG.openai_api_key_env_var} is not set on the host`);
   const r = await fetch("https://api.openai.com/v1/embeddings", {

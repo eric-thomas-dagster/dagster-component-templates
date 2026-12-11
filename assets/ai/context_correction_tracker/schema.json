@@ -81,7 +81,7 @@
       "default": "sentence_transformers",
       "label": "Embed Provider",
       "description": "Embedding provider for corroboration clustering.",
-      "enum": ["sentence_transformers", "openai", "cohere", "litellm"],
+      "enum": ["sentence_transformers", "openai", "cohere", "litellm", "voyage"],
       "ui:widget": "select"
     },
     "embed_model": {

@@ -209,7 +209,18 @@ def _fmt(v: Any) -> str:
         return f"{v:,}"
     if isinstance(v, float):
         return f"{v:,.0f}" if v.is_integer() and abs(v) >= 1000 else f"{v:,.2f}".rstrip("0").rstrip(".")
+    if hasattr(v, "strftime"):  # date, datetime, pandas Timestamp
+        return f"{v:%b} {v.day}, {v.year}"
+    if isinstance(v, str) and _ISO_DATETIME.match(v.strip()):
+        try:
+            d = _dt.datetime.fromisoformat(v.strip().replace("Z", "+00:00"))
+            return f"{d:%b} {d.day}, {d.year}"
+        except ValueError:
+            pass
     return str(v)
+
+
+_ISO_DATETIME = re.compile(r"^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$")
 
 
 def _records(df: Any) -> List[Dict[str, Any]]:
@@ -868,7 +879,7 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
   {% for e in entries %}
     <section class="release" id="{{ e.anchor }}"><div><div class="ver">{{ e.version }}</div><div class="date">{{ e.date_label }}</div></div>
       <div>{% if e.title %}<h3>{{ e.title }}</h3>{% endif %}{% if e.summary %}<p class="muted">{{ e.summary|rich }}</p>{% endif %}
-      {% for ch in e.changes %}<div class="change"><span class="ctype {{ ch.type if ch.type in ['added','fixed','changed','removed','security'] else 'other' }}">{{ ch.type }}</span><span>{{ ch.text|rich }}</span></div>{% endfor %}</div>
+      {% for ch in e.changes %}<div class="change">{% if ch.type != 'other' %}<span class="ctype {{ ch.type if ch.type in ['added','fixed','changed','removed','security'] else 'other' }}">{{ ch.type }}</span>{% endif %}<span>{{ ch.text|rich }}</span></div>{% endfor %}</div>
     </section>
   {% endfor %}
   </div>

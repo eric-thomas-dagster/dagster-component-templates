@@ -152,3 +152,16 @@ def test_chat_page_and_function_hold_no_token(mod, tmp_path, monkeypatch):
     cfg = json.loads(js.split("const CFG = ", 1)[1].split(";\n", 1)[0])
     assert cfg["asset_key"] == ["web_answer"] and cfg["run_tags"] == {"dagster/priority": "10", "dagster/isolation": "disabled"}
     assert cfg["in_process"] is True and cfg["graphql_url"].endswith("/graphql")
+
+
+def test_dates_render_readably_and_other_change_type_has_no_badge(mod, tmp_path):
+    import datetime as dt
+    assert mod._fmt("2026-11-06 13:08:22+00:00") == "Nov 6, 2026"
+    assert mod._fmt("2026-12-01T12:39:22Z") == "Dec 1, 2026"
+    assert mod._fmt(dt.date(2026, 3, 9)) == "Mar 9, 2026"
+    assert mod._fmt("v1.13.33") == "v1.13.33" and mod._fmt(47888) == "47,888"
+    doc = {"entries": [{"version": "1.0", "date": "2026-12-10", "changes": [{"text": "Faster ticks"}, {"type": "fixed", "text": "A bug"}]}]}
+    out = mod.StaticSiteComponent(asset_name="c", site_type="changelog", output_dir=str(tmp_path / "c"), site_title="C",
+                                  content_asset_key="doc").write(content=doc)
+    html = open(out["index_path"], encoding="utf-8").read()
+    assert 'class="ctype fixed"' in html and 'class="ctype other"' not in html and "Faster ticks" in html

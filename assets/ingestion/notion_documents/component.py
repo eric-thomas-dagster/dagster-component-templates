@@ -171,6 +171,29 @@ def _block_to_markdown(block: Dict[str, Any]) -> Optional[str]:
     return text
 
 
+NOTION_MAX_RETRIES = 8
+
+
+def _send(method: str, url: str, **kwargs) -> "requests.Response":
+    """GET/POST to Notion, retrying rate limits (429) and transient 5xx errors.
+
+    Notion allows about 3 requests per second per integration; a large workspace walk exceeds that. The wait is
+    Notion's Retry-After header when given, otherwise exponential backoff (1s, 2s, 4s ... capped at 60s).
+    """
+    resp = None
+    for attempt in range(NOTION_MAX_RETRIES + 1):
+        resp = getattr(requests, method)(url, **kwargs)
+        if getattr(resp, "status_code", 200) not in (429, 500, 502, 503, 504) or attempt == NOTION_MAX_RETRIES:
+            return resp
+        retry_after = (getattr(resp, "headers", None) or {}).get("Retry-After")
+        try:
+            wait = float(retry_after) if retry_after is not None else float(2 ** attempt)
+        except ValueError:
+            wait = float(2 ** attempt)
+        time.sleep(min(max(wait, 0.5), 60.0))
+    return resp
+
+
 def _check(resp: "requests.Response") -> None:
     """raise_for_status, with Notion's own error code and message in the exception (they say what's wrong)."""
     if resp.status_code >= 400:
@@ -190,7 +213,7 @@ def _query_pages(url: str, headers: Dict[str, str], page_size: int) -> List[Dict
         body: Dict[str, Any] = {"page_size": page_size}
         if start_cursor:
             body["start_cursor"] = start_cursor
-        resp = requests.post(url, json=body, headers=headers, timeout=60)
+        resp = _send("post", url, json=body, headers=headers, timeout=60)
         _check(resp)
         data = resp.json()
         pages.extend(data.get("results") or [])
@@ -207,9 +230,9 @@ def _query_database_pages(database_id: str, headers: Dict[str, str], page_size: 
     Since Notion-Version 2025-09-03 a database holds one or more data sources and is queried through
     POST /v1/data_sources/{id}/query (POST /v1/databases/{id}/query is gone). GET /v1/databases/{id} lists
     them. An ID that is itself a data source (copied from a data source's own link) is queried directly."""
-    resp = requests.get(f"{NOTION_BASE_URL}/databases/{database_id}", headers=headers, timeout=60)
+    resp = _send("get", f"{NOTION_BASE_URL}/databases/{database_id}", headers=headers, timeout=60)
     if resp.status_code in (400, 404):
-        direct = requests.post(f"{NOTION_BASE_URL}/data_sources/{database_id}/query", json={"page_size": 1},
+        direct = _send("post", f"{NOTION_BASE_URL}/data_sources/{database_id}/query", json={"page_size": 1},
                                headers=headers, timeout=60)
         if direct.status_code < 400:
             return _query_pages(f"{NOTION_BASE_URL}/data_sources/{database_id}/query", headers, page_size)
@@ -222,7 +245,7 @@ def _query_database_pages(database_id: str, headers: Dict[str, str], page_size: 
 
 
 def _get_page(page_id: str, headers: Dict[str, str]) -> Dict[str, Any]:
-    resp = requests.get(f"{NOTION_BASE_URL}/pages/{page_id}", headers=headers, timeout=60)
+    resp = _send("get", f"{NOTION_BASE_URL}/pages/{page_id}", headers=headers, timeout=60)
     _check(resp)
     return resp.json()
 
@@ -237,7 +260,7 @@ def _get_block_children(block_id: str, headers: Dict[str, str], page_size: int =
         params: Dict[str, Any] = {"page_size": page_size}
         if start_cursor:
             params["start_cursor"] = start_cursor
-        resp = requests.get(
+        resp = _send("get", 
             f"{NOTION_BASE_URL}/blocks/{block_id}/children",
             params=params, headers=headers, timeout=60,
         )

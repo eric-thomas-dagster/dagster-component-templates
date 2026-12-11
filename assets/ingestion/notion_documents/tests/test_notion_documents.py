@@ -607,3 +607,33 @@ def test_other_errors_still_fail(mod, monkeypatch):
     install_fake_requests(monkeypatch, mod, get=fake_get)
     with pytest.raises(requests.HTTPError, match="invalid"):
         mod._walk_blocks("b", {"Authorization": "x"}, [])
+
+
+def test_rate_limit_is_retried_with_retry_after(mod, monkeypatch):
+    """Notion's 429 is waited out (Retry-After) and retried instead of failing the run."""
+    calls, sleeps = [], []
+    limited = FakeResponse(json_body={"object": "error", "code": "rate_limited", "message": "You have been rate limited."},
+                           status_code=429)
+    limited.headers = {"Retry-After": "2"}
+    ok = FakeResponse(json_body={"results": [notion_block("paragraph", rich_text=["Hi"])], "has_more": False, "next_cursor": None})
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        calls.append(url)
+        return limited if len(calls) < 3 else ok
+
+    install_fake_requests(monkeypatch, mod, get=fake_get)
+    monkeypatch.setattr(mod.time, "sleep", lambda s: sleeps.append(s))
+    assert [b["type"] for b in mod._get_block_children("b", {})] == ["paragraph"]
+    assert len(calls) == 3 and sleeps == [2.0, 2.0]
+
+
+def test_rate_limit_gives_up_after_max_retries(mod, monkeypatch):
+    import requests
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        return FakeResponse(json_body={"object": "error", "code": "rate_limited", "message": "slow down"}, status_code=429)
+
+    install_fake_requests(monkeypatch, mod, get=fake_get)
+    monkeypatch.setattr(mod.time, "sleep", lambda s: None)
+    with pytest.raises(requests.HTTPError, match="429"):
+        mod._get_block_children("b", {})

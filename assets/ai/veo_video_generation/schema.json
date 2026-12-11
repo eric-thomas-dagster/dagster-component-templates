@@ -61,7 +61,7 @@
     "video_model": {
       "type": "string",
       "label": "Video Model",
-      "description": "Veo model id, e.g. veo-3.1-generate-001 or veo-3.1-fast-generate-001.",
+      "description": "Veo model id (veo-3.1-generate-001, veo-3.1-fast-generate-001), or a Gemini Omni model (gemini-omni-1.2-flash; Gemini API key only), which uses the interactions API.",
       "required": false,
       "default": "veo-3.1-generate-001"
     },

@@ -1226,12 +1226,14 @@ class SitemapCrawlerIngestionComponent(Component, Model, Resolvable):
                 (403 especially) means the whole domain is unreachable or blocking this
                 client, so trying the remaining seeds/queued pages would just waste more
                 requests on the same failure."""
-                nonlocal pages_fetched, pages_skipped, pages_failed, crawl_stopped
+                nonlocal pages_fetched, pages_skipped, pages_failed, crawl_stopped, pages_filtered
                 if not _matches_patterns(url, include_list, exclude_list):
-                    context.log.info(f"Skipping {url} (does not match include/exclude patterns)")
+                    pages_filtered += 1
+                    context.log.debug(f"Skipping {url} (does not match include/exclude patterns)")
                     return None
                 if not robots.allowed(url):
-                    context.log.info(f"Skipping {url} (disallowed by robots.txt)")
+                    pages_filtered += 1
+                    context.log.debug(f"Skipping {url} (disallowed by robots.txt)")
                     return None
                 fetch_headers = dict(headers)
                 prior = fingerprints.get(url) if skip_unchanged else None
@@ -1286,6 +1288,27 @@ class SitemapCrawlerIngestionComponent(Component, Model, Resolvable):
                     time.sleep(request_delay_seconds)
                 return resp.text
 
+            # Progress: one log line every ~10s, so a long crawl isn't silent until it finishes.
+            pages_filtered = 0
+            _progress_state = {"t0": time.monotonic(), "last": time.monotonic()}
+
+            def _log_progress(done: int, total: Optional[int], final: bool = False) -> None:
+                now = time.monotonic()
+                if not final and now - _progress_state["last"] < 10:
+                    return
+                _progress_state["last"] = now
+                elapsed = now - _progress_state["t0"]
+                counts = (f"{pages_fetched} new/changed, {pages_skipped} unchanged, {pages_failed} failed"
+                          + (f", {pages_filtered} filtered out" if pages_filtered else ""))
+                if total:
+                    eta = ""
+                    if done and not final:
+                        left = elapsed / done * (total - done)
+                        eta = f" · about {int(left // 60)}m {int(left % 60)}s left"
+                    context.log.info(f"{'Crawled' if final else 'Crawling'}: {done}/{total} URLs ({counts}) · {int(elapsed)}s{eta}")
+                else:
+                    context.log.info(f"{'Crawled' if final else 'Crawling'}: {done} pages ({counts}) · {int(elapsed)}s")
+
             if sitemap_url:
                 if max_pages != _DEFAULT_MAX_PAGES or max_depth != _DEFAULT_MAX_DEPTH:
                     context.log.warning(
@@ -1295,8 +1318,10 @@ class SitemapCrawlerIngestionComponent(Component, Model, Resolvable):
                 context.log.info(f"Fetching sitemap {sitemap_url!r}...")
                 entries = _parse_sitemap(sitemap_url, headers, context)
                 context.log.info(f"Sitemap lists {len(entries)} URL(s); fetching each...")
-                for page_url, lastmod in entries:
+                for _i, (page_url, lastmod) in enumerate(entries, 1):
                     _fetch_one(page_url, lastmod)
+                    _log_progress(_i, len(entries))
+                _log_progress(len(entries), len(entries), final=True)
 
             if start_urls:
                 seed_list = [u.strip() for u in start_urls.split(",") if u.strip()]
@@ -1313,6 +1338,7 @@ class SitemapCrawlerIngestionComponent(Component, Model, Resolvable):
                         continue
                     visited.add(page_url)
                     html_text = _fetch_one(page_url, None, is_seed=(depth == 0))
+                    _log_progress(len(rows), None)
                     if crawl_stopped:
                         break
                     if html_text is None:

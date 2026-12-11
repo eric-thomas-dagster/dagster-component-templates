@@ -369,6 +369,15 @@ class SlackAgentRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
 
+    run_tags: Optional[Dict[str, Union[str, int, float, bool]]] = Field(
+        default=None,
+        description=(
+            "Extra tags on every chat run. Use {'dagster/priority': '10'} so a question jumps ahead of "
+            "scheduled batch runs when the deployment's run queue is full, or a concurrency-pool tag. "
+            "The slack/* and dagster/isolation tags this sensor sets win on a clash."
+        ),
+    )
+
     minimum_interval_seconds: int = Field(default=10, description="Minimum seconds between sensor evaluations. Chat latency is roughly this plus the run-queue dequeue time plus the LLM call -- keep this low.")
     default_status: str = Field(default="STOPPED", description="'RUNNING' or 'STOPPED' -- initial status of the sensor.")
     skip_in_branch_deployments: bool = Field(
@@ -425,6 +434,7 @@ class SlackAgentRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         placeholder_text = self.placeholder_text
         set_isolation_disabled_tag = self.set_isolation_disabled_tag
         use_in_process_executor = self.use_in_process_executor
+        extra_run_tags = {str(k): str(v) for k, v in (self.run_tags or {}).items()}
         skip_in_branch_deployments = self.skip_in_branch_deployments
         default_status = dg.DefaultSensorStatus.RUNNING if self.default_status.upper() == "RUNNING" else dg.DefaultSensorStatus.STOPPED
         sensor_asset_selection = [dg.AssetKey(k.split("/")) for k in sorted(set(keys))]
@@ -515,6 +525,7 @@ class SlackAgentRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                     email_cache[sender_id] = _resolve_user_email(client, sender_id) if resolve_requester_email else None
                 identity = email_cache[sender_id] or sender_id
                 tags = {
+                    **extra_run_tags,
                     "slack/channel": channel_id, "slack/thread_ts": thread_ts,
                     "slack/message_ts": m["ts"], "slack/user": identity,
                 }

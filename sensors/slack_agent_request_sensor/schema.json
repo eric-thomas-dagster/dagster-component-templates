@@ -101,6 +101,12 @@
       "description": "Tag every RunRequest dagster/isolation: disabled, so the run starts in-process on the code location server instead of spinning up an isolated container (which can take up to 3 minutes on Dagster+ -- far too slow for chat). Needs non_isolated_runs enabled on the deployment, and a sensible max_concurrent_non_isolated_runs (default 1 on Dagster+ -- a second concurrent question falls back to a slow isolated run, not a queue, if you don't raise it). See the README's 'Isolation' section -- Dagster's own docs are inconsistent about whether this is on by default.",
       "required": false
     },
+    "run_tags": {
+      "type": "object",
+      "label": "Run Tags",
+      "description": "Extra tags on every chat run, e.g. {'dagster/priority': '10'} so questions jump ahead of scheduled batch runs in a full run queue. The sensor's own slack/* and dagster/isolation tags win on a clash.",
+      "required": false
+    },
     "minimum_interval_seconds": {
       "type": "integer",
       "label": "Minimum Interval Seconds",

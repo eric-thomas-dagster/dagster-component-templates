@@ -1521,18 +1521,32 @@ def _extract_llm(df: pd.DataFrame, step: dict, id_column: str, text_column: str,
     entities_filtered = 0
     triples_filtered = 0
     schema_violations = 0
-    for _, row in df.iterrows():
-        text = str(row[text_column]) if pd.notna(row.get(text_column)) else ""
-        if not text.strip():
-            continue
+    # One LLM call per chunk, run concurrently (`max_concurrency`, default 8): the calls are independent and
+    # network-bound, so a sequential loop over a few thousand chunks took over an hour for no reason.
+    from concurrent.futures import ThreadPoolExecutor
+    max_concurrency = max(1, int(step.get("max_concurrency", 8)))
+
+    def _call(text: str):
         try:
-            triples = _extract_llm_call(
+            return _extract_llm_call(
                 text, model=model, api_key_env_var=api_key_env_var,
                 entity_types=entity_types, relation_types=relation_types, entity_schema=entity_schema,
-            )
+            ), None
         except Exception as e:  # noqa: BLE001 -- one bad chunk must not fail the whole extraction run
+            return None, e
+
+    _texts = {i: (str(r[text_column]) if pd.notna(r.get(text_column)) else "") for i, r in df.iterrows()}
+    _todo = [i for i, t in _texts.items() if t.strip()]
+    with ThreadPoolExecutor(max_workers=max_concurrency) as _pool:
+        _results = dict(zip(_todo, _pool.map(lambda i: _call(_texts[i]), _todo)))
+    for i, row in df.iterrows():
+        if i not in _results:
+            continue
+        triples, err = _results[i]
+        text = _texts[i]
+        if err is not None:
             errors += 1
-            context.log.warning(f"extract (llm): chunk {row.get('chunk_id')!r} failed: {type(e).__name__}: {e}")
+            context.log.warning(f"extract (llm): chunk {row.get('chunk_id')!r} failed: {type(err).__name__}: {err}")
             continue
         if max_triples_per_chunk is not None:
             triples = triples[: int(max_triples_per_chunk)]
@@ -3352,6 +3366,12 @@ class KnowledgeGraphBuilderComponent(Component, Model, Resolvable):
                 if isinstance(upstream_df, dict):
                     _frames = [v for v in upstream_df.values() if isinstance(v, pd.DataFrame)]
                     upstream_df = pd.concat(_frames, ignore_index=True) if _frames else pd.DataFrame()
+                    # A partitioned upstream (e.g. weekly crawl snapshots) repeats the same chunk once per
+                    # partition: keep the newest copy of each chunk_id so every chunk is extracted once.
+                    if "chunk_id" in upstream_df.columns and upstream_df["chunk_id"].duplicated().any():
+                        _before = len(upstream_df)
+                        upstream_df = upstream_df.drop_duplicates(subset=["chunk_id"], keep="last").reset_index(drop=True)
+                        context.log.info(f"Dropped {_before - len(upstream_df)} duplicate chunk_ids across {len(_frames)} upstream partitions")
             if id_column not in upstream_df.columns:
                 raise ValueError(f"id_column={id_column!r} not in upstream: {list(upstream_df.columns)}")
             if pre_chunked:

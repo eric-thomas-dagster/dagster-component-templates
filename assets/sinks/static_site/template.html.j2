@@ -5,7 +5,8 @@
     Context: site{title,tagline,nav,footer,logo_url,base_url} kind page{title,description} theme theme_toggle accent colors
     font_family custom_css preview_banner root (relative path to the site root, "" or "../")
     kind = blog_index (posts) | article (post, prev, next) | directory (items, filters, sort_options, intro) | detail (item)
-         | landing (doc) | changelog (entries, intro) | map (points, intro) | chat (chat{examples,placeholder,welcome,...}, intro). -#}
+         | landing (doc) | changelog (entries, intro) | map (points, intro) | chat (chat{examples,placeholder,welcome,...}, intro)
+         | dashboard (dashboard{tiles,filters,time_column,...}, dashboard_data{columns,types,rows}, dashboard_js, intro). -#}
 {%- set themes = {
   "light": {"bg": "#ffffff", "surface": "#f8fafc", "card": "#ffffff", "border": "#e2e8f0", "text": "#0f172a", "muted": "#64748b"},
   "dark": {"bg": "#0b0f17", "surface": "#111723", "card": "#141b29", "border": "#232c3d", "text": "#e6e9ef", "muted": "#8f99ad"}
@@ -111,6 +112,29 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 .plist{max-height:560px;overflow:auto;display:flex;flex-direction:column;gap:10px}.pitem{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px 14px;cursor:pointer}
 .pitem:hover{border-color:var(--accent)}.pitem h3{font-size:15.5px;margin:0 0 3px}.pitem p{margin:0;font-size:13.5px;color:var(--muted)}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--accent);margin-right:6px}
+.dashwrap{max-width:1440px;margin:0 auto;padding:0 22px 50px}.dashwrap .page-head{padding:34px 0 14px}
+.dfilters{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:12px;margin-bottom:10px;font-size:13.5px}
+.dfilter{display:inline-flex;gap:6px;align-items:center}.dflabel{color:var(--muted);font-weight:600}
+.dfilters select,.dfilters input,.dctl select{width:auto;padding:4px 8px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font:inherit;font-size:13px}
+.dfilters input[type=number]{width:90px}.dfilters input[type=search]{width:150px}
+.ddrop{position:relative}.ddrop summary{list-style:none;cursor:pointer;padding:4px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);min-width:90px}.ddrop summary::-webkit-details-marker{display:none}
+.ddrop summary::after{content:" \25BE";color:var(--muted)}.ddpanel{position:absolute;z-index:20;top:calc(100% + 4px);left:0;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:8px;width:260px;box-shadow:0 8px 24px rgba(0,0,0,.12)}
+.ddpanel input{width:100%!important;margin-bottom:6px}.ddlist{max-height:260px;overflow:auto}.ddopt{display:flex;gap:6px;align-items:center;padding:2px 4px;border-radius:6px;cursor:pointer;font-size:13px;overflow-wrap:anywhere}.ddopt:hover{background:var(--surface)}
+.dbtn{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:3px 10px;cursor:pointer;font:inherit;font-size:13px}.dbtn:hover{border-color:var(--accent)}
+.dcount{color:var(--muted);margin-left:auto}.dchips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}.dchips:empty{display:none}
+.dchip{background:var(--accent);color:#fff;border:0;border-radius:999px;padding:3px 12px;font:inherit;font-size:13px;cursor:pointer}
+.dgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}.dtile{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;min-width:0}
+.dtile.w1{grid-column:span 1}.dtile.w2{grid-column:span 2}.dtile.w3{grid-column:span 3}.dtile.w4{grid-column:span 4}
+@media (max-width:900px){.dgrid{grid-template-columns:repeat(2,1fr)}.dtile.w3,.dtile.w4{grid-column:span 2}}
+@media (max-width:560px){.dgrid{grid-template-columns:1fr}.dtile.w1,.dtile.w2,.dtile.w3,.dtile.w4{grid-column:span 1}}
+.dthead{display:flex;align-items:center;gap:8px}.dthead h3{font-size:14.5px;margin:0;flex:1}.dmenu{padding:0 8px;line-height:1.5}.dtdesc{margin:2px 0 0;color:var(--muted);font-size:12.5px}
+.dctl{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:8px 0 0;padding:8px;background:var(--surface);border-radius:8px;font-size:12.5px;color:var(--muted)}.dctl[hidden]{display:none}
+.dtbody{flex:1 0 auto;position:relative;margin-top:8px}.h-s .dtbody{height:110px}.h-m .dtbody{height:280px}.h-l .dtbody{height:420px}
+.dcanvas{position:absolute;inset:0}.dbig{font-size:38px;font-weight:800;letter-spacing:-.02em;line-height:1.1}.dsub{color:var(--muted);font-size:13px}
+.dspark{height:46px;margin-top:6px;position:relative}.h-m .dspark,.h-l .dspark{height:60%}.dempty{color:var(--muted);font-size:14px;padding:30px 0;text-align:center}
+.dtable{position:absolute;inset:0;overflow:auto}.dtable table{border-collapse:collapse;width:100%;font-size:13px}.dtable th{position:sticky;top:0;background:var(--surface);text-align:left;font-weight:600}
+.dtable th,.dtable td{border-bottom:1px solid var(--border);padding:5px 8px;white-space:nowrap}.dtable tr.click{cursor:pointer}.dtable tr.click:hover td{background:var(--surface)}.dtable tr.on td{background:var(--accent);color:#fff}
+.dmap{position:absolute;inset:0;border-radius:8px;z-index:1}
 .charts figure.chart{margin:12px 0 4px;padding:10px;background:var(--surface);border:1px solid var(--border);border-radius:10px;max-width:640px}
 .chartctl{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:8px;font-size:12.5px;color:var(--muted)}.chartctl label{display:inline-flex;gap:4px;align-items:center}
 .chartctl select,.chartctl input[type=date]{width:auto;padding:2px 6px;border:1px solid var(--border);border-radius:7px;background:var(--bg);color:var(--text);font:inherit;font-size:12.5px}
@@ -254,6 +278,14 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
     <div class="plist">{% for p in points %}<div class="pitem" data-i="{{ loop.index0 }}"><h3><span class="dot" style="background:{{ p.color or 'var(--accent)' }}"></span>{{ p.title }}</h3>{% if p.subtitle %}<p>{{ p.subtitle }}</p>{% endif %}</div>{% endfor %}</div>
   </div>
   <script type="application/json" id="points">{{ points|json }}</script>
+</div>
+{% elif kind == "dashboard" %}
+<div class="dashwrap">
+  <div class="page-head">{% if site.tagline %}<div class="eyebrow">{{ site.tagline }}</div>{% endif %}<h1>{{ page.title or site.title }}</h1>{% if intro %}<div class="lede">{{ intro|rich }}</div>{% endif %}</div>
+  <div id="dash"></div>
+  <script type="application/json" id="dashcfg">{{ dashboard|json }}</script>
+  <script type="application/json" id="dashdata">{{ dashboard_data|json }}</script>
+  <script>{{ dashboard_js|safe }}</script>
 </div>
 {% elif kind == "chat" %}
 <div class="chatwrap">

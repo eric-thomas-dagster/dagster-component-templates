@@ -23,7 +23,7 @@ import json
 import os
 from pathlib import Path
 import re
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 import dagster as dg
 from pydantic import Field, model_validator
@@ -500,15 +500,63 @@ def make_env():
     return env
 
 
+class DashboardTile(dg.Model):
+    title: str = Field(description="Tile heading.")
+    kind: Literal["line", "bar", "area", "pie", "number", "table", "map"] = Field(
+        default="bar", description="line / bar / area / pie chart, number (one big value), table, or map (points).")
+    x: Optional[str] = Field(default=None, description="Column on the x axis: a time column (bucketed by `bucket`) or a category. "
+                                                     "table: group rows by it (leave unset for raw rows).")
+    bucket: Literal["hour", "day", "week", "month"] = Field(default="day", description="Period for a time x axis (and number trends).")
+    group: Optional[str] = Field(default=None, description="Split into one series per value of this column (12 at most; the rest is 'other').")
+    value: Optional[str] = Field(default=None, description="Column to aggregate. Unset: count rows.")
+    agg: Optional[Literal["count", "count_distinct", "sum", "avg", "min", "max"]] = Field(
+        default=None, description="How to aggregate `value` (default sum when value is set, else count).")
+    where: Optional[Dict[str, Any]] = Field(default=None, description="This tile only: keep rows whose column equals a value or one of "
+                                                                     "a list, e.g. {status: FAILURE} or {job: [etl, dbt_build]}.")
+    stacked: bool = Field(default=False, description="bar/area: stack the series.")
+    limit: Optional[int] = Field(default=None, description="Categories shown (25), table rows (100) or map points (5000).")
+    sort: Optional[Literal["asc", "desc"]] = Field(default=None, description="Category / table order (default: biggest first).")
+    sort_by: Optional[str] = Field(default=None, description="table without x: column to sort raw rows by.")
+    columns: Optional[List[str]] = Field(default=None, description="table: columns to show; map: columns in each point's popup.")
+    format: Optional[Literal["number", "compact", "percent", "currency", "duration"]] = Field(
+        default=None, description="How numbers read: percent expects a ratio (0.42), duration expects seconds.")
+    trend: bool = Field(default=False, description="number: a sparkline of the value over the dashboard's time_column.")
+    subtitle: Optional[str] = Field(default=None, description="number: a small line under the value.")
+    lat: Optional[str] = Field(default=None, description="map: latitude column.")
+    lon: Optional[str] = Field(default=None, description="map: longitude column.")
+    width: int = Field(default=2, ge=1, le=4, description="Width in quarters of the page (1-4).")
+    height: Optional[Literal["s", "m", "l"]] = Field(default=None, description="Tile height (default m; s for number tiles).")
+    description: Optional[str] = Field(default=None, description="A line under the tile title.")
+
+
+class DashboardFilter(dg.Model):
+    column: str = Field(description="Column to filter on.")
+    type: Optional[Literal["multiselect", "select", "date_range", "range", "search"]] = Field(
+        default=None, description="Default: date_range for time columns, range for numbers, multiselect otherwise.")
+    label: Optional[str] = Field(default=None, description="Label in the filter bar (default: the column name).")
+
+
+class DashboardConfig(dg.Model):
+    tiles: List[DashboardTile] = Field(description="The tiles, laid out left to right in a 4-column grid.")
+    filters: Optional[List[DashboardFilter]] = Field(default=None, description="Filter bar: each applies to every tile.")
+    time_column: Optional[str] = Field(default=None, description="The dashboard's date column: adds a date-range filter (presets and "
+                                                                 "custom) and is what clicking a time bucket narrows to.")
+    default_range: Optional[str] = Field(default=None, description="Date range when the page opens, e.g. 30d, 12w, 6m, 1y (default: all).")
+    cross_filter: bool = Field(default=True, description="Clicking a bar, slice or table row filters the other tiles by it.")
+    currency: str = Field(default="USD", description="Currency for format: currency.")
+    max_rows: int = Field(default=200000, description="Most rows written into the page; pre-aggregate upstream for more.")
+
+
 # ---------------------------------------------------------------------------- the component
 
 class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
     """Build a static website (blog, directory, landing page, changelog or map) from data with a fixed, styled template."""
 
     asset_name: str = Field(description="Name of the asset this component creates.")
-    site_type: Literal["blog", "directory", "landing", "changelog", "map", "chat"] = Field(
+    site_type: Literal["blog", "directory", "landing", "changelog", "map", "chat", "dashboard"] = Field(
         description="blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS), "
-                    "map (Leaflet) or chat (a chat page whose api/ask function launches a Dagster run per question; host on Vercel).")
+                    "map (Leaflet), chat (a chat page whose api/ask function launches a Dagster run per question; host on Vercel) "
+                    "or dashboard (tiles, a filter bar and cross-filtering over the upstream rows, all in the browser).")
     output_dir: str = Field(description="Folder to write the site into (index.html, pages, feed.xml, sitemap.xml, data.json).")
     upstream_asset_key: Optional[Union[str, List[str]]] = Field(
         default=None, description="DataFrame (or list of dicts) with one row per post / item / change / point.")
@@ -516,6 +564,7 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None, description="Document asset (dict / JSON / agentic_pipeline op: extract): landing page content, posts, entries, "
                                   "points, or intro text. Shapes are in the README.")
     chat: Optional[ChatConfig] = Field(default=None, description="site_type chat: the Dagster run each question launches.")
+    dashboard: Optional[DashboardConfig] = Field(default=None, description="site_type dashboard: tiles, filters and the time column.")
     columns: Optional[Dict[str, str]] = Field(
         default=None, description="Map page fields to your column names, e.g. {title: name, image: photo_url, lat: latitude}. "
                                   "Fields: title, subtitle, summary, body, image, url, date, author, tags, badge, score, slug, lat, lon, color, version, type, text.")
@@ -601,6 +650,17 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                     raise ValueError("chat backend dagster needs graphql_url, location_name and asset_key")
                 if not re.match(r"^https?://", ch.graphql_url):
                     raise ValueError("chat.graphql_url must be an http(s) URL")
+        elif self.site_type == "dashboard":
+            db = self.dashboard
+            if not db or not db.tiles:
+                raise ValueError("site_type dashboard needs a dashboard block with tiles")
+            if not self.upstream_asset_key:
+                raise ValueError("site_type dashboard needs upstream_asset_key: the rows its tiles read")
+            if db.default_range and not re.match(r"^\d+[dwmy]$", db.default_range):
+                raise ValueError("dashboard.default_range must look like 30d, 12w, 6m or 1y")
+            for t in db.tiles:
+                if t.kind == "map" and not (t.lat and t.lon):
+                    raise ValueError(f"dashboard tile {t.title!r}: kind map needs lat and lon")
         elif not (self.upstream_asset_key or self.content_asset_key):
             raise ValueError("set upstream_asset_key (rows) and/or content_asset_key (document)")
         if self.template_url and not self.template_url.startswith("https://"):
@@ -717,7 +777,7 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                     now: Optional[_dt.datetime] = None) -> Dict[str, Any]:
         """{pages: [(path, context)], data, posts}: everything to render, without touching disk."""
         doc = parse_document(content)
-        recs = _records(rows)[: self.max_items]
+        recs = _records(rows)[: self.max_items] if self.site_type != "dashboard" else []
         now = now or self._now()
         common = {"site": self.site(doc), "generated_at": f"{now:%b} {now.day}, {now.year}",
                   "intro": doc.get("intro") or self.intro, **self.style()}
@@ -793,6 +853,11 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                                                   "charts": bool(ch.backend == "direct" and ch.direct.charts),
                                                   "share": bool(ch.backend == "direct" and ch.direct.share_links)},
                                          "chart_js": CHART_HELPERS_JS if (ch.backend == "direct" and ch.direct.charts) else ""}))
+        elif self.site_type == "dashboard":
+            cfg, payload = self._dashboard(rows)
+            pages.append(("index.html", {**common, "kind": "dashboard", "page": page, "root": "", "dashboard": cfg,
+                                         "dashboard_data": payload, "dashboard_js": DASHBOARD_JS}))
+            data["dashboard"] = {"tiles": [t["title"] for t in cfg["tiles"]], "rows": len(payload["rows"])}
         else:  # map
             doc_points = doc.get("points") if isinstance(doc.get("points"), list) else []
             points = [p for p in (self._point(r) for r in recs + doc_points) if p]
@@ -926,6 +991,53 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             files["api/share.js"] = DIRECT_SHARE_JS
         return files
 
+    def _dashboard(self, rows: Any) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+        """(config for the page, {columns, types, rows}): only the columns the tiles and filters use, times as ISO UTC strings."""
+        import pandas as pd
+        db = self.dashboard
+        df = rows if isinstance(rows, pd.DataFrame) else pd.DataFrame(_records(rows))
+        used: List[str] = []
+        for t in db.tiles:
+            used += [c for c in (t.x, t.group, t.value, t.lat, t.lon, t.sort_by) if c] + list(t.columns or []) + list(t.where or {})
+        used += [f.column for f in db.filters or []] + ([db.time_column] if db.time_column else [])
+        missing = sorted(set(used) - set(map(str, df.columns)))
+        if missing:
+            raise ValueError(f"dashboard: column(s) {missing} not in the upstream rows; columns are {sorted(map(str, df.columns))}")
+        if len(df) > db.max_rows:
+            raise ValueError(f"dashboard: {len(df):,} rows is more than max_rows={db.max_rows:,}. Aggregate upstream (e.g. one row per "
+                             f"day per job with a count column, charted with value: count) or raise max_rows.")
+        cols = [c for c in df.columns if str(c) in set(used)]
+        # Also send other short columns (numbers, dates, labels; not long text), so tile settings can regroup by them.
+        extra = [c for c in df.columns if c not in cols and (pd.api.types.is_numeric_dtype(df[c]) or pd.api.types.is_bool_dtype(df[c])
+                 or pd.api.types.is_datetime64_any_dtype(df[c]) or df[c].astype(str).str.len().max() <= 80)]
+        cols += extra[:20]
+        sub = df[cols].copy()
+        types: Dict[str, str] = {}
+        for c in cols:
+            s = sub[c]
+            if pd.api.types.is_bool_dtype(s):
+                types[str(c)] = "text"; sub[c] = s.map(lambda v: None if pd.isna(v) else str(bool(v)).lower())
+            elif pd.api.types.is_datetime64_any_dtype(s):
+                types[str(c)] = "time"
+                ts = s.dt.tz_convert("UTC") if getattr(s.dt, "tz", None) is not None else s
+                sub[c] = ts.dt.strftime("%Y-%m-%dT%H:%M:%SZ").where(s.notna(), None)
+            elif pd.api.types.is_numeric_dtype(s):
+                types[str(c)] = "number"
+            else:
+                sample = s.dropna().astype(str).head(200)
+                looks_time = len(sample) and sample.str.match(r"^\d{4}-\d{2}-\d{2}").mean() >= 0.9
+                types[str(c)] = "time" if looks_time else "text"
+                if types[str(c)] == "text":
+                    sub[c] = s.map(lambda v: None if v is None or (isinstance(v, float) and v != v) else str(v))
+        if db.time_column and types.get(db.time_column) != "time":
+            raise ValueError(f"dashboard.time_column {db.time_column!r} isn't a date/time column")
+        sub = sub.astype(object).where(pd.notna(sub), None)
+        payload = {"columns": [str(c) for c in cols], "types": types,
+                   "rows": [[v.item() if hasattr(v, "item") else v for v in r] for r in sub.itertuples(index=False, name=None)]}
+        cfg = db.model_dump(exclude_none=True)
+        cfg.pop("max_rows", None)
+        return cfg, payload
+
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         component = self
         d = self.chat.direct if self.chat else None
@@ -963,7 +1075,8 @@ SITE_TEMPLATE = r"""<!DOCTYPE html>
     Context: site{title,tagline,nav,footer,logo_url,base_url} kind page{title,description} theme theme_toggle accent colors
     font_family custom_css preview_banner root (relative path to the site root, "" or "../")
     kind = blog_index (posts) | article (post, prev, next) | directory (items, filters, sort_options, intro) | detail (item)
-         | landing (doc) | changelog (entries, intro) | map (points, intro) | chat (chat{examples,placeholder,welcome,...}, intro). -#}
+         | landing (doc) | changelog (entries, intro) | map (points, intro) | chat (chat{examples,placeholder,welcome,...}, intro)
+         | dashboard (dashboard{tiles,filters,time_column,...}, dashboard_data{columns,types,rows}, dashboard_js, intro). -#}
 {%- set themes = {
   "light": {"bg": "#ffffff", "surface": "#f8fafc", "card": "#ffffff", "border": "#e2e8f0", "text": "#0f172a", "muted": "#64748b"},
   "dark": {"bg": "#0b0f17", "surface": "#111723", "card": "#141b29", "border": "#232c3d", "text": "#e6e9ef", "muted": "#8f99ad"}
@@ -1069,6 +1182,29 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 .plist{max-height:560px;overflow:auto;display:flex;flex-direction:column;gap:10px}.pitem{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px 14px;cursor:pointer}
 .pitem:hover{border-color:var(--accent)}.pitem h3{font-size:15.5px;margin:0 0 3px}.pitem p{margin:0;font-size:13.5px;color:var(--muted)}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--accent);margin-right:6px}
+.dashwrap{max-width:1440px;margin:0 auto;padding:0 22px 50px}.dashwrap .page-head{padding:34px 0 14px}
+.dfilters{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:12px;margin-bottom:10px;font-size:13.5px}
+.dfilter{display:inline-flex;gap:6px;align-items:center}.dflabel{color:var(--muted);font-weight:600}
+.dfilters select,.dfilters input,.dctl select{width:auto;padding:4px 8px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font:inherit;font-size:13px}
+.dfilters input[type=number]{width:90px}.dfilters input[type=search]{width:150px}
+.ddrop{position:relative}.ddrop summary{list-style:none;cursor:pointer;padding:4px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);min-width:90px}.ddrop summary::-webkit-details-marker{display:none}
+.ddrop summary::after{content:" \25BE";color:var(--muted)}.ddpanel{position:absolute;z-index:20;top:calc(100% + 4px);left:0;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:8px;width:260px;box-shadow:0 8px 24px rgba(0,0,0,.12)}
+.ddpanel input{width:100%!important;margin-bottom:6px}.ddlist{max-height:260px;overflow:auto}.ddopt{display:flex;gap:6px;align-items:center;padding:2px 4px;border-radius:6px;cursor:pointer;font-size:13px;overflow-wrap:anywhere}.ddopt:hover{background:var(--surface)}
+.dbtn{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:3px 10px;cursor:pointer;font:inherit;font-size:13px}.dbtn:hover{border-color:var(--accent)}
+.dcount{color:var(--muted);margin-left:auto}.dchips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}.dchips:empty{display:none}
+.dchip{background:var(--accent);color:#fff;border:0;border-radius:999px;padding:3px 12px;font:inherit;font-size:13px;cursor:pointer}
+.dgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}.dtile{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;min-width:0}
+.dtile.w1{grid-column:span 1}.dtile.w2{grid-column:span 2}.dtile.w3{grid-column:span 3}.dtile.w4{grid-column:span 4}
+@media (max-width:900px){.dgrid{grid-template-columns:repeat(2,1fr)}.dtile.w3,.dtile.w4{grid-column:span 2}}
+@media (max-width:560px){.dgrid{grid-template-columns:1fr}.dtile.w1,.dtile.w2,.dtile.w3,.dtile.w4{grid-column:span 1}}
+.dthead{display:flex;align-items:center;gap:8px}.dthead h3{font-size:14.5px;margin:0;flex:1}.dmenu{padding:0 8px;line-height:1.5}.dtdesc{margin:2px 0 0;color:var(--muted);font-size:12.5px}
+.dctl{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:8px 0 0;padding:8px;background:var(--surface);border-radius:8px;font-size:12.5px;color:var(--muted)}.dctl[hidden]{display:none}
+.dtbody{flex:1 0 auto;position:relative;margin-top:8px}.h-s .dtbody{height:110px}.h-m .dtbody{height:280px}.h-l .dtbody{height:420px}
+.dcanvas{position:absolute;inset:0}.dbig{font-size:38px;font-weight:800;letter-spacing:-.02em;line-height:1.1}.dsub{color:var(--muted);font-size:13px}
+.dspark{height:46px;margin-top:6px;position:relative}.h-m .dspark,.h-l .dspark{height:60%}.dempty{color:var(--muted);font-size:14px;padding:30px 0;text-align:center}
+.dtable{position:absolute;inset:0;overflow:auto}.dtable table{border-collapse:collapse;width:100%;font-size:13px}.dtable th{position:sticky;top:0;background:var(--surface);text-align:left;font-weight:600}
+.dtable th,.dtable td{border-bottom:1px solid var(--border);padding:5px 8px;white-space:nowrap}.dtable tr.click{cursor:pointer}.dtable tr.click:hover td{background:var(--surface)}.dtable tr.on td{background:var(--accent);color:#fff}
+.dmap{position:absolute;inset:0;border-radius:8px;z-index:1}
 .charts figure.chart{margin:12px 0 4px;padding:10px;background:var(--surface);border:1px solid var(--border);border-radius:10px;max-width:640px}
 .chartctl{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:8px;font-size:12.5px;color:var(--muted)}.chartctl label{display:inline-flex;gap:4px;align-items:center}
 .chartctl select,.chartctl input[type=date]{width:auto;padding:2px 6px;border:1px solid var(--border);border-radius:7px;background:var(--bg);color:var(--text);font:inherit;font-size:12.5px}
@@ -1212,6 +1348,14 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
     <div class="plist">{% for p in points %}<div class="pitem" data-i="{{ loop.index0 }}"><h3><span class="dot" style="background:{{ p.color or 'var(--accent)' }}"></span>{{ p.title }}</h3>{% if p.subtitle %}<p>{{ p.subtitle }}</p>{% endif %}</div>{% endfor %}</div>
   </div>
   <script type="application/json" id="points">{{ points|json }}</script>
+</div>
+{% elif kind == "dashboard" %}
+<div class="dashwrap">
+  <div class="page-head">{% if site.tagline %}<div class="eyebrow">{{ site.tagline }}</div>{% endif %}<h1>{{ page.title or site.title }}</h1>{% if intro %}<div class="lede">{{ intro|rich }}</div>{% endif %}</div>
+  <div id="dash"></div>
+  <script type="application/json" id="dashcfg">{{ dashboard|json }}</script>
+  <script type="application/json" id="dashdata">{{ dashboard_data|json }}</script>
+  <script>{{ dashboard_js|safe }}</script>
 </div>
 {% elif kind == "chat" %}
 <div class="chatwrap">
@@ -1897,6 +2041,442 @@ DIRECT_AGENT_SYSTEM_PROMPT = (
     "keys, function names or numbers; if nothing covers the question, say so. End with a \"Sources\" list linking every "
     "page, file, issue or pull request you used as [title](url) (other live data needs no link)."
 )
+
+
+DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter bar, cross-filtering (click a bar, slice or table row),
+// per-tile controls, CSV/PNG, and every setting kept in the URL so a link reopens the same view.
+(function () {
+  "use strict";
+  var C = JSON.parse(document.getElementById("dashcfg").textContent);
+  var D = JSON.parse(document.getElementById("dashdata").textContent);
+  var root = document.getElementById("dash");
+  var PALETTE = ["#4f43dd", "#e2603f", "#1f9d8b", "#d4a017", "#8e44ad", "#2c7be5", "#c0392b", "#16a085", "#e67e22", "#34495e", "#7f8c8d", "#95a5a6"];
+  var col = {}; D.columns.forEach(function (c, i) { col[c] = i; });
+  var T = D.types, N = D.rows.length;
+  var times = {};
+  D.columns.forEach(function (c) {
+    if (T[c] === "time") times[c] = D.rows.map(function (r) { var v = r[col[c]]; return v == null ? NaN : (typeof v === "number" ? (v < 1e12 ? v * 1000 : v) : Date.parse(v)); });
+  });
+  function cell(i, c) { return D.rows[i][col[c]]; }
+  function key(v) { return v == null || v === "" ? "(empty)" : String(v); }
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (ch) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[ch]; }); }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+  // ---- state <-> URL: f.<col>=a|b (values), from, to, q.<col> (search), r.<col>=lo~hi (range), t<i>.<setting>
+  var S = {f: {}, q: {}, r: {}, from: "", to: "", tiles: {}};
+  (function load() {
+    var p = new URLSearchParams(location.search);
+    p.forEach(function (v, k) {
+      if (k.indexOf("f.") === 0) S.f[k.slice(2)] = v.split("|");
+      else if (k.indexOf("q.") === 0) S.q[k.slice(2)] = v;
+      else if (k.indexOf("r.") === 0) S.r[k.slice(2)] = v.split("~").map(function (x) { return x === "" ? null : Number(x); });
+      else if (k === "from" || k === "to") S[k] = v;
+      else { var m = /^t(\d+)\.(\w+)$/.exec(k); if (m) { (S.tiles[m[1]] = S.tiles[m[1]] || {})[m[2]] = v; } }
+    });
+    if (!p.has("from") && !p.has("to") && C.default_range) S.from = presetFrom(C.default_range);
+  })();
+  function save() {
+    var p = new URLSearchParams();
+    Object.keys(S.f).forEach(function (c) { if (S.f[c].length) p.set("f." + c, S.f[c].join("|")); });
+    Object.keys(S.q).forEach(function (c) { if (S.q[c]) p.set("q." + c, S.q[c]); });
+    Object.keys(S.r).forEach(function (c) { var r = S.r[c]; if (r && (r[0] != null || r[1] != null)) p.set("r." + c, (r[0] == null ? "" : r[0]) + "~" + (r[1] == null ? "" : r[1])); });
+    if (S.from) p.set("from", S.from);
+    if (S.to) p.set("to", S.to);
+    if (!S.from && !S.to && C.default_range) p.set("from", "");
+    Object.keys(S.tiles).forEach(function (i) { var o = S.tiles[i]; Object.keys(o).forEach(function (k) { if (o[k] !== undefined && o[k] !== null) p.set("t" + i + "." + k, o[k]); }); });
+    var qs = p.toString();
+    history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
+  }
+  function presetFrom(preset) {
+    var m = /^(\d+)([dwmy])$/.exec(preset || ""); if (!m) return "";
+    var d = new Date(), n = Number(m[1]);
+    if (m[2] === "d") d.setUTCDate(d.getUTCDate() - n); else if (m[2] === "w") d.setUTCDate(d.getUTCDate() - 7 * n);
+    else if (m[2] === "m") d.setUTCMonth(d.getUTCMonth() - n); else d.setUTCFullYear(d.getUTCFullYear() - n);
+    return d.toISOString().slice(0, 10);
+  }
+
+  // ---- filtering. A tile ignores value filters on its own x column, so the bars you clicked stay visible (highlighted).
+  function rowsFor(skipCol) {
+    var tc = C.time_column, lo = S.from ? Date.parse(S.from) : null, hi = S.to ? Date.parse(S.to) + 86399999 : null;
+    var fcols = Object.keys(S.f).filter(function (c) { return c !== skipCol && S.f[c].length && col[c] !== undefined; });
+    var fsets = fcols.map(function (c) { var s = {}; S.f[c].forEach(function (v) { s[v] = 1; }); return s; });
+    var qcols = Object.keys(S.q).filter(function (c) { return S.q[c] && col[c] !== undefined; });
+    var qs = qcols.map(function (c) { return S.q[c].toLowerCase(); });
+    var rcols = Object.keys(S.r).filter(function (c) { return S.r[c] && col[c] !== undefined; });
+    var out = [];
+    for (var i = 0; i < N; i++) {
+      if (tc && (lo !== null || hi !== null)) { var t = times[tc][i]; if (isNaN(t) || (lo !== null && t < lo) || (hi !== null && t > hi)) continue; }
+      var ok = true, j;
+      for (j = 0; ok && j < fcols.length; j++) ok = !!fsets[j][key(cell(i, fcols[j]))];
+      for (j = 0; ok && j < qcols.length; j++) ok = String(cell(i, qcols[j]) == null ? "" : cell(i, qcols[j])).toLowerCase().indexOf(qs[j]) >= 0;
+      for (j = 0; ok && j < rcols.length; j++) { var v = Number(cell(i, rcols[j])), r = S.r[rcols[j]]; ok = !isNaN(v) && (r[0] == null || v >= r[0]) && (r[1] == null || v <= r[1]); }
+      if (ok) out.push(i);
+    }
+    return out;
+  }
+
+  // ---- aggregation: count, count_distinct, sum, avg, min, max
+  function acc() { return {n: 0, s: 0, lo: Infinity, hi: -Infinity, d: null}; }
+  function add(a, v, agg) {
+    if (agg === "count") { a.n++; return; }
+    if (agg === "count_distinct") { (a.d = a.d || {})[key(v)] = 1; return; }
+    var x = Number(v); if (v == null || v === "" || isNaN(x)) return;
+    a.n++; a.s += x; if (x < a.lo) a.lo = x; if (x > a.hi) a.hi = x;
+  }
+  function merge(a, b) { a.n += b.n; a.s += b.s; a.lo = Math.min(a.lo, b.lo); a.hi = Math.max(a.hi, b.hi); if (b.d) { a.d = a.d || {}; for (var k in b.d) a.d[k] = 1; } return a; }
+  function result(a, agg) {
+    if (!a) return agg === "count" || agg === "count_distinct" || agg === "sum" ? 0 : null;
+    if (agg === "count") return a.n;
+    if (agg === "count_distinct") return a.d ? Object.keys(a.d).length : 0;
+    if (agg === "sum") return a.s;
+    if (!a.n) return null;
+    return agg === "avg" ? a.s / a.n : agg === "min" ? a.lo : a.hi;
+  }
+  function floorT(t, b) {
+    var d = new Date(t); d.setUTCMinutes(0, 0, 0);
+    if (b !== "hour") d.setUTCHours(0);
+    if (b === "week") d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+    if (b === "month") d.setUTCDate(1);
+    return d.getTime();
+  }
+  function nextT(t, b) { var d = new Date(t); if (b === "month") { d.setUTCMonth(d.getUTCMonth() + 1); return d.getTime(); } return t + (b === "hour" ? 3600e3 : b === "week" ? 7 * 86400e3 : 86400e3); }
+  function fmtT(t, b) { var s = new Date(t).toISOString(); return b === "hour" ? s.slice(0, 13).replace("T", " ") + ":00" : b === "month" ? s.slice(0, 7) : s.slice(0, 10); }
+
+  // A tile's spec with its URL overrides applied.
+  function spec(i) { var t = C.tiles[i], o = S.tiles[i] || {}, s = {}; for (var k in t) s[k] = t[k]; for (var k2 in o) s[k2] = o[k2] === "" ? null : o[k2]; return s; }
+  function aggOf(s) { return s.agg || (s.value ? "sum" : "count"); }
+
+  // {labels, keys, series[{name, values}]} for a chart tile; keys are the raw x values (for clicks).
+  function series(s, idx) {
+    var agg = aggOf(s), isTime = s.x && T[s.x] === "time", b = s.bucket || "day";
+    var groups = {}, totals = {}, xs = {}, lo = Infinity, hi = -Infinity;
+    for (var n = 0; n < idx.length; n++) {
+      var i = idx[n], x;
+      if (isTime) { var t = times[s.x][i]; if (isNaN(t)) continue; x = floorT(t, b); if (x < lo) lo = x; if (x > hi) hi = x; }
+      else x = key(cell(i, s.x));
+      var g = s.group ? key(cell(i, s.group)) : (s.value ? s.value : "count");
+      var gm = groups[g] || (groups[g] = {}), a = gm[x] || (gm[x] = acc());
+      add(a, s.value ? cell(i, s.value) : (agg === "count_distinct" ? cell(i, s.x) : 1), agg);
+      xs[x] = 1;
+    }
+    var keys;
+    if (isTime) {
+      if (lo === Infinity) return {labels: [], keys: [], series: []};
+      if (S.from && C.time_column === s.x) lo = Math.min(lo, floorT(Date.parse(S.from), b));
+      if (S.to && C.time_column === s.x && Date.parse(S.to) <= Date.now()) hi = Math.max(hi, floorT(Date.parse(S.to), b));
+      keys = []; for (var k = lo; k <= hi && keys.length < 1000; k = nextT(k, b)) keys.push(k);
+    } else {
+      var tot = {};
+      Object.keys(groups).forEach(function (g) { Object.keys(groups[g]).forEach(function (x) { var a = tot[x] || (tot[x] = acc()); merge(a, groups[g][x]); }); });
+      keys = Object.keys(xs);
+      if (T[s.x] === "number" && !s.sort) keys.sort(function (a, c) { return Number(a) - Number(c); });
+      else keys.sort(function (a, c) { var d = (result(tot[c], agg) || 0) - (result(tot[a], agg) || 0); return s.sort === "asc" ? -d : d; });
+      keys = keys.slice(0, Number(s.limit) || 25);
+    }
+    var names = Object.keys(groups);
+    names.forEach(function (g) { totals[g] = 0; keys.forEach(function (x) { totals[g] += Math.abs(result(groups[g][x], agg) || 0); }); });
+    names.sort(function (a, c) { return totals[c] - totals[a]; });
+    if (names.length > 12) {
+      var other = {};
+      names.slice(11).forEach(function (g) { keys.forEach(function (x) { if (groups[g][x]) { other[x] = merge(other[x] || acc(), groups[g][x]); } }); });
+      groups["other"] = other; names = names.slice(0, 11).concat(["other"]);
+    }
+    return {labels: keys.map(function (x) { return isTime ? fmtT(x, b) : x; }), keys: keys,
+            series: names.map(function (g) { return {name: g, values: keys.map(function (x) { return result(groups[g][x], agg); })}; })};
+  }
+
+  function fmtNum(v, f) {
+    if (v == null || isNaN(v)) return "–";
+    if (f === "percent") return (v * 100).toLocaleString(undefined, {maximumFractionDigits: 1}) + "%";
+    if (f === "currency") return v.toLocaleString(undefined, {style: "currency", currency: C.currency || "USD", maximumFractionDigits: Math.abs(v) >= 100 ? 0 : 2});
+    if (f === "duration") { var s = Math.round(v); return s >= 3600 ? (s / 3600).toFixed(1) + " h" : s >= 60 ? (s / 60).toFixed(1) + " min" : s + " s"; }
+    if (f === "compact") return v.toLocaleString(undefined, {notation: "compact", maximumFractionDigits: 1});
+    return v.toLocaleString(undefined, {maximumFractionDigits: Math.abs(v) >= 100 ? 0 : 2});
+  }
+
+  // ---- libraries, loaded once and only when a tile needs them
+  var libs = {};
+  function load(name, src, css) {
+    if (!libs[name]) libs[name] = new Promise(function (ok, bad) {
+      if (css) { var l = document.createElement("link"); l.rel = "stylesheet"; l.href = css; document.head.appendChild(l); }
+      var s = document.createElement("script"); s.src = src; s.onload = function () { ok(); }; s.onerror = bad; document.head.appendChild(s);
+    });
+    return libs[name];
+  }
+  var chartLib = function () { return load("chart", "https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"); };
+  var mapLib = function () { return load("leaflet", "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js", "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"); };
+
+  // ---- filter bar
+  var bar = el("div", "dfilters"); root.appendChild(bar);
+  var chipsRow = el("div", "dchips"); root.appendChild(chipsRow);
+  var grid = el("div", "dgrid"); root.appendChild(grid);
+  function distinct(c) {
+    var cnt = {}; for (var i = 0; i < N; i++) { var k = key(cell(i, c)); cnt[k] = (cnt[k] || 0) + 1; }
+    return Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a] || (a < b ? -1 : 1); }).slice(0, 500);
+  }
+  function filterType(f) { if (f.type) return f.type; var t = T[f.column]; return t === "time" ? "date_range" : t === "number" ? "range" : "multiselect"; }
+  var filterUi = [];
+  function buildFilters() {
+    var fs = (C.filters || []).slice();
+    if (C.time_column && !fs.some(function (f) { return f.column === C.time_column; })) fs.unshift({column: C.time_column, type: "date_range"});
+    fs.forEach(function (f) {
+      var type = filterType(f), lab = el("div", "dfilter"), name = el("span", "dflabel", f.label || f.column); lab.appendChild(name);
+      if (type === "date_range") {
+        var preset = el("select"), from = el("input"), to = el("input");
+        [["", "All time"], ["7d", "Last 7 days"], ["30d", "Last 30 days"], ["90d", "Last 90 days"], ["1y", "Last year"], ["custom", "Custom"]].forEach(function (o) { var op = el("option", null, o[1]); op.value = o[0]; preset.appendChild(op); });
+        from.type = to.type = "date"; from.setAttribute("aria-label", "From"); to.setAttribute("aria-label", "To");
+        lab.appendChild(preset); lab.appendChild(from); lab.appendChild(to);
+        var sync = function () {
+          from.value = S.from; to.value = S.to;
+          var match = ["7d", "30d", "90d", "1y"].filter(function (p) { return presetFrom(p) === S.from && !S.to; })[0];
+          preset.value = !S.from && !S.to ? "" : match || "custom";
+        };
+        preset.addEventListener("change", function () { if (preset.value !== "custom") { S.from = presetFrom(preset.value); S.to = ""; } refresh(); });
+        from.addEventListener("change", function () { S.from = from.value; refresh(); });
+        to.addEventListener("change", function () { S.to = to.value; refresh(); });
+        filterUi.push(sync);
+      } else if (type === "range") {
+        var lo = el("input"), hi = el("input"); lo.type = hi.type = "number"; lo.placeholder = "min"; hi.placeholder = "max";
+        lab.appendChild(lo); lab.appendChild(hi);
+        var setR = function () { S.r[f.column] = [lo.value === "" ? null : Number(lo.value), hi.value === "" ? null : Number(hi.value)]; refresh(); };
+        lo.addEventListener("change", setR); hi.addEventListener("change", setR);
+        filterUi.push(function () { var r = S.r[f.column] || [null, null]; lo.value = r[0] == null ? "" : r[0]; hi.value = r[1] == null ? "" : r[1]; });
+      } else if (type === "search") {
+        var q = el("input"); q.type = "search"; q.placeholder = "contains…"; lab.appendChild(q);
+        var timer = null;
+        q.addEventListener("input", function () { clearTimeout(timer); timer = setTimeout(function () { S.q[f.column] = q.value; refresh(); }, 250); });
+        filterUi.push(function () { if (document.activeElement !== q) q.value = S.q[f.column] || ""; });
+      } else {  // multiselect / select: a dropdown of values, most common first
+        var dd = el("details", "ddrop"), sum = el("summary"), panel = el("div", "ddpanel"), find = el("input"), list = el("div", "ddlist");
+        find.type = "search"; find.placeholder = "Find…"; panel.appendChild(find); panel.appendChild(list); dd.appendChild(sum); dd.appendChild(panel); lab.appendChild(dd);
+        var vals = null, single = type === "select";
+        var draw = function () {
+          vals = vals || distinct(f.column);
+          var sel = S.f[f.column] || [], needle = find.value.toLowerCase();
+          list.innerHTML = "";
+          vals.filter(function (v) { return !needle || v.toLowerCase().indexOf(needle) >= 0; }).slice(0, 200).forEach(function (v) {
+            var row = el("label", "ddopt"), box = el("input"); box.type = single ? "radio" : "checkbox"; box.name = "f-" + f.column; box.checked = sel.indexOf(v) >= 0;
+            box.addEventListener("change", function () {
+              var cur = (S.f[f.column] || []).slice();
+              if (single) cur = box.checked ? [v] : []; else if (box.checked) cur.push(v); else cur = cur.filter(function (x) { return x !== v; });
+              S.f[f.column] = cur; refresh();
+            });
+            row.appendChild(box); row.appendChild(document.createTextNode(" " + v)); list.appendChild(row);
+          });
+        };
+        dd.addEventListener("toggle", function () { if (dd.open) { draw(); find.focus(); } });
+        find.addEventListener("input", draw);
+        filterUi.push(function () { var sel = S.f[f.column] || []; sum.textContent = !sel.length ? "All" : sel.length === 1 ? sel[0] : sel.length + " selected"; if (dd.open) draw(); });
+      }
+      bar.appendChild(lab);
+    });
+    var reset = el("button", "dbtn", "Reset"); reset.type = "button";
+    reset.addEventListener("click", function () { S = {f: {}, q: {}, r: {}, from: C.default_range ? presetFrom(C.default_range) : "", to: "", tiles: {}}; tiles.forEach(function (t) { t.rebuild(); }); refresh(); });
+    var count = el("span", "dcount"); bar.appendChild(reset); bar.appendChild(count);
+    filterUi.push(function () { var n = rowsFor(null).length; count.textContent = n.toLocaleString() + " of " + N.toLocaleString() + " rows"; });
+  }
+  function drawChips() {
+    chipsRow.innerHTML = "";
+    var barCols = (C.filters || []).map(function (f) { return f.column; });
+    Object.keys(S.f).forEach(function (c) {
+      if (!S.f[c].length || barCols.indexOf(c) >= 0) return;  // cross-filters on columns that aren't in the bar
+      var chip = el("button", "dchip", c + ": " + S.f[c].join(", ") + "  ×"); chip.type = "button";
+      chip.addEventListener("click", function () { delete S.f[c]; refresh(); });
+      chipsRow.appendChild(chip);
+    });
+  }
+
+  // ---- tiles
+  var tiles = [];
+  function toggleValue(c, v) {
+    var cur = (S.f[c] || []).slice(), at = cur.indexOf(v);
+    if (at >= 0) cur.splice(at, 1); else cur.push(v);
+    S.f[c] = cur; refresh();
+  }
+  function csvOf(head, rows) {
+    var q = function (t) { t = t == null ? "" : String(t); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+    return [head].concat(rows).map(function (r) { return r.map(q).join(","); }).join("\n") + "\n";
+  }
+  function download(name, href) { var a = document.createElement("a"); a.href = href; a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
+  function fileName(s, ext) { return ((s.title || "tile").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "tile") + "." + ext; }
+
+  function makeTile(i) {
+    var box = el("section", "dtile w" + (C.tiles[i].width || 2) + " h-" + (C.tiles[i].height || (C.tiles[i].kind === "number" ? "s" : "m")));
+    var head = el("div", "dthead"), title = el("h3"), menuBtn = el("button", "dbtn dmenu", "⋯"), desc = el("p", "dtdesc");
+    menuBtn.type = "button"; menuBtn.title = "Tile settings and downloads"; menuBtn.setAttribute("aria-label", "Tile settings");
+    head.appendChild(title); head.appendChild(menuBtn); box.appendChild(head);
+    if (C.tiles[i].description) { desc.textContent = C.tiles[i].description; box.appendChild(desc); }
+    var ctl = el("div", "dctl"); ctl.hidden = true; box.appendChild(ctl);
+    var body = el("div", "dtbody"); box.appendChild(body); grid.appendChild(box);
+    menuBtn.addEventListener("click", function () { ctl.hidden = !ctl.hidden; });
+    var chart = null, map = null, layer = null, last = null;
+
+    function setOpt(k, v) { (S.tiles[i] = S.tiles[i] || {})[k] = v; rebuild(); refresh(); }
+    function sel(label, k, opts, cur) {
+      var l = el("label", null, label + " "), s = el("select");
+      opts.forEach(function (o) { var op = el("option", null, o[1]); op.value = o[0]; if (String(cur == null ? "" : cur) === o[0]) op.selected = true; s.appendChild(op); });
+      s.addEventListener("change", function () { setOpt(k, s.value); }); l.appendChild(s); ctl.appendChild(l); return l;
+    }
+    function rebuild() {
+      ctl.innerHTML = "";
+      var s = spec(i), cols = D.columns;
+      sel("Type", "kind", [["line", "line"], ["bar", "bar"], ["area", "area"], ["pie", "pie"], ["number", "big number"], ["table", "table"]].concat(
+        C.tiles[i].kind === "map" ? [["map", "map"]] : []), s.kind);
+      if (s.kind !== "number" && s.kind !== "map") sel("X", "x", [["", "(none)"]].concat(cols.map(function (c) { return [c, c + (T[c] === "time" ? " (time)" : "")]; })), s.x);
+      if (s.x && T[s.x] === "time") sel("Per", "bucket", [["hour", "hour"], ["day", "day"], ["week", "week"], ["month", "month"]], s.bucket || "day");
+      if (s.kind !== "number") sel("Split by", "group", [["", "nothing"]].concat(cols.filter(function (c) { return T[c] !== "time" && c !== s.x; }).map(function (c) { return [c, c]; })), s.group);
+      sel("Measure", "agg", [["count", "count of rows"], ["count_distinct", "distinct " + (s.value || s.x || "values")], ["sum", "sum"], ["avg", "average"], ["min", "min"], ["max", "max"]], aggOf(s));
+      var nums = cols.filter(function (c) { return T[c] === "number"; });
+      if (aggOf(s) !== "count") sel("of", "value", [["", "(none)"]].concat(cols.filter(function (c) { return aggOf(s) === "count_distinct" || nums.indexOf(c) >= 0; }).map(function (c) { return [c, c]; })), s.value);
+      var csv = el("button", "dbtn", "CSV"), png = el("button", "dbtn", "PNG"), undo = el("button", "dbtn", "Reset tile");
+      csv.type = png.type = undo.type = "button"; ctl.appendChild(csv); ctl.appendChild(png); ctl.appendChild(undo);
+      csv.addEventListener("click", function () { if (last) download(fileName(spec(i), "csv"), URL.createObjectURL(new Blob([csvOf(last.head, last.rows)], {type: "text/csv"}))); });
+      png.addEventListener("click", function () {
+        var cv = body.querySelector("canvas"); if (!cv) return;
+        var out = document.createElement("canvas"); out.width = cv.width; out.height = cv.height;
+        var g = out.getContext("2d"); g.fillStyle = getComputedStyle(box).backgroundColor || "#fff"; g.fillRect(0, 0, out.width, out.height); g.drawImage(cv, 0, 0);
+        download(fileName(spec(i), "png"), out.toDataURL("image/png"));
+      });
+      png.hidden = s.kind === "table" || s.kind === "number" || s.kind === "map";
+      undo.addEventListener("click", function () { delete S.tiles[i]; rebuild(); refresh(); });
+    }
+
+    function render() {
+      var s = spec(i), idx = rowsFor(s.kind === "number" || s.kind === "map" ? null : s.x);
+      if (s.where) Object.keys(s.where).forEach(function (c) {  // the tile's own filter
+        var want = [].concat(s.where[c]).map(function (v) { return v === true ? "true" : v === false ? "false" : String(v); });
+        idx = idx.filter(function (n) { return want.indexOf(key(cell(n, c))) >= 0; });
+      });
+      title.textContent = s.title || "";
+      if (s.kind !== "map" && map) { map.remove(); map = null; layer = null; }
+      if (s.kind !== "line" && s.kind !== "bar" && s.kind !== "area" && s.kind !== "pie" && chart) { chart.destroy(); chart = null; }
+      if (s.kind === "number") return number(s, idx);
+      if (s.kind === "table") return table(s, idx);
+      if (s.kind === "map") return drawMap(s, idx);
+      return drawChart(s, idx);
+    }
+    function number(s, idx) {
+      var agg = aggOf(s), a = acc();
+      idx.forEach(function (r) { add(a, s.value ? cell(r, s.value) : (agg === "count_distinct" ? cell(r, s.x) : 1), agg); });
+      var v = result(a, agg);
+      body.innerHTML = '<div class="dbig">' + esc(fmtNum(v, s.format)) + '</div>' + (s.subtitle ? '<div class="dsub">' + esc(s.subtitle) + "</div>" : "");
+      last = {head: [s.title || "value"], rows: [[v]]};
+      if (s.trend && C.time_column) {
+        var tr = series({x: C.time_column, bucket: s.bucket || "day", value: s.value, agg: agg}, idx);
+        var cv = el("canvas"); var w = el("div", "dspark"); w.appendChild(cv); body.appendChild(w);
+        chartLib().then(function () {
+          if (chart) chart.destroy();
+          chart = new window.Chart(cv, {type: "line", data: {labels: tr.labels, datasets: [{data: tr.series[0] ? tr.series[0].values : [], borderColor: PALETTE[0], backgroundColor: PALETTE[0] + "33", fill: true, pointRadius: 0, tension: 0.3}]},
+            options: {responsive: true, maintainAspectRatio: false, animation: false, plugins: {legend: {display: false}, tooltip: {enabled: true}}, scales: {x: {display: false}, y: {display: false, beginAtZero: true}}}});
+        });
+      }
+    }
+    function table(s, idx) {
+      var head, rows, clickCol = null;
+      if (s.x) {
+        var r = series(s, idx); clickCol = T[s.x] === "time" ? null : s.x;
+        head = [s.x].concat(r.series.map(function (x) { return x.name; }));
+        rows = r.labels.map(function (l, n) { return [l].concat(r.series.map(function (x) { return x.values[n]; })); });
+      } else {
+        var cols = s.columns && s.columns.length ? s.columns : D.columns, sortCol = s.sort_by, desc = s.sort !== "asc";
+        var sorted = idx.slice();
+        if (sortCol && col[sortCol] !== undefined) sorted.sort(function (a, b) {
+          var x = T[sortCol] === "time" ? times[sortCol][a] : cell(a, sortCol), y = T[sortCol] === "time" ? times[sortCol][b] : cell(b, sortCol);
+          return (x < y ? -1 : x > y ? 1 : 0) * (desc ? -1 : 1);
+        });
+        head = cols; rows = sorted.slice(0, Number(s.limit) || 100).map(function (n) { return cols.map(function (c) { return cell(n, c); }); });
+      }
+      last = {head: head, rows: rows};
+      var sel = clickCol ? (S.f[clickCol] || []) : [];
+      body.innerHTML = '<div class="dtable"><table><thead><tr>' + head.map(function (h) { return "<th>" + esc(h) + "</th>"; }).join("") + "</tr></thead><tbody>" +
+        rows.map(function (r) {
+          return '<tr' + (clickCol ? ' class="click' + (sel.indexOf(String(r[0])) >= 0 ? " on" : "") + '" data-v="' + esc(r[0]) + '"' : "") + ">" +
+            r.map(function (v, k) {
+              var shown = typeof v === "number" ? fmtNum(v, s.format) : v == null ? "" : T[head[k]] === "time" && typeof v === "string" ? v.replace("T", " ").replace(/(:\d\d)?(\.\d+)?Z$/, "") : v;
+              return "<td>" + esc(shown) + "</td>";
+            }).join("") + "</tr>";
+        }).join("") + "</tbody></table></div>";
+      if (clickCol && C.cross_filter !== false) body.querySelectorAll("tr.click").forEach(function (tr) { tr.addEventListener("click", function () { toggleValue(clickCol, tr.getAttribute("data-v")); }); });
+    }
+    function drawChart(s, idx) {
+      if (!s.x) { body.innerHTML = '<div class="dempty">Pick an X column in this tile\'s settings (⋯).</div>'; last = null; return; }
+      var r = series(s, idx), isTime = T[s.x] === "time", selected = isTime ? [] : (S.f[s.x] || []);
+      last = {head: [s.x].concat(r.series.map(function (x) { return x.name; })), rows: r.labels.map(function (l, n) { return [l].concat(r.series.map(function (x) { return x.values[n]; })); })};
+      if (!r.labels.length) { if (chart) { chart.destroy(); chart = null; } body.innerHTML = '<div class="dempty">No rows match the filters.</div>'; return; }
+      if (!body.querySelector("canvas")) { body.innerHTML = ""; var wrap = el("div", "dcanvas"); wrap.appendChild(el("canvas")); body.appendChild(wrap); }
+      var cv = body.querySelector("canvas");
+      chartLib().then(function () {
+        var Chart = window.Chart, pie = s.kind === "pie", fg = getComputedStyle(document.body).color;
+        Chart.defaults.color = fg; Chart.defaults.borderColor = getComputedStyle(document.body).getPropertyValue("--border") || "#e2e8f0";
+        var dim = function (c, n) { return selected.length && selected.indexOf(String(r.keys[n])) < 0 ? c + "40" : c; };
+        var data = {labels: r.labels, datasets: r.series.map(function (x, n) {
+          var c = PALETTE[n % PALETTE.length];
+          return {label: x.name, data: x.values, borderColor: pie ? "transparent" : c, tension: 0.25, pointRadius: r.labels.length > 60 ? 0 : 2,
+                  fill: s.kind === "area", spanGaps: true, stack: s.stacked ? "s" : undefined,
+                  backgroundColor: pie ? r.labels.map(function (_, k) { return dim(PALETTE[k % PALETTE.length], k); }) : (s.kind === "area" ? c + "55" : r.labels.map(function (_, k) { return dim(c, k); }))};
+        })};
+        var type = pie ? "pie" : s.kind === "area" ? "line" : s.kind;
+        if (chart && chart.config.type === type && chart.__epoch === themeEpoch) { chart.data = data; chart.update("none"); return; }
+        if (chart) chart.destroy();
+        chart = new Chart(cv, {type: type, data: data, options: {responsive: true, maintainAspectRatio: false, animation: false,
+          plugins: {legend: {display: pie || r.series.length > 1, position: "bottom", labels: {boxWidth: 12}}},
+          scales: pie ? {} : {x: {stacked: !!s.stacked, ticks: {maxRotation: isTime ? 0 : 45, autoSkip: isTime || r.labels.length > 30}}, y: {stacked: !!s.stacked, beginAtZero: true}},
+          onClick: function (evt, els) {
+            var cur = spec(i); if (!els.length || C.cross_filter === false || !cur.x) return;
+            var k = chart.__keys[els[0].index];
+            if (T[cur.x] === "time") {  // a time bucket narrows the date range to it
+              if (cur.x !== C.time_column) return;
+              var b = cur.bucket || "day";
+              S.from = new Date(k).toISOString().slice(0, 10); S.to = new Date(nextT(k, b) - 86400000).toISOString().slice(0, 10);
+              if (b === "hour") S.to = S.from;
+              refresh();
+            } else toggleValue(cur.x, String(k));
+          },
+          onHover: function (evt, els) { evt.native.target.style.cursor = els.length && C.cross_filter !== false ? "pointer" : "default"; }}});
+        chart.__keys = r.keys; chart.__epoch = themeEpoch;
+      });
+      if (chart) chart.__keys = r.keys;
+    }
+    function drawMap(s, idx) {
+      if (!s.lat || !s.lon) { body.innerHTML = '<div class="dempty">Map tiles need lat and lon columns.</div>'; return; }
+      mapLib().then(function () {
+        var L = window.L;
+        if (!map) { body.innerHTML = ""; var d = el("div", "dmap"); body.appendChild(d); map = L.map(d, {scrollWheelZoom: false}); L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 18, attribution: "&copy; OpenStreetMap"}).addTo(map); }
+        if (layer) layer.remove();
+        layer = L.featureGroup(); var colors = {}, nc = 0, shown = 0, rows = [];
+        var popupCols = s.columns && s.columns.length ? s.columns : [];
+        idx.slice(0, Number(s.limit) || 5000).forEach(function (n) {
+          var la = Number(cell(n, s.lat)), lo = Number(cell(n, s.lon)); if (isNaN(la) || isNaN(lo)) return;
+          var g = s.group ? key(cell(n, s.group)) : "", c = s.group ? (colors[g] = colors[g] || PALETTE[nc++ % PALETTE.length]) : PALETTE[0];
+          var m = L.circleMarker([la, lo], {radius: 5, color: c, fillColor: c, fillOpacity: 0.7, weight: 1});
+          if (popupCols.length) m.bindPopup(popupCols.map(function (pc) { return "<b>" + esc(pc) + "</b>: " + esc(cell(n, pc) == null ? "" : cell(n, pc)); }).join("<br>"));
+          m.addTo(layer); shown++; rows.push([la, lo, g]);
+        });
+        layer.addTo(map);
+        if (shown) map.fitBounds(layer.getBounds().pad(0.1), {maxZoom: 10}); else map.setView([20, 0], 2);
+        last = {head: [s.lat, s.lon, s.group || ""], rows: rows};
+      });
+    }
+    rebuild();
+    return {render: render, rebuild: rebuild};
+  }
+
+  // charts take their text and grid colors from the theme: redraw them when it changes
+  var themeEpoch = 0;
+  new MutationObserver(function () { themeEpoch++; refresh(); }).observe(document.documentElement, {attributes: true, attributeFilter: ["data-theme"]});
+  if (window.matchMedia) window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", function () { themeEpoch++; refresh(); });
+  function refresh() {
+    save();
+    filterUi.forEach(function (f) { f(); });
+    drawChips();
+    tiles.forEach(function (t) { t.render(); });
+  }
+  buildFilters();
+  C.tiles.forEach(function (_, i) { tiles.push(makeTile(i)); });
+  refresh();
+  window.addEventListener("popstate", function () { location.reload(); });
+})();
+"""
 
 
 CHART_HELPERS_JS = r"""// field paths: "created_at", "user.login", "labels.name" (an array of objects gives each value)

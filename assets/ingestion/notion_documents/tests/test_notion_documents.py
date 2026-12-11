@@ -49,6 +49,10 @@ def _materialize(component):
     return dg.materialize([asset_def], resources={"io_manager": dg.InMemoryIOManager()})
 
 
+def _database(db_id):
+    return {"object": "database", "id": db_id, "data_sources": [{"id": db_id, "name": "Default"}]}
+
+
 def _route_requests(monkeypatch, mod, *, db_pages=None, blocks_children=None, pages_by_id=None,
                      db_has_more_sequence=None, blocks_has_more_sequence=None):
     """Wires fake_post (database query) + fake_get (block children / page retrieve) by
@@ -58,10 +62,10 @@ def _route_requests(monkeypatch, mod, *, db_pages=None, blocks_children=None, pa
     pages_by_id = pages_by_id or {}
 
     def fake_post(url, json=None, headers=None, timeout=None):
-        assert "/databases/" in url and url.endswith("/query")
+        assert "/data_sources/" in url and url.endswith("/query")
         assert headers["Authorization"] == "Bearer test-key-123"
         assert headers["Notion-Version"] == mod.NOTION_VERSION
-        db_id = url.split("/databases/")[1].split("/query")[0]
+        db_id = url.split("/data_sources/")[1].split("/query")[0]
         return FakeResponse(json_body={
             "results": db_pages.get(db_id, []),
             "has_more": False,
@@ -70,6 +74,8 @@ def _route_requests(monkeypatch, mod, *, db_pages=None, blocks_children=None, pa
 
     def fake_get(url, params=None, headers=None, timeout=None):
         assert headers["Authorization"] == "Bearer test-key-123"
+        if "/databases/" in url:  # GET /databases/{id}: its data sources (one per database here, same id)
+            return FakeResponse(json_body=_database(url.split("/databases/")[1]))
         if "/blocks/" in url and url.endswith("/children"):
             block_id = url.split("/blocks/")[1].split("/children")[0]
             children = blocks_children.get(block_id, [])
@@ -146,6 +152,8 @@ def test_database_mode_paginates_block_children(mod, monkeypatch):
     calls = {"n": 0}
 
     def fake_get(url, params=None, headers=None, timeout=None):
+        if "/databases/" in url:
+            return FakeResponse(json_body=_database("db-1"))
         assert "/blocks/page-1/children" in url
         calls["n"] += 1
         if params.get("start_cursor") is None:
@@ -186,6 +194,8 @@ def test_database_mode_paginates_database_query(mod, monkeypatch):
         return FakeResponse(json_body={"results": [page_b], "has_more": False, "next_cursor": None})
 
     def fake_get(url, params=None, headers=None, timeout=None):
+        if "/databases/" in url:
+            return FakeResponse(json_body=_database("db-1"))
         return FakeResponse(json_body={"results": [], "has_more": False, "next_cursor": None})
 
     install_fake_requests(monkeypatch, mod, post=fake_post, get=fake_get)
@@ -329,10 +339,12 @@ def test_page_tree_mode_recurses_into_child_database_when_enabled(mod, monkeypat
     child_db_block = {"object": "block", "id": "child-db-1", "type": "child_database", "has_children": False, "child_database": {"title": "Linked DB"}}
 
     def fake_post(url, json=None, headers=None, timeout=None):
-        assert "/databases/child-db-1/query" in url
+        assert "/data_sources/child-db-1/query" in url
         return FakeResponse(json_body={"results": [db_page], "has_more": False, "next_cursor": None})
 
     def fake_get(url, params=None, headers=None, timeout=None):
+        if "/databases/child-db-1" in url:
+            return FakeResponse(json_body=_database("child-db-1"))
         if "/blocks/root-page/children" in url:
             return FakeResponse(json_body={"results": [child_db_block], "has_more": False, "next_cursor": None})
         if "/blocks/db-page-1/children" in url:
@@ -525,3 +537,39 @@ def test_extract_title_finds_the_title_typed_property(mod):
     assert mod._extract_title(props) == "Hello World"
     assert mod._extract_title(None) == ""
     assert mod._extract_title({}) == ""
+
+
+def test_database_with_several_data_sources_reads_them_all(mod, monkeypatch):
+    seen = []
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        ds = url.split("/data_sources/")[1].split("/query")[0]
+        seen.append(ds)
+        return FakeResponse(json_body={"results": [notion_page_obj(f"page-{ds}", title=ds)], "has_more": False, "next_cursor": None})
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        if url.endswith("/databases/db-1"):
+            return FakeResponse(json_body={"object": "database", "id": "db-1", "data_sources": [{"id": "ds-a"}, {"id": "ds-b"}]})
+        return FakeResponse(json_body={"results": [], "has_more": False, "next_cursor": None})
+
+    install_fake_requests(monkeypatch, mod, post=fake_post, get=fake_get)
+    fake_pipeline = install_fake_dlt(monkeypatch, mod)
+    assert _materialize(_build_component(mod, rate_limit_delay=0)).success
+    assert seen == ["ds-a", "ds-b"]
+    assert {r["doc_id"] for r in fake_pipeline.run_calls[-1][0]} == {"page-ds-a", "page-ds-b"}
+
+
+def test_notion_error_message_is_in_the_exception(mod, monkeypatch):
+    import requests
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        return FakeResponse(json_body={"object": "error", "code": "object_not_found",
+                                       "message": "Could not find database with ID: db-1. Make sure the relevant pages and databases are shared with your integration."},
+                            status_code=404)
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        return FakeResponse(json_body={"object": "error", "code": "object_not_found", "message": "nope"}, status_code=404)
+
+    install_fake_requests(monkeypatch, mod, post=fake_post, get=fake_get)
+    with pytest.raises(requests.HTTPError, match="shared with your integration"):
+        mod._query_database_pages("db-1", {"Authorization": "Bearer x"})

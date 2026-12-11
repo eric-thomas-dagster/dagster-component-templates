@@ -584,7 +584,8 @@ class DashboardTile(dg.Model):
     stacked: bool = Field(default=False, description="bar/area: stack the series.")
     limit: Optional[int] = Field(default=None, description="Categories shown (25), table rows (100) or map points (5000).")
     sort: Optional[Literal["asc", "desc"]] = Field(default=None, description="Category / table order (default: biggest first).")
-    sort_by: Optional[str] = Field(default=None, description="table without x: column to sort raw rows by.")
+    sort_by: Optional[str] = Field(default=None, description="table without x: column to sort raw rows by, highest / newest first "
+                                                             "(sort: asc for oldest first).")
     columns: Optional[List[str]] = Field(default=None, description="table: columns to show; map: columns in each point's popup.")
     format: Optional[Literal["number", "compact", "percent", "currency", "duration"]] = Field(
         default=None, description="How numbers read: percent expects a ratio (0.42), duration expects seconds.")
@@ -4814,3 +4815,15 @@ const ADAPTER = {
 };
 """,
 }
+
+
+def dashboard_preview_assets() -> Dict[str, str]:
+    """Files next to template.html.j2 that let a browser render a dashboard preview without Python (the DCC agent's preview):
+    dashboard.js (the page script) and dashboard_defaults.json (what model_dump fills in for the config, each tile and filter)."""
+    def defaults(model, skip=()):
+        return {k: (f.default.model_dump() if hasattr(f.default, "model_dump") else f.default)
+                for k, f in model.model_fields.items() if k not in skip and not f.is_required() and f.default is not None}
+    return {"dashboard.js": DASHBOARD_JS,
+            "dashboard_defaults.json": json.dumps({"config": defaults(DashboardConfig, ("tiles", "filters", "live")),
+                                                   "tile": defaults(DashboardTile), "filter": defaults(DashboardFilter)},
+                                                  indent=2, sort_keys=True) + "\n"}

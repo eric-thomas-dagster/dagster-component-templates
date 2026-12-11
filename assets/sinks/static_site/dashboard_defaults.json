@@ -1,0 +1,19 @@
+{
+  "config": {
+    "cross_filter": true,
+    "currency": "USD",
+    "max_rows": 200000
+  },
+  "filter": {},
+  "tile": {
+    "bucket": "day",
+    "donut": false,
+    "horizontal": false,
+    "invert": false,
+    "kind": "bar",
+    "stacked": false,
+    "totals": true,
+    "trend": false,
+    "width": 2
+  }
+}

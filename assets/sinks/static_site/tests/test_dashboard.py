@@ -256,3 +256,11 @@ def test_warehouse_adapters_speak_each_documented_protocol(mod, tmp_path):
 def test_warehouse_config_is_checked(mod, tmp_path, live, msg):
     with pytest.raises(ValueError, match=msg):
         _live(mod, tmp_path, live)
+
+
+def test_preview_assets_match_the_component(mod):
+    """dashboard.js and dashboard_defaults.json beside the template are what the DCC agent's browser preview loads.
+    Regenerate: for n, t in mod.dashboard_preview_assets().items(): (static_site dir / n).write_text(t, encoding='utf-8', newline='\\n')"""
+    here = Path(__file__).resolve().parents[1]
+    for name, text in mod.dashboard_preview_assets().items():
+        assert (here / name).read_text(encoding="utf-8") == text, f"{name} is stale; regenerate it from dashboard_preview_assets()"

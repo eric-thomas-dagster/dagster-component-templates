@@ -85,3 +85,56 @@ def test_component_schema_resolves_like_dg(mod):
     """`dg check defs` builds the component's YAML model through the components resolver, which rejects some pydantic
     field options (e.g. Field(ge=..)) that plain construction accepts. Building it here catches that before a deploy."""
     mod.StaticSiteComponent.model()
+
+
+ALL_KINDS = {
+    "line": {"x": "started_at"}, "bar": {"x": "job", "horizontal": True, "value2": "credits"}, "area": {"x": "started_at", "facet": "job"},
+    "pie": {"x": "job", "donut": True}, "scatter": {"x": "credits", "y": "credits"}, "bubble": {"x": "credits", "y": "credits", "size": "credits"},
+    "heatmap": {"x": "started_at", "bucket": "hour_of_day", "y": "started_at", "y_bucket": "weekday"}, "number": {}, "table": {},
+    "pivot": {"rows": ["job"], "cols": ["status"]}, "map": {"region": "job", "geojson": "us_states"}, "sankey": {"path": ["job", "status"]},
+    "graph": {"source": "job", "target": "status"}, "chord": {"source": "job", "target": "status"}, "tree": {"path": ["job"]},
+    "treemap": {"path": ["job", "status"]}, "sunburst": {"path": ["job"]}, "rose": {"x": "job"}, "polar": {"x": "job"},
+    "radar": {"columns": ["credits"]}, "gauge": {"value": "credits", "bands": [1, 2]}, "bullet": {"x": "job", "goal": 3},
+    "spiral": {"x": "started_at"}, "windrose": {"x": "credits"}, "venn": {"sets": ["ok", "ok"]}, "gantt": {"x": "started_at", "end": "started_at", "y": "job"},
+    "fan": {"x": "started_at", "value": "credits"}, "histogram": {"value": "credits"}, "density": {"value": "credits"}, "box": {"value": "credits"},
+    "violin": {"value": "credits", "x": "job"}, "candlestick": {"value": "credits"}, "stream": {"x": "started_at", "group": "job"},
+    "waterfall": {"x": "job"}, "funnel": {"x": "status"}, "waffle": {"x": "job"}, "marimekko": {"x": "job", "group": "status"},
+    "parallel": {"columns": ["credits", "job"]}, "arc": {"source": "job", "target": "status"}, "org": {"item": "run_id", "parent": "job"},
+}
+
+
+def test_every_kind_builds_and_the_page_draws_it(mod, tmp_path):
+    tiles = [dict(title=k, kind=k, tab="A" if n % 2 else "B", **kw) for n, (k, kw) in enumerate(ALL_KINDS.items())]
+    _dash(mod, tmp_path, tiles=tiles).write(_runs())
+    html, cfg, _ = _page(tmp_path)
+    assert {t["kind"] for t in cfg["tiles"]} == set(mod.DashboardTile.model_fields["kind"].annotation.__args__)
+    for k in ALL_KINDS:  # the page has a renderer for every kind it accepts
+        assert f'k === "{k}"' in html or f"{k}: 1" in html, k
+    assert "function drawTabs" in html and 'p.set("tab"' in html
+
+
+@pytest.mark.parametrize("tile, msg", [
+    ({"kind": "scatter", "x": "credits"}, "needs y"),
+    ({"kind": "sankey", "path": ["job"]}, "path"),
+    ({"kind": "treemap"}, "path"),
+    ({"kind": "pivot"}, "rows and/or cols"),
+    ({"kind": "venn", "sets": ["ok"]}, "2-3 sets"),
+    ({"kind": "gantt", "x": "started_at"}, "end, y"),
+    ({"kind": "candlestick"}, "open, high, low and close"),
+    ({"kind": "parallel", "columns": ["credits"]}, "two or more columns"),
+    ({"kind": "map", "map_style": "flows", "lat": "credits", "lon": "credits"}, "lat2"),
+    ({"kind": "map", "region": "job", "geojson": "http://x"}, "https"),
+    ({"kind": "fan", "x": "started_at", "value": "credits", "lower": "credits"}, "both lower and upper"),
+])
+def test_new_kinds_explain_what_they_need(mod, tmp_path, tile, msg):
+    with pytest.raises(ValueError, match=msg):
+        _dash(mod, tmp_path, tiles=[{"title": "t", **tile}])
+
+
+def test_columns_named_by_new_fields_are_sent(mod, tmp_path):
+    df = _runs().assign(dest="x", parent="y", lo=1.0, hi=2.0)
+    _dash(mod, tmp_path, tiles=[{"title": "o", "kind": "org", "item": "dest", "parent": "parent"},
+                                {"title": "f", "kind": "fan", "x": "started_at", "value": "credits", "lower": "lo", "upper": "hi"}]).write(df)
+    assert {"dest", "parent", "lo", "hi"} <= set(_page(tmp_path)[2]["columns"])
+    with pytest.raises(ValueError, match="not in the upstream rows"):
+        _dash(mod, tmp_path, tiles=[{"title": "s", "kind": "sankey", "path": ["job", "nope"]}]).write(_runs())

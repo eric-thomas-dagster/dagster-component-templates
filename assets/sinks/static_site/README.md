@@ -11,7 +11,7 @@ One component covers seven kinds of site, picked with `site_type`:
 | `landing` | A hero, stats, features, sections, testimonials, an FAQ, a call to action and an optional **sign-up / registration form**. | Camp registration, an event page, a product launch. |
 | `changelog` | Releases with typed changes (added / fixed / changed / removed / security), plus `feed.xml`. | Release notes built from merged PRs or a tickets table. |
 | `map` | Points on an interactive Leaflet + OpenStreetMap map, with a clickable side list. | Incidents, listings, store sites, shipwrecks. |
-| `dashboard` | A Superset-style dashboard: big-number, line, bar, area, pie, table and map **tiles** in a 4-column grid, a **filter bar** (date range with presets, multi-selects, numeric ranges, search), **cross-filtering** (click a bar, slice or table row), per-tile settings (type, x axis, period, split, measure) and CSV/PNG downloads. Every setting lives in the URL, so a link reopens the same view. All in the browser: no server. | Pipeline health, spend, KPIs, incident and listing explorers, anything one DataFrame describes. |
+| `dashboard` | A Superset-style dashboard: 40 tile kinds (numbers, line/bar/area/pie, pivot tables, scatter, heatmaps, histograms and box plots, sankey, network and chord, treemaps and sunbursts, gauges and bullets, Gantt, choropleth and flow maps, and more) in a 4-column grid with optional **tabs**, a **filter bar** (date range with presets, multi-selects, numeric ranges, search), **cross-filtering** (click a bar, slice or table row), per-tile settings (type, x axis, period, split, measure) and CSV/PNG downloads. Every setting lives in the URL, so a link reopens the same view. All in the browser: no server. | Pipeline health, spend, KPIs, incident and listing explorers, anything one DataFrame describes. |
 | `chat` | A chat page plus `api/ask.js`, a serverless function that either launches **one Dagster run per question** (`backend: dagster`) or answers **directly from the pgvector knowledge base in seconds** (`backend: direct`). Host it on Vercel. | An internal docs or data assistant whose every answer is a run you can open, with the same assets, evals and receipts as a Slack bot. |
 
 Content comes from two inputs; set at least one (a `chat` site needs neither, only a `chat` block):
@@ -231,15 +231,51 @@ attributes:
          sort_by: started_at, limit: 50, width: 4}
 ```
 
-- **Tiles:** `kind` is `number`, `line`, `bar`, `area`, `pie`, `table` or `map`.
-  - `x` is a time column (bucketed by `bucket`: hour, day, week or month, with empty periods shown) or a category (biggest first, `limit` 25).
+- **Every tile** takes these:
+  - `x` is a time column (bucketed by `bucket`: hour, day, week or month, with empty periods shown; or folded by `weekday`, `hour_of_day` or `month_of_year`) or a category (biggest first, `limit` 25).
   - `value` plus `agg` (`count`, `count_distinct`, `sum`, `avg`, `min`, `max`) is what's measured. With no `value`, rows are counted.
   - `group` splits into series (12 at most; the rest fold into "other").
   - `where` filters one tile, e.g. `{status: FAILURE}`.
   - `width` is in quarters of the page; `height` is `s`, `m` or `l`.
   - `format` is `number`, `compact`, `percent` (a ratio), `currency` or `duration` (seconds).
-  - A `table` without `x` lists raw rows (`columns`, `sort_by`); with `x` it's an aggregate.
-  - A `map` takes `lat`/`lon`, colors by `group` and shows `columns` in each popup.
+  - `tab` puts the tile on a tab (see below).
+- **Tile kinds** and the fields each needs:
+
+| Group | `kind` | Needs | Options |
+|---|---|---|---|
+| Basics | `number` | — | `trend` (sparkline), `subtitle` |
+| | `line`, `bar`, `area` | `x` | `stacked`; `horizontal` (bar); `value2` + `agg2` + `format2` for a **dual axis**; `facet` for **small multiples** |
+| | `pie` | `x` | `donut` |
+| | `table` | — | raw rows (`columns`, `sort_by`), or aggregated with `x` |
+| | `pivot` | `rows` and/or `cols` (lists) | `totals`; drag columns between Rows and Columns in the tile menu |
+| Relations | `scatter` | `x`, `y` | `group` colors points |
+| | `bubble` | `x`, `y`, `size` | |
+| | `heatmap` | `x`, `y` | `y_bucket`; e.g. `x: started_at, bucket: hour_of_day, y: started_at, y_bucket: weekday` |
+| | `parallel` (coordinates) | `columns` (2+) | `group` |
+| Distributions | `histogram`, `density` | `value` | `group`; `bins` or `bin_width`; clicking a bin sets a range filter |
+| | `box`, `violin` | `value` | `x` compares groups |
+| Time | `candlestick` | `value`, or `open`/`high`/`low`/`close` | per `bucket` |
+| | `stream` (stream graph) | `x` (time), `group` | |
+| | `fan` | `x` (time), `value` | 10/25/75/90th percentile bands, or your own `lower`/`upper` columns (a forecast) |
+| | `spiral` | a time `x` (or the dashboard's) | `cycle`: one turn per `day`, `week` or `year` |
+| | `gantt` | `x` (start), `end`, `y` (row) | `group`; a tape chart is a Gantt with rooms or resources as `y` |
+| Parts of a whole | `rose` (Nightingale), `polar` (radial bars), `waffle`, `waterfall`, `funnel` | `x` | `funnel` keeps the order in `columns` if given |
+| | `marimekko` | `x`, `group` | |
+| | `radar` | `x` (spokes) or `columns` (numeric spokes) | `group` = one shape per series |
+| | `gauge` | — | `bands`, `min`, `max`, `invert`; `group` for a multi-value gauge |
+| | `bullet` | — | `goal` or `goal_value`, `bands`, `invert` |
+| | `venn` | `sets` (2-3 true/false columns), or `x` (set) + `item` | |
+| | `windrose` | `x` (degrees or N/NNE/...) | `group` stacked, numeric `group` binned by `bands` |
+| Flows and networks | `sankey` | `path` (2+ stages) or `source` + `target` | |
+| | `graph` (network), `chord`, `arc` | `source`, `target` | |
+| Hierarchies | `tree`, `treemap`, `sunburst` | `path` (the levels) | |
+| | `org` (org chart) | `item`, `parent` | `y` as a subtitle |
+| Maps | `map` | `lat` + `lon`, or `region` | `map_style`: `points` (`size` gives a bubble map), `cluster`, `heat`, `choropleth` (`region` with `geojson`: `world`, `us_states` or an https URL; `geo_key`), `flows` (`lat2`/`lon2`) |
+
+- **Clicking filters.** Clicking a bar, slice, cell, node, region or row filters the other tiles. Clicking again clears the filter. The clicked tile keeps everything visible and dims what's left out.
+- **Tile menu (⋯).** Every tile can change its type and its fields from this menu, and offers CSV and PNG downloads.
+- **Tabs.** Give tiles a `tab: Name` and the page gets a tab bar. Tiles without a tab show on every tab, which suits a KPI row. Filters apply across tabs, and the open tab is saved in the URL.
+- **Libraries.** Chart.js draws the basic charts. ECharts draws the rest and Leaflet draws maps. Each loads from a CDN only when a tile uses it.
 - **Filters** default to a date range for time columns, a min/max for numbers and a multi-select (most common first, with search) for everything else. Set `type` to `select` or `search` to change that.
 - **The data** is the columns the tiles and filters use, plus up to 20 other short columns so tile settings can regroup by them. Long text is never sent. It's written into the page, so keep it under `max_rows` (200,000 by default). For more, aggregate upstream: one row per day per job with a `runs` column, charted with `value: runs`. Anyone who can open the page can read these rows.
 

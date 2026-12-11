@@ -791,7 +791,8 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                                                   "max_question_chars": ch.max_question_chars, "backend": ch.backend,
                                                   "feedback": bool(ch.backend == "direct" and ch.direct.receipts),
                                                   "charts": bool(ch.backend == "direct" and ch.direct.charts),
-                                                  "share": bool(ch.backend == "direct" and ch.direct.share_links)}}))
+                                                  "share": bool(ch.backend == "direct" and ch.direct.share_links)},
+                                         "chart_js": CHART_HELPERS_JS if (ch.backend == "direct" and ch.direct.charts) else ""}))
         else:  # map
             doc_points = doc.get("points") if isinstance(doc.get("points"), list) else []
             points = [p for p in (self._point(r) for r in recs + doc_points) if p]
@@ -1069,6 +1070,9 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 .pitem:hover{border-color:var(--accent)}.pitem h3{font-size:15.5px;margin:0 0 3px}.pitem p{margin:0;font-size:13.5px;color:var(--muted)}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--accent);margin-right:6px}
 .charts figure.chart{margin:12px 0 4px;padding:10px;background:var(--surface);border:1px solid var(--border);border-radius:10px;max-width:640px}
+.chartctl{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:8px;font-size:12.5px;color:var(--muted)}.chartctl label{display:inline-flex;gap:4px;align-items:center}
+.chartctl select,.chartctl input[type=date]{width:auto;padding:2px 6px;border:1px solid var(--border);border-radius:7px;background:var(--bg);color:var(--text);font:inherit;font-size:12.5px}
+.chartctl button{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:7px;padding:2px 9px;cursor:pointer;font:inherit;font-size:12.5px}.chartctl button:hover{border-color:var(--accent)}.chartctl [hidden]{display:none}
 .rate{display:inline-flex;gap:4px;margin-left:10px;vertical-align:middle}.rate button{background:transparent;border:1px solid var(--border);border-radius:8px;padding:0 7px;cursor:pointer;font-size:13px;line-height:1.6;opacity:.75}.rate button:hover{opacity:1}.rate button.on{border-color:var(--accent);background:var(--surface);opacity:1}
 .chatwrap{max-width:820px;margin:0 auto;padding:0 22px 40px;display:flex;flex-direction:column;min-height:calc(100vh - 170px)}
 .chatwrap .page-head{padding:40px 0 18px}.chatlog{flex:1;display:flex;flex-direction:column;gap:14px;padding:6px 0 20px}
@@ -1219,6 +1223,8 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
   <form class="askbar" id="askform"><textarea id="q" rows="1" maxlength="{{ chat.max_question_chars }}" placeholder="{{ chat.placeholder }}" aria-label="Your question"></textarea>
     <button class="btn" type="submit" id="askbtn">Ask</button></form>
   <script type="application/json" id="chatcfg">{{ chat|json }}</script>
+  {% if chart_js %}<script>window.ChartData = (function () { {{ chart_js|safe }}
+    return { bucketRecords: bucketRecords, categoryCounts: categoryCounts, fieldValues: fieldValues }; })();</script>{% endif %}
 </div>
 {% endif %}
 </main>
@@ -1351,16 +1357,78 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
     if (!chartLib) chartLib = new Promise(function (ok, bad) { var sc = document.createElement("script"); sc.src = "https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"; sc.onload = function () { ok(window.Chart); }; sc.onerror = bad; document.head.appendChild(sc); });
     return chartLib;
   }
+  // A chart can be reworked here without asking again: chart type, and when the answer sent its records, what is on
+  // the x axis, the period, the split, count or sum, and the date range. CSV and PNG download what is shown.
+  var palette = ["#4f43dd", "#e2603f", "#1f9d8b", "#d4a017", "#8e44ad", "#2c7be5", "#c0392b", "#7f8c8d", "#16a085", "#e67e22", "#34495e", "#95a5a6"];
+  function chartFile(spec, ext) { return ((spec.title || "chart").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "chart") + "." + ext; }
+  function download(name, href) { var a = document.createElement("a"); a.href = href; a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
   function drawChart(where, spec) {
     var box = document.createElement("figure"); box.className = "chart"; var cv = document.createElement("canvas"); box.appendChild(cv); where.appendChild(box);
-    var palette = ["#4f43dd", "#e2603f", "#1f9d8b", "#d4a017", "#8e44ad", "#2c7be5", "#c0392b", "#7f8c8d"];
-    loadChartLib().then(function (Chart) {
+    var chart = null, D = window.ChartData, data = D && spec.data && spec.data.records ? spec.data : null;
+    function paint(Chart) {
       var pie = spec.kind === "pie";
-      new Chart(cv, {type: pie ? "pie" : (spec.kind === "area" ? "line" : spec.kind), data: {labels: spec.labels, datasets: spec.series.map(function (s, i) {
+      if (chart) chart.destroy();
+      chart = new Chart(cv, {type: pie ? "pie" : (spec.kind === "area" ? "line" : spec.kind), data: {labels: spec.labels, datasets: spec.series.map(function (s, i) {
         var c = palette[i % palette.length]; return {label: s.name, data: s.values, borderColor: c, backgroundColor: pie ? palette : (spec.kind === "area" ? c + "55" : c), fill: spec.kind === "area", tension: 0.2};
-      })}, options: {responsive: true, plugins: {title: {display: !!spec.title, text: spec.title}, legend: {display: pie || spec.series.length > 1}},
+      })}, options: {responsive: true, animation: false, plugins: {title: {display: !!spec.title, text: spec.title}, legend: {display: pie || spec.series.length > 1}},
         scales: pie ? {} : {x: {title: {display: !!spec.x_label, text: spec.x_label}}, y: {beginAtZero: true, title: {display: !!spec.y_label, text: spec.y_label}}}}});
-    }).catch(function () { box.textContent = "Couldn't load the chart library."; });
+    }
+    function opt(sel, value, text, on) { var o = document.createElement("option"); o.value = value; o.textContent = text; if (on) o.selected = true; sel.appendChild(o); return o; }
+    function control(bar, label, el) { var l = document.createElement("label"); l.textContent = label + " "; l.appendChild(el); bar.appendChild(l); return l; }
+    function controls(Chart) {
+      var bar = document.createElement("div"); bar.className = "chartctl"; box.appendChild(bar);
+      var kind = document.createElement("select");
+      ["line", "bar", "area", "pie"].forEach(function (k) { opt(kind, k, k, k === spec.kind); });
+      control(bar, "Type", kind);
+      kind.addEventListener("change", function () { spec.kind = kind.value; paint(Chart); });
+      if (data) {
+        var v = data.view, f = data.fields;
+        var x = document.createElement("select"), period = document.createElement("select"), split = document.createElement("select");
+        var measure = document.createElement("select"), from = document.createElement("input"), to = document.createElement("input");
+        f.time.forEach(function (n) { opt(x, "t:" + n, n + " (over time)", v.x_time && v.x === n); });
+        f.category.forEach(function (n) { opt(x, "c:" + n, n, !v.x_time && v.x === n); });
+        ["hour", "day", "week", "month"].forEach(function (b) { opt(period, b, b, v.bucket === b); });
+        opt(split, "", "nothing", !v.group); f.category.forEach(function (n) { opt(split, n, n, v.group === n); });
+        opt(measure, "", "count", !v.value); f.number.forEach(function (n) { opt(measure, n, "sum of " + n, v.value === n); });
+        from.type = to.type = "date"; from.value = String(v.from || "").slice(0, 10); to.value = String(v.to || "").slice(0, 10);
+        control(bar, "X", x); var lp = control(bar, "Per", period); control(bar, "Split by", split);
+        var lm = control(bar, "Measure", measure); var lf = control(bar, "From", from), lt = control(bar, "To", to);
+        if (!f.number.length) lm.hidden = true;
+        var rangeField = v.x_time ? v.x : (f.time[0] || "");  // the date range applies to the last time field on the x axis
+        var sync = function () { lp.hidden = !v.x_time; lf.hidden = lt.hidden = !rangeField; };
+        sync();
+        var redo = function () {
+          v.x_time = x.value.charAt(0) === "t"; v.x = x.value.slice(2); v.bucket = period.value; v.group = split.value === v.x ? "" : split.value;
+          v.value = measure.value; v.from = from.value; v.to = to.value ? to.value + "T23:59:59Z" : "";
+          if (v.x_time) rangeField = v.x;
+          var lo = v.from ? new Date(v.from).getTime() : null, hi = v.to ? new Date(v.to).getTime() : null;
+          var recs = v.x_time || !rangeField || (lo === null && hi === null) ? data.records : data.records.filter(function (r) {
+            var raw = D.fieldValues(r, rangeField)[0], t = new Date(typeof raw === "number" && raw < 1e12 ? raw * 1000 : raw).getTime();
+            return !isNaN(t) && (lo === null || t >= lo) && (hi === null || t <= hi);
+          });
+          var r = v.x_time ? D.bucketRecords(recs, v.x, v.group || null, v.bucket, v.value || null, null, v.from || null, v.to || null)
+                           : D.categoryCounts(recs, v.x, v.group || null, v.value || null, null);
+          spec.labels = r.labels; spec.series = r.series;
+          spec.x_label = v.x_time ? v.bucket : v.x; spec.y_label = v.value ? "sum of " + v.value : "count";
+          sync(); paint(Chart);
+        };
+        [x, period, split, measure, from, to].forEach(function (el) { el.addEventListener("change", redo); });
+      }
+      var csv = document.createElement("button"), png = document.createElement("button");
+      csv.type = png.type = "button"; csv.textContent = "CSV"; png.textContent = "PNG"; bar.appendChild(csv); bar.appendChild(png);
+      csv.addEventListener("click", function () {
+        var q = function (t) { t = String(t); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+        var rows = [[spec.x_label || "label"].concat(spec.series.map(function (s) { return s.name; }))].concat(
+          spec.labels.map(function (l, i) { return [l].concat(spec.series.map(function (s) { return s.values[i]; })); }));
+        download(chartFile(spec, "csv"), URL.createObjectURL(new Blob([rows.map(function (r) { return r.map(q).join(","); }).join("\n") + "\n"], {type: "text/csv"})));
+      });
+      png.addEventListener("click", function () {
+        var out = document.createElement("canvas"); out.width = cv.width; out.height = cv.height;
+        var g = out.getContext("2d"); g.fillStyle = getComputedStyle(box).backgroundColor || "#fff"; g.fillRect(0, 0, out.width, out.height); g.drawImage(cv, 0, 0);
+        download(chartFile(spec, "png"), out.toDataURL("image/png"));
+      });
+    }
+    loadChartLib().then(function (Chart) { paint(Chart); controls(Chart); }).catch(function () { box.textContent = "Couldn't load the chart library."; });
   }
   async function askDirect(q, bot, t0) {
     var r = await fetch(api, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({question: q, history: history.slice(-cfg.history_turns)})});
@@ -1831,60 +1899,12 @@ DIRECT_AGENT_SYSTEM_PROMPT = (
 )
 
 
-DIRECT_AGENT_JS = r"""// api/_agent.js -- written by the static_site component (chat backend direct, with agent tools). Claude's tool loop:
-// more pgvector knowledge bases, the bundled skill's reference files, read-only Dagster+ MCP tools, and charts the page draws.
-const { CFG, tableName } = require("./_kb.js");
-
-const MAX_RESULT_CHARS = 20000;
-const clip = (t) => (t.length > MAX_RESULT_CHARS ? t.slice(0, MAX_RESULT_CHARS) + "\n…(truncated)" : t);
-
-let SKILL = null;
-function skill() {
-  if (!SKILL && CFG.skill) SKILL = require("./_skill.json");
-  return SKILL;
-}
-
-// ---- Dagster+ MCP (read-only), connected once per warm function instance
-const READ_PREFIX = /^(list|get|search|describe|find|query|count|fetch|show|read)[_-]/i;
-const WRITE_WORDS = /(launch|cancel|terminate|delete|wipe|remove|update|create|set|start|stop|trigger|materiali[sz]e|reexecute|re_execute|backfill|edit|write|pause|resume|enable|disable|add|report)/i;
-function globMatch(name, pat) {
-  const re = new RegExp("^" + pat.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".") + "$");
-  return re.test(name);
-}
-function readOnly(tool, srv) {
-  if (!srv.read_only) return true;
-  if (WRITE_WORDS.test(tool.name) && !READ_PREFIX.test(tool.name)) return false;
-  if (tool.annotations && tool.annotations.readOnlyHint === true) return true;
-  return READ_PREFIX.test(tool.name) || (srv.allow || []).some((p) => globMatch(tool.name, p));
-}
-function expandHeaders(headers) {  // "${ENV_VAR}" -> its value on the host, at request time
-  const out = {};
-  for (const [k, v] of Object.entries(headers || {})) {
-    out[k] = String(v).replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, name) => {
-      if (!process.env[name]) throw new Error(`${name} is not set on the host`);
-      return process.env[name];
-    });
-  }
-  return out;
-}
-const mcpConns = new Map();  // server name -> {client, byName}, connected once per warm function instance
-async function connectMcp(srv) {
-  if (mcpConns.has(srv.name)) return mcpConns.get(srv.name);
-  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
-  const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
-  const transport = new StreamableHTTPClientTransport(new URL(srv.url), { requestInit: { headers: expandHeaders(srv.headers) } });
-  const client = new Client({ name: "static-site-chat", version: "1.0.0" });
-  await client.connect(transport);
-  const { tools } = await client.listTools();
-  const exposed = tools.filter((t) => readOnly(t, srv));
-  const conn = { client, byName: new Map(exposed.map((t) => [(srv.name + "__" + t.name.replace(/[^A-Za-z0-9_-]/g, "_")).slice(0, 64), t])) };
-  mcpConns.set(srv.name, conn);
-  return conn;
-}
-
-// ---- charts: records -> zero-filled buckets, the same idea as report_tools_server's make_chart
-// field paths: "created_at", "user.login", "labels.name" (an array of objects gives each value)
+CHART_HELPERS_JS = r"""// field paths: "created_at", "user.login", "labels.name" (an array of objects gives each value)
 function fieldValues(r, path) {
+  if (r && typeof r === "object" && !Array.isArray(r) && Object.prototype.hasOwnProperty.call(r, path)) {
+    const v = r[path];  // a flat "job.name" key, as in the trimmed records the page gets
+    return (Array.isArray(v) ? v : [v]).filter((x) => x !== undefined && x !== null && x !== "");
+  }
   let vals = [r];
   for (const k of String(path).split(".")) {
     vals = vals.flatMap((v) => (v == null ? [] : Array.isArray(v) ? v.map((x) => x && x[k]) : [v[k]]));
@@ -1962,6 +1982,104 @@ function categoryCounts(records, categoryField, groupField, valueField, where, l
   return { labels, series: [...groups].map((g) => ({ name: g, values: labels.map((c) => cats.get(c).get(g) || 0) })) };
 }
 
+// ---- what the page gets with a chart: the charted records, trimmed to the fields worth regrouping by
+const MAX_CHART_DATA_BYTES = 150000;
+function fieldStats(records) {
+  const stats = new Map();
+  const note = (p, v) => {
+    if (v === null || v === undefined || v === "" || typeof v === "object") return;
+    let s = stats.get(p); if (!s) stats.set(p, (s = { values: new Set(), n: 0, time: 0, num: 0, long: 0 }));
+    s.n++; if (s.values.size <= 200) s.values.add(String(v));
+    if (typeof v === "number") s.num++;
+    if (typeof v === "string" && v.length > 80) s.long++;
+    if ((typeof v === "string" && /^\d{4}-\d\d-\d\d/.test(v)) || (typeof v === "number" && v > 1e8 && /time|date|_at$|At$/.test(p))) s.time++;
+  };
+  for (const r of records.slice(0, 300)) for (const [k, v] of Object.entries(r)) {
+    if (Array.isArray(v)) v.slice(0, 20).forEach((x) => (x && typeof x === "object" ? Object.entries(x).forEach(([k2, v2]) => note(`${k}.${k2}`, v2)) : note(k, x)));
+    else if (v && typeof v === "object") Object.entries(v).forEach(([k2, v2]) => note(`${k}.${k2}`, v2));
+    else note(k, v);
+  }
+  return stats;
+}
+function chartData(records, view) {
+  if (!records.length || records.length > 20000) return null;
+  const stats = fieldStats(records), seen = Math.min(records.length, 300);
+  const time = [], category = [], number = [];
+  for (const [p, s] of stats) {
+    if (s.time >= s.n * 0.8) time.push(p);
+    else if (s.num >= s.n * 0.8) { if (!/(^|[._])(id|number|[a-z]*_id|[a-z]*Id)$/.test(p) && s.values.size > 1) number.push(p); }
+    else if (!s.long && s.values.size >= 2 && s.values.size <= 200 && s.n >= seen * 0.1) category.push(p);  // many values fold into "other"
+  }
+  const used = [view.x, view.group, view.value].filter(Boolean);
+  const pick = (list, n) => used.filter((f) => list.includes(f)).concat(list.filter((f) => !used.includes(f))).slice(0, n);
+  let fields = { time: pick(time, 4), category: pick(category, 10), number: pick(number, 4) };
+  for (const f of used) if (![...fields.time, ...fields.category, ...fields.number].includes(f)) (view.x_time && f === view.x ? fields.time : fields.category).push(f);
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const keys = [...fields.time, ...fields.category, ...fields.number];
+    const slim = records.map((r) => { const o = {}; for (const k of keys) { const v = fieldValues(r, k); if (v.length) o[k] = v.length > 1 ? v : v[0]; } return o; });
+    const data = { records: slim, fields, view };
+    if (JSON.stringify(data).length <= MAX_CHART_DATA_BYTES) return data;
+    const keep = (list, n) => list.filter((f) => used.includes(f)).concat(list.filter((f) => !used.includes(f)).slice(0, n));
+    fields = { time: keep(fields.time, 1 - Math.min(attempt, 1)), category: keep(fields.category, [5, 2, 0, 0][attempt]), number: keep(fields.number, [2, 0, 0, 0][attempt]) };
+  }
+  return null;
+}
+"""
+
+
+DIRECT_AGENT_JS = r"""// api/_agent.js -- written by the static_site component (chat backend direct, with agent tools). Claude's tool loop:
+// more pgvector knowledge bases, the bundled skill's reference files, read-only Dagster+ MCP tools, and charts the page draws.
+const { CFG, tableName } = require("./_kb.js");
+
+const MAX_RESULT_CHARS = 20000;
+const clip = (t) => (t.length > MAX_RESULT_CHARS ? t.slice(0, MAX_RESULT_CHARS) + "\n…(truncated)" : t);
+
+let SKILL = null;
+function skill() {
+  if (!SKILL && CFG.skill) SKILL = require("./_skill.json");
+  return SKILL;
+}
+
+// ---- Dagster+ MCP (read-only), connected once per warm function instance
+const READ_PREFIX = /^(list|get|search|describe|find|query|count|fetch|show|read)[_-]/i;
+const WRITE_WORDS = /(launch|cancel|terminate|delete|wipe|remove|update|create|set|start|stop|trigger|materiali[sz]e|reexecute|re_execute|backfill|edit|write|pause|resume|enable|disable|add|report)/i;
+function globMatch(name, pat) {
+  const re = new RegExp("^" + pat.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".") + "$");
+  return re.test(name);
+}
+function readOnly(tool, srv) {
+  if (!srv.read_only) return true;
+  if (WRITE_WORDS.test(tool.name) && !READ_PREFIX.test(tool.name)) return false;
+  if (tool.annotations && tool.annotations.readOnlyHint === true) return true;
+  return READ_PREFIX.test(tool.name) || (srv.allow || []).some((p) => globMatch(tool.name, p));
+}
+function expandHeaders(headers) {  // "${ENV_VAR}" -> its value on the host, at request time
+  const out = {};
+  for (const [k, v] of Object.entries(headers || {})) {
+    out[k] = String(v).replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, name) => {
+      if (!process.env[name]) throw new Error(`${name} is not set on the host`);
+      return process.env[name];
+    });
+  }
+  return out;
+}
+const mcpConns = new Map();  // server name -> {client, byName}, connected once per warm function instance
+async function connectMcp(srv) {
+  if (mcpConns.has(srv.name)) return mcpConns.get(srv.name);
+  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+  const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
+  const transport = new StreamableHTTPClientTransport(new URL(srv.url), { requestInit: { headers: expandHeaders(srv.headers) } });
+  const client = new Client({ name: "static-site-chat", version: "1.0.0" });
+  await client.connect(transport);
+  const { tools } = await client.listTools();
+  const exposed = tools.filter((t) => readOnly(t, srv));
+  const conn = { client, byName: new Map(exposed.map((t) => [(srv.name + "__" + t.name.replace(/[^A-Za-z0-9_-]/g, "_")).slice(0, 64), t])) };
+  mcpConns.set(srv.name, conn);
+  return conn;
+}
+
+// ---- charts: records -> zero-filled buckets, the same idea as report_tools_server's make_chart
+/*CHART_HELPERS*/
 // ---- tool results kept in this request (r1, r2 ...), so charts read data without it passing through the model
 function parseRecords(text) {
   const docs = [];
@@ -2042,7 +2160,8 @@ function toolDefs(mcpTools) {
       "handle, for charts or counts over many records (\"issues over the last 6 months\", \"failed runs this month\"). Pages are " +
       "numbered (page_param, default page) or, if the tool returns a next cursor, followed by cursor (cursor_param). Stops at an " +
       "empty page, a repeat, or max_pages. Ask for the biggest page size the tool allows (e.g. perPage: 100) and filter in the " +
-      "arguments (dates, state) so fewer pages are needed.",
+      "arguments (dates, state) so fewer pages are needed. The records stay on the server (you see a count, the " +
+      "field names and the first record), so don't narrow the fields returned: the page lets people regroup the chart by any field.",
       input_schema: { type: "object", properties: {
         tool: { type: "string", description: "A live tool's name, e.g. github__list_issues." },
         arguments: { type: "object" }, page_param: { type: "string" }, cursor_param: { type: "string" },
@@ -2136,6 +2255,12 @@ async function run({ claude, embed, retrieve, recordReceipt, passages, question,
           const k = recordKey(rec); if (k !== null && seen.has(k)) continue; if (k !== null) seen.add(k); records.push(rec);
         }
       }
+      let data = null;
+      if (records && (input.time_field || input.category_field)) {
+        const view = { x: input.time_field || input.category_field, x_time: !!input.time_field, bucket: input.bucket || "day",
+                       group: input.group_field || "", value: input.value_field || "", from: input.from || "", to: input.to || "" };
+        try { data = chartData(records.filter((r) => r && matches(r, input.where)), view); } catch (e) { data = null; }
+      }
       if (records && input.time_field) {
         ({ labels, series } = bucketRecords(records, input.time_field, input.group_field, input.bucket || "day", input.value_field, input.where, input.from, input.to));
       } else if (records && input.category_field) {
@@ -2146,7 +2271,7 @@ async function run({ claude, embed, retrieve, recordReceipt, passages, question,
       if (!labels.length || !series.length) return { error: true, text: "No data to chart: no records had that field. " +
         (records && records.length ? `Fields available: ${fieldList(records)}` : "Pass results, or labels + series.") };
       send({ type: "chart", spec: { kind: input.kind || "line", title: String(input.title || ""), x_label: input.x_label || "",
-                                    y_label: input.y_label || "", labels, series } });
+                                    y_label: input.y_label || "", labels, series, ...(data ? { data } : {}) } });
       return { text: `Chart drawn under the answer (${series.length} series, ${labels.length} points: ` +
                      series.map((s) => `${s.name} total ${s.values.reduce((a, b) => a + (Number(b) || 0), 0)}`).join("; ") + ")." };
     }
@@ -2191,8 +2316,9 @@ async function run({ claude, embed, retrieve, recordReceipt, passages, question,
   return { model, receipts, tools: used };
 }
 
-module.exports = { run, bucketRecords, categoryCounts, parseRecords, findCursor, fieldValues, readOnly, connectMcp, expandHeaders };
+module.exports = { run, bucketRecords, categoryCounts, chartData, parseRecords, findCursor, fieldValues, readOnly, connectMcp, expandHeaders };
 """
+DIRECT_AGENT_JS = DIRECT_AGENT_JS.replace("/*CHART_HELPERS*/\n", CHART_HELPERS_JS)
 
 
 DIRECT_SHARE_JS = r"""// api/share.js -- written by the static_site component (site_type: chat, backend: direct, share_links).

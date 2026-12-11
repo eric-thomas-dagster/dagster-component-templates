@@ -25,7 +25,8 @@ reference) on 2026-11-11:
     pdf/audio/file/embed/bookmark (captions/URLs), equation, synced_block,
     link_to_page/link_preview, table_of_contents, breadcrumb, meeting_notes,
     unsupported.
-  - `POST /v1/databases/{database_id}/query`: paginated the same way
+  - `GET /v1/databases/{database_id}` lists its data sources; `POST /v1/data_sources/{id}/query`
+    (Notion-Version 2025-09-03+) returns their pages, paginated the same way
     (`start_cursor`/`has_more`/`next_cursor`); returns full Page objects
     (`id`, `url`, `last_edited_time`, `properties`) for every page in the
     database -- the same shape `GET /v1/pages/{page_id}` returns, so no extra
@@ -170,34 +171,59 @@ def _block_to_markdown(block: Dict[str, Any]) -> Optional[str]:
     return text
 
 
-def _query_database_pages(database_id: str, headers: Dict[str, str], page_size: int = 100) -> List[Dict[str, Any]]:
-    """POST /v1/databases/{id}/query, paginated via start_cursor/has_more/next_cursor.
-    Returns every page object in the database -- full Page objects (id/url/
-    last_edited_time/properties), same shape GET /v1/pages/{id} returns."""
+def _check(resp: "requests.Response") -> None:
+    """raise_for_status, with Notion's own error code and message in the exception (they say what's wrong)."""
+    if resp.status_code >= 400:
+        try:
+            j = resp.json()
+            detail = f"{j.get('code')}: {j.get('message')}"
+        except Exception:
+            detail = str(getattr(resp, "text", ""))[:300]
+        raise requests.HTTPError(f"{resp.status_code} from Notion {getattr(resp, 'url', '')}: {detail}", response=resp)
+
+
+def _query_pages(url: str, headers: Dict[str, str], page_size: int) -> List[Dict[str, Any]]:
+    """POST a Notion query endpoint, paginated via start_cursor/has_more/next_cursor."""
     pages: List[Dict[str, Any]] = []
     start_cursor: Optional[str] = None
     while True:
         body: Dict[str, Any] = {"page_size": page_size}
         if start_cursor:
             body["start_cursor"] = start_cursor
-        resp = requests.post(
-            f"{NOTION_BASE_URL}/databases/{database_id}/query",
-            json=body, headers=headers, timeout=60,
-        )
-        resp.raise_for_status()
+        resp = requests.post(url, json=body, headers=headers, timeout=60)
+        _check(resp)
         data = resp.json()
         pages.extend(data.get("results") or [])
-        if not data.get("has_more"):
-            break
         start_cursor = data.get("next_cursor")
-        if not start_cursor:
+        if not data.get("has_more") or not start_cursor:
             break
+    return pages
+
+
+def _query_database_pages(database_id: str, headers: Dict[str, str], page_size: int = 100) -> List[Dict[str, Any]]:
+    """Every page in a database -- full Page objects (id/url/last_edited_time/properties), the same shape
+    GET /v1/pages/{id} returns.
+
+    Since Notion-Version 2025-09-03 a database holds one or more data sources and is queried through
+    POST /v1/data_sources/{id}/query (POST /v1/databases/{id}/query is gone). GET /v1/databases/{id} lists
+    them. An ID that is itself a data source (copied from a data source's own link) is queried directly."""
+    resp = requests.get(f"{NOTION_BASE_URL}/databases/{database_id}", headers=headers, timeout=60)
+    if resp.status_code in (400, 404):
+        direct = requests.post(f"{NOTION_BASE_URL}/data_sources/{database_id}/query", json={"page_size": 1},
+                               headers=headers, timeout=60)
+        if direct.status_code < 400:
+            return _query_pages(f"{NOTION_BASE_URL}/data_sources/{database_id}/query", headers, page_size)
+    _check(resp)
+    pages: List[Dict[str, Any]] = []
+    for ds in resp.json().get("data_sources") or []:
+        if ds.get("id"):
+            pages.extend(_query_pages(f"{NOTION_BASE_URL}/data_sources/{ds['id']}/query", headers, page_size))
     return pages
 
 
 def _get_page(page_id: str, headers: Dict[str, str]) -> Dict[str, Any]:
     resp = requests.get(f"{NOTION_BASE_URL}/pages/{page_id}", headers=headers, timeout=60)
-    resp.raise_for_status()
+    _check(resp)
     return resp.json()
 
 
@@ -215,7 +241,7 @@ def _get_block_children(block_id: str, headers: Dict[str, str], page_size: int =
             f"{NOTION_BASE_URL}/blocks/{block_id}/children",
             params=params, headers=headers, timeout=60,
         )
-        resp.raise_for_status()
+        _check(resp)
         data = resp.json()
         children.extend(data.get("results") or [])
         if not data.get("has_more"):

@@ -642,3 +642,11 @@ def test_every_function_answers_the_same_on_every_function_host(mod, tmp_path):
     assert got["results"][2]["vercel"]["body"]["run_url"].endswith("/runs/abcd1234-0000")
     assert got["results"][6]["vercel"]["body"]["path"].endswith("/stripe_charges/defs.yaml")
     assert "from-cf-binding" in got["tokens"]  # on Cloudflare the token comes from the env binding
+
+
+def test_asset_page_leads_with_row_counts_and_hides_previews(mod, tmp_path):
+    site = _site(mod, tmp_path)
+    site.write()
+    page = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
+    assert page.index("Row count per sync") < page.index("<h2>Recent runs</h2>")
+    assert "function shownMeta" in page and "shown.map(" in page

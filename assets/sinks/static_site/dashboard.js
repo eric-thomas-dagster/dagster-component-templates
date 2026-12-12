@@ -49,7 +49,7 @@
     if (!S.from && !S.to && C.default_range) p.set("from", "");
     Object.keys(S.tiles).forEach(function (i) { var o = S.tiles[i]; Object.keys(o).forEach(function (k) { if (o[k] !== undefined && o[k] !== null) p.set("t" + i + "." + k, o[k]); }); });
     var qs = p.toString();
-    history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
+    try { history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash); } catch (e) {}  // sandboxed previews (srcdoc iframes) refuse URL changes
   }
   // A link into the workbook page (site_type pages / dashboard.workbook_url) that opens the rows these filters (and a
   // tile's where) select. The workbook reads its view from #v=<base64 JSON>; q holds its filters.

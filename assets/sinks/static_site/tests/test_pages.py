@@ -106,3 +106,11 @@ def test_workbook_links_carry_filters_before_click(mod):
         line = next(l for l in js.splitlines() if f"{var}.href = workbookHref(" in l)
         for e in ("mouseenter", "focus", "mousedown", "click"):
             assert f'"{e}"' in line, (var, e)
+
+
+def test_url_state_writes_survive_sandboxed_previews(mod):
+    # A srcdoc iframe (the DCC agent's preview) throws on history.replaceState; an unguarded call stopped every tile drawing.
+    for js in (mod.DASHBOARD_JS, mod.WORKBOOK_JS):
+        for line in js.splitlines():
+            if "history.replaceState(" in line:
+                assert "try {" in line, line.strip()

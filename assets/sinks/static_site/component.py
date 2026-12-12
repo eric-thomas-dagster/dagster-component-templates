@@ -2760,7 +2760,7 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
     if (!S.from && !S.to && C.default_range) p.set("from", "");
     Object.keys(S.tiles).forEach(function (i) { var o = S.tiles[i]; Object.keys(o).forEach(function (k) { if (o[k] !== undefined && o[k] !== null) p.set("t" + i + "." + k, o[k]); }); });
     var qs = p.toString();
-    history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
+    try { history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash); } catch (e) {}  // sandboxed previews (srcdoc iframes) refuse URL changes
   }
   // A link into the workbook page (site_type pages / dashboard.workbook_url) that opens the rows these filters (and a
   // tile's where) select. The workbook reads its view from #v=<base64 JSON>; q holds its filters.
@@ -5324,7 +5324,7 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
   var S = Object.assign(initial(), fromHash() || {});
   function save() {
     var v = btoa(unescape(encodeURIComponent(JSON.stringify(S)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-    history.replaceState(null, "", location.pathname + location.search + "#v=" + v);
+    try { history.replaceState(null, "", location.pathname + location.search + "#v=" + v); } catch (e) {}  // sandboxed previews refuse URL changes
   }
 
   // ------------------------------------------------------------------ helpers

@@ -467,3 +467,28 @@ def test_new_check_offers_only_the_allowed_checks_and_connections(mod, tmp_path)
     assert got["off"][0] == 400 and "aren't offered" in got["off"][1]["error"]
     assert got["on"][0] == 200
     assert got["conn"][0] == 400 and "doesn't add connections" in got["conn"][1]["error"]
+
+
+@needs_node
+def test_check_values_get_an_expected_band_across_past_runs(mod, tmp_path):
+    _site(mod, tmp_path, selection={"groups": ["raw"]}, expected_band={"window": 5, "sigmas": 2, "min_points": 2}).write()
+    got = _node(tmp_path / "site", f"""process.env.DAGSTER_CHAT_API_TOKEN = "tok";
+      require("./_dagster.js").loadState({NOW}).then((s) => out({{ s }}));""")
+    by = {c["id"]: c for c in got["s"]["checks"]}
+    rc = by["raw/orders:orders_row_count"]  # 150, 140, then 90: the band from the two before it is 145 +/- 2 sd
+    assert rc["value_flag"] == "low" and 130 < rc["value_band"]["lo"] < 132 and 158 < rc["value_band"]["hi"] < 160
+    assert by["raw/orders:orders_null_check"]["value_band"] is None  # one evaluation: no history to judge it by
+    assert got["s"]["summary"]["values_off"] == 1
+
+
+@needs_node
+def test_expected_band_rule(mod, tmp_path):
+    _site(mod, tmp_path).write()
+    got = _node(tmp_path / "site", """const D = require("./_dagster.js"), o = { window: 3, sigmas: 2, min_points: 3 };
+      out({ few: D.expectedBand([1, 2], 2, o), flat: D.expectedBand([50, 50, 50, 50], 3, o), win: D.expectedBand([1000, 10, 11, 12, 99], 4, o),
+            zero: D.expectedBand([0, 0, 5, 0], 3, o), off: D.expectedBand([1, 2, 3], 3, null), v: [D.bandVerdict(9, { lo: 10, hi: 20 }), D.bandVerdict(15, { lo: 10, hi: 20 }), D.bandVerdict(null, { lo: 1, hi: 2 })] });""")
+    assert got["few"] is None and got["off"] is None
+    assert got["flat"]["lo"] == 49.5 and got["flat"]["hi"] == 50.5  # no spread: at least 1% of the mean
+    assert got["win"]["n"] == 3 and got["win"]["mean"] == 11  # only the window before the point, not the 1000
+    assert got["zero"]["lo"] == 0  # never below zero for values that never were
+    assert got["v"] == ["low", "ok", None]

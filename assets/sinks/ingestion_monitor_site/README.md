@@ -119,6 +119,19 @@ refused.
 - `defaults`: field values every form starts with, for components that have the field. Env var names only: a secret-looking
   field, or a `*_env_var` value that isn't an env var name, fails when the definitions load.
 
+## Expected band
+
+Charts of values over time carry an **expected band**. For each value, it is the mean of the previous `window` values ± `sigmas`
+standard deviations. The band is never narrower than ±1% of the mean, and never goes below 0 for counts. It is drawn once there are
+`min_points` earlier values. A value outside its band is drawn red and flagged in the tables and the overview. The tick at the right
+of each chart is the band for the next value.
+
+```yaml
+  expected_band: {window: 10, sigmas: 3, min_points: 4}   # the defaults; null turns the band off
+```
+
+Ingestion: the asset list has a row count sparkline per asset, the overview has a row count chart for every ingestion asset that reports `dagster/row_count`, and each asset page charts its last 50 syncs. `trend_points` (default 20) sets how many syncs the list and the overview read.
+
 ## Options
 
 | Field | Default | Notes |

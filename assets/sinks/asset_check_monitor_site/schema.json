@@ -130,6 +130,30 @@
       "required": false,
       "default": 7
     },
+    "expected_band": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "window": {
+          "type": "integer",
+          "default": 10,
+          "description": "Values before each one that its band is computed from."
+        },
+        "sigmas": {
+          "type": "number",
+          "default": 3.0,
+          "description": "Width of the band, in standard deviations (at least 1% of the mean)."
+        },
+        "min_points": {
+          "type": "integer",
+          "default": 4,
+          "description": "Values needed before a band is drawn."
+        }
+      },
+      "description": "The expected band on each check's values across its past evaluations, and the flag on a value outside it. null: no band."
+    },
     "refresh_seconds": {
       "type": "integer",
       "label": "Refresh Seconds",

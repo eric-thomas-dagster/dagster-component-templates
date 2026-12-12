@@ -275,6 +275,8 @@ function matchesSelection(node, sel) {
   const key = keyStr(node.assetKey.path);
   if ((sel.exclude_keys || []).includes(key)) return false;
   if ((sel.keys || []).includes(key)) return true;
+  const others = ["groups", "kinds", "key_prefixes"].some((f) => sel[f] && sel[f].length) || Object.keys(sel.tags || {}).length > 0;
+  if ((sel.keys || []).length && !others) return false;  // only keys set: exactly those assets
   if (!node.isMaterializable) return false;
   const any = (want, have) => !want || !want.length || want.some((w) => have.includes(w));
   if (sel.groups && sel.groups.length && !sel.groups.includes(node.groupName)) return false;

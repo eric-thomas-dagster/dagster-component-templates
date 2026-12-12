@@ -26,7 +26,7 @@
       "default": "networkx",
       "label": "Provider",
       "description": "Graph store to write into. 'sql_tables' is not supported -- see module docstring.",
-      "enum": ["networkx", "neo4j", "falkordb"],
+      "enum": ["networkx", "neo4j", "falkordb", "memgraph", "arcadedb"],
       "ui:widget": "select"
     },
     "path": {

@@ -48,7 +48,7 @@ def test_no_embedding_by_default(mod, tmp_path, chat):
 
 @pytest.mark.parametrize("chat", [DIRECT, DAGSTER], ids=["direct", "dagster"])
 def test_allowed_origins_write_loader_csp_and_dialog(mod, tmp_path, chat):
-    out, site = _write(mod, tmp_path, {**chat, "embed_allowed_origins": ORIGINS}, accent="#ff5500")
+    out, site = _write(mod, tmp_path, {**chat, "embed_allowed_origins": ORIGINS, "show_embed_link": True}, accent="#ff5500")
     assert "embed.js" in out["files"]
     assert _csp(site) == "frame-ancestors 'self' https://docs.example.com http://localhost:3000"
     html = (site / "index.html").read_text(encoding="utf-8")
@@ -75,7 +75,7 @@ def test_origins_are_validated(mod, tmp_path, origin):
 
 @needs_node
 def test_page_scripts_and_loader_parse(mod, tmp_path):
-    _, site = _write(mod, tmp_path, {**DIRECT, "embed_allowed_origins": ORIGINS})
+    _, site = _write(mod, tmp_path, {**DIRECT, "embed_allowed_origins": ORIGINS, "show_embed_link": True})
     html = (site / "index.html").read_text(encoding="utf-8")
     scripts = re.findall(r"<script>(.*?)</script>", html, re.S)
     (tmp_path / "page.js").write_text("\n;\n".join(scripts), encoding="utf-8")
@@ -125,3 +125,12 @@ const res = { code: 0, status(c) { this.code = c; return this; }, json(o) { proc
 h({ method: "POST", headers: { host: "chat.example.com", origin: "https://evil.example" }, body: { question: "hi" } }, res);"""
     code, body = json.loads(subprocess.run([node, "-e", script], cwd=site, capture_output=True, text=True, check=True).stdout)
     assert code == 403 and "embed" in body["error"]
+
+
+def test_embed_link_is_hidden_unless_asked_for(mod, tmp_path):
+    out, site = _write(mod, tmp_path, {**DIRECT, "embed_allowed_origins": ORIGINS})
+    assert "embed.js" in out["files"]  # embedding works; the page just doesn't advertise it
+    html = (site / "index.html").read_text(encoding="utf-8")
+    assert 'id="embedbtn"' not in html and 'id="embeddlg"' not in html and _page_cfg(html)["embed"] is False
+    with pytest.raises(ValueError, match="show_embed_link needs"):
+        _write(mod, tmp_path, {**DIRECT, "show_embed_link": True})

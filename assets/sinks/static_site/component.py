@@ -253,8 +253,10 @@ class ChatConfig(dg.Model):
     timeout_seconds: int = Field(default=240, description="How long the page waits for a run before giving up.")
     embed_allowed_origins: Optional[List[str]] = Field(default=None, description="Sites that may embed this chat (an iframe, or "
         "the embed.js launcher and side panel), as origins: https://docs.example.com. Sets the CSP frame-ancestors header "
-        "(vercel.json), makes api/ask answer only requests from this site or these origins, writes embed.js and adds an "
-        "'Embed this chat' dialog. '*' allows any site (then cap spend with direct.daily_questions_*). Unset: no embedding.")
+        "(vercel.json), makes api/ask answer only requests from this site or these origins, and writes embed.js "
+        "(show_embed_link adds a dialog with the snippets). '*' allows any site (then cap spend with direct.daily_questions_*). Unset: no embedding.")
+    show_embed_link: bool = Field(default=False, description="Show an 'Embed this chat' link under the page title that opens a "
+        "dialog with the embed.js and iframe snippets, ready to copy. Needs embed_allowed_origins. Off by default.")
 
 
 class NavLink(dg.Model):
@@ -866,6 +868,8 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             if not ch:
                 raise ValueError("site_type chat needs a chat block (backend dagster: graphql_url, location_name, asset_key; "
                                  "backend direct: direct.table)")
+            if ch.show_embed_link and not ch.embed_allowed_origins:
+                raise ValueError("chat.show_embed_link needs chat.embed_allowed_origins (the sites the snippets may go on)")
             for o in ch.embed_allowed_origins or []:
                 if o != "*" and not re.match(r"^(https://[a-z0-9.-]+|http://(localhost|127\.0\.0\.1))(:\d{1,5})?$", o):
                     raise ValueError(f"chat.embed_allowed_origins: {o!r} must be an origin like https://docs.example.com "
@@ -1205,7 +1209,7 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                                                   "feedback": bool(ch.backend == "direct" and ch.direct.receipts),
                                                   "charts": bool(ch.backend == "direct" and ch.direct.charts),
                                                   "share": bool(ch.backend == "direct" and ch.direct.share_links),
-                                                  "embed": bool(ch.embed_allowed_origins),
+                                                  "embed": bool(ch.embed_allowed_origins and ch.show_embed_link),
                                                   "embed_origins": list(ch.embed_allowed_origins or [])},
                                          "chart_js": CHART_HELPERS_JS if (ch.backend == "direct" and ch.direct.charts) else ""}))
         elif self.site_type == "summary":

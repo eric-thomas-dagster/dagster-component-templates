@@ -6,7 +6,7 @@ Extract full Notion page **body text** (not just page metadata) for RAG pipeline
 
 Verified against Notion's own API reference (https://developers.notion.com/reference): `Authorization: Bearer <NOTION_API_KEY>` + a required `Notion-Version` header (current value `2026-03-11`); `GET /v1/blocks/{block_id}/children` (paginated via `start_cursor`/`has_more`/`next_cursor`); `POST /v1/databases/{database_id}/query` (same pagination shape, returns full Page objects); `GET /v1/pages/{page_id}` for single-page metadata. There is no documented "list all descendant pages" endpoint -- page-tree walking recursively follows `child_page` blocks discovered while walking content, the one real confirmed mechanism for that.
 
-Set `database_id` to extract every page in a Notion database, or `root_page_ids` (comma-separated) to walk one or more page trees. Exactly one of the two is required. `include_child_databases` (default `false`) additionally recurses into any `child_database` block found during a page-tree walk.
+Set `database_id` to extract every page in a Notion database, `root_page_ids` (comma-separated) to walk one or more page trees, or `search_shared: true` to read every page shared with the integration (share a page or database with it in Notion and the next run picks it up, no IDs in the YAML). Exactly one of the three is required. `include_child_databases` (default `false`) additionally recurses into any `child_database` block found during a page-tree walk.
 
 This connector is hand-written with a plain `@dlt.resource` generator (same approach as `firecrawl_ingestion` -- recursive block-walking isn't a declarative REST-pagination shape dlt's `rest_api_source` fits), so destination flexibility, `hash_columns`, `on_schema_change`, `exclude_columns`, and `max_rows_per_resource` all still work identically to every other ingestion component. There is no multi-table concept here -- one run produces a flat set of page-body rows -- so there is no `asset_shape`/multi_asset option.
 
@@ -18,12 +18,13 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 |---|---|---|
 | `asset_name` | required | Name of the asset that will hold the data |
 | `api_key_env_var` | optional (default `NOTION_API_KEY`) | Env var holding your Notion integration token. |
-| `database_id` | optional | Notion database ID to query. Required unless `root_page_ids` is set. |
-| `root_page_ids` | optional | Comma-separated Notion page IDs to walk as page trees. Required unless `database_id` is set. |
+| `database_id` | optional | Notion database ID to query. |
+| `root_page_ids` | optional | Comma-separated Notion page IDs to walk as page trees. |
+| `search_shared` | optional | `true` reads every page shared with the integration (POST /v1/search), including pages in shared databases. Works with the incremental cache. |
 | `include_child_databases` | optional (default `false`) | Page-tree mode only: also recurse into `child_database` blocks found while walking. |
 | `rate_limit_delay` | optional (default `0.34`) | Seconds to sleep after each top-level document (page or database row) is processed. |
 
-Exactly one of `database_id` / `root_page_ids` is required -- enforced at config-resolution time, not just at runtime.
+Exactly one of `database_id` / `root_page_ids` / `search_shared` is required -- enforced at config-resolution time, not just at runtime.
 
 ## Output shape
 
@@ -103,8 +104,9 @@ As a safety net independent of `write_disposition`, the returned DataFrame is al
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `database_id` | `str` | — | Notion database ID to query (POST /v1/databases/{id}/query) -- every page in the database becomes one output row. Required unless root_page_ids is set (exactly one of the two must be set). |
+| `database_id` | `str` | — | Notion database ID to query (POST /v1/databases/{id}/query) -- every page in the database becomes one output row. Set exactly one of database_id, root_page_ids or search_shared. |
 | `root_page_ids` | `str` | — | Comma-separated Notion page IDs to walk as page trees: each root page becomes a row, and any child_page block discovered while walking its content is recursively walked and emitted as its own row too. Required unless dat… _(full docs in schema.json + component README)_ |
+| `search_shared` | `bool` | `false` | Read every page shared with the integration (POST /v1/search filtered to pages), including pages in shared databases. Works with incremental_cache_url_env_var. Set exactly one of database_id, root_page_ids or search_shared. |
 | `include_child_databases` | `bool` | `false` | Page-tree mode only. When a child_database block is discovered while walking a page's content, also query that database (same as database_id mode) and walk every one of its pages too, recursively. Default False: a safe d… _(full docs in schema.json + component README)_ |
 | `rate_limit_delay` | `float` | `0.34` | Seconds to sleep after fully processing each top-level document (page or database row) -- same pattern as google_docs_extractor's rate_limit_delay. Default ~3 requests/second, a conservative value for Notion's per-integration rate limit. |
 | `hash_columns` | `List[str]` | — | Column names to pseudonymize (salted SHA-256, hex-encoded) before the data reaches the destination -- same deterministic-hashing pattern dlt's own docs recommend for PII (https://dlthub.com/docs/general-usage/customising… _(full docs in schema.json + component README)_ |

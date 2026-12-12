@@ -759,8 +759,8 @@ def test_incremental_keeps_progress_when_a_run_fails(mod, monkeypatch, tmp_path)
     assert sorted(read) == ["p25", "p26", "p27", "p28", "p29"]  # the first 25 were saved before the failure
 
 
-def test_incremental_requires_database_mode(mod):
-    with pytest.raises(Exception, match="database_id only"):
+def test_incremental_rejects_page_tree_mode(mod):
+    with pytest.raises(Exception, match="database_id or search_shared"):
         mod.NotionDocumentsComponent(asset_name="x", api_key_env_var="K", root_page_ids="abc",
                                      incremental_cache_url_env_var="NOTION_CACHE_URL")
 
@@ -775,3 +775,41 @@ def test_postgres_url_uses_installed_driver(mod):
     url = mod._normalize_sqlalchemy_url("postgres://u:p@h/db")
     assert url.startswith("postgresql")
     assert mod._normalize_sqlalchemy_url("sqlite:///x.db") == "sqlite:///x.db"
+
+
+# --- search_shared mode -----------------------------------------------------------------
+
+def test_search_shared_counts_as_the_one_source_and_rejects_a_second(mod):
+    assert mod.NotionDocumentsComponent(asset_name="test_asset", search_shared=True).search_shared
+    with pytest.raises(pydantic.ValidationError, match="search_shared"):
+        mod.NotionDocumentsComponent(asset_name="test_asset", search_shared=True, database_id="db-1")
+
+
+def test_search_shared_reads_every_shared_page_across_search_pages(mod, monkeypatch):
+    """POST /v1/search filtered to pages, paginated; trashed pages are skipped; each page's blocks are walked."""
+    p1, p2, gone = notion_page_obj("page-1", title="Handbook"), notion_page_obj("page-2", title="SLA"), notion_page_obj("page-3", title="Old")
+    gone["in_trash"] = True
+    bodies = []
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        assert url.endswith("/search")
+        assert json["filter"] == {"property": "object", "value": "page"}
+        bodies.append(dict(json))
+        if "start_cursor" not in json:
+            return FakeResponse(json_body={"results": [p1, gone], "has_more": True, "next_cursor": "c2"})
+        assert json["start_cursor"] == "c2"
+        return FakeResponse(json_body={"results": [p2], "has_more": False, "next_cursor": None})
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        page_id = url.split("/blocks/")[1].split("/children")[0]
+        text = {"page-1": "Handbook body", "page-2": "SLA body"}[page_id]
+        return FakeResponse(json_body={"results": [notion_block("paragraph", rich_text=[text])], "has_more": False, "next_cursor": None})
+
+    install_fake_requests(monkeypatch, mod, post=fake_post, get=fake_get)
+    fake_pipeline = install_fake_dlt(monkeypatch, mod)
+    component = _build_component(mod, database_id=None, search_shared=True, rate_limit_delay=0)
+    assert _materialize(component).success
+    rows = list(fake_pipeline.run_calls[-1][0])
+    assert [r["title"] for r in rows] == ["Handbook", "SLA"]
+    assert "SLA body" in rows[1]["content"]
+    assert len(bodies) == 2

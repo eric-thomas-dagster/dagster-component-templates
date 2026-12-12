@@ -71,7 +71,7 @@
       "required": false
     },
     "wait_for_check": {
-      "description": "Optional name of a GitHub check run (e.g. your deploy job's name, 'Dagster Serverless Deploy') that must succeed on the new HEAD before the sensor fires. Use it when the commit that moves HEAD is also what redeploys this code: without it the sensor can fire while the previous build is still running, and the run uses the old code. While the check is missing or in progress the sensor waits (the cursor stays put); if it fails, that commit is skipped. Needs a token that can read checks.",
+      "description": "Optional name of a GitHub check run (e.g. your deploy job's name, 'Dagster Serverless Deploy') that must succeed on the new HEAD before the sensor fires. Use it when the commit that moves HEAD is also what redeploys this code: without it the sensor can fire while the previous build is still running, and the run uses the old code. While the check is missing or in progress the sensor waits (the cursor stays put); if it fails, that commit is skipped. Reads the Checks API, or the Actions API when the token can't read checks (fine-grained tokens can't get Checks; give them Actions: read).",
       "type": "string",
       "label": "Wait For Check",
       "required": false

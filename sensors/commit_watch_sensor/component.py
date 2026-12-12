@@ -72,7 +72,8 @@ class CommitWatchSensorComponent(dg.Component, dg.Model, dg.Resolvable):
             "succeed on the new HEAD before the sensor fires. Use it when the commit that moves HEAD is also what "
             "redeploys this code: without it the sensor can fire while the previous build is still running, and the "
             "run uses the old code. While the check is missing or in progress the sensor waits (the cursor stays put); "
-            "if it fails, that commit is skipped. Needs a token that can read checks."
+            "if it fails, that commit is skipped. Reads the Checks API, or the Actions API when the token can't read checks "
+            "(fine-grained tokens can't get Checks; give them Actions: read)."
         ),
     )
     api_base_url: str = Field(default="https://api.github.com", description="API base URL. Change for GitHub Enterprise Server.")
@@ -118,19 +119,43 @@ class CommitWatchSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                 return True
             return any(fnmatch.fnmatch(path, pattern) for path in paths for pattern in patterns)
 
-        def _check_state(requests_mod, sha: str) -> str:
-            """'success', 'failed' or 'pending' for the wait_for_check check run on sha (the latest one wins)."""
-            url = f"{_self.api_base_url}/repos/{_self.github_repo}/commits/{sha}/check-runs"
-            resp = requests_mod.get(url, headers=_headers(), params={"check_name": _self.wait_for_check, "filter": "latest"},
-                                    timeout=_self.request_timeout_seconds)
-            resp.raise_for_status()
-            runs = [r for r in (resp.json().get("check_runs") or []) if r.get("name") == _self.wait_for_check]
-            if not runs:
+        def _state_of(items) -> str:
+            if not items:
                 return "pending"
-            run = max(runs, key=lambda r: r.get("started_at") or "")
+            run = max(items, key=lambda r: r.get("started_at") or "")
             if run.get("status") != "completed":
                 return "pending"
             return "success" if run.get("conclusion") in ("success", "neutral", "skipped") else "failed"
+
+        def _named(item) -> bool:
+            name = item.get("name") or ""
+            return name == _self.wait_for_check or name.startswith(_self.wait_for_check + " (")  # matrix jobs: "Deploy (x)"
+
+        def _actions_job_state(requests_mod, sha: str) -> str:
+            """The same answer from the GitHub Actions API (a job of that name in a workflow run for sha). A fine-grained
+            personal access token can't be given the Checks permission, but it can get Actions: read."""
+            base = f"{_self.api_base_url}/repos/{_self.github_repo}/actions/runs"
+            resp = requests_mod.get(base, headers=_headers(), params={"head_sha": sha, "per_page": 20},
+                                    timeout=_self.request_timeout_seconds)
+            resp.raise_for_status()
+            jobs = []
+            for run in resp.json().get("workflow_runs") or []:
+                jr = requests_mod.get(f"{base}/{run['id']}/jobs", headers=_headers(), params={"filter": "latest"},
+                                      timeout=_self.request_timeout_seconds)
+                jr.raise_for_status()
+                jobs += [j for j in (jr.json().get("jobs") or []) if _named(j)]
+            return _state_of(jobs)
+
+        def _check_state(requests_mod, sha: str) -> str:
+            """'success', 'failed' or 'pending' for the wait_for_check check run on sha (the latest one wins). Reads the
+            Checks API, and the Actions API when the token may not read checks (403/404)."""
+            url = f"{_self.api_base_url}/repos/{_self.github_repo}/commits/{sha}/check-runs"
+            resp = requests_mod.get(url, headers=_headers(), params={"check_name": _self.wait_for_check, "filter": "latest"},
+                                    timeout=_self.request_timeout_seconds)
+            if getattr(resp, "status_code", 200) in (403, 404):
+                return _actions_job_state(requests_mod, sha)
+            resp.raise_for_status()
+            return _state_of([r for r in (resp.json().get("check_runs") or []) if _named(r)])
 
         def sensor_fn(context: SensorEvaluationContext, **_resources):
             try:

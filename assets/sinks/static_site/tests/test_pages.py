@@ -114,3 +114,10 @@ def test_url_state_writes_survive_sandboxed_previews(mod):
         for line in js.splitlines():
             if "history.replaceState(" in line:
                 assert "try {" in line, line.strip()
+
+
+def test_filter_dropdown_checkboxes_keep_their_size(mod):
+    # The full-width rule is for the Find box only: on every input it stretched the checkboxes and wrapped labels per letter.
+    css = mod.SITE_TEMPLATE
+    assert ".ddpanel input{" not in css
+    assert ".ddpanel input[type=search]{width:100%" in css and ".ddopt input{width:auto" in css

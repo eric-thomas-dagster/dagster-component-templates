@@ -387,3 +387,83 @@ def test_new_check_can_add_a_connection(mod, tmp_path):
     assert got["r"]["code"] == 200, got["r"]
     assert "src/acme/components/postgres_resource/component.py" in got["files"]
     assert "- `WAREHOUSE_PASSWORD`" in got["pr"]["body"] and "`psycopg2-binary`" in got["pr"]["body"]
+
+
+# One filled-in form per check type. A new type needs an entry here: the test below checks the YAML it writes against
+# enhanced_data_quality_checks' own config models.
+SAMPLE_PARAMS = {
+    "row_count": {"min_rows": 1, "max_rows": 100},
+    "anomaly": {"metric": "num_rows", "method": "isolation_forest"},
+    "percent_delta": {"metric": "num_rows", "max_delta": 20},
+    "predicted_range": {"metric": "mean:amount", "method": "linear_regression"},
+    "distribution_change": {"metric": "mean:amount", "method": "chi_square"},
+    "not_null": {"columns": ["id"]},
+    "unique": {"column": "id"},
+    "range": {"column": "amount", "min_value": 0},
+    "accepted_values": {"column": "status", "allowed_values": "paid, open"},
+    "pattern": {"column": "email", "preset": "email"},
+    "distinct": {"column": "status", "max_distinct_pct": 5},
+    "unique_together": {"columns": ["id", "email"]},
+    "near_target": {"column": "amount", "target_value": 100, "tolerance_pct": 5, "tolerance_check_type": "geq_to"},
+    "data_type": {"column": "id", "expected_type": "integer"},
+    "metric_threshold": {"metric": "null_pct:email", "max_value": 1},
+    "custom_sql": {"sql_query": "SELECT COUNT(*) FROM {table} WHERE amount < 0", "expected_result": "0"},
+    "correlation": {"column_x": "amount", "column_y": "tax", "min_correlation": 0.5},
+    "entropy": {"column": "status", "min_entropy": 0.5},
+    "benford": {"column": "amount", "digit_position": "12"},
+    "duration_anomaly": {"direction": "both"},
+    "cross_table": {"source_table": "raw.orders", "join_columns": "id", "validation_type": "aggregate", "aggregate_column": "amount"},
+    "dataframe_query": {"query": "len(df[df['amount'] < 0])", "expected_result": "0"},
+    "custom_python": {"python_code": "result = int(df.duplicated().sum())", "expected_result": "0"},
+}
+
+
+@needs_node
+def test_every_check_type_writes_yaml_the_check_component_accepts(mod, tmp_path):
+    import importlib.util
+    import typing
+    from pathlib import Path
+
+    import yaml
+    assert sorted(SAMPLE_PARAMS) == sorted(i for i, _ in mod.CHECK_KINDS)
+    path = Path(__file__).resolve().parents[4] / "asset_checks" / "enhanced_data_quality_checks" / "component.py"
+    spec = importlib.util.spec_from_file_location("edqc_for_wizard_test", path)
+    edqc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(edqc)
+    _site(mod, tmp_path, new_check=NEW_CHECK).write()
+    got = _nc_node(tmp_path / "site", "const N = require('./new_check.js'); const P = " + json.dumps(SAMPLE_PARAMS) + """;
+      (async () => { const r = {}; for (const k of Object.keys(P)) r[k] = await N.handle({ asset_key: "raw/orders", kind: k, preview: true, params: P[k],
+        source: { type: "database", table_name: "main.orders", database_resource_key: "duckdb" } }); out(r); })();""")
+    for kind_id, key in mod.CHECK_KINDS:
+        code, body = got[kind_id]
+        assert code == 200, (kind_id, body)
+        a = yaml.safe_load_all(body["yaml"]).__next__()["attributes"]["assets"]["raw/orders"]
+        (entry,) = a[key]
+        model = typing.get_args(typing.get_args(edqc.EnhancedDataQualityChecks.model_fields[key].annotation)[0])[0]
+        model.model_validate(entry)  # raises if the wizard wrote a shape the component rejects
+        if kind_id in ("dataframe_query", "custom_python", "duration_anomaly"):
+            assert a["data_source_type"] == "dataframe", kind_id  # never queries a table, whatever the form sent
+        if kind_id in ("custom_sql", "cross_table"):
+            assert a["data_source_type"] == "database", kind_id
+
+
+@needs_node
+def test_new_check_offers_only_the_allowed_checks_and_connections(mod, tmp_path):
+    with pytest.raises(Exception, match="unknown check type"):
+        _site(mod, tmp_path, new_check={**NEW_CHECK, "checks": ["not_null", "nope"]})
+    with pytest.raises(Exception, match="connections"):
+        _site(mod, tmp_path, new_check={**NEW_CHECK, "connections": ["oracle"]})
+    _site(mod, tmp_path, new_check={**NEW_CHECK, "checks": ["not_null", "range_check"], "connections": []}).write()
+    got = _nc_node(tmp_path / "site", """
+      const h = require("./new_check.js"), N = h;
+      (async () => { const a = res(); await h({ method: "GET", headers: HDR, query: {} }, a);
+        out({ list: a.body,
+              off: await N.handle({ asset_key: "raw/orders", kind: "custom_python", preview: true, params: { python_code: "result = 1" } }),
+              on: await N.handle({ asset_key: "raw/orders", kind: "near_target", preview: true, params: { column: "amount", target_value: 1, tolerance_pct: 1 } }),
+              conn: await N.handle({ asset_key: "raw/orders", kind: "not_null", preview: true, params: { columns: "id" },
+                                     source: { type: "database", table_name: "t", new_connection: { type: "postgres", resource_key: "wh" } } }) }); })();""")
+    assert [k["id"] for k in got["list"]["kinds"]] == ["not_null", "range", "near_target"]
+    assert got["list"]["connections"] == []
+    assert got["off"][0] == 400 and "aren't offered" in got["off"][1]["error"]
+    assert got["on"][0] == 200
+    assert got["conn"][0] == 400 and "doesn't add connections" in got["conn"][1]["error"]

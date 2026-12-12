@@ -77,15 +77,15 @@ attributes:
 | `lookback_days` | `7` | Window for the chart and the pass rate |
 | `refresh_seconds` | `60` | Auto refresh while open (0 = off) |
 | `site_title`, `tagline`, `accent`, `theme`, `links` | | Look and nav links, for example to the ingestion monitor |
-| `new_check` | off | The New check tab (below): `repo`, `defs_path`, `base_branch`, `github_token_env_var`, `branch_prefix`, `vendor`, `database_resource_key` |
+| `new_check` | off | The New check tab (below): `repo`, `defs_path`, `base_branch`, `github_token_env_var`, `branch_prefix`, `vendor`, `database_resource_key`, `checks` (allow-list of check types), `connections` (allow-list of new-connection types) |
 | `max_duration_seconds` | `60` | Vercel function time limit |
 
 ## New check
 
 Set `new_check` to add a **New check** tab. It's a five-step wizard, modeled on Dagster Designer's monitor dialog:
 
-1. **Kind**: row count, volume anomaly, change vs. last time, no nulls, unique, value range, accepted values, format (email, URL,
-   UUID…), distinct values, metric threshold or custom SQL.
+1. **Kind**: any of the 23 check types below, grouped as Volume, Values, Statistics, Runtime and Custom. Together they cover
+   every check list `enhanced_data_quality_checks` has.
 2. **Target**: the asset, and how the check reads it. *Load the asset's value* hands the check whatever the asset's IO manager
    loads (a DataFrame). *Query a table* runs SQL on the table the asset writes, through a database resource from the asset's code
    location. Assets of warehouse kinds (duckdb, snowflake, postgres, dbt…) default to querying a table. With no fitting resource,
@@ -105,6 +105,49 @@ check shows up here once the PR is merged and deployed.
 **Who opened it.** The PR is opened with the token in `github_token_env_var`, so GitHub shows that account (use a bot or service
 account) as the author. Vercel protection doesn't tell the function who is using the page, so the review step asks for a GitHub
 username. The PR body @mentions that user and marks it as typed into the form, not verified.
+
+### Check types
+
+| Group | Wizard id | Check | `enhanced_data_quality_checks` list |
+|---|---|---|---|
+| Volume | `row_count` | Row count between a minimum and a maximum | `row_count_check` |
+| Volume | `anomaly` | A metric far from its history (z-score, IQR, isolation forest) | `anomaly_detection` |
+| Volume | `percent_delta` | A metric moved more than N% from its recent average | `percent_delta` |
+| Volume | `predicted_range` | A metric outside its forecast (moving average, regression, smoothing, ARIMA) | `predicted_range` |
+| Volume | `distribution_change` | A metric's distribution shifted (KS or chi-square test) | `distribution_change` |
+| Values | `not_null` | No nulls in these columns | `null_check` |
+| Values | `unique` | A column is unique | `uniqueness_check` |
+| Values | `unique_together` | A combination of columns is unique | `uniqueness_check` |
+| Values | `range` | A numeric column between a minimum and a maximum | `range_check` |
+| Values | `near_target` | A numeric column within N% of a target (or at least / at most it) | `range_check` |
+| Values | `accepted_values` | Values from a fixed set | `value_set_validation` |
+| Values | `pattern` | A format (email, URL, UUID, phone…) or a regex | `pattern_matching` |
+| Values | `distinct` | How many distinct values, as a count or a share of rows | `distinct_check` |
+| Values | `data_type` | Values parse as integer, float, string, boolean or datetime | `data_type_check` |
+| Values | `metric_threshold` | Any metric (mean, sum, null %, …) inside fixed bounds | `static_threshold` |
+| Statistics | `correlation` | Two columns' correlation within bounds | `correlation_check` |
+| Statistics | `entropy` | How varied a column's values are | `entropy_analysis` |
+| Statistics | `benford` | Leading digits follow Benford's law | `benford_law` |
+| Runtime | `duration_anomaly` | A materialization much slower (or faster) than usual | `duration_anomaly_check` |
+| Custom | `custom_sql` | Your own SQL on the table | `custom_sql_check` |
+| Custom | `cross_table` | Row counts, values or totals match another table | `cross_table_validation` |
+| Custom | `dataframe_query` | A pandas expression on the asset's DataFrame | `dataframe_query_check` |
+| Custom | `custom_python` | Your own Python on the asset's DataFrame | `custom_dataframe_check` |
+
+### Limiting what people can set up
+
+Two optional lists narrow the wizard. The functions enforce them too, so a request for anything else is refused.
+
+```yaml
+  new_check:
+    # ...
+    checks: [row_count, not_null, unique, accepted_values, range_check, anomaly]  # wizard ids, or a list name for all its types
+    connections: []   # no new connections: checks use the code location's own resources
+```
+
+`checks` takes wizard ids or `enhanced_data_quality_checks` list names (`range_check` offers both `range` and `near_target`).
+Leave it out to offer all 23. `connections` takes `postgres` and `duckdb`; `[]` offers none. An unknown name fails when the
+definitions load.
 
 ## Pairs with
 

@@ -97,6 +97,28 @@ username. The PR body @mentions that user and marks it as typed into the form, n
 
 The GitHub token needs `contents: write` and `pull_requests: write` on the target repository.
 
+### Limiting what people can set up
+
+Three optional settings narrow the wizard. The functions enforce them, and so does the agent, so a request for anything else is
+refused.
+
+```yaml
+  new_pipeline:
+    # ...
+    components: [stripe_ingestion, hubspot_ingestion, salesforce_ingestion, postgres_ingestion]  # the sources offered
+    destinations: [snowflake]                       # where data may land; add `none` to also allow the asset's output
+    defaults:                                       # what the form starts with (people can change it)
+      destination_credentials_env_var: SNOWFLAKE_URL
+      persist_only: true
+```
+
+- `components`: registry ids. Leave it out to offer every ingestion component.
+- `destinations`: values of the components' `destination` field (`snowflake`, `bigquery`, `postgres`, `redshift`, `databricks`,
+  `duckdb`, `motherduck`, `athena`, `clickhouse`, `mssql`, `filesystem`). Components that can't load into one of them aren't
+  offered. With a single destination, the Destination step has it picked already.
+- `defaults`: field values every form starts with, for components that have the field. Env var names only: a secret-looking
+  field, or a `*_env_var` value that isn't an env var name, fails when the definitions load.
+
 ## Options
 
 | Field | Default | Notes |
@@ -108,7 +130,7 @@ The GitHub token needs `contents: write` and `pull_requests: write` on the targe
 | `run_now` | `true` | |
 | `lookback_days` / `max_runs` | `7` / `500` | Window and cap for run statistics |
 | `refresh_seconds` | `60` | Auto refresh while open (0 = off) |
-| `new_pipeline` | off | `repo`, `base_branch`, `defs_path`, `github_token_env_var`, `branch_prefix`, `components` (allow-list of ids), `registry_url`, `vendor`, `agent`, `anthropic_api_key_env_var`, `model` |
+| `new_pipeline` | off | `repo`, `base_branch`, `defs_path`, `github_token_env_var`, `branch_prefix`, `components` (allow-list of ids), `destinations` (allow-list), `defaults`, `registry_url`, `vendor`, `agent`, `anthropic_api_key_env_var`, `model` |
 | `site_title`, `tagline`, `accent`, `theme`, `links` | | Look and nav links, for example to the asset check monitor |
 | `max_duration_seconds` | `60` | Vercel function time limit |
 

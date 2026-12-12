@@ -163,7 +163,18 @@
           "items": {
             "type": "string"
           },
-          "description": "Registry ids to offer (default: every component under assets/ingestion/ in the registry)."
+          "description": "Registry ids to offer (default: every component under assets/ingestion/ in the registry). Use it to allow only certain sources, e.g. [stripe_ingestion, hubspot_ingestion, postgres_ingestion]."
+        },
+        "destinations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Destinations allowed (values of the components' destination field, e.g. [snowflake]). Components that can't load into one of them are not offered, and a single destination is picked for the user. Add none to also allow no destination (the asset's output, stored by the IO manager). Default: any."
+        },
+        "defaults": {
+          "type": "object",
+          "description": "Values the form starts with, for components that have the field, e.g. {destination_credentials_env_var: SNOWFLAKE_URL, persist_only: true}. The user can change them. Env var names only, never secrets."
         },
         "registry_url": {
           "type": "string",

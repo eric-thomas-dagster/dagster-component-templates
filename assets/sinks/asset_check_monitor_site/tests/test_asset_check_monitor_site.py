@@ -208,6 +208,7 @@ global.fetch = async (url, opts) => {
     const p = url.replace("https://api.github.com/repos/acme/data", "");
     if (p.startsWith("/git/ref/heads/")) return json(200, { object: { sha: "base123" } });
     if (p === "/git/refs") return json(201, {});
+    if (p === "/pulls" && global.PR_FORBIDDEN) return json(403, { message: "Resource not accessible by personal access token" });
     if (p === "/pulls") return json(201, { html_url: "https://github.com/acme/data/pull/9", number: 9 });
     if (p.startsWith("/contents/")) {
       const path = decodeURIComponent(p.slice(10).split("?")[0]);
@@ -339,6 +340,20 @@ def test_new_check_opens_a_pr_vendoring_the_components_and_needs_same_origin(mod
     assert "from .cron_schedule import CronScheduleComponent" in got["init"] and '"EnhancedDataQualityChecks"' in got["init"]
     assert got["auth"] == ["Bearer ghp-test"]
     assert "**Requested by**: @octo-cat (typed into the form; not verified)\n> finance asked" in got["pr"]["body"]
+
+
+@needs_node
+def test_new_check_falls_back_to_a_create_link_when_the_token_cannot_open_prs(mod, tmp_path):
+    _site(mod, tmp_path, new_check=NEW_CHECK).write()
+    got = _nc_node(tmp_path / "site", """
+      global.PR_FORBIDDEN = true;
+      const h = require("./new_check.js");
+      const body = { asset_key: "raw/orders", kind: "pattern", name: "orders_email_format", params: { column: "email", preset: "email" } };
+      (async () => { const r = res(); await h({ method: "POST", headers: HDR, body }, r); out({ r, files: Object.keys(FILES) }); })();""", env={"GITHUB_TOKEN": "ghp-test"})
+    b = got["r"]["body"]
+    assert got["r"]["code"] == 200 and b["pr_url"] is None and "personal access token" in b["pr_error"]
+    assert "src/acme/defs/orders_email_format/defs.yaml" in got["files"]
+    assert "/compare/" in b["compare_url"] and b["branch"] in b["compare_url"] and "expand=1" in b["compare_url"]
 
 
 @needs_node

@@ -830,7 +830,14 @@ async function openPr(b) {
     ...(() => { const pip = [...new Set(b.entries.flatMap((e) => e.pip || []))]; return pip.length ? [`**Python packages it needs**: ${pip.map((x) => "`" + x + "`").join(", ")}`, ""] : []; })(),
     "It shows up on the data quality monitor once this is merged and deployed.", "", "_Opened from the data quality monitor's New check tab._"].join("\n");
   const pr = await gh("POST", `/repos/${NC.repo}/pulls`, { title: `Add check ${b.name} on ${b.key}`, head: branch, base: NC.base_branch, body });
-  if (pr.status >= 300) throw new Error(`GitHub: opening the pull request: ${(pr.data && pr.data.message) || pr.status}`);
+  if (pr.status >= 300) {
+    // The branch and its commits are in place; only opening the pull request failed (typically a token without
+    // "Pull requests: write"). Hand back a link that opens GitHub's own "Open a pull request" page for that branch.
+    const q = new URLSearchParams({ expand: "1", title: `Add check ${b.name} on ${b.key}` });
+    if (body.length < 6000) q.set("body", body);
+    return { pr_url: null, branch, files: changed, pr_error: String((pr.data && pr.data.message) || pr.status),
+             compare_url: `https://github.com/${NC.repo}/compare/${enc(NC.base_branch)}...${enc(branch)}?${q}` };
+  }
   return { pr_url: pr.data.html_url, pr_number: pr.data.number, branch, files: changed };
 }
 
@@ -1505,7 +1512,8 @@ svg text{fill:var(--muted);font-size:11px}
     h += F.yaml ? '<pre class="code">' + esc(F.yaml) + "</pre>" : F.error ? "" : '<div class="empty"><span class="spin"></span> Building defs.yaml…</div>';
     h += '<div class="row" style="margin-top:12px"><div class="field"><label>Requested by</label><div class="d">Your GitHub username. The pull request @mentions you (it\'s opened by the site\'s bot account).</div><input type="text" id="who" placeholder="octocat" value="' + esc(S.who.github) + '"></div>' +
       '<div class="field" style="flex:2"><label>Why</label><div class="d">Optional, for the reviewer.</div><input type="text" id="why" value="' + esc(S.who.note) + '"></div></div>';
-    if (F.result) h += '<div class="note">Pull request opened: <a target="_blank" href="' + esc(F.result.pr_url) + '">' + esc(F.result.pr_url) + "</a>. Merge it to deploy the check.</div>";
+    if (F.result && F.result.pr_url) h += '<div class="note">Pull request opened: <a target="_blank" href="' + esc(F.result.pr_url) + '">' + esc(F.result.pr_url) + "</a>. Merge it to deploy the check.</div>";
+    else if (F.result) h += '<div class="note">Branch <span class="mono">' + esc(F.result.branch) + "</span> is ready with " + F.result.files.length + " files, but GitHub didn't let the site open the pull request (" + esc(F.result.pr_error) + '). <a class="btn primary" target="_blank" href="' + esc(F.result.compare_url) + '">Create the pull request on GitHub &#8599;</a></div>';
     return h;
   }
   function readCheck(kind) {

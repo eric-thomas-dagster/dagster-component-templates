@@ -375,3 +375,55 @@ def test_chat_page_ships_chart_helpers(mod, tmp_path):
     plain = _mcp_site(mod, tmp_path / "plain", [{"name": "svc", "url": "https://x.example/mcp"}])
     plain.write()
     assert "window.ChartData = (" not in (Path(plain.output_dir) / "index.html").read_text(encoding="utf-8")
+
+
+def test_daily_question_limits(mod, tmp_path):
+    """api/_limit.js in node: per-person and site-wide daily caps, a signed-in email as the person, IPs hashed."""
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    assert "api/_limit.js" not in _site(mod, tmp_path / "off", DIRECT).direct_chat_files()
+    chat = {**DIRECT, "direct": {**DIRECT["direct"], "daily_questions_per_person": 2, "daily_questions_total": 3}}
+    files = _site(mod, tmp_path, chat).direct_chat_files()
+    assert "require(\"./_limit.js\").charge(req)" in files["api/ask.js"]
+    fn = tmp_path / "fn"
+    for k, v in files.items():
+        (fn / k).parent.mkdir(parents=True, exist_ok=True)
+        (fn / k).write_text(v, encoding="utf-8")
+    script = r"""
+const crypto = require("crypto");
+const counts = {};
+const kb = require("./api/_kb.js");
+kb.db = () => ({ query: async (sql, params) => {
+  if (/^CREATE/.test(sql)) return { rows: [] };
+  const k = params[0];
+  if (/^INSERT/.test(sql)) { counts[k] = (counts[k] || 0) + 1; return { rows: [{ questions: counts[k] }] }; }
+  if (/^UPDATE/.test(sql)) { counts[k] -= 1; return { rows: [] }; }
+  throw new Error("unexpected " + sql);
+}});
+const L = require("./api/_limit.js");
+process.env.SIGNIN_SESSION_SECRET = "s".repeat(40);
+const cookie = (e, x, secret) => { const p = Buffer.from(JSON.stringify({ e, x })).toString("base64url");
+  return "__Host-signin=" + p + "." + crypto.createHmac("sha256", secret || process.env.SIGNIN_SESSION_SECRET).update(p).digest("base64url"); };
+const later = Math.floor(Date.now() / 1000) + 600;
+const ann = { headers: { cookie: cookie("Ann@Example.com", later) } };
+const bob = { headers: { cookie: cookie("bob@example.com", later) } };
+const forged = { headers: { cookie: cookie("ann@example.com", later, "x".repeat(40)), "x-forwarded-for": "9.9.9.9, 10.0.0.1" } };
+const expired = { headers: { cookie: cookie("ann@example.com", 1), "x-real-ip": "8.8.8.8" } };
+(async () => {
+  const r = [];
+  for (const q of [ann, ann, ann, bob, bob]) r.push(await L.charge(q));
+  console.log(JSON.stringify({ r: r.map((x) => x ? x.slice(0, 20) : null), counts,
+    whoForged: L.who(forged), whoExpired: L.who(expired), whoAnn: L.who(ann) }));
+})();
+"""
+    out = json.loads(subprocess.run([node, "-e", script], cwd=fn, capture_output=True, text=True, check=True).stdout)
+    # ann: 2 allowed, 3rd refused (her cap); bob: 1st allowed (site total reaches 3), 2nd refused by the site total
+    assert out["r"] == [None, None, "You've used your 2 q", None, "This site has answer"]
+    assert out["counts"] == {"ann@example.com": 2, "*": 3, "bob@example.com": 1}
+    assert out["whoAnn"] == "ann@example.com"
+    assert out["whoForged"].startswith("ip:") and "9.9.9.9" not in out["whoForged"]
+    assert out["whoExpired"].startswith("ip:") and out["whoExpired"] != out["whoForged"]

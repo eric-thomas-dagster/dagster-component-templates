@@ -91,6 +91,16 @@ from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 import dagster as dg
 from pydantic import Field
 
+# Current Claude models (Fable, Mythos, Opus 5.x / 4.7 / 4.8, Sonnet 5.x, Haiku 5.x) reject
+# `thinking={type: enabled, budget_tokens}` with a 400; they think adaptively instead.
+_CURRENT_CLAUDE = re.compile(r"claude-(fable|mythos|opus-5|sonnet-5|haiku-5|opus-4-[78])")
+
+
+def _anthropic_thinking(model: str, thinking_budget: int) -> Dict[str, Any]:
+    if _CURRENT_CLAUDE.search(str(model)):
+        return {"type": "adaptive"}
+    return {"type": "enabled", "budget_tokens": int(thinking_budget)}
+
 
 # ── Ingestion ────────────────────────────────────────────────────────
 
@@ -1350,7 +1360,9 @@ def _completion(
       - reasoning_effort: 'low' | 'medium' | 'high' — OpenAI o1/o3, Gemini 2.5+
       - thinking_budget: int — max reasoning-trace tokens for Gemini 2.5+
                          (native) or Anthropic thinking mode (auto-mapped to
-                         `thinking={type: enabled, budget_tokens: N}`).
+                         `thinking={type: enabled, budget_tokens: N}`, or to
+                         `thinking={type: adaptive}` on current Claude models,
+                         which reject budget_tokens).
 
     Prompt caching (`prompt_caching=True`): wraps the system prompt with
     Anthropic's `cache_control: {type: ephemeral}` block. Only applied to
@@ -1472,7 +1484,7 @@ def _completion(
         if is_gemini:
             kwargs["thinking_budget"] = int(thinking_budget)
         elif is_anthropic:
-            kwargs["thinking"] = {"type": "enabled", "budget_tokens": int(thinking_budget)}
+            kwargs["thinking"] = _anthropic_thinking(model, thinking_budget)
 
     _p = _pol()
     if _p is not None:
@@ -4251,7 +4263,7 @@ def _do_tool_use_loop(step: dict, state: Dict[str, Any], context) -> Dict[str, A
             if _is_gemini:
                 kwargs["thinking_budget"] = int(thinking_budget)
             elif _is_anthropic:
-                kwargs["thinking"] = {"type": "enabled", "budget_tokens": int(thinking_budget)}
+                kwargs["thinking"] = _anthropic_thinking(model, thinking_budget)
         if api_key_env_var and _env_get(api_key_env_var):
             kwargs["api_key"] = _require_env(api_key_env_var)
         if api_base_env_var and _env_get(api_base_env_var):

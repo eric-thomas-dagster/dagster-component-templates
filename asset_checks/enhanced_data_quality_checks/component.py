@@ -2782,6 +2782,15 @@ class EnhancedDataQualityChecks(dg.Component, dg.Model, dg.Resolvable):
         the one case actually stored bare, which is why those two kept
         working.
         """
+        # Enum values (e.g. AnomalyDetectionMethod) come back as their plain value: they end up in
+        # check metadata, and Dagster refuses to serialize enums it doesn't know ("Can only serialize
+        # whitelisted Enums"), which failed every anomaly_detection check. They're str enums, so
+        # comparisons such as method == "z_score" behave the same.
+        from enum import Enum as _Enum
+        value = self._get_check_config_value_raw(field_name, default)
+        return value.value if isinstance(value, _Enum) else value
+
+    def _get_check_config_value_raw(self, field_name: str, default=None):
         # First try to get the value from the component's attributes
         if hasattr(self, field_name):
             return getattr(self, field_name, default)
@@ -3389,6 +3398,7 @@ class EnhancedDataQualityChecks(dg.Component, dg.Model, dg.Resolvable):
             cfg = {}
 
         method = cfg.get('method', 'z_score')
+        method = getattr(method, 'value', method)  # plain value, not the enum (see _get_check_config_value)
         threshold = cfg.get('threshold', 2.0)
         history_limit = cfg.get('history', 20)
         min_history = cfg.get('min_history', 3)
@@ -7923,7 +7933,8 @@ len(result['failed_column_names'])
             # Run the same dataframe analysis
             pattern_column = self._get_check_config_value('pattern_column', 'column')
             pattern_regex = self._get_pattern_regex()
-            result = self._analyze_pattern_matching(df, pattern_column, pattern_regex)
+            # pass the configured match_percentage (it was left out here, so table checks always required 95%)
+            result = self._analyze_pattern_matching(df, pattern_column, pattern_regex, self._get_check_config_value('pattern_min_pct', 95.0))
             
             # Get pattern information for metadata
             pattern_info = self._get_pattern_info()

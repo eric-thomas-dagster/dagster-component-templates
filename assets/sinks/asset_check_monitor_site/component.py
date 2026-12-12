@@ -550,6 +550,43 @@ const KINDS = [
 ];
 const kindsForPage = () => KINDS.map(({ build, check, ...k }) => k);
 
+// New connections: a resource component from the registry, added to the same defs.yaml, for checks that query a table
+// when the code location has no database resource yet. Only databases whose resource has run every check kind here
+// (Postgres through psycopg2, DuckDB). Secrets are env var names, never values.
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const CONNECTIONS = [
+  { id: "postgres", registry: "postgres_resource", label: "Postgres", hint: "Also Postgres-compatible: Neon, Supabase, RDS, Cloud SQL…",
+    fields: [{ name: "host", label: "Host", type: "text", required: true, placeholder: "db.example.com" },
+             { name: "port", label: "Port", type: "integer", default: 5432 },
+             { name: "database", label: "Database", type: "text", required: true },
+             { name: "username", label: "User", type: "text", required: true },
+             { name: "password_env_var", label: "Password env var", type: "env", required: true, placeholder: "WAREHOUSE_PASSWORD", help: "Name of the env var in Dagster+ that holds the password." },
+             { name: "sslmode", label: "SSL", type: "select", options: ["prefer", "require", "verify-full", "disable"], default: "prefer" }] },
+  { id: "duckdb", registry: "duckdb_resource", label: "DuckDB", hint: "A DuckDB file the code location can read.",
+    fields: [{ name: "database", label: "Database file", type: "text", required: true, placeholder: "/data/warehouse.duckdb" }] },
+];
+const connectionsForPage = () => CONNECTIONS.map(({ registry, ...c }) => c);
+function readConnection(raw, existing) {
+  const errors = [];
+  const conn = CONNECTIONS.find((c) => c.id === (raw && raw.type));
+  if (!conn) return { errors: [`New connection: pick ${CONNECTIONS.map((c) => c.label).join(" or ")}`] };
+  const key = String(raw.resource_key || "").trim();
+  if (!/^[a-z_][a-z0-9_]*$/.test(key)) errors.push("New connection: the resource name is lowercase letters, digits and _");
+  if (existing.includes(key)) errors.push(`New connection: the code location already has a resource named ${key}; pick it instead, or another name`);
+  const attrs = { resource_key: key }, env = [];
+  const vals = raw.fields || {};
+  for (const f of conn.fields) {
+    let v = vals[f.name];
+    if (v === undefined || v === null || String(v).trim() === "") { if (f.required) errors.push(`New connection: ${f.label} is required`); continue; }
+    v = String(v).trim();
+    if (f.type === "integer") { v = Number(v); if (!Number.isInteger(v)) { errors.push(`New connection: ${f.label} is a whole number`); continue; } }
+    else if (f.type === "env") { if (!ENV_NAME.test(v)) { errors.push(`New connection: ${f.label} is the env var's name (letters, digits, _), not the password`); continue; } env.push(v); }
+    else if (f.type === "select" && !f.options.includes(v)) { errors.push(`New connection: ${f.label} is one of ${f.options.join(", ")}`); continue; }
+    attrs[f.name] = v;
+  }
+  return { errors, conn, attrs, env };
+}
+
 // ---- YAML (block style; quotes anything YAML would read back as another type) --------------------------------------
 function scalar(v) {
   if (v === null || v === undefined) return "null";
@@ -589,7 +626,7 @@ async function registryEntry(id) {
   }
   const c = (manifestCache.data.components || []).find((x) => x.id === id);
   if (!c) throw new Error(`${id} is not in the registry`);
-  return { id: c.id, name: c.name, component_type: c.component_type, path: c.path };
+  return { id: c.id, name: c.name, component_type: c.component_type, path: c.path, pip: (c.dependencies && c.dependencies.pip) || [] };
 }
 const className = (t) => String(t).split(".").pop();
 const typeOf = (entry) => (NC.vendor ? `${NC.vendor.module}.${className(entry.component_type)}` : entry.component_type);
@@ -676,6 +713,13 @@ async function build(body) {
   const src = body.source || {};
   const database = kind.database || src.type === "database";
   const source = {};
+  let connection = null;
+  if (database && src.new_connection) {
+    const existing = ((await resources().catch(() => ({})))[asset.location] || []).map((r) => r.name);
+    connection = readConnection(src.new_connection, existing);
+    errors.push(...connection.errors);
+    src.database_resource_key = connection.attrs ? connection.attrs.resource_key : "";
+  }
   if (database) {
     const table = String(src.table_name || "").trim(), res = String(src.database_resource_key || NC.database_resource_key || "").trim();
     if (!/^[A-Za-z0-9_."]+$/.test(table)) errors.push("Table: the table the check queries, e.g. analytics.orders");
@@ -700,10 +744,13 @@ async function build(body) {
   if (errors.length) return { errors };
   const checks = await registryEntry("enhanced_data_quality_checks");
   const cron = schedule ? await registryEntry("cron_schedule") : null;
+  const resEntry = connection ? await registryEntry(connection.conn.registry) : null;
   let text = `# ${kind.label} check on ${key}. Built in the data quality monitor's New check tab.\n` +
     `type: ${typeOf(checks)}\nattributes:${yaml({ assets: { [key]: Object.assign(source, { [kind.key]: [entry] }) } }, 2)}\n`;
   if (schedule) text += `---\n# Runs the check on a schedule (cron_schedule from the same registry).\ntype: ${typeOf(cron)}\nattributes:${yaml(schedule, 2)}\n`;
-  return { errors: [], yaml: text, name, key, kind, entries: [checks, cron].filter(Boolean) };
+  if (connection) text += `---\n# The ${connection.conn.label} connection the check queries through (${resEntry.id} from the same registry). Other checks\n` +
+    `# in this code location can use it too: database_resource_key: ${connection.attrs.resource_key}.\ntype: ${typeOf(resEntry)}\nattributes:${yaml(connection.attrs, 2)}\n`;
+  return { errors: [], yaml: text, name, key, kind, entries: [checks, cron, resEntry].filter(Boolean), env: connection ? connection.env : [] };
 }
 
 // ---- GitHub ----------------------------------------------------------------------------------------------------------
@@ -779,6 +826,8 @@ async function openPr(b) {
   if (NC.vendor) for (const e of b.entries) await vendorInto(branch, e, changed);
   const body = [`Adds a **${b.kind.label}** check, \`${b.name}\`, on \`${b.key}\` (\`enhanced_data_quality_checks\` from the community component registry).`, "",
     ...requesterLines(b.who), "**Files**", ...changed.map((f) => `- \`${f}\``), "", "**defs.yaml**", "```yaml", b.yaml.trim(), "```", "",
+    ...(b.env && b.env.length ? ["**Env vars to set in Dagster+ before it runs**", ...b.env.map((e) => `- \`${e}\``), ""] : []),
+    ...(() => { const pip = [...new Set(b.entries.flatMap((e) => e.pip || []))]; return pip.length ? [`**Python packages it needs**: ${pip.map((x) => "`" + x + "`").join(", ")}`, ""] : []; })(),
     "It shows up on the data quality monitor once this is merged and deployed.", "", "_Opened from the data quality monitor's New check tab._"].join("\n");
   const pr = await gh("POST", `/repos/${NC.repo}/pulls`, { title: `Add check ${b.name} on ${b.key}`, head: branch, base: NC.base_branch, body });
   if (pr.status >= 300) throw new Error(`GitHub: opening the pull request: ${(pr.data && pr.data.message) || pr.status}`);
@@ -806,7 +855,7 @@ module.exports = async function handler(req, res) {
         return cols ? D.send(res, 200, { columns: cols }) : D.send(res, 404, { error: "no such asset" });
       }
       const [list, res_] = await Promise.all([assets(), resources().catch(() => ({}))]);
-      return D.send(res, 200, { kinds: kindsForPage(), assets: list, resources: res_, database_resource_key: NC.database_resource_key || null });
+      return D.send(res, 200, { kinds: kindsForPage(), assets: list, resources: res_, connections: connectionsForPage(), database_resource_key: NC.database_resource_key || null });
     }
     if (req.method !== "POST") { res.setHeader("Allow", "GET, POST"); return D.send(res, 405, { error: "method not allowed" }); }
     if (!D.sameOrigin(req)) return D.send(res, 403, { error: "cross-origin request refused" });
@@ -956,7 +1005,7 @@ details summary{cursor:pointer;font-weight:600;margin:8px 0}.req{color:var(--bad
 .row{display:flex;gap:12px;flex-wrap:wrap}.row .field{flex:1;min-width:140px}.check{display:flex;gap:8px;align-items:center;margin-top:4px}.fname{font-weight:400;font-size:11.5px}
 input[type=date],input[type=time]{border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:8px;padding:6px 10px;font:inherit}
 table.sum th{width:150px;text-transform:none;font-size:13px;letter-spacing:0;color:var(--muted)}
-.choice.wide{min-width:220px;max-width:280px}.colpick{display:flex;flex-wrap:wrap;gap:6px}.colpick input{display:none}.colpick .chip{display:inline-flex;align-items:center}
+.choices.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px}.choices.grid .choice{min-width:0;height:100%;justify-content:flex-start}.choices.grid .choice b{margin-bottom:2px}.colpick{display:flex;flex-wrap:wrap;gap:6px}.colpick input{display:none}.colpick .chip{display:inline-flex;align-items:center}
 .suffix{display:flex;align-items:center;gap:8px}.suffix input{max-width:180px}.suffix span{color:var(--muted)}
 .spin{display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:s 1s linear infinite}@keyframes s{to{transform:rotate(360deg)}}
 svg text{fill:var(--muted);font-size:11px}
@@ -1246,7 +1295,7 @@ svg text{fill:var(--muted);font-size:11px}
   var DOW = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
   function blankCheck(asset) {
     return { step: asset ? 0 : 0, kind: null, asset: asset || "", assetQ: "", name: "", nameTouched: false, severity: "ERROR", blocking: false, params: {},
-             source: { type: "", table_name: "", database_resource_key: "" }, columns: {},
+             source: { type: "", table_name: "", res: "" }, columns: {},
              schedule: { mode: "none", minute: 0, time: "07:00", dow: 1, cron: "", timezone: (Intl.DateTimeFormat().resolvedOptions().timeZone || ""), status: "RUNNING" },
              busy: false, error: null, yaml: "", path: "", result: null };
   }
@@ -1283,7 +1332,7 @@ svg text{fill:var(--muted);font-size:11px}
     var F = S.cform, groups = [];
     S.wiz.kinds.forEach(function (k) { if (groups.indexOf(k.group) < 0) groups.push(k.group); });
     return "<h2>What should it check?</h2>" + groups.map(function (g) {
-      return "<h3>" + esc(g) + "</h3><div class='choices'>" + S.wiz.kinds.filter(function (k) { return k.group === g; }).map(function (k) {
+      return "<h3>" + esc(g) + "</h3><div class='choices grid'>" + S.wiz.kinds.filter(function (k) { return k.group === g; }).map(function (k) {
         return '<button class="choice wide' + (F.kind === k.id ? " on" : "") + '" data-kind="' + k.id + '"><b>' + esc(k.label) + '</b><span class="small muted">' + esc(k.hint) + "</span></button>";
       }).join("") + "</div>";
     }).join("");
@@ -1301,21 +1350,41 @@ svg text{fill:var(--muted);font-size:11px}
       var mustDb = kind && kind.database, type = mustDb ? "database" : (F.source.type || (A.table_like ? "database" : "dataframe"));
       F.source.type = type;
       var res = (S.wiz.resources || {})[A.location] || [];
-      h += "<h3>How the check reads " + esc(A.key) + "</h3><div class='choices'>" +
+      h += "<h3>How the check reads " + esc(A.key) + "</h3><div class='choices grid'>" +
         (mustDb ? "" : '<button class="choice wide' + (type === "dataframe" ? " on" : "") + '" data-src="dataframe"><b>Load the asset\'s value</b><span class="small muted">its IO manager hands the check a DataFrame</span></button>') +
         '<button class="choice wide' + (type === "database" ? " on" : "") + '" data-src="database"><b>Query a table</b><span class="small muted">the asset lands in a warehouse table; the check runs SQL on it</span></button></div>';
       if (A.table_like && type === "dataframe") h += '<div class="note small">' + esc(A.key) + " is a " + esc(A.kinds.join("/")) + " asset; if it doesn't return a DataFrame, query its table instead.</div>";
       if (type === "database") {
         if (!F.source.table_name) F.source.table_name = A.key.split("/").join(".");
-        if (!F.source.database_resource_key) F.source.database_resource_key = S.wiz.database_resource_key || (res[0] && res[0].name) || "";
-        h += '<div class="row"><div class="field" style="flex:2"><label>Table <span class="req">*</span></label><div class="d">schema.table the check queries.</div><input type="text" id="s_table" class="mono" value="' + esc(F.source.table_name) + '"></div>' +
-          '<div class="field"><label>Database resource <span class="req">*</span></label><div class="d">The resource that runs the query.</div>' +
-          (res.length ? '<select id="s_res">' + res.map(function (r) { return "<option value='" + esc(r.name) + "'" + (r.name === F.source.database_resource_key ? " selected" : "") + ">" + esc(r.name) + (r.type ? " (" + esc(r.type) + ")" : "") + "</option>"; }).join("") + "</select>"
-                      : '<input type="text" id="s_res" class="mono" value="' + esc(F.source.database_resource_key) + '" placeholder="duckdb">') + "</div></div>";
+        if (!F.source.res) F.source.res = S.wiz.database_resource_key || (res[0] && res[0].name) || "__new__";
+        h += '<div class="field"><label>Table <span class="req">*</span></label><div class="d">schema.table the check queries.</div><input type="text" id="s_table" class="mono" value="' + esc(F.source.table_name) + '"></div>';
+        h += "<h3>Through which connection</h3><div class='choices grid'>" + res.map(function (r) {
+          return '<button class="choice' + (F.source.res === r.name ? " on" : "") + '" data-res="' + esc(r.name) + '"><b class="mono">' + esc(r.name) + '</b><span class="small muted">' + esc(r.type || "resource") + " in this code location</span></button>";
+        }).join("") + '<button class="choice' + (F.source.res === "__new__" ? " on" : "") + '" data-res="__new__"><b>+ New connection</b><span class="small muted">' +
+          (res.length ? "another database" : "this code location has no database resource yet") + "</span></button></div>";
+        if (F.source.res === "__new__") h += ckConnection();
       }
     }
     return h;
   }
+  function ckConnection() {
+    var C = F_conn(), conns = S.wiz.connections || [];
+    var conn = conns.filter(function (c) { return c.id === C.type; })[0];
+    var h = "<div class='choices grid'>" + conns.map(function (c) {
+      return '<button class="choice' + (C.type === c.id ? " on" : "") + '" data-conn="' + c.id + '"><b>' + esc(c.label) + '</b><span class="small muted">' + esc(c.hint) + "</span></button>";
+    }).join("") + "</div>";
+    if (!conn) return h;
+    h += '<div class="field"><label>Resource name <span class="req">*</span></label><div class="d">How checks refer to this connection (database_resource_key).</div><input type="text" id="nc_key" class="mono" value="' + esc(C.resource_key) + '"></div><div class="row" style="flex-wrap:wrap">';
+    h += conn.fields.map(function (f) {
+      var v = C.fields[f.name] != null ? C.fields[f.name] : (f.default != null ? f.default : ""), id = "nc_" + f.name, input;
+      if (f.type === "select") input = '<select id="' + id + '">' + f.options.map(function (o) { return "<option" + (String(v) === o ? " selected" : "") + ">" + esc(o) + "</option>"; }).join("") + "</select>";
+      else if (f.type === "env") input = '<div class="envin"><span>env</span><input type="text" id="' + id + '" value="' + esc(v) + '" placeholder="' + esc(f.placeholder || "") + '"></div>';
+      else input = '<input type="' + (f.type === "integer" ? "number" : "text") + '" id="' + id + '" value="' + esc(v) + '" placeholder="' + esc(f.placeholder || "") + '">';
+      return '<div class="field" style="flex:1 1 200px"><label>' + esc(f.label) + (f.required ? ' <span class="req">*</span>' : "") + "</label>" + (f.help ? '<div class="d">' + esc(f.help) + "</div>" : "") + input + "</div>";
+    }).join("") + "</div>";
+    return h + '<div class="note small">The pull request adds this connection to the same defs.yaml. Secrets stay in Dagster+ env vars; set them before it runs.</div>';
+  }
+  function F_conn() { var F = S.cform; if (!F.source.conn) F.source.conn = { type: "", resource_key: "warehouse", fields: {} }; return F.source.conn; }
   function colsOf(key) {
     var C = S.cform.columns;
     if (C[key] === undefined) {
@@ -1348,7 +1417,7 @@ svg text{fill:var(--muted);font-size:11px}
     else if (!cols.length && kind.fields.some(function (f) { return f.type === "column" || f.type === "columns"; })) h += '<div class="note small">No column schema recorded for this asset, so type the column names.</div>';
     h += kind.fields.map(function (f) { return ckField(f, cols); }).join("");
     if (cols && cols.length) h += '<datalist id="cols">' + ["num_rows"].concat(cols.map(function (c) { return "mean:" + c.name; }), cols.map(function (c) { return "null_pct:" + c.name; })).map(function (x) { return "<option value='" + esc(x) + "'>"; }).join("") + "</datalist>";
-    h += "<h3>When it fails</h3><div class='choices'>" +
+    h += "<h3>When it fails</h3><div class='choices grid'>" +
       '<button class="choice wide' + (F.severity === "WARN" ? " on" : "") + '" data-sev="WARN"><b>Warn</b><span class="small muted">report it; downstream assets still run</span></button>' +
       '<button class="choice wide' + (F.severity === "ERROR" && !F.blocking ? " on" : "") + '" data-sev="ERROR"><b>Error</b><span class="small muted">mark the check failed</span></button>' +
       '<button class="choice wide' + (F.severity === "ERROR" && F.blocking ? " on" : "") + '" data-sev="BLOCK"><b>Error and block</b><span class="small muted">also stop downstream assets in the same run</span></button></div>';
@@ -1383,7 +1452,7 @@ svg text{fill:var(--muted);font-size:11px}
   }
   function ckReview(kind) {
     var F = S.cform, cron = ckCron(F.schedule);
-    var rows = [["Check", esc(kind.label) + " · <span class='mono'>" + esc(F.name) + "</span>", 0], ["Asset", "<span class='mono'>" + esc(F.asset) + "</span>" + (F.source.type === "database" ? " · queries <span class='mono'>" + esc(F.source.table_name) + "</span> with <span class='mono'>" + esc(F.source.database_resource_key) + "</span>" : " · loads its value"), 1],
+    var rows = [["Check", esc(kind.label) + " · <span class='mono'>" + esc(F.name) + "</span>", 0], ["Asset", "<span class='mono'>" + esc(F.asset) + "</span>" + (F.source.type === "database" ? " · queries <span class='mono'>" + esc(F.source.table_name) + "</span> through " + (F.source.res === "__new__" ? "a new " + esc(F_conn().type) + " connection, <span class='mono'>" + esc(F_conn().resource_key) + "</span>" : "<span class='mono'>" + esc(F.source.res) + "</span>") : " · loads its value"), 1],
                 ["On failure", F.severity === "WARN" ? "Warn" : F.blocking ? "Error and block downstream" : "Error", 2], ["Schedule", cron ? "<span class='mono'>" + esc(cron) + "</span> " + esc(F.schedule.timezone || "UTC") : "Runs with the asset", 3]];
     var h = "<h2>Review</h2><table class='sum'>" + rows.map(function (r) { return "<tr><th>" + r[0] + "</th><td>" + r[1] + '</td><td style="text-align:right"><a href="javascript:void 0" data-step="' + r[2] + '">Edit</a></td></tr>'; }).join("") + "</table>";
     h += '<div style="margin-top:14px" class="small muted">' + esc(F.path || CFG.new_check.defs_path + "/" + F.name + "/defs.yaml") + "</div>";
@@ -1405,7 +1474,10 @@ svg text{fill:var(--muted);font-size:11px}
     });
     if ($("c_name")) { var n = $("c_name").value.trim(); if (n !== F.name) F.nameTouched = true; F.name = n; }
     if ($("s_table")) F.source.table_name = $("s_table").value.trim();
-    if ($("s_res")) F.source.database_resource_key = $("s_res").value.trim();
+    if ($("nc_key")) {
+      var C = F_conn(); C.resource_key = $("nc_key").value.trim();
+      Array.prototype.forEach.call(document.querySelectorAll("[id^=nc_]"), function (el) { if (el.id !== "nc_key") C.fields[el.id.slice(3)] = el.value.trim(); });
+    }
     var sc = F.schedule;
     if ($("s_minute")) sc.minute = $("s_minute").value;
     if ($("s_dow")) sc.dow = $("s_dow").value;
@@ -1417,7 +1489,9 @@ svg text{fill:var(--muted);font-size:11px}
   function checkBody(preview) {
     var F = S.cform, cron = ckCron(F.schedule), A = assetOf(F.asset);
     return { asset_key: F.asset, kind: F.kind, name: F.name, severity: F.severity, blocking: F.blocking, params: F.params, preview: preview, requested_by: S.who,
-             source: F.source.type === "database" ? { type: "database", table_name: F.source.table_name, database_resource_key: F.source.database_resource_key } : { type: "dataframe" },
+             source: F.source.type === "database" ? (F.source.res === "__new__"
+               ? { type: "database", table_name: F.source.table_name, new_connection: F_conn() }
+               : { type: "database", table_name: F.source.table_name, database_resource_key: F.source.res }) : { type: "dataframe" },
              schedule: cron && !(A && A.partitioned) ? { cron: cron, timezone: F.schedule.timezone, status: F.schedule.status } : null };
   }
   function ckGo(i) {
@@ -1435,8 +1509,10 @@ svg text{fill:var(--muted);font-size:11px}
     });
     function on(attr, fn) { Array.prototype.forEach.call(document.querySelectorAll("[" + attr + "]"), function (el) { el.onclick = function () { readCheck(kind); fn(el.getAttribute(attr)); newCheck(); }; }); }
     on("data-kind", function (v) { if (F.kind !== v) { F.kind = v; F.params = {}; } ckGo(F.asset ? 2 : 1); });
-    on("data-asset", function (v) { if (F.asset !== v) { F.asset = v; F.source = { type: "", table_name: "", database_resource_key: "" }; } });
+    on("data-asset", function (v) { if (F.asset !== v) { F.asset = v; F.source = { type: "", table_name: "", res: "" }; } });
     on("data-src", function (v) { F.source.type = v; });
+    on("data-res", function (v) { F.source.res = v; });
+    on("data-conn", function (v) { var C = F_conn(); if (C.type !== v) { C.type = v; C.fields = {}; } });
     on("data-sev", function (v) { F.severity = v === "WARN" ? "WARN" : "ERROR"; F.blocking = v === "BLOCK"; });
     on("data-mode", function (v) { F.schedule.mode = v; });
     Array.prototype.forEach.call(document.querySelectorAll("[data-col]"), function (el) { el.onchange = function () { el.parentNode.classList.toggle("on", el.checked); }; });
@@ -1445,7 +1521,17 @@ svg text{fill:var(--muted);font-size:11px}
     if ($("next")) $("next").onclick = function () {
       readCheck(kind);
       var p = [];
-      if (key === "target") { if (!F.asset) p.push("Pick an asset"); if (F.source.type === "database" && (!F.source.table_name || !F.source.database_resource_key)) p.push("Name the table and the database resource"); }
+      if (key === "target") { if (!F.asset) p.push("Pick an asset"); if (F.source.type === "database") {
+          if (!F.source.table_name) p.push("Name the table");
+          if (F.source.res === "__new__") {
+            var C = F_conn(), conn = (S.wiz.connections || []).filter(function (c) { return c.id === C.type; })[0];
+            if (!conn) p.push("Pick the kind of database");
+            else {
+              if (!/^[a-z_][a-z0-9_]*$/.test(C.resource_key)) p.push("Resource name: lowercase letters, digits and _");
+              conn.fields.forEach(function (f) { if (f.required && !C.fields[f.name]) p.push(f.label + " is required"); if (f.type === "env" && C.fields[f.name] && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(C.fields[f.name])) p.push(f.label + ": the env var's name, not the password"); });
+            }
+          }
+        } }
       if (key === "configure") {
         kind.fields.forEach(function (f) { var v = F.params[f.name]; if (f.required && (v == null || v === "" || (Array.isArray(v) && !v.length))) p.push(f.label + " is required"); });
         if (!/^[a-z0-9_]+$/.test(F.name)) p.push("Check name: lowercase letters, digits and _");

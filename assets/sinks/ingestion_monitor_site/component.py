@@ -1121,7 +1121,7 @@ details summary{cursor:pointer;font-weight:600;margin:8px 0}.req{color:var(--bad
 .steps a.on{border-color:var(--accent);color:var(--text)}.steps a.on b{background:var(--accent);color:#fff}.steps a.done b{background:var(--okbg);color:var(--ok)}.steps a.off{opacity:.5;cursor:default}.steps a:hover{text-decoration:none}
 .wiz{max-width:860px}.wiz h3{font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:18px 0 8px}.wizhead{margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--border)}
 .wizfoot{display:flex;justify-content:space-between;margin-top:18px;padding-top:14px;border-top:1px solid var(--border)}
-.choices{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 16px}.choice{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:120px;text-align:left;border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:10px;padding:9px 13px;font:inherit;cursor:pointer}
+.choices{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 16px}.choices.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}.choices.grid .choice{min-width:0;height:100%;justify-content:flex-start}.choice{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:120px;text-align:left;border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:10px;padding:9px 13px;font:inherit;cursor:pointer}
 .choice:hover{border-color:var(--accent)}.choice.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset;background:var(--soft)}
 .srcgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px;max-height:560px;overflow:auto}.srcgrid div[data-id]{border:1px solid var(--border);border-radius:10px;padding:10px 12px;cursor:pointer}.srcgrid div[data-id]:hover{border-color:var(--accent)}.srcgrid b{display:block}
 .envin{display:flex;align-items:stretch}.envin span{display:flex;align-items:center;padding:0 9px;border:1px solid var(--border);border-right:0;border-radius:8px 0 0 8px;background:var(--soft);color:var(--muted);font-size:12px;font-family:ui-monospace,Menlo,monospace}.envin input{flex:1;border-radius:0 8px 8px 0!important;font-family:ui-monospace,Menlo,monospace}
@@ -1542,7 +1542,7 @@ svg text{fill:var(--muted);font-size:11px}
     if (!names.length) return h + "<p class='sub'>This component returns its data as the asset's output (your IO manager stores it). Nothing to set here.</p>";
     var dest = F.values.destination || "";
     if (A.destination && A.destination.enum) {
-      h += "<p class='sub'>Where the data lands.</p><div class='choices'>" + [["", "Asset output", "the IO manager stores it"]].concat(A.destination.enum.map(function (d) { return [d, destName(d), ""]; })).map(function (c) {
+      h += "<p class='sub'>Where the data lands.</p><div class='choices grid'>" + [["", "Asset output", "the IO manager stores it"]].concat(A.destination.enum.map(function (d) { return [d, destName(d), ""]; })).map(function (c) {
         return '<button class="choice' + (dest === c[0] ? " on" : "") + '" data-dest="' + esc(c[0]) + '"><b>' + esc(c[1]) + "</b>" + (c[2] ? '<span class="small muted">' + esc(c[2]) + "</span>" : "") + "</button>";
       }).join("") + "</div>";
     }
@@ -1565,7 +1565,7 @@ svg text{fill:var(--muted);font-size:11px}
     var h = "<h2>Partitions</h2>";
     if (!A.partition_type) return h + "<p class='sub'>This component isn't partitioned: every run syncs what the source returns.</p>";
     var pt = F.values.partition_type || "";
-    h += "<p class='sub'>Split the data into time windows so a run (or a backfill) loads one window at a time.</p><div class='choices'>" +
+    h += "<p class='sub'>Split the data into time windows so a run (or a backfill) loads one window at a time.</p><div class='choices grid'>" +
       [["", "Not partitioned", "each run syncs everything new"]].concat(TIME.filter(function (t) { return !A.partition_type.enum || A.partition_type.enum.indexOf(t) >= 0; }).map(function (t) { return [t, nice(t), "one window per " + t.replace(/ly$/, "").replace("dai", "day")]; })).map(function (c) {
         return '<button class="choice' + (pt === c[0] ? " on" : "") + '" data-part="' + esc(c[0]) + '"><b>' + esc(c[1]) + '</b><span class="small muted">' + esc(c[2]) + "</span></button>";
       }).join("") + "</div>";

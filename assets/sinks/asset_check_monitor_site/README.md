@@ -88,14 +88,18 @@ Set `new_check` to add a **New check** tab. It's a five-step wizard, modeled on 
    UUID…), distinct values, metric threshold or custom SQL.
 2. **Target**: the asset, and how the check reads it. *Load the asset's value* hands the check whatever the asset's IO manager
    loads (a DataFrame). *Query a table* runs SQL on the table the asset writes, through a database resource from the asset's code
-   location. Assets of warehouse kinds (duckdb, snowflake, postgres, dbt…) default to querying a table.
+   location. Assets of warehouse kinds (duckdb, snowflake, postgres, dbt…) default to querying a table. With no fitting resource,
+   **New connection** adds one: Postgres (and Postgres-compatible hosts) through `postgres_resource`, or DuckDB through
+   `duckdb_resource`. You give the host, database and user, and the *name* of the env var holding the password. The resource goes
+   in the same defs.yaml, and later checks can pick it by name. `enhanced_data_quality_checks` itself never takes credentials.
 3. **Configure**: that kind's fields, with column pickers fed by the asset's column schema metadata, and what a failure does: warn,
    error, or error and block downstream assets.
 4. **Schedule**: with the asset only, or also on its own (hourly, daily, weekly, cron) through `cron_schedule`.
 5. **Review**: the defs.yaml, then **Open pull request**.
 
 The function writes `<defs_path>/<check name>/defs.yaml` (one `EnhancedDataQualityChecks` entry, plus a `CronScheduleComponent`
-document if scheduled) on a new branch. With `vendor` set, it also copies those components into the repo when they're missing. The
+document if scheduled, plus the connection's resource document if you added one) on a new branch. With `vendor` set, it also
+copies those components into the repo when they're missing. The PR lists the env vars to set and the Python packages needed. The
 check shows up here once the PR is merged and deployed.
 
 **Who opened it.** The PR is opened with the token in `github_token_env_var`, so GitHub shows that account (use a bot or service

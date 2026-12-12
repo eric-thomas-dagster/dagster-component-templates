@@ -106,22 +106,37 @@ jobs:
           fi
           ffmpeg -version | head -1
       - name: Install dependencies
-        run: |
-          pip install --upgrade pip
-          # sqlglot and duckdb are PINNED to the versions the fake-warehouse tests (bq_fake.py / sql_fake.py) were written against:
-          # they patch sqlglot's BigQuery/Snowflake/Databricks -> DuckDB translation, which differs between releases.
-          pip install "dagster>=1.10.0" dagster-duckdb pandas pytest pyyaml chromadb "duckdb==1.5.6" "duckdb-engine==0.17.0" "sqlalchemy>=2" \
-                      "sqlglot==28.0.0" jsonschema tabulate pyarrow litellm requests fsspec \
-                      dlt cryptography scikit-learn geopandas \
-                      google-auth google-api-python-client google-cloud-bigquery reportlab pillow
-      - name: Install vendor client libraries (library-contract tests skip any that is missing)
-        # best effort per package: a wheel that is unavailable for this Python must not fail the job, the matching contract tests just skip
-        run: |
-          for pkg in dagster-gcp snowflake-connector-python databricks-sql-connector psycopg2-binary pymysql mcp graphql-core; do
-            pip install "$pkg" || echo "::warning::could not install $pkg; its contract tests will skip"
-          done
+        # the install list lives in .github/actions/install-test-deps (shared with regen-library-snapshot.yml)
+        uses: ./.github/actions/install-test-deps
       - name: Run tests
         run: python -m pytest $TEST_DIRS -q -p no:cacheprovider -W ignore
+      - name: Regenerate library_snapshot.json if it drifted
+        # tests/test_library_snapshot_drift.py only passes for a snapshot generated with this job's installed
+        # packages, which a local checkout rarely has. When the tests fail, regenerate it HERE and upload it, so
+        # the fix is a download instead of a guess. (Runs on any test failure; uploads only on real drift.)
+        id: snapshot
+        if: failure() && matrix.python-version == '3.12'
+        run: |
+          if python tools/gen_library_snapshot.py; then
+            echo "drifted=false" >> "$GITHUB_OUTPUT"
+          else
+            python tools/gen_library_snapshot.py --fix
+            echo "drifted=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "### library_snapshot.json is stale"
+              echo "Download the **library-snapshot** artifact from this run's summary page and copy its"
+              echo "\`library_snapshot.json\` over \`dagster_community_components/library_snapshot.json\`, then commit it."
+              echo "Or run the **regen library snapshot** workflow (Actions tab) on your branch to commit it for you."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error file=dagster_community_components/library_snapshot.json::library_snapshot.json is stale; the regenerated file is the 'library-snapshot' artifact of this run (or run the 'regen library snapshot' workflow on this branch)"
+          fi
+      - name: Upload regenerated library_snapshot.json
+        if: failure() && steps.snapshot.outputs.drifted == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: library-snapshot
+          path: dagster_community_components/library_snapshot.json
+          retention-days: 14
       - name: MCP SDK 1.x compatibility (the step above runs the latest mcp, currently 2.x)
         # the MCP server + client code supports both majors; re-run just the real-server MCP tests against mcp<2
         run: |

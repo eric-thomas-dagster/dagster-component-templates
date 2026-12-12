@@ -20,6 +20,11 @@ real import would have produced, never a hand/schema.json-derived approximation.
 Usage:
     python3 tools/gen_library_snapshot.py          # check only, exit 1 if the file is stale
     python3 tools/gen_library_snapshot.py --fix    # regenerate the file in place
+
+The committed file must be generated with the `tests` workflow's exact packages
+(.github/actions/install-test-deps); a local --fix usually imports a different set of components. Refresh it
+from CI instead: commit the `library-snapshot` artifact a failed `tests` run uploads, or run the
+`regen library snapshot` workflow on your branch (.github/workflows/regen-library-snapshot.yml).
 """
 from __future__ import annotations
 

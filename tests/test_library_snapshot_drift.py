@@ -18,6 +18,12 @@ def test_library_snapshot_json_matches_the_live_component_registry():
         timeout=120,
     )
     assert result.returncode == 0, (
-        "dagster_community_components/library_snapshot.json is stale -- run: "
-        f"python3 tools/gen_library_snapshot.py --fix\n{result.stderr}"
+        "dagster_community_components/library_snapshot.json is stale. It only matches when generated with the "
+        "exact packages the `tests` workflow installs (.github/actions/install-test-deps), so a local "
+        "`python tools/gen_library_snapshot.py --fix` usually gives a different file. To refresh it, either:\n"
+        "  - download the `library-snapshot` artifact from the failed `tests` run (3.12 job) and commit it as "
+        "dagster_community_components/library_snapshot.json, or\n"
+        "  - run the `regen library snapshot` workflow (Actions tab) with ref = your branch; it commits the "
+        "file there (ref = main opens a PR instead).\n"
+        f"{result.stderr}"
     )

@@ -101,6 +101,8 @@ global.fetch = async (url, opts) => {
     if (q.includes("MonitorRunLogs")) return reply(200, { data: { logsForRun: { __typename: "EventConnection", cursor: (body.variables.after || "0") + "+2", hasMore: false, events: [
       { __typename: "ExecutionStepStartEvent", message: "Started execution of step", timestamp: "1700000000000", level: "INFO", stepKey: "raw__hubspot", eventType: "STEP_START" },
       { __typename: "LogMessageEvent", message: "noisy", timestamp: "1700000000001", level: "DEBUG", stepKey: null, eventType: null },
+      { __typename: "RunEnqueuedEvent", message: "", timestamp: "1700000000001", level: "DEBUG", stepKey: null, eventType: "RUN_ENQUEUED" },
+      { __typename: "MaterializationEvent", message: "Materialized value raw/hubspot.", timestamp: "1700000000001", level: "DEBUG", stepKey: "raw__hubspot", eventType: "ASSET_MATERIALIZATION" },
       { __typename: "LogMessageEvent", message: "fetched 12 rows", timestamp: "1700000000002", level: "INFO", stepKey: "raw__hubspot", eventType: null }] } } });
     if (q.includes("MonitorLaunch")) return reply(200, { data: { launchRun: { __typename: "LaunchRunSuccess", run: { runId: "abcd1234-0000", status: "QUEUED" } } } });
     return reply(400, { errors: [{ message: "unexpected query" }] });
@@ -292,7 +294,7 @@ def test_run_status_streams_the_log_after_the_cursor(mod, tmp_path):
               afters: CALLS.filter((c) => c.body && c.body.query.includes("MonitorRunLogs")).map((c) => c.body.variables.after) });
       })();""", _fixtures())
     assert got["first"]["status"] == "STARTED"
-    assert [e["msg"] for e in got["first"]["log"]["events"]] == ["Started execution of step", "fetched 12 rows"]  # DEBUG dropped
+    assert [e["msg"] for e in got["first"]["log"]["events"]] == ["Started execution of step", "Run enqueued", "Materialized value raw/hubspot.", "fetched 12 rows"]  # plain DEBUG lines dropped, structured events kept
     assert got["first"]["log"]["events"][0]["step"] == "raw__hubspot"
     assert got["afters"] == [None, "0+2"] and got["next"]["log"]["cursor"] == "0+2+2"
     assert got["bad"] == 400

@@ -8,12 +8,14 @@ Publishes a folder of static files so people can open them in a browser. Usually
 | `gcs` | `bucket`, Google credentials (ADC) | Make the objects public, or serve them through a load balancer. |
 | `azure_blob` | `AZURE_STORAGE_CONNECTION_STRING` | Turn on the storage account's static website; `$web` is the default container. |
 | `github_pages` | `repo`, `GITHUB_TOKEN` (contents: write) | Commits all the files to `branch` (default `gh-pages`) in one commit, creating the repository (public) if it doesn't exist (`create_repo`) and turning on Pages for that branch. |
-| `netlify` | `site_id`, `NETLIFY_AUTH_TOKEN` | Deploys the whole folder as a zip. Each run is one atomic deploy. |
-| `vercel` | `vercel_project`, `VERCEL_TOKEN` (+ `vercel_team_id` for team projects) | One deployment per run with the whole folder: production by default, or a preview with `vercel_production: false`. Vercel creates the project on the first deploy. `vercel_env` sets the project's env vars from Dagster env vars before deploying (secrets for functions such as a `static_site` chat page's `api/ask.js`); `vercel_protection` makes the site require a Vercel login (your Vercel team); `vercel_signin` instead puts a company sign-in on the site itself (see below). Vercel is the only target that runs `api/*.js` functions; the others refuse a folder that has them. |
+| `netlify` | `site_id`, `NETLIFY_AUTH_TOKEN` | Deploys the whole folder as a zip. Each run is one atomic deploy. A site with functions (or `protection: password`) is deployed with the Netlify CLI instead, so it can bundle them (needs Node.js). |
+| `vercel` | `vercel_project`, `VERCEL_TOKEN` (+ `vercel_team_id` for team projects) | One deployment per run with the whole folder: production by default, or a preview with `vercel_production: false`. Vercel creates the project on the first deploy. `vercel_env` sets the project's env vars from Dagster env vars before deploying (secrets for functions such as a `static_site` chat page's `api/ask.js`); `vercel_protection` makes the site require a Vercel login (your Vercel team); `vercel_signin` instead puts a company sign-in on the site itself (see below). Vercel runs the `api/*.js` functions as they are; `netlify`, `cloudflare_pages` and `aws_lambda` run them through an adapter (see below); the other targets refuse a folder that has them. |
+| `cloudflare_pages` | `cloudflare_project`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` (or `cloudflare_account_id`) | Deploys with `wrangler pages deploy` (needs Node.js), creating the project on the first run. The site is `https://<project>.pages.dev`. |
+| `aws_lambda` | `lambda_function_name`, AWS credentials (default chain), `lambda_role_arn` the first time | One Node Lambda behind a function URL serves the whole site, pages and functions. Created on the first run, updated after. No CDK, no S3 bucket. |
 | `notion` | `notion_page_id` (ID or URL), `NOTION_API_KEY` | Converts the HTML into Notion pages: `index.html` replaces that page's content, and every other page becomes a child page under it. See **Publishing to Notion** below. |
 | `local` | `dest_dir` | Copies the files into a web server's docroot or a mounted share. |
 
-- **Which files:** `only_changed` (default) uploads only the files the upstream wrote this run, e.g. `index.html`, today's archive page and `data.json`. Netlify and Vercel always deploy the whole folder, because each deploy replaces the site.
+- **Which files:** `only_changed` (default) uploads only the files the upstream wrote this run, e.g. `index.html`, today's archive page and `data.json`. Netlify, Vercel, Cloudflare Pages and Lambda always deploy the whole folder, because each deploy replaces the site.
 - **Where the files go:** `prefix` puts them under a sub-path.
 - **Where people open it:** `public_url` is shown in the asset metadata.
 - **Testing:** `dry_run: true` lists what would be published without uploading anything.
@@ -31,6 +33,45 @@ vercel_protection: "off"
 vercel_signin:
   allowed_email_domains: [example.com]
 ```
+
+**Functions on Netlify, Cloudflare Pages and AWS Lambda:** any site with Vercel functions (`api/*.js`, e.g. the
+`ingestion_monitor_site` and `asset_check_monitor_site` sites or a `static_site` chat page) also runs on these hosts, unchanged.
+- **How:** the publisher lays the folder out for the host. Static files go under `public/`. Every file under `api/` goes under `_src/api/`, where no host serves it as a file. Each function gets a few-line adapter: `netlify/functions/<name>.mjs`, `functions/api/<name>.js` (Cloudflare Pages Functions), or one Lambda `index.js` that routes `/api/*` and serves the files. All of them share `_host/shim.js`, which turns the host's request into the `req`/`res` the handlers use: `req.query`, parsed `req.body`, `req.cookies`, `res.status().json()`, `res.send()`, `res.setHeader()`, `res.redirect()`, and `res.write()` streaming (streamed on Netlify and Cloudflare, buffered on Lambda).
+- **Secrets:** `function_env` (`{NAME_ON_HOST: ENV_VAR_HERE}`) copies values from the run's environment to the host: Netlify env vars, Cloudflare Pages secrets (on Cloudflare the adapter loads them from the `env` binding into `process.env`), or the Lambda's environment. The YAML holds only env var names.
+- **Node.js:** Netlify and Cloudflare deploys run their CLIs through `npx` (`netlify-cli`, `wrangler`), and a site whose `package.json` has dependencies gets `npm install` first, so the machine that runs the asset needs Node.js 18+. Lambda needs Node only for those dependencies.
+- **Limits to know:** Netlify functions time out after 10 s by default (26 s at most), so a slow Dagster+ query can hit it. Cloudflare's free plan allows 10 ms of CPU per request (waiting on `fetch` doesn't count); big GraphQL responses may need Workers Paid. Lambda takes the longest `maxDuration` in `vercel.json`, up to 900 s.
+
+**Protection is required off Vercel.** Functions can read your data, launch runs and open pull requests, so the publisher refuses to put a site with functions on `netlify`, `cloudflare_pages` or `aws_lambda` without `protection` (or an explicit `allow_unprotected: true`):
+
+| `protection.mode` | netlify | cloudflare_pages | aws_lambda | Plan |
+|---|---|---|---|---|
+| `password` | Edge Function `site-gate.js` on every path | Pages middleware `functions/_middleware.js` on every path | the Lambda checks it before anything else | any (free tiers included) |
+| `cloudflare_access` | — | a Cloudflare Access application for `<project>.pages.dev` and `*.<project>.pages.dev`, with an allow policy for `allowed_email_domains` / `allowed_emails` | — | Cloudflare Zero Trust (free up to 50 users). The token also needs Access: Apps and Policies: Edit |
+| `managed` | Netlify password protection or team login, set in the Netlify UI (no API for it) | Access or another gate you set up | function URL with `AWS_IAM` auth, with CloudFront + Cognito / Lambda@Edge in front | Netlify Pro or higher for password protection |
+
+- **`password`** is a browser sign-in prompt (HTTP Basic auth), checked on the host for pages, files and functions alike. The password comes from `password_env_var` (at least 12 characters) and is stored on the host as the secret `SITE_PASSWORD`. Set `user` to require a user name too. With no `SITE_PASSWORD` on the host the site answers 500 instead of opening up.
+- **`managed`** records `managed_by` (what protects the site) in the asset metadata. The publisher can't check it, so be sure it's in place.
+- **Vercel** keeps using `vercel_protection` and `vercel_signin`.
+
+```yaml
+target: cloudflare_pages
+cloudflare_project: acme-ingestion-monitor
+function_env: {DAGSTER_CHAT_API_TOKEN: DAGSTER_CHAT_API_TOKEN, GITHUB_TOKEN: GITHUB_TOKEN}
+protection:
+  mode: cloudflare_access
+  allowed_email_domains: [example.com]
+```
+
+```yaml
+target: aws_lambda
+lambda_function_name: acme-ingestion-monitor
+lambda_role_arn: arn:aws:iam::123456789012:role/site-lambda   # first run only
+region: us-east-1
+function_env: {DAGSTER_CHAT_API_TOKEN: DAGSTER_CHAT_API_TOKEN}
+protection: {mode: password, password_env_var: MONITOR_SITE_PASSWORD}
+```
+
+AWS Amplify isn't a target: Amplify Hosting builds from a Git repository rather than taking a folder. Vite is a build tool, not a host; a Vite build's `dist/` folder publishes with any target here.
 
 **Publishing to Notion:** a blog, changelog, directory, landing page or report reads well in Notion, even without a web server.
 - **What carries over:** headings, paragraphs, bold/italic/code/links, lists (one level nested), tables, code blocks, quotes, dividers, `<details>` toggles and images. Links between pages point at the matching Notion pages. Relative images need `public_url` to become absolute.
@@ -89,6 +130,17 @@ See `html_dashboard`'s README for a complete daily stock-dashboard recipe that e
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `source_dir` | `str` | — | Folder to publish when there is no upstream asset (or to override it). |
+| `cloudflare_project` | `str` | — | cloudflare_pages: Pages project name (created on first deploy); the site is https://<project>.pages.dev. |
+| `cloudflare_account_id` | `str` | — | cloudflare_pages: account ID (default: env var CLOUDFLARE_ACCOUNT_ID). |
+| `cloudflare_token_env_var` | `str` | `CLOUDFLARE_API_TOKEN` | cloudflare_pages: env var with an API token (Pages: Edit; plus Access: Apps and Policies: Edit for cloudflare_access). |
+| `cloudflare_branch` | `str` | `main` | cloudflare_pages: branch to deploy as (the project's production branch). |
+| `lambda_function_name` | `str` | — | aws_lambda: function name (created on first deploy). |
+| `lambda_role_arn` | `str` | — | aws_lambda: execution role ARN, needed when the function is created. |
+| `lambda_memory_mb` | `int` | `512` | aws_lambda: memory size in MB (128 to 10240). |
+| `lambda_runtime` | `str` | `nodejs22.x` | aws_lambda: Node runtime. |
+| `function_env` | `Dict[str, str]` | — | netlify / cloudflare_pages / aws_lambda: env vars the functions read, as {NAME_ON_HOST: ENV_VAR_HERE}, copied from the run's environment to the host. |
+| `protection` | `SiteProtection` | — | netlify / cloudflare_pages / aws_lambda: password, cloudflare_access or managed. Required for a site with functions. See above. |
+| `allow_unprotected` | `bool` | `false` | Publish a site with functions to netlify, cloudflare_pages or aws_lambda with no protection. |
 | `prefix` | `str` | — | Path inside the bucket / container / repo / folder, e.g. dashboards/stocks. |
 | `bucket` | `str` | — | s3 / gcs: bucket name. |
 

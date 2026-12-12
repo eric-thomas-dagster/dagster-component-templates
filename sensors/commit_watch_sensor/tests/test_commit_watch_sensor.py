@@ -252,3 +252,56 @@ def test_default_status_running_is_honored():
     component = _build_component(default_status="RUNNING")
     sensor_def = component.build_defs(None).sensors[0]
     assert sensor_def.default_status == dg.DefaultSensorStatus.RUNNING
+
+
+def _fake_json(data):
+    class _Resp:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return data
+
+    return _Resp()
+
+
+@pytest.mark.parametrize("checks,fires,cursor", [
+    ([], False, "old"),                                                           # deploy not started yet: wait
+    ([{"name": "Deploy", "status": "in_progress", "started_at": "1"}], False, "old"),  # still deploying: wait
+    ([{"name": "Deploy", "status": "completed", "conclusion": "failure", "started_at": "1"}], False, "new"),  # failed: skip it
+    ([{"name": "Deploy", "status": "completed", "conclusion": "failure", "started_at": "1"},
+      {"name": "Deploy", "status": "completed", "conclusion": "success", "started_at": "2"}], True, "new"),  # re-run passed
+])
+def test_wait_for_check_fires_only_after_the_deploy_succeeds(monkeypatch, checks, fires, cursor):
+    import requests
+
+    sensor_fn = _get_sensor_fn(_build_component(wait_for_check="Deploy"))
+    seen = []
+
+    def fake_get(url, headers=None, timeout=None, params=None):
+        seen.append((url, params))
+        if url.endswith("/check-runs"):
+            return _fake_json({"check_runs": checks})
+        return _fake_commit_response("new")
+
+    monkeypatch.setattr(requests, "get", fake_get)
+    ctx = dg.build_sensor_context(cursor="old")
+    result = sensor_fn(ctx)
+    assert isinstance(result, dg.RunRequest) == fires
+    assert ctx.cursor == cursor
+    assert seen[-1] == ("https://api.github.com/repos/my-org/my-repo/commits/new/check-runs", {"check_name": "Deploy", "filter": "latest"})
+
+
+def test_wait_for_check_waits_on_github_errors(monkeypatch):
+    import requests
+
+    sensor_fn = _get_sensor_fn(_build_component(wait_for_check="Deploy"))
+
+    def fake_get(url, headers=None, timeout=None, params=None):
+        if url.endswith("/check-runs"):
+            raise requests.ConnectionError("boom")
+        return _fake_commit_response("new")
+
+    monkeypatch.setattr(requests, "get", fake_get)
+    ctx = dg.build_sensor_context(cursor="old")
+    assert isinstance(sensor_fn(ctx), dg.SkipReason) and ctx.cursor == "old"

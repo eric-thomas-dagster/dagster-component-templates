@@ -65,6 +65,16 @@ class CommitWatchSensorComponent(dg.Component, dg.Model, dg.Resolvable):
             "Unset (the default) means every HEAD move fires, same as the original hand-rolled reference."
         ),
     )
+    wait_for_check: Optional[str] = Field(
+        default=None,
+        description=(
+            "Optional name of a GitHub check run (e.g. your deploy job's name, 'Dagster Serverless Deploy') that must "
+            "succeed on the new HEAD before the sensor fires. Use it when the commit that moves HEAD is also what "
+            "redeploys this code: without it the sensor can fire while the previous build is still running, and the "
+            "run uses the old code. While the check is missing or in progress the sensor waits (the cursor stays put); "
+            "if it fails, that commit is skipped. Needs a token that can read checks."
+        ),
+    )
     api_base_url: str = Field(default="https://api.github.com", description="API base URL. Change for GitHub Enterprise Server.")
     request_timeout_seconds: int = Field(default=30, description="HTTP timeout for each GitHub API call.")
 
@@ -108,6 +118,20 @@ class CommitWatchSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                 return True
             return any(fnmatch.fnmatch(path, pattern) for path in paths for pattern in patterns)
 
+        def _check_state(requests_mod, sha: str) -> str:
+            """'success', 'failed' or 'pending' for the wait_for_check check run on sha (the latest one wins)."""
+            url = f"{_self.api_base_url}/repos/{_self.github_repo}/commits/{sha}/check-runs"
+            resp = requests_mod.get(url, headers=_headers(), params={"check_name": _self.wait_for_check, "filter": "latest"},
+                                    timeout=_self.request_timeout_seconds)
+            resp.raise_for_status()
+            runs = [r for r in (resp.json().get("check_runs") or []) if r.get("name") == _self.wait_for_check]
+            if not runs:
+                return "pending"
+            run = max(runs, key=lambda r: r.get("started_at") or "")
+            if run.get("status") != "completed":
+                return "pending"
+            return "success" if run.get("conclusion") in ("success", "neutral", "skipped") else "failed"
+
         def sensor_fn(context: SensorEvaluationContext, **_resources):
             try:
                 import requests
@@ -126,6 +150,16 @@ class CommitWatchSensorComponent(dg.Component, dg.Model, dg.Resolvable):
             if old_sha and not _changed_files_match(requests, old_sha, sha):
                 context.update_cursor(sha)
                 return SkipReason(f"{_self.github_ref} moved to {sha[:7]} but no changed file matched path_filter")
+            if _self.wait_for_check:
+                try:
+                    state = _check_state(requests, sha)
+                except Exception as e:
+                    return SkipReason(f"waiting for check '{_self.wait_for_check}' on {sha[:7]}: GitHub error: {e}")
+                if state == "pending":
+                    return SkipReason(f"{_self.github_ref} moved to {sha[:7]}; waiting for check '{_self.wait_for_check}' to succeed")
+                if state == "failed":
+                    context.update_cursor(sha)
+                    return SkipReason(f"check '{_self.wait_for_check}' failed on {sha[:7]}; not firing for this commit")
             context.update_cursor(sha)
             return RunRequest(
                 run_key=sha,

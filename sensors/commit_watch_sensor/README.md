@@ -28,6 +28,7 @@ Trigger a run when a GitHub branch/ref's HEAD commit SHA moves. One cheap `GET /
 | `github_ref` | `str` | `"main"` | Branch, tag, or commit SHA to watch. |
 | `github_token_env_var` | `str` | `"GITHUB_TOKEN"` | Env var with a GitHub PAT (or unset for public repos with rate-limited unauthed access). |
 | `path_filter` | `str` | — | Optional glob, or comma-separated globs (e.g. 'docs/**,*.md'), matched against the changed file paths between the previous and new HEAD SHA (via GitHub's Compare API). When set, a HEAD move whose changed files all miss e… _(full docs in schema.json + component README)_ |
+| `wait_for_check` | `str` | — | Name of a GitHub check run (e.g. `Dagster Serverless Deploy`) that must succeed on the new HEAD before firing. Set it when the same commit also redeploys this code, so the run doesn't use the previous build. Waits while the check is missing or running; skips the commit if it fails. |
 | `api_base_url` | `str` | `"https://api.github.com"` | API base URL. Change for GitHub Enterprise Server. |
 | `request_timeout_seconds` | `int` | `30` | HTTP timeout for each GitHub API call. |
 

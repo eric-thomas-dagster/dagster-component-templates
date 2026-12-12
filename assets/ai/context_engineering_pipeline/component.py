@@ -2270,11 +2270,16 @@ def _do_write_vector_store(df: pd.DataFrame, step: dict, id_column: str, context
             raise ValueError(f"write_vector_store op: provider='pgvector' reads the Postgres URL from env var {url_var!r}, which is not set.")
         table = sql.Identifier(*step["collection_name"].split("."))
         asset_key = (stamp or {}).get("source_asset_key")
+        import numpy as _np
+        texts_list = df[text_column].astype(str).tolist()  # plain lists: per-row .iloc is slow on a 1-CPU pod
+        vectors_list = df[embedding_column].tolist()
+
         def row(pos):
             # Postgres text and jsonb can't hold NUL (\x00), which PDF/Office text extraction sometimes leaves in.
             meta = _strip_nul(dict(metadatas[pos]))
-            meta[text_column] = str(df[text_column].iloc[pos]).replace("\x00", "")
-            vec = "[" + ",".join(repr(float(x)) for x in df[embedding_column].iloc[pos]) + "]"
+            meta[text_column] = texts_list[pos].replace("\x00", "")
+            # float32's shortest repr (e.g. 0.012345679): half the text of repr(float(x)), and exact for float32.
+            vec = "[" + ",".join(_np.asarray(vectors_list[pos], dtype=_np.float32).astype(str)) + "]"
             return (ids[pos], meta[text_column], json.dumps(meta, default=str), vec)
 
         n_rows = len(df)  # rows are built one batch at a time: a 30 KB vector string per chunk adds up fast
@@ -2288,17 +2293,26 @@ def _do_write_vector_store(df: pd.DataFrame, step: dict, id_column: str, context
                     "metadata JSONB NOT NULL DEFAULT '{{}}'::jsonb, embedding vector({}))"
                 ).format(table, sql.Literal(dim)))
             with conn.cursor() as cur:
-                upsert = sql.SQL(
-                    "INSERT INTO {} (chunk_id, document, metadata, embedding) VALUES (%s, %s, %s::jsonb, %s::vector) "
+                # COPY the rows into a temporary staging table, then upsert them in one statement: per-row INSERTs
+                # took ~28 minutes for 70k chunks against a hosted Postgres; COPY streams them in a few. The last
+                # copy of a repeated chunk_id wins, as it did with row-by-row upserts.
+                log = getattr(context, "log", None)
+                progress = _WriteProgress(n_rows, log, f"pgvector table {step['collection_name']!r}")
+                cur.execute("CREATE TEMP TABLE _cep_stage (seq BIGSERIAL, chunk_id TEXT, document TEXT, metadata TEXT, embedding TEXT) ON COMMIT DROP")
+                with cur.copy("COPY _cep_stage (chunk_id, document, metadata, embedding) FROM STDIN") as copy:
+                    for pos in range(n_rows):
+                        copy.write_row(row(pos))
+                        progress.add(1)
+                if log is not None and n_rows:
+                    log.info("write_vector_store: upserting the staged rows, removing stale chunks and committing "
+                             "(rows become visible to search at commit)")
+                cur.execute(sql.SQL(
+                    "INSERT INTO {} (chunk_id, document, metadata, embedding) "
+                    "SELECT DISTINCT ON (chunk_id) chunk_id, document, metadata::jsonb, embedding::vector "
+                    "FROM _cep_stage ORDER BY chunk_id, seq DESC "
                     "ON CONFLICT (chunk_id) DO UPDATE SET document = EXCLUDED.document, "
                     "metadata = EXCLUDED.metadata, embedding = EXCLUDED.embedding"
-                ).format(table)
-                progress = _WriteProgress(n_rows, getattr(context, "log", None), f"pgvector table {step['collection_name']!r}")
-                for i in range(0, n_rows, batch_size):
-                    cur.executemany(upsert, [row(pos) for pos in range(i, min(i + batch_size, n_rows))])
-                    progress.add(min(i + batch_size, n_rows) - i)
-                if getattr(context, "log", None) is not None and n_rows:
-                    context.log.info("write_vector_store: removing stale chunks and committing (rows become visible to search at commit)")
+                ).format(table))
                 # With provenance stamped, only this asset's chunks are ever deleted.
                 scope = sql.SQL(" AND metadata->>'source_asset_key' = %s") if asset_key else sql.SQL("")
                 scope_args = [asset_key] if asset_key else []

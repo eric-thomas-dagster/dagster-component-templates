@@ -155,7 +155,7 @@ class IngestionMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         return {"title": self.site_title, "tagline": self.tagline, "accent": self.accent, "theme": self.theme,
                 "run_now": self.run_now, "refresh_seconds": self.refresh_seconds, "lookback_days": self.lookback_days,
                 "links": [link.model_dump() for link in (self.links or [])],
-                "new_pipeline": ({"repo": np.repo, "base_branch": np.base_branch, "agent": np.agent} if np else None)}
+                "new_pipeline": ({"repo": np.repo, "base_branch": np.base_branch, "defs_path": np.defs_path, "agent": np.agent} if np else None)}
 
     def site_files(self) -> Dict[str, str]:
         files = {
@@ -666,7 +666,8 @@ function validate(sch, attrs) {
     if (isEnvField(k) && typeof v === "string" && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(v)) {
       errors.push(`${k} names an environment variable (letters, digits, _), not the secret itself`); continue;
     }
-    if (!isEnvField(k) && SECRETISH.test(k) && typeof v === "string" && !/^\{\{\s*env\.[A-Za-z_][A-Za-z0-9_]*\s*\}\}$/.test(v)) {
+    const secretField = spec["x-dagster-secret"] === true || (spec["x-dagster-secret"] !== false && !isEnvField(k) && SECRETISH.test(k));
+    if (secretField && typeof v === "string" && !/^\{\{\s*env\.[A-Za-z_][A-Za-z0-9_]*\s*\}\}$/.test(v)) {
       errors.push(`${k} looks like a secret: don't put secrets in defs.yaml. Use the component's *_env_var field, or write {{ env.MY_VAR }}`);
       continue;
     }
@@ -684,7 +685,7 @@ function scalar(v) {
   if (typeof v === "boolean" || typeof v === "number") return String(v);
   const s = String(v);
   if (s === "" || /^[\s]|[\s]$/.test(s) || /[:#\n\r\t"'{}\[\],&*!|>%@`]/.test(s) || /^[-?]/.test(s) ||
-      /^(true|false|yes|no|on|off|null|~|y|n)$/i.test(s) || !isNaN(Number(s))) return JSON.stringify(s);
+      /^(true|false|yes|no|on|off|null|~|y|n)$/i.test(s) || !isNaN(Number(s)) || /^\d{4}-\d{1,2}-\d{1,2}/.test(s) || /^0[0-7]+$|^0x/i.test(s)) return JSON.stringify(s);
   return s;
 }
 
@@ -724,7 +725,50 @@ function slug(s) {
   return String(s || "").toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60);
 }
 
-module.exports = { CFG, NP, manifest, components, component, schema, validate, defsYaml, yaml, scalar, slug, className, isEnvField, SECRETISH };
+// The wizard's Schedule step: a cron_schedule component (from the same registry) in the same defs.yaml, targeting the new asset.
+// A time-partitioned asset gets a partitioned schedule (each tick runs the partition that just closed), so the cron must fire
+// once per partition period; Dagster derives the rest from the partitions definition.
+const TIME_PARTITIONS = ["hourly", "daily", "weekly", "monthly"];
+const CRON_SHAPE = { hourly: /^\d+ \* \* \* \*$/, daily: /^\d+ \d+ \* \* \*$/, weekly: /^\d+ \d+ \* \* \d$/, monthly: /^\d+ \d+ \d+ \* \*$/ };
+
+async function registryEntry(id) {
+  const c = ((await manifest()).components || []).find((x) => x.id === id);
+  if (!c) throw new Error(`${id} is not in the registry`);
+  return { id: c.id, name: c.name, component_type: c.component_type, path: c.path, readme_url: c.readme_url, pip: (c.dependencies && c.dependencies.pip) || [] };
+}
+
+function scheduleAttributes(schedule, attributes, folder) {
+  if (!schedule || !schedule.cron || schedule.mode === "none") return { attributes: null, errors: [] };
+  const errors = [];
+  const cron = String(schedule.cron).trim().replace(/\s+/g, " ");
+  if (!/^[0-9*\/,\-]+( [0-9*\/,\-]+){4}$/.test(cron)) errors.push(`schedule: "${cron}" is not a 5-field cron expression`);
+  const tz = String(schedule.timezone || "").trim();
+  if (tz && !/^[A-Za-z_]+(\/[A-Za-z0-9_+\-]+)*$/.test(tz)) errors.push(`schedule: "${tz}" is not an IANA timezone (e.g. America/New_York)`);
+  if (!attributes.asset_name) errors.push("schedule: the pipeline needs an asset_name to schedule");
+  if (attributes.asset_shape === "multi_asset") errors.push("schedule: a multi_asset pipeline has one asset per resource; schedule it after merging, or use asset_shape single");
+  const out = { schedule_name: `${folder}_schedule`, asset_keys: [attributes.asset_name], cron_expression: cron,
+                default_status: schedule.status === "STOPPED" ? "STOPPED" : "RUNNING" };
+  const pt = attributes.partition_type;
+  if (pt && TIME_PARTITIONS.includes(pt)) {
+    if (!CRON_SHAPE[pt].test(cron)) errors.push(`schedule: a ${pt}-partitioned asset needs a schedule that runs once per ${pt.replace(/ly$/, "").replace("dai", "day")}, not "${cron}"`);
+    out.partition_type = pt;
+    out.partition_start = attributes.partition_start;
+    if (attributes.partition_timezone || tz) out.partition_timezone = attributes.partition_timezone || tz;
+  } else if (pt) {
+    errors.push(`schedule: ${pt} partitions can't be scheduled from here; add a schedule after merging`);
+  } else if (tz) {
+    out.execution_timezone = tz;
+  }
+  return { attributes: out, errors };
+}
+
+function scheduleYaml(entry, attrs) {
+  const type = NP.vendor ? `${NP.vendor.module}.${className(entry.component_type)}` : entry.component_type;
+  return `---\n# Runs it on a schedule (cron_schedule from the same registry).\ntype: ${type}\nattributes:${yaml(attrs, 2)}\n`;
+}
+
+module.exports = { CFG, NP, manifest, components, component, schema, validate, defsYaml, yaml, scalar, slug, className, isEnvField, SECRETISH,
+                   registryEntry, scheduleAttributes, scheduleYaml, TIME_PARTITIONS };
 """
 
 CATALOG_JS = r"""// api/catalog.js -- written by the ingestion_monitor_site component.
@@ -749,7 +793,7 @@ module.exports = async function handler(req, res) {
 """
 
 PIPELINE_JS = r"""// api/pipeline.js -- written by the ingestion_monitor_site component.
-// POST {component_id, folder, attributes, preview?} -> checks the fields against the component's schema, writes
+// POST {component_id, folder, attributes, schedule?: {cron, timezone, status}, preview?} -> checks the fields against the component's schema, writes
 // <defs_path>/<folder>/defs.yaml (and, with vendor, the component's files) on a new branch, and opens a pull request.
 // preview: true returns the defs.yaml without touching GitHub. The GitHub token comes from the host's env var only.
 const R = require("./_registry.js");
@@ -807,7 +851,36 @@ async function vendorFiles(sch) {
   return files;
 }
 
-async function openPr(sch, folder, yamlText, attributes) {
+// Copies a registry component into the repo's components package (unless it's there already) and adds its re-export.
+async function vendorInto(branch, entry, changed) {
+  const root = NP.vendor.components_path.replace(/\/$/, "");
+  const dir = `${root}/${entry.id}`;
+  if (await getFile(branch, `${dir}/component.py`)) return;
+  const files = await vendorFiles(entry);
+  for (const [name, text] of Object.entries(files)) {
+    await putFile(branch, `${dir}/${name}`, text, `Vendor ${entry.id} from the community registry`);
+    changed.push(`${dir}/${name}`);
+  }
+  const initPath = `${root}/__init__.py`;
+  const init = await getFile(branch, initPath);
+  const before = init ? fromB64(init.content) : "";
+  const after = addReexport(before, entry.id, R.className(entry.component_type));
+  if (after !== before) { await putFile(branch, initPath, after, `Export ${R.className(entry.component_type)}`, init && init.sha); changed.push(initPath); }
+}
+
+// Who asked for it. The PR is opened with the host's token (a bot or service account), and Vercel protection doesn't pass
+// the visitor's identity to functions, so the form asks. Shown in the PR as typed into the form, not as verified.
+function requester(body) {
+  const r = body.requested_by || {};
+  const handle = String(r.github || "").trim().replace(/^@/, ""), note = String(r.note || "").trim().slice(0, 500);
+  const errors = [];
+  if (handle && !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/.test(handle)) errors.push(`Requested by: "${handle.slice(0, 40)}" is not a GitHub username`);
+  return { handle, note, errors };
+}
+const requesterLines = (who) => (who.handle || who.note ? ["**Requested by**: " + (who.handle ? `@${who.handle}` : "(no username given)") +
+  " (typed into the form; not verified)" + (who.note ? `\n> ${who.note.replace(/\n/g, "\n> ")}` : ""), ""] : []);
+
+async function openPr(sch, folder, yamlText, attributes, cronEntry, who) {
   const base = await gh("GET", `/repos/${NP.repo}/git/ref/heads/${enc(NP.base_branch)}`);
   if (base.status >= 300) throw new Error(`GitHub: base branch ${NP.base_branch}: ${(base.data && base.data.message) || base.status}`);
   const defsFile = `${NP.defs_path}/${folder}/defs.yaml`;
@@ -818,24 +891,13 @@ async function openPr(sch, folder, yamlText, attributes) {
   const changed = [defsFile];
   await putFile(branch, defsFile, yamlText, `Add ${folder}: ${sch.name} pipeline`);
   if (NP.vendor) {
-    const dir = `${NP.vendor.components_path.replace(/\/$/, "")}/${sch.id}`;
-    if (!(await getFile(branch, `${dir}/component.py`))) {
-      const files = await vendorFiles(sch);
-      for (const [name, text] of Object.entries(files)) {
-        await putFile(branch, `${dir}/${name}`, text, `Vendor ${sch.id} from the community registry`);
-        changed.push(`${dir}/${name}`);
-      }
-      const initPath = `${NP.vendor.components_path.replace(/\/$/, "")}/__init__.py`;
-      const init = await getFile(branch, initPath);
-      const before = init ? fromB64(init.content) : "";
-      const after = addReexport(before, sch.id, R.className(sch.component_type));
-      if (after !== before) { await putFile(branch, initPath, after, `Export ${R.className(sch.component_type)}`, init && init.sha); changed.push(initPath); }
-    }
+    await vendorInto(branch, sch, changed);
+    if (cronEntry) await vendorInto(branch, cronEntry, changed);
   }
   const envs = Object.entries(attributes).filter(([k]) => R.isEnvField(k)).map(([k, v]) => `- \`${v}\` (${k})`);
   const body = [
     `Adds a **${sch.name}** ingestion pipeline (\`${sch.id}\` from the [community component registry](${sch.readme_url || NP.registry_url})).`,
-    "", "**Files**", ...changed.map((f) => `- \`${f}\``), "",
+    "", ...requesterLines(who), "**Files**", ...changed.map((f) => `- \`${f}\``), "",
     "**defs.yaml**", "```yaml", yamlText.trim(), "```", "",
     envs.length ? "**Env vars to set in Dagster+ before it runs**\n" + envs.join("\n") + "\n" : "",
     sch.pip && sch.pip.length ? `**Python packages it needs**: ${sch.pip.map((p) => "`" + p + "`").join(", ")}\n` : "",
@@ -855,9 +917,15 @@ async function handle(body) {
   const sch = await R.schema(id);
   const { attributes, errors } = R.validate(sch, body.attributes || {});
   if (errors.length) return [400, { error: errors.join("; "), errors }];
-  const yamlText = R.defsYaml(sch, attributes, `${sch.name} pipeline. Built in the ingestion monitor's New pipeline tab.`);
+  const sched = R.scheduleAttributes(body.schedule, attributes, folder);
+  if (sched.errors.length) return [400, { error: sched.errors.join("; "), errors: sched.errors }];
+  const who = requester(body);
+  if (who.errors.length) return [400, { error: who.errors.join("; "), errors: who.errors }];
+  const cronEntry = sched.attributes ? await R.registryEntry("cron_schedule") : null;
+  let yamlText = R.defsYaml(sch, attributes, `${sch.name} pipeline. Built in the ingestion monitor's New pipeline tab.`);
+  if (sched.attributes) yamlText += R.scheduleYaml(cronEntry, sched.attributes);
   if (body.preview) return [200, { yaml: yamlText, path: `${NP.defs_path}/${folder}/defs.yaml` }];
-  return [200, Object.assign({ yaml: yamlText }, await openPr(sch, folder, yamlText, attributes))];
+  return [200, Object.assign({ yaml: yamlText }, await openPr(sch, folder, yamlText, attributes, cronEntry, who))];
 }
 
 module.exports = async function handler(req, res) {
@@ -1048,6 +1116,18 @@ pre.code{background:var(--soft);border-radius:8px;padding:12px;overflow:auto;fon
 .picker div:hover,.picker div.on{background:var(--soft)}.picker b{display:block}.field{margin-bottom:12px}.field label{display:block;font-weight:600;margin-bottom:3px}
 .field .d{color:var(--muted);font-size:12.5px;margin-bottom:4px}.field input[type=text],.field input[type=number],.field select{width:100%}
 details summary{cursor:pointer;font-weight:600;margin:8px 0}.req{color:var(--bad)}
+.steps{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}.steps a{display:flex;align-items:center;gap:8px;padding:7px 14px 7px 8px;border-radius:999px;border:1px solid var(--border);background:var(--card);color:var(--muted);font-weight:600;cursor:pointer}
+.steps a b{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:var(--soft);font-size:12px}
+.steps a.on{border-color:var(--accent);color:var(--text)}.steps a.on b{background:var(--accent);color:#fff}.steps a.done b{background:var(--okbg);color:var(--ok)}.steps a.off{opacity:.5;cursor:default}.steps a:hover{text-decoration:none}
+.wiz{max-width:860px}.wiz h3{font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:18px 0 8px}.wizhead{margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--border)}
+.wizfoot{display:flex;justify-content:space-between;margin-top:18px;padding-top:14px;border-top:1px solid var(--border)}
+.choices{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 16px}.choice{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:120px;text-align:left;border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:10px;padding:9px 13px;font:inherit;cursor:pointer}
+.choice:hover{border-color:var(--accent)}.choice.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset;background:var(--soft)}
+.srcgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px;max-height:560px;overflow:auto}.srcgrid div[data-id]{border:1px solid var(--border);border-radius:10px;padding:10px 12px;cursor:pointer}.srcgrid div[data-id]:hover{border-color:var(--accent)}.srcgrid b{display:block}
+.envin{display:flex;align-items:stretch}.envin span{display:flex;align-items:center;padding:0 9px;border:1px solid var(--border);border-right:0;border-radius:8px 0 0 8px;background:var(--soft);color:var(--muted);font-size:12px;font-family:ui-monospace,Menlo,monospace}.envin input{flex:1;border-radius:0 8px 8px 0!important;font-family:ui-monospace,Menlo,monospace}
+.row{display:flex;gap:12px;flex-wrap:wrap}.row .field{flex:1;min-width:140px}.check{display:flex;gap:8px;align-items:center;margin-top:4px}.fname{font-weight:400;font-size:11.5px}
+input[type=date],input[type=time]{border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:8px;padding:6px 10px;font:inherit}
+table.sum th{width:150px;text-transform:none;font-size:13px;letter-spacing:0;color:var(--muted)}
 .spin{display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:s 1s linear infinite}@keyframes s{to{transform:rotate(360deg)}}
 svg text{fill:var(--muted);font-size:11px}
 </style></head>
@@ -1058,7 +1138,7 @@ svg text{fill:var(--muted);font-size:11px}
 <script>
 (function () {
   var CFG = JSON.parse(document.getElementById("cfg").textContent);
-  var S = { state: null, error: null, loading: false, detail: {}, catalog: null, schema: {}, filter: { q: "", status: "" }, runs: {}, form: null };
+  var S = { who: { github: (function () { try { return localStorage.getItem("who") || ""; } catch (e) { return ""; } })(), note: "" }, state: null, error: null, loading: false, detail: {}, catalog: null, schema: {}, filter: { q: "", status: "" }, runs: {}, form: null };
   var $ = function (id) { return document.getElementById(id); };
   document.documentElement.style.setProperty("--accent", CFG.accent);
   var theme = localStorage.getItem("monitor-theme") || CFG.theme;
@@ -1321,7 +1401,53 @@ svg text{fill:var(--muted);font-size:11px}
     $("main").innerHTML = h;
   }
 
-  // ---- new pipeline ----------------------------------------------------------------------------------------------
+  // ---- new pipeline: a step wizard (Source, Connection, Destination, Partitions, Schedule, Review) -----------------
+  // Every ingestion component in the registry shares the same field families (destination_*, partition_*, freshness_*,
+  // retry_policy_*), so each step shows the few fields that matter there; everything else sits under "More options".
+  var STEPS = [["source", "Source"], ["connection", "Connection"], ["destination", "Destination"], ["partitions", "Partitions"], ["schedule", "Schedule"], ["review", "Review"]];
+  var RX = {
+    dest: /^(destination($|_)|dataset_name$|bucket_url$|athena_query_result_bucket$|persist_only$|on_schema_change$|write_disposition$|if_exists$|schema_name$|table_name_map$|staging_)/,
+    part: /^(partition_|backfill_policy)/,
+    sched: /^(freshness_|retry_policy_)/,
+    adv: /^(group_name|description|owners|kinds|deps|asset_tags|tags|include_preview_metadata|preview_rows|column_lineage|asset_shape|hash_columns|hash_salt|hash_salt_env_var|exclude_columns|max_rows_per_resource|resource_key|dry_run|verify_ssl|page_size|limit|max_pages|page_limit|column_mapping|dtype_mapping|code_version|op_tags|asset_key|max_messages)$/,
+    env: /(_env_var|_env)$/i,
+    secret: /(password|passwd|secret|token|api_?key|private_?key|access_?key|credentials?(_url)?|client_secret|connection_string|dsn)$/i,
+    primarySource: /^(asset_name|resources|start_date|end_date|base_url|api_url|account_id|subdomain|domain|project_id|region|host|port|database|username|user|email|table_name|tables|query|file_format|path|url|endpoint|topic|owner|repo|repos|spreadsheet_id|sheet_name|site_id|base_id|workspace_id|organization|org|team_id)$/
+  };
+  var TIME = ["hourly", "daily", "weekly", "monthly"];
+  var DOW = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+  function specOf(n) { var sch = S.form && S.schema[S.form.id]; return (sch && sch.attributes && sch.attributes[n]) || {}; }
+  function stepOf(n) {
+    // A schema can place a field itself (as in Dagster Designer): x-dagster-step connect | load | destination | advanced.
+    var hint = specOf(n)["x-dagster-step"];
+    if (hint === "connect" || hint === "load") return "connection";
+    if (hint === "destination") return "destination";
+    if (hint === "advanced") return "review";
+    if (RX.part.test(n)) return "partitions";
+    if (RX.sched.test(n)) return "schedule";
+    if (RX.dest.test(n)) return "destination";
+    if (RX.adv.test(n)) return "review";
+    return "connection";
+  }
+  function isEnv(n) { return RX.env.test(n); }
+  function isSecret(n) { var x = specOf(n)["x-dagster-secret"]; return typeof x === "boolean" ? x : !isEnv(n) && RX.secret.test(n) && !/(^|_)resource_(key|name)$/.test(n); }
+  var DEST_LABELS = { snowflake: "Snowflake", bigquery: "BigQuery", postgres: "Postgres", redshift: "Redshift", filesystem: "Cloud storage", duckdb: "DuckDB",
+                      databricks: "Databricks", athena: "Athena", clickhouse: "ClickHouse", mssql: "SQL Server", motherduck: "MotherDuck" };
+  function destName(d) { return DEST_LABELS[d] || nice(d); }
+  function nice(n) {
+    var words = n.replace(/_env_var$|_env$/, "").split("_");
+    var up = { api: "API", url: "URL", id: "ID", sql: "SQL", ssl: "SSL", oauth: "OAuth", dsn: "DSN", s3: "S3", gcs: "GCS" };
+    return words.map(function (w, i) { return up[w] || (i ? w : w.charAt(0).toUpperCase() + w.slice(1)); }).join(" ");
+  }
+  function hidden(n, attrs) { return isSecret(n) && !attrs[n].required && attrs[n + "_env_var"]; }  // the env-var twin replaces it
+  function isReq(spec) { return spec.required && spec.default == null; }
+
+  function blankForm() {
+    return { step: 0, q: "", id: null, folder: "", values: {}, prompt: "", notes: null, busy: false, error: null, yaml: "", yamlPath: "", result: null,
+             schedule: { mode: "none", minute: 0, time: "06:00", dow: 1, dom: 1, cron: "", timezone: (Intl.DateTimeFormat().resolvedOptions().timeZone || ""), status: "RUNNING" } };
+  }
+
   function newPipeline() {
     var np = CFG.new_pipeline;
     if (!np) { $("main").innerHTML = '<div class="empty">The New pipeline tab is not enabled.</div>'; return; }
@@ -1332,49 +1458,307 @@ svg text{fill:var(--muted);font-size:11px}
       return;
     }
     if (S.catalog.loading) return;
-    if (!S.form) S.form = { q: "", id: null, folder: "", values: {}, notes: null, result: null, error: null, yaml: "", busy: false, prompt: "" };
-    var F = S.form, C = S.catalog;
-    var h = "<h1>New pipeline</h1><p class='sub'>Pick an ingestion component from the community registry and fill in its fields. You get a pull request on <b>" +
-      esc(np.repo) + "</b> (into <b>" + esc(np.base_branch) + "</b>) with its <span class='mono'>defs.yaml</span>; nothing runs until it's merged.</p>";
-    if (C.error) h += '<div class="err">' + esc(C.error) + "</div>";
-    if (C.agent) h += '<div class="card"><h2>Describe it</h2><div class="small muted" style="margin-bottom:6px">A small agent that only knows the registry\'s ingestion components picks one and fills in the form below for you to review.</div>' +
-      '<textarea id="prompt" placeholder="e.g. Pull Stripe charges and customers into our Postgres warehouse every morning">' + esc(F.prompt) + '</textarea><div style="margin-top:8px"><button class="btn primary" id="ask"' + (F.busy ? " disabled" : "") + ">" + (F.busy === "agent" ? '<span class="spin"></span> Thinking…' : "Suggest a pipeline") + "</button></div>" +
-      (F.notes ? '<div class="note">' + esc(F.notes) + "</div>" : "") + "</div>";
-    h += '<div class="grid2" style="grid-template-columns:1fr 2fr"><div class="card"><h2>1. Component</h2><input type="search" id="cq" placeholder="Search ' + C.components.length + ' ingestion components" value="' + esc(F.q) + '" style="width:100%;margin-bottom:8px;min-width:0"><div class="picker" id="picker"></div></div>';
-    h += '<div class="card"><h2>2. Fields</h2><div id="form">' + (F.id ? "" : '<div class="empty">Pick a component.</div>') + "</div></div></div>";
+    if (!S.form) S.form = blankForm();
+    var F = S.form;
+    if (F.step > 0 && F.id && !S.schema[F.id]) {
+      $("main").innerHTML = '<div class="empty"><span class="spin"></span> Reading the component\'s fields…</div>';
+      var want = F.id; S.schema[want] = { loading: true };
+      api("api/catalog?id=" + encodeURIComponent(want)).then(function (s) { S.schema[want] = s; }).catch(function (e) { S.schema[want] = { error: e.message }; }).then(newPipeline);
+      return;
+    }
+    var sch = F.id ? S.schema[F.id] : null;
+    if (sch && sch.loading) return;
+    var key = STEPS[F.step][0];
+    var h = "<h1>New pipeline</h1><p class='sub'>Builds a <span class='mono'>defs.yaml</span> from a registry ingestion component and opens a pull request on <b>" +
+      esc(np.repo) + "</b> (into <b>" + esc(np.base_branch) + "</b>). Nothing runs until it's merged and deployed.</p>";
+    h += '<div class="steps">' + STEPS.map(function (s, i) {
+      var can = i === 0 || F.id;
+      return '<a class="' + (i === F.step ? "on" : i < F.step ? "done" : "") + (can ? "" : " off") + '" data-step="' + i + '"><b>' + (i < F.step ? "&#10003;" : i + 1) + "</b>" + s[1] + "</a>";
+    }).join("") + "</div>";
+    h += '<div class="card wiz">';
+    if (sch && sch.error) h += '<div class="err">' + esc(sch.error) + "</div>";
+    else if (key === "source") h += stepSource();
+    else h += '<div class="wizhead"><b>' + esc(sch.name) + '</b> <span class="mono muted">' + esc(sch.id) + "</span>" +
+      (sch.readme_url ? ' · <a target="_blank" href="' + esc(sch.readme_url.replace("raw.githubusercontent.com", "github.com").replace("/main/", "/blob/main/")) + '">README</a>' : "") + "</div>" +
+      ({ connection: stepConnection, destination: stepDestination, partitions: stepPartitions, schedule: stepSchedule, review: stepReview })[key](sch);
+    if (F.error) h += '<div class="err">' + esc(F.error) + "</div>";
+    if (key !== "source") h += '<div class="wizfoot"><button class="btn" id="back">&larr; Back</button>' +
+      (key === "review" ? '<button class="btn primary" id="openpr"' + (F.busy || F.result ? " disabled" : "") + ">" + (F.busy === "pr" ? '<span class="spin"></span> Opening…' : "Open pull request") + "</button>"
+                        : '<button class="btn primary" id="next">Next: ' + STEPS[F.step + 1][1] + " &rarr;</button>") + "</div>";
+    h += "</div>";
     $("main").innerHTML = h;
-    renderPicker();
-    $("cq").oninput = function () { F.q = $("cq").value; renderPicker(); };
-    if ($("ask")) $("ask").onclick = function () {
-      F.prompt = $("prompt").value; F.busy = "agent"; F.notes = null; newPipeline();
-      post("api/pipeline_agent", { prompt: F.prompt }).then(function (r) {
-        F.notes = (r.notes || "") + (r.problems && r.problems.length ? "\nCheck: " + r.problems.join("; ") : "");
-        if (r.proposal) { F.id = r.proposal.component_id; F.folder = r.proposal.folder; F.values = r.proposal.attributes; F.q = ""; F.result = null; F.yaml = ""; }
-      }).catch(function (e) { F.notes = "The agent failed: " + e.message; }).then(function () { F.busy = false; newPipeline(); });
+    wire(sch, key);
+  }
+
+  // ---- step bodies -------------------------------------------------------------------------------------------------
+  function stepSource() {
+    var F = S.form, C = S.catalog, h = "";
+    if (C.error) h += '<div class="err">' + esc(C.error) + "</div>";
+    if (C.agent) h += '<h2>Describe it</h2><div class="small muted" style="margin-bottom:6px">A small agent that only knows the registry\'s ingestion components picks one and fills in the steps for you to review.</div>' +
+      '<textarea id="prompt" placeholder="e.g. Pull Stripe charges and customers into our Postgres warehouse every morning">' + esc(F.prompt) + '</textarea><div style="margin:8px 0 18px"><button class="btn primary" id="ask"' + (F.busy ? " disabled" : "") + ">" + (F.busy === "agent" ? '<span class="spin"></span> Thinking…' : "Suggest a pipeline") + "</button></div>" +
+      (F.notes ? '<div class="note">' + esc(F.notes) + "</div>" : "") + "<h2>Or pick a source</h2>";
+    else h += "<h2>Pick a source</h2>";
+    h += '<input type="search" id="cq" placeholder="Search ' + C.components.length + ' ingestion components (Stripe, Postgres, HubSpot…)" value="' + esc(F.q) + '" style="width:100%;margin-bottom:10px;min-width:0"><div class="srcgrid" id="picker"></div>';
+    return h;
+  }
+
+  function field(sch, n, opts) {
+    var F = S.form, s = sch.attributes[n], req = isReq(s);
+    opts = opts || {};
+    var label = opts.label || (isEnv(n) || isSecret(n) ? nice(n) : nice(n));
+    var desc = opts.desc != null ? opts.desc : String(s.description || "").slice(0, 260);
+    var input;
+    if (isEnv(n) || isSecret(n)) {
+      var raw = F.values[n] == null ? "" : String(F.values[n]);
+      var m = raw.match(/^\{\{\s*env\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}$/);
+      input = '<div class="envin"><span>env</span><input type="text" id="e_' + n + '" value="' + esc(isEnv(n) ? raw : m ? m[1] : "") + '" placeholder="' + esc(n.replace(/_env_var$|_env$/, "").toUpperCase()) + '" spellcheck="false"></div>';
+      desc = "Name of an environment variable in Dagster+ that holds it. The value never goes in the YAML." + (desc ? " " + desc : "");
+    } else input = fieldInput(n, s, F.values[n]);
+    return '<div class="field"><label>' + (isEnv(n) || isSecret(n) ? "&#128274; " : "") + esc(label) + (req ? ' <span class="req">*</span>' : "") + ' <span class="mono muted fname">' + esc(n) + '</span></label><div class="d">' + esc(desc) + "</div>" + input + "</div>";
+  }
+  function more(sch, names, title) {
+    names = names.filter(function (n) { return !hidden(n, sch.attributes); });
+    if (!names.length) return "";
+    var set = names.filter(function (n) { return S.form.values[n] != null && S.form.values[n] !== ""; }).length;
+    return "<details" + (set ? " open" : "") + "><summary>" + (title || "More options") + " (" + names.length + ")</summary>" + names.map(function (n) { return field(sch, n); }).join("") + "</details>";
+  }
+  function inStep(sch, step) { return Object.keys(sch.attributes).filter(function (n) { return stepOf(n) === step && !hidden(n, sch.attributes); }); }
+
+  function stepConnection(sch) {
+    var F = S.form, A = sch.attributes, names = inStep(sch, "connection");
+    var creds = names.filter(function (n) { return isEnv(n) || isSecret(n); });
+    var main = names.filter(function (n) { return creds.indexOf(n) < 0 && (isReq(A[n]) || RX.primarySource.test(n) || (F.values[n] != null && F.values[n] !== "")); });
+    var rest = names.filter(function (n) { return creds.indexOf(n) < 0 && main.indexOf(n) < 0; });
+    var h = "<h2>Connection</h2><p class='sub'>How the pipeline reaches " + esc(sch.name.replace(/ Ingestion$/, "")) + " and what it pulls.</p>";
+    h += '<div class="field"><label>Pipeline name <span class="req">*</span></label><div class="d">Its folder under <span class="mono">' + esc(CFG.new_pipeline.defs_path) + '</span> (snake_case).</div><input type="text" id="folder" value="' + esc(F.folder) + '"></div>';
+    if (creds.length) h += "<h3>Credentials</h3>" + creds.map(function (n) { return field(sch, n); }).join("");
+    if (main.length) h += "<h3>What to sync</h3>" + main.map(function (n) { return field(sch, n, n === "asset_name" ? { desc: "The Dagster asset this pipeline creates. Defaults to the pipeline name." } : null); }).join("");
+    return h + more(sch, rest);
+  }
+
+  function stepDestination(sch) {
+    var F = S.form, A = sch.attributes, names = inStep(sch, "destination");
+    var h = "<h2>Destination</h2>";
+    if (!names.length) return h + "<p class='sub'>This component returns its data as the asset's output (your IO manager stores it). Nothing to set here.</p>";
+    var dest = F.values.destination || "";
+    if (A.destination && A.destination.enum) {
+      h += "<p class='sub'>Where the data lands.</p><div class='choices'>" + [["", "Asset output", "the IO manager stores it"]].concat(A.destination.enum.map(function (d) { return [d, destName(d), ""]; })).map(function (c) {
+        return '<button class="choice' + (dest === c[0] ? " on" : "") + '" data-dest="' + esc(c[0]) + '"><b>' + esc(c[1]) + "</b>" + (c[2] ? '<span class="small muted">' + esc(c[2]) + "</span>" : "") + "</button>";
+      }).join("") + "</div>";
+    }
+    var main = [];
+    if (dest) {
+      ["dataset_name", "destination_credentials_env_var"].forEach(function (n) { if (A[n]) main.push(n); });
+      if ((dest === "filesystem" || dest === "athena") && A.bucket_url) main.push("bucket_url");
+      if (dest === "athena" && A.athena_query_result_bucket) main.push("athena_query_result_bucket");
+    }
+    var rest = names.filter(function (n) { return n !== "destination" && main.indexOf(n) < 0; });
+    if (!dest) rest = rest.filter(function (n) { return !/^(destination_|dataset_name|bucket_url|athena_)/.test(n); });
+    h += main.map(function (n) {
+      return field(sch, n, n === "destination_credentials_env_var" ? { label: destName(dest) + " connection", desc: "A connection string (URL) for " + destName(dest) + ", as dlt expects it." } : n === "dataset_name" ? { label: "Dataset / schema", desc: "Defaults to the asset name." } : null);
+    }).join("");
+    return h + more(sch, rest);
+  }
+
+  function stepPartitions(sch) {
+    var F = S.form, A = sch.attributes, names = inStep(sch, "partitions");
+    var h = "<h2>Partitions</h2>";
+    if (!A.partition_type) return h + "<p class='sub'>This component isn't partitioned: every run syncs what the source returns.</p>";
+    var pt = F.values.partition_type || "";
+    h += "<p class='sub'>Split the data into time windows so a run (or a backfill) loads one window at a time.</p><div class='choices'>" +
+      [["", "Not partitioned", "each run syncs everything new"]].concat(TIME.filter(function (t) { return !A.partition_type.enum || A.partition_type.enum.indexOf(t) >= 0; }).map(function (t) { return [t, nice(t), "one window per " + t.replace(/ly$/, "").replace("dai", "day")]; })).map(function (c) {
+        return '<button class="choice' + (pt === c[0] ? " on" : "") + '" data-part="' + esc(c[0]) + '"><b>' + esc(c[1]) + '</b><span class="small muted">' + esc(c[2]) + "</span></button>";
+      }).join("") + "</div>";
+    var main = [];
+    if (TIME.indexOf(pt) >= 0) ["partition_start", "partition_date_column", "backfill_policy"].forEach(function (n) { if (A[n]) main.push(n); });
+    h += main.map(function (n) {
+      return n === "partition_start" ? '<div class="field"><label>First partition <span class="req">*</span> <span class="mono muted fname">partition_start</span></label><div class="d">The earliest window a backfill can load.</div><input type="date" id="f_partition_start" value="' + esc(F.values.partition_start || "") + '"></div>'
+        : n === "backfill_policy" ? field(sch, n, { label: "Backfills", desc: "single_run loads a whole backfill range in one run; multi_run runs each partition separately." })
+        : field(sch, n, { label: "Date column", desc: "The column used to keep only the rows of the partition being loaded." });
+    }).join("");
+    var rest = names.filter(function (n) { return n !== "partition_type" && main.indexOf(n) < 0; });
+    if (!pt) rest = [];
+    return h + more(sch, rest, "Advanced partitioning");
+  }
+
+  function cronOf(sc, pt) {
+    var hm = String(sc.time || "06:00").split(":"), H = parseInt(hm[0], 10) || 0, M = parseInt(hm[1], 10) || 0;
+    var mode = TIME.indexOf(pt) >= 0 ? (sc.mode === "none" ? "none" : pt) : sc.mode;
+    if (mode === "hourly") return (parseInt(sc.minute, 10) || 0) + " * * * *";
+    if (mode === "daily") return M + " " + H + " * * *";
+    if (mode === "weekly") return M + " " + H + " * * " + sc.dow;
+    if (mode === "monthly") return M + " " + H + " " + sc.dom + " * *";
+    if (mode === "custom") return String(sc.cron || "").trim();
+    return "";
+  }
+  function stepSchedule(sch) {
+    var F = S.form, sc = F.schedule, pt = F.values.partition_type || "", timed = TIME.indexOf(pt) >= 0;
+    var h = "<h2>Schedule</h2>";
+    var mode = timed ? (sc.mode === "none" ? "none" : pt) : sc.mode;
+    if (timed) {
+      h += "<p class='sub'>The asset is " + esc(pt) + "-partitioned, so a schedule runs each window once it has closed.</p><div class='choices'>" +
+        [["none", "No schedule", "run it from Dagster+ or this page"], [pt, "Every " + pt.replace(/ly$/, "").replace("dai", "day"), "loads the window that just closed"]].map(function (c) {
+          return '<button class="choice' + (mode === c[0] ? " on" : "") + '" data-mode="' + c[0] + '"><b>' + esc(c[1]) + '</b><span class="small muted">' + esc(c[2]) + "</span></button>";
+        }).join("") + "</div>";
+    } else {
+      h += "<p class='sub'>When it runs. You can always run it from Dagster+ or with Run now.</p><div class='choices'>" +
+        [["none", "No schedule", "run it by hand"], ["hourly", "Hourly", ""], ["daily", "Daily", ""], ["weekly", "Weekly", ""], ["custom", "Custom", "a cron expression"]].map(function (c) {
+          return '<button class="choice' + (mode === c[0] ? " on" : "") + '" data-mode="' + c[0] + '"><b>' + esc(c[1]) + "</b>" + (c[2] ? '<span class="small muted">' + esc(c[2]) + "</span>" : "") + "</button>";
+        }).join("") + "</div>";
+    }
+    if (mode !== "none") {
+      h += '<div class="row">';
+      if (mode === "hourly") h += '<div class="field"><label>At minute</label><input type="number" min="0" max="59" id="s_minute" value="' + esc(sc.minute) + '"></div>';
+      if (mode === "weekly") h += '<div class="field"><label>On</label><select id="s_dow">' + DOW.map(function (d, i) { return "<option value='" + i + "'" + (String(sc.dow) === String(i) ? " selected" : "") + ">" + d + "</option>"; }).join("") + "</select></div>";
+      if (mode === "monthly") h += '<div class="field"><label>On day</label><input type="number" min="1" max="28" id="s_dom" value="' + esc(sc.dom) + '"></div>';
+      if (mode === "daily" || mode === "weekly" || mode === "monthly") h += '<div class="field"><label>At</label><input type="time" id="s_time" value="' + esc(sc.time) + '"></div>';
+      if (mode === "custom") h += '<div class="field" style="flex:2"><label>Cron expression</label><input type="text" id="s_cron" class="mono" value="' + esc(sc.cron) + '" placeholder="0 6 * * 1-5"></div>';
+      h += '<div class="field" style="flex:2"><label>Timezone</label><input type="text" id="s_tz" value="' + esc(sc.timezone) + '" placeholder="UTC"></div></div>';
+      h += '<label class="check"><input type="checkbox" id="s_status"' + (sc.status !== "STOPPED" ? " checked" : "") + "> Turn the schedule on as soon as it's deployed</label>";
+      var cron = cronOf(sc, pt);
+      if (cron) h += '<div class="small muted" style="margin-top:6px">Cron: <span class="mono">' + esc(cron) + "</span></div>";
+    }
+    var A = sch.attributes, rel = ["freshness_max_lag_minutes", "retry_policy_max_retries"].filter(function (n) { return A[n]; });
+    if (rel.length) h += "<h3>Reliability</h3>" + rel.map(function (n) {
+      return field(sch, n, n === "freshness_max_lag_minutes" ? { label: "Late after (minutes)", desc: "Dagster flags the asset as late when its last sync is older than this." } : { label: "Retries", desc: "Retry a failed run this many times (rate limits, timeouts)." });
+    }).join("");
+    return h + more(sch, inStep(sch, "schedule").filter(function (n) { return rel.indexOf(n) < 0; }));
+  }
+
+  function summaryRows(sch) {
+    var F = S.form, v = F.values, sc = F.schedule, rows = [];
+    var creds = Object.keys(v).filter(function (n) { return isEnv(n) || isSecret(n); }).map(function (n) { var m = String(v[n]).match(/env\.([A-Za-z0-9_]+)/); return m ? m[1] : v[n]; });
+    rows.push(["Source", esc(sch.name) + (v.resources ? ' <span class="muted">(' + esc([].concat(v.resources).join(", ")) + ")</span>" : ""), 1]);
+    rows.push(["Credentials", creds.length ? creds.map(function (c) { return '<span class="mono">' + esc(c) + "</span>"; }).join(", ") + ' <span class="muted">env vars to set in Dagster+</span>' : '<span class="muted">none</span>', 1]);
+    rows.push(["Destination", v.destination ? esc(destName(v.destination)) + (v.dataset_name ? " · " + esc(v.dataset_name) : "") : "Asset output (IO manager)", 2]);
+    rows.push(["Partitions", v.partition_type ? esc(v.partition_type) + (v.partition_start ? " from " + esc(v.partition_start) : "") : "Not partitioned", 3]);
+    var cron = cronOf(sc, v.partition_type || "");
+    rows.push(["Schedule", cron ? '<span class="mono">' + esc(cron) + "</span> " + esc(sc.timezone || "UTC") + (sc.status === "STOPPED" ? " (off until you turn it on)" : "") : "None", 4]);
+    return rows;
+  }
+  function stepReview(sch) {
+    var F = S.form;
+    var h = "<h2>Review</h2><table class='sum'>" + summaryRows(sch).map(function (r) {
+      return "<tr><th>" + r[0] + "</th><td>" + r[1] + '</td><td style="text-align:right"><a href="javascript:void 0" data-step="' + r[2] + '">Edit</a></td></tr>';
+    }).join("") + "</table>";
+    h += more(sch, inStep(sch, "review"), "Asset details: group, owners, tags and more");
+    h += '<div class="row" style="margin-top:12px"><div class="field"><label>Requested by</label><div class="d">Your GitHub username. The pull request @mentions you (it\'s opened by the site\'s bot account).</div><input type="text" id="who" placeholder="octocat" value="' + esc(S.who.github) + '"></div>' +
+      '<div class="field" style="flex:2"><label>Why</label><div class="d">Optional, for the reviewer.</div><input type="text" id="why" value="' + esc(S.who.note) + '"></div></div>';
+    h += '<div style="margin-top:14px" class="small muted">' + esc(F.yamlPath || CFG.new_pipeline.defs_path + "/" + (F.folder || "…") + "/defs.yaml") + "</div>";
+    h += F.yaml ? '<pre class="code">' + esc(F.yaml) + "</pre>" : '<div class="empty"><span class="spin"></span> Building defs.yaml…</div>';
+    if (F.result) h += '<div class="note">Pull request opened: <a target="_blank" href="' + esc(F.result.pr_url) + '">' + esc(F.result.pr_url) + "</a> (branch <span class='mono'>" + esc(F.result.branch) + "</span>). Merge it to deploy the pipeline.</div>";
+    return h;
+  }
+
+  // ---- reading inputs, moving between steps, talking to the functions ------------------------------------------------
+  function readStep(sch) {
+    var F = S.form;
+    if ($("who")) { S.who.github = $("who").value.trim(); S.who.note = $("why").value.trim(); try { localStorage.setItem("who", S.who.github); } catch (e) {} }
+    if ($("folder")) { var was = F.folder; F.folder = $("folder").value.trim(); if (F.values.asset_name === was && $("f_asset_name") && $("f_asset_name").value === was) $("f_asset_name").value = F.folder; }
+    Object.keys(sch.attributes).forEach(function (n) {
+      var spec = sch.attributes[n], e = $("e_" + n), v;
+      if (e) { var name = e.value.trim(); v = !name ? undefined : isEnv(n) ? name : "{{ env." + name + " }}"; }
+      else if ($("f_" + n)) v = readField(n, spec);
+      else return;
+      if (v === undefined) delete F.values[n]; else F.values[n] = v;
+    });
+    var sc = F.schedule;
+    if ($("s_minute")) sc.minute = $("s_minute").value;
+    if ($("s_dow")) sc.dow = $("s_dow").value;
+    if ($("s_dom")) sc.dom = $("s_dom").value;
+    if ($("s_time")) sc.time = $("s_time").value;
+    if ($("s_cron")) sc.cron = $("s_cron").value;
+    if ($("s_tz")) sc.timezone = $("s_tz").value.trim();
+    if ($("s_status")) sc.status = $("s_status").checked ? "RUNNING" : "STOPPED";
+    if (F.values.asset_name == null && sch.attributes.asset_name && F.folder) F.values.asset_name = F.folder.toLowerCase().replace(/[^a-z0-9_]+/g, "_");
+  }
+  function stepProblems(sch, key) {
+    var F = S.form, A = sch.attributes, out = [];
+    if (key === "connection") {
+      if (!/^[A-Za-z0-9_]+$/.test(F.folder || "")) out.push("Pipeline name: letters, digits and _ only");
+      Object.keys(A).forEach(function (n) { if (stepOf(n) === "connection" && isReq(A[n]) && !hidden(n, A) && (F.values[n] == null || F.values[n] === "")) out.push(nice(n) + " is required"); });
+    }
+    if (key === "partitions" && TIME.indexOf(F.values.partition_type) >= 0 && !F.values.partition_start) out.push("Pick the first partition date");
+    if (key === "schedule" && F.schedule.mode === "custom" && TIME.indexOf(F.values.partition_type) < 0 && !/^\S+( \S+){4}$/.test(String(F.schedule.cron).trim())) out.push("A cron expression has 5 fields, e.g. 0 6 * * 1-5");
+    return out;
+  }
+  function body(preview) {
+    var F = S.form, pt = F.values.partition_type || "";
+    var cron = cronOf(F.schedule, pt);
+    return { component_id: F.id, folder: F.folder, attributes: F.values, preview: preview, requested_by: S.who,
+             schedule: cron ? { cron: cron, timezone: F.schedule.timezone, status: F.schedule.status } : null };
+  }
+  function go2(i) { var F = S.form; F.step = i; F.error = null; if (STEPS[i][0] === "review") { F.yaml = ""; previewNow(); } newPipeline(); window.scrollTo(0, 0); }
+  function previewNow() {
+    var F = S.form;
+    post("api/pipeline", body(true)).then(function (r) { F.yaml = r.yaml; F.yamlPath = r.path; F.error = null; })
+      .catch(function (e) { F.yaml = ""; F.error = e.message; }).then(function () { if (STEPS[F.step][0] === "review") newPipeline(); });
+  }
+  function pick(id) {
+    var F = S.form;
+    if (F.id !== id) { var keep = { prompt: F.prompt, q: F.q }; S.form = F = blankForm(); F.prompt = keep.prompt; F.q = keep.q; F.id = id; F.folder = id.replace(/_ingestion$|_source$/, ""); F.values.asset_name = F.folder; }
+    go2(1);
+  }
+
+  function wire(sch, key) {
+    var F = S.form;
+    Array.prototype.forEach.call(document.querySelectorAll("[data-step]"), function (el) {
+      el.onclick = function () { var i = parseInt(el.getAttribute("data-step"), 10); if (i > 0 && !F.id) return; if (sch && key !== "source") readStep(sch); go2(i); };
+    });
+    if (key === "source") {
+      renderPicker();
+      $("cq").oninput = function () { F.q = $("cq").value; renderPicker(); };
+      if ($("ask")) $("ask").onclick = function () {
+        F.prompt = $("prompt").value; F.busy = "agent"; F.notes = null; newPipeline();
+        post("api/pipeline_agent", { prompt: F.prompt }).then(function (r) {
+          F.notes = (r.notes || "") + (r.problems && r.problems.length ? "\nCheck: " + r.problems.join("; ") : "");
+          if (r.proposal) { var notes = F.notes, prompt = F.prompt; S.form = F = blankForm(); F.prompt = prompt; F.notes = notes; F.id = r.proposal.component_id; F.folder = r.proposal.folder; F.values = r.proposal.attributes; F.step = 1; }
+        }).catch(function (e) { F.notes = "The agent failed: " + e.message; }).then(function () { F.busy = false; newPipeline(); });
+      };
+      return;
+    }
+    function choice(attr, apply) {
+      Array.prototype.forEach.call(document.querySelectorAll("[" + attr + "]"), function (el) { el.onclick = function () { readStep(sch); apply(el.getAttribute(attr)); newPipeline(); }; });
+    }
+    choice("data-dest", function (v) { if (v) F.values.destination = v; else delete F.values.destination; });
+    choice("data-part", function (v) { if (v) F.values.partition_type = v; else { Object.keys(F.values).forEach(function (n) { if (RX.part.test(n)) delete F.values[n]; }); } });
+    choice("data-mode", function (v) { F.schedule.mode = v; });
+    Array.prototype.forEach.call(document.querySelectorAll("#s_time,#s_minute,#s_dow,#s_dom,#s_cron"), function (el) { el.onchange = function () { readStep(sch); newPipeline(); }; });
+    $("back").onclick = function () { readStep(sch); go2(F.step - 1); };
+    if ($("next")) $("next").onclick = function () {
+      readStep(sch);
+      var p = stepProblems(sch, key);
+      if (p.length) { F.error = p.join("\n"); return newPipeline(); }
+      go2(F.step + 1);
     };
-    if (F.id) renderForm();
+    if (key === "review") {
+      Array.prototype.forEach.call(document.querySelectorAll("details input, details select, details textarea"), function (el) { el.onchange = function () { readStep(sch); F.yaml = ""; previewNow(); newPipeline(); }; });
+      $("openpr").onclick = function () {
+        readStep(sch);
+        if (!confirm("Open a pull request on " + CFG.new_pipeline.repo + " (into " + CFG.new_pipeline.base_branch + ")?")) return;
+        F.busy = "pr"; F.error = null; newPipeline();
+        post("api/pipeline", body(false)).then(function (r) { F.yaml = r.yaml; F.result = r; }).catch(function (e) { F.error = e.message; }).then(function () { F.busy = false; newPipeline(); });
+      };
+    }
   }
   function renderPicker() {
     var F = S.form, q = F.q.toLowerCase();
     var list = S.catalog.components.filter(function (c) { return !q || (c.id + " " + c.name + " " + (c.description || "") + " " + (c.tags || []).join(" ")).toLowerCase().indexOf(q) >= 0; });
-    $("picker").innerHTML = list.slice(0, 300).map(function (c) {
-      return '<div data-id="' + esc(c.id) + '" class="' + (F.id === c.id ? "on" : "") + '"><b>' + esc(c.name) + '</b><span class="small muted">' + esc(String(c.description || "").slice(0, 110)) + "</span></div>";
+    $("picker").innerHTML = list.slice(0, 120).map(function (c) {
+      return '<div data-id="' + esc(c.id) + '" class="' + (F.id === c.id ? "on" : "") + '"><b>' + esc(String(c.name).replace(/ Ingestion$/, "")) + '</b><span class="small muted">' + esc(String(c.description || "").slice(0, 90)) + "</span></div>";
     }).join("") || '<div class="muted">No match.</div>';
-    Array.prototype.forEach.call(document.querySelectorAll("#picker div[data-id]"), function (el) {
-      el.onclick = function () { var id = el.getAttribute("data-id"); if (F.id !== id) { F.id = id; F.values = {}; F.folder = id.replace(/_ingestion$/, ""); F.result = null; F.error = null; F.yaml = ""; } renderPicker(); renderForm(); };
-    });
+    if (list.length > 120) $("picker").innerHTML += '<div class="muted small">' + (list.length - 120) + " more: keep typing to narrow it down.</div>";
+    Array.prototype.forEach.call(document.querySelectorAll("#picker div[data-id]"), function (el) { el.onclick = function () { pick(el.getAttribute("data-id")); }; });
   }
   function isList(spec) { return spec.type === "array" && (!spec.items || ["string", "number", "integer"].indexOf(spec.items.type) >= 0); }
   function fieldInput(name, spec, value) {
     var id = "f_" + name, t = spec.type, v = value == null ? "" : value, def = spec.default != null && typeof spec.default !== "object" ? spec.default : "";
     if (spec.enum) return '<select id="' + id + '"><option value="">(default' + (def !== "" ? ": " + esc(def) : "") + ")</option>" + spec.enum.map(function (o) { return "<option" + (String(v) === String(o) ? " selected" : "") + ">" + esc(o) + "</option>"; }).join("") + "</select>";
-    if (t === "boolean") return '<select id="' + id + '"><option value="">(default' + (def !== "" ? ": " + esc(def) : "") + ')</option><option value="true"' + (v === true ? " selected" : "") + '>true</option><option value="false"' + (v === false ? " selected" : "") + ">false</option></select>";
+    if (t === "boolean") return '<select id="' + id + '"><option value="">(default' + (def !== "" ? ": " + esc(def) : "") + ')</option><option value="true"' + (v === true ? " selected" : "") + '>yes</option><option value="false"' + (v === false ? " selected" : "") + ">no</option></select>";
     if (t === "integer" || t === "number") return '<input type="number" id="' + id + '" value="' + esc(v) + '" placeholder="' + esc(def) + '">';
     if (isList(spec)) return '<textarea id="' + id + '" placeholder="one per line">' + esc(Array.isArray(v) ? v.join("\n") : v) + "</textarea>";
     if (t === "array" || t === "object") return '<textarea id="' + id + '" placeholder="JSON, e.g. ' + (t === "array" ? "[...]" : "{...}") + '">' + esc(v === "" ? "" : JSON.stringify(v, null, 2)) + "</textarea>";
-    var env = /(_env_var|_env)$/i.test(name), secret = !env && /(password|passwd|secret|token|api_?key|private_?key|access_?key|credentials?|connection_string|dsn)$/i.test(name);
-    return '<input type="text" id="' + id + '" value="' + esc(typeof v === "object" ? JSON.stringify(v) : v) + '" placeholder="' +
-      esc(env ? "ENV_VAR_NAME (the secret stays in Dagster+)" : secret ? "{{ env.MY_SECRET }} (never the secret itself)" : def) + '">';
+    return '<input type="text" id="' + id + '" value="' + esc(typeof v === "object" ? JSON.stringify(v) : v) + '" placeholder="' + esc(def) + '">';
   }
   function readField(name, spec) {
     var el = $("f_" + name); if (!el) return undefined;
@@ -1390,50 +1774,6 @@ svg text{fill:var(--muted);font-size:11px}
     }
     if (t === "array" || t === "object") { try { return JSON.parse(raw); } catch (e) { throw new Error(name + ": not valid JSON"); } }
     return raw;
-  }
-  function renderForm() {
-    var F = S.form, sch = S.schema[F.id];
-    if (!sch) {
-      $("form").innerHTML = '<div class="empty"><span class="spin"></span> Reading the schema…</div>';
-      S.schema[F.id] = { loading: true };
-      var want = F.id;
-      api("api/catalog?id=" + encodeURIComponent(want)).then(function (s) { S.schema[want] = s; }).catch(function (e) { S.schema[want] = { error: e.message }; }).then(function () { if (S.form.id === want) renderForm(); });
-      return;
-    }
-    if (sch.loading) return;
-    if (sch.error) { $("form").innerHTML = '<div class="err">' + esc(sch.error) + "</div>"; return; }
-    var names = Object.keys(sch.attributes), req = names.filter(function (n) { return sch.attributes[n].required && sch.attributes[n].default == null; });
-    var opt = names.filter(function (n) { return req.indexOf(n) < 0; });
-    var setOpt = opt.filter(function (n) { return F.values[n] != null && F.values[n] !== ""; });
-    function field(n) {
-      var s = sch.attributes[n];
-      return '<div class="field"><label>' + esc(s.label || n) + ' <span class="mono muted">' + esc(n) + "</span>" + (req.indexOf(n) >= 0 ? ' <span class="req">*</span>' : "") + '</label><div class="d">' + esc(String(s.description || "").slice(0, 300)) + "</div>" + fieldInput(n, s, F.values[n]) + "</div>";
-    }
-    var h = '<div style="margin-bottom:10px"><b>' + esc(sch.name) + '</b> <span class="mono muted">' + esc(sch.id) + "</span>" + (sch.readme_url ? ' · <a target="_blank" href="' + esc(sch.readme_url.replace("raw.githubusercontent.com", "github.com").replace("/main/", "/blob/main/")) + '">README</a>' : "") +
-      '<div class="small muted">' + esc(sch.description || "") + "</div></div>";
-    h += '<div class="field"><label>Folder <span class="req">*</span></label><div class="d">The pipeline\'s folder under the defs path (snake_case).</div><input type="text" id="folder" value="' + esc(F.folder) + '"></div>';
-    h += req.map(field).join("") + setOpt.map(field).join("");
-    var rest = opt.filter(function (n) { return setOpt.indexOf(n) < 0; });
-    if (rest.length) h += "<details><summary>" + rest.length + " optional fields</summary>" + rest.map(field).join("") + "</details>";
-    h += '<div style="display:flex;gap:8px;margin-top:12px"><button class="btn" id="preview">Preview defs.yaml</button><button class="btn primary" id="openpr"' + (F.busy ? " disabled" : "") + ">" + (F.busy === "pr" ? '<span class="spin"></span> Opening…' : "Open pull request") + "</button></div>";
-    if (F.error) h += '<div class="err">' + esc(F.error) + "</div>";
-    if (F.yaml) h += '<div style="margin-top:12px"><div class="small muted">' + esc(F.yamlPath || "defs.yaml") + '</div><pre class="code">' + esc(F.yaml) + "</pre></div>";
-    if (F.result) h += '<div class="note">Pull request opened: <a target="_blank" href="' + esc(F.result.pr_url) + '">' + esc(F.result.pr_url) + "</a> (branch <span class='mono'>" + esc(F.result.branch) + "</span>)</div>";
-    $("form").innerHTML = h;
-    function collect() {
-      F.folder = $("folder").value; var vals = {};
-      names.forEach(function (n) { var v = readField(n, sch.attributes[n]); if (v !== undefined) vals[n] = v; });
-      F.values = vals; return { component_id: F.id, folder: F.folder, attributes: vals };
-    }
-    function submit(preview) {
-      var body;
-      try { body = collect(); } catch (e) { F.error = e.message; return renderForm(); }
-      body.preview = preview; F.error = null; if (!preview) { F.busy = "pr"; renderForm(); }
-      post("api/pipeline", body).then(function (r) { F.yaml = r.yaml; F.yamlPath = r.path || (r.files && r.files[0]); if (!preview) F.result = r; })
-        .catch(function (e) { F.error = e.message; }).then(function () { F.busy = false; renderForm(); });
-    }
-    $("preview").onclick = function () { submit(true); };
-    $("openpr").onclick = function () { if (confirm("Open a pull request on " + CFG.new_pipeline.repo + " (into " + CFG.new_pipeline.base_branch + ")?")) submit(false); };
   }
 
   render(); load();

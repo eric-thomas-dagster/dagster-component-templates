@@ -53,6 +53,30 @@ class CheckSelection(dg.Model):
     exclude_checks: Optional[List[str]] = Field(default=None, description="Checks never to show, as <asset key>:<check name>.")
 
 
+class VendorConfig(dg.Model):
+    """Copy enhanced_data_quality_checks (and cron_schedule, for a scheduled check) into the repo's components package on the
+    same branch when they aren't there yet, and add their re-exports, so the defs.yaml loads."""
+    components_path: str = Field(description="Repo path of the components package, e.g. projects/acme/src/acme/components.")
+    module: str = Field(description="Its Python module, e.g. acme.components. defs.yaml then uses type: <module>.<Class>.")
+
+
+class NewCheckConfig(dg.Model):
+    """The New check tab: a wizard (kind, target, configure, schedule, review) that writes a defs.yaml for one
+    enhanced_data_quality_checks check and opens a pull request. Off unless set."""
+    repo: str = Field(description="GitHub repository to open pull requests on, as owner/name.")
+    base_branch: str = Field(default="main", description="Branch the pull request targets.")
+    defs_path: str = Field(description="Repo path of the defs folder; each check goes in <defs_path>/<check name>/defs.yaml.")
+    github_token_env_var: str = Field(default="GITHUB_TOKEN", description="Env var on the host with a GitHub token (contents + pull "
+                                      "requests write on repo). Read by the function only.")
+    branch_prefix: str = Field(default="new-check/", description="Prefix of the branches it creates.")
+    registry_url: str = Field(default="https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main",
+                              description="Community component registry (manifest.json + component folders).")
+    vendor: Optional[VendorConfig] = Field(default=None, description="Vendor the check component into the repo. Without it, defs.yaml "
+                                           "uses dagster_community_components.EnhancedDataQualityChecks (the pip package).")
+    database_resource_key: Optional[str] = Field(default=None, description="Offered as the default resource for checks that query a "
+                                                 "table instead of loading the asset (e.g. duckdb, snowflake).")
+
+
 class NavLink(dg.Model):
     label: str = Field(description="Link text.")
     href: str = Field(description="URL, e.g. the ingestion monitor site.")
@@ -79,6 +103,7 @@ class AssetCheckMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
     accent: str = Field(default="#0e9384", description="Accent color.")
     theme: Literal["auto", "light", "dark"] = Field(default="auto", description="Color theme (auto follows the system; the page has a toggle).")
     links: Optional[List[NavLink]] = Field(default=None, description="Extra header links, e.g. to the ingestion monitor site.")
+    new_check: Optional[NewCheckConfig] = Field(default=None, description="Turn on the New check wizard (opens pull requests).")
     max_duration_seconds: int = Field(default=60, description="Vercel function time limit.")
     group_name: Optional[str] = Field(default=None, description="Asset group.")
     description: Optional[str] = Field(default=None, description="Asset description.")
@@ -91,6 +116,12 @@ class AssetCheckMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError(f"token_env_var must name an environment variable (letters, digits, _), not hold a secret: got {self.token_env_var[:4]}...")
         for p in self.selection.name_patterns or []:
             re.compile(p)
+        nc = self.new_check
+        if nc:
+            if not re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", nc.repo):
+                raise ValueError(f"new_check.repo must be owner/name, got {nc.repo!r}")
+            if not ENV_NAME.match(nc.github_token_env_var):
+                raise ValueError("new_check.github_token_env_var must name an environment variable, not hold a token")
         return self
 
     def config(self) -> Dict[str, Any]:
@@ -98,15 +129,22 @@ class AssetCheckMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         ui = (self.ui_url or re.sub(r"/graphql/?$", "", self.graphql_url)).rstrip("/")
         return {"graphql_url": self.graphql_url, "token_env_var": self.token_env_var, "ui_url": ui,
                 "selection": self.selection.model_dump(), "run_now": self.run_now, "history": self.history,
-                "lookback_days": self.lookback_days}
+                "lookback_days": self.lookback_days,
+                "new_check": self.new_check.model_dump() if self.new_check else None}
 
     def page_config(self) -> Dict[str, Any]:
         return {"title": self.site_title, "tagline": self.tagline, "accent": self.accent, "theme": self.theme,
                 "run_now": self.run_now, "refresh_seconds": self.refresh_seconds, "lookback_days": self.lookback_days,
-                "links": [link.model_dump() for link in (self.links or [])]}
+                "links": [link.model_dump() for link in (self.links or [])],
+                "new_check": ({"repo": self.new_check.repo, "base_branch": self.new_check.base_branch, "defs_path": self.new_check.defs_path,
+                               "database_resource_key": self.new_check.database_resource_key} if self.new_check else None)}
 
     def site_files(self) -> Dict[str, str]:
         fns = {"api/state.js": self.max_duration_seconds, "api/check.js": self.max_duration_seconds, "api/run.js": 30}
+        extra = {}
+        if self.new_check:
+            fns["api/new_check.js"] = self.max_duration_seconds
+            extra = {"api/new_check.js": NEW_CHECK_JS}
         return {
             "index.html": PAGE_HTML.replace("__TITLE__", _esc(self.site_title))
                                    .replace("__PAGECFG__", json.dumps(self.page_config()).replace("</", "<\\/")),
@@ -115,6 +153,7 @@ class AssetCheckMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             "api/state.js": STATE_JS,
             "api/check.js": CHECK_JS,
             "api/run.js": RUN_JS,
+            **extra,
             "package.json": json.dumps({"private": True, "dependencies": {}}, indent=2) + "\n",
             "vercel.json": json.dumps({"functions": {k: {"maxDuration": v} for k, v in fns.items()}}, indent=2) + "\n",
         }
@@ -440,6 +479,348 @@ module.exports = async function handler(req, res) {
 };
 """
 
+NEW_CHECK_JS = r"""// api/new_check.js -- written by the asset_check_monitor_site component. The New check wizard's server side.
+// GET              -> the check kinds the wizard offers and the deployment's assets (to attach a check to).
+// GET ?asset=a/b   -> that asset's columns (from its column schema metadata), for the column pickers.
+// POST {asset_key, kind, name, severity, blocking, params, source?, schedule?, preview?} -> validates it, writes
+//   <defs_path>/<name>/defs.yaml (one enhanced_data_quality_checks check, plus a cron_schedule if asked) on a new branch and
+//   opens a pull request. preview: true returns the YAML without touching GitHub. The GitHub token is read from the host's env.
+const D = require("./_dagster.js");
+
+const NC = D.CFG.new_check || {};
+const GH = "https://api.github.com";
+
+// Each kind is one list in enhanced_data_quality_checks (`key`), with the fields the wizard asks for. `build` turns the
+// answers into that list's entry; the common fields (name, severity, blocking) are added after.
+const KINDS = [
+  { id: "row_count", key: "row_count_check", group: "Volume", label: "Row count", hint: "Fail when the asset has too few (or too many) rows.",
+    fields: [{ name: "min_rows", label: "At least", type: "integer", required: true, default: 1, suffix: "rows" },
+             { name: "max_rows", label: "At most", type: "integer", suffix: "rows" }],
+    build: (p) => ({ min_rows: p.min_rows, max_rows: p.max_rows }) },
+  { id: "anomaly", key: "anomaly_detection", group: "Volume", label: "Volume anomaly", hint: "Flag a row count (or any metric) far from its recent history.",
+    fields: [{ name: "metric", label: "Metric", type: "metric", required: true, default: "num_rows" },
+             { name: "method", label: "Method", type: "select", options: ["z_score", "iqr"], default: "z_score" },
+             { name: "threshold", label: "Sensitivity", type: "number", default: 3, help: "Standard deviations (z-score) or IQR multiples; lower flags more." },
+             { name: "history", label: "History", type: "integer", default: 10, suffix: "past evaluations" }],
+    build: (p) => ({ metric: p.metric, method: p.method, threshold: p.threshold, history: p.history }) },
+  { id: "percent_delta", key: "percent_delta", group: "Volume", label: "Change vs. last time", hint: "Fail when a metric moves more than N% from its recent average.",
+    fields: [{ name: "metric", label: "Metric", type: "metric", required: true, default: "num_rows" },
+             { name: "max_delta", label: "Max change", type: "number", required: true, default: 50, suffix: "%" },
+             { name: "history", label: "History", type: "integer", default: 10, suffix: "past evaluations" }],
+    build: (p) => ({ metric: p.metric, max_delta: p.max_delta, history: p.history }) },
+  { id: "not_null", key: "null_check", group: "Values", label: "No nulls", hint: "Fail when any of these columns has a null.",
+    fields: [{ name: "columns", label: "Columns", type: "columns", required: true }],
+    build: (p) => ({ columns: p.columns }) },
+  { id: "unique", key: "uniqueness_check", group: "Values", label: "Unique", hint: "Every value in the column must be unique (a key).",
+    fields: [{ name: "column", label: "Column", type: "column", required: true },
+             { name: "max_duplicates", label: "Duplicates allowed", type: "integer", default: 0 }],
+    build: (p) => ({ columns: [{ column: p.column, max_duplicates: p.max_duplicates }] }) },
+  { id: "range", key: "range_check", group: "Values", label: "Value range", hint: "A numeric column must stay between a minimum and a maximum.",
+    fields: [{ name: "column", label: "Column", type: "column", required: true },
+             { name: "min_value", label: "Minimum", type: "number" }, { name: "max_value", label: "Maximum", type: "number" }],
+    check: (p) => (p.min_value == null && p.max_value == null ? "set a minimum, a maximum or both" : null),
+    build: (p) => ({ columns: [{ column: p.column, min_value: p.min_value, max_value: p.max_value }] }) },
+  { id: "accepted_values", key: "value_set_validation", group: "Values", label: "Accepted values", hint: "Column values must come from a fixed set.",
+    fields: [{ name: "column", label: "Column", type: "column", required: true },
+             { name: "allowed_values", label: "Allowed values", type: "list", required: true },
+             { name: "min_pct", label: "Must match", type: "number", default: 100, suffix: "% of rows" }],
+    build: (p) => ({ column: p.column, allowed_values: p.allowed_values.map(String), min_pct: p.min_pct }) },
+  { id: "pattern", key: "pattern_matching", group: "Values", label: "Format", hint: "Values must look like an email, URL, UUID, phone… or match a regex.",
+    fields: [{ name: "column", label: "Column", type: "column", required: true },
+             { name: "preset", label: "Format", type: "select", options: ["email", "url", "uuid", "phone", "date", "time", "datetime", "ipv4", "ipv6", "zipcode", "currency", "percentage", "credit_card", "ssn"] },
+             { name: "regex_pattern", label: "…or a regex", type: "text" },
+             { name: "match_percentage", label: "Must match", type: "number", default: 100, suffix: "% of rows" }],
+    check: (p) => (!p.preset && !p.regex_pattern ? "pick a format or write a regex" : null),
+    build: (p) => ({ column: p.column, preset: p.preset, regex_pattern: p.regex_pattern, match_percentage: p.match_percentage }) },
+  { id: "distinct", key: "distinct_check", group: "Values", label: "Distinct values", hint: "How many different values a column may have.",
+    fields: [{ name: "column", label: "Column", type: "column", required: true },
+             { name: "min_distinct_count", label: "At least", type: "integer" }, { name: "max_distinct_count", label: "At most", type: "integer" }],
+    check: (p) => (p.min_distinct_count == null && p.max_distinct_count == null ? "set at least or at most" : null),
+    build: (p) => ({ column: p.column, min_distinct_count: p.min_distinct_count, max_distinct_count: p.max_distinct_count }) },
+  { id: "metric_threshold", key: "static_threshold", group: "Values", label: "Metric threshold", hint: "Any metric (mean, sum, null %, distinct count…) inside fixed bounds.",
+    fields: [{ name: "metric", label: "Metric", type: "metric", required: true, default: "null_pct:<column>" },
+             { name: "min_value", label: "Minimum", type: "number" }, { name: "max_value", label: "Maximum", type: "number" }],
+    check: (p) => (p.min_value == null && p.max_value == null ? "set a minimum, a maximum or both" : null),
+    build: (p) => ({ metric: p.metric, min_value: p.min_value, max_value: p.max_value }) },
+  { id: "custom_sql", key: "custom_sql_check", group: "Custom", label: "Custom SQL", hint: "Your own query against the table; compare its result with what you expect.", database: true,
+    fields: [{ name: "sql_query", label: "Query", type: "sql", required: true, default: "SELECT COUNT(*) FROM {table} WHERE amount < 0" },
+             { name: "comparison", label: "Result must be", type: "select", options: ["equals", "not_equals", "greater_than", "less_than", "greater_than_or_equal", "less_than_or_equal"], default: "equals" },
+             { name: "expected_result", label: "Expected", type: "text", default: "0" }],
+    build: (p) => ({ sql_query: p.sql_query, comparison: p.comparison, expected_result: isNaN(Number(p.expected_result)) ? p.expected_result : Number(p.expected_result) }) },
+];
+const kindsForPage = () => KINDS.map(({ build, check, ...k }) => k);
+
+// ---- YAML (block style; quotes anything YAML would read back as another type) --------------------------------------
+function scalar(v) {
+  if (v === null || v === undefined) return "null";
+  if (typeof v === "boolean" || typeof v === "number") return String(v);
+  const s = String(v);
+  if (s === "" || /^[\s]|[\s]$/.test(s) || /[:#\n\r\t"'{}\[\],&*!|>%@`]/.test(s) || /^[-?]/.test(s) ||
+      /^(true|false|yes|no|on|off|null|~|y|n)$/i.test(s) || !isNaN(Number(s)) || /^\d{4}-\d{1,2}-\d{1,2}/.test(s) || /^0[0-7]+$|^0x/i.test(s)) return JSON.stringify(s);
+  return s;
+}
+function yaml(v, indent) {
+  indent = indent || 0;
+  const pad = " ".repeat(indent);
+  if (Array.isArray(v)) {
+    if (!v.length) return " []";
+    return v.map((x) => {
+      if (x && typeof x === "object" && !Array.isArray(x) && Object.keys(x).length) return `\n${pad}- ${yaml(x, indent + 2).replace(/^\n/, "").replace(/^\s+/, "")}`;
+      return `\n${pad}-${x && typeof x === "object" ? yaml(x, indent + 2) : " " + scalar(x)}`;
+    }).join("");
+  }
+  if (v && typeof v === "object") {
+    const keys = Object.keys(v);
+    if (!keys.length) return " {}";
+    return keys.map((k) => `\n${pad}${scalar(k)}:${v[k] && typeof v[k] === "object" ? yaml(v[k], indent + 2) : " " + scalar(v[k])}`).join("");
+  }
+  return " " + scalar(v);
+}
+const compact = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== ""));
+const slug = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60);
+
+// ---- the registry (for vendoring and type names) --------------------------------------------------------------------
+let manifestCache = null;
+async function registryEntry(id) {
+  if (!manifestCache || Date.now() - manifestCache.at > 10 * 60 * 1000) {
+    const r = await fetch(`${NC.registry_url}/manifest.json`);
+    if (!r.ok) throw new Error(`registry manifest: HTTP ${r.status}`);
+    manifestCache = { at: Date.now(), data: await r.json() };
+  }
+  const c = (manifestCache.data.components || []).find((x) => x.id === id);
+  if (!c) throw new Error(`${id} is not in the registry`);
+  return { id: c.id, name: c.name, component_type: c.component_type, path: c.path };
+}
+const className = (t) => String(t).split(".").pop();
+const typeOf = (entry) => (NC.vendor ? `${NC.vendor.module}.${className(entry.component_type)}` : entry.component_type);
+
+// ---- assets and columns from the deployment ---------------------------------------------------------------------------
+const ASSETS = `query NewCheckAssets { assetNodes { assetKey { path } groupName kinds isMaterializable isPartitioned
+  repository { name location { name } } assetChecksOrError { ... on AssetChecks { checks { name } } } } }`;
+const RESOURCES = `query NewCheckResources { repositoriesOrError { ... on RepositoryConnection { nodes { name location { name }
+  allTopLevelResourceDetails { name resourceType } } } } }`;
+// Kinds that mean the asset lives in a table, so the check should query it rather than load a DataFrame.
+const TABLE_KINDS = ["snowflake", "postgres", "postgresql", "duckdb", "motherduck", "bigquery", "redshift", "databricks", "athena", "clickhouse",
+  "mssql", "sqlserver", "mysql", "trino", "sql", "table", "dbt", "sling", "dlt"];
+const COLS = `query NewCheckColumns($k: [AssetKeyInput!]) { assetNodes(assetKeys: $k) { assetKey { path }
+  metadataEntries { label ... on TableSchemaMetadataEntry { schema { columns { name type } } } }
+  assetMaterializations(limit: 1) { metadataEntries { label ... on TableSchemaMetadataEntry { schema { columns { name type } } } } } } }`;
+
+async function assets() {
+  const nodes = (await D.gql(ASSETS)).assetNodes || [];
+  return nodes.filter((n) => n.isMaterializable).map((n) => ({ key: D.keyStr(n.assetKey.path), group: n.groupName, kinds: n.kinds || [],
+    location: n.repository ? `${n.repository.location.name}/${n.repository.name}` : null,
+    table_like: (n.kinds || []).some((k) => TABLE_KINDS.includes(String(k).toLowerCase())),
+    partitioned: !!n.isPartitioned, checks: ((n.assetChecksOrError && n.assetChecksOrError.checks) || []).map((c) => c.name) }))
+    .sort((a, b) => a.key.localeCompare(b.key));
+}
+
+// Database-ish resources per code location (io managers excluded), for the "query a table" option.
+async function resources() {
+  const nodes = (((await D.gql(RESOURCES)).repositoriesOrError || {}).nodes) || [];
+  const out = {};
+  for (const r of nodes) out[`${r.location.name}/${r.name}`] = (r.allTopLevelResourceDetails || [])
+    .filter((x) => !/io_?manager/i.test(x.name + " " + (x.resourceType || ""))).map((x) => ({ name: x.name, type: String(x.resourceType || "").split(".").pop() }));
+  return out;
+}
+
+async function columns(key) {
+  const n = ((await D.gql(COLS, { k: [{ path: D.keyPath(key) }] })).assetNodes || [])[0];
+  if (!n) return null;
+  const schemaOf = (entries) => { const e = (entries || []).find((x) => x.schema && x.schema.columns); return e ? e.schema.columns : null; };
+  const mat = (n.assetMaterializations || [])[0];
+  return (mat && schemaOf(mat.metadataEntries)) || schemaOf(n.metadataEntries) || [];
+}
+
+// ---- validation and YAML --------------------------------------------------------------------------------------------
+function readParams(kind, raw) {
+  const p = {}, errors = [];
+  for (const f of kind.fields) {
+    let v = raw[f.name];
+    if (v === "" || v === undefined || v === null || (Array.isArray(v) && !v.length)) v = undefined;
+    if (v !== undefined) {
+      if (f.type === "integer") { v = Number(v); if (!Number.isInteger(v)) { errors.push(`${f.label}: a whole number`); continue; } }
+      else if (f.type === "number") { v = Number(v); if (!isFinite(v)) { errors.push(`${f.label}: a number`); continue; } }
+      else if (f.type === "columns" || f.type === "list") { v = (Array.isArray(v) ? v : String(v).split(/[\n,]/)).map((x) => String(x).trim()).filter(Boolean); if (!v.length) v = undefined; }
+      else if (f.type === "select") { if (!f.options.includes(String(v))) { errors.push(`${f.label}: one of ${f.options.join(", ")}`); continue; } v = String(v); }
+      else v = String(v).trim();
+      if (f.type === "metric" && v && !/^(num_rows|[a-z_]+:[A-Za-z0-9_ .-]+)$/.test(v)) errors.push(`${f.label}: num_rows, or <stat>:<column> such as mean:amount or null_pct:email`);
+      if (f.type === "metric" && v && v.includes("<")) errors.push(`${f.label}: replace <column> with a real column`);
+    }
+    if (v === undefined && f.required) { errors.push(`${f.label} is required`); continue; }
+    if (v !== undefined) p[f.name] = v;
+  }
+  if (!errors.length && kind.check) { const m = kind.check(p); if (m) errors.push(m); }
+  return { params: p, errors };
+}
+
+async function build(body) {
+  const errors = [];
+  const kind = KINDS.find((k) => k.id === body.kind);
+  if (!kind) return { errors: [`unknown check kind ${body.kind}`] };
+  const key = D.keyStr(D.keyPath(body.asset_key));
+  const all = await assets();
+  const asset = all.find((a) => a.key === key);
+  if (!asset) return { errors: [`${key || "(no asset)"} is not a materializable asset in this deployment`] };
+  let name = slug(body.name);
+  if (name && asset.checks.includes(name)) errors.push(`${key} already has a check named ${name}`);
+  if (!name) {  // generated: take the first free one
+    const stem = slug(`${key.split("/").pop()}_${kind.id}`);
+    name = stem;
+    for (let i = 2; asset.checks.includes(name); i++) name = `${stem}_${i}`;
+  }
+  const severity = body.severity === "WARN" ? "WARN" : "ERROR";
+  const blocking = !!body.blocking && severity === "ERROR";
+  const { params, errors: perr } = readParams(kind, body.params || {});
+  errors.push(...perr);
+  const src = body.source || {};
+  const database = kind.database || src.type === "database";
+  const source = {};
+  if (database) {
+    const table = String(src.table_name || "").trim(), res = String(src.database_resource_key || NC.database_resource_key || "").trim();
+    if (!/^[A-Za-z0-9_."]+$/.test(table)) errors.push("Table: the table the check queries, e.g. analytics.orders");
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(res)) errors.push("Resource: the key of the database resource that runs the query, e.g. duckdb");
+    Object.assign(source, { data_source_type: "database", table_name: table, database_resource_key: res });
+  } else source.data_source_type = "dataframe";
+  if (kind.id === "custom_sql" && params.sql_query && source.table_name) params.sql_query = params.sql_query.replace(/\{table\}/g, source.table_name);
+  const entry = Object.assign({ name }, compact(kind.build(params)), { severity, blocking });
+  if (entry.columns && Array.isArray(entry.columns)) entry.columns = entry.columns.map((c) => (typeof c === "object" ? compact(c) : c));
+  // schedule: a cron_schedule that runs just this check
+  let schedule = null;
+  const s = body.schedule;
+  if (s && s.cron) {
+    const cron = String(s.cron).trim().replace(/\s+/g, " ");
+    if (!/^[0-9*\/,\-]+( [0-9*\/,\-]+){4}$/.test(cron)) errors.push(`Schedule: "${cron}" is not a 5-field cron expression`);
+    const tz = String(s.timezone || "").trim();
+    if (tz && !/^[A-Za-z_]+(\/[A-Za-z0-9_+\-]+)*$/.test(tz)) errors.push(`Schedule: "${tz}" is not an IANA timezone`);
+    if (asset.partitioned) errors.push("Schedule: the asset is partitioned; run the check with the asset (it runs when the asset materializes) instead");
+    schedule = compact({ schedule_name: `${name}_schedule`, asset_check_keys: [`${key}:${name}`], cron_expression: cron, execution_timezone: tz || undefined,
+                         default_status: s.status === "STOPPED" ? "STOPPED" : "RUNNING" });
+  }
+  if (errors.length) return { errors };
+  const checks = await registryEntry("enhanced_data_quality_checks");
+  const cron = schedule ? await registryEntry("cron_schedule") : null;
+  let text = `# ${kind.label} check on ${key}. Built in the data quality monitor's New check tab.\n` +
+    `type: ${typeOf(checks)}\nattributes:${yaml({ assets: { [key]: Object.assign(source, { [kind.key]: [entry] }) } }, 2)}\n`;
+  if (schedule) text += `---\n# Runs the check on a schedule (cron_schedule from the same registry).\ntype: ${typeOf(cron)}\nattributes:${yaml(schedule, 2)}\n`;
+  return { errors: [], yaml: text, name, key, kind, entries: [checks, cron].filter(Boolean) };
+}
+
+// ---- GitHub ----------------------------------------------------------------------------------------------------------
+async function gh(method, path, body) {
+  const token = process.env[NC.github_token_env_var];
+  if (!token) throw Object.assign(new Error(`${NC.github_token_env_var} is not set on the host`), { status: 500 });
+  const r = await fetch(`${GH}${path}`, { method, headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "asset-check-monitor-site", "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined });
+  const text = await r.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch (e) { data = { message: text.slice(0, 200) }; }
+  return { status: r.status, data };
+}
+const enc = (p) => p.split("/").map(encodeURIComponent).join("/");
+const b64 = (s) => Buffer.from(s, "utf8").toString("base64");
+async function getFile(branch, path) {
+  const r = await gh("GET", `/repos/${NC.repo}/contents/${enc(path)}?ref=${encodeURIComponent(branch)}`);
+  if (r.status === 404) return null;
+  if (r.status >= 300) throw new Error(`GitHub: reading ${path}: ${(r.data && r.data.message) || r.status}`);
+  return r.data;
+}
+async function putFile(branch, path, content, message, sha) {
+  const r = await gh("PUT", `/repos/${NC.repo}/contents/${enc(path)}`, { message, content: b64(content), branch, sha });
+  if (r.status >= 300) throw new Error(`GitHub: writing ${path}: ${(r.data && r.data.message) || r.status}`);
+}
+function addReexport(init, id, cls) {
+  const line = `from .${id} import ${cls}`;
+  if (init.includes(line)) return init;
+  let out = init.includes("# END dagster-component managed re-exports")
+    ? init.replace("# END dagster-component managed re-exports", `${line}\n# END dagster-component managed re-exports`)
+    : init.replace(/\s*$/, "\n") + line + "\n";
+  return out.replace(/__all__\s*=\s*\[([^\]]*)\]/, (m, inner) => inner.includes(`"${cls}"`) ? m : `__all__ = [${inner.trim() ? inner.replace(/\s*$/, "") + ", " : ""}"${cls}"]`);
+}
+async function vendorInto(branch, entry, changed) {
+  const root = NC.vendor.components_path.replace(/\/$/, "");
+  const dir = `${root}/${entry.id}`;
+  if (await getFile(branch, `${dir}/component.py`)) return;
+  for (const name of ["__init__.py", "component.py", "schema.json", "README.md", "example.yaml", "requirements.txt"]) {
+    const r = await fetch(`${NC.registry_url}/${entry.path}/${name}`);
+    if (!r.ok) { if (name === "component.py") throw new Error(`could not read ${entry.id}/component.py from the registry`); continue; }
+    await putFile(branch, `${dir}/${name}`, await r.text(), `Vendor ${entry.id} from the community registry`);
+    changed.push(`${dir}/${name}`);
+  }
+  const initPath = `${root}/__init__.py`;
+  const init = await getFile(branch, initPath);
+  const before = init ? Buffer.from(init.content, "base64").toString("utf8") : "";
+  const after = addReexport(before, entry.id, className(entry.component_type));
+  if (after !== before) { await putFile(branch, initPath, after, `Export ${className(entry.component_type)}`, init && init.sha); changed.push(initPath); }
+}
+// Who asked for it. The PR is opened with the host's token (a bot or service account), and Vercel protection doesn't pass
+// the visitor's identity to functions, so the form asks. Shown in the PR as typed into the form, not as verified.
+function requester(body) {
+  const r = body.requested_by || {};
+  const handle = String(r.github || "").trim().replace(/^@/, ""), note = String(r.note || "").trim().slice(0, 500);
+  const errors = [];
+  if (handle && !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/.test(handle)) errors.push(`Requested by: "${handle.slice(0, 40)}" is not a GitHub username`);
+  return { handle, note, errors };
+}
+const requesterLines = (who) => (who.handle || who.note ? ["**Requested by**: " + (who.handle ? `@${who.handle}` : "(no username given)") +
+  " (typed into the form; not verified)" + (who.note ? `\n> ${who.note.replace(/\n/g, "\n> ")}` : ""), ""] : []);
+
+async function openPr(b) {
+  const base = await gh("GET", `/repos/${NC.repo}/git/ref/heads/${enc(NC.base_branch)}`);
+  if (base.status >= 300) throw new Error(`GitHub: base branch ${NC.base_branch}: ${(base.data && base.data.message) || base.status}`);
+  const defsFile = `${NC.defs_path.replace(/\/$/, "")}/${b.name}/defs.yaml`;
+  if (await getFile(NC.base_branch, defsFile)) throw Object.assign(new Error(`${defsFile} already exists on ${NC.base_branch}: pick another check name`), { status: 409 });
+  const branch = `${NC.branch_prefix}${b.name}-${Date.now().toString(36)}`;
+  const made = await gh("POST", `/repos/${NC.repo}/git/refs`, { ref: `refs/heads/${branch}`, sha: base.data.object.sha });
+  if (made.status >= 300) throw new Error(`GitHub: creating ${branch}: ${(made.data && made.data.message) || made.status}`);
+  const changed = [defsFile];
+  await putFile(branch, defsFile, b.yaml, `Add check ${b.name} on ${b.key}`);
+  if (NC.vendor) for (const e of b.entries) await vendorInto(branch, e, changed);
+  const body = [`Adds a **${b.kind.label}** check, \`${b.name}\`, on \`${b.key}\` (\`enhanced_data_quality_checks\` from the community component registry).`, "",
+    ...requesterLines(b.who), "**Files**", ...changed.map((f) => `- \`${f}\``), "", "**defs.yaml**", "```yaml", b.yaml.trim(), "```", "",
+    "It shows up on the data quality monitor once this is merged and deployed.", "", "_Opened from the data quality monitor's New check tab._"].join("\n");
+  const pr = await gh("POST", `/repos/${NC.repo}/pulls`, { title: `Add check ${b.name} on ${b.key}`, head: branch, base: NC.base_branch, body });
+  if (pr.status >= 300) throw new Error(`GitHub: opening the pull request: ${(pr.data && pr.data.message) || pr.status}`);
+  return { pr_url: pr.data.html_url, pr_number: pr.data.number, branch, files: changed };
+}
+
+async function handle(body) {
+  const b = await build(body);
+  const who = requester(body);
+  b.errors.push(...who.errors);
+  b.who = who;
+  if (b.errors.length) return [400, { error: b.errors.join("; "), errors: b.errors }];
+  const path = `${NC.defs_path.replace(/\/$/, "")}/${b.name}/defs.yaml`;
+  if (body.preview) return [200, { yaml: b.yaml, path, name: b.name }];
+  return [200, Object.assign({ yaml: b.yaml, path, name: b.name }, await openPr(b))];
+}
+
+module.exports = async function handler(req, res) {
+  try {
+    if (!D.CFG.new_check) return D.send(res, 404, { error: "The New check tab is not enabled." });
+    if (req.method === "GET") {
+      const q = req.query || {};
+      if (q.asset) {
+        const cols = await columns(String(q.asset));
+        return cols ? D.send(res, 200, { columns: cols }) : D.send(res, 404, { error: "no such asset" });
+      }
+      const [list, res_] = await Promise.all([assets(), resources().catch(() => ({}))]);
+      return D.send(res, 200, { kinds: kindsForPage(), assets: list, resources: res_, database_resource_key: NC.database_resource_key || null });
+    }
+    if (req.method !== "POST") { res.setHeader("Allow", "GET, POST"); return D.send(res, 405, { error: "method not allowed" }); }
+    if (!D.sameOrigin(req)) return D.send(res, 403, { error: "cross-origin request refused" });
+    const out = await handle(D.readBody(req));
+    D.send(res, out[0], out[1]);
+  } catch (e) {
+    D.send(res, e.status || 502, { error: D.errMsg(e) });
+  }
+};
+module.exports.handle = handle;
+module.exports.KINDS = KINDS;
+module.exports.yaml = yaml;
+"""
+
 RUN_JS = r"""// api/run.js -- written by the asset_check_monitor_site component.
 // POST {asset_key, check_name} -> executes that one check (only checks the page monitors), returns {run_id, run_url}.
 // GET  ?run_id=...             -> {status} of a run, so the page can follow the run it launched.
@@ -563,6 +944,20 @@ pre.code{background:var(--soft);border-radius:8px;padding:12px;overflow:auto;fon
 .picker div:hover,.picker div.on{background:var(--soft)}.picker b{display:block}.field{margin-bottom:12px}.field label{display:block;font-weight:600;margin-bottom:3px}
 .field .d{color:var(--muted);font-size:12.5px;margin-bottom:4px}.field input[type=text],.field input[type=number],.field select{width:100%}
 details summary{cursor:pointer;font-weight:600;margin:8px 0}.req{color:var(--bad)}
+.steps{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}.steps a{display:flex;align-items:center;gap:8px;padding:7px 14px 7px 8px;border-radius:999px;border:1px solid var(--border);background:var(--card);color:var(--muted);font-weight:600;cursor:pointer}
+.steps a b{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:var(--soft);font-size:12px}
+.steps a.on{border-color:var(--accent);color:var(--text)}.steps a.on b{background:var(--accent);color:#fff}.steps a.done b{background:var(--okbg);color:var(--ok)}.steps a.off{opacity:.5;cursor:default}.steps a:hover{text-decoration:none}
+.wiz{max-width:860px}.wiz h3{font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:18px 0 8px}.wizhead{margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--border)}
+.wizfoot{display:flex;justify-content:space-between;margin-top:18px;padding-top:14px;border-top:1px solid var(--border)}
+.choices{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 16px}.choice{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:120px;text-align:left;border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:10px;padding:9px 13px;font:inherit;cursor:pointer}
+.choice:hover{border-color:var(--accent)}.choice.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset;background:var(--soft)}
+.srcgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px;max-height:560px;overflow:auto}.srcgrid div[data-id]{border:1px solid var(--border);border-radius:10px;padding:10px 12px;cursor:pointer}.srcgrid div[data-id]:hover{border-color:var(--accent)}.srcgrid b{display:block}
+.envin{display:flex;align-items:stretch}.envin span{display:flex;align-items:center;padding:0 9px;border:1px solid var(--border);border-right:0;border-radius:8px 0 0 8px;background:var(--soft);color:var(--muted);font-size:12px;font-family:ui-monospace,Menlo,monospace}.envin input{flex:1;border-radius:0 8px 8px 0!important;font-family:ui-monospace,Menlo,monospace}
+.row{display:flex;gap:12px;flex-wrap:wrap}.row .field{flex:1;min-width:140px}.check{display:flex;gap:8px;align-items:center;margin-top:4px}.fname{font-weight:400;font-size:11.5px}
+input[type=date],input[type=time]{border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:8px;padding:6px 10px;font:inherit}
+table.sum th{width:150px;text-transform:none;font-size:13px;letter-spacing:0;color:var(--muted)}
+.choice.wide{min-width:220px;max-width:280px}.colpick{display:flex;flex-wrap:wrap;gap:6px}.colpick input{display:none}.colpick .chip{display:inline-flex;align-items:center}
+.suffix{display:flex;align-items:center;gap:8px}.suffix input{max-width:180px}.suffix span{color:var(--muted)}
 .spin{display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:s 1s linear infinite}@keyframes s{to{transform:rotate(360deg)}}
 svg text{fill:var(--muted);font-size:11px}
 .sev{font-size:11px;font-weight:700;letter-spacing:.04em;padding:1px 6px;border-radius:5px;border:1px solid var(--border)}.sev.ERROR{color:var(--bad)}.sev.WARN{color:var(--warn)}
@@ -578,7 +973,7 @@ svg text{fill:var(--muted);font-size:11px}
 <script>
 (function () {
   var CFG = JSON.parse(document.getElementById("cfg").textContent);
-  var S = { state: null, error: null, loading: false, detail: {}, filter: { q: "", status: "", type: "" }, runs: {} };
+  var S = { who: { github: (function () { try { return localStorage.getItem("who") || ""; } catch (e) { return ""; } })(), note: "" }, state: null, error: null, loading: false, detail: {}, filter: { q: "", status: "", type: "" }, runs: {} };
   var $ = function (id) { return document.getElementById(id); };
   document.documentElement.style.setProperty("--accent", CFG.accent);
   var theme = localStorage.getItem("monitor-theme") || CFG.theme;
@@ -645,7 +1040,7 @@ svg text{fill:var(--muted);font-size:11px}
       .then(function () { S.loading = false; $("updated").textContent = S.state ? "Updated " + new Date(S.state.generated_at * 1000).toLocaleTimeString() : ""; render(); });
   }
   $("refresh").onclick = function () { load(); };
-  if (CFG.refresh_seconds > 0) setInterval(function () { if (!document.hidden) load(true); }, CFG.refresh_seconds * 1000);
+  if (CFG.refresh_seconds > 0) setInterval(function () { if (!document.hidden && route().view !== "new") load(true); }, CFG.refresh_seconds * 1000);
 
   // ---- run now ---------------------------------------------------------------------------------------------------
   var TERMINAL = ["SUCCESS", "FAILURE", "CANCELED"];
@@ -689,11 +1084,12 @@ svg text{fill:var(--muted);font-size:11px}
     var h = location.hash.replace(/^#\/?/, "");
     if (h.indexOf("check/") === 0) { var p = h.slice(6).split("::"); return { view: "check", asset: decodeURIComponent(p[0] || ""), name: decodeURIComponent(p[1] || "") }; }
     if (h === "checks") return { view: "checks" };
+    if (h === "new" || h.indexOf("new/") === 0) return { view: "new", asset: decodeURIComponent(h.slice(4)) };
     return { view: "overview" };
   }
   window.addEventListener("hashchange", function () { render(); window.scrollTo(0, 0); });
   function nav(view) {
-    var tabs = [["overview", "#/", "Overview"], ["checks", "#/checks", "Checks"]];
+    var tabs = [["overview", "#/", "Overview"], ["checks", "#/checks", "Checks"]].concat(CFG.new_check ? [["new", "#/new", "New check"]] : []);
     $("nav").innerHTML = tabs.map(function (t) { return '<a href="' + t[1] + '" class="' + (view === t[0] || (view === "check" && t[0] === "checks") ? "on" : "") + '">' + t[2] + "</a>"; }).join("") +
       (CFG.links || []).map(function (l) { return '<a href="' + esc(l.href) + '">' + esc(l.label) + " &#8599;</a>"; }).join("");
   }
@@ -701,6 +1097,7 @@ svg text{fill:var(--muted);font-size:11px}
     var r = route(); nav(r.view);
     if (S.error && !S.state) { $("main").innerHTML = '<div class="err">Could not load Dagster+ data: ' + esc(S.error) + "</div>"; return; }
     if (!S.state) return;
+    if (r.view === "new") return newCheck(r.asset || "");
     if (r.view === "checks") return checks();
     if (r.view === "check") return check(r.asset, r.name);
     overview();
@@ -825,7 +1222,7 @@ svg text{fill:var(--muted);font-size:11px}
     if (d.error) { $("main").innerHTML = crumbs + '<div class="err">' + esc(d.error) + "</div>"; return; }
     var c = S.state.checks.filter(function (x) { return x.id === id; })[0] || d.check, E = d.evaluations, last = E[0];
     var h = crumbs + '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:6px"><h1 style="margin:0">' + esc(name) + "</h1>" + pill(c.status) + " " + flags(c) +
-      '<span style="margin-left:auto;display:flex;gap:8px;align-items:center">' + runBtn(c, true) + '<a class="btn" target="_blank" href="' + esc(uiChecks(asset)) + '">Open in Dagster+ &#8599;</a></span></div>';
+      '<span style="margin-left:auto;display:flex;gap:8px;align-items:center">' + runBtn(c, true) + (CFG.new_check ? '<a class="btn" href="#/new/' + esc(encodeURIComponent(asset)) + '">+ Another check</a>' : "") + '<a class="btn" target="_blank" href="' + esc(uiChecks(asset)) + '">Open in Dagster+ &#8599;</a></span></div>';
     h += '<p class="sub">' + esc(c.description || "") + ' <span class="tag">' + esc(c.type.replace(/_/g, " ")) + '</span> on <a target="_blank" href="' + esc(uiAsset(asset)) + '">' + esc(asset) + "</a>" +
       (c.blocking ? " · <b>blocking</b>: when it fails with severity ERROR, assets downstream of " + esc(asset) + " in the same run don't materialize" : " · non-blocking: a failure is reported, the run continues") + "</p>";
     h += '<div class="kpis">' + kpi("Observed", c.value != null ? num(c.value) : "—", c.value_key || "", c.status === "failing" ? "bad" : c.status === "passing" ? "ok" : "") +
@@ -842,6 +1239,226 @@ svg text{fill:var(--muted);font-size:11px}
       return '<div class="k">' + esc(e.label) + "</div><div>" + metaValue(e) + "</div>";
     }).join("") + "</div>" : '<div class="empty">No metadata recorded.</div>') + "</div>";
     $("main").innerHTML = h;
+  }
+
+  // ---- new check: a step wizard (Kind, Target, Configure, Schedule, Review), as in Dagster Designer ------------------
+  var WSTEPS = [["kind", "Kind"], ["target", "Target"], ["configure", "Configure"], ["schedule", "Schedule"], ["review", "Review"]];
+  var DOW = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  function blankCheck(asset) {
+    return { step: asset ? 0 : 0, kind: null, asset: asset || "", assetQ: "", name: "", nameTouched: false, severity: "ERROR", blocking: false, params: {},
+             source: { type: "", table_name: "", database_resource_key: "" }, columns: {},
+             schedule: { mode: "none", minute: 0, time: "07:00", dow: 1, cron: "", timezone: (Intl.DateTimeFormat().resolvedOptions().timeZone || ""), status: "RUNNING" },
+             busy: false, error: null, yaml: "", path: "", result: null };
+  }
+  function newCheck(prefill) {
+    var nc = CFG.new_check;
+    if (!nc) { $("main").innerHTML = '<div class="empty">The New check tab is not enabled.</div>'; return; }
+    if (!S.wiz) {
+      $("main").innerHTML = '<div class="empty"><span class="spin"></span> Loading assets…</div>';
+      S.wiz = { loading: true };
+      api("api/new_check").then(function (w) { S.wiz = w; }).catch(function (e) { S.wiz = { error: e.message, kinds: [], assets: [] }; }).then(function () { newCheck(prefill); });
+      return;
+    }
+    if (S.wiz.loading) return;
+    if (!S.cform || (prefill && S.cform.asset !== prefill && !S.cform.kind)) S.cform = blankCheck(prefill);
+    var F = S.cform, W = S.wiz, key = WSTEPS[F.step][0];
+    var kind = W.kinds.filter(function (k) { return k.id === F.kind; })[0];
+    var h = "<h1>New check</h1><p class='sub'>Adds an <span class='mono'>enhanced_data_quality_checks</span> check with a pull request on <b>" + esc(nc.repo) +
+      "</b> (into <b>" + esc(nc.base_branch) + "</b>). It appears here once merged and deployed.</p>";
+    h += '<div class="steps">' + WSTEPS.map(function (s, i) {
+      var can = i === 0 || F.kind;
+      return '<a class="' + (i === F.step ? "on" : i < F.step ? "done" : "") + (can ? "" : " off") + '" data-step="' + i + '"><b>' + (i < F.step ? "&#10003;" : i + 1) + "</b>" + s[1] + "</a>";
+    }).join("") + '</div><div class="card wiz">';
+    if (W.error) h += '<div class="err">' + esc(W.error) + "</div>";
+    h += ({ kind: ckKind, target: ckTarget, configure: ckConfigure, schedule: ckSchedule, review: ckReview })[key](kind);
+    if (F.error) h += '<div class="err">' + esc(F.error) + "</div>";
+    if (key !== "kind") h += '<div class="wizfoot"><button class="btn" id="back">&larr; Back</button>' +
+      (key === "review" ? '<button class="btn primary" id="openpr"' + (F.busy || F.result ? " disabled" : "") + ">" + (F.busy === "pr" ? '<span class="spin"></span> Opening…' : "Open pull request") + "</button>"
+                        : '<button class="btn primary" id="next">Next: ' + WSTEPS[F.step + 1][1] + " &rarr;</button>") + "</div>";
+    $("main").innerHTML = h + "</div>";
+    wireCheck(kind, key);
+  }
+  function assetOf(key) { return S.wiz.assets.filter(function (a) { return a.key === key; })[0]; }
+  function ckKind() {
+    var F = S.cform, groups = [];
+    S.wiz.kinds.forEach(function (k) { if (groups.indexOf(k.group) < 0) groups.push(k.group); });
+    return "<h2>What should it check?</h2>" + groups.map(function (g) {
+      return "<h3>" + esc(g) + "</h3><div class='choices'>" + S.wiz.kinds.filter(function (k) { return k.group === g; }).map(function (k) {
+        return '<button class="choice wide' + (F.kind === k.id ? " on" : "") + '" data-kind="' + k.id + '"><b>' + esc(k.label) + '</b><span class="small muted">' + esc(k.hint) + "</span></button>";
+      }).join("") + "</div>";
+    }).join("");
+  }
+  function ckTarget(kind) {
+    var F = S.cform, q = F.assetQ.toLowerCase();
+    var list = S.wiz.assets.filter(function (a) { return !q || (a.key + " " + (a.group || "") + " " + a.kinds.join(" ")).toLowerCase().indexOf(q) >= 0; });
+    var h = "<h2>Which asset?</h2><input type='search' id='aq' placeholder='Search " + S.wiz.assets.length + " assets' value='" + esc(F.assetQ) + "' style='width:100%;min-width:0;margin-bottom:8px'>" +
+      '<div class="picker" style="max-height:300px">' + list.slice(0, 200).map(function (a) {
+        return '<div data-asset="' + esc(a.key) + '" class="' + (F.asset === a.key ? "on" : "") + '"><b>' + esc(a.key) + '</b><span class="small muted">' + esc([a.group].concat(a.kinds).filter(Boolean).join(" · ")) +
+          (a.checks.length ? " · " + a.checks.length + " check" + (a.checks.length > 1 ? "s" : "") : "") + "</span></div>";
+      }).join("") + "</div>";
+    var A = assetOf(F.asset);
+    if (A) {
+      var mustDb = kind && kind.database, type = mustDb ? "database" : (F.source.type || (A.table_like ? "database" : "dataframe"));
+      F.source.type = type;
+      var res = (S.wiz.resources || {})[A.location] || [];
+      h += "<h3>How the check reads " + esc(A.key) + "</h3><div class='choices'>" +
+        (mustDb ? "" : '<button class="choice wide' + (type === "dataframe" ? " on" : "") + '" data-src="dataframe"><b>Load the asset\'s value</b><span class="small muted">its IO manager hands the check a DataFrame</span></button>') +
+        '<button class="choice wide' + (type === "database" ? " on" : "") + '" data-src="database"><b>Query a table</b><span class="small muted">the asset lands in a warehouse table; the check runs SQL on it</span></button></div>';
+      if (A.table_like && type === "dataframe") h += '<div class="note small">' + esc(A.key) + " is a " + esc(A.kinds.join("/")) + " asset; if it doesn't return a DataFrame, query its table instead.</div>";
+      if (type === "database") {
+        if (!F.source.table_name) F.source.table_name = A.key.split("/").join(".");
+        if (!F.source.database_resource_key) F.source.database_resource_key = S.wiz.database_resource_key || (res[0] && res[0].name) || "";
+        h += '<div class="row"><div class="field" style="flex:2"><label>Table <span class="req">*</span></label><div class="d">schema.table the check queries.</div><input type="text" id="s_table" class="mono" value="' + esc(F.source.table_name) + '"></div>' +
+          '<div class="field"><label>Database resource <span class="req">*</span></label><div class="d">The resource that runs the query.</div>' +
+          (res.length ? '<select id="s_res">' + res.map(function (r) { return "<option value='" + esc(r.name) + "'" + (r.name === F.source.database_resource_key ? " selected" : "") + ">" + esc(r.name) + (r.type ? " (" + esc(r.type) + ")" : "") + "</option>"; }).join("") + "</select>"
+                      : '<input type="text" id="s_res" class="mono" value="' + esc(F.source.database_resource_key) + '" placeholder="duckdb">') + "</div></div>";
+      }
+    }
+    return h;
+  }
+  function colsOf(key) {
+    var C = S.cform.columns;
+    if (C[key] === undefined) {
+      C[key] = null;
+      api("api/new_check?asset=" + encodeURIComponent(key)).then(function (r) { C[key] = r.columns || []; }).catch(function () { C[key] = []; }).then(function () { if (WSTEPS[S.cform.step][0] === "configure") newCheck(); });
+    }
+    return C[key];
+  }
+  function ckField(f, cols) {
+    var F = S.cform, v = F.params[f.name] != null ? F.params[f.name] : (f.default != null ? f.default : ""), id = "p_" + f.name, input;
+    var dl = cols && cols.length ? ' list="cols"' : "";
+    if (f.type === "select") input = '<select id="' + id + '">' + (f.required || f.default ? "" : "<option value=''>—</option>") + f.options.map(function (o) { return "<option" + (String(v) === o ? " selected" : "") + ">" + esc(o) + "</option>"; }).join("") + "</select>";
+    else if (f.type === "columns" && cols && cols.length) input = '<div class="colpick">' + cols.map(function (c) { var on = [].concat(v || []).indexOf(c.name) >= 0; return '<label class="chip' + (on ? " on" : "") + '"><input type="checkbox" data-col="' + esc(c.name) + '"' + (on ? " checked" : "") + "> " + esc(c.name) + "</label>"; }).join("") + "</div>";
+    else if (f.type === "columns" || f.type === "list") input = '<textarea id="' + id + '" placeholder="one per line">' + esc([].concat(v || []).join("\n")) + "</textarea>";
+    else if (f.type === "sql") input = '<textarea id="' + id + '" class="mono" style="min-height:90px">' + esc(v) + "</textarea>";
+    else if (f.type === "column" && cols && cols.length) input = '<select id="' + id + '"><option value="">pick a column</option>' + cols.map(function (c) { return "<option value='" + esc(c.name) + "'" + (c.name === v ? " selected" : "") + ">" + esc(c.name) + (c.type ? "  (" + esc(c.type) + ")" : "") + "</option>"; }).join("") + "</select>";
+    else input = '<input type="' + (f.type === "integer" || f.type === "number" ? "number" : "text") + '" id="' + id + '" value="' + esc(v) + '"' + (f.type === "metric" ? dl + ' class="mono"' : "") + ">";
+    if (f.suffix) input = '<div class="suffix">' + input + "<span>" + esc(f.suffix) + "</span></div>";
+    var help = f.help || (f.type === "metric" ? "num_rows, or <stat>:<column>: mean, sum, min, max, null_pct, null_count, distinct_count…" : "");
+    return '<div class="field"><label>' + esc(f.label) + (f.required ? ' <span class="req">*</span>' : "") + "</label>" + (help ? '<div class="d">' + esc(help) + "</div>" : "") + input + "</div>";
+  }
+  function ckConfigure(kind) {
+    var F = S.cform, cols = colsOf(F.asset);
+    if (!F.nameTouched) {
+      var stem = (F.asset.split("/").pop() + "_" + kind.id).toLowerCase().replace(/[^a-z0-9_]+/g, "_"), taken = (assetOf(F.asset) || {}).checks || [];
+      F.name = stem; for (var i = 2; taken.indexOf(F.name) >= 0; i++) F.name = stem + "_" + i;
+    }
+    var h = "<h2>" + esc(kind.label) + " on <span class='mono'>" + esc(F.asset) + "</span></h2><p class='sub'>" + esc(kind.hint) + "</p>";
+    if (cols === null) h += '<div class="small muted"><span class="spin"></span> Reading its columns…</div>';
+    else if (!cols.length && kind.fields.some(function (f) { return f.type === "column" || f.type === "columns"; })) h += '<div class="note small">No column schema recorded for this asset, so type the column names.</div>';
+    h += kind.fields.map(function (f) { return ckField(f, cols); }).join("");
+    if (cols && cols.length) h += '<datalist id="cols">' + ["num_rows"].concat(cols.map(function (c) { return "mean:" + c.name; }), cols.map(function (c) { return "null_pct:" + c.name; })).map(function (x) { return "<option value='" + esc(x) + "'>"; }).join("") + "</datalist>";
+    h += "<h3>When it fails</h3><div class='choices'>" +
+      '<button class="choice wide' + (F.severity === "WARN" ? " on" : "") + '" data-sev="WARN"><b>Warn</b><span class="small muted">report it; downstream assets still run</span></button>' +
+      '<button class="choice wide' + (F.severity === "ERROR" && !F.blocking ? " on" : "") + '" data-sev="ERROR"><b>Error</b><span class="small muted">mark the check failed</span></button>' +
+      '<button class="choice wide' + (F.severity === "ERROR" && F.blocking ? " on" : "") + '" data-sev="BLOCK"><b>Error and block</b><span class="small muted">also stop downstream assets in the same run</span></button></div>';
+    h += '<div class="field"><label>Check name</label><div class="d">How it shows in Dagster+ and here (snake_case).</div><input type="text" id="c_name" class="mono" value="' + esc(F.name) + '"></div>';
+    return h;
+  }
+  function ckCron(sc) {
+    var hm = String(sc.time || "07:00").split(":"), H = parseInt(hm[0], 10) || 0, M = parseInt(hm[1], 10) || 0;
+    if (sc.mode === "hourly") return (parseInt(sc.minute, 10) || 0) + " * * * *";
+    if (sc.mode === "daily") return M + " " + H + " * * *";
+    if (sc.mode === "weekly") return M + " " + H + " * * " + sc.dow;
+    if (sc.mode === "custom") return String(sc.cron || "").trim();
+    return "";
+  }
+  function ckSchedule() {
+    var F = S.cform, sc = F.schedule, A = assetOf(F.asset);
+    var h = "<h2>Schedule</h2><p class='sub'>A check also runs whenever its asset is materialized" + (A && A.partitioned ? " (this asset is partitioned, so that's the way to run it)" : "") + ". A schedule runs it on its own as well.</p>";
+    if (A && A.partitioned) return h;
+    h += "<div class='choices'>" + [["none", "With the asset only"], ["hourly", "Hourly"], ["daily", "Daily"], ["weekly", "Weekly"], ["custom", "Custom"]].map(function (c) {
+      return '<button class="choice' + (sc.mode === c[0] ? " on" : "") + '" data-mode="' + c[0] + '"><b>' + c[1] + "</b></button>";
+    }).join("") + "</div>";
+    if (sc.mode !== "none") {
+      h += '<div class="row">';
+      if (sc.mode === "hourly") h += '<div class="field"><label>At minute</label><input type="number" min="0" max="59" id="s_minute" value="' + esc(sc.minute) + '"></div>';
+      if (sc.mode === "weekly") h += '<div class="field"><label>On</label><select id="s_dow">' + DOW.map(function (d, i) { return "<option value='" + i + "'" + (String(sc.dow) === String(i) ? " selected" : "") + ">" + d + "</option>"; }).join("") + "</select></div>";
+      if (sc.mode === "daily" || sc.mode === "weekly") h += '<div class="field"><label>At</label><input type="time" id="s_time" value="' + esc(sc.time) + '"></div>';
+      if (sc.mode === "custom") h += '<div class="field" style="flex:2"><label>Cron expression</label><input type="text" id="s_cron" class="mono" value="' + esc(sc.cron) + '" placeholder="0 7 * * 1-5"></div>';
+      h += '<div class="field" style="flex:2"><label>Timezone</label><input type="text" id="s_tz" value="' + esc(sc.timezone) + '"></div></div>';
+      h += '<label class="check"><input type="checkbox" id="s_status"' + (sc.status !== "STOPPED" ? " checked" : "") + "> Turn the schedule on as soon as it's deployed</label>";
+    }
+    return h;
+  }
+  function ckReview(kind) {
+    var F = S.cform, cron = ckCron(F.schedule);
+    var rows = [["Check", esc(kind.label) + " · <span class='mono'>" + esc(F.name) + "</span>", 0], ["Asset", "<span class='mono'>" + esc(F.asset) + "</span>" + (F.source.type === "database" ? " · queries <span class='mono'>" + esc(F.source.table_name) + "</span> with <span class='mono'>" + esc(F.source.database_resource_key) + "</span>" : " · loads its value"), 1],
+                ["On failure", F.severity === "WARN" ? "Warn" : F.blocking ? "Error and block downstream" : "Error", 2], ["Schedule", cron ? "<span class='mono'>" + esc(cron) + "</span> " + esc(F.schedule.timezone || "UTC") : "Runs with the asset", 3]];
+    var h = "<h2>Review</h2><table class='sum'>" + rows.map(function (r) { return "<tr><th>" + r[0] + "</th><td>" + r[1] + '</td><td style="text-align:right"><a href="javascript:void 0" data-step="' + r[2] + '">Edit</a></td></tr>'; }).join("") + "</table>";
+    h += '<div style="margin-top:14px" class="small muted">' + esc(F.path || CFG.new_check.defs_path + "/" + F.name + "/defs.yaml") + "</div>";
+    h += F.yaml ? '<pre class="code">' + esc(F.yaml) + "</pre>" : F.error ? "" : '<div class="empty"><span class="spin"></span> Building defs.yaml…</div>';
+    h += '<div class="row" style="margin-top:12px"><div class="field"><label>Requested by</label><div class="d">Your GitHub username. The pull request @mentions you (it\'s opened by the site\'s bot account).</div><input type="text" id="who" placeholder="octocat" value="' + esc(S.who.github) + '"></div>' +
+      '<div class="field" style="flex:2"><label>Why</label><div class="d">Optional, for the reviewer.</div><input type="text" id="why" value="' + esc(S.who.note) + '"></div></div>';
+    if (F.result) h += '<div class="note">Pull request opened: <a target="_blank" href="' + esc(F.result.pr_url) + '">' + esc(F.result.pr_url) + "</a>. Merge it to deploy the check.</div>";
+    return h;
+  }
+  function readCheck(kind) {
+    var F = S.cform;
+    if ($("who")) { S.who.github = $("who").value.trim(); S.who.note = $("why").value.trim(); try { localStorage.setItem("who", S.who.github); } catch (e) {} }
+    if (kind) kind.fields.forEach(function (f) {
+      if (f.type === "columns" && document.querySelector("[data-col]")) { F.params[f.name] = Array.prototype.filter.call(document.querySelectorAll("[data-col]"), function (c) { return c.checked; }).map(function (c) { return c.getAttribute("data-col"); }); return; }
+      var el = $("p_" + f.name); if (!el) return;
+      var v = el.value;
+      if (f.type === "columns" || f.type === "list") v = v.split(/[\n,]/).map(function (x) { return x.trim(); }).filter(Boolean);
+      F.params[f.name] = v;
+    });
+    if ($("c_name")) { var n = $("c_name").value.trim(); if (n !== F.name) F.nameTouched = true; F.name = n; }
+    if ($("s_table")) F.source.table_name = $("s_table").value.trim();
+    if ($("s_res")) F.source.database_resource_key = $("s_res").value.trim();
+    var sc = F.schedule;
+    if ($("s_minute")) sc.minute = $("s_minute").value;
+    if ($("s_dow")) sc.dow = $("s_dow").value;
+    if ($("s_time")) sc.time = $("s_time").value;
+    if ($("s_cron")) sc.cron = $("s_cron").value;
+    if ($("s_tz")) sc.timezone = $("s_tz").value.trim();
+    if ($("s_status")) sc.status = $("s_status").checked ? "RUNNING" : "STOPPED";
+  }
+  function checkBody(preview) {
+    var F = S.cform, cron = ckCron(F.schedule), A = assetOf(F.asset);
+    return { asset_key: F.asset, kind: F.kind, name: F.name, severity: F.severity, blocking: F.blocking, params: F.params, preview: preview, requested_by: S.who,
+             source: F.source.type === "database" ? { type: "database", table_name: F.source.table_name, database_resource_key: F.source.database_resource_key } : { type: "dataframe" },
+             schedule: cron && !(A && A.partitioned) ? { cron: cron, timezone: F.schedule.timezone, status: F.schedule.status } : null };
+  }
+  function ckGo(i) {
+    var F = S.cform; F.step = i; F.error = null;
+    if (WSTEPS[i][0] === "review") {
+      F.yaml = ""; F.result = null;
+      post("api/new_check", checkBody(true)).then(function (r) { F.yaml = r.yaml; F.path = r.path; }).catch(function (e) { F.error = e.message; }).then(function () { if (WSTEPS[F.step][0] === "review") newCheck(); });
+    }
+    newCheck(); window.scrollTo(0, 0);
+  }
+  function wireCheck(kind, key) {
+    var F = S.cform;
+    Array.prototype.forEach.call(document.querySelectorAll("[data-step]"), function (el) {
+      el.onclick = function () { var i = parseInt(el.getAttribute("data-step"), 10); if (i > 0 && !F.kind) return; readCheck(kind); ckGo(i); };
+    });
+    function on(attr, fn) { Array.prototype.forEach.call(document.querySelectorAll("[" + attr + "]"), function (el) { el.onclick = function () { readCheck(kind); fn(el.getAttribute(attr)); newCheck(); }; }); }
+    on("data-kind", function (v) { if (F.kind !== v) { F.kind = v; F.params = {}; } ckGo(F.asset ? 2 : 1); });
+    on("data-asset", function (v) { if (F.asset !== v) { F.asset = v; F.source = { type: "", table_name: "", database_resource_key: "" }; } });
+    on("data-src", function (v) { F.source.type = v; });
+    on("data-sev", function (v) { F.severity = v === "WARN" ? "WARN" : "ERROR"; F.blocking = v === "BLOCK"; });
+    on("data-mode", function (v) { F.schedule.mode = v; });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-col]"), function (el) { el.onchange = function () { el.parentNode.classList.toggle("on", el.checked); }; });
+    if ($("aq")) $("aq").oninput = function () { F.assetQ = $("aq").value; var pos = $("aq").selectionStart; newCheck(); $("aq").focus(); $("aq").setSelectionRange(pos, pos); };
+    if ($("back")) $("back").onclick = function () { readCheck(kind); ckGo(F.step - 1); };
+    if ($("next")) $("next").onclick = function () {
+      readCheck(kind);
+      var p = [];
+      if (key === "target") { if (!F.asset) p.push("Pick an asset"); if (F.source.type === "database" && (!F.source.table_name || !F.source.database_resource_key)) p.push("Name the table and the database resource"); }
+      if (key === "configure") {
+        kind.fields.forEach(function (f) { var v = F.params[f.name]; if (f.required && (v == null || v === "" || (Array.isArray(v) && !v.length))) p.push(f.label + " is required"); });
+        if (!/^[a-z0-9_]+$/.test(F.name)) p.push("Check name: lowercase letters, digits and _");
+      }
+      if (p.length) { F.error = p.join("\n"); return newCheck(); }
+      ckGo(F.step + 1);
+    };
+    if ($("openpr")) $("openpr").onclick = function () {
+      readCheck(kind);
+      if (!confirm("Open a pull request on " + CFG.new_check.repo + " (into " + CFG.new_check.base_branch + ")?")) return;
+      F.busy = "pr"; F.error = null; newCheck();
+      post("api/new_check", checkBody(false)).then(function (r) { F.yaml = r.yaml; F.result = r; }).catch(function (e) { F.error = e.message; }).then(function () { F.busy = false; newCheck(); });
+    };
   }
 
   render(); load();

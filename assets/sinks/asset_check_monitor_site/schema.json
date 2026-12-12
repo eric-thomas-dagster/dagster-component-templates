@@ -195,6 +195,65 @@
       "default": null,
       "ui:widget": "list"
     },
+    "new_check": {
+      "type": "object",
+      "label": "New check",
+      "required": [
+        "repo",
+        "defs_path"
+      ],
+      "default": null,
+      "description": "Turn on the New check tab: a wizard (kind, target, configure, schedule, review) that writes a defs.yaml for one enhanced_data_quality_checks check and opens a pull request.",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "description": "GitHub repository to open pull requests on, as owner/name."
+        },
+        "base_branch": {
+          "type": "string",
+          "default": "main",
+          "description": "Branch the pull request targets."
+        },
+        "defs_path": {
+          "type": "string",
+          "description": "Repo path of the defs folder; each check goes in <defs_path>/<check name>/defs.yaml."
+        },
+        "github_token_env_var": {
+          "type": "string",
+          "default": "GITHUB_TOKEN",
+          "description": "Env var on the host with a GitHub token (contents + pull requests write). Read by the function only."
+        },
+        "branch_prefix": {
+          "type": "string",
+          "default": "new-check/",
+          "description": "Prefix of the branches it creates."
+        },
+        "registry_url": {
+          "type": "string",
+          "description": "Community component registry (manifest.json + component folders)."
+        },
+        "vendor": {
+          "type": "object",
+          "description": "Copy enhanced_data_quality_checks (and cron_schedule) into the repo's components package when missing.",
+          "properties": {
+            "components_path": {
+              "type": "string"
+            },
+            "module": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "components_path",
+            "module"
+          ]
+        },
+        "database_resource_key": {
+          "type": "string",
+          "description": "Default resource for checks that query a table instead of loading the asset."
+        }
+      }
+    },
     "max_duration_seconds": {
       "type": "integer",
       "label": "Max Duration Seconds",

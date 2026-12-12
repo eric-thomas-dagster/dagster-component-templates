@@ -299,6 +299,13 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
   </div>
   <script type="application/json" id="points">{{ points|json }}</script>
 </div>
+{% elif kind == "workbook" %}
+<div class="dashwrap wbwrap">
+  <div class="page-head">{% if site.tagline %}<div class="eyebrow">{{ site.tagline }}</div>{% endif %}<h1>{{ page.title or site.title }}</h1>{% if intro %}<div class="lede">{{ intro|rich }}</div>{% endif %}</div>
+  <div id="wb"></div>
+  <script type="application/json" id="wbcfg">{{ workbook|json }}</script>
+  <script>{{ workbook_js|safe }}</script>
+</div>
 {% elif kind == "dashboard" %}
 <div class="dashwrap">
   <div class="page-head">{% if site.tagline %}<div class="eyebrow">{{ site.tagline }}</div>{% endif %}<h1>{{ page.title or site.title }}</h1>{% if intro %}<div class="lede">{{ intro|rich }}</div>{% endif %}</div>

@@ -35,9 +35,18 @@
     },
     "site_type": {
       "type": "string",
-      "enum": ["blog", "directory", "landing", "changelog", "map", "chat", "dashboard"],
+      "enum": [
+        "blog",
+        "directory",
+        "landing",
+        "changelog",
+        "map",
+        "chat",
+        "dashboard",
+        "workbook"
+      ],
       "label": "Site Type",
-      "description": "blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS), map (Leaflet), dashboard (Superset-style tiles, filters, cross-filtering, tabs; see dashboard) or chat (a page plus api/ask.js that answers each question with a Dagster run; host on Vercel).",
+      "description": "blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS), map (Leaflet), dashboard (Superset-style tiles, filters, cross-filtering, tabs; see dashboard), workbook (a Sigma-style spreadsheet over the rows: formula columns, grouping with subtotals, filters, a chart; DuckDB in the browser over data.parquet; see workbook) or chat (a page plus api/ask.js that answers each question with a Dagster run; host on Vercel).",
       "required": true
     },
     "output_dir": {
@@ -96,6 +105,40 @@
             "tab": "Flows"
           }
         ]
+      }
+    },
+    "workbook": {
+      "type": "object",
+      "label": "Workbook",
+      "description": "site_type workbook. {columns (order), exclude (left out of data.parquet), hidden, labels {column: label}, formulas [{name, formula}] (Sigma-style: [Column] refs, If, Coalesce, Zn, Round, Floor, Contains, Left, Replace, SplitPart, DateDiff(\"minute\", [a], [b]), DateTrunc(\"week\", [t]), DayName, Now, Number, Text, ... & joins text), group_by ['col', 'time_col:month'] (levels with subtotals), summarize {column: sum|avg|min|max|count_distinct}, sort_by, sort (desc|asc), chart {kind bar|line|area|pie, x, bucket, value, agg, group}, links {column: 'https://.../runs/{runId}'}, profile (true: a strip under the headers with a histogram or top values and the empty share per column; click for the full profile), max_rows (5000000)}. Writes data.parquet (needs pyarrow); viewers add formulas, group, filter, sort and chart in the page, and the view lives in the URL. Nothing is written back.",
+      "x-example": {
+        "columns": [
+          "runId",
+          "jobName",
+          "status",
+          "started_at",
+          "duration_seconds"
+        ],
+        "labels": {
+          "jobName": "Job"
+        },
+        "formulas": [
+          {
+            "name": "failed",
+            "formula": "If([status] = \"FAILURE\", 1, 0)"
+          }
+        ],
+        "group_by": [
+          "jobName"
+        ],
+        "summarize": {
+          "failed": "sum"
+        },
+        "chart": {
+          "kind": "bar",
+          "x": "started_at",
+          "group": "status"
+        }
       }
     },
     "chat": {

@@ -703,31 +703,44 @@ module.exports = async (req, res) => {
 # adapters share _host/shim.js, which turns the host's request into the req/res the handlers already use.
 # =====================================================================================================================
 
-FUNCTION_HOSTS = ("netlify", "cloudflare_pages", "aws_lambda")
+FUNCTION_HOSTS = ("netlify", "cloudflare_pages", "aws_lambda", "azure_static_web_apps", "cloud_run")
+# Which protection modes each function host offers.
+PROTECTION_MODES = {"netlify": ("password", "managed"), "cloudflare_pages": ("password", "cloudflare_access", "managed"),
+                    "aws_lambda": ("password", "managed"), "azure_static_web_apps": ("password", "azure_entra", "managed"),
+                    "cloud_run": ("password", "iap", "managed")}
 ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 # Files only Vercel reads: never served as static files on another host.
 _VERCEL_ONLY = ("package.json", "package-lock.json", "vercel.json", "middleware.js")
 
 
 class SiteProtection(dg.Model):
-    """Who may open a site that has functions, on netlify, cloudflare_pages or aws_lambda (on vercel use vercel_protection
-    or vercel_signin). One of:
-    password: a browser sign-in prompt (HTTP Basic) on every path, checked on the host against a password it keeps as a
-    secret (any plan: a Netlify Edge Function, a Cloudflare Pages middleware, or the Lambda itself).
+    """Who may open the site, on netlify, cloudflare_pages, aws_lambda, azure_static_web_apps or cloud_run (on vercel use
+    vercel_protection or vercel_signin). Optional. One of:
+    password: a browser password prompt on every path, checked on the host against a password it keeps as a secret
+    (netlify, cloudflare_pages, aws_lambda and cloud_run on any plan, through a Netlify Edge Function, a Pages middleware or
+    the server itself; azure_static_web_apps through its built-in password protection, Standard plan).
     cloudflare_access: a Cloudflare Access application in front of <project>.pages.dev and its previews, open to the email
     domains and addresses listed (Cloudflare Zero Trust; free for up to 50 users).
-    managed: you protect the site yourself on the host (Netlify password protection or team login on Pro and up,
-    Cloudflare Access set up by hand, CloudFront + Cognito/Lambda@Edge in front of an IAM-authenticated Lambda URL);
-    managed_by says what does it. On aws_lambda the function URL then needs IAM auth (AWS_IAM)."""
+    azure_entra: Static Web Apps' built-in sign-in, limited to your Microsoft Entra tenant (Standard plan).
+    iap: Google Identity-Aware Proxy in front of the Cloud Run service, open to the email domains and addresses listed.
+    managed: you protect the site yourself on the host; managed_by says how. On aws_lambda the function URL then needs IAM
+    auth (AWS_IAM), and on cloud_run the service stops allowing unauthenticated calls."""
 
-    mode: Literal["password", "cloudflare_access", "managed"] = Field(description="password, cloudflare_access or managed.")
+    mode: Literal["password", "cloudflare_access", "azure_entra", "iap", "managed"] = Field(
+        description="password, cloudflare_access (cloudflare_pages), azure_entra (azure_static_web_apps), iap (cloud_run) or managed.")
     password_env_var: str = Field(default="SITE_PASSWORD", description="password: env var here holding the password; it is "
                                   "stored on the host as the secret SITE_PASSWORD, never written to the site files.",
                                   json_schema_extra={"ui:widget": "env_var"})
     user: Optional[str] = Field(default=None, description="password: the user name to ask for (default: any user name).")
-    allowed_email_domains: Optional[List[str]] = Field(default=None, description="cloudflare_access: email domains that may "
-                                                       "sign in, e.g. [example.com].")
-    allowed_emails: Optional[List[str]] = Field(default=None, description="cloudflare_access: single addresses that may also sign in.")
+    allowed_email_domains: Optional[List[str]] = Field(default=None, description="cloudflare_access / iap: email domains that "
+                                                       "may sign in, e.g. [example.com].")
+    allowed_emails: Optional[List[str]] = Field(default=None, description="cloudflare_access / iap: single addresses that may also sign in.")
+    azure_tenant_id: Optional[str] = Field(default=None, description="azure_entra: your Microsoft Entra tenant (directory) ID; "
+                                           "only accounts in it can sign in.")
+    client_id_env_var: str = Field(default="AZURE_SIGNIN_CLIENT_ID", description="azure_entra: env var with the Entra app "
+                                   "registration's client ID (stored on the app as AAD_CLIENT_ID).", json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: str = Field(default="AZURE_SIGNIN_CLIENT_SECRET", description="azure_entra: env var with its client "
+                                       "secret (stored on the app as AAD_CLIENT_SECRET).", json_schema_extra={"ui:widget": "env_var"})
     session_duration: str = Field(default="24h", description="cloudflare_access: how long a sign-in lasts, e.g. 24h or 30m.")
     managed_by: Optional[str] = Field(default=None, description="managed: what protects the site, e.g. 'Netlify password "
                                       "protection (Pro)' or 'CloudFront + Cognito'. Recorded in the asset's metadata.")
@@ -758,7 +771,7 @@ def _read_json(folder: str, rel: str, files: List[str]) -> Dict[str, Any]:
 
 
 def host_layout(folder: str, files: List[str], host: str, *, protection: Optional[str] = None, project: str = "site",
-                compatibility_date: str = "2025-09-01") -> Dict[str, bytes]:
+                compatibility_date: str = "2025-09-01", azure_tenant_id: Optional[str] = None) -> Dict[str, bytes]:
     """The deployment folder for `host` as {relative path: bytes}. Static files go under public/, every file under api/
     (functions, their shared modules and JSON) under _src/api/ where no host serves it as a static file, and each
     function gets an adapter in the host's own place. protection is "password" (adds the sign-in gate), or anything else."""
@@ -783,7 +796,8 @@ def host_layout(folder: str, files: List[str], host: str, *, protection: Optiona
     pkg.setdefault("dependencies", {})
     pkg.pop("type", None)  # the handlers are CommonJS
     out["package.json"] = (json.dumps(pkg, indent=2) + "\n").encode("utf-8")
-    shim = HOST_SHIM_JS + GATE_CORE_JS + "module.exports = { makeReq, makeRes, run, toWeb, lambdaInvoke, passwordOk, CHALLENGE, loadEnv };\n"
+    shim = (HOST_SHIM_JS + GATE_CORE_JS + "module.exports = { makeReq, makeRes, run, fromWeb, toWeb, toAzure, nodeInvoke, "
+            "lambdaInvoke, passwordOk, CHALLENGE, loadEnv };\n")
     out["_host/shim.js"] = shim.encode("utf-8")
     out["_host/gate.mjs"] = (GATE_HEAD_MJS + GATE_CORE_JS + "export { passwordOk, CHALLENGE };\n").encode("utf-8")
     gate = protection == "password"
@@ -818,8 +832,46 @@ def host_layout(folder: str, files: List[str], host: str, *, protection: Optiona
                 'compatibility_flags = ["nodejs_compat"]']
         out["wrangler.toml"] = ("\n".join(toml) + "\n").encode("utf-8")
     elif host == "aws_lambda":
+        out["_host/static.js"] = STATIC_JS.encode("utf-8")
         out["index.js"] = (LAMBDA_INDEX_JS.replace("__ROUTES__", json.dumps({r: "./_src/" + f for r, f in routes.items()}))
                            .replace("__GATE__", "true" if gate else "false")).encode("utf-8")
+    elif host == "cloud_run":
+        out["_host/static.js"] = STATIC_JS.encode("utf-8")
+        out["server.js"] = (CLOUD_RUN_SERVER_JS.replace("__ROUTES__", json.dumps({r: "./_src/" + f for r, f in routes.items()}))
+                            .replace("__GATE__", "true" if gate else "false")).encode("utf-8")
+        out["Dockerfile"] = CLOUD_RUN_DOCKERFILE.encode("utf-8")
+        out[".dockerignore"] = b"node_modules\n"
+        out[".gcloudignore"] = b"node_modules/\n"
+    elif host == "azure_static_web_apps":
+        # Managed functions live in api/ (Azure Functions, Node v4 model); everything they load moves in with them.
+        out.pop("_host/gate.mjs", None)
+        for rel in [k for k in out if k.startswith(("_src/", "_host/"))]:
+            out["api/" + rel] = out.pop(rel)
+        pkg = json.loads(out.pop("package.json"))
+        pkg["main"] = "functions/*.js"
+        pkg["dependencies"] = dict(pkg.get("dependencies") or {}, **{"@azure/functions": "^4.5.0"})
+        out["api/package.json"] = (json.dumps(pkg, indent=2) + "\n").encode("utf-8")
+        out["api/host.json"] = (json.dumps({"version": "2.0", "extensionBundle": {
+            "id": "Microsoft.Azure.Functions.ExtensionBundle", "version": "[4.*, 5.0.0)"}}, indent=2) + "\n").encode("utf-8")
+        for route, rel in routes.items():
+            name = route.strip("/").replace("/", "__")
+            out[f"api/functions/{name}.js"] = (
+                f"// api/functions/{name}.js -- added by static_site_publish: runs {rel} (written for Vercel) as an Azure Function.\n"
+                'const { app } = require("@azure/functions");\nconst shim = require("../_host/shim.js");\n\n'
+                f'app.http({json.dumps(name)}, {{ route: {json.dumps(route[len("/api/"):])}, authLevel: "anonymous",\n'
+                '  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],\n'
+                f'  handler: shim.toAzure(require("../_src/{rel}")) }});\n').encode("utf-8")
+        cfg = json.loads(out.pop("public/staticwebapp.config.json", b"{}").decode("utf-8") or "{}")
+        cfg.setdefault("platform", {"apiRuntime": "node:20"})
+        if protection == "azure_entra":
+            cfg.setdefault("auth", {})["identityProviders"] = {"azureActiveDirectory": {"registration": {
+                "openIdIssuer": f"https://login.microsoftonline.com/{azure_tenant_id}/v2.0",
+                "clientIdSettingName": "AAD_CLIENT_ID", "clientSecretSettingName": "AAD_CLIENT_SECRET"}}}
+            cfg["routes"] = ([{"route": f"/.auth/login/{p}", "statusCode": 404} for p in ("github", "twitter", "google", "facebook", "apple")]
+                             + [r for r in cfg.get("routes", []) if r.get("route") != "/*"]
+                             + [{"route": "/*", "allowedRoles": ["authenticated"]}])
+            cfg.setdefault("responseOverrides", {})["401"] = {"redirect": "/.auth/login/aad?post_login_redirect_uri=.referrer", "statusCode": 302}
+        out["public/staticwebapp.config.json"] = (json.dumps(cfg, indent=2) + "\n").encode("utf-8")
     else:
         raise ValueError(f"no host layout for {host}")
     return out
@@ -970,15 +1022,20 @@ function webHeaders(h) {
   return out;
 }
 
+// A web Request (or anything shaped like one: Azure Functions' HttpRequest) -> the handler's req.
+async function fromWeb(request) {
+  const url = new URL(request.url);
+  const headers = {};
+  request.headers.forEach((v, k) => { headers[k] = v; });
+  if (!headers.host) headers.host = url.host;
+  const body = request.method === "GET" || request.method === "HEAD" ? undefined : await request.text();
+  return makeReq({ method: request.method, url: url.pathname + url.search, headers, body });
+}
+
 function toWeb(handler) {
   return async function (request, ctx) {
     loadEnv(ctx && ctx.env);
-    const url = new URL(request.url);
-    const headers = {};
-    request.headers.forEach((v, k) => { headers[k] = v; });
-    if (!headers.host) headers.host = url.host;
-    const body = request.method === "GET" || request.method === "HEAD" ? undefined : await request.text();
-    const req = makeReq({ method: request.method, url: url.pathname + url.search, headers, body });
+    const req = await fromWeb(request);
     const ts = new TransformStream();
     const writer = ts.writable.getWriter();
     let gotHead;
@@ -1003,6 +1060,28 @@ function lambdaResult(status, h, buf) {
   const ct = headers["content-type"] || "";
   const text = !ct || /^text\/|json|javascript|xml|svg|ndjson|x-www-form-urlencoded/.test(ct);
   return { statusCode: status, headers, cookies, body: text ? buf.toString("utf8") : buf.toString("base64"), isBase64Encoded: !text };
+}
+
+// Azure Functions (Node v4 model): (HttpRequest, context) -> { status, headers, body }. Buffered.
+function toAzure(handler) {
+  return async function (request) {
+    const req = await fromWeb(request);
+    const chunks = [];
+    let head = { status: 200, h: {} };
+    await run(handler, req, { head: (status, h) => { head = { status, h }; }, write: (b) => chunks.push(Buffer.from(b)), close: () => {} });
+    return { status: head.status, headers: webHeaders(head.h), body: Buffer.concat(chunks) };
+  };
+}
+
+// A plain Node http server (Cloud Run): streams straight to the ServerResponse.
+async function nodeInvoke(handler, nreq, nres) {
+  const parts = [];
+  for await (const c of nreq) parts.push(c);
+  const body = parts.length ? Buffer.concat(parts).toString("utf8") : undefined;
+  const req = makeReq({ method: nreq.method, url: nreq.url, headers: nreq.headers, body });
+  await run(handler, req, {
+    head: (status, h) => { for (const [k, v] of Object.entries(h)) nres.setHeader(k, v); nres.writeHead(status); },
+    write: (b) => nres.write(b), close: () => nres.end() });
 }
 
 async function lambdaInvoke(handler, event) {
@@ -1080,38 +1159,13 @@ export async function onRequest(ctx) {
 LAMBDA_INDEX_JS = r"""// index.js -- added by static_site_publish. One AWS Lambda behind a function URL serves the whole site: the
 // functions (written for Vercel, run through _host/shim.js) and the static files under public/.
 "use strict";
-const fs = require("fs");
 const path = require("path");
 const shim = require("./_host/shim.js");
+const files = require("./_host/static.js");
 
 const ROUTES = __ROUTES__;
 const GATE = __GATE__;
 const PUBLIC = path.join(__dirname, "public");
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".ico": "image/x-icon", ".txt": "text/plain; charset=utf-8",
-  ".csv": "text/csv; charset=utf-8", ".xml": "application/xml", ".woff2": "font/woff2", ".woff": "font/woff", ".pdf": "application/pdf",
-  ".geojson": "application/geo+json", ".map": "application/json", ".md": "text/markdown; charset=utf-8" };
-
-function file(p) {
-  try { const st = fs.statSync(p); return st.isFile() ? p : st.isDirectory() ? file(path.join(p, "index.html")) : null; } catch (e) { return null; }
-}
-
-function staticFile(urlPath, method) {
-  let rel;
-  try { rel = decodeURIComponent(urlPath); } catch (e) { rel = urlPath; }
-  const full = path.normalize(path.join(PUBLIC, rel));
-  if (full !== PUBLIC && !full.startsWith(PUBLIC + path.sep)) return { statusCode: 404, body: "Not found" };
-  let hit = file(full) || file(full + ".html");
-  let status = 200;
-  if (!hit) { hit = file(path.join(PUBLIC, "404.html")); status = 404; }
-  if (!hit) return { statusCode: 404, headers: { "content-type": "text/plain; charset=utf-8" }, body: "Not found\n" };
-  const type = TYPES[path.extname(hit).toLowerCase()] || "application/octet-stream";
-  const buf = fs.readFileSync(hit);
-  const text = /^text\/|json|xml|svg/.test(type);
-  return { statusCode: status, headers: { "content-type": type, "cache-control": "no-cache" },
-           body: method === "HEAD" ? "" : text ? buf.toString("utf8") : buf.toString("base64"), isBase64Encoded: !text && method !== "HEAD" };
-}
 
 exports.handler = async (event) => {
   const http = (event.requestContext && event.requestContext.http) || {};
@@ -1126,24 +1180,113 @@ exports.handler = async (event) => {
   }
   const route = ROUTES[urlPath.replace(/\/+$/, "")];
   if (route) return shim.lambdaInvoke(require(route), event);
-  return staticFile(urlPath, method);
+  const f = files.find(PUBLIC, urlPath);
+  if (!f.path) return { statusCode: 404, headers: { "content-type": "text/plain; charset=utf-8" }, body: "Not found\n" };
+  const buf = files.read(f.path);
+  return { statusCode: f.status, headers: { "content-type": f.type, "cache-control": "no-cache" },
+           body: method === "HEAD" ? "" : f.text ? buf.toString("utf8") : buf.toString("base64"), isBase64Encoded: !f.text && method !== "HEAD" };
 };
+"""
+
+STATIC_JS = r"""// _host/static.js -- added by static_site_publish. Finds the file under public/ for a URL path (index.html for folders,
+// .html for clean URLs, 404.html when nothing matches), never outside public/.
+"use strict";
+const fs = require("fs");
+const path = require("path");
+
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".ico": "image/x-icon", ".txt": "text/plain; charset=utf-8",
+  ".csv": "text/csv; charset=utf-8", ".xml": "application/xml", ".woff2": "font/woff2", ".woff": "font/woff", ".pdf": "application/pdf",
+  ".geojson": "application/geo+json", ".map": "application/json", ".md": "text/markdown; charset=utf-8", ".parquet": "application/octet-stream" };
+
+function file(p) {
+  try { const st = fs.statSync(p); return st.isFile() ? p : st.isDirectory() ? file(path.join(p, "index.html")) : null; } catch (e) { return null; }
+}
+
+// -> { path, status, type, text } (path null: nothing to serve)
+function find(root, urlPath) {
+  let rel;
+  try { rel = decodeURIComponent(String(urlPath).split("?")[0]); } catch (e) { rel = urlPath; }
+  const full = path.normalize(path.join(root, rel));
+  let hit = full === root || full.startsWith(root + path.sep) ? file(full) || file(full + ".html") : null;
+  let status = 200;
+  if (!hit) { hit = file(path.join(root, "404.html")); status = 404; }
+  if (!hit) return { path: null, status: 404 };
+  const type = TYPES[path.extname(hit).toLowerCase()] || "application/octet-stream";
+  return { path: hit, status, type, text: /^text\/|json|xml|svg/.test(type) };
+}
+
+module.exports = { find, read: (p) => fs.readFileSync(p), stream: (p) => fs.createReadStream(p), TYPES };
+"""
+
+CLOUD_RUN_SERVER_JS = r"""// server.js -- added by static_site_publish. A Node http server for Cloud Run (or any container host): the functions
+// (written for Vercel, run through _host/shim.js, streaming) and the static files under public/.
+"use strict";
+const http = require("http");
+const path = require("path");
+const shim = require("./_host/shim.js");
+const files = require("./_host/static.js");
+
+const ROUTES = __ROUTES__;
+const GATE = __GATE__;
+const PUBLIC = path.join(__dirname, "public");
+
+async function handle(req, res) {
+  const urlPath = new URL(req.url, "http://localhost").pathname;
+  if (GATE) {
+    const password = process.env.SITE_PASSWORD;
+    if (!password) { res.writeHead(500, { "content-type": "text/plain" }); return res.end("This site's SITE_PASSWORD is not set.\n"); }
+    if (!(await shim.passwordOk(req.headers.authorization, password, process.env.SITE_USER))) {
+      res.writeHead(shim.CHALLENGE.status, shim.CHALLENGE.headers);
+      return res.end(shim.CHALLENGE.body);
+    }
+  }
+  const route = ROUTES[urlPath.replace(/\/+$/, "")];
+  if (route) return shim.nodeInvoke(require(route), req, res);
+  const f = files.find(PUBLIC, urlPath);
+  if (!f.path) { res.writeHead(404, { "content-type": "text/plain; charset=utf-8" }); return res.end("Not found\n"); }
+  res.writeHead(f.status, { "content-type": f.type, "cache-control": "no-cache" });
+  if (req.method === "HEAD") return res.end();
+  files.stream(f.path).pipe(res);
+}
+
+const server = http.createServer((req, res) => {
+  handle(req, res).catch((e) => {
+    if (!res.headersSent) res.writeHead(500, { "content-type": "application/json" });
+    res.end(res.headersSent ? undefined : JSON.stringify({ error: "server error: " + String((e && e.message) || e).slice(0, 300) }));
+  });
+});
+if (require.main === module) server.listen(Number(process.env.PORT) || 8080);
+module.exports = { server, handle };
+"""
+
+CLOUD_RUN_DOCKERFILE = """# Dockerfile -- added by static_site_publish. Cloud Build builds it on `gcloud run deploy --source`.
+FROM node:22-slim
+WORKDIR /app
+COPY . .
+RUN if node -e "process.exit(Object.keys(require('./package.json').dependencies || {}).length ? 0 : 1)"; \\
+    then npm install --omit=dev --no-audit --no-fund; fi
+ENV NODE_ENV=production
+CMD ["node", "server.js"]
 """
 
 
 class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
     """Publish a folder of static files (e.g. html_dashboard's output) to S3, GCS, Azure $web, GitHub Pages, Netlify, Vercel,
     Cloudflare Pages, AWS Lambda, Notion or a folder. Sites with functions (api/*.js, written for Vercel) run on vercel,
-    netlify, cloudflare_pages and aws_lambda; off Vercel they must be protected (protection) unless allow_unprotected."""
+    netlify, cloudflare_pages, aws_lambda, azure_static_web_apps and cloud_run; protection puts a login in front of them."""
 
     asset_name: str = Field(description="Name of the asset this component creates (one row per published file).")
-    target: Literal["s3", "gcs", "azure_blob", "github_pages", "netlify", "vercel", "cloudflare_pages", "aws_lambda", "notion", "local"] = Field(
+    target: Literal["s3", "gcs", "azure_blob", "github_pages", "netlify", "vercel", "cloudflare_pages", "aws_lambda",
+                    "azure_static_web_apps", "cloud_run", "notion", "local"] = Field(
         description="Where to publish: s3, gcs, azure_blob, github_pages, netlify, vercel, cloudflare_pages, aws_lambda (one "
-                    "Lambda + function URL serves the site), notion (HTML converted to Notion pages), or local (copy to dest_dir). "
-                    "A site with functions (api/*.js) needs vercel, netlify, cloudflare_pages or aws_lambda.")
+                    "Lambda + function URL serves the site), azure_static_web_apps, cloud_run (one container serves the site), "
+                    "notion (HTML converted to Notion pages), or local (copy to dest_dir). A site with functions (api/*.js) needs "
+                    "vercel, netlify, cloudflare_pages, aws_lambda, azure_static_web_apps or cloud_run.")
     upstream_asset_key: Optional[Union[str, List[str]]] = Field(default=None, description="Asset whose value is html_dashboard's {output_dir, files} or a folder path.")
     source_dir: Optional[str] = Field(default=None, description="Folder to publish when there is no upstream asset (or to override it).")
-    only_changed: bool = Field(default=True, description="Publish only the files the upstream wrote this run (ignored by netlify, vercel, cloudflare_pages and aws_lambda, which deploy the whole folder).")
+    only_changed: bool = Field(default=True, description="Publish only the files the upstream wrote this run (ignored by netlify, vercel, cloudflare_pages, aws_lambda, azure_static_web_apps and cloud_run, which deploy the whole folder).")
     prefix: str = Field(default="", description="Path inside the bucket / container / repo / folder, e.g. dashboards/stocks.")
     public_url: Optional[str] = Field(default=None, description="Where people open the page, shown in metadata (e.g. https://stocks.example.com/).")
     cache_control: Optional[str] = Field(default="max-age=300", description="Cache-Control for uploaded objects (s3, gcs, azure_blob).")
@@ -1180,19 +1323,40 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
                                            "is created (e.g. one with AWSLambdaBasicExecutionRole).")
     lambda_memory_mb: int = Field(default=512, description="aws_lambda: memory size in MB.")
     lambda_runtime: str = Field(default="nodejs22.x", description="aws_lambda: Node runtime.")
+    # azure_static_web_apps
+    azure_static_web_app: Optional[str] = Field(default=None, description="azure_static_web_apps: the Static Web App's name.")
+    azure_resource_group: Optional[str] = Field(default=None, description="azure_static_web_apps: its resource group. With it the "
+                                                "publisher manages the app through Azure Resource Manager (DefaultAzureCredential: "
+                                                "AZURE_CLIENT_ID/SECRET/TENANT_ID, az login, managed identity): creates it, sets "
+                                                "function_env and protection, and gets the deployment token. Without it, only "
+                                                "deploys, with the token in azure_deployment_token_env_var.")
+    azure_subscription_id: Optional[str] = Field(default=None, description="azure_static_web_apps: subscription ID (default: env var "
+                                                 "AZURE_SUBSCRIPTION_ID).")
+    azure_location: str = Field(default="eastus2", description="azure_static_web_apps: region for a new app.")
+    azure_sku: Literal["Free", "Standard"] = Field(default="Free", description="azure_static_web_apps: plan for a new app "
+                                                    "(protection password and azure_entra need Standard).")
+    azure_deployment_token_env_var: str = Field(default="AZURE_STATIC_WEB_APPS_API_TOKEN", description="azure_static_web_apps: env "
+                                                "var with the app's deployment token, when there is no azure_resource_group.",
+                                                json_schema_extra={"ui:widget": "env_var"})
+    # cloud_run
+    cloud_run_service: Optional[str] = Field(default=None, description="cloud_run: service name (created on first deploy). Deploys "
+                                             "with `gcloud run deploy --source` (gcloud on the machine; credentials from gcloud or "
+                                             "GOOGLE_APPLICATION_CREDENTIALS).")
+    gcp_project: Optional[str] = Field(default=None, description="cloud_run: Google Cloud project (default: gcloud's).")
+    cloud_run_region: str = Field(default="us-central1", description="cloud_run: region.")
+    cloud_run_memory: str = Field(default="512Mi", description="cloud_run: memory per instance, e.g. 512Mi or 1Gi.")
     # every function host but vercel
     function_env: Optional[Dict[str, str]] = Field(
         default=None,
-        description="netlify / cloudflare_pages / aws_lambda: env vars the functions read, as {NAME_ON_HOST: ENV_VAR_HERE}; each "
-                    "value is read from this run's environment and stored on the host (Netlify env vars, Cloudflare secrets, "
-                    "Lambda environment), e.g. {DAGSTER_CHAT_API_TOKEN: DAGSTER_CHAT_API_TOKEN}. Values never appear in YAML or the files.")
+        description="netlify / cloudflare_pages / aws_lambda / azure_static_web_apps / cloud_run: env vars the functions read, as "
+                    "{NAME_ON_HOST: ENV_VAR_HERE}; each value is read from this run's environment and stored on the host (Netlify "
+                    "env vars, Cloudflare secrets, Lambda environment, Static Web App settings, Cloud Run env vars), e.g. "
+                    "{DAGSTER_CHAT_API_TOKEN: DAGSTER_CHAT_API_TOKEN}. Values never appear in YAML or the files.")
     protection: Optional[SiteProtection] = Field(
         default=None,
-        description="netlify / cloudflare_pages / aws_lambda: who may open the site. Required for a site with functions (they "
-                    "can launch runs and open pull requests) unless allow_unprotected: password (any plan), cloudflare_access, "
-                    "or managed (you protect it on the host).")
-    allow_unprotected: bool = Field(default=False, description="Publish a site with functions to netlify, cloudflare_pages or "
-                                    "aws_lambda with no protection. Anyone with the URL could call its functions.")
+        description="netlify / cloudflare_pages / aws_lambda / azure_static_web_apps / cloud_run: a login in front of the site. "
+                    "Optional; without it anyone with the URL can open the site and call its functions (the publish says so). "
+                    "password, cloudflare_access, azure_entra, iap or managed.")
     # vercel
     vercel_project: Optional[str] = Field(default=None, description="vercel: project name (created on first deploy if it doesn't exist).")
     vercel_team_id: Optional[str] = Field(default=None, description="vercel: team ID, when the project belongs to a team.")
@@ -1248,6 +1412,7 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError("set upstream_asset_key or source_dir")
         need = {"s3": "bucket", "gcs": "bucket", "github_pages": "repo", "netlify": "site_id", "vercel": "vercel_project",
                 "cloudflare_pages": "cloudflare_project", "aws_lambda": "lambda_function_name",
+                "azure_static_web_apps": "azure_static_web_app", "cloud_run": "cloud_run_service",
                 "notion": "notion_page_id", "local": "dest_dir"}.get(self.target)
         if need and not getattr(self, need):
             raise ValueError(f"target {self.target} needs {need}")
@@ -1259,25 +1424,35 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
         if pr and self.target not in FUNCTION_HOSTS:
             raise ValueError(f"protection works with targets {', '.join(FUNCTION_HOSTS)}"
                              + ("; on vercel use vercel_protection or vercel_signin" if self.target == "vercel" else ""))
-        if pr and pr.mode == "cloudflare_access" and self.target != "cloudflare_pages":
-            raise ValueError("protection mode cloudflare_access works with target cloudflare_pages only")
-        if pr and pr.mode == "cloudflare_access" and not (pr.allowed_email_domains or pr.allowed_emails):
-            raise ValueError("protection cloudflare_access needs allowed_email_domains or allowed_emails")
+        if pr and pr.mode not in PROTECTION_MODES[self.target]:
+            raise ValueError(f"protection mode {pr.mode} doesn't work with target {self.target}; it offers "
+                             + ", ".join(PROTECTION_MODES[self.target]))
+        if pr and pr.mode in ("cloudflare_access", "iap") and not (pr.allowed_email_domains or pr.allowed_emails):
+            raise ValueError(f"protection {pr.mode} needs allowed_email_domains or allowed_emails")
+        if pr and pr.mode == "azure_entra" and not re.match(r"^[0-9a-fA-F-]{36}$", pr.azure_tenant_id or ""):
+            raise ValueError("protection azure_entra needs azure_tenant_id (your Entra directory ID, a GUID)")
+        if pr and pr.mode == "azure_entra" and not (ENV_NAME.match(pr.client_id_env_var) and ENV_NAME.match(pr.client_secret_env_var)):
+            raise ValueError("protection client_id_env_var / client_secret_env_var must name environment variables")
+        if pr and pr.mode == "iap" and not self.gcp_project:
+            raise ValueError("protection iap needs gcp_project")
+        if self.target == "azure_static_web_apps" and not self.azure_resource_group and (
+                self.function_env or (pr and pr.mode in ("password", "azure_entra"))):
+            raise ValueError("azure_static_web_apps: function_env and protection password / azure_entra are set through Azure "
+                             "Resource Manager; set azure_resource_group (and azure_subscription_id or AZURE_SUBSCRIPTION_ID)")
         if pr and pr.mode == "managed" and not (pr.managed_by or "").strip():
             raise ValueError("protection managed needs managed_by: what protects the site on the host")
         if pr and not ENV_NAME.match(pr.password_env_var):
             raise ValueError("protection.password_env_var must name an environment variable, not hold the password")
         if pr and pr.allowed_email_domains is not None and not [d for d in pr.allowed_email_domains if d.strip()]:
             raise ValueError("protection.allowed_email_domains must list at least one domain")
-        if pr and self.allow_unprotected:
-            raise ValueError("set protection or allow_unprotected, not both")
         for name, src in (self.function_env or {}).items():
             if not (ENV_NAME.match(name) and ENV_NAME.match(src)):
                 raise ValueError(f"function_env maps env var names to env var names here (not values): {name}")
             if name in ("SITE_PASSWORD", "SITE_USER"):
                 raise ValueError(f"function_env: {name} is set by protection: password")
         if self.function_env and self.target not in FUNCTION_HOSTS:
-            raise ValueError("function_env works with targets netlify, cloudflare_pages and aws_lambda (on vercel use vercel_env)")
+            raise ValueError("function_env works with targets netlify, cloudflare_pages, aws_lambda, azure_static_web_apps and "
+                             "cloud_run (on vercel use vercel_env)")
         if not 128 <= self.lambda_memory_mb <= 10240:
             raise ValueError("lambda_memory_mb is 128 to 10240")
         return self
@@ -1512,7 +1687,7 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
         pr = self.protection
         if pr:
             return f"managed: {pr.managed_by}" if pr.mode == "managed" else pr.mode
-        return "none (allow_unprotected)" if self.allow_unprotected else None
+        return None
 
     def _host_secrets(self) -> Dict[str, str]:
         """{NAME_ON_HOST: value}: function_env, plus SITE_PASSWORD / SITE_USER for protection: password. Read here, sent to the host."""
@@ -1528,8 +1703,9 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
         return out
 
     def _layout(self, folder: str, files: List[str]) -> Dict[str, bytes]:
-        return host_layout(folder, files, self.target, protection=self.protection.mode if self.protection else None,
-                           project=self.cloudflare_project or "site")
+        pr = self.protection
+        return host_layout(folder, files, self.target, protection=pr.mode if pr else None, project=self.cloudflare_project or "site",
+                           azure_tenant_id=pr.azure_tenant_id if pr else None)
 
     def _build_host_dir(self, folder: str, files: List[str]) -> str:
         """Write the host layout to a temp folder and install the functions' npm dependencies (needs npm on PATH)."""
@@ -1540,14 +1716,18 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "wb") as f:
                 f.write(data)
-        if json.loads(layout["package.json"]).get("dependencies"):
-            self._run([self._tool("npm"), "install", "--omit=dev", "--no-audit", "--no-fund"], d, {})
+        if self.target != "cloud_run":  # Cloud Build installs them in the container
+            for pkg in ("package.json", "api/package.json"):
+                if pkg in layout and json.loads(layout[pkg]).get("dependencies"):
+                    self._run([self._tool("npm"), "install", "--omit=dev", "--no-audit", "--no-fund"],
+                              os.path.join(d, *pkg.split("/")[:-1]), {})
         return d
 
     def _tool(self, name: str) -> str:
         path = shutil.which(name)
         if not path:
-            raise RuntimeError(f"target {self.target} with functions needs Node.js ({name}) on the machine that runs this asset")
+            raise RuntimeError(f"target {self.target} needs {'the gcloud CLI' if name == 'gcloud' else 'Node.js (' + name + ')'} "
+                               "on the machine that runs this asset")
         return path
 
     def _run(self, args: List[str], cwd: str, env: Dict[str, str]) -> str:
@@ -1719,6 +1899,105 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
         return {"url": url.get("FunctionUrl"), "function_arn": url.get("FunctionArn"), "auth_type": auth,
                 **({"env_set": sorted(k for k in env if k in (self.function_env or {}) or k.startswith("SITE_"))} if env else {})}
 
+    def _azure_swa(self, folder: str, files: List[str]) -> Dict[str, Any]:
+        """Azure Static Web Apps: with azure_resource_group, Resource Manager creates the app if needed, sets app settings,
+        Entra sign-in secrets and password protection, and hands out the deployment token; the SWA CLI then deploys."""
+        name, out = self.azure_static_web_app, {}
+        secrets = self._host_secrets()
+        password = secrets.pop("SITE_PASSWORD", None)
+        secrets.pop("SITE_USER", None)  # Static Web Apps' password protection asks for a password only
+        pr = self.protection
+        if pr and pr.mode == "azure_entra":
+            secrets["AAD_CLIENT_ID"] = self._env(pr.client_id_env_var)
+            secrets["AAD_CLIENT_SECRET"] = self._env(pr.client_secret_env_var)
+        host = None
+        if self.azure_resource_group:
+            from azure.identity import DefaultAzureCredential
+            sub = self.azure_subscription_id or self._env("AZURE_SUBSCRIPTION_ID")
+            arm = DefaultAzureCredential().get_token("https://management.azure.com/.default").token
+            base = (f"https://management.azure.com/subscriptions/{sub}/resourceGroups/{self.azure_resource_group}"
+                    f"/providers/Microsoft.Web/staticSites/{name}")
+            headers, q = {"Authorization": f"Bearer {arm}"}, {"api-version": "2023-01-01"}
+
+            def call(method, path="", ok=(200, 201), **kw):
+                r = _http(method, base + path, params=q, headers=headers, **kw)
+                if r.status_code not in ok:
+                    raise RuntimeError(f"Azure {method} staticSites/{name}{path}: HTTP {r.status_code} {r.text[:200]}")
+                return r
+            r = call("GET", ok=(200, 404))
+            if r.status_code == 404:
+                r = call("PUT", json={"location": self.azure_location, "sku": {"name": self.azure_sku, "tier": self.azure_sku},
+                                      "properties": {}})
+            site = r.json() or {}
+            host = (site.get("properties") or {}).get("defaultHostname")
+            if (pr and pr.mode in ("password", "azure_entra")) and (site.get("sku") or {}).get("name", self.azure_sku) == "Free":
+                raise ValueError(f"protection {pr.mode} on Azure Static Web Apps needs the Standard plan; {name} is on Free")
+            if secrets:
+                current = (call("POST", "/listAppSettings").json() or {}).get("properties") or {}
+                call("PUT", "/config/appsettings", json={"properties": dict(current, **secrets)})
+                out["env_set"] = sorted(k for k in secrets if not k.startswith("AAD_"))
+            if pr and pr.mode == "password":
+                call("PUT", "/basicAuth/default", json={"properties": {"password": password, "secretUrl": "",
+                                                                       "applicableEnvironmentsMode": "AllEnvironments"}})
+            token = (call("POST", "/listSecrets").json() or {}).get("properties", {}).get("apiKey")
+        else:
+            token = self._env(self.azure_deployment_token_env_var)
+        d = self._build_host_dir(folder, files)
+        try:
+            log = self._run([self._tool("npx"), "--yes", "@azure/static-web-apps-cli", "deploy", "public", "--api-location", "api",
+                             "--api-language", "node", "--api-version", "20", "--env", "production"], d,
+                            {"SWA_CLI_DEPLOYMENT_TOKEN": token})
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+        urls = re.findall(r"https://[\w.-]+\.azurestaticapps\.net", log)
+        return {"url": f"https://{host}" if host else (urls[-1] if urls else None), **out}
+
+    def _cloud_run(self, folder: str, files: List[str]) -> Dict[str, Any]:
+        """Cloud Run: `gcloud run deploy --source` builds the container (Dockerfile + server.js) with Cloud Build."""
+        gcloud = self._tool("gcloud")
+        env: Dict[str, str] = {}
+        if os.environ.get("GOOGLE_APPLICATION_CREDENTIALS"):
+            env["CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE"] = os.environ["GOOGLE_APPLICATION_CREDENTIALS"]
+        name, region, pr = self.cloud_run_service, self.cloud_run_region, self.protection
+        project = ["--project", self.gcp_project] if self.gcp_project else []
+        mode = pr.mode if pr else None
+        secrets = self._host_secrets()
+        d = self._build_host_dir(folder, files)
+        envfile = None
+        try:
+            args = [gcloud, "run", "deploy", name, "--source", d, "--region", region, "--quiet", "--format", "json",
+                    "--memory", self.cloud_run_memory, "--timeout", str(min(lambda_timeout(folder, files), 3600))] + project
+            args += ["--no-allow-unauthenticated"] + (["--iap"] if mode == "iap" else []) if mode in ("iap", "managed") \
+                else ["--allow-unauthenticated"]
+            if secrets:  # in a file outside the source folder, so values never reach the command line or the image
+                fd, envfile = tempfile.mkstemp(suffix=".json")
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    json.dump(secrets, f)
+                args += ["--env-vars-file", envfile]
+            log = self._run(args, d, env)
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+            if envfile:
+                os.remove(envfile)
+        try:
+            svc = json.loads(log[log.index("{"):])
+        except ValueError:
+            svc = {}
+        out: Dict[str, Any] = {"url": (svc.get("status") or {}).get("url")}
+        if secrets:
+            out["env_set"] = sorted(secrets)
+        if mode == "iap":
+            number = self._run([gcloud, "projects", "describe", self.gcp_project, "--format", "value(projectNumber)"], ".", env).strip()
+            self._run([gcloud, "run", "services", "add-iam-policy-binding", name, "--region", region, *project, "--quiet",
+                       f"--member=serviceAccount:service-{number}@gcp-sa-iap.iam.gserviceaccount.com", "--role=roles/run.invoker"], ".", env)
+            members = ([f"domain:{x.strip()}" for x in (pr.allowed_email_domains or []) if x.strip()]
+                       + [f"user:{x.strip()}" for x in (pr.allowed_emails or []) if x.strip()])
+            for m in members:
+                self._run([gcloud, "iap", "web", "add-iam-policy-binding", "--resource-type=cloud-run", f"--service={name}",
+                           f"--region={region}", *project, "--quiet", f"--member={m}", "--role=roles/iap.httpsResourceAccessor"], ".", env)
+            out["protection"] = f"iap ({len(members)} member{'s' if len(members) != 1 else ''})"
+        return out
+
     def _local(self, folder: str, files: List[str]) -> Dict[str, Any]:
         for rel in files:
             dest = os.path.join(self.dest_dir, *self._key(rel).split("/"))
@@ -1832,13 +2111,8 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
                              "can't run in Notion; publish it with target: vercel")
         if functions and not whole:
             raise ValueError(f"{functions} are serverless functions (e.g. a static_site chat page's api/ask.js) that {self.target} "
-                             "can't run; publish this site with target: vercel, netlify, cloudflare_pages or aws_lambda")
-        if functions and self.target in FUNCTION_HOSTS and not self.protection and not self.allow_unprotected:
-            raise ValueError(
-                f"{functions} are serverless functions (they can read your data, launch runs or open pull requests), so a "
-                f"{self.target} site must be protected: set protection (mode password works on any plan"
-                + (", cloudflare_access puts Cloudflare Access in front" if self.target == "cloudflare_pages" else "")
-                + ", managed when you protect it on the host yourself), or allow_unprotected: true to publish it open")
+                             "can't run; publish this site with target: vercel, netlify, cloudflare_pages, aws_lambda, "
+                             "azure_static_web_apps or cloud_run")
         gated = bool(self.protection and self.protection.mode == "password")
         info: Dict[str, Any] = {}
         if self.dry_run and self.target in FUNCTION_HOSTS and (functions or gated or self.target != "netlify"):
@@ -1850,9 +2124,13 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
         elif not self.dry_run:
             info = {"s3": self._s3, "gcs": self._gcs, "azure_blob": self._azure, "github_pages": self._github,
                     "netlify": self._netlify, "vercel": self._vercel, "cloudflare_pages": self._cloudflare,
-                    "aws_lambda": self._aws_lambda, "local": self._local}[self.target](folder, files)
-        if self.target in FUNCTION_HOSTS and self._protection_label() and "protection" not in info:
-            info["protection"] = self._protection_label()
+                    "aws_lambda": self._aws_lambda, "azure_static_web_apps": self._azure_swa, "cloud_run": self._cloud_run,
+                    "local": self._local}[self.target](folder, files)
+        if self.target in FUNCTION_HOSTS and "protection" not in info:
+            info["protection"] = self._protection_label() or "none"
+        if functions and self.target in FUNCTION_HOSTS and not self.protection:
+            info["warning"] = (f"published with no protection: anyone with the URL can open the site and call {', '.join(functions)}; "
+                               f"set protection ({', '.join(PROTECTION_MODES[self.target])}) to put a login in front of it")
         return {"target": self.target, "source_dir": folder, "files": [self._key(f) for f in files], "dry_run": self.dry_run,
                 # Notion's page is the published site; public_url there is only the web version interactive parts link to
                 "url": (info.get("url") or self.public_url) if self.target == "notion" else (self.public_url or info.get("url")),
@@ -1862,7 +2140,7 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
         component = self
         ins = {"upstream": dg.AssetIn(key=dg.AssetKey.from_user_string(self.upstream_asset_key))} if self.upstream_asset_key else {}
 
-        @dg.asset(name=self.asset_name, ins=ins, group_name=self.group_name, kinds={{"cloudflare_pages": "cloudflare", "aws_lambda": "aws"}.get(self.target, self.target.replace("_", ""))},
+        @dg.asset(name=self.asset_name, ins=ins, group_name=self.group_name, kinds={{"cloudflare_pages": "cloudflare", "aws_lambda": "aws", "azure_static_web_apps": "azure", "cloud_run": "googlecloud"}.get(self.target, self.target.replace("_", ""))},
                   description=self.description or f"Static files published to {self.target}.")
         def _publish(context: dg.AssetExecutionContext, **kwargs):
             import pandas as pd
@@ -1881,6 +2159,8 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
                 if result.get(k):
                     meta[k] = result[k]
             context.add_output_metadata(meta)
+            if result.get("warning"):
+                context.log.warning(result["warning"])
             if result["dry_run"]:
                 context.log.info(f"dry_run: would publish {result['files']} to {result['target']}")
             return pd.DataFrame([{"file": f, "target": result["target"], "published": not result["dry_run"],

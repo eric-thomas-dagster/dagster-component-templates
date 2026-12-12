@@ -4,6 +4,8 @@ pandas
 requests
 # Only the one for your target:
 # boto3                  # s3 (+ CloudFront), aws_lambda
-# Node.js 18+ (npx) on the machine: netlify sites with functions, cloudflare_pages, and any functions site with npm dependencies
+# azure-identity         # azure_static_web_apps with azure_resource_group
+# Node.js 18+ (npx) on the machine: netlify sites with functions, cloudflare_pages, azure_static_web_apps, npm dependencies
+# gcloud CLI on the machine: cloud_run
 # google-cloud-storage   # gcs
 # azure-storage-blob     # azure_blob

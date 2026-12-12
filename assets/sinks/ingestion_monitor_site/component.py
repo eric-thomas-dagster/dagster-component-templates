@@ -546,7 +546,7 @@ module.exports = async function handler(req, res) {
 
 RUN_JS = r"""// api/run.js -- written by the ingestion_monitor_site component.
 // POST {asset_key}  -> launches a run of that one ingestion asset (only assets the page monitors), returns {run_id, run_url}.
-// GET  ?run_id=...  -> {status} of a run, so the page can follow the run it launched.
+// GET  ?run_id=...  -> {status, log} of a run: the page follows the run it launched and streams its log (after=cursor).
 const D = require("./_dagster.js");
 
 const LAUNCH = `mutation MonitorLaunch($p: ExecutionParams!) { launchRun(executionParams: $p) { __typename
@@ -573,19 +573,34 @@ async function launch(body) {
   return [200, { run_id: out.run.runId, status: out.run.status, run_url: `${D.CFG.ui_url}/runs/${out.run.runId}` }];
 }
 
-async function status(id) {
+const LOGS = `query MonitorRunLogs($id: ID!, $after: String) { logsForRun(runId: $id, afterCursor: $after, limit: 500) { __typename
+  ... on EventConnection { cursor hasMore events { __typename ... on MessageEvent { message timestamp level stepKey eventType } } }
+  ... on PythonError { message } ... on RunNotFoundError { message } } }`;
+
+// The run's structured event log after `after` (the cursor the page got last time), for the live log under Run now.
+async function logs(id, after) {
+  const data = await D.gql(LOGS, { id, after: after || null });
+  const c = data.logsForRun || {};
+  if (c.__typename !== "EventConnection") return { events: [], cursor: after || null };
+  const events = (c.events || []).filter((e) => e.message != null && e.level !== "DEBUG").map((e) => ({
+    t: e.timestamp, level: e.level, step: e.stepKey || null, type: e.eventType || e.__typename, msg: String(e.message).slice(0, 4000) }));
+  return { events, cursor: c.cursor || after || null, more: !!c.hasMore };
+}
+
+async function status(id, after) {
   if (!/^[0-9a-f-]{8,64}$/i.test(id)) return [400, { error: "run_id is required" }];
-  const data = await D.gql(STATUS, { id });
+  if (after && !/^[A-Za-z0-9_=+\/:.-]{1,200}$/.test(after)) return [400, { error: "bad cursor" }];
+  const [data, log] = await Promise.all([D.gql(STATUS, { id }), logs(id, after).catch(() => null)]);
   const r = data.runOrError || {};
   if (r.__typename !== "Run") return [404, { error: r.message || "run not found" }];
-  return [200, { status: r.status, start: r.startTime, end: r.endTime, run_url: `${D.CFG.ui_url}/runs/${id}` }];
+  return [200, { status: r.status, start: r.startTime, end: r.endTime, run_url: `${D.CFG.ui_url}/runs/${id}`, log }];
 }
 
 module.exports = async function handler(req, res) {
   try {
     let out;
     if (req.method === "POST") out = D.sameOrigin(req) ? await launch(D.readBody(req)) : [403, { error: "cross-origin request refused" }];
-    else if (req.method === "GET") out = await status(String((req.query || {}).run_id || ""));
+    else if (req.method === "GET") out = await status(String((req.query || {}).run_id || ""), String((req.query || {}).after || ""));
     else { res.setHeader("Allow", "GET, POST"); out = [405, { error: "method not allowed" }]; }
     D.send(res, out[0], out[1]);
   } catch (e) {
@@ -1109,6 +1124,8 @@ td{padding:10px;border-bottom:1px solid var(--border);vertical-align:middle}tr:l
 input[type=search],input[type=text],input[type=number],select,textarea{border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:8px;padding:7px 10px;font:inherit}
 input[type=search]{min-width:260px}textarea{width:100%;min-height:70px;font-family:ui-monospace,Menlo,monospace;font-size:12.5px}
 .chip{border:1px solid var(--border);background:var(--card);color:var(--muted);border-radius:999px;padding:4px 12px;cursor:pointer;font:inherit;font-size:13px}.chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.runlog{background:#0d1117;color:#c9d1d9;border-radius:10px;padding:10px 12px;max-height:340px;overflow:auto;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.runlog .l{white-space:pre-wrap;word-break:break-word}.runlog .ts{color:#6e7681}.runlog .st{color:#79c0ff}.runlog .ERROR,.runlog .CRITICAL{color:#ff7b72}.runlog .WARNING{color:#d29922}.runlog .ok{color:#3fb950}
 .err{background:var(--badbg);color:var(--bad);border-radius:10px;padding:10px 14px;margin:10px 0;white-space:pre-wrap;word-break:break-word}
 .note{background:var(--runbg);color:var(--text);border-radius:10px;padding:10px 14px;margin:10px 0;white-space:pre-wrap}
 pre.code{background:var(--soft);border-radius:8px;padding:12px;overflow:auto;font-size:12.5px;margin:0;white-space:pre-wrap;word-break:break-word}
@@ -1217,18 +1234,43 @@ svg text{fill:var(--muted);font-size:11px}
   window.__runNow = function (key, btn) {
     if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Launching'; }
     post("api/run", { asset_key: key }).then(function (r) {
-      S.runs[key] = { id: r.run_id, status: r.status, url: r.run_url };
-      render(); follow(key);
+      S.runs[key] = { id: r.run_id, status: r.status, url: r.run_url, log: [] };
+      var cur = location.hash; location.hash = assetHref(key); if (location.hash === cur) render();
+      follow(key);
     }).catch(function (e) { S.runs[key] = { error: e.message }; render(); });
   };
   function follow(key) {
     var r = S.runs[key]; if (!r || !r.id) return;
     setTimeout(function () {
-      api("api/run?run_id=" + encodeURIComponent(r.id)).then(function (s) {
-        r.status = s.status; render();
-        if (TERMINAL.indexOf(s.status) < 0) follow(key); else load(true);
+      api("api/run?run_id=" + encodeURIComponent(r.id) + (r.cursor ? "&after=" + encodeURIComponent(r.cursor) : "")).then(function (s) {
+        var was = r.status; r.status = s.status;
+        if (s.log) { r.log = (r.log || []).concat(s.log.events || []).slice(-2000); r.cursor = s.log.cursor || r.cursor; }
+        var done = TERMINAL.indexOf(s.status) >= 0;
+        if (was !== s.status) { render(); paintLog(key, true); } else paintLog(key);
+        if (!done || (s.log && s.log.more)) follow(key); else load(true);
       }).catch(function () { follow(key); });
-    }, 4000);
+    }, r.log && r.log.length ? 1500 : 2000);
+  }
+  // The live log of the run Run now launched, shown on that asset's/check's page.
+  function logLines(r) {
+    if (!r.log || !r.log.length) return '<div class="l ts">' + (TERMINAL.indexOf(r.status) >= 0 ? "No log events." : "Waiting for the run to start…") + "</div>";
+    return r.log.map(function (e) {
+      var t = new Date(Number(e.t)).toLocaleTimeString();
+      var ok = /SUCCESS$/.test(e.type || "") ? " ok" : "";
+      return '<div class="l ' + esc(e.level || "") + ok + '"><span class="ts">' + esc(t) + "</span> " + (e.step ? '<span class="st">' + esc(e.step) + "</span> " : "") + esc(e.msg) + "</div>";
+    }).join("");
+  }
+  function logPanel(key) {
+    var r = S.runs[key]; if (!r || !r.id) return "";
+    var done = TERMINAL.indexOf(r.status) >= 0;
+    return '<div class="card"><h2 style="display:flex;gap:10px;align-items:center">' + (done ? "" : '<span class="spin"></span>') + "Live log " +
+      '<span class="small muted" style="font-weight:400">run <a class="mono" target="_blank" href="' + esc(r.url) + '">' + esc(String(r.id).slice(0, 8)) + "</a> · " + esc(String(r.status).toLowerCase()) +
+      '</span><a class="small" style="margin-left:auto;font-weight:400" target="_blank" href="' + esc(r.url) + '">Full logs in Dagster+ &#8599;</a></h2><div class="runlog" id="runlog" data-for="' + esc(key) + '">' + logLines(r) + "</div></div>";
+  }
+  function paintLog(key, force) {
+    var el = document.getElementById("runlog"); if (!el || el.getAttribute("data-for") !== key) return;
+    var stick = force || el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    el.innerHTML = logLines(S.runs[key]); if (stick) el.scrollTop = el.scrollHeight;
   }
   function runBtn(a, big) {
     if (!CFG.run_now || !a.can_run) return "";
@@ -1374,7 +1416,7 @@ svg text{fill:var(--muted);font-size:11px}
     var h = crumbs + '<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:6px"><h1 style="margin:0">' + esc(key) + "</h1>" + pill(a.status) +
       '<span style="margin-left:auto;display:flex;gap:8px;align-items:center">' + runBtn(a, true) + '<a class="btn" target="_blank" href="' + esc(uiAsset(key)) + '">Open in Dagster+ &#8599;</a></span></div>';
     h += '<p class="sub">' + esc(a.description || "") + (a.group ? ' <span class="tag">' + esc(a.group) + "</span>" : "") + a.kinds.map(function (k) { return '<span class="tag">' + esc(k) + "</span>"; }).join("") +
-      (a.owners.length ? ' <span class="small muted">owners: ' + esc(a.owners.join(", ")) + "</span>" : "") + "</p>";
+      (a.owners.length ? ' <span class="small muted">owners: ' + esc(a.owners.join(", ")) + "</span>" : "") + "</p>" + logPanel(key);
     h += '<div class="kpis">' + kpi("Last sync", rel(a.last_sync), abs(a.last_sync)) + kpi("Rows (last sync)", num(a.rows)) +
       kpi("Success rate", pct(a.success_rate), a.runs + " runs in " + d.lookback_days + " days", a.success_rate != null && a.success_rate < 0.9 ? "bad" : "") +
       kpi("Avg duration", dur(a.avg_duration)) + kpi("Next tick", rel(a.next_tick), abs(a.next_tick)) + "</div>";

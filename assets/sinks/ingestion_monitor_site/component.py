@@ -1614,6 +1614,8 @@ svg text{fill:var(--muted);font-size:11px}
   }
 
   // ---- asset detail ----------------------------------------------------------------------------------------------
+  // Data previews (dagster/preview, preview tables) are for other tools: long, and not what this page is for.
+  function shownMeta(list) { return (list || []).filter(function (e) { return !/preview/i.test(e.label || ""); }); }
   function metaValue(e) {
     switch (e.__typename) {
       case "TextMetadataEntry": return esc(e.text);
@@ -1647,6 +1649,8 @@ svg text{fill:var(--muted);font-size:11px}
     h += '<div class="kpis">' + kpi("Last sync", rel(a.last_sync), abs(a.last_sync)) + kpi("Rows (last sync)", num(a.rows), a.rows_band ? "expected " + bnum(a.rows_band.lo) + " to " + bnum(a.rows_band.hi) : "", a.rows_flag === "low" || a.rows_flag === "high" ? "bad" : "") +
       kpi("Success rate", pct(a.success_rate), a.runs + " runs in " + d.lookback_days + " days", a.success_rate != null && a.success_rate < 0.9 ? "bad" : "") +
       kpi("Avg duration", dur(a.avg_duration)) + kpi("Next tick", rel(a.next_tick), abs(a.next_tick)) + "</div>";
+    var rc = bandChart(d.materializations.slice().reverse().map(function (m) { return { t: m.timestamp, v: m.rows, note: m.partition ? "partition " + m.partition : "" }; }), { label: "Row count" });
+    h += '<div class="card"><h2>Row count per sync</h2>' + (rc || '<div class="empty">' + (d.materializations.some(function (m) { return m.rows != null; }) ? "Needs two syncs that report rows." : "This asset doesn't report a row count (dagster/row_count metadata).") + "</div>") + "</div>";
     h += '<div class="card"><h2>Schedule &amp; sensors</h2>' + schedule(a) + "</div>";
     h += '<div class="card"><h2>Recent runs</h2>' + (a.history.length ? '<div style="margin-bottom:10px">' + hist(a.history) + "</div><table><tr><th>Run</th><th>Status</th><th>Started</th><th>Duration</th></tr>" + a.history.map(function (r) {
       return "<tr><td><a class='mono' target='_blank' href='" + esc(uiRun(r.id)) + "'>" + esc(r.id.slice(0, 8)) + "</a></td><td>" + pill(r.status) + "</td><td title='" + esc(abs(r.start)) + "'>" + rel(r.start) + "</td><td>" + dur(r.duration) + "</td></tr>";
@@ -1656,8 +1660,8 @@ svg text{fill:var(--muted);font-size:11px}
       return '<div style="margin-bottom:14px"><div>' + pill(f.status) + ' <a class="mono" target="_blank" href="' + esc(uiRun(f.id)) + '">' + esc(f.id.slice(0, 8)) + "</a> <span class='muted small'>" + esc(abs(f.start)) +
         (e.step ? " · step " + esc(e.step) : "") + (e.class_name ? " · " + esc(e.class_name) : "") + "</span></div>" + (e.message ? '<div class="err mono">' + esc(e.message) + "</div>" : "") + "</div>";
     }).join("") + "</div>";
-    var last = d.materializations[0];
-    h += '<div class="grid2" style="grid-template-columns:1fr 1fr"><div class="card"><h2>Latest metadata</h2>' + (last && last.metadata.length ? '<div class="meta">' + last.metadata.map(function (e) {
+    var last = d.materializations[0], shown = last ? shownMeta(last.metadata) : [];
+    h += '<div class="grid2" style="grid-template-columns:1fr 1fr"><div class="card"><h2>Latest metadata</h2>' + (shown.length ? '<div class="meta">' + shown.map(function (e) {
       return '<div class="k">' + esc(e.label) + "</div><div>" + metaValue(e) + "</div>";
     }).join("") + "</div>" : '<div class="empty">The last materialization recorded no metadata.</div>') + "</div>";
     h += '<div class="card"><h2>Lineage</h2><div class="small muted">Upstream</div><div class="tree">' + (d.upstream.length ? d.upstream.map(function (n) {
@@ -1666,8 +1670,6 @@ svg text{fill:var(--muted);font-size:11px}
       var known = S.state.assets.some(function (x) { return x.key === n.key; });
       return '<div style="padding-left:' + (n.level - 1) * 16 + 'px">&#8595; ' + (known ? '<a href="' + esc(assetHref(n.key)) + '">' + esc(n.key) + "</a>" : '<a target="_blank" href="' + esc(uiAsset(n.key)) + '">' + esc(n.key) + "</a>") +
         (n.group ? ' <span class="tag">' + esc(n.group) + "</span>" : "") + "</div>"; }).join("") : '<div class="muted">nothing reads this asset</div>') + "</div></div></div>";
-    var rc = bandChart(d.materializations.slice().reverse().map(function (m) { return { t: m.timestamp, v: m.rows, note: m.partition ? "partition " + m.partition : "" }; }), { label: "Row count" });
-    h += '<div class="card"><h2>Row count per sync</h2>' + (rc || '<div class="empty">' + (d.materializations.some(function (m) { return m.rows != null; }) ? "Needs two syncs that report rows." : "This asset doesn't report a row count (dagster/row_count metadata).") + "</div>") + "</div>";
     h += '<div class="card"><h2>Materializations</h2>' + (d.materializations.length ? "<table><tr><th>When</th><th>Rows</th><th>Partition</th><th>Run</th></tr>" + d.materializations.map(function (m) {
       return "<tr><td title='" + esc(abs(m.timestamp)) + "'>" + rel(m.timestamp) + "</td><td>" + num(m.rows) + "</td><td>" + esc(m.partition || "") + "</td><td><a class='mono' target='_blank' href='" + esc(uiRun(m.run_id)) + "'>" + esc(String(m.run_id).slice(0, 8)) + "</a></td></tr>";
     }).join("") + "</table>" : '<div class="empty">Never materialized.</div>') + "</div>";

@@ -1532,6 +1532,8 @@ svg text{fill:var(--muted);font-size:11px}
   }
 
   // ---- check detail ----------------------------------------------------------------------------------------------
+  // Data previews (dagster/preview, preview tables) are for other tools: long, and not what this page is for.
+  function shownMeta(list) { return (list || []).filter(function (e) { return !/preview/i.test(e.label || ""); }); }
   function metaValue(e) {
     switch (e.__typename) {
       case "TextMetadataEntry": return esc(e.text);
@@ -1584,7 +1586,7 @@ svg text{fill:var(--muted);font-size:11px}
       return "<tr><td class='nowrap' title='" + esc(abs(e.timestamp)) + "'>" + rel(e.timestamp) + "</td><td>" + pill(e.outcome) + "</td><td>" + (e.severity ? '<span class="sev ' + esc(e.severity) + '">' + esc(e.severity) + "</span>" : "") +
         "</td><td>" + num(e.value) + "</td><td>" + thr(e.thresholds) + "</td><td><a class='mono' target='_blank' href='" + esc(uiRun(e.run_id)) + "'>" + esc(String(e.run_id).slice(0, 8)) + "</a></td></tr>";
     }).join("") + "</table>" : '<div class="empty">This check has never run.</div>') + "</div>";
-    h += '<div class="card"><h2>Recorded metadata (latest evaluation)</h2>' + (last && last.metadata.length ? '<div class="meta">' + last.metadata.map(function (e) {
+    h += '<div class="card"><h2>Recorded metadata (latest evaluation)</h2>' + (last && shownMeta(last.metadata).length ? '<div class="meta">' + shownMeta(last.metadata).map(function (e) {
       return '<div class="k">' + esc(e.label) + "</div><div>" + metaValue(e) + "</div>";
     }).join("") + "</div>" : '<div class="empty">No metadata recorded.</div>') + "</div>";
     $("main").innerHTML = h;

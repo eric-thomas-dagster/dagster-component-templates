@@ -176,6 +176,13 @@ The site gets `api/ask.js`, `api/feedback.js`, `api/share.js`, a shared `api/_kb
   - The id is 128 random bits and nothing lists shares, so the link is the only way in. If your page is behind `vercel_protection`, the link inherits that protection.
   - **Stop sharing** deletes the snapshot. It uses a token kept in the sharer's browser; only the token's SHA-256 is stored.
 
+**Daily question limits** (backend `direct`, optional): answers run on your own Claude, OpenAI or Voyage keys, so you can cap what they spend.
+- `direct.daily_questions_per_person: 20` caps each person per day (UTC). A person is the email of a `static_site_publish` `vercel_signin` session. Without sign-in, it's their IP address, stored only as a hash.
+- `direct.daily_questions_total: 500` caps the whole site per day, a ceiling on daily model spend.
+- Counts live in `direct.usage_table` (default `public.static_site_chat_usage`, created on first use) in the same database, one row per person per day. That also gives you who asked how much.
+- A question over the limit gets a message saying when it resets, and no model is called. If the count can't be recorded (database down), the question goes through and the error is logged.
+- Also set a spend limit with your model provider: these caps count questions, not tokens.
+
 **The same chat with agent tools:** add any of `knowledge_bases`, `skill_dir`, `mcp_servers`, `dagster_plus` or `charts` under `direct`. The docs search still runs first, so a simple question is still one Claude call. For the rest, Claude can:
 - search more pgvector knowledge bases (`search_<name>`, for example a GitHub repo and its issues);
 - read a bundled skill (SKILL.md goes in the system prompt, and `read_skill_file` reads its references);

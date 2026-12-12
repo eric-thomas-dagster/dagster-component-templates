@@ -210,6 +210,13 @@ class DirectChatConfig(dg.Model):
                                                         "ready for follow-ups. Copy as Markdown is always there.")
     share_table: str = Field(default="public.static_site_chat_shares", description="Table the share snapshots go in "
                                                                                    "(created on first use).")
+    daily_questions_per_person: Optional[int] = Field(default=None, description="Most questions one person may ask per day "
+        "(UTC). A person is the email of a static_site_publish vercel_signin session, or else their IP address (stored hashed). "
+        "Answers use your own model keys, so this caps what one person can spend. Unset: no limit.")
+    daily_questions_total: Optional[int] = Field(default=None, description="Most questions the whole site answers per day "
+        "(UTC), a ceiling on daily model spend. Unset: no limit.")
+    usage_table: str = Field(default="public.static_site_chat_usage", description="Table the daily question counts go in, in "
+                                                                                  "this database (created on first use).")
 
 
 class ChatConfig(dg.Model):
@@ -868,6 +875,11 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                         raise ValueError("chat.direct.knowledge_bases name must be lowercase letters, digits and underscore")
                     if not all(re.match(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$", t.strip()) for t in kb.table.split(",")):
                         raise ValueError("chat.direct.knowledge_bases table must be table or schema.table")
+                if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$", ch.direct.usage_table):
+                    raise ValueError("chat.direct.usage_table must be table or schema.table (letters, digits, underscore)")
+                for lim in ("daily_questions_per_person", "daily_questions_total"):
+                    if getattr(ch.direct, lim) is not None and getattr(ch.direct, lim) < 1:
+                        raise ValueError(f"chat.direct.{lim} must be at least 1 (leave it out for no limit)")
                 if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$", ch.direct.share_table):
                     raise ValueError("chat.direct.share_table must be table or schema.table (letters, digits, underscore)")
                 dp = ch.direct.dagster_plus
@@ -1331,7 +1343,10 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                                     "context_name": kb.context_name} for kb in (d.knowledge_bases or [])],
                "mcp_servers": _direct_mcp_servers(d),
                "charts": d.charts, "skill": bool(d.skill_dir), "max_tool_turns": d.max_tool_turns,
-               "share_table": d.share_table.split(".") if d.share_links else None}
+               "share_table": d.share_table.split(".") if d.share_links else None,
+               "limits": ({"per_person": d.daily_questions_per_person, "total": d.daily_questions_total,
+                           "table": d.usage_table.split(".")}
+                          if (d.daily_questions_per_person or d.daily_questions_total) else None)}
         agent = bool(d.knowledge_bases or d.skill_dir or cfg["mcp_servers"] or d.charts)
         cfg["agent"] = agent
         if agent and not d.system_prompt:
@@ -1354,6 +1369,8 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             files["api/feedback.js"] = DIRECT_FEEDBACK_JS
         if d.share_links:
             files["api/share.js"] = DIRECT_SHARE_JS
+        if cfg["limits"]:
+            files["api/_limit.js"] = DIRECT_LIMIT_JS
         return files
 
     def _dashboard_columns(self) -> List[str]:
@@ -2624,6 +2641,10 @@ async function handler(req, res) {
   const question = String(body.question || "").trim();
   if (!question) return res.status(400).json({ error: "Ask a question." });
   if (question.length > CFG.max_question_chars) return res.status(400).json({ error: `Keep questions under ${CFG.max_question_chars} characters.` });
+  if (CFG.limits) {
+    const over = await require("./_limit.js").charge(req);
+    if (over) return res.status(429).json({ error: over });
+  }
   const turns = Array.isArray(body.history) && CFG.history_turns > 0 ? body.history.slice(-CFG.history_turns) : [];
   const messages = [];
   let budget = CFG.max_history_chars;
@@ -4790,6 +4811,80 @@ async function run({ claude, embed, retrieve, recordReceipt, passages, question,
 module.exports = { run, bucketRecords, categoryCounts, chartData, parseRecords, findCursor, fieldValues, readOnly, connectMcp, expandHeaders };
 """
 DIRECT_AGENT_JS = DIRECT_AGENT_JS.replace("/*CHART_HELPERS*/\n", CHART_HELPERS_JS)
+
+
+DIRECT_LIMIT_JS = r"""// api/_limit.js -- written by the static_site component (chat.direct daily_questions_per_person / _total).
+// Counts each question against today's (UTC) allowance before any model is called. A person is the email in a valid
+// vercel_signin session cookie (checked with SIGNIN_SESSION_SECRET), else a hash of their IP address. If the count
+// can't be recorded (database down) the question is let through and the error logged, so an outage doesn't stop chat.
+const crypto = require("crypto");
+const { CFG, db, tableName } = require("./_kb.js");
+
+const TABLE = tableName(CFG.limits.table);
+let ready = null;
+function ensureTable() {
+  if (!ready) {
+    ready = db().query(`CREATE TABLE IF NOT EXISTS ${TABLE} (who TEXT NOT NULL, day DATE NOT NULL,
+        questions INTEGER NOT NULL DEFAULT 0, last_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (who, day))`)
+      .catch((e) => { ready = null; throw e; });
+  }
+  return ready;
+}
+
+function signedInEmail(req) {
+  const secret = process.env.SIGNIN_SESSION_SECRET;
+  const m = /(?:^|;\s*)__Host-signin=([^;]+)/.exec(String((req.headers && req.headers.cookie) || ""));
+  if (!secret || !m) return null;
+  const [payload, sig] = m[1].split(".");
+  if (!payload || !sig) return null;
+  const want = crypto.createHmac("sha256", secret).update(payload).digest();
+  let got; try { got = Buffer.from(sig, "base64url"); } catch (e) { return null; }
+  if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return null;
+  try {
+    const s = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    return s && typeof s.e === "string" && s.x > Date.now() / 1000 ? s.e.toLowerCase() : null;
+  } catch (e) { return null; }
+}
+
+function who(req) {
+  const email = signedInEmail(req);
+  if (email) return email;
+  const ip = String((req.headers && (req.headers["x-real-ip"] || req.headers["x-forwarded-for"])) || "").split(",")[0].trim() || "unknown";
+  return "ip:" + crypto.createHash("sha256").update(ip).digest("hex").slice(0, 32);
+}
+
+const bump = (c, key) => c.query(`INSERT INTO ${TABLE} (who, day, questions) VALUES ($1, (now() AT TIME ZONE 'UTC')::date, 1)
+    ON CONFLICT (who, day) DO UPDATE SET questions = ${TABLE}.questions + 1, last_at = now() RETURNING questions`, [key])
+  .then((r) => r.rows[0].questions);
+const undo = (c, key) => c.query(`UPDATE ${TABLE} SET questions = questions - 1 WHERE who = $1 AND day = (now() AT TIME ZONE 'UTC')::date`, [key]);
+
+// Returns null when the question may go ahead, or the message to show when it may not.
+async function charge(req) {
+  const L = CFG.limits, person = who(req);
+  try {
+    await ensureTable();
+    const c = db();
+    if (L.per_person) {
+      const n = await bump(c, person);
+      if (n > L.per_person) { await undo(c, person); return `You've used your ${L.per_person} questions for today. More tomorrow (the count resets at midnight UTC).`; }
+    }
+    if (L.total) {
+      const n = await bump(c, "*");
+      if (n > L.total) {
+        await undo(c, "*");
+        if (L.per_person) await undo(c, person);
+        return "This site has answered all the questions it can today. Try again tomorrow (midnight UTC).";
+      }
+    }
+    return null;
+  } catch (e) {
+    console.error("question limit not checked:", (e && e.message) || e);
+    return null;
+  }
+}
+
+module.exports = { charge, who, signedInEmail };
+"""
 
 
 DIRECT_SHARE_JS = r"""// api/share.js -- written by the static_site component (site_type: chat, backend: direct, share_links).

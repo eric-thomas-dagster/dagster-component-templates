@@ -225,6 +225,22 @@ def test_default_selection_is_the_roots_of_the_graph(mod, tmp_path):
 
 
 @needs_node
+@pytest.mark.parametrize("sel,want", [
+    ({"keys": ["raw/stripe", "raw/zendesk"]}, ["raw/stripe", "raw/zendesk"]),  # only keys: exactly those
+    ({"key_prefixes": ["raw"], "exclude_keys": ["raw/hubspot"]}, None),
+])
+def test_keys_alone_select_exactly_those_assets(mod, tmp_path, sel, want):
+    _site(mod, tmp_path, selection=sel).write()
+    got = _node(tmp_path / "site", """
+      const D = require("./_dagster.js");
+      out(FX.nodes.filter((n) => D.matchesSelection(n, D.CFG.selection)).map((n) => D.keyStr(n.assetKey.path)));""", _fixtures())
+    if want is not None:
+        assert got == want
+    else:
+        assert "raw/hubspot" not in got and "raw/stripe" in got
+
+
+@needs_node
 def test_asset_detail_reads_the_root_cause_and_lineage(mod, tmp_path):
     _site(mod, tmp_path, selection={"key_prefixes": ["raw"]}).write()
     got = _node(tmp_path / "site", """

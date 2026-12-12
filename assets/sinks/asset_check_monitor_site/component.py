@@ -921,8 +921,12 @@ async function logs(id, after) {
   const data = await D.gql(LOGS, { id, after: after || null });
   const c = data.logsForRun || {};
   if (c.__typename !== "EventConnection") return { events: [], cursor: after || null };
-  const events = (c.events || []).filter((e) => e.message != null && e.level !== "DEBUG").map((e) => ({
-    t: e.timestamp, level: e.level, step: e.stepKey || null, type: e.eventType || e.__typename, msg: String(e.message).slice(0, 4000) }));
+  // Dagster records its structured events (step start, materialization, success...) at DEBUG; drop DEBUG only for
+  // plain log lines (no eventType). An event without a message is labelled by its type (RUN_ENQUEUED -> "Run enqueued").
+  const label = (t) => String(t || "").replace(/Event$/, "").replace(/_/g, " ").toLowerCase().replace(/^\w/, (x) => x.toUpperCase());
+  const events = (c.events || []).filter((e) => e.eventType || e.level !== "DEBUG").map((e) => ({
+    t: e.timestamp, level: e.level, step: e.stepKey || null, type: e.eventType || e.__typename,
+    msg: String(e.message || label(e.eventType || e.__typename)).slice(0, 4000) }));
   return { events, cursor: c.cursor || after || null, more: !!c.hasMore };
 }
 

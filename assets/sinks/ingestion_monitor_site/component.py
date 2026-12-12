@@ -11,7 +11,7 @@ The asset writes a folder (index.html + Vercel functions) that static_site_publi
 The page reads live data on open through its own functions (api/state.js, api/asset.js), which query the Dagster+ GraphQL API
 with a token from the host's env var (token_env_var). "Run now" (api/run.js) launches the asset through the same API and
 "Open pull request" (api/pipeline.js) commits the generated defs.yaml with a GitHub token from another env var. No token
-is written into the files, and none reaches the browser. Deploy it behind Vercel protection (vercel_protection: all) or a company sign-in (static_site_publish vercel_signin).
+is written into the files, and none reaches the browser. Deploy it behind Vercel protection (vercel_protection: all) or a company sign-in (static_site_publish vercel_signin), or to netlify, cloudflare_pages or aws_lambda with static_site_publish protection.
 """
 
 import json

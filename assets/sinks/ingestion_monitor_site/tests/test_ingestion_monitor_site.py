@@ -529,3 +529,99 @@ def test_loads_from_yaml_as_dg_resolves_it(mod, tmp_path):
     mod.IngestionMonitorSiteComponent.model()
     with pytest.raises(Exception, match="expected_band"):
         _site(mod, tmp_path, expected_band={"window": 1})
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Other hosts: static_site_publish lays the site out for netlify, cloudflare_pages and aws_lambda with one adapter per
+# function. Every function, run through each adapter under node, gives the same response as the Vercel path.
+# ---------------------------------------------------------------------------------------------------------------------
+
+def _publish_mod():
+    import importlib.util
+    from pathlib import Path
+    path = Path(__file__).resolve().parents[2] / "static_site_publish" / "component.py"
+    spec = importlib.util.spec_from_file_location("static_site_publish_for_hosts", path)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+HOSTS_DRIVER_JS = r"""
+const { pathToFileURL } = require("url");
+const path = require("path");
+const imp = (rel) => import(pathToFileURL(path.join(__dirname, rel)).href);
+const ORIGIN = "https://mon.example";
+process.env.SITE_PASSWORD = "a long site password";  // the Lambda's password gate is on: requests carry the password
+const strip = (o) => JSON.parse(JSON.stringify(o === undefined ? null : o, (k, v) => (k === "generated_at" ? undefined : v)));
+(async () => {
+  const results = [];
+  for (const c of HOST_CALLS) {
+    const qs = new URLSearchParams(c.query || {}).toString();
+    const url = "/api/" + c.fn + (qs ? "?" + qs : "");
+    const text = c.body ? JSON.stringify(c.body) : undefined;
+    const v = res();
+    await require("./_src/api/" + c.fn + ".js")({ method: c.method, url, headers: { origin: ORIGIN, host: "mon.example" }, query: c.query || {}, body: c.body }, v);
+    const mk = () => new Request(ORIGIN + url, { method: c.method, body: text,
+      headers: Object.assign({ origin: ORIGIN }, text ? { "content-type": "application/json" } : {}) });
+    const n = await (await imp("netlify/functions/api__" + c.fn + ".mjs")).default(mk(), { waitUntil() {} });
+    const w = await (await imp("functions/api/" + c.fn + ".js")).onRequest({ request: mk(), env: { DAGSTER_CHAT_API_TOKEN: "from-cf-binding" }, waitUntil() {} });
+    const l = await require("./index.js").handler({ rawPath: "/api/" + c.fn, rawQueryString: qs, body: text, isBase64Encoded: false,
+      headers: Object.assign({ origin: ORIGIN, host: "mon.example", authorization: "Basic " + Buffer.from("ops:a long site password").toString("base64") },
+                             text ? { "content-type": "application/json" } : {}), requestContext: { http: { method: c.method } } });
+    results.push({ fn: c.fn, method: c.method, vercel: { code: v.code, body: strip(v.body) }, netlify: { code: n.status, body: strip(await n.json()) },
+                   cloudflare: { code: w.status, body: strip(await w.json()) }, lambda: { code: l.statusCode, body: strip(JSON.parse(l.body)) } });
+  }
+  const tokens = [...new Set(CALLS.filter((c) => c.headers && c.headers["Dagster-Cloud-Api-Token"]).map((c) => c.headers["Dagster-Cloud-Api-Token"]))];
+  console.log(JSON.stringify({ results, tokens }));
+})().catch((e) => { console.error(e && e.stack || e); process.exit(1); });
+"""
+
+
+def _run_on_hosts(site_dir, build, prelude, calls):
+    """Build every host's layout from the written site into one folder and drive each call through each adapter."""
+    pub = _publish_mod()
+    files = sorted(str(p.relative_to(site_dir)).replace("\\", "/") for p in site_dir.rglob("*") if p.is_file())
+    layout = {}
+    for host in pub.FUNCTION_HOSTS:
+        layout.update(pub.host_layout(str(site_dir), files, host, protection="password", project="mon"))
+    for rel, data in layout.items():
+        p = build / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(data)
+    assert not [k for k in layout if k.startswith("public/api/")]  # functions and _config.json are never static files
+    drive = build / "_drive.js"
+    drive.write_text(prelude + "\nconst HOST_CALLS = " + json.dumps(calls) + ";\n" + HOSTS_DRIVER_JS, encoding="utf-8")
+    r = subprocess.run([NODE, str(drive)], capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout.strip().splitlines()[-1])
+
+
+def _assert_same_on_every_host(got, calls):
+    assert [r["fn"] for r in got["results"]] == [c["fn"] for c in calls]
+    for r in got["results"]:
+        assert r["vercel"]["code"] in (200, 201), r
+        for host in ("netlify", "cloudflare", "lambda"):
+            assert r[host] == r["vercel"], (r["fn"], r["method"], host)
+
+
+@needs_node
+def test_every_function_answers_the_same_on_netlify_cloudflare_and_lambda(mod, tmp_path):
+    _site(mod, tmp_path, selection={"groups": ["ingestion"]},
+          new_pipeline=dict(NEW_PIPELINE, registry_url="https://raw.example/reg", agent=False)).write()
+    calls = [
+        {"fn": "state", "method": "GET"},
+        {"fn": "asset", "method": "GET", "query": {"key": "raw/hubspot"}},
+        {"fn": "run", "method": "POST", "body": {"asset_key": "raw/hubspot"}},
+        {"fn": "run", "method": "GET", "query": {"run_id": "abcd1234-0000", "after": "0"}},
+        {"fn": "catalog", "method": "GET"},
+        {"fn": "catalog", "method": "GET", "query": {"id": "stripe_ingestion"}},
+        {"fn": "pipeline", "method": "POST", "body": {"component_id": "stripe_ingestion", "folder": "Stripe Charges", "preview": True,
+                                                      "attributes": {"asset_name": "stripe_charges", "api_key": "{{ env.STRIPE_API_KEY }}",
+                                                                     "resources": ["charges"]}}},
+    ]
+    prelude = MOCK_JS + "\nconst FX = " + json.dumps(_fixtures()) + ";\n"
+    got = _run_on_hosts(tmp_path / "site", tmp_path / "hosts", prelude, calls)
+    _assert_same_on_every_host(got, calls)
+    assert got["results"][2]["vercel"]["body"]["run_url"].endswith("/runs/abcd1234-0000")
+    assert got["results"][6]["vercel"]["body"]["path"].endswith("/stripe_charges/defs.yaml")
+    assert "from-cf-binding" in got["tokens"]  # on Cloudflare the token comes from the env binding

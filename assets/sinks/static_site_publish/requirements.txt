@@ -3,6 +3,7 @@ pydantic
 pandas
 requests
 # Only the one for your target:
-# boto3                  # s3 (+ CloudFront)
+# boto3                  # s3 (+ CloudFront), aws_lambda
+# Node.js 18+ (npx) on the machine: netlify sites with functions, cloudflare_pages, and any functions site with npm dependencies
 # google-cloud-storage   # gcs
 # azure-storage-blob     # azure_blob

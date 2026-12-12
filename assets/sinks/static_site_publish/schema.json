@@ -1,8 +1,8 @@
 {
   "name": "Static Site Publish",
   "component_type": "dagster_community_components.StaticSitePublishComponent",
-  "description": "Publish a folder of static files -- usually html_dashboard's output -- so people can open it: an S3 static website (optionally invalidating CloudFront), a GCS bucket, Azure Storage's $web container, GitHub Pages, Netlify, Vercel, a Notion page (the HTML converted to Notion pages, updated in place), or a local/mounted folder. Uploads only the files changed this run (Netlify deploys the whole folder); credentials from env vars or the cloud SDK's default chain.",
-  "summary": "Host a dashboard or report site on S3/CloudFront, GCS, Azure, GitHub Pages, Netlify, Vercel, Notion or a folder.",
+  "description": "Publish a folder of static files -- usually html_dashboard's output, or a site with functions such as the monitor sites or a static_site chat page -- so people can open it: an S3 static website (optionally invalidating CloudFront), a GCS bucket, Azure Storage's $web container, GitHub Pages, Netlify, Vercel, Cloudflare Pages, AWS Lambda (one function URL serves the site), a Notion page (the HTML converted to Notion pages, updated in place), or a local/mounted folder. Functions written for Vercel (api/*.js) also run on Netlify, Cloudflare Pages and AWS Lambda through one shared adapter, and must be protected there (a password on any plan, Cloudflare Access, or protection you manage). Uploads only the files changed this run (Netlify, Vercel, Cloudflare and Lambda deploy the whole folder); credentials from env vars or the cloud SDK's default chain.",
+  "summary": "Host a dashboard, report or function site on S3/CloudFront, GCS, Azure, GitHub Pages, Netlify, Vercel, Cloudflare Pages, AWS Lambda, Notion or a folder.",
   "category": "sink",
   "icon": "Globe",
   "tags": [
@@ -12,7 +12,9 @@
     "github pages",
     "netlify",
     "publish",
-    "notion"
+    "notion",
+    "cloudflare",
+    "aws lambda"
   ],
   "x-dagster-io": {
     "inputs": {
@@ -47,7 +49,7 @@
     "only_changed": {
       "type": "boolean",
       "label": "Only Changed",
-      "description": "Publish only the files the upstream wrote this run (ignored by netlify, which deploys the whole folder).",
+      "description": "Publish only the files the upstream wrote this run (ignored by netlify, vercel, cloudflare_pages and aws_lambda, which deploy the whole folder).",
       "required": false,
       "default": true
     },
@@ -160,6 +162,122 @@
       "default": "NETLIFY_AUTH_TOKEN",
       "ui:widget": "env_var"
     },
+    "cloudflare_project": {
+      "type": "string",
+      "label": "Cloudflare Project",
+      "required": false,
+      "description": "cloudflare_pages: Pages project name (created on first deploy); the site is https://<project>.pages.dev."
+    },
+    "cloudflare_account_id": {
+      "type": "string",
+      "label": "Cloudflare Account ID",
+      "required": false,
+      "description": "cloudflare_pages: account ID (default: env var CLOUDFLARE_ACCOUNT_ID)."
+    },
+    "cloudflare_token_env_var": {
+      "type": "string",
+      "label": "Cloudflare Token Env Var",
+      "required": false,
+      "default": "CLOUDFLARE_API_TOKEN",
+      "description": "cloudflare_pages: env var with an API token (Pages: Edit; plus Access: Apps and Policies: Edit for protection cloudflare_access).",
+      "ui:widget": "env_var"
+    },
+    "cloudflare_branch": {
+      "type": "string",
+      "label": "Cloudflare Branch",
+      "required": false,
+      "default": "main",
+      "description": "cloudflare_pages: branch to deploy as (the project's production branch)."
+    },
+    "lambda_function_name": {
+      "type": "string",
+      "label": "Lambda Function Name",
+      "required": false,
+      "description": "aws_lambda: function name (created on first deploy). Credentials come from the standard AWS env vars / profile; region from region."
+    },
+    "lambda_role_arn": {
+      "type": "string",
+      "label": "Lambda Role ARN",
+      "required": false,
+      "description": "aws_lambda: execution role ARN, needed when the function is created (e.g. one with AWSLambdaBasicExecutionRole)."
+    },
+    "lambda_memory_mb": {
+      "type": "integer",
+      "label": "Lambda Memory (MB)",
+      "required": false,
+      "default": 512,
+      "description": "aws_lambda: memory size in MB (128 to 10240)."
+    },
+    "lambda_runtime": {
+      "type": "string",
+      "label": "Lambda Runtime",
+      "required": false,
+      "default": "nodejs22.x",
+      "description": "aws_lambda: Node runtime."
+    },
+    "function_env": {
+      "type": "object",
+      "label": "Function Env",
+      "required": false,
+      "description": "netlify / cloudflare_pages / aws_lambda: env vars the functions read, as {NAME_ON_HOST: ENV_VAR_HERE}; each value is read from this run's environment and stored on the host (Netlify env vars, Cloudflare secrets, Lambda environment), e.g. {DAGSTER_CHAT_API_TOKEN: DAGSTER_CHAT_API_TOKEN}. Values never appear in YAML or the files."
+    },
+    "protection": {
+      "type": "object",
+      "label": "Protection",
+      "required": false,
+      "description": "netlify / cloudflare_pages / aws_lambda: who may open the site. Required for a site with functions (they can launch runs and open pull requests) unless allow_unprotected: password (any plan), cloudflare_access, or managed (you protect it on the host).",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "password",
+            "cloudflare_access",
+            "managed"
+          ],
+          "description": "password: a browser sign-in prompt on every path, checked on the host (Netlify Edge Function, Cloudflare Pages middleware, or the Lambda) against the secret SITE_PASSWORD, on any plan. cloudflare_access: a Cloudflare Access application in front of <project>.pages.dev and its previews (Zero Trust, free up to 50 users). managed: you protect it on the host (Netlify password protection or team login on Pro and up, Access set up by hand, CloudFront + Cognito/Lambda@Edge in front of an IAM-auth Lambda URL)."
+        },
+        "password_env_var": {
+          "type": "string",
+          "default": "SITE_PASSWORD",
+          "description": "password: env var here holding the password (at least 12 characters); stored on the host as the secret SITE_PASSWORD.",
+          "ui:widget": "env_var"
+        },
+        "user": {
+          "type": "string",
+          "description": "password: the user name to ask for (default: any user name)."
+        },
+        "allowed_email_domains": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "cloudflare_access: email domains that may sign in, e.g. [example.com]."
+        },
+        "allowed_emails": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "cloudflare_access: single addresses that may also sign in."
+        },
+        "session_duration": {
+          "type": "string",
+          "default": "24h",
+          "description": "cloudflare_access: how long a sign-in lasts, e.g. 24h or 30m."
+        },
+        "managed_by": {
+          "type": "string",
+          "description": "managed: what protects the site, e.g. 'Netlify password protection (Pro)' or 'CloudFront + Cognito'. Recorded in the asset's metadata."
+        }
+      }
+    },
+    "allow_unprotected": {
+      "type": "boolean",
+      "label": "Allow Unprotected",
+      "required": false,
+      "default": false,
+      "description": "Publish a site with functions to netlify, cloudflare_pages or aws_lambda with no protection. Anyone with the URL could call its functions."
+    },
     "dest_dir": {
       "type": "string",
       "label": "Dest Dir",
@@ -189,10 +307,12 @@
         "github_pages",
         "netlify",
         "vercel",
+        "cloudflare_pages",
+        "aws_lambda",
         "notion",
         "local"
       ],
-      "description": "Where to publish: s3, gcs, azure_blob, github_pages, netlify, vercel, notion (HTML converted to Notion pages), or local (copy to dest_dir)."
+      "description": "Where to publish: s3, gcs, azure_blob, github_pages, netlify, vercel, cloudflare_pages, aws_lambda (one Lambda + function URL serves the site), notion (HTML converted to Notion pages), or local (copy to dest_dir). A site with functions (api/*.js) needs vercel, netlify, cloudflare_pages or aws_lambda."
     },
     "vercel_project": {
       "type": "string",

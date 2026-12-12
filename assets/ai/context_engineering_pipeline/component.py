@@ -1450,10 +1450,10 @@ class _Float32Vectors(list):
 
     With `total` and `log`, every extend (one per embedding batch) logs progress at most once a minute and at
     each 10%, so a long embed step shows how far it got instead of going quiet for many minutes."""
-    def __init__(self, total: int = 0, log=None):
+    def __init__(self, total: int = 0, log=None, on_batch=None):
         super().__init__()
         import time as _t
-        self._total, self._log, self._t0 = total, log, _t.time()
+        self._total, self._log, self._t0, self._on_batch = total, log, _t.time(), on_batch
         self._last_at, self._last_decile = self._t0, 0
 
     def append(self, v):
@@ -1463,6 +1463,8 @@ class _Float32Vectors(list):
     def extend(self, vs):
         for v in vs:
             self.append(v)
+        if self._on_batch is not None:
+            self._on_batch(self)
         if self._log is None or not self._total:
             return
         import time as _t
@@ -1499,7 +1501,7 @@ def _as_list(v) -> List[float]:
     return v.tolist() if hasattr(v, "tolist") else [float(x) for x in v]
 
 
-def _do_embed_raw(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
+def _do_embed_raw(df: pd.DataFrame, step: dict, context, on_batch=None) -> pd.DataFrame:
     provider = step.get("provider", "sentence_transformers")
     text_column = step.get("text_column", "chunk_text")
     output_column = step.get("output_column", "embedding")
@@ -1511,7 +1513,7 @@ def _do_embed_raw(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
 
     out = df.copy()
     texts = out[text_column].astype(str).tolist()
-    embeddings: List[Any] = _Float32Vectors(total=len(texts), log=getattr(context, "log", None))
+    embeddings: List[Any] = _Float32Vectors(total=len(texts), log=getattr(context, "log", None), on_batch=on_batch)
     if getattr(context, "log", None) is not None and texts:
         context.log.info(f"embed: {len(texts):,} chunks to embed with {provider} in batches of {batch_size}")
     total_tokens: Optional[int] = 0
@@ -1552,9 +1554,11 @@ def _do_embed_raw(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
             raise ImportError("embed op provider='openai' requires: pip install openai")
         model_name = model or "text-embedding-3-small"
         api_key_env_var = step.get("api_key_env_var", "OPENAI_API_KEY")
-        client = openai.OpenAI(api_key=os.environ.get(api_key_env_var))
+        # max_retries: the SDK backs off on 429 (honoring retry-after) and 5xx; the default 2 gives up on a
+        # tokens-per-minute limit, which a first build of a large knowledge base reaches by design.
+        client = openai.OpenAI(api_key=os.environ.get(api_key_env_var), max_retries=int(step.get("max_retries", 10)))
         for resp in _embed_batches(lambda batch: client.embeddings.create(model=model_name, input=batch),
-                                   texts, batch_size, int(step.get("concurrency", 4))):
+                                   texts, batch_size, int(step.get("concurrency", 2))):
             embeddings.extend([d.embedding for d in resp.data])
             total_tokens = _accumulate_tokens(total_tokens, getattr(getattr(resp, "usage", None), "total_tokens", None))
 
@@ -1595,8 +1599,9 @@ def _do_embed_raw(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
         api_key_env_var = step.get("api_key_env_var")
         api_key = os.environ.get(api_key_env_var) if api_key_env_var else None
         extra_kwargs = _litellm_extra_kwargs(step)
+        extra_kwargs.setdefault("num_retries", int(step.get("max_retries", 10)))
         for resp in _embed_batches(lambda batch: litellm.embedding(model=model_name, input=batch, api_key=api_key, **extra_kwargs),
-                                   texts, batch_size, int(step.get("concurrency", 4))):
+                                   texts, batch_size, int(step.get("concurrency", 2))):
             embeddings.extend([d["embedding"] for d in resp.data])
             # litellm normalizes every provider's response to an OpenAI-shaped `usage` -- verified
             # against litellm.types.utils.EmbeddingResponse (installed version) -- but a provider
@@ -1718,7 +1723,7 @@ def _fetch_existing_embeddings(ids: List[str], cfg: dict) -> Dict[str, Tuple[Opt
             raise ValueError(f"embed op reuse_from: provider='pgvector' reads the Postgres URL from env var {url_var!r}, which is not set.")
         table = sql.Identifier(*collection_name.split("."))
         existing = {}
-        with psycopg.connect(url) as conn:
+        with psycopg.connect(_psycopg_url(url)) as conn:
             if conn.execute("SELECT to_regclass(%s)", [collection_name]).fetchone()[0] is None:
                 return {}  # nothing indexed yet
             for i in range(0, len(ids), 5000):
@@ -1730,6 +1735,92 @@ def _fetch_existing_embeddings(ids: List[str], cfg: dict) -> Dict[str, Tuple[Opt
         return existing
 
     raise ValueError(f"embed op reuse_from: unsupported provider {provider!r}. Valid: chromadb, qdrant, pinecone, lancedb, pgvector.")
+
+
+def _psycopg_url(url: str) -> str:
+    """psycopg takes postgresql:// URLs; the same env var often holds SQLAlchemy's postgresql+psycopg:// form
+    (the receipt store reads it through SQLAlchemy), so drop the +driver part."""
+    import re as _re
+    return _re.sub(r"^postgres(?:ql)?\+[A-Za-z0-9_]+://", "postgresql://", url.strip())
+
+
+def _checkpoint_table(step: dict) -> Optional[str]:
+    """The embed step's checkpoint table: with reuse_from provider pgvector, computed embeddings are saved there
+    as they arrive (unless checkpoint: false), and the reuse check reads it too, so a failed first build (rate
+    limit, lost connection, killed pod) resumes instead of paying for every embedding again. A separate table,
+    so the live index never holds half-built rows."""
+    cfg = step.get("reuse_from") or {}
+    if cfg.get("provider") != "pgvector" or step.get("checkpoint", True) is False or not cfg.get("collection_name"):
+        return None
+    return step.get("checkpoint_table") or f"{cfg['collection_name']}_embed_checkpoint"
+
+
+def _checkpoint_connect(step: dict):
+    import os
+    import psycopg
+    cfg = step["reuse_from"]
+    url_var = cfg.get("api_key_env_var") or "DATABASE_URL"
+    url = os.environ.get(url_var)
+    if not url:
+        raise ValueError(f"embed op checkpoint: env var {url_var!r} (reuse_from.api_key_env_var) is not set.")
+    return psycopg.connect(_psycopg_url(url))
+
+
+def _fetch_checkpoint(ids: List[str], step: dict) -> Dict[str, Tuple[Optional[str], Optional[str], Any]]:
+    table_name = _checkpoint_table(step)
+    if not table_name or not ids:
+        return {}
+    import numpy as _np
+    from psycopg import sql
+    out = {}
+    with _checkpoint_connect(step) as conn:
+        if conn.execute("SELECT to_regclass(%s)", [table_name]).fetchone()[0] is None:
+            return {}
+        table = sql.Identifier(*table_name.split("."))
+        for i in range(0, len(ids), 5000):
+            for cid, digest, model, vec in conn.execute(sql.SQL(
+                    "SELECT chunk_id, content_hash, embedding_model, embedding::text FROM {} WHERE chunk_id = ANY(%s)"
+            ).format(table), [ids[i:i + 5000]]).fetchall():
+                out[cid] = (digest, model, _np.array(vec[1:-1].split(","), dtype=_np.float32) if vec else None)
+    return out
+
+
+class _CheckpointWriter:
+    """on_batch hook for _Float32Vectors: saves newly computed embeddings every `every` rows."""
+    def __init__(self, step: dict, todo: pd.DataFrame, model_name: str, context, every: int = 2000):
+        self.step, self.todo, self.model, self.log, self.every = step, todo, model_name, getattr(context, "log", None), every
+        self.ids = todo["chunk_id"].astype(str).tolist()
+        self.hashes = todo["content_hash"].astype(str).tolist()
+        self.written, self.table_ready = 0, False
+
+    def __call__(self, vecs) -> None:
+        if len(vecs) - self.written >= self.every or len(vecs) == len(self.ids):
+            self.flush(vecs)
+
+    def flush(self, vecs) -> None:
+        end = len(vecs)
+        if end <= self.written:
+            return
+        from psycopg import sql
+        table_name = _checkpoint_table(self.step)
+        table = sql.Identifier(*table_name.split("."))
+        with _checkpoint_connect(self.step) as conn:
+            if not self.table_ready:
+                conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
+                conn.execute(sql.SQL(
+                    "CREATE TABLE IF NOT EXISTS {} (chunk_id TEXT PRIMARY KEY, content_hash TEXT, embedding_model TEXT, "
+                    "embedding vector({}), saved_at TIMESTAMPTZ DEFAULT now())").format(table, sql.Literal(len(vecs[0]))))
+                self.table_ready = True
+            with conn.cursor() as cur:
+                cur.executemany(sql.SQL(
+                    "INSERT INTO {} (chunk_id, content_hash, embedding_model, embedding) VALUES (%s, %s, %s, %s::vector) "
+                    "ON CONFLICT (chunk_id) DO UPDATE SET content_hash = EXCLUDED.content_hash, "
+                    "embedding_model = EXCLUDED.embedding_model, embedding = EXCLUDED.embedding, saved_at = now()").format(table),
+                    [(self.ids[i], self.hashes[i], self.model, "[" + ",".join(repr(float(x)) for x in vecs[i]) + "]")
+                     for i in range(self.written, end)])
+        self.written = end
+        if self.log is not None:
+            self.log.info(f"embed: checkpointed {end:,} of {len(self.ids):,} new embeddings to {table_name}")
 
 
 def _resolve_embedding_model_name(step: dict) -> str:
@@ -1757,6 +1848,10 @@ def _reuse_embeddings(df: pd.DataFrame, step: dict, output_column: str, context)
     if getattr(context, "log", None) is not None:
         context.log.info(f"embed: checking {len(ids):,} chunks against the existing {cfg.get('provider')} index")
     existing = _fetch_existing_embeddings(ids, cfg)
+    checkpointed = _fetch_checkpoint([i for i in ids if i not in existing], step)
+    if checkpointed and getattr(context, "log", None) is not None:
+        context.log.info(f"embed: {len(checkpointed):,} embedding(s) found in the checkpoint from an earlier run")
+    existing.update(checkpointed)
     if not existing:
         return df.iloc[0:0], df  # nothing indexed yet
     reusable = []
@@ -1783,7 +1878,9 @@ def _do_embed(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
         return out
     reused, todo = _reuse_embeddings(df, step, output_column, context)
     if len(todo):
-        computed = _do_embed_raw(todo, step, context)
+        writer = (_CheckpointWriter(step, todo, _resolve_embedding_model_name(step), context, every=int(step.get("checkpoint_every", 2000)))
+                  if _checkpoint_table(step) else None)
+        computed = _do_embed_raw(todo, step, context, on_batch=writer)
         embedding_stats = dict(computed.attrs["embedding_stats"])
     else:
         computed = todo.assign(**{output_column: [], "embedding_model": []})
@@ -2148,7 +2245,7 @@ def _do_write_vector_store(df: pd.DataFrame, step: dict, id_column: str, context
 
         n_rows = len(df)  # rows are built one batch at a time: a 30 KB vector string per chunk adds up fast
         orphans_deleted = 0
-        with psycopg.connect(url) as conn:
+        with psycopg.connect(_psycopg_url(url)) as conn:
             conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
             if n_rows:
                 dim = len(df[embedding_column].iloc[0])
@@ -2230,7 +2327,7 @@ def _recipe_fingerprint(steps_cfg: List[dict]) -> str:
     """Hash of the build recipe: every step except where it is written (ids, locations, credentials, batch
     sizes and sync mode do not change what is built). Used as the asset's Dagster ``code_version``."""
     recipe = [
-        {k: v for k, v in step.items() if k not in ("id", "source", "connection_string", "api_key_env_var", "batch_size", "concurrency", "reuse_from", "sync_mode")}
+        {k: v for k, v in step.items() if k not in ("id", "source", "connection_string", "api_key_env_var", "batch_size", "concurrency", "max_retries", "checkpoint", "checkpoint_table", "checkpoint_every", "reuse_from", "sync_mode")}
         for step in steps_cfg if step.get("op") != "write_vector_store"
     ]
     return hashlib.sha256(json.dumps(recipe, sort_keys=True, default=str).encode()).hexdigest()[:16]

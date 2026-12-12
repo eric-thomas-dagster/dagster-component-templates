@@ -201,7 +201,8 @@ global.fetch = async (url, opts) => {
   CALLS.push({ url, method: opts.method || "GET", headers: opts.headers || {}, body });
   if (url === "https://reg.example/manifest.json") return json(200, { components: [
     { id: "enhanced_data_quality_checks", component_type: "dagster_community_components.EnhancedDataQualityChecks", path: "asset_checks/enhanced_data_quality_checks" },
-    { id: "cron_schedule", component_type: "dagster_community_components.CronScheduleComponent", path: "schedules/cron_schedule" }] });
+    { id: "cron_schedule", component_type: "dagster_community_components.CronScheduleComponent", path: "schedules/cron_schedule" },
+    { id: "postgres_resource", component_type: "dagster_community_components.PostgresResourceComponent", path: "resources/postgres_resource", dependencies: { pip: ["psycopg2-binary"] } }] });
   if (url.startsWith("https://reg.example/")) return { ok: true, status: 200, text: async () => "# " + url.split("/").pop() + "\n" };
   if (url.startsWith("https://api.github.com")) {
     const p = url.replace("https://api.github.com/repos/acme/data", "");
@@ -338,3 +339,36 @@ def test_new_check_opens_a_pr_vendoring_the_components_and_needs_same_origin(mod
     assert "from .cron_schedule import CronScheduleComponent" in got["init"] and '"EnhancedDataQualityChecks"' in got["init"]
     assert got["auth"] == ["Bearer ghp-test"]
     assert "**Requested by**: @octo-cat (typed into the form; not verified)\n> finance asked" in got["pr"]["body"]
+
+
+@needs_node
+def test_new_check_can_add_a_connection(mod, tmp_path):
+    import yaml
+    _site(mod, tmp_path, new_check=NEW_CHECK).write()
+    got = _nc_node(tmp_path / "site", """
+      const N = require("./new_check.js"), h = N;
+      const conn = (x) => Object.assign({ type: "postgres", resource_key: "warehouse",
+        fields: { host: "db.example.com", port: "6543", database: "analytics", username: "dq", password_env_var: "WAREHOUSE_PASSWORD" } }, x);
+      const req = (c, preview) => ({ asset_key: "raw/orders", kind: "not_null", preview, params: { columns: ["email"] },
+                                     source: { type: "database", table_name: "public.orders", new_connection: c } });
+      (async () => {
+        const ok = await N.handle(req(conn(), true));
+        const clash = await N.handle(req(conn({ resource_key: "duckdb" }), true));
+        const pw = await N.handle(req(conn({ fields: { host: "h", database: "d", username: "u", password_env_var: "hunter2!" } }), true));
+        const kind = await N.handle(req({ type: "oracle", resource_key: "w" }, true));
+        const r = res(); await require("./new_check.js")({ method: "POST", headers: HDR, body: req(conn(), false) }, r);
+        out({ ok, clash, pw, kind, r, files: Object.keys(FILES), pr: (CALLS.find((c) => c.url.endsWith("/pulls")) || {}).body });
+      })();""", env={"GITHUB_TOKEN": "ghp-test"})
+    code, body = got["ok"]
+    assert code == 200, body
+    docs = list(yaml.safe_load_all(body["yaml"]))
+    assert docs[0]["attributes"]["assets"]["raw/orders"]["database_resource_key"] == "warehouse"
+    assert docs[1]["type"] == "acme.components.PostgresResourceComponent"
+    assert docs[1]["attributes"] == {"resource_key": "warehouse", "host": "db.example.com", "port": 6543, "database": "analytics", "username": "dq",
+                                     "password_env_var": "WAREHOUSE_PASSWORD"}
+    assert got["clash"][0] == 400 and "already has a resource named duckdb" in got["clash"][1]["error"]
+    assert got["pw"][0] == 400 and "not the password" in got["pw"][1]["error"]
+    assert got["kind"][0] == 400
+    assert got["r"]["code"] == 200, got["r"]
+    assert "src/acme/components/postgres_resource/component.py" in got["files"]
+    assert "- `WAREHOUSE_PASSWORD`" in got["pr"]["body"] and "`psycopg2-binary`" in got["pr"]["body"]

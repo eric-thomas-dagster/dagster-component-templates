@@ -9,7 +9,7 @@ Publishes a folder of static files so people can open them in a browser. Usually
 | `azure_blob` | `AZURE_STORAGE_CONNECTION_STRING` | Turn on the storage account's static website; `$web` is the default container. |
 | `github_pages` | `repo`, `GITHUB_TOKEN` (contents: write) | Commits all the files to `branch` (default `gh-pages`) in one commit, creating the repository (public) if it doesn't exist (`create_repo`) and turning on Pages for that branch. |
 | `netlify` | `site_id`, `NETLIFY_AUTH_TOKEN` | Deploys the whole folder as a zip. Each run is one atomic deploy. |
-| `vercel` | `vercel_project`, `VERCEL_TOKEN` (+ `vercel_team_id` for team projects) | One deployment per run with the whole folder: production by default, or a preview with `vercel_production: false`. Vercel creates the project on the first deploy. `vercel_env` sets the project's env vars from Dagster env vars before deploying (secrets for functions such as a `static_site` chat page's `api/ask.js`); `vercel_protection` makes the site require a Vercel login. Vercel is the only target that runs `api/*.js` functions; the others refuse a folder that has them. |
+| `vercel` | `vercel_project`, `VERCEL_TOKEN` (+ `vercel_team_id` for team projects) | One deployment per run with the whole folder: production by default, or a preview with `vercel_production: false`. Vercel creates the project on the first deploy. `vercel_env` sets the project's env vars from Dagster env vars before deploying (secrets for functions such as a `static_site` chat page's `api/ask.js`); `vercel_protection` makes the site require a Vercel login (your Vercel team); `vercel_signin` instead puts a company sign-in on the site itself (see below). Vercel is the only target that runs `api/*.js` functions; the others refuse a folder that has them. |
 | `notion` | `notion_page_id` (ID or URL), `NOTION_API_KEY` | Converts the HTML into Notion pages: `index.html` replaces that page's content, and every other page becomes a child page under it. See **Publishing to Notion** below. |
 | `local` | `dest_dir` | Copies the files into a web server's docroot or a mounted share. |
 
@@ -17,6 +17,20 @@ Publishes a folder of static files so people can open them in a browser. Usually
 - **Where the files go:** `prefix` puts them under a sub-path.
 - **Where people open it:** `public_url` is shown in the asset metadata.
 - **Testing:** `dry_run: true` lists what would be published without uploading anything.
+
+**Company sign-in on Vercel (`vercel_signin`):** open a Vercel site to everyone with an email at your company's domain, on any Vercel plan (Vercel's own login only lets in members of your Vercel team).
+- **How it works:** the deployment gets a `middleware.js` that checks a signed session cookie on every request: a page sends people to sign in, anything else (`api/*`, data files) answers 401. `api/auth/login`, `api/auth/callback` and `api/auth/logout` run the OpenID Connect sign-in. The callback accepts only a verified email at `allowed_email_domains` (or one of `allowed_emails`).
+- **Provider:** Google by default (`issuer: https://accounts.google.com`, which also hints the domain at the account picker). Okta, Microsoft Entra, Auth0, Clerk or any OpenID Connect issuer works the same way.
+- **Set up once:** create an OAuth client (Google Cloud > APIs & Services > Credentials > OAuth client ID, type Web application). Add `https://<project>.vercel.app/api/auth/callback` as an authorized redirect URI for each site. Put its ID and secret, plus a long random session secret (`openssl rand -hex 32`), in the env vars the block names. The publisher copies them to the Vercel project as `SIGNIN_CLIENT_ID`, `SIGNIN_CLIENT_SECRET` and `SIGNIN_SESSION_SECRET`. They never go in the YAML or the site files.
+- **Turn off Vercel's login for production** with `vercel_protection: off` (or `previews`), or people would be asked to log in twice.
+
+```yaml
+target: vercel
+vercel_project: my-monitor
+vercel_protection: off
+vercel_signin:
+  allowed_email_domains: [example.com]
+```
 
 **Publishing to Notion:** a blog, changelog, directory, landing page or report reads well in Notion, even without a web server.
 - **What carries over:** headings, paragraphs, bold/italic/code/links, lists (one level nested), tables, code blocks, quotes, dividers, `<details>` toggles and images. Links between pages point at the matching Notion pages. Relative images need `public_url` to become absolute.
@@ -102,7 +116,8 @@ See `html_dashboard`'s README for a complete daily stock-dashboard recipe that e
 | `vercel_token_env_var` | `str` | `"VERCEL_TOKEN"` | vercel: env var with an access token. |
 | `vercel_production` | `bool` | `true` | vercel: deploy to production (the project's domain); false makes a preview deployment. |
 | `vercel_env` | `Dict[str, str]` | — | vercel: env vars to set on the project before deploying, as {NAME_ON_VERCEL: ENV_VAR_HERE}; each value is read from this run's environment and stored encrypted for production and preview. Use it for a function's secrets… _(full docs in schema.json + component README)_ |
-| `vercel_protection` | `Literal['all', 'previews']` | — | vercel: require Vercel login (your team) to open the site: 'all' deployments including production (needs a plan that allows it) or 'previews' only. Unset leaves the project's setting alone. |
+| `vercel_protection` | `Literal['all', 'previews', 'off']` | — | vercel: require Vercel login (your team) to open the site: 'all' deployments including production (needs a plan that allows it), 'previews' only, or 'off'. Unset leaves the project's setting alone. |
+| `vercel_signin` | `VercelSignIn` | — | vercel: sign-in on the site itself, open to people with an email at your company's domains (Google Workspace or any OpenID Connect provider), on any Vercel plan. See Company sign-in on Vercel above. |
 | `dest_dir` | `str` | — | local: folder to copy into (e.g. a web server's docroot or a mounted share). |
 
 [//]: # (FIELDS:END)

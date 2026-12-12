@@ -2,6 +2,8 @@
 import base64
 import io
 import json
+import shutil
+import subprocess
 import sys
 import types
 import zipfile
@@ -401,3 +403,133 @@ def test_publishes_from_the_snapshot_when_the_folder_is_gone(mod, tmp_path):
         c.publish({"output_dir": "/gone", "snapshot": {"../evil.txt": base64.b64encode(b"x").decode()}})
     with pytest.raises(ValueError, match="same run"):
         c.publish({"output_dir": "/gone"})
+
+
+SIGNIN_ENV = {"SIGNIN_CLIENT_ID": "cid.apps.example", "SIGNIN_CLIENT_SECRET": "csecret", "SIGNIN_SESSION_SECRET": "s" * 40}
+
+
+def _signin_site(tmp_path):
+    site = tmp_path / "mon"
+    (site / "api").mkdir(parents=True)
+    (site / "index.html").write_text("<h1>mon</h1>")
+    (site / "api" / "state.js").write_text("module.exports = () => {}")
+    (site / "package.json").write_text(json.dumps({"private": True, "dependencies": {"@anthropic-ai/sdk": "^1.20.0"}}))
+    (site / "vercel.json").write_text(json.dumps({"functions": {"api/state.js": {"maxDuration": 60}}}))
+    return site
+
+
+def test_vercel_signin_adds_gate_and_sets_secrets(mod, tmp_path, monkeypatch):
+    site = _signin_site(tmp_path)
+    calls = []
+
+    def fake(method, url, **kw):
+        calls.append((method, url, kw.get("params"), kw.get("json")))
+        return types.SimpleNamespace(status_code=200, json=lambda: {"id": "dpl_3", "url": "mon-x.vercel.app"}, text="")
+
+    monkeypatch.setattr(mod, "_http", fake)
+    monkeypatch.setenv("VERCEL_TOKEN", "v")
+    for k, v in SIGNIN_ENV.items():
+        monkeypatch.setenv(k, v)
+    out = mod.StaticSitePublishComponent(asset_name="p", target="vercel", source_dir=str(site), vercel_project="mon",
+                                         vercel_protection="off",
+                                         vercel_signin={"allowed_email_domains": ["@Example.com"]}).publish()
+    envs = [c[3]["key"] for c in calls if c[1].endswith("/env")]
+    assert envs == ["SIGNIN_CLIENT_ID", "SIGNIN_CLIENT_SECRET", "SIGNIN_SESSION_SECRET"]
+    assert [c[3] for c in calls if c[0] == "PATCH"] == [{"ssoProtection": None}]
+    deploy = calls[-1][3]
+    files = {f["file"]: base64.b64decode(f["data"]).decode() for f in deploy["files"]}
+    assert set(mod.SIGNIN_FILES) <= set(files)
+    assert '"domains": ["example.com"]' in files["middleware.js"] and "SIGNIN_SESSION_SECRET" in files["middleware.js"]
+    pkg = json.loads(files["package.json"])
+    assert pkg["dependencies"]["@anthropic-ai/sdk"] == "^1.20.0" and "@vercel/functions" in pkg["dependencies"]
+    assert json.loads(files["vercel.json"])["functions"]["api/auth/callback.js"] == {"maxDuration": 15}
+    assert not any(v in json.dumps(deploy) for v in SIGNIN_ENV.values())
+    assert out["signin"]["domains"] == ["example.com"] and out["protection"] == "off"
+
+
+def test_vercel_signin_validation(mod, tmp_path, monkeypatch):
+    with pytest.raises(Exception, match="allowed_email_domains or allowed_emails"):
+        mod.StaticSitePublishComponent(asset_name="p", target="vercel", source_dir="x", vercel_project="m", vercel_signin={})
+    with pytest.raises(Exception, match="bare domains"):
+        mod.StaticSitePublishComponent(asset_name="p", target="vercel", source_dir="x", vercel_project="m",
+                                       vercel_signin={"allowed_email_domains": ["me@example.com"]})
+    with pytest.raises(Exception, match="two logins"):
+        mod.StaticSitePublishComponent(asset_name="p", target="vercel", source_dir="x", vercel_project="m", vercel_protection="all",
+                                       vercel_signin={"allowed_email_domains": ["example.com"]})
+    with pytest.raises(Exception, match="target: vercel only"):
+        mod.StaticSitePublishComponent(asset_name="p", target="github_pages", source_dir="x", repo="a/b",
+                                       vercel_signin={"allowed_email_domains": ["example.com"]})
+    site = _signin_site(tmp_path)
+    (site / "middleware.js").write_text("export default () => {}")
+    monkeypatch.setattr(mod, "_http", lambda *a, **k: types.SimpleNamespace(status_code=200, json=lambda: {}, text=""))
+    monkeypatch.setenv("VERCEL_TOKEN", "v")
+    with pytest.raises(ValueError, match="already has middleware.js"):
+        mod.StaticSitePublishComponent(asset_name="p", target="vercel", source_dir=str(site), vercel_project="m",
+                                       vercel_signin={"allowed_email_domains": ["example.com"]}).publish()
+
+
+NODE_HARNESS = r"""
+const fs = require("fs"), path = require("path"), crypto = require("crypto");
+const dir = process.argv[2];
+process.env.SIGNIN_CLIENT_ID = "cid.apps.example"; process.env.SIGNIN_CLIENT_SECRET = "csecret"; process.env.SIGNIN_SESSION_SECRET = "s".repeat(40);
+const idt = (claims) => "h." + Buffer.from(JSON.stringify(claims)).toString("base64url") + ".sig";
+let claims = null;
+global.fetch = async (url, opts) => {
+  if (url.endsWith("/.well-known/openid-configuration"))
+    return { ok: true, json: async () => ({ authorization_endpoint: "https://idp/auth", token_endpoint: "https://idp/token" }) };
+  return { ok: true, status: 200, json: async () => ({ id_token: idt(claims) }) };
+};
+function res() { const r = { headers: {}, statusCode: 200, body: "" };
+  r.setHeader = (k, v) => { r.headers[k.toLowerCase()] = v; }; r.end = (b) => { r.body = b || ""; }; return r; }
+(async () => {
+  const login = require(path.join(dir, "api/auth/login.js")), callback = require(path.join(dir, "api/auth/callback.js"));
+  const out = {};
+  let r = res(); await login({ url: "/api/auth/login?next=%2Fchecks%3Fa%3D1", headers: { host: "mon.vercel.app" } }, r);
+  const loc = new URL(r.headers.location); out.login = [r.statusCode, loc.origin + loc.pathname, loc.searchParams.get("hd"), loc.searchParams.get("redirect_uri")];
+  const st = JSON.parse(decodeURIComponent(r.headers["set-cookie"].split(";")[0].split("=").slice(1).join("=")));
+  const cookie = "__Host-signin-state=" + encodeURIComponent(JSON.stringify(st));
+  const call = async (c, state) => { claims = c; const x = res();
+    await callback({ url: `/api/auth/callback?code=abc&state=${state || st.state}`, headers: { host: "mon.vercel.app", cookie } }, x); return x; };
+  const base = { iss: "https://accounts.google.com", aud: "cid.apps.example", exp: Date.now() / 1000 + 600, nonce: st.nonce, email_verified: true };
+  r = await call({ ...base, email: "Ann@Example.com" });
+  const sess = [].concat(r.headers["set-cookie"]).find((c) => c.startsWith("__Host-signin="));
+  out.ok = [r.statusCode, r.headers.location, !!sess];
+  out.other = (await call({ ...base, email: "bob@gmail.com" })).statusCode;
+  out.unverified = (await call({ ...base, email: "ann@example.com", email_verified: false })).statusCode;
+  out.badnonce = (await call({ ...base, email: "ann@example.com", nonce: "x" })).statusCode;
+  out.badaud = (await call({ ...base, email: "ann@example.com", aud: "other" })).statusCode;
+  out.badstate = (await call({ ...base, email: "ann@example.com" }, "forged")).statusCode;
+  // middleware: verify the session cookie the callback issued (import line swapped for a stand-in next())
+  const src = fs.readFileSync(path.join(dir, "middleware.js"), "utf8").replace(/^import .*$/m, 'const next = (o) => ({ next: true, o });');
+  const mjs = path.join(dir, "mw_test.mjs"); fs.writeFileSync(mjs, src);
+  const mw = (await import("file://" + mjs.replace(/\\/g, "/"))).default;
+  const token = decodeURIComponent(sess.split(";")[0].slice("__Host-signin=".length));
+  const req = (p, c, accept) => new Request("https://mon.vercel.app" + p, { headers: { cookie: c || "", accept: accept || "text/html" } });
+  out.mw_ok = (await mw(req("/", "__Host-signin=" + encodeURIComponent(token)))).next === true;
+  const anon = await mw(req("/checks"));
+  out.mw_page = [anon.status, anon.headers.get("location")];
+  out.mw_api = (await mw(req("/api/state", "", "application/json"))).status;
+  const forged = token.slice(0, -2) + (token.endsWith("A") ? "BB" : "AA");
+  out.mw_forged = (await mw(req("/", "__Host-signin=" + encodeURIComponent(forged)))).status;
+  out.mw_auth_public = (await mw(req("/api/auth/login"))).next === true;
+  console.log(JSON.stringify(out));
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_vercel_signin_flow_in_node(mod, tmp_path):
+    cfg = mod.VercelSignIn(allowed_email_domains=["example.com"]).site_config()
+    for rel, text in mod.signin_files(cfg).items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    (tmp_path / "harness.js").write_text(NODE_HARNESS, encoding="utf-8")
+    r = subprocess.run(["node", str(tmp_path / "harness.js"), str(tmp_path)], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    out = json.loads(r.stdout.strip().splitlines()[-1])
+    assert out["login"] == [302, "https://idp/auth", "example.com", "https://mon.vercel.app/api/auth/callback"]
+    assert out["ok"] == [302, "/checks?a=1", True]
+    assert (out["other"], out["unverified"], out["badnonce"], out["badaud"], out["badstate"]) == (403, 403, 502, 502, 400)
+    assert out["mw_ok"] and out["mw_auth_public"]
+    assert out["mw_page"] == [302, "https://mon.vercel.app/api/auth/login?next=%2Fchecks"]
+    assert out["mw_api"] == 401 and out["mw_forged"] == 302  # forged cookie: back to sign-in

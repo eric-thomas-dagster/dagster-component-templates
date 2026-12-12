@@ -7,7 +7,7 @@ Vercel functions, and they read the Dagster GraphQL API on every load. Nothing i
 |---|---|
 | **Overview** | Ingestion assets, healthy and failing assets, last sync, rows from the latest syncs, run success rate, runs per day, what needs attention, recent syncs and the next scheduled syncs |
 | **Connectors** | Every ingestion asset with its status, its schedule or sensor (running or paused), last sync, rows, success rate and next tick, with a filter |
-| **Asset detail** | Runs and their durations, failures with the root-cause error (the innermost `cause` of the step failure), metadata of the latest materialization, upstream and downstream lineage, and a **Run now** button |
+| **Asset detail** | Runs and their durations, failures with the root-cause error (the innermost `cause` of the step failure), metadata of the latest materialization, upstream and downstream lineage, and a **Run now** button. After Run now, a **live log** streams the run's events (no DEBUG) until it finishes, read through `api/run.js` with the token on the server |
 | **New pipeline** | A wizard over the registry's `assets/ingestion/*` components that is schema-driven and validated. It can also take a short request in plain words, which an agent turns into a proposal. Either way it writes `defs.yaml` and opens a pull request on your repository |
 
 The asset writes a folder (`index.html` plus `api/*.js` Vercel functions) and returns `{output_dir, index_path, files, pages, snapshot}`.

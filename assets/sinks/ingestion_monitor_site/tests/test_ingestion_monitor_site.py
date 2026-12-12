@@ -97,6 +97,11 @@ global.fetch = async (url, opts) => {
     if (q.includes("MonitorRuns")) return reply(200, { data: { runsOrError: { __typename: "Runs", results: FX.runs } } });
     if (q.includes("MonitorAsset(")) return reply(200, { data: { assetOrError: { __typename: "Asset", assetMaterializations: FX.mats } } });
     if (q.includes("MonitorRunErrors")) return reply(200, { data: { logsForRun: { __typename: "EventConnection", events: FX.events } } });
+    if (q.includes("MonitorRunStatus")) return reply(200, { data: { runOrError: { __typename: "Run", status: "STARTED", startTime: 1, endTime: null } } });
+    if (q.includes("MonitorRunLogs")) return reply(200, { data: { logsForRun: { __typename: "EventConnection", cursor: (body.variables.after || "0") + "+2", hasMore: false, events: [
+      { __typename: "ExecutionStepStartEvent", message: "Started execution of step", timestamp: "1700000000000", level: "INFO", stepKey: "raw__hubspot", eventType: "STEP_START" },
+      { __typename: "LogMessageEvent", message: "noisy", timestamp: "1700000000001", level: "DEBUG", stepKey: null, eventType: null },
+      { __typename: "LogMessageEvent", message: "fetched 12 rows", timestamp: "1700000000002", level: "INFO", stepKey: "raw__hubspot", eventType: null }] } } });
     if (q.includes("MonitorLaunch")) return reply(200, { data: { launchRun: { __typename: "LaunchRunSuccess", run: { runId: "abcd1234-0000", status: "QUEUED" } } } });
     return reply(400, { errors: [{ message: "unexpected query" }] });
   }
@@ -272,6 +277,25 @@ def test_run_now_launches_only_monitored_assets_and_needs_same_origin(mod, tmp_p
     assert sel == {"repositoryLocationName": "bot", "repositoryName": "__repository__", "jobName": "__ASSET_JOB",
                    "assetSelection": [{"path": ["raw", "hubspot"]}]}
     assert got["mart"]["code"] == 403 and got["cross"]["code"] == 403 and got["launches"] == 1
+
+
+@needs_node
+def test_run_status_streams_the_log_after_the_cursor(mod, tmp_path):
+    _site(mod, tmp_path, selection={"groups": ["ingestion"]}).write()
+    got = _node(tmp_path / "site", """
+      const run = require("./run.js");
+      (async () => {
+        const first = res(); await run({ method: "GET", headers: {}, query: { run_id: "abcd1234-0000" } }, first);
+        const next = res(); await run({ method: "GET", headers: {}, query: { run_id: "abcd1234-0000", after: first.body.log.cursor } }, next);
+        const bad = res(); await run({ method: "GET", headers: {}, query: { run_id: "abcd1234-0000", after: "x y" } }, bad);
+        out({ first: first.body, next: next.body, bad: bad.code,
+              afters: CALLS.filter((c) => c.body && c.body.query.includes("MonitorRunLogs")).map((c) => c.body.variables.after) });
+      })();""", _fixtures())
+    assert got["first"]["status"] == "STARTED"
+    assert [e["msg"] for e in got["first"]["log"]["events"]] == ["Started execution of step", "fetched 12 rows"]  # DEBUG dropped
+    assert got["first"]["log"]["events"][0]["step"] == "raw__hubspot"
+    assert got["afters"] == [None, "0+2"] and got["next"]["log"]["cursor"] == "0+2+2"
+    assert got["bad"] == 400
 
 
 @needs_node

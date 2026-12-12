@@ -8,7 +8,7 @@ the Dagster GraphQL API on every load.
 |---|---|
 | **Overview** | Checks, passing, failing (and how many of those block), warnings, errored checks (the check itself crashed), pass rate, evaluations per day, what needs attention, checks by type, recent failures and warnings |
 | **Checks** | Every check with its status, its type (row_count, null_check, anomaly_detection and so on), **BLOCKING** or not, severity, observed value and thresholds, and pass rate, with filters |
-| **Check detail** | What it checks and what blocking means for it, the observed value plotted against its thresholds over time, the full evaluation history with each run, every recorded metadata entry, and a **Run now** button |
+| **Check detail** | What it checks and what blocking means for it, the observed value plotted against its thresholds over time, the full evaluation history with each run, every recorded metadata entry, and a **Run now** button. After Run now, a **live log** streams the run's events (no DEBUG) until it finishes, read through `api/run.js` with the token on the server |
 
 The asset writes a folder (`index.html` plus `api/*.js` Vercel functions) and returns `{output_dir, index_path, files, pages, snapshot}`.
 That is the shape `static_site_publish` takes, so publish it with `target: vercel`.

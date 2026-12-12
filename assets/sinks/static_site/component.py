@@ -432,6 +432,18 @@ def _fmt(v: Any) -> str:
 _ISO_DATETIME = re.compile(r"^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$")
 
 
+def _parquet_bytes(df: Any) -> bytes:
+    """A DataFrame as Parquet (pyarrow), for the workbook page's DuckDB."""
+    import io
+    try:
+        import pyarrow  # noqa: F401
+    except ImportError as exc:
+        raise ImportError("site_type workbook writes data.parquet and needs pyarrow: pip install pyarrow") from exc
+    buf = io.BytesIO()
+    df.to_parquet(buf, index=False, compression="zstd")
+    return buf.getvalue()
+
+
 def _records(df: Any) -> List[Dict[str, Any]]:
     if df is None:
         return []
@@ -671,6 +683,43 @@ class DashboardLive(dg.Model):
     statement_timeout_seconds: int = Field(default=15, description="Cancel a query that runs longer than this.")
 
 
+class WorkbookFormula(dg.Model):
+    name: str = Field(description="Column name.")
+    formula: str = Field(description="Sigma-style formula over [Column] references, e.g. DateDiff(\"minute\", [started_at], [ended_at]) "
+                                     "or If([status] = \"FAILURE\", 1, 0). Functions are listed in the README.")
+
+
+class WorkbookChart(dg.Model):
+    kind: Literal["bar", "line", "area", "pie"] = Field(default="bar", description="Chart type.")
+    x: str = Field(description="Column on the x axis (a time column is bucketed by `bucket`).")
+    bucket: Literal["hour", "day", "week", "month", "quarter", "year"] = Field(default="day", description="Period for a time x axis.")
+    value: Optional[str] = Field(default=None, description="Column to aggregate. Unset: count rows.")
+    agg: Literal["count", "count_distinct", "sum", "avg", "min", "max"] = Field(default="count", description="Aggregate of value.")
+    group: Optional[str] = Field(default=None, description="Split into one series per value of this column (top 10).")
+
+
+class WorkbookConfig(dg.Model):
+    columns: Optional[List[str]] = Field(default=None, description="Column order (others follow). All upstream columns are in the data "
+                                                                 "unless listed in exclude.")
+    exclude: Optional[List[str]] = Field(default=None, description="Upstream columns left out of data.parquet (long text, secrets).")
+    hidden: Optional[List[str]] = Field(default=None, description="Columns hidden at first (viewers can show them).")
+    labels: Optional[Dict[str, str]] = Field(default=None, description="Header labels, {column: label}.")
+    formulas: Optional[List[WorkbookFormula]] = Field(default=None, description="Formula columns the workbook starts with; viewers add "
+                                                                                "their own (kept in the URL).")
+    group_by: Optional[List[str]] = Field(default=None, description="Group rows by these columns, in levels with subtotals. A time "
+                                                                    "column takes a period: 'started_at:month' (default day).")
+    summarize: Optional[Dict[str, Literal["count_distinct", "sum", "avg", "min", "max"]]] = Field(
+        default=None, description="Grouped view: aggregate shown for a column, {column: sum}. Row counts always show.")
+    sort_by: Optional[str] = Field(default=None, description="Column to sort rows by.")
+    sort: Literal["asc", "desc"] = Field(default="desc", description="Sort direction.")
+    chart: Optional[WorkbookChart] = Field(default=None, description="A chart above the table, from the same filtered rows.")
+    links: Optional[Dict[str, str]] = Field(default=None, description="Make a column's cells links, {column: URL template}; {name} is that "
+                                                                    "row's value of column name, URL-encoded. http(s) only.")
+    profile: bool = Field(default=True, description="Show a profile strip under the headers (histogram or top values, empty share); "
+                                                    "viewers can toggle it.")
+    max_rows: int = Field(default=5_000_000, description="Refuse more rows than this (the browser holds the data).")
+
+
 class DashboardConfig(dg.Model):
     tiles: List[DashboardTile] = Field(description="The tiles, laid out left to right in a 4-column grid.")
     filters: Optional[List[DashboardFilter]] = Field(default=None, description="Filter bar: each applies to every tile.")
@@ -691,10 +740,12 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
     """Build a static website (blog, directory, landing page, changelog or map) from data with a fixed, styled template."""
 
     asset_name: str = Field(description="Name of the asset this component creates.")
-    site_type: Literal["blog", "directory", "landing", "changelog", "map", "chat", "dashboard"] = Field(
+    site_type: Literal["blog", "directory", "landing", "changelog", "map", "chat", "dashboard", "workbook"] = Field(
         description="blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS), "
                     "map (Leaflet), chat (a chat page whose api/ask function launches a Dagster run per question; host on Vercel) "
-                    "or dashboard (tiles, a filter bar and cross-filtering over the upstream rows, all in the browser).")
+                    "dashboard (tiles, a filter bar and cross-filtering over the upstream rows, all in the browser) or workbook "
+                    "(a Sigma-style spreadsheet over the rows: formula columns, grouping with subtotals, filters, a chart; SQL runs in "
+                    "the browser with DuckDB over data.parquet).")
     output_dir: str = Field(description="Folder to write the site into (index.html, pages, feed.xml, sitemap.xml, data.json).")
     upstream_asset_key: Optional[Union[str, List[str]]] = Field(
         default=None, description="DataFrame (or list of dicts) with one row per post / item / change / point.")
@@ -703,6 +754,7 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                                   "points, or intro text. Shapes are in the README.")
     chat: Optional[ChatConfig] = Field(default=None, description="site_type chat: the Dagster run each question launches.")
     dashboard: Optional[DashboardConfig] = Field(default=None, description="site_type dashboard: tiles, filters and the time column.")
+    workbook: Optional[WorkbookConfig] = Field(default=None, description="site_type workbook: starting columns, formulas, grouping and chart.")
     columns: Optional[Dict[str, str]] = Field(
         default=None, description="Map page fields to your column names, e.g. {title: name, image: photo_url, lat: latitude}. "
                                   "Fields: title, subtitle, summary, body, image, url, date, author, tags, badge, score, slug, lat, lon, color, version, type, text.")
@@ -788,6 +840,16 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                     raise ValueError("chat backend dagster needs graphql_url, location_name and asset_key")
                 if not re.match(r"^https?://", ch.graphql_url):
                     raise ValueError("chat.graphql_url must be an http(s) URL")
+        elif self.site_type == "workbook":
+            if not self.upstream_asset_key:
+                raise ValueError("site_type workbook needs upstream_asset_key (the rows it opens)")
+            wb = self.workbook or WorkbookConfig()
+            names = [f.name for f in wb.formulas or []]
+            if len(set(names)) != len(names):
+                raise ValueError("workbook.formulas: names must be unique")
+            for lc, tpl in (wb.links or {}).items():
+                if not re.match(r"^https?://", str(tpl)):
+                    raise ValueError(f"workbook.links.{lc} must be an http(s) URL template")
         elif self.site_type == "dashboard":
             db = self.dashboard
             if not db or not db.tiles:
@@ -979,7 +1041,7 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                     now: Optional[_dt.datetime] = None) -> Dict[str, Any]:
         """{pages: [(path, context)], data, posts}: everything to render, without touching disk."""
         doc = parse_document(content)
-        recs = _records(rows)[: self.max_items] if self.site_type != "dashboard" else []
+        recs = _records(rows)[: self.max_items] if self.site_type not in ("dashboard", "workbook") else []
         now = now or self._now()
         common = {"site": self.site(doc), "generated_at": f"{now:%b} {now.day}, {now.year}",
                   "intro": doc.get("intro") or self.intro, **self.style()}
@@ -987,6 +1049,7 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         pages: List[Any] = []
         data: Dict[str, Any] = {"site_type": self.site_type, "generated_at": now.isoformat()}
         posts: List[Dict[str, Any]] = []
+        binary: Dict[str, bytes] = {}
 
         if self.site_type == "blog":
             taken: set = set()
@@ -1055,6 +1118,11 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                                                   "charts": bool(ch.backend == "direct" and ch.direct.charts),
                                                   "share": bool(ch.backend == "direct" and ch.direct.share_links)},
                                          "chart_js": CHART_HELPERS_JS if (ch.backend == "direct" and ch.direct.charts) else ""}))
+        elif self.site_type == "workbook":
+            cfg, frame = self._workbook(rows)
+            pages.append(("index.html", {**common, "kind": "workbook", "page": page, "root": "", "workbook": cfg, "workbook_js": WORKBOOK_JS}))
+            data["workbook"] = {"rows": len(frame), "columns": list(map(str, frame.columns)), "data": "data.parquet"}
+            binary["data.parquet"] = _parquet_bytes(frame)
         elif self.site_type == "dashboard":
             cfg, payload = self._dashboard(rows)
             pages.append(("index.html", {**common, "kind": "dashboard", "page": page, "root": "", "dashboard": cfg,
@@ -1065,7 +1133,7 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             points = [p for p in (self._point(r) for r in recs + doc_points) if p]
             pages.append(("index.html", {**common, "kind": "map", "page": page, "points": points, "root": ""}))
             data["points"] = points
-        return {"pages": pages, "data": data, "posts": posts}
+        return {"pages": pages, "data": data, "posts": posts, "binary": binary}
 
     def feed_xml(self, built: Dict[str, Any]) -> Optional[str]:
         """RSS 2.0 for blog posts or changelog entries (absolute links need base_url)."""
@@ -1134,6 +1202,10 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         if self.site_type == "dashboard" and self.dashboard.live:
             for rel, text in self.dashboard_live_files().items():
                 put(rel, text)
+        for rel, blob in (built.get("binary") or {}).items():
+            with open(os.path.join(self.output_dir, *rel.split("/")), "wb") as f:
+                f.write(blob)
+            files.append(rel)
         if self.site_type == "blog" and self.keep_posts:
             put("posts.json", json.dumps(built["posts"], indent=2, default=str))
         return {"output_dir": os.path.abspath(self.output_dir), "index_path": os.path.abspath(os.path.join(self.output_dir, "index.html")),
@@ -1225,6 +1297,49 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         if lv.dialect == "postgres":  # the others need nothing beyond Node's fetch and crypto
             files["package.json"] = json.dumps({"name": "static-site-dashboard", "private": True, "dependencies": {"pg": "^8.13.0"}}, indent=2) + "\n"
         return files
+
+    def _workbook(self, rows: Any) -> Tuple[Dict[str, Any], Any]:
+        """(config for the page, the DataFrame written to data.parquet). Times become naive UTC; lists and dicts become JSON text."""
+        import pandas as pd
+        wb = self.workbook or WorkbookConfig()
+        df = rows if isinstance(rows, pd.DataFrame) else pd.DataFrame(_records(rows))
+        df = df.drop(columns=[c for c in (wb.exclude or []) if c in df.columns]).copy()
+        df.columns = [str(c) for c in df.columns]
+        if len(df) > wb.max_rows:
+            raise ValueError(f"workbook: {len(df):,} rows is more than max_rows={wb.max_rows:,}. Aggregate upstream or raise max_rows.")
+        for c in df.columns:
+            sr = df[c]
+            if pd.api.types.is_datetime64_any_dtype(sr):
+                if getattr(sr.dt, "tz", None) is not None:
+                    df[c] = sr.dt.tz_convert("UTC").dt.tz_localize(None)
+            elif sr.dtype == object:
+                sample = sr.dropna().head(200)
+                if len(sample) and sample.map(lambda v: isinstance(v, (list, dict, tuple))).any():
+                    df[c] = sr.map(lambda v: None if v is None or (isinstance(v, float) and v != v) else
+                                   (json.dumps(v, default=str) if isinstance(v, (list, dict, tuple)) else str(v)))
+                elif len(sample) and not sample.map(lambda v: isinstance(v, str)).all():
+                    df[c] = sr.map(lambda v: None if v is None or (isinstance(v, float) and v != v) else str(v))
+        formulas = {f.name: f.formula for f in wb.formulas or []}
+        known = set(df.columns) | set(formulas)
+        clash = sorted(set(formulas) & set(df.columns))
+        if clash:
+            raise ValueError(f"workbook.formulas: {clash} already exist as columns; pick other names")
+        for name, f in formulas.items():
+            missing = sorted({r for r in re.findall(r"\[([^\]]+)\]", f)} - known)
+            if missing:
+                raise ValueError(f"workbook formula {name!r} uses {missing}, which aren't columns; columns are {sorted(df.columns)}")
+        refs = list(wb.columns or []) + list(wb.hidden or []) + list(wb.labels or {}) + list(wb.summarize or {}) + \
+            [g.split(":")[0] for g in wb.group_by or []] + ([wb.sort_by] if wb.sort_by else []) + list(wb.links or {}) + \
+            [r for t in (wb.links or {}).values() for r in re.findall(r"\{([^{}]+)\}", t)]
+        if wb.chart:
+            refs += [c for c in (wb.chart.x, wb.chart.value, wb.chart.group) if c]
+        missing = sorted(set(refs) - known)
+        if missing:
+            raise ValueError(f"workbook: {missing} aren't columns or formulas; columns are {sorted(df.columns)}")
+        cfg = wb.model_dump(exclude_none=True)
+        cfg.pop("exclude", None); cfg.pop("max_rows", None)
+        cfg["rows"] = len(df)
+        return cfg, df
 
     def _dashboard(self, rows: Any) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         """(config for the page, {columns, types, rows}): only the columns the tiles and filters use, times as ISO UTC strings."""
@@ -1611,6 +1726,13 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
     <div class="plist">{% for p in points %}<div class="pitem" data-i="{{ loop.index0 }}"><h3><span class="dot" style="background:{{ p.color or 'var(--accent)' }}"></span>{{ p.title }}</h3>{% if p.subtitle %}<p>{{ p.subtitle }}</p>{% endif %}</div>{% endfor %}</div>
   </div>
   <script type="application/json" id="points">{{ points|json }}</script>
+</div>
+{% elif kind == "workbook" %}
+<div class="dashwrap wbwrap">
+  <div class="page-head">{% if site.tagline %}<div class="eyebrow">{{ site.tagline }}</div>{% endif %}<h1>{{ page.title or site.title }}</h1>{% if intro %}<div class="lede">{{ intro|rich }}</div>{% endif %}</div>
+  <div id="wb"></div>
+  <script type="application/json" id="wbcfg">{{ workbook|json }}</script>
+  <script>{{ workbook_js|safe }}</script>
 </div>
 {% elif kind == "dashboard" %}
 <div class="dashwrap">
@@ -4866,3 +4988,1105 @@ def dashboard_preview_assets() -> Dict[str, str]:
             "dashboard_defaults.json": json.dumps({"config": defaults(DashboardConfig, ("tiles", "filters", "live")),
                                                    "tile": defaults(DashboardTile), "filter": defaults(DashboardFilter)},
                                                   indent=2, sort_keys=True) + "\n"}
+
+
+WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one dataset. The rows ship as data.parquet next to the page and every
+// view (formula columns, filters, grouping with subtotals, sorting, the chart) is a SQL query run in the browser by DuckDB-WASM.
+// The whole view lives in the URL (#v=...), so a link is a saved analysis. Nothing is written anywhere.
+(function () {
+  "use strict";
+  var CFG = JSON.parse(document.getElementById("wbcfg").textContent || "{}");
+  var root = document.getElementById("wb");
+  var DUCKDB = "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.32.0/+esm";
+  var CHARTJS = "https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js";
+  var ROWH = 30, BLOCK = 200, MAXH = 9000000, PALETTE = ["#4f46e5", "#e4572e", "#17a398", "#d4a72c", "#8e5bd8", "#2f80ed", "#e86fa6", "#6c8d2f", "#c06c3e", "#5f6b7a"];
+  var UNITS = ["second", "minute", "hour", "day", "week", "month", "quarter", "year"];
+  var conn = null, BASE = [], TYPES = {}, SQL = {}, ERR = {}, epoch = 0, chart = null;
+
+  // ------------------------------------------------------------------ state (all of it in the URL)
+  function initial() {
+    return {
+      f: (CFG.formulas || []).map(function (x) { return {n: x.name, x: x.formula}; }),
+      o: (CFG.columns || []).slice(), h: (CFG.hidden || []).slice(), r: Object.assign({}, CFG.labels || {}),
+      q: {}, g: (CFG.group_by || []).slice(), a: Object.assign({}, CFG.summarize || {}),
+      s: CFG.sort_by ? {c: CFG.sort_by, d: CFG.sort !== "asc"} : null,
+      c: CFG.chart ? {k: CFG.chart.kind || "bar", x: CFG.chart.x, b: CFG.chart.bucket || "day", y: CFG.chart.value || "", a: CFG.chart.agg || "count", g: CFG.chart.group || ""} : null,
+      x: {prof: CFG.profile !== false}
+    };
+  }
+  function fromHash() {
+    var m = /[#&]v=([^&]+)/.exec(location.hash);
+    if (!m) return null;
+    try { return JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(m[1]).replace(/-/g, "+").replace(/_/g, "/"))))); } catch (e) { return null; }
+  }
+  var S = Object.assign(initial(), fromHash() || {});
+  function save() {
+    var v = btoa(unescape(encodeURIComponent(JSON.stringify(S)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    history.replaceState(null, "", location.pathname + location.search + "#v=" + v);
+  }
+
+  // ------------------------------------------------------------------ helpers
+  function el(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
+  function esc(v) { return String(v).replace(/[&<>"']/g, function (c) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]; }); }
+  function qi(n) { return '"' + String(n).replace(/"/g, '""') + '"'; }
+  function ql(v) { return "'" + String(v).replace(/'/g, "''") + "'"; }
+  function kindOf(t) {
+    t = String(t || "").toUpperCase();
+    if (/^(TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT|UTINYINT|USMALLINT|UINTEGER|UBIGINT|UHUGEINT|FLOAT|DOUBLE|REAL|DECIMAL)/.test(t)) return "num";
+    if (/^(TIMESTAMP|DATE)/.test(t)) return "time";
+    if (t === "BOOLEAN") return "bool";
+    return "text";
+  }
+  function K(c) { return kindOf(TYPES[c]); }
+  function label(c) { return S.r[c] || c; }
+  function num(v) { return typeof v === "bigint" ? Number(v) : v; }
+  function fmtTime(ms, unit) {
+    var d = new Date(ms); if (isNaN(d)) return "";
+    var iso = d.toISOString();
+    if (unit === "year") return iso.slice(0, 4);
+    if (unit === "month" || unit === "quarter") return iso.slice(0, 7);
+    if (unit === "day" || unit === "week") return iso.slice(0, 10);
+    return iso.slice(11, 19) === "00:00:00" ? iso.slice(0, 10) : iso.slice(0, 16).replace("T", " ");
+  }
+  function fmt(v, kind, unit) {
+    if (v === null || v === undefined) return '<span class="wbnull">∅</span>';
+    v = num(v);
+    if (kind === "time") return esc(fmtTime(v, unit));
+    if (typeof v === "number") return esc(Number.isInteger(v) ? v.toLocaleString() : v.toLocaleString(undefined, {maximumFractionDigits: 2}));
+    if (typeof v === "boolean") return v ? "true" : "false";
+    return esc(v);
+  }
+  function plain(v, kind, unit) { v = num(v); return v == null ? "" : kind === "time" ? fmtTime(v, unit) : String(v); }
+  function query(sql) {
+    return conn.query(sql).then(function (t) { return t.toArray().map(function (r) { return r.toJSON(); }); });
+  }
+
+  // ------------------------------------------------------------------ formulas: Sigma-style syntax compiled to DuckDB SQL
+  var FN = {
+    if: function (a) {
+      if (a.length < 2) throw new Error("If(condition, then, [condition, then, ...] else)");
+      var out = "CASE", i = 0;
+      for (; i + 1 < a.length; i += 2) out += " WHEN " + a[i] + " THEN " + a[i + 1];
+      return out + (i < a.length ? " ELSE " + a[i] : "") + " END";
+    },
+    coalesce: function (a) { return "COALESCE(" + a.join(", ") + ")"; }, zn: function (a) { return "COALESCE(" + a[0] + ", 0)"; },
+    isnull: function (a) { return "(" + a[0] + " IS NULL)"; }, isnotnull: function (a) { return "(" + a[0] + " IS NOT NULL)"; },
+    round: function (a) { return "ROUND(" + a[0] + ", " + (a[1] || "0") + ")"; },
+    abs: 1, floor: 1, ceiling: "CEIL", sqrt: 1, power: 2, ln: 1, log10: 1, exp: 1, sign: 1,
+    mod: function (a) { return "(" + a[0] + " % " + a[1] + ")"; },
+    least: "*", greatest: "*",
+    lower: 1, upper: 1, trim: 1, len: "LENGTH", left: 2, right: 2, replace: 3, concat: "*",
+    mid: function (a) { return "SUBSTRING(" + a[0] + ", " + a[1] + (a[2] ? ", " + a[2] : "") + ")"; },
+    contains: function (a) { return "CONTAINS(CAST(" + a[0] + " AS VARCHAR), " + a[1] + ")"; },
+    startswith: function (a) { return "STARTS_WITH(CAST(" + a[0] + " AS VARCHAR), " + a[1] + ")"; },
+    endswith: function (a) { return "SUFFIX(CAST(" + a[0] + " AS VARCHAR), " + a[1] + ")"; },
+    splitpart: function (a) { return "SPLIT_PART(" + a[0] + ", " + a[1] + ", " + a[2] + ")"; },
+    regexpmatch: function (a) { return "REGEXP_MATCHES(CAST(" + a[0] + " AS VARCHAR), " + a[1] + ")"; },
+    regexpextract: function (a) { return "REGEXP_EXTRACT(CAST(" + a[0] + " AS VARCHAR), " + a[1] + (a[2] ? ", " + a[2] : "") + ")"; },
+    text: function (a) { return "CAST(" + a[0] + " AS VARCHAR)"; },
+    number: function (a) { return "TRY_CAST(" + a[0] + " AS DOUBLE)"; },
+    date: function (a) { return "TRY_CAST(" + a[0] + " AS TIMESTAMP)"; },
+    datediff: function (a, raw) { return "DATE_DIFF(" + unit(raw[0]) + ", " + a[1] + ", " + a[2] + ")"; },
+    datetrunc: function (a, raw) { return "DATE_TRUNC(" + unit(raw[0]) + ", " + a[1] + ")"; },
+    dateadd: function (a, raw) { return "(" + a[2] + " + (" + a[1] + ") * INTERVAL 1 " + JSON.parse(unit(raw[0]).replace(/'/g, '"')) + ")"; },
+    datepart: function (a, raw) { return "DATE_PART(" + unit(raw[0]) + ", " + a[1] + ")"; },
+    year: "YEAR", quarter: "QUARTER", month: "MONTH", day: "DAY", hour: "HOUR", minute: "MINUTE",
+    weekday: "ISODOW", dayname: "DAYNAME", monthname: "MONTHNAME",
+    now: function () { return "CAST(NOW() AS TIMESTAMP)"; }, today: function () { return "CURRENT_DATE"; }
+  };
+  function unit(tok) {
+    var u = tok && tok.t === "str" ? tok.v.toLowerCase().replace(/s$/, "") : null;
+    if (UNITS.indexOf(u) < 0) throw new Error('the first argument is a unit in quotes: "' + UNITS.join('", "') + '"');
+    return ql(u);
+  }
+  function tokenize(src) {
+    var out = [], i = 0, m;
+    var re = {ws: /^\s+/, num: /^\d+(\.\d+)?/, str: /^"((?:[^"]|"")*)"|^'((?:[^']|'')*)'/, col: /^\[([^\]]+)\]/, id: /^[A-Za-z_][A-Za-z0-9_]*/,
+              op: /^(<=|>=|!=|<>|=|<|>|\+|-|\*|\/|%|&|\(|\)|,)/};
+    while (i < src.length) {
+      var rest = src.slice(i);
+      if ((m = re.ws.exec(rest))) { i += m[0].length; continue; }
+      if ((m = re.num.exec(rest))) out.push({t: "num", v: m[0]});
+      else if ((m = re.str.exec(rest))) out.push({t: "str", v: m[1] != null ? m[1].replace(/""/g, '"') : m[2].replace(/''/g, "'")});
+      else if ((m = re.col.exec(rest))) out.push({t: "col", v: m[1]});
+      else if ((m = re.id.exec(rest))) out.push({t: "id", v: m[0]});
+      else if ((m = re.op.exec(rest))) out.push({t: "op", v: m[0]});
+      else throw new Error("can't read " + JSON.stringify(rest.slice(0, 12)));
+      i += m[0].length;
+    }
+    return out;
+  }
+  // compile(src, resolve): resolve(name) gives the SQL for a [column] reference.
+  function compile(src, resolve) {
+    var t = tokenize(src), p = 0;
+    function peek(v) { return t[p] && (v === undefined || (t[p].t === "op" || t[p].t === "id") && t[p].v.toLowerCase() === v); }
+    function eat(v) { if (!peek(v)) throw new Error("expected " + v + (t[p] ? " before " + JSON.stringify(t[p].v) : " at the end")); p++; }
+    function orE() { var l = andE(); while (peek("or")) { p++; l = "(" + l + " OR " + andE() + ")"; } return l; }
+    function andE() { var l = notE(); while (peek("and")) { p++; l = "(" + l + " AND " + notE() + ")"; } return l; }
+    function notE() { if (peek("not")) { p++; return "(NOT " + notE() + ")"; } return cmpE(); }
+    function cmpE() {
+      var l = catE();
+      while (t[p] && t[p].t === "op" && /^(=|!=|<>|<|>|<=|>=)$/.test(t[p].v)) { var o = t[p++].v; l = "(" + l + " " + (o === "!=" ? "<>" : o) + " " + catE() + ")"; }
+      return l;
+    }
+    function catE() { var l = addE(); while (peek("&")) { p++; l = "CONCAT(" + l + ", " + addE() + ")"; } return l; }
+    function addE() { var l = mulE(); while (peek("+") || peek("-")) { var o = t[p++].v; l = "(" + l + " " + o + " " + mulE() + ")"; } return l; }
+    function mulE() {
+      var l = unE();
+      while (peek("*") || peek("/") || peek("%")) { var o = t[p++].v; var r = unE(); l = o === "/" ? "(CAST(" + l + " AS DOUBLE) / NULLIF(" + r + ", 0))" : "(" + l + " " + o + " " + r + ")"; }
+      return l;
+    }
+    function unE() { if (peek("-")) { p++; return "(-" + unE() + ")"; } return prim(); }
+    function prim() {
+      var k = t[p];
+      if (!k) throw new Error("the formula ends too soon");
+      p++;
+      if (k.t === "num") return k.v;
+      if (k.t === "str") return ql(k.v);
+      if (k.t === "col") return resolve(k.v);
+      if (k.t === "op" && k.v === "(") { var e = orE(); eat(")"); return "(" + e + ")"; }
+      if (k.t === "id") {
+        var name = k.v.toLowerCase();
+        if (name === "true" || name === "false") return name.toUpperCase();
+        if (name === "null") return "NULL";
+        if (!peek("(")) throw new Error("unknown name " + k.v + " (columns go in [brackets])");
+        p++;
+        var args = [], raw = [];
+        if (!peek(")")) { do { raw.push(t[p]); args.push(orE()); } while (peek(",") && ++p); }
+        eat(")");
+        var f = FN[name];
+        if (f === undefined) throw new Error("unknown function " + k.v + "()");
+        if (typeof f === "function") return f(args, raw);
+        var sqlName = typeof f === "string" && f !== "*" ? f : name.toUpperCase();
+        if (typeof f === "number" && args.length !== f) throw new Error(k.v + "() takes " + f + " argument" + (f > 1 ? "s" : ""));
+        return sqlName + "(" + args.join(", ") + ")";
+      }
+      throw new Error("unexpected " + JSON.stringify(k.v));
+    }
+    var out = orE();
+    if (p < t.length) throw new Error("unexpected " + JSON.stringify(t[p].v));
+    return out;
+  }
+  // SQL for every formula column (references to other formulas are inlined), and an error per broken one.
+  function compileAll() {
+    SQL = {}; ERR = {};
+    var byName = {}; S.f.forEach(function (f) { byName[f.n] = f; });
+    var baseNames = BASE.map(function (c) { return c.name; });
+    function sqlOf(name, seen) {
+      if (SQL[name]) return SQL[name];
+      if (ERR[name]) throw new Error("[" + name + "] has an error");
+      if (seen.indexOf(name) >= 0) throw new Error("[" + name + "] refers to itself");
+      var src = compile(byName[name].x, function (ref) {
+        if (byName[ref]) return "(" + sqlOf(ref, seen.concat([name])) + ")";
+        if (baseNames.indexOf(ref) >= 0) return qi(ref);
+        throw new Error("no column [" + ref + "]");
+      });
+      return (SQL[name] = src);
+    }
+    S.f.forEach(function (f) { try { sqlOf(f.n, []); } catch (e) { ERR[f.n] = e.message; } });
+  }
+  function okFormulas() { return S.f.filter(function (f) { return SQL[f.n] && !ERR[f.n]; }); }
+  function src() {
+    var sel = BASE.map(function (c) { return qi(c.name); }).concat(okFormulas().map(function (f) { return "(" + SQL[f.n] + ") AS " + qi(f.n); }));
+    return "WITH d AS (SELECT " + sel.join(", ") + " FROM base) ";
+  }
+  // Column types, including formulas; a formula DuckDB rejects gets its error shown and is left out.
+  function describe() {
+    compileAll();
+    return query("DESCRIBE " + src() + "SELECT * FROM d").catch(function () {
+      return S.f.reduce(function (pr, f) {
+        return pr.then(function () {
+          if (!SQL[f.n]) return;
+          // SQL[f.n] already has other formulas inlined, so each one is checked against the base columns alone
+          return query("DESCRIBE SELECT (" + SQL[f.n] + ") AS x FROM base").catch(function (e) { ERR[f.n] = cleanErr(e); delete SQL[f.n]; });
+        });
+      }, Promise.resolve()).then(function () { return query("DESCRIBE " + src() + "SELECT * FROM d"); });
+    }).then(function (rows) {
+      TYPES = {}; rows.forEach(function (r) { TYPES[r.column_name] = r.column_type; });
+    });
+  }
+  function cleanErr(e) { return String(e && e.message || e).replace(/^.*?Error: /, "").split("\n")[0].slice(0, 220); }
+
+  // ------------------------------------------------------------------ columns, filters, output expressions
+  function allCols() { return BASE.map(function (c) { return c.name; }).concat(okFormulas().map(function (f) { return f.n; })); }
+  function visible() {
+    var all = allCols(), order = S.o.filter(function (c) { return all.indexOf(c) >= 0; });
+    all.forEach(function (c) { if (order.indexOf(c) < 0) order.push(c); });
+    return order.filter(function (c) { return S.h.indexOf(c) < 0; });
+  }
+  function out(c) {  // a column as JS-friendly output: times as epoch ms, exotic types as text
+    var t = String(TYPES[c] || "").toUpperCase(), k = kindOf(t);
+    if (k === "time") return "epoch_ms(CAST(" + qi(c) + " AS TIMESTAMP))";
+    if (/^(DECIMAL|HUGEINT|UHUGEINT|UBIGINT)/.test(t)) return "CAST(" + qi(c) + " AS DOUBLE)";
+    if (k === "text" && t !== "VARCHAR") return "CAST(" + qi(c) + " AS VARCHAR)";
+    return qi(c);
+  }
+  function cond(c, f) {
+    var col = qi(c);
+    if (!f) return null;
+    if (f.v && f.v.length) {
+      var hasNull = f.v.indexOf(null) >= 0, vals = f.v.filter(function (v) { return v !== null; });
+      var parts = []; if (vals.length) parts.push("CAST(" + col + " AS VARCHAR) IN (" + vals.map(ql).join(", ") + ")"); if (hasNull) parts.push(col + " IS NULL");
+      return "(" + parts.join(" OR ") + ")";
+    }
+    var p = [];
+    if (f.lo !== undefined && f.lo !== "") p.push(col + " >= " + Number(f.lo));
+    if (f.hi !== undefined && f.hi !== "") p.push(col + " <= " + Number(f.hi));
+    if (f.from) p.push("CAST(" + col + " AS TIMESTAMP) >= CAST(" + ql(f.from) + " AS TIMESTAMP)");
+    if (f.to) p.push("CAST(" + col + " AS TIMESTAMP) < CAST(" + ql(f.to) + " AS TIMESTAMP) + INTERVAL 1 DAY");
+    if (f.s) p.push("CONTAINS(LOWER(CAST(" + col + " AS VARCHAR)), " + ql(String(f.s).toLowerCase()) + ")");
+    return p.length ? "(" + p.join(" AND ") + ")" : null;
+  }
+  function where(skip, extra) {
+    var all = allCols(), c = Object.keys(S.q).filter(function (k) { return k !== skip && all.indexOf(k) >= 0; }).map(function (k) { return cond(k, S.q[k]); }).filter(Boolean);
+    return (extra || []).concat(c).length ? " WHERE " + (extra || []).concat(c).join(" AND ") : "";
+  }
+  function orderBy() {
+    if (!S.s || allCols().indexOf(S.s.c) < 0) return "";
+    return " ORDER BY " + qi(S.s.c) + (S.s.d ? " DESC" : " ASC") + " NULLS LAST";
+  }
+  function groups() {  // [{c, b, expr}] from S.g ("col" or "col:month")
+    var all = allCols();
+    return S.g.map(function (g) {
+      var parts = String(g).split(":"), c = parts[0], b = parts[1] || "day";
+      if (all.indexOf(c) < 0) return null;
+      var time = K(c) === "time";
+      return {c: c, b: time ? b : null, key: g, expr: time ? "DATE_TRUNC(" + ql(b) + ", CAST(" + qi(c) + " AS TIMESTAMP))" : qi(c)};
+    }).filter(Boolean);
+  }
+  function aggSql(c, a) {
+    var col = qi(c);
+    return {count_distinct: "COUNT(DISTINCT " + col + ")", sum: "SUM(" + col + ")", avg: "AVG(" + col + ")", min: "MIN(" + col + ")", max: "MAX(" + col + ")"}[a];
+  }
+  function aggOut(c, a) {  // aggregate expression as JS-friendly output
+    var e = aggSql(c, a), k = K(c);
+    if ((a === "min" || a === "max") && k === "time") return "epoch_ms(CAST(" + e + " AS TIMESTAMP))";
+    if (a === "min" || a === "max") return k === "num" ? "CAST(" + e + " AS DOUBLE)" : "CAST(" + e + " AS VARCHAR)";
+    return "CAST(" + e + " AS DOUBLE)";
+  }
+  function groupKeyCond(g, v) {
+    if (v === null || v === undefined) return g.expr + " IS NULL";
+    if (g.b) return "epoch_ms(" + g.expr + ") = " + Number(num(v));
+    return "CAST(" + g.expr + " AS VARCHAR) = " + ql(String(num(v)));
+  }
+
+  // ------------------------------------------------------------------ layout
+  var css = el("style", null, [
+    ".wbbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}",
+    ".wbbtn{border:1px solid var(--border);background:var(--card,var(--bg));color:var(--text);border-radius:8px;padding:6px 10px;font:inherit;font-size:13px;cursor:pointer}",
+    ".wbbtn:hover{border-color:var(--accent)}.wbbtn.on{border-color:var(--accent);color:var(--accent)}",
+    ".wbchip{display:inline-flex;align-items:center;gap:6px;background:color-mix(in srgb,var(--accent) 10%,transparent);color:var(--text);border-radius:999px;padding:4px 6px 4px 10px;font-size:12.5px;cursor:pointer}",
+    ".wbchip b{font-weight:600}.wbchip i{font-style:normal;opacity:.6;padding:0 4px;border-radius:50%}.wbchip i:hover{opacity:1;background:var(--border)}",
+    ".wbmeta{margin-left:auto;color:var(--muted);font-size:12.5px;white-space:nowrap}",
+    ".wberr{background:#fde8e8;color:#9b1c1c;border-radius:8px;padding:8px 12px;margin:0 0 10px;font-size:13px}",
+    ".wbgrid{position:relative;overflow:auto;height:min(68vh,720px);border:1px solid var(--border);border-radius:10px;background:var(--card,var(--bg))}",
+    ".wbgrid table{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:13px;min-width:100%}",
+    ".wbgrid th{position:sticky;top:0;z-index:2;background:var(--card,var(--bg));text-align:left;font-weight:600;padding:0;border-bottom:1px solid var(--border);border-right:1px solid var(--border);height:34px}",
+    ".wbgrid th .wbh{display:flex;align-items:center;gap:4px;padding:0 8px;height:34px;cursor:pointer;white-space:nowrap;overflow:hidden}",
+    ".wbgrid th .wbh span{overflow:hidden;text-overflow:ellipsis;flex:1}.wbgrid th .wbh em{font-style:normal;color:var(--muted);font-size:11px}",
+    ".wbgrid th.fx .wbh span:before{content:'ƒ ';color:var(--accent)}.wbgrid th.bad .wbh{color:#c0392b}",
+    ".wbgrid td{padding:0 8px;height:" + (ROWH - 1) + "px;border-bottom:1px solid color-mix(in srgb,var(--border) 60%,transparent);border-right:1px solid color-mix(in srgb,var(--border) 60%,transparent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+    ".wbgrid td.n{text-align:right;font-variant-numeric:tabular-nums}.wbgrid td.rn,.wbgrid th.rn{color:var(--muted);text-align:right;width:56px;font-size:11.5px;position:sticky;left:0;background:var(--card,var(--bg));z-index:1}",
+    ".wbgrid th.rn{z-index:3}.wbgrid tr.sp td{border:0;padding:0}.wbnull{color:var(--muted);opacity:.6}",
+    ".wbgrid tr.g td{font-weight:600;background:color-mix(in srgb,var(--accent) 5%,transparent);cursor:pointer}.wbgrid tr.g.l1 td{background:color-mix(in srgb,var(--accent) 3%,transparent)}",
+    ".wbgrid tr.tot td{font-weight:700;background:color-mix(in srgb,var(--accent) 9%,transparent)}",
+    ".wbgrid .tw{display:inline-block;width:14px;color:var(--muted)}.wbgrid a{color:var(--accent);text-decoration:none}.wbgrid a:hover{text-decoration:underline}",
+    ".wbgrid tr.more td{color:var(--muted);font-style:italic}",
+    ".wbpop{position:absolute;z-index:50;background:var(--card,var(--bg));color:var(--text);border:1px solid var(--border);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.18);padding:6px;min-width:200px;font-size:13px}",
+    ".wbpop button.it{display:block;width:100%;text-align:left;border:0;background:none;color:inherit;font:inherit;padding:7px 10px;border-radius:6px;cursor:pointer}",
+    ".wbpop button.it:hover{background:color-mix(in srgb,var(--accent) 10%,transparent)}.wbpop hr{border:0;border-top:1px solid var(--border);margin:4px 0}",
+    ".wbpop .sub{color:var(--muted);font-size:11.5px;padding:4px 10px 2px;text-transform:uppercase;letter-spacing:.04em}",
+    ".wbpop input[type=text],.wbpop input[type=number],.wbpop input[type=date],.wbpop textarea,.wbpop select{width:100%;box-sizing:border-box;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text);font:inherit;padding:6px 8px;margin:3px 0}",
+    ".wbpop textarea{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;min-height:70px}",
+    ".wbpop .vals{max-height:240px;overflow:auto;margin:4px 0}.wbpop .vals label{display:flex;gap:8px;align-items:center;padding:3px 6px;cursor:pointer}.wbpop .vals label span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wbpop .vals em{font-style:normal;color:var(--muted);font-size:11.5px}",
+    ".wbpop .row{display:flex;gap:6px;justify-content:flex-end;margin-top:6px}.wbpop .msg{font-size:12px;color:var(--muted);margin:4px 2px}.wbpop .msg.bad{color:#c0392b}",
+    ".wbpop .help{font-size:11.5px;color:var(--muted);line-height:1.5;margin:4px 2px;max-width:420px}",
+    ".wbchart{border:1px solid var(--border);border-radius:10px;background:var(--card,var(--bg));padding:10px 12px;margin:0 0 10px}",
+    ".wbchart .ctl{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12.5px;color:var(--muted);margin-bottom:6px}.wbchart select{border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text);font:inherit;padding:3px 6px}",
+    ".wbchart .cv{position:relative;height:260px}",
+    ".wbload{padding:60px 20px;text-align:center;color:var(--muted)}",
+    ".wbgrid tr.prof th{top:34px;height:auto;cursor:pointer;font-weight:400;vertical-align:top;background:color-mix(in srgb,var(--accent) 3%,var(--card,var(--bg)))}.wbgrid tr.prof th:hover{background:color-mix(in srgb,var(--accent) 8%,var(--card,var(--bg)))}",
+    ".wbgrid .pc{padding:5px 8px 6px;min-height:40px}.psv rect{fill:var(--accent);opacity:.75}.wbgrid .pl,.wbpop .pl{font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.4}",
+    ".wbgrid .pe{color:#b7791f}.wbgrid .pbar{display:flex;height:8px;border-radius:4px;overflow:hidden;background:var(--border);margin:6px 0 4px}.wbgrid .pbar span{display:block;height:100%}",
+    ".wbpop .pbig{margin:6px 0}.wbpop .pbig .pl{display:flex;justify-content:space-between}.wbpop .pst{width:100%;border-collapse:collapse;font-size:12.5px;margin:4px 0}.wbpop .pst td{padding:3px 4px;border-bottom:1px solid var(--border)}.wbpop .pst td:last-child{text-align:right;font-variant-numeric:tabular-nums}",
+    ".wbpop .ptop button{position:relative;display:flex;justify-content:space-between;gap:8px;width:100%;border:0;background:none;color:inherit;font:inherit;font-size:12.5px;padding:4px 6px;border-radius:5px;cursor:pointer;text-align:left;overflow:hidden}",
+    ".wbpop .ptop button:hover{outline:1px solid var(--accent)}.wbpop .ptop i{position:absolute;left:0;top:0;bottom:0;background:color-mix(in srgb,var(--accent) 12%,transparent);z-index:0}.wbpop .ptop span{position:relative;z-index:1}.wbpop .ptop .pv{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wbpop .ptop .pn{color:var(--muted);white-space:nowrap}",
+    ".wbpop.wbfx{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:12px;width:min(760px,94vw);padding:10px}",
+    ".wbfx .fxl{min-width:0}.wbfx textarea{min-height:84px}.wbfx .fxhint{font-size:12.5px;min-height:18px;margin:2px}.wbfx .fxhint u{text-decoration:none;background:color-mix(in srgb,var(--accent) 18%,transparent);border-radius:3px;padding:0 2px}",
+    ".wbfx .fxsugg{display:flex;flex-wrap:wrap;gap:4px;align-items:center;min-height:4px}.wbfx .fxsugg button{border:1px solid var(--border);background:var(--bg);color:var(--text);border-radius:6px;font:12px ui-monospace,Menlo,Consolas,monospace;padding:2px 7px;cursor:pointer}",
+    ".wbfx .fxsugg button i{font-style:normal;color:var(--muted);font-family:inherit;font-size:10.5px}.wbfx .fxsugg button.on{border-color:var(--accent)}.wbfx .msg.ok{color:#17803d}",
+    ".wbfx .fxprev table{border-collapse:collapse;font-size:12px;margin:4px 0;width:100%}.wbfx .fxprev th,.wbfx .fxprev td{border-bottom:1px solid var(--border);padding:3px 6px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:160px}",
+    ".wbfx .fxideas{display:grid;gap:4px;margin-top:4px}.wbfx .fxidea{display:block;text-align:left;border:1px solid var(--border);background:var(--bg);color:var(--text);border-radius:8px;padding:6px 8px;cursor:pointer;font:inherit;font-size:12.5px}",
+    ".wbfx .fxidea:hover,.wbfx .fxit:hover{border-color:var(--accent)}.wbfx code{display:block;font:11.5px ui-monospace,Menlo,Consolas,monospace;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+    ".wbfx .fxr{border-left:1px solid var(--border);padding-left:12px;display:flex;flex-direction:column;min-height:0;max-height:440px}",
+    ".wbfx .fxtabs{display:flex;gap:4px;margin-bottom:4px}.wbfx .fxtabs button{flex:1;border:1px solid var(--border);background:none;color:var(--muted);border-radius:6px;padding:4px;font:inherit;font-size:12.5px;cursor:pointer}.wbfx .fxtabs button.on{color:var(--accent);border-color:var(--accent)}",
+    ".wbfx .fxlist{overflow:auto;flex:1;margin-top:4px}.wbfx .fxcat{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:8px 2px 3px}",
+    ".wbfx .fxit{display:block;width:100%;text-align:left;border:1px solid transparent;background:none;color:var(--text);border-radius:6px;padding:5px 6px;cursor:pointer;font:inherit;font-size:12.5px}",
+    ".wbfx .fxit b{font:600 12px ui-monospace,Menlo,Consolas,monospace;display:block}.wbfx .fxit span{display:block;color:var(--muted);font-size:11.5px;line-height:1.35}.wbfx .fxops{font-size:11.5px;color:var(--muted);line-height:1.6;padding:0 4px}"
+  ].join("\n"));
+  document.head.appendChild(css);
+  var bar = el("div", "wbbar"), errBox = el("div", "wberr"), chartBox = el("div", "wbchart"), grid = el("div", "wbgrid");
+  errBox.hidden = true; chartBox.hidden = true;
+  root.appendChild(bar); root.appendChild(errBox); root.appendChild(chartBox); root.appendChild(grid);
+  grid.innerHTML = '<div class="wbload">Loading the data…</div>';
+  function showErr(msg) { errBox.hidden = !msg; errBox.textContent = msg || ""; }
+
+  // ------------------------------------------------------------------ popovers
+  var pop = null;
+  function closePop() { if (pop) { pop.remove(); pop = null; } }
+  document.addEventListener("mousedown", function (e) { if (pop && !pop.contains(e.target)) closePop(); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") closePop(); });
+  function openPop(anchor, build) {
+    closePop();
+    pop = el("div", "wbpop"); build(pop); document.body.appendChild(pop);
+    var r = anchor.getBoundingClientRect(), w = pop.offsetWidth;
+    pop.style.top = (window.scrollY + r.bottom + 4) + "px";
+    pop.style.left = Math.max(8, Math.min(window.scrollX + r.left, window.scrollX + document.documentElement.clientWidth - w - 8)) + "px";
+    return pop;
+  }
+  function item(p, text, fn) { var b = el("button", "it", text); b.type = "button"; b.onclick = function () { closePop(); fn(); }; p.appendChild(b); }
+
+  function headerMenu(th, c) {
+    var isF = S.f.some(function (f) { return f.n === c; }), k = K(c), gs = groups(), inGroup = gs.some(function (g) { return g.c === c; });
+    openPop(th, function (p) {
+      item(p, "Sort ascending", function () { S.s = {c: c, d: false}; changed(); });
+      item(p, "Sort descending", function () { S.s = {c: c, d: true}; changed(); });
+      p.appendChild(el("hr"));
+      item(p, "Filter…", function () { filterPop(th, c); });
+      item(p, "Profile…", function () { profilePop(th, c); });
+      if (!inGroup) {
+        if (k === "time") ["day", "week", "month", "quarter", "year"].forEach(function (b) { item(p, "Group by " + b, function () { S.g.push(c + ":" + b); changed(); }); });
+        else item(p, "Group by this column", function () { S.g.push(c); changed(); });
+      } else item(p, "Ungroup", function () { S.g = S.g.filter(function (g) { return String(g).split(":")[0] !== c; }); changed(); });
+      if (gs.length && !inGroup) {
+        p.appendChild(el("div", "sub", "Summarize in groups"));
+        var opts = k === "num" ? ["sum", "avg", "min", "max", "count_distinct"] : ["count_distinct", "min", "max"];
+        opts.forEach(function (a) { item(p, (S.a[c] === a ? "✓ " : "") + {sum: "Sum", avg: "Average", min: "Min", max: "Max", count_distinct: "Count distinct"}[a], function () { if (S.a[c] === a) delete S.a[c]; else S.a[c] = a; changed(); }); });
+      }
+      p.appendChild(el("div", "sub", "New column from this"));
+      columnIdeas(c).forEach(function (x) { item(p, x[0] + "…", function () { formulaPop(th, "", [x[1], x[2]]); }); });
+      p.appendChild(el("hr"));
+      item(p, "Rename…", function () { var v = window.prompt("Column label", label(c)); if (v != null) { if (v.trim() && v !== c) S.r[c] = v.trim(); else delete S.r[c]; changed(); } });
+      item(p, "Hide", function () { S.h.push(c); changed(); });
+      if (isF) {
+        item(p, "Edit formula…", function () { formulaPop(th, c); });
+        item(p, "Delete column", function () { S.f = S.f.filter(function (f) { return f.n !== c; }); delete S.q[c]; changed(); });
+      }
+    });
+  }
+
+  // ------------------------------------------------------------------ formula editor: function reference, column picker, autocomplete, live preview
+  var FN_DOC = [
+    ["Logic", "If", "If(condition, then, [condition2, then2, …], [else])", "Pick a value by condition; pairs are checked in order.", 'If([status] = "FAILURE", 1, 0)'],
+    ["Logic", "Coalesce", "Coalesce(value, value2, …)", "The first value that isn't empty.", 'Coalesce([ended_at], Now())'],
+    ["Logic", "Zn", "Zn(number)", "Empty numbers become 0.", "Zn([duration_seconds])"],
+    ["Logic", "IsNull", "IsNull(value)", "True when the value is empty.", "IsNull([ended_at])"],
+    ["Logic", "IsNotNull", "IsNotNull(value)", "True when the value isn't empty.", "IsNotNull([ended_at])"],
+    ["Math", "Round", "Round(number, [digits])", "Round to a number of decimal places.", "Round([duration_seconds] / 60, 1)"],
+    ["Math", "Floor", "Floor(number)", "Round down. Floor(x / 10) * 10 makes buckets of 10.", "Floor([duration_seconds] / 10) * 10"],
+    ["Math", "Ceiling", "Ceiling(number)", "Round up.", "Ceiling([duration_seconds])"],
+    ["Math", "Abs", "Abs(number)", "Drop the minus sign.", "Abs([delta])"],
+    ["Math", "Mod", "Mod(number, divisor)", "Remainder after dividing.", "Mod([id], 2)"],
+    ["Math", "Power", "Power(number, exponent)", "Raise to a power.", "Power([x], 2)"],
+    ["Math", "Sqrt", "Sqrt(number)", "Square root.", "Sqrt([x])"],
+    ["Math", "Ln", "Ln(number)", "Natural log.", "Ln([x])"],
+    ["Math", "Log10", "Log10(number)", "Base-10 log.", "Log10([x])"],
+    ["Math", "Least", "Least(a, b, …)", "The smallest of the values.", "Least([a], [b])"],
+    ["Math", "Greatest", "Greatest(a, b, …)", "The largest of the values.", "Greatest([a], 0)"],
+    ["Text", "Contains", 'Contains(text, "part")', "True when the text contains the part (case-sensitive).", 'Contains([jobName], "etl")'],
+    ["Text", "StartsWith", 'StartsWith(text, "start")', "True when the text starts with it.", 'StartsWith([jobName], "daily")'],
+    ["Text", "EndsWith", 'EndsWith(text, "end")', "True when the text ends with it.", 'EndsWith([email], ".com")'],
+    ["Text", "Upper", "Upper(text)", "UPPERCASE.", "Upper([status])"],
+    ["Text", "Lower", "Lower(text)", "lowercase.", "Lower([email])"],
+    ["Text", "Trim", "Trim(text)", "Remove spaces at both ends.", "Trim([name])"],
+    ["Text", "Len", "Len(text)", "Number of characters.", "Len([title])"],
+    ["Text", "Left", "Left(text, n)", "The first n characters.", "Left([runId], 8)"],
+    ["Text", "Right", "Right(text, n)", "The last n characters.", "Right([runId], 4)"],
+    ["Text", "Mid", "Mid(text, start, [length])", "Characters from a position (1 is the first).", "Mid([code], 3, 2)"],
+    ["Text", "Replace", 'Replace(text, "find", "with")', "Replace every occurrence.", 'Replace([jobName], "_", " ")'],
+    ["Text", "SplitPart", 'SplitPart(text, "separator", n)', "The nth piece after splitting.", 'SplitPart([email], "@", 2)'],
+    ["Text", "RegexpMatch", 'RegexpMatch(text, "pattern")', "True when a regular expression matches.", 'RegexpMatch([runId], "^[0-9a-f]{8}")'],
+    ["Text", "RegexpExtract", 'RegexpExtract(text, "pattern", [group])', "The part a regular expression matches.", 'RegexpExtract([url], "https?://([^/]+)", 1)'],
+    ["Text", "Concat", "Concat(a, b, …)", "Join values as text (or use &).", 'Concat([jobName], " / ", [status])'],
+    ["Dates", "DateDiff", 'DateDiff("unit", start, end)', "Whole units from start to end. Units: second, minute, hour, day, week, month, quarter, year.", 'DateDiff("minute", [started_at], [ended_at])'],
+    ["Dates", "DateAdd", 'DateAdd("unit", amount, date)', "Move a date by an amount of units.", 'DateAdd("day", 7, [created_at])'],
+    ["Dates", "DateTrunc", 'DateTrunc("unit", date)', "Start of the period: the day, week, month… a date falls in.", 'DateTrunc("week", [started_at])'],
+    ["Dates", "DatePart", 'DatePart("unit", date)', "One part of a date as a number.", 'DatePart("hour", [started_at])'],
+    ["Dates", "Year", "Year(date)", "The year.", "Year([created_at])"],
+    ["Dates", "Quarter", "Quarter(date)", "The quarter, 1–4.", "Quarter([created_at])"],
+    ["Dates", "Month", "Month(date)", "The month, 1–12.", "Month([created_at])"],
+    ["Dates", "Day", "Day(date)", "Day of the month.", "Day([created_at])"],
+    ["Dates", "Hour", "Hour(date)", "Hour of the day, 0–23.", "Hour([started_at])"],
+    ["Dates", "Minute", "Minute(date)", "Minute of the hour.", "Minute([started_at])"],
+    ["Dates", "Weekday", "Weekday(date)", "Day of the week, 1 (Monday) to 7.", "Weekday([started_at])"],
+    ["Dates", "DayName", "DayName(date)", "Monday, Tuesday, …", "DayName([started_at])"],
+    ["Dates", "MonthName", "MonthName(date)", "January, February, …", "MonthName([started_at])"],
+    ["Dates", "Now", "Now()", "The current date and time (UTC).", 'DateDiff("hour", [created_at], Now())'],
+    ["Dates", "Today", "Today()", "Today's date.", "Today()"],
+    ["Convert", "Number", "Number(value)", "Text to a number (empty if it isn't one).", "Number([amount_text])"],
+    ["Convert", "Text", "Text(value)", "Any value as text.", "Text([id])"],
+    ["Convert", "Date", "Date(value)", "Text to a date/time.", 'Date("2026-01-01")']
+  ];
+  var FN_BY = {}; FN_DOC.forEach(function (f) { FN_BY[f[1].toLowerCase()] = f; });
+
+  // Ready-made formulas from the real columns: a starting point instead of a blank box.
+  function ideas() {
+    var vis = visible(), cols = vis.concat(allCols().filter(function (c) { return vis.indexOf(c) < 0; })), out = [], times = cols.filter(function (c) { return K(c) === "time"; }), nums = cols.filter(function (c) { return K(c) === "num"; }), texts = cols.filter(function (c) { return K(c) === "text" && topValue[c] && topValue[c].n <= 50; });
+    nums = nums.filter(function (c) { return !/time|epoch|_ts$|^id$|_id$/i.test(c); });
+    if (times.length > 1) out.push(["Time between " + label(times[0]) + " and " + label(times[1]), "minutes", 'DateDiff("minute", [' + times[0] + "], [" + times[1] + "])"]);
+    if (times.length) {
+      out.push(["Week of " + label(times[0]), times[0] + "_week", 'DateTrunc("week", [' + times[0] + "])"]);
+      out.push(["Day of week of " + label(times[0]), times[0] + "_day", "DayName([" + times[0] + "])"]);
+      out.push(["Hours since " + label(times[0]), "hours_ago", 'DateDiff("hour", [' + times[0] + "], Now())"]);
+    }
+    if (nums.length) out.push(["Bucket " + label(nums[0]) + " into tens", nums[0] + "_bucket", "Floor([" + nums[0] + "] / 10) * 10"]);
+    if (texts.length) out.push(["Flag rows by " + label(texts[0]), "is_match", "If([" + texts[0] + '] = "' + (topValue[texts[0]].v || "value") + '", 1, 0)']);
+    if (texts.length > 1) out.push(["Join " + label(texts[0]) + " and " + label(texts[1]), "label", "[" + texts[0] + '] & " · " & [' + texts[1] + "]"]);
+    return out;
+  }
+  var topValue = {};
+  function loadTopValues() {  // the most common value of a few text columns, for the ideas above
+    var vis = visible();
+    vis.concat(allCols().filter(function (c) { return vis.indexOf(c) < 0; })).filter(function (c) { return K(c) === "text"; }).slice(0, 8).forEach(function (c) {
+      if (topValue[c] !== undefined) return; topValue[c] = null;
+      query(src() + "SELECT CAST(" + qi(c) + " AS VARCHAR) AS v, (SELECT approx_count_distinct(" + qi(c) + ") FROM d) AS n FROM d WHERE " + qi(c) + " IS NOT NULL GROUP BY 1 ORDER BY COUNT(*) DESC LIMIT 1")
+        .then(function (r) { if (r[0]) topValue[c] = {v: String(r[0].v).slice(0, 40), n: Number(num(r[0].n))}; }).catch(function () {});
+    });
+  }
+  // Starting formulas for one column (its header menu).
+  function columnIdeas(c) {
+    var k = K(c), L = "[" + c + "]";
+    if (k === "time") return [["Week", c + "_week", 'DateTrunc("week", ' + L + ")"], ["Month", c + "_month", 'DateTrunc("month", ' + L + ")"], ["Day of week", c + "_day", "DayName(" + L + ")"],
+                              ["Hour of day", c + "_hour", "Hour(" + L + ")"], ["Days ago", c + "_days_ago", 'DateDiff("day", ' + L + ", Now())"]];
+    if (k === "num") return [["Rounded", c + "_round", "Round(" + L + ", 0)"], ["Buckets of 10", c + "_bucket", "Floor(" + L + " / 10) * 10"], ["Empty as 0", c + "_zn", "Zn(" + L + ")"],
+                             ["Above a threshold", c + "_high", "If(" + L + " > 100, 1, 0)"]];
+    return [["Is a value", c + "_is", "If(" + L + ' = "' + (topValue[c] && topValue[c].v || "value") + '", 1, 0)'], ["Contains", c + "_has", "Contains(" + L + ', "text")'], ["First word", c + "_first", "SplitPart(" + L + ', " ", 1)'],
+            ["Length", c + "_len", "Len(" + L + ")"], ["Uppercase", c + "_upper", "Upper(" + L + ")"]];
+  }
+
+  function dist(a, b) {  // edit distance, for "did you mean"
+    var row = []; for (var j = 0; j <= b.length; j++) row[j] = j;
+    for (var i = 1; i <= a.length; i++) { var prev = row[0]; row[0] = i; for (j = 1; j <= b.length; j++) { var t = row[j]; row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = t; } }
+    return row[b.length];
+  }
+  function formulaPop(anchor, name, preset) {
+    var f = S.f.filter(function (x) { return x.n === name; })[0] || {n: preset ? preset[0] : "", x: preset ? preset[1] : ""};
+    loadTopValues();
+    openPop(anchor, function (p) {
+      p.className = "wbpop wbfx";
+      var left = el("div", "fxl"), right = el("div", "fxr");
+      p.appendChild(left); p.appendChild(right);
+      left.appendChild(el("div", "sub", name ? "Edit formula column" : "New formula column"));
+      var nm = el("input"); nm.type = "text"; nm.placeholder = "Column name"; nm.value = f.n; left.appendChild(nm);
+      var tx = el("textarea"); tx.placeholder = "Type a formula, pick an idea below, or click a function or column on the right →"; tx.value = f.x; tx.spellcheck = false; left.appendChild(tx);
+      var hint = el("div", "fxhint"), sugg = el("div", "fxsugg"), msg = el("div", "msg"), prev = el("div", "fxprev"), idea = el("div", "fxideas");
+      left.appendChild(hint); left.appendChild(sugg); left.appendChild(msg); left.appendChild(prev); left.appendChild(idea);
+      var row = el("div", "row"), ok = el("button", "wbbtn", "Save"), cancel = el("button", "wbbtn", "Cancel");
+      row.appendChild(cancel); row.appendChild(ok); left.appendChild(row);
+
+      // reference panel: functions by category, then columns; search filters both; click inserts
+      var tabs = el("div", "fxtabs"), search = el("input"), list = el("div", "fxlist"), tab = "fn";
+      search.type = "text"; search.placeholder = "Search functions";
+      tabs.innerHTML = '<button type="button" data-t="fn" class="on">Functions</button><button type="button" data-t="col">Columns</button>';
+      right.appendChild(tabs); right.appendChild(search); right.appendChild(list);
+      tabs.querySelectorAll("button").forEach(function (b) {
+        b.onclick = function () { tab = b.getAttribute("data-t"); tabs.querySelectorAll("button").forEach(function (x) { x.classList.toggle("on", x === b); }); search.placeholder = tab === "fn" ? "Search functions" : "Search columns"; drawList(); };
+      });
+      function drawList() {
+        var q = search.value.trim().toLowerCase(), html = "";
+        if (tab === "fn") {
+          var cat = null;
+          FN_DOC.filter(function (d) { return !q || (d[1] + " " + d[3] + " " + d[0]).toLowerCase().indexOf(q) >= 0; }).forEach(function (d) {
+            if (d[0] !== cat) { cat = d[0]; html += '<div class="fxcat">' + cat + "</div>"; }
+            html += '<button type="button" class="fxit" data-fn="' + esc(d[1]) + '"><b>' + esc(d[2]) + "</b><span>" + esc(d[3]) + "</span><code>" + esc(d[4]) + "</code></button>";
+          });
+          html += '<div class="fxcat">Operators</div><div class="fxops">+ − * / % · &amp; joins text · = != &lt; &gt; &lt;= &gt;= · and, or, not · "text" in quotes · [Column] in brackets</div>';
+        } else {
+          allCols().filter(function (c) { return !q || (c + " " + label(c)).toLowerCase().indexOf(q) >= 0; }).forEach(function (c) {
+            html += '<button type="button" class="fxit" data-col="' + esc(c) + '"><b>[' + esc(c) + "]</b><span>" + kindLabel(K(c)) + (label(c) !== c ? " · shown as " + esc(label(c)) : "") + "</span></button>";
+          });
+        }
+        list.innerHTML = html || '<div class="msg">Nothing matches.</div>';
+        list.querySelectorAll("[data-fn]").forEach(function (b) { b.onclick = function () { insertFn(FN_BY[b.getAttribute("data-fn").toLowerCase()]); }; });
+        list.querySelectorAll("[data-col]").forEach(function (b) { b.onclick = function () { insert("[" + b.getAttribute("data-col") + "]"); }; });
+      }
+      search.oninput = drawList; drawList();
+
+      function insert(text, back) {  // put text at the cursor (replacing the half-typed word it completes)
+        var a = tx.selectionStart, b = tx.selectionEnd, v = tx.value, m = tok(v.slice(0, a));
+        if (m && back !== false) a -= m.raw.length;
+        tx.value = v.slice(0, a) + text + v.slice(b);
+        var caret = a + text.length - (back > 0 ? back : 0);
+        tx.focus(); tx.setSelectionRange(caret, caret); update();
+      }
+      function insertFn(d) {  // Name() with the cursor inside, or the example when the box is empty
+        if (!tx.value.trim()) { tx.value = d[4]; tx.focus(); update(); return; }
+        insert(d[1] + "()", 1);
+      }
+      function tok(before) {  // the half-typed column or function name just before the cursor
+        var m = /\[([^\]\[]*)$/.exec(before); if (m) return {kind: "col", text: m[1], raw: m[0]};
+        m = /(?:^|[^A-Za-z0-9_"'\]])([A-Za-z_][A-Za-z0-9_]*)$/.exec(before); if (m && !/"[^"]*$/.test(before)) return {kind: "fn", text: m[1], raw: m[1]};
+        return null;
+      }
+      function callAt(before) {  // the innermost function call the cursor is inside, and which argument
+        var depth = 0, arg = 0, inStr = false;
+        for (var i = before.length - 1; i >= 0; i--) {
+          var ch = before[i];
+          if (ch === '"') inStr = !inStr;
+          if (inStr) continue;
+          if (ch === ")") depth++;
+          else if (ch === "(") { if (depth === 0) { var m = /([A-Za-z_][A-Za-z0-9_]*)\s*$/.exec(before.slice(0, i)); return m ? {name: m[1], arg: arg} : null; } depth--; }
+          else if (ch === "," && depth === 0) arg++;
+        }
+        return null;
+      }
+      var timer = null;
+      function update() {
+        var before = tx.value.slice(0, tx.selectionStart), t = tok(before), call = callAt(before);
+        // argument hint
+        var d = call && FN_BY[call.name.toLowerCase()];
+        if (d) {
+          var parts = d[2].replace(/^[^(]*\(|\)$/g, "").split(/,\s*(?![^\[]*\])/);
+          hint.innerHTML = "<b>" + esc(d[1]) + "</b>(" + parts.map(function (a, i) { return i === Math.min(call.arg, parts.length - 1) ? "<u>" + esc(a) + "</u>" : esc(a); }).join(", ") + ") — " + esc(d[3]);
+        } else hint.innerHTML = "";
+        // suggestions for the half-typed word
+        var items = [];
+        // columns of the type the current argument wants come first (dates inside DateDiff, numbers inside Round, …)
+        var want = d && (d[0] === "Dates" ? (/^Date(Diff|Trunc|Part|Add)$/.test(d[1]) && call.arg === 0 ? null : "time") : d[0] === "Math" ? "num" : d[0] === "Text" && call.arg === 0 ? "text" : null);
+        if (d && d[1] === "DateAdd" && call.arg === 1) want = "num";
+        var lt = t ? t.text.toLowerCase() : "", rank = function (c) { var i = c.toLowerCase().indexOf(lt); return (i === 0 ? 0 : i > 0 ? 1 : 9) + (want && K(c) !== want ? 3 : 0); };
+        if (t && t.kind === "col") items = allCols().filter(function (c) { return rank(c) < 9; }).sort(function (a, b) { return rank(a) - rank(b); }).slice(0, 8).map(function (c) { return ["[" + c + "]", "col", c]; });
+        else if (t && t.kind === "fn" && t.text.length >= 1) {
+          items = FN_DOC.filter(function (x) { return x[1].toLowerCase().indexOf(t.text.toLowerCase()) === 0; }).slice(0, 6).map(function (x) { return [x[1] + "(", "fn", x[1]]; })
+            .concat(allCols().filter(function (c) { return c.toLowerCase().indexOf(t.text.toLowerCase()) === 0; }).slice(0, 4).map(function (c) { return ["[" + c + "]", "col", c]; }));
+        }
+        sugg.innerHTML = items.length ? items.map(function (s, i) { return '<button type="button" data-i="' + i + '"' + (i === 0 ? ' class="on"' : "") + ">" + esc(s[0]) + (s[1] === "col" ? " <i>" + kindLabel(K(s[2])) + "</i>" : "") + "</button>"; }).join("") + '<span class="msg">Tab to accept</span>' : "";
+        sugg.querySelectorAll("button").forEach(function (b) { b.onclick = function () { accept(items[+b.getAttribute("data-i")]); }; });
+        sugg._items = items;
+        // ideas when the box is empty
+        idea.innerHTML = tx.value.trim() ? "" : '<div class="sub">Ideas from your columns</div>' + ideas().map(function (x, i) { return '<button type="button" class="fxidea" data-i="' + i + '"><b>' + esc(x[0]) + "</b><code>" + esc(x[2]) + "</code></button>"; }).join("");
+        idea.querySelectorAll("button").forEach(function (b) { b.onclick = function () { var x = ideas()[+b.getAttribute("data-i")]; if (!nm.value.trim()) nm.value = x[1]; tx.value = x[2]; tx.focus(); update(); }; });
+        check();
+      }
+      function accept(s) { if (!s) return; if (s[1] === "fn") insert(s[2] + "()", 1); else insert(s[0]); }
+      tx.addEventListener("keydown", function (e) {
+        if (e.key === "Tab" && sugg._items && sugg._items.length) { e.preventDefault(); accept(sugg._items[0]); }
+        else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); ok.click(); }
+      });
+      tx.addEventListener("input", update); tx.addEventListener("click", update); tx.addEventListener("keyup", function (e) { if (/Arrow|Home|End/.test(e.key)) update(); });
+
+      function call0() {  // the outermost function's signature, for type errors
+        var m = /^\s*([A-Za-z_]+)\s*\(/.exec(tx.value), d = m && FN_BY[m[1].toLowerCase()];
+        return d ? d[1] + " takes " + d[2] + "." : "";
+      }
+      function check() {  // compile, ask DuckDB for the type, and preview the first rows with the columns it uses
+        clearTimeout(timer);
+        timer = setTimeout(function () {
+          if (!tx.value.trim()) { msg.className = "msg"; msg.textContent = ""; prev.innerHTML = ""; return; }
+          var others = S.f.filter(function (x) { return x.n !== name; }), refs = [];
+          try {
+            var sql = compile(tx.value, function (ref) {
+              if (refs.indexOf(ref) < 0) refs.push(ref);
+              var g = others.filter(function (x) { return x.n === ref; })[0];
+              if (g) { if (!SQL[g.n]) throw new Error("[" + ref + "] has an error"); return "(" + SQL[g.n] + ")"; }
+              if (BASE.some(function (b) { return b.name === ref; })) return qi(ref);
+              var close = allCols().map(function (c) { return [dist(c.toLowerCase(), ref.toLowerCase()), c]; }).sort(function (a, b) { return a[0] - b[0]; })[0];
+              close = close && close[0] <= Math.max(2, ref.length / 3) ? close[1] : null;
+              throw new Error("no column [" + ref + "]" + (close ? " — did you mean [" + close + "]?" : ""));
+            });
+          } catch (e) { msg.className = "msg bad"; msg.textContent = e.message; prev.innerHTML = ""; return; }
+          var shown = refs.filter(function (r) { return allCols().indexOf(r) >= 0; }).slice(0, 3);
+          query(src() + "SELECT " + shown.map(function (c) { return out(c) + " AS " + qi(c); }).concat(["(" + sql + ") AS __x"]).join(", ") + " FROM d" + where() + " LIMIT 5").then(function (rows) {
+            return query("DESCRIBE " + src() + "SELECT (" + sql + ") AS x FROM d").then(function (dsc) {
+              var k = kindOf(dsc[0].column_type);
+              msg.className = "msg ok"; msg.textContent = "✓ Works — gives a " + kindLabel(k);
+              prev.innerHTML = rows.length ? "<table><tr>" + shown.map(function (c) { return "<th>" + esc(label(c)) + "</th>"; }).join("") + "<th>" + esc(nm.value.trim() || "result") + "</th></tr>" +
+                rows.map(function (r) { return "<tr>" + shown.map(function (c) { return "<td>" + fmt(r[c], K(c)) + "</td>"; }).join("") + "<td><b>" + fmt(r.__x, k) + "</b></td></tr>"; }).join("") + "</table>" : "";
+            });
+          }).catch(function (e) {
+            var m = cleanErr(e), types = shown.map(function (c) { return "[" + c + "] is a " + kindLabel(K(c)); }).join(", ");
+            if (/No function matches|Cannot compare|Conversion Error|Could not convert/i.test(m)) m = "The types don't fit: " + (types || "check the values") + ". " + (call0() || "") + " Number(), Text() and Date() convert.";
+            msg.className = "msg bad"; msg.textContent = m; prev.innerHTML = "";
+          });
+        }, 250);
+      }
+      cancel.onclick = closePop;
+      ok.onclick = function () {
+        var n = nm.value.trim(), x = tx.value.trim();
+        if (!n || !x) { msg.className = "msg bad"; msg.textContent = "Give it a name and a formula."; return; }
+        if (n !== name && allCols().indexOf(n) >= 0) { msg.className = "msg bad"; msg.textContent = "There's already a column called " + n + "."; return; }
+        if (name) {
+          S.f = S.f.map(function (y) { return y.n === name ? {n: n, x: x} : y; });
+          if (n !== name) { S.o = S.o.map(function (c) { return c === name ? n : c; }); if (S.q[name]) { S.q[n] = S.q[name]; delete S.q[name]; } }
+        } else { S.f.push({n: n, x: x}); }
+        closePop(); changed();
+      };
+      update();
+      setTimeout(function () { (name || preset ? tx : nm).focus(); if (preset) tx.setSelectionRange(tx.value.length, tx.value.length); }, 0);
+    });
+  }
+  function kindLabel(k) { return {num: "number", time: "date/time", bool: "true/false", text: "text"}[k]; }
+
+  function filterPop(anchor, c) {
+    var k = K(c), cur = S.q[c] || {};
+    openPop(anchor, function (p) {
+      p.style.width = "300px";
+      p.appendChild(el("div", "sub", "Filter " + esc(label(c))));
+      var apply = el("button", "wbbtn", "Apply"), clear = el("button", "wbbtn", "Clear"), row = el("div", "row");
+      row.appendChild(clear); row.appendChild(apply);
+      clear.onclick = function () { delete S.q[c]; closePop(); changed(); };
+      if (k === "num") {
+        var lo = el("input"), hi = el("input"); lo.type = hi.type = "number"; lo.placeholder = "min"; hi.placeholder = "max";
+        lo.value = cur.lo != null ? cur.lo : ""; hi.value = cur.hi != null ? cur.hi : "";
+        p.appendChild(lo); p.appendChild(hi); p.appendChild(row);
+        rangeHint(c, lo, hi);
+        apply.onclick = function () { if (lo.value === "" && hi.value === "") delete S.q[c]; else S.q[c] = {lo: lo.value, hi: hi.value}; closePop(); changed(); };
+      } else if (k === "time") {
+        var a = el("input"), b = el("input"); a.type = b.type = "date"; a.value = cur.from || ""; b.value = cur.to || "";
+        p.appendChild(el("div", "msg", "From")); p.appendChild(a); p.appendChild(el("div", "msg", "To")); p.appendChild(b); p.appendChild(row);
+        apply.onclick = function () { if (!a.value && !b.value) delete S.q[c]; else S.q[c] = {from: a.value, to: b.value}; closePop(); changed(); };
+      } else {
+        var srch = el("input"); srch.type = "text"; srch.placeholder = "Search values, or filter rows containing this text"; srch.value = cur.s || "";
+        var box = el("div", "vals", '<div class="msg">Loading values…</div>'), picked = (cur.v || []).slice();
+        p.appendChild(srch); p.appendChild(box); p.appendChild(row);
+        var all = [];
+        function draw() {
+          var needle = srch.value.toLowerCase();
+          box.innerHTML = "";
+          all.filter(function (r) { return !needle || String(r.v == null ? "(empty)" : r.v).toLowerCase().indexOf(needle) >= 0; }).slice(0, 300).forEach(function (r) {
+            var lab = el("label"), cb = el("input"); cb.type = "checkbox"; cb.checked = picked.indexOf(r.v) >= 0;
+            cb.onchange = function () { if (cb.checked) picked.push(r.v); else picked = picked.filter(function (x) { return x !== r.v; }); };
+            lab.appendChild(cb); lab.appendChild(el("span", null, r.v == null ? "<i>(empty)</i>" : esc(r.v))); lab.appendChild(el("em", null, Number(num(r.n)).toLocaleString()));
+            box.appendChild(lab);
+          });
+          if (!box.childNodes.length) box.innerHTML = '<div class="msg">No values match.</div>';
+        }
+        query(src() + "SELECT CAST(" + qi(c) + " AS VARCHAR) AS v, COUNT(*) AS n FROM d" + where(c) + " GROUP BY 1 ORDER BY n DESC LIMIT 1000")
+          .then(function (r) { all = r; draw(); }).catch(function (e) { box.innerHTML = '<div class="msg bad">' + esc(cleanErr(e)) + "</div>"; });
+        srch.oninput = draw;
+        apply.onclick = function () {
+          if (picked.length) S.q[c] = {v: picked}; else if (srch.value.trim()) S.q[c] = {s: srch.value.trim()}; else delete S.q[c];
+          closePop(); changed();
+        };
+        setTimeout(function () { srch.focus(); }, 0);
+      }
+    });
+  }
+  function rangeHint(c, lo, hi) {
+    query(src() + "SELECT CAST(MIN(" + qi(c) + ") AS DOUBLE) AS lo, CAST(MAX(" + qi(c) + ") AS DOUBLE) AS hi FROM d" + where(c)).then(function (r) {
+      if (r[0]) { lo.placeholder = "min (" + fmtPlain(r[0].lo) + ")"; hi.placeholder = "max (" + fmtPlain(r[0].hi) + ")"; }
+    }).catch(function () {});
+  }
+  function fmtPlain(v) { v = num(v); return v == null ? "–" : Number(v).toLocaleString(undefined, {maximumFractionDigits: 2}); }
+
+  function columnsPop(anchor) {
+    openPop(anchor, function (p) {
+      p.appendChild(el("div", "sub", "Columns"));
+      var box = el("div", "vals");
+      allCols().forEach(function (c) {
+        var lab = el("label"), cb = el("input"); cb.type = "checkbox"; cb.checked = S.h.indexOf(c) < 0;
+        cb.onchange = function () { if (cb.checked) S.h = S.h.filter(function (x) { return x !== c; }); else S.h.push(c); changed(); };
+        lab.appendChild(cb); lab.appendChild(el("span", null, esc(label(c)) + (S.f.some(function (f) { return f.n === c; }) ? ' <em>ƒ</em>' : ""))); lab.appendChild(el("em", null, kindLabel(K(c))));
+        box.appendChild(lab);
+      });
+      p.appendChild(box);
+    });
+  }
+
+  // ------------------------------------------------------------------ column profiles: a strip under the headers and a full profile per column
+  var PROF = {};
+  function profile(c) {  // {n, nn, nd, lo, hi, avg, med, bins, top} over the filtered rows; cached per view
+    var key = epoch + "|" + c;
+    if (PROF[key]) return PROF[key];
+    var k = K(c), col = qi(c), notNull = [col + " IS NOT NULL"];
+    var stats = "SELECT COUNT(*) AS n, COUNT(" + col + ") AS nn, approx_count_distinct(" + col + ") AS nd" +
+      (k === "num" ? ", CAST(MIN(" + col + ") AS DOUBLE) AS lo, CAST(MAX(" + col + ") AS DOUBLE) AS hi, CAST(AVG(" + col + ") AS DOUBLE) AS avg, CAST(MEDIAN(" + col + ") AS DOUBLE) AS med"
+        : k === "time" ? ", epoch_ms(MIN(CAST(" + col + " AS TIMESTAMP))) AS lo, epoch_ms(MAX(CAST(" + col + " AS TIMESTAMP))) AS hi" : "") + " FROM d" + where();
+    return (PROF[key] = query(src() + stats).then(function (r) {
+      var p = {}; Object.keys(r[0]).forEach(function (x) { p[x] = num(r[0][x]); });
+      var top = query(src() + "SELECT CAST(" + col + " AS VARCHAR) AS v, COUNT(*) AS n FROM d" + where(null, notNull) + " GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 10");
+      var bins = Promise.resolve(null);
+      if ((k === "num" || k === "time") && p.hi != null && p.hi > p.lo) {
+        var x = k === "time" ? "epoch_ms(CAST(" + col + " AS TIMESTAMP))" : "CAST(" + col + " AS DOUBLE)";
+        bins = query(src() + "SELECT CAST(LEAST(FLOOR((" + x + " - (" + p.lo + ")) / " + (p.hi - p.lo) + " * 24), 23) AS INTEGER) AS b, COUNT(*) AS n FROM d" + where(null, notNull) + " GROUP BY 1");
+      }
+      return Promise.all([top, bins]).then(function (res) {
+        p.top = res[0].map(function (t) { return {v: t.v, n: num(t.n)}; });
+        if (res[1]) { p.bins = []; for (var i = 0; i < 24; i++) p.bins.push(0); res[1].forEach(function (b) { p.bins[num(b.b)] = num(b.n); }); }
+        return p;
+      });
+    }));
+  }
+  function spark(bins, w, h) {
+    var m = Math.max.apply(null, bins) || 1, bw = w / bins.length;
+    return '<svg width="' + w + '" height="' + h + '" class="psv">' + bins.map(function (v, i) {
+      var bh = v ? Math.max(1, Math.round(v / m * h)) : 0; return '<rect x="' + (i * bw).toFixed(1) + '" y="' + (h - bh) + '" width="' + Math.max(1, bw - 1).toFixed(1) + '" height="' + bh + '"/>';
+    }).join("") + "</svg>";
+  }
+  function rangeText(c, p) { return K(c) === "time" ? fmtTime(p.lo, "day") + " → " + fmtTime(p.hi, "day") : fmtPlain(p.lo) + " – " + fmtPlain(p.hi); }
+  function miniProfile(c, p) {
+    var empty = p.n ? (p.n - p.nn) / p.n * 100 : 0, html;
+    if (p.bins) html = spark(p.bins, width(c) - 18, 20) + '<div class="pl">' + esc(rangeText(c, p)) + "</div>";
+    else if (p.nn && p.nd >= p.nn * 0.8 && p.nd > 10) html = '<div class="pl">nearly all different · ' + Number(p.nn).toLocaleString() + " values</div>";
+    else {
+      var tot = p.nn || 1;
+      html = '<div class="pbar">' + p.top.slice(0, 5).map(function (t, i) { return '<span style="width:' + (t.n / tot * 100).toFixed(1) + "%;background:" + PALETTE[i] + '"></span>'; }).join("") + "</div>" +
+        '<div class="pl">' + Number(p.nd).toLocaleString() + " distinct" + (p.top[0] ? " · " + esc(String(p.top[0].v).slice(0, 16)) + " " + Math.round(p.top[0].n / tot * 100) + "%" : "") + "</div>";
+    }
+    return html + (empty >= 0.5 ? '<div class="pl pe">' + (empty < 1 ? "<1" : Math.round(empty)) + "% empty</div>" : "");
+  }
+  function fillProfiles(table) {
+    var my = epoch;
+    table.querySelectorAll("th[data-p]").forEach(function (th) {
+      var c = th.getAttribute("data-p");
+      th.onclick = function () { profilePop(th, c); };
+      profile(c).then(function (p) { if (my === epoch) th.querySelector(".pc").innerHTML = miniProfile(c, p); }).catch(function () { th.querySelector(".pc").textContent = ""; });
+    });
+  }
+  function profilePop(anchor, c) {
+    var k = K(c);
+    openPop(anchor, function (pp) {
+      pp.style.width = "330px";
+      pp.innerHTML = '<div class="sub">' + esc(label(c)) + " · " + kindLabel(k) + '</div><div class="msg">Profiling…</div>';
+      profile(c).then(function (p) {
+        var empty = p.n - p.nn, stat = function (a, b) { return "<tr><td>" + a + "</td><td>" + b + "</td></tr>"; };
+        var rows = stat("Rows", Number(p.n).toLocaleString()) + stat("Empty", Number(empty).toLocaleString() + (p.n ? " (" + (empty / p.n * 100).toFixed(1) + "%)" : "")) + stat("Distinct", "≈ " + Number(p.nd).toLocaleString());
+        if (k === "num") rows += stat("Min / max", fmtPlain(p.lo) + " / " + fmtPlain(p.hi)) + stat("Average", fmtPlain(p.avg)) + stat("Median", fmtPlain(p.med));
+        if (k === "time") rows += stat("From", esc(fmtTime(p.lo))) + stat("To", esc(fmtTime(p.hi)));
+        var tot = p.nn || 1, m = p.top.length ? p.top[0].n : 1;
+        pp.innerHTML = '<div class="sub">' + esc(label(c)) + " · " + kindLabel(k) + " · filtered rows</div>" +
+          (p.bins ? '<div class="pbig">' + spark(p.bins, 306, 64) + '<div class="pl"><span>' + esc(k === "time" ? fmtTime(p.lo, "day") : fmtPlain(p.lo)) + "</span><span>" + esc(k === "time" ? fmtTime(p.hi, "day") : fmtPlain(p.hi)) + "</span></div></div>" : "") +
+          '<table class="pst">' + rows + "</table>" +
+          (p.top.length && !(k === "num" && p.nd > 30) && !(p.nd > 10 && p.nd >= p.nn * 0.8) ? '<div class="sub">Most common</div><div class="ptop">' + p.top.map(function (t) {
+            return '<button type="button" data-v="' + esc(t.v) + '"><span class="pv">' + esc(k === "time" ? fmtTime(Number(new Date(t.v + "Z"))) || t.v : t.v) + '</span><span class="pn">' + Number(t.n).toLocaleString() + " · " + (t.n / tot * 100).toFixed(1) + '%</span><i style="width:' + (t.n / m * 100).toFixed(1) + '%"></i></button>';
+          }).join("") + "</div>" : "");
+        if (k !== "num" && k !== "time") pp.querySelectorAll(".ptop button").forEach(function (b) { b.title = "Filter to this value"; b.onclick = function () { S.q[c] = {v: [b.getAttribute("data-v")]}; closePop(); changed(); }; });
+      }).catch(function (e) { pp.innerHTML = '<div class="msg bad">' + esc(cleanErr(e)) + "</div>"; });
+    });
+  }
+
+  // ------------------------------------------------------------------ toolbar
+  function drawBar(total, ms) {
+    bar.innerHTML = "";
+    function btn(text, fn, on) { var b = el("button", "wbbtn" + (on ? " on" : ""), text); b.type = "button"; b.onclick = function () { fn(b); }; bar.appendChild(b); return b; }
+    btn("+ Column", function (b) { formulaPop(b, ""); });
+    btn("Columns", function (b) { columnsPop(b); });
+    btn("Chart", function () { if (S.c) { S.x.chartOff = !S.x.chartOff; } else { var v = visible(); var x = v.filter(function (c) { return K(c) === "time"; })[0] || v.filter(function (c) { return K(c) === "text"; })[0] || v[0]; S.c = {k: "bar", x: x, b: "day", y: "", a: "count", g: ""}; S.x.chartOff = false; } changed(); }, S.c && !S.x.chartOff);
+    btn("Profile", function () { S.x.prof = !S.x.prof; changedSoft(); }, S.x.prof && !groups().length);
+    btn("Download CSV", function () { downloadCsv(); });
+    btn("Copy link to this view", function (b) { save(); (navigator.clipboard ? navigator.clipboard.writeText(location.href) : Promise.reject()).then(function () { b.textContent = "Link copied: it opens this exact view"; setTimeout(function () { b.textContent = "Copy link to this view"; }, 2000); }, function () { window.prompt("Copy this link", location.href); }); });
+    btn("Reset", function () { S = initial(); changed(); });
+    groups().forEach(function (g, i) {
+      var ch = el("span", "wbchip", "Group " + (i + 1) + ": <b>" + esc(label(g.c)) + (g.b ? " (" + g.b + ")" : "") + "</b><i title=\"Remove\">×</i>");
+      ch.querySelector("i").onclick = function (e) { e.stopPropagation(); S.g.splice(i, 1); changed(); };
+      bar.appendChild(ch);
+    });
+    Object.keys(S.q).forEach(function (c) {
+      if (allCols().indexOf(c) < 0) return;
+      var f = S.q[c], d = f.v ? f.v.slice(0, 3).map(function (v) { return v == null ? "(empty)" : v; }).join(", ") + (f.v.length > 3 ? " +" + (f.v.length - 3) : "")
+        : f.s ? "contains “" + f.s + "”" : f.from || f.to ? (f.from || "…") + " → " + (f.to || "…") : (f.lo !== "" && f.lo != null ? "≥ " + f.lo : "") + (f.hi !== "" && f.hi != null ? " ≤ " + f.hi : "");
+      var ch = el("span", "wbchip", esc(label(c)) + ": <b>" + esc(d) + "</b><i title=\"Clear\">×</i>");
+      ch.onclick = function () { filterPop(ch, c); };
+      ch.querySelector("i").onclick = function (e) { e.stopPropagation(); delete S.q[c]; changed(); };
+      bar.appendChild(ch);
+    });
+    var meta = el("span", "wbmeta", total == null ? "" : Number(total).toLocaleString() + " of " + Number(CFG.rows || 0).toLocaleString() + " rows" + (ms != null ? " · " + ms + " ms" : ""));
+    bar.appendChild(meta);
+  }
+
+  // ------------------------------------------------------------------ the grid: detail rows (virtual scroll) or grouped (levels with subtotals)
+  var detail = null;
+  function colHead(c, extra) {
+    var isF = S.f.some(function (f) { return f.n === c; }), s = S.s && S.s.c === c ? (S.s.d ? " ↓" : " ↑") : "";
+    return '<th class="' + (isF ? "fx" : "") + '" data-c="' + esc(c) + '" style="width:' + width(c) + 'px"><div class="wbh"><span title="' + esc(c) + '">' + esc(label(c)) + "</span><em>" + (extra || "") + s + " ▾</em></div></th>";
+  }
+  function width(c) { var k = K(c); return k === "num" ? 120 : k === "time" ? 150 : k === "bool" ? 90 : 180; }
+  function badHeads() {
+    return S.f.filter(function (f) { return ERR[f.n]; }).map(function (f) {
+      return '<th class="fx bad" data-bad="' + esc(f.n) + '" style="width:200px"><div class="wbh" title="' + esc(ERR[f.n]) + '"><span>' + esc(label(f.n)) + "</span><em>⚠ ▾</em></div></th>";
+    }).join("");
+  }
+  function wireHeads(table) {
+    table.querySelectorAll("th[data-c]").forEach(function (th) { th.onclick = function () { headerMenu(th, th.getAttribute("data-c")); }; });
+    table.querySelectorAll("th[data-bad]").forEach(function (th) {
+      th.onclick = function () {
+        var n = th.getAttribute("data-bad");
+        openPop(th, function (p) {
+          p.appendChild(el("div", "msg bad", esc(ERR[n])));
+          item(p, "Edit formula…", function () { formulaPop(th, n); });
+          item(p, "Delete column", function () { S.f = S.f.filter(function (f) { return f.n !== n; }); changed(); });
+        });
+      };
+    });
+  }
+  function linkFor(c, row) {
+    var t = CFG.links && CFG.links[c]; if (!t) return null;
+    var ok = true, u = String(t).replace(/\{([^{}]+)\}/g, function (_, k) { var v = row[k]; if (v == null || v === "") { ok = false; return ""; } return encodeURIComponent(plain(v, K(k))); });
+    return ok && /^https?:\/\//i.test(u) ? u : null;
+  }
+  function cellHtml(c, v, row) {
+    var k = K(c), h = fmt(v, k), href = row && v != null ? linkFor(c, row) : null;
+    return '<td class="' + (k === "num" ? "n" : "") + '" title="' + esc(plain(v, k)) + '">' + (href ? '<a href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' + h + "</a>" : h) + "</td>";
+  }
+
+  function drawDetail(total) {
+    var cols = visible(), extra = linkCols(cols), my = epoch;
+    // the filtered, sorted view is numbered once into a temp table, so scrolling reads ranges instead of re-sorting
+    var sel = cols.concat(extra).map(function (c) { return out(c) + " AS " + qi(c); }).join(", ");
+    var ob = orderBy().replace(" ORDER BY ", "");
+    var ready = query("CREATE OR REPLACE TEMP TABLE wbview AS " + src() + "SELECT " + sel + ", ROW_NUMBER() OVER (" + (ob ? "ORDER BY " + ob : "") + ") AS __r FROM d" + where());
+    detail = {cols: cols, extra: extra, total: total, blocks: {}, pending: {}, ready: ready};
+    var w = 56 + cols.reduce(function (a, c) { return a + width(c); }, 0);
+    var profRow = S.x.prof ? '<tr class="prof"><th class="rn"></th>' + cols.map(function (c) { return '<th data-p="' + esc(c) + '" title="Click for the full profile"><div class="pc"><div class="pl">…</div></div></th>'; }).join("") + "</tr>" : "";
+    grid.innerHTML = '<table style="width:' + w + 'px"><thead><tr><th class="rn">#</th>' + cols.map(function (c) { return colHead(c); }).join("") + badHeads() + "</tr>" + profRow + "</thead><tbody></tbody></table>";
+    wireHeads(grid.querySelector("table"));
+    if (S.x.prof) fillProfiles(grid.querySelector("table"));
+    grid.onscroll = function () { if (my === epoch) paint(); };
+    paint();
+  }
+  function linkCols(cols) {
+    var need = [];
+    Object.keys(CFG.links || {}).forEach(function (c) { String(CFG.links[c]).replace(/\{([^{}]+)\}/g, function (_, k) { if (cols.indexOf(k) < 0 && need.indexOf(k) < 0 && allCols().indexOf(k) >= 0) need.push(k); }); });
+    return need;
+  }
+  function fetchBlock(b) {
+    var d = detail, my = epoch;
+    if (d.blocks[b] || d.pending[b]) return;
+    d.pending[b] = true;
+    d.ready.then(function () {
+      return query("SELECT * EXCLUDE (__r) FROM wbview WHERE __r > " + b * BLOCK + " AND __r <= " + (b + 1) * BLOCK + " ORDER BY __r");
+    }).then(function (rows) {
+      if (my !== epoch) return;
+      d.blocks[b] = rows; delete d.pending[b]; paint();
+    }).catch(function (e) { delete d.pending[b]; showErr(cleanErr(e)); });
+  }
+  function paint() {
+    var d = detail; if (!d) return;
+    var tb = grid.querySelector("tbody"); if (!tb) return;
+    // browsers cap element heights (~16-33M px), so past MAXH the scrollbar maps proportionally onto the rows
+    var full = d.total * ROWH + (S.x.prof ? 130 : 60), h = Math.min(full, MAXH), ch = grid.clientHeight, top = grid.scrollTop;
+    var scale = full > h && h > ch ? (full - ch) / (h - ch) : 1, pos = top * scale, at = Math.floor(pos / ROWH);
+    var first = Math.max(0, at - 10), n = Math.ceil(ch / ROWH) + 20, last = Math.min(d.total, first + n);
+    var topH = Math.max(0, Math.round(top - (pos - at * ROWH) - (at - first) * ROWH));
+    for (var b = Math.floor(first / BLOCK); b <= Math.floor(Math.max(first, last - 1) / BLOCK); b++) fetchBlock(b);
+    var span = d.cols.length + 1, html = '<tr class="sp"><td colspan="' + span + '" style="height:' + topH + 'px"></td></tr>';
+    for (var i = first; i < last; i++) {
+      var blk = d.blocks[Math.floor(i / BLOCK)], row = blk && blk[i % BLOCK];
+      html += "<tr><td class=\"rn\">" + (i + 1) + "</td>" + (row ? d.cols.map(function (c) { return cellHtml(c, row[c], row); }).join("") : d.cols.map(function () { return "<td></td>"; }).join("")) + "</tr>";
+    }
+    html += '<tr class="sp"><td colspan="' + span + '" style="height:' + Math.max(0, h - topH - (last - first) * ROWH) + 'px"></td></tr>';
+    if (!d.total) html = '<tr><td colspan="' + span + '" style="padding:30px;text-align:center;color:var(--muted)">No rows match the filters.</td></tr>';
+    tb.innerHTML = html;
+  }
+
+  // grouped: one level at a time; a group row opens the next level (or the rows themselves at the last level)
+  var open = {};
+  function drawGroups() {
+    detail = null; grid.onscroll = null;
+    var gs = groups(), aggCols = Object.keys(S.a).filter(function (c) { return allCols().indexOf(c) >= 0 && !gs.some(function (g) { return g.c === c; }); });
+    var w = 280 + 110 + aggCols.length * 140;
+    var head = '<tr><th style="width:280px"><div class="wbh"><span>' + gs.map(function (g) { return esc(label(g.c)) + (g.b ? " (" + g.b + ")" : ""); }).join(" › ") + "</span></div></th>" +
+      '<th data-c="__n" style="width:110px"><div class="wbh"><span>Rows</span><em>' + (S.s && S.s.c === "__n" ? (S.s.d ? "↓" : "↑") : "") + "</em></div></th>" +
+      aggCols.map(function (c) { return colHead(c, {sum: "sum", avg: "avg", min: "min", max: "max", count_distinct: "distinct"}[S.a[c]]); }).join("") + "</tr>";
+    grid.innerHTML = '<table style="width:' + w + 'px"><thead>' + head + "</thead><tbody></tbody></table>";
+    var table = grid.querySelector("table"), tb = table.querySelector("tbody");
+    wireHeads(table);
+    var nth = table.querySelector('th[data-c="__n"]'); nth.onclick = function () { S.s = {c: "__n", d: !(S.s && S.s.c === "__n" && S.s.d)}; changed(); };
+    var my = epoch;
+    function aggSel() { return ["COUNT(*) AS __n"].concat(aggCols.map(function (c) { return aggOut(c, S.a[c]) + " AS " + qi(c); })).join(", "); }
+    function aggCells(r) {
+      return '<td class="n">' + Number(num(r.__n)).toLocaleString() + "</td>" + aggCols.map(function (c) {
+        var a = S.a[c], k = (a === "min" || a === "max") ? K(c) : "num"; return '<td class="' + (k === "num" ? "n" : "") + '">' + fmt(r[c], k) + "</td>";
+      }).join("");
+    }
+    function order(level) {
+      var g = gs[level];
+      if (S.s && S.s.c === "__n") return " ORDER BY __n " + (S.s.d ? "DESC" : "ASC");
+      if (S.s && aggCols.indexOf(S.s.c) >= 0) return " ORDER BY " + qi(S.s.c) + (S.s.d ? " DESC" : " ASC") + " NULLS LAST";
+      return g.b ? " ORDER BY k DESC NULLS LAST" : " ORDER BY __n DESC";
+    }
+    query(src() + "SELECT " + aggSel() + " FROM d" + where()).then(function (t) {
+      if (my !== epoch) return;
+      var tr = el("tr", "tot"); tr.innerHTML = "<td>Total</td>" + aggCells(t[0]); tb.appendChild(tr);
+      level(0, [], tr);
+    }).catch(function (e) { showErr(cleanErr(e)); });
+    function level(lv, path, after) {
+      var g = gs[lv], conds = path.map(function (pv, j) { return groupKeyCond(gs[j], pv); });
+      var keyOut = g.b ? "epoch_ms(" + g.expr + ")" : "CAST(" + g.expr + " AS VARCHAR)";
+      return query(src() + "SELECT " + keyOut + " AS k, " + aggSel() + " FROM d" + where(null, conds) + " GROUP BY 1" + order(lv) + " LIMIT 1001").then(function (rows) {
+        if (my !== epoch) return;
+        var anchor = after, made = [];
+        rows.slice(0, 1000).forEach(function (r) {
+          var id = path.concat([r.k]).map(function (x) { return String(num(x)); }).join("\u0001"), isOpen = !!open[id];
+          var tr = el("tr", "g l" + Math.min(lv, 1));
+          var keyTxt = r.k == null ? '<span class="wbnull">(empty)</span>' : g.b ? esc(fmtTime(num(r.k), g.b)) : esc(r.k);
+          tr.innerHTML = '<td style="padding-left:' + (8 + lv * 18) + 'px"><span class="tw">' + (isOpen ? "▾" : "▸") + "</span>" + keyTxt + "</td>" + aggCells(r);
+          anchor.after(tr); anchor = tr; made.push(tr);
+          tr.onclick = function () { open[id] = !open[id]; changedSoft(); };
+          if (isOpen) {
+            var holder = el("tr"); holder.style.display = "none"; tr.after(holder); anchor = holder;
+            (lv + 1 < gs.length ? level(lv + 1, path.concat([r.k]), holder) : rowsUnder(path.concat([r.k]), holder, lv + 1));
+          }
+        });
+        if (rows.length > 1000) { var more = el("tr", "more"); more.innerHTML = '<td colspan="' + (2 + aggCols.length) + '">Showing the first 1,000 groups; filter to narrow down.</td>'; anchor.after(more); }
+      }).catch(function (e) { showErr(cleanErr(e)); });
+    }
+    function rowsUnder(path, holder, depth) {
+      var cols = visible(), extra = linkCols(cols), conds = path.map(function (pv, j) { return groupKeyCond(gs[j], pv); });
+      var sel = cols.concat(extra).map(function (c) { return out(c) + " AS " + qi(c); }).join(", ");
+      return query(src() + "SELECT " + sel + " FROM d" + where(null, conds) + orderBy() + " LIMIT 101").then(function (rows) {
+        if (my !== epoch) return;
+        var tr = el("tr"), td = el("td"); td.colSpan = 2 + aggCols.length; td.style.padding = "4px 8px 8px " + (8 + depth * 18) + "px"; td.style.height = "auto";
+        var inner = '<div style="overflow:auto;max-height:320px;border:1px solid var(--border);border-radius:8px"><table style="width:' + cols.reduce(function (a, c) { return a + width(c); }, 0) + 'px;table-layout:fixed"><thead><tr>' +
+          cols.map(function (c) { return '<th style="width:' + width(c) + 'px;position:static"><div class="wbh"><span>' + esc(label(c)) + "</span></div></th>"; }).join("") + "</tr></thead><tbody>" +
+          rows.slice(0, 100).map(function (r) { return "<tr>" + cols.map(function (c) { return cellHtml(c, r[c], r); }).join("") + "</tr>"; }).join("") + "</tbody></table></div>" +
+          (rows.length > 100 ? '<div class="msg" style="margin-top:4px">First 100 rows; filter or ungroup to see all.</div>' : "");
+        td.innerHTML = inner; tr.appendChild(td); holder.after(tr);
+      }).catch(function (e) { showErr(cleanErr(e)); });
+    }
+  }
+
+  // ------------------------------------------------------------------ chart
+  function chartLib() {
+    if (window.Chart) return Promise.resolve(window.Chart);
+    return new Promise(function (ok, bad) { var sc = document.createElement("script"); sc.src = CHARTJS; sc.onload = function () { ok(window.Chart); }; sc.onerror = bad; document.head.appendChild(sc); });
+  }
+  function drawChart() {
+    if (!S.c || S.x.chartOff) { chartBox.hidden = true; if (chart) { chart.destroy(); chart = null; } return; }
+    var c = S.c, cols = allCols();
+    if (cols.indexOf(c.x) < 0) c.x = cols[0];
+    chartBox.hidden = false;
+    var opt = function (list, cur, blank) { return (blank ? '<option value="">' + blank + "</option>" : "") + list.map(function (x) { return '<option value="' + esc(x) + '"' + (x === cur ? " selected" : "") + ">" + esc(label(x)) + "</option>"; }).join(""); };
+    var lst = function (arr, cur) { return arr.map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === cur ? " selected" : "") + ">" + x[1] + "</option>"; }).join(""); };
+    var nums = cols.filter(function (x) { return K(x) === "num"; }), cats = cols.filter(function (x) { return K(x) !== "num" || x === c.g; });
+    chartBox.innerHTML = '<div class="ctl">' +
+      '<select data-k="k">' + lst([["bar", "Bar"], ["line", "Line"], ["area", "Area"], ["pie", "Pie"]], c.k) + "</select> of " +
+      '<select data-k="a">' + lst([["count", "Count"], ["sum", "Sum"], ["avg", "Average"], ["min", "Min"], ["max", "Max"], ["count_distinct", "Count distinct"]], c.a) + "</select>" +
+      (c.a === "count" ? "" : ' <select data-k="y">' + opt(c.a === "count_distinct" ? cols : nums, c.y) + "</select>") + " by " +
+      '<select data-k="x">' + opt(cols, c.x) + "</select>" +
+      (K(c.x) === "time" ? ' per <select data-k="b">' + lst([["hour", "hour"], ["day", "day"], ["week", "week"], ["month", "month"], ["quarter", "quarter"], ["year", "year"]], c.b) + "</select>" : "") +
+      (c.k === "pie" ? "" : ' split by <select data-k="g">' + opt(cats.filter(function (x) { return K(x) !== "time"; }), c.g, "nothing") + "</select>") +
+      '</div><div class="cv"><canvas></canvas></div>';
+    chartBox.querySelectorAll("select").forEach(function (s) { s.onchange = function () { c[s.getAttribute("data-k")] = s.value; if (c.a !== "count" && !c.y) c.y = (c.a === "count_distinct" ? cols : nums)[0] || ""; changed(); }; });
+    var time = K(c.x) === "time", xExpr = time ? "DATE_TRUNC(" + ql(c.b) + ", CAST(" + qi(c.x) + " AS TIMESTAMP))" : qi(c.x);
+    var yExpr = c.a === "count" ? "COUNT(*)" : aggSql(c.y || nums[0], c.a);
+    if (!yExpr) return;
+    var gExpr = c.g && c.k !== "pie" && cols.indexOf(c.g) >= 0 ? "CAST(" + qi(c.g) + " AS VARCHAR)" : null;
+    var xOut = time ? "epoch_ms(" + xExpr + ")" : "CAST(" + xExpr + " AS VARCHAR)";
+    var sql;
+    if (gExpr) {
+      sql = src() + ", top AS (SELECT " + gExpr + " AS g FROM d" + where() + " GROUP BY 1 ORDER BY COUNT(*) DESC LIMIT 10)" +
+        (time ? "" : ", topx AS (SELECT " + xOut + " AS x FROM d" + where() + " GROUP BY 1 ORDER BY COUNT(*) DESC LIMIT 30)") +
+        " SELECT " + xOut + " AS x, " + gExpr + " AS g, CAST(" + yExpr + " AS DOUBLE) AS y FROM d" + where(null, [gExpr + " IN (SELECT g FROM top)"].concat(time ? [] : [xOut + " IN (SELECT x FROM topx)"])) + " GROUP BY 1, 2 ORDER BY 1";
+    } else {
+      sql = src() + "SELECT " + xOut + " AS x, CAST(" + yExpr + " AS DOUBLE) AS y FROM d" + where() + " GROUP BY 1 ORDER BY " + (time ? "1" : "2 DESC") + " LIMIT " + (time ? 2000 : 30);
+    }
+    var my = epoch;
+    Promise.all([query(sql), chartLib()]).then(function (res) {
+      if (my !== epoch) return;
+      var rows = res[0], Chart = res[1], xs = [], series = {}, order = [];
+      rows.forEach(function (r) {
+        var x = r.x == null ? null : num(r.x), key = String(x);
+        if (xs.indexOf(key) < 0) xs.push(key);
+        var g = gExpr ? (r.g == null ? "(empty)" : r.g) : (c.a === "count" ? "Rows" : label(c.y));
+        if (!series[g]) { series[g] = {}; order.push(g); }
+        series[g][key] = num(r.y);
+      });
+      if (time) xs.sort(function (a, b) { return Number(a) - Number(b); });
+      var labels = xs.map(function (k) { return k === "null" ? "(empty)" : time ? fmtTime(Number(k), c.b) : k; });
+      var pie = c.k === "pie", ds = order.map(function (g, n) {
+        var col = PALETTE[n % PALETTE.length];
+        return {label: g, data: xs.map(function (k) { return series[g][k] == null ? (c.a === "count" || c.a === "sum" ? 0 : null) : series[g][k]; }),
+                backgroundColor: pie ? xs.map(function (_, j) { return PALETTE[j % PALETTE.length]; }) : c.k === "area" ? col + "55" : col,
+                borderColor: pie ? "transparent" : col, fill: c.k === "area", tension: 0.25, pointRadius: xs.length > 60 ? 0 : 2, stack: gExpr && c.k === "bar" ? "s" : undefined};
+      });
+      if (chart) chart.destroy();
+      Chart.defaults.color = getComputedStyle(document.body).color;
+      chart = new Chart(chartBox.querySelector("canvas"), {type: pie ? "pie" : c.k === "area" ? "line" : c.k, data: {labels: labels, datasets: ds},
+        options: {responsive: true, maintainAspectRatio: false, animation: false,
+          interaction: pie ? {mode: "nearest", intersect: true} : {mode: "index", intersect: false},
+          plugins: {legend: {display: pie || ds.length > 1, position: "bottom", labels: {boxWidth: 12}}},
+          scales: pie ? {} : {x: {stacked: !!gExpr && c.k === "bar", ticks: {maxRotation: time ? 0 : 45, autoSkip: true}}, y: {stacked: !!gExpr && c.k === "bar", beginAtZero: true}},
+          onClick: function (evt, els) {  // a category bar or slice filters the table to it; a time bar narrows the dates
+            if (!els.length) return;
+            var k = xs[els[0].index];
+            if (time) {
+              var start = new Date(Number(k)), end = new Date(Number(k)); var b = c.b;
+              if (b === "week") end.setUTCDate(end.getUTCDate() + 6); else if (b === "month") { end.setUTCMonth(end.getUTCMonth() + 1); end.setUTCDate(0); }
+              else if (b === "quarter") { end.setUTCMonth(end.getUTCMonth() + 3); end.setUTCDate(0); } else if (b === "year") { end.setUTCFullYear(end.getUTCFullYear() + 1); end.setUTCDate(0); }
+              S.q[c.x] = {from: start.toISOString().slice(0, 10), to: end.toISOString().slice(0, 10)};
+            } else S.q[c.x] = {v: [k === "null" ? null : k]};
+            changed();
+          }}});
+    }).catch(function (e) { showErr(cleanErr(e)); });
+  }
+
+  // ------------------------------------------------------------------ CSV
+  function downloadCsv() {
+    var gs = groups(), sql, cols;
+    if (gs.length) {
+      var aggCols = Object.keys(S.a).filter(function (c) { return allCols().indexOf(c) >= 0; });
+      sql = src() + "SELECT " + gs.map(function (g) { return (g.b ? "CAST(" + g.expr + " AS VARCHAR)" : g.expr) + " AS " + qi(g.c); }).join(", ") + ", COUNT(*) AS rows" +
+        aggCols.map(function (c) { return ", " + aggSql(c, S.a[c]) + " AS " + qi(S.a[c] + "_" + c); }).join("") + " FROM d" + where() + " GROUP BY ALL ORDER BY ALL LIMIT 1000000";
+    } else {
+      cols = visible();
+      sql = src() + "SELECT " + cols.map(function (c) { return (K(c) === "time" ? "strftime(CAST(" + qi(c) + " AS TIMESTAMP), '%Y-%m-%d %H:%M:%S')" : out(c)) + " AS " + qi(label(c)); }).join(", ") + " FROM d" + where() + orderBy() + " LIMIT 1000000";
+    }
+    query(sql).then(function (rows) {
+      if (!rows.length) return;
+      var head = Object.keys(rows[0]), q = function (v) { v = num(v); v = v == null ? "" : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+      var text = [head.map(q).join(",")].concat(rows.map(function (r) { return head.map(function (h) { return q(r[h]); }).join(","); })).join("\n") + "\n";
+      var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], {type: "text/csv"})); a.download = (document.title || "workbook").replace(/[^\w-]+/g, "_") + ".csv";
+      document.body.appendChild(a); a.click(); a.remove();
+    }).catch(function (e) { showErr(cleanErr(e)); });
+  }
+
+  // ------------------------------------------------------------------ refresh
+  function changed() { open = {}; changedSoft(); }
+  function changedSoft() {
+    epoch++; closePop(); save(); showErr(null);
+    var my = epoch, t0 = performance.now();
+    describe().then(function () {
+      if (my !== epoch) return;
+      var bad = S.f.filter(function (f) { return ERR[f.n]; }).map(function (f) { return "[" + f.n + "]: " + ERR[f.n]; });
+      if (bad.length) showErr("Formula error — " + bad.join("; "));
+      return query(src() + "SELECT COUNT(*) AS n FROM d" + where()).then(function (r) {
+        if (my !== epoch) return;
+        var total = Number(num(r[0].n));
+        drawBar(total, Math.round(performance.now() - t0));
+        if (groups().length) drawGroups(); else drawDetail(total);
+        drawChart();
+      });
+    }).catch(function (e) { showErr(cleanErr(e)); });
+  }
+
+  // ------------------------------------------------------------------ boot: DuckDB-WASM in a worker, data.parquet registered as table base
+  function boot() {
+    var dataUrl = new URL(CFG.data || "data.parquet", location.href).href;
+    import(DUCKDB).then(function (duckdb) {
+      var bundle;
+      return duckdb.selectBundle(duckdb.getJsDelivrBundles()).then(function (b) {
+        bundle = b;
+        var workerUrl = URL.createObjectURL(new Blob(['importScripts("' + bundle.mainWorker + '");'], {type: "text/javascript"}));
+        var db = new duckdb.AsyncDuckDB(new duckdb.VoidLogger(), new Worker(workerUrl));
+        return db.instantiate(bundle.mainModule, bundle.pthreadWorker).then(function () {
+          URL.revokeObjectURL(workerUrl);
+          grid.innerHTML = '<div class="wbload">Downloading the data…</div>';
+          return fetch(dataUrl).then(function (r) { if (!r.ok) throw new Error("data.parquet: HTTP " + r.status); return r.arrayBuffer(); });
+        }).then(function (buf) {
+          return db.registerFileBuffer("data.parquet", new Uint8Array(buf)).then(function () { return db.connect(); });
+        });
+      });
+    }).then(function (c) {
+      conn = c;
+      return query("CREATE VIEW base AS SELECT * FROM read_parquet('data.parquet')").then(function () { return query("DESCRIBE base"); });
+    }).then(function (rows) {
+      BASE = rows.map(function (r) { return {name: r.column_name, type: r.column_type}; });
+      changedSoft();
+    }).catch(function (e) {
+      grid.innerHTML = '<div class="wbload">Couldn\'t open the data: ' + esc(cleanErr(e)) + "</div>";
+    });
+  }
+  boot();
+})();
+"""

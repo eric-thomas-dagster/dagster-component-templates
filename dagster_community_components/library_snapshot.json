@@ -546796,6 +546796,297 @@
           ],
           "title": "NavLink",
           "type": "object"
+        },
+        "WorkbookChart": {
+          "additionalProperties": false,
+          "properties": {
+            "agg": {
+              "default": "count",
+              "description": "Aggregate of value.",
+              "enum": [
+                "count",
+                "count_distinct",
+                "sum",
+                "avg",
+                "min",
+                "max"
+              ],
+              "title": "Agg",
+              "type": "string"
+            },
+            "bucket": {
+              "default": "day",
+              "description": "Period for a time x axis.",
+              "enum": [
+                "hour",
+                "day",
+                "week",
+                "month",
+                "quarter",
+                "year"
+              ],
+              "title": "Bucket",
+              "type": "string"
+            },
+            "group": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Split into one series per value of this column (top 10).",
+              "title": "Group"
+            },
+            "kind": {
+              "default": "bar",
+              "description": "Chart type.",
+              "enum": [
+                "bar",
+                "line",
+                "area",
+                "pie"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Column to aggregate. Unset: count rows.",
+              "title": "Value"
+            },
+            "x": {
+              "description": "Column on the x axis (a time column is bucketed by `bucket`).",
+              "title": "X",
+              "type": "string"
+            }
+          },
+          "required": [
+            "x"
+          ],
+          "title": "WorkbookChart",
+          "type": "object"
+        },
+        "WorkbookConfig": {
+          "additionalProperties": false,
+          "properties": {
+            "chart": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkbookChart"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "A chart above the table, from the same filtered rows."
+            },
+            "columns": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Column order (others follow). All upstream columns are in the data unless listed in exclude.",
+              "title": "Columns"
+            },
+            "exclude": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Upstream columns left out of data.parquet (long text, secrets).",
+              "title": "Exclude"
+            },
+            "formulas": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/WorkbookFormula"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Formula columns the workbook starts with; viewers add their own (kept in the URL).",
+              "title": "Formulas"
+            },
+            "group_by": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Group rows by these columns, in levels with subtotals. A time column takes a period: 'started_at:month' (default day).",
+              "title": "Group By"
+            },
+            "hidden": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Columns hidden at first (viewers can show them).",
+              "title": "Hidden"
+            },
+            "labels": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Header labels, {column: label}.",
+              "title": "Labels"
+            },
+            "links": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Make a column's cells links, {column: URL template}; {name} is that row's value of column name, URL-encoded. http(s) only.",
+              "title": "Links"
+            },
+            "max_rows": {
+              "default": 5000000,
+              "description": "Refuse more rows than this (the browser holds the data).",
+              "title": "Max Rows",
+              "type": "integer"
+            },
+            "profile": {
+              "default": true,
+              "description": "Show a profile strip under the headers (histogram or top values, empty share); viewers can toggle it.",
+              "title": "Profile",
+              "type": "boolean"
+            },
+            "sort": {
+              "default": "desc",
+              "description": "Sort direction.",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "title": "Sort",
+              "type": "string"
+            },
+            "sort_by": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Column to sort rows by.",
+              "title": "Sort By"
+            },
+            "summarize": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "enum": [
+                      "count_distinct",
+                      "sum",
+                      "avg",
+                      "min",
+                      "max"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Grouped view: aggregate shown for a column, {column: sum}. Row counts always show.",
+              "title": "Summarize"
+            }
+          },
+          "title": "WorkbookConfig",
+          "type": "object"
+        },
+        "WorkbookFormula": {
+          "additionalProperties": false,
+          "properties": {
+            "formula": {
+              "description": "Sigma-style formula over [Column] references, e.g. DateDiff(\"minute\", [started_at], [ended_at]) or If([status] = \"FAILURE\", 1, 0). Functions are listed in the README.",
+              "title": "Formula",
+              "type": "string"
+            },
+            "name": {
+              "description": "Column name.",
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "formula"
+          ],
+          "title": "WorkbookFormula",
+          "type": "object"
         }
       },
       "additionalProperties": false,
@@ -547130,7 +547421,8 @@
                 "changelog",
                 "map",
                 "chat",
-                "dashboard"
+                "dashboard",
+                "workbook"
               ],
               "type": "string"
             },
@@ -547138,7 +547430,7 @@
               "type": "string"
             }
           ],
-          "description": "blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS), map (Leaflet), chat (a chat page whose api/ask function launches a Dagster run per question; host on Vercel) or dashboard (tiles, a filter bar and cross-filtering over the upstream rows, all in the browser).",
+          "description": "blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS), map (Leaflet), chat (a chat page whose api/ask function launches a Dagster run per question; host on Vercel) dashboard (tiles, a filter bar and cross-filtering over the upstream rows, all in the browser) or workbook (a Sigma-style spreadsheet over the rows: formula columns, grouping with subtotals, filters, a chart; SQL runs in the browser with DuckDB over data.parquet).",
           "title": "Site Type"
         },
         "sort_by": {
@@ -547247,6 +547539,21 @@
           ],
           "default": null,
           "title": "Upstream Asset Key"
+        },
+        "workbook": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkbookConfig"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Workbook"
         }
       },
       "required": [
@@ -547264,6 +547571,7 @@
         "content_asset_key",
         "chat",
         "dashboard",
+        "workbook",
         "columns",
         "site_title",
         "tagline",

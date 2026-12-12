@@ -12,6 +12,7 @@ One component covers seven kinds of site, picked with `site_type`:
 | `changelog` | Releases with typed changes (added / fixed / changed / removed / security), plus `feed.xml`. | Release notes built from merged PRs or a tickets table. |
 | `map` | Points on an interactive Leaflet + OpenStreetMap map, with a clickable side list. | Incidents, listings, store sites, shipwrecks. |
 | `dashboard` | A Superset-style dashboard: 40 tile kinds (numbers, line/bar/area/pie, pivot tables, scatter, heatmaps, histograms and box plots, sankey, network and chord, treemaps and sunbursts, gauges and bullets, Gantt, choropleth and flow maps, and more) in a 4-column grid with optional **tabs**, a **filter bar** (date range with presets, multi-selects, numeric ranges, search), **cross-filtering** (click a bar, a stacked segment or legend entry, a slice or a table row), per-tile settings (type, x axis, period, split, measure) and CSV/PNG downloads. Every setting lives in the URL, so a link reopens the same view. All in the browser: no server. | Pipeline health, spend, KPIs, incident and listing explorers, anything one DataFrame describes. |
+| `workbook` | A Sigma-style **spreadsheet over the rows**: a grid that scrolls through millions of rows, **formula columns** (`DateDiff("minute", [started_at], [ended_at])`, `If([status] = "FAILURE", 1, 0)`; a guided editor with a function reference, column picker, autocomplete and a live preview), **grouping** in levels with subtotals and drill-in, filters on any column, sort, hide/rename columns, a chart, CSV download. The view lives in the URL, so a link is a saved analysis. SQL runs in the browser (DuckDB-WASM) over `data.parquet` written beside the page: no server, nothing written back. | Letting people explore a table themselves: run history, orders, events, anything too big or too open-ended for fixed tiles. |
 | `chat` | A chat page plus `api/ask.js`, a serverless function that either launches **one Dagster run per question** (`backend: dagster`) or answers **directly from the pgvector knowledge base in seconds** (`backend: direct`). Host it on Vercel. | An internal docs or data assistant whose every answer is a run you can open, with the same assets, evals and receipts as a Slack bot. |
 
 Content comes from two inputs; set at least one (a `chat` site needs neither, only a `chat` block):
@@ -312,6 +313,37 @@ dashboard:
 - **Your part:** give the function a database role that can only `SELECT` what the dashboard reads, and protect the deployment (Vercel / Netlify password or SSO) if the data isn't public.
 - **Filters, clicks and tile settings** work as with embedded rows; the date range is applied in SQL, the rest in the page. `upstream_asset_key` is optional: when set, the build checks the tiles' columns against those rows (nothing is embedded).
 
+**A workbook (explore the rows like a spreadsheet):** `site_type: workbook` writes `index.html` and `data.parquet`; the page loads DuckDB-WASM and runs every view as SQL in the browser. A million rows is about 1–10 MB of Parquet and opens in a few seconds; `max_rows` (5,000,000) refuses more.
+
+```yaml
+type: dagster_community_components.StaticSiteComponent
+attributes:
+  asset_name: run_history_workbook
+  site_type: workbook
+  upstream_asset_key: dagster_plus_runs
+  output_dir: /tmp/run_history_workbook
+  site_title: Run history
+  workbook:
+    columns: [runId, jobName, status, started_at, ended_at, duration_seconds]   # order; other columns follow
+    exclude: [runConfigYaml]                    # left out of data.parquet
+    hidden: [created_at]                        # hidden at first; viewers can show it
+    labels: {jobName: Job, runId: Run}
+    formulas:
+      - {name: minutes, formula: 'Round([duration_seconds] / 60, 1)'}
+      - {name: failed, formula: 'If([status] = "FAILURE", 1, 0)'}
+    group_by: [jobName, "started_at:week"]      # levels; a time column takes a period
+    summarize: {minutes: avg, failed: sum}      # shown on group rows; row counts always show
+    sort_by: started_at                         # sort: desc (default) or asc
+    chart: {kind: bar, x: started_at, bucket: day, group: status}
+    links: {runId: 'https://acme.dagster.cloud/prod/runs/{runId}'}
+```
+
+- **Profiles** (`profile: true`, the default): a strip under the headers shows each column's shape over the filtered rows (a histogram for numbers and dates, top-value bars for text, the share that's empty); click one for min/max/average/median, distinct count and the most common values (click a value to filter to it). The **Profile** button toggles it.
+- **Viewers can change everything**: add formula columns (**+ Column**, or a column's menu → *New column from this…*), group, filter, sort, hide, rename, and change the chart. **Copy link to this view** shares that exact view (filters, formulas, grouping, sort, hidden columns, chart); **Reset** goes back to the YAML's.
+- **Formulas** use `[Column]` references, `+ - * / %`, `&` to join text, `= != < > <= >=`, `and / or / not`, and: If, Coalesce, Zn, IsNull, IsNotNull, Round, Floor, Ceiling, Abs, Mod, Power, Sqrt, Ln, Log10, Least, Greatest, Contains, StartsWith, EndsWith, Upper, Lower, Trim, Len, Left, Right, Mid, Replace, SplitPart, RegexpMatch, RegexpExtract, Concat, DateDiff, DateAdd, DateTrunc, DatePart, Year, Quarter, Month, Day, Hour, Minute, Weekday, DayName, MonthName, Now, Today, Number, Text, Date. A formula may use another formula. They compile to DuckDB SQL; only these functions are allowed.
+- **Data**: times become UTC, lists and dicts become JSON text. Anyone who can open the page can download `data.parquet`, so `exclude` what they shouldn't see and protect the deployment if the data isn't public. Needs `pyarrow`.
+- **Not (yet)**: writing back, pivots, several tables on one page.
+
 **Shipwrecks on a map:** `site_type: map` with `columns: {lat: latitude, lon: longitude}`. `fields: [depth_m]` adds values to each popup, and a `color` column (hex) colors each marker.
 
 ## Make it look the way you want
@@ -333,7 +365,7 @@ Copy [`template.html.j2`](template.html.j2), change it, commit it, and set `temp
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Name of the asset this component creates. |
-| `site_type` | `Literal['blog', 'directory', 'landing', 'changelog', 'map',…` | blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS), map (Leaflet), chat (a chat page whose api/ask function launches a Dagster run per question; host on Vercel) or dashboard (tiles, a filter bar and cross-filtering over the upstream rows, all in the browser). |
+| `site_type` | `Literal['blog', 'directory', 'landing', 'changelog', 'map',…` | blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS), map (Leaflet), chat (a chat page whose api/ask function launches a Dagster run per question; host on Vercel) dashboard (tiles, a filter bar and cross-filtering over the upstream rows, all in the browser) or workbook (a Sigma-style spreadsheet over the rows: formula columns, grouping with subtotals, filters, a chart; SQL runs in the browser with DuckDB over data.parquet). |
 | `output_dir` | `str` | Folder to write the site into (index.html, pages, feed.xml, sitemap.xml, data.json). |
 
 ### Connection
@@ -364,6 +396,7 @@ Copy [`template.html.j2`](template.html.j2), change it, commit it, and set `temp
 | `content_asset_key` | `str` | — | Document asset (dict / JSON / agentic_pipeline op: extract): landing page content, posts, entries, points, or intro text. Shapes are in the README. |
 | `chat` | `ChatConfig` | — | site_type chat: the Dagster run each question launches. |
 | `dashboard` | `DashboardConfig` | — | site_type dashboard: tiles, filters and the time column. |
+| `workbook` | `WorkbookConfig` | — | site_type workbook: starting columns, formulas, grouping and chart. |
 | `columns` | `Dict[str, str]` | — | Map page fields to your column names, e.g. {title: name, image: photo_url, lat: latitude}. Fields: title, subtitle, summary, body, image, url, date, author, tags, badge, score, slug, lat, lon, color, version, type, text. |
 | `site_title` | `str` | `"My site"` | Site name in the header and browser tab. |
 | `tagline` | `str` | — | Small line above page titles. |

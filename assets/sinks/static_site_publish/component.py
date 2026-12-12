@@ -15,6 +15,7 @@ maps and charts can't, so pages that had them get a note linking to public_url.
 import base64
 import io
 import json
+import time
 import mimetypes
 import os
 import re
@@ -1623,16 +1624,31 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
                 if r.status_code not in (200, 201):
                     raise RuntimeError(f"Vercel env {key} failed: HTTP {r.status_code} {r.text[:300]}")
             out["signin"] = {"domains": sv.allowed_email_domains, "emails": len(sv.allowed_emails or []), "issuer": sv.issuer}
-        if self.vercel_protection:
-            if self.vercel_protection == "off":
-                body = {"ssoProtection": None}
-                kind = "off"
-            else:
-                kind = "all" if self.vercel_protection == "all" else "preview"
-                body = {"ssoProtection": {"deploymentType": kind}}
-            r = _http("PATCH", f"{api}/v9/projects/{name}", params=params, headers=headers, json=body)
-            out["protection"] = kind if r.status_code == 200 else f"not set (HTTP {r.status_code}: {r.text[:160]})"
+        if self.vercel_protection == "all":  # tightening: before the deployment, so it is never served unprotected
+            out["protection"] = self._vercel_set_protection(headers, params)
         return out
+
+    def _vercel_set_protection(self, headers: Dict[str, str], params: Optional[Dict[str, str]]) -> str:
+        if self.vercel_protection == "off":
+            body, kind = {"ssoProtection": None}, "off"
+        else:
+            kind = "all" if self.vercel_protection == "all" else "preview"
+            body = {"ssoProtection": {"deploymentType": kind}}
+        r = _http("PATCH", f"https://api.vercel.com/v9/projects/{self.vercel_project}", params=params, headers=headers, json=body)
+        return kind if r.status_code == 200 else f"not set (HTTP {r.status_code}: {r.text[:160]})"
+
+    def _vercel_wait_ready(self, deploy_id: str, headers: Dict[str, str], params: Optional[Dict[str, str]],
+                           timeout: float = 600, poll: float = 5) -> str:
+        """Wait for a deployment to finish building; returns its readyState (READY, ERROR, CANCELED, or the last one seen)."""
+        state, end = "", time.monotonic() + timeout
+        while time.monotonic() < end:
+            r = _http("GET", f"https://api.vercel.com/v13/deployments/{deploy_id}", params=params, headers=headers)
+            if r.status_code == 200:
+                state = r.json().get("readyState") or r.json().get("status") or ""
+                if state in ("READY", "ERROR", "CANCELED"):
+                    return state
+            time.sleep(poll)
+        return state or "UNKNOWN"
 
     def _signin_payload(self, folder: str, files: List[str]) -> Dict[str, bytes]:
         """vercel_signin: the files to add or replace in the deployment (middleware, auth functions, package.json, vercel.json)."""
@@ -1679,6 +1695,13 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
             raise RuntimeError(f"Vercel deploy failed: HTTP {r.status_code} {r.text[:300]}")
         d = r.json()
         url = d.get("url")
+        if self.vercel_protection in ("off", "previews"):
+            # Loosening Vercel's login (usually because vercel_signin now gates the site): only once the new deployment
+            # is live, or the previous, ungated deployment would be open to anyone in between.
+            state = self._vercel_wait_ready(d.get("id"), headers, params)
+            if state != "READY":
+                raise RuntimeError(f"Vercel deployment {d.get('id')} ended {state}; Vercel protection was left as it was")
+            setup["protection"] = self._vercel_set_protection(headers, params)
         return {"deploy_id": d.get("id"), "url": (f"https://{url}" if url and not url.startswith("http") else url),
                 "production_url": f"https://{self.vercel_project}.vercel.app" if self.vercel_production else None, **setup}
 

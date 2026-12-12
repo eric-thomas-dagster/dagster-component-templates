@@ -422,21 +422,30 @@ def test_vercel_signin_adds_gate_and_sets_secrets(mod, tmp_path, monkeypatch):
     site = _signin_site(tmp_path)
     calls = []
 
+    states = iter(["BUILDING", "READY"])
+
     def fake(method, url, **kw):
         calls.append((method, url, kw.get("params"), kw.get("json")))
+        if method == "GET" and "/v13/deployments/" in url:
+            return types.SimpleNamespace(status_code=200, json=lambda: {"readyState": next(states)}, text="")
         return types.SimpleNamespace(status_code=200, json=lambda: {"id": "dpl_3", "url": "mon-x.vercel.app"}, text="")
 
     monkeypatch.setattr(mod, "_http", fake)
     monkeypatch.setenv("VERCEL_TOKEN", "v")
     for k, v in SIGNIN_ENV.items():
         monkeypatch.setenv(k, v)
+    monkeypatch.setattr(mod.time, "sleep", lambda s: None)
     out = mod.StaticSitePublishComponent(asset_name="p", target="vercel", source_dir=str(site), vercel_project="mon",
                                          vercel_protection="off",
                                          vercel_signin={"allowed_email_domains": ["@Example.com"]}).publish()
+    # Vercel's login comes off only after the gated deployment is READY, so the old one is never public in between
+    steps = [(m, u.replace("https://api.vercel.com", "")) for m, u, _, _ in calls if "/env" not in u]
+    assert steps[-4:] == [("POST", "/v13/deployments"), ("GET", "/v13/deployments/dpl_3"), ("GET", "/v13/deployments/dpl_3"),
+                          ("PATCH", "/v9/projects/mon")]
     envs = [c[3]["key"] for c in calls if c[1].endswith("/env")]
     assert envs == ["SIGNIN_CLIENT_ID", "SIGNIN_CLIENT_SECRET", "SIGNIN_SESSION_SECRET"]
     assert [c[3] for c in calls if c[0] == "PATCH"] == [{"ssoProtection": None}]
-    deploy = calls[-1][3]
+    deploy = next(c[3] for c in calls if c[1].endswith("/v13/deployments"))
     files = {f["file"]: base64.b64decode(f["data"]).decode() for f in deploy["files"]}
     assert set(mod.SIGNIN_FILES) <= set(files)
     assert '"domains": ["example.com"]' in files["middleware.js"] and "SIGNIN_SESSION_SECRET" in files["middleware.js"]
@@ -542,3 +551,23 @@ def test_vercel_signin_flow_in_node(mod, tmp_path):
 def test_vercel_protection_bare_off_from_yaml(mod):
     c = mod.StaticSitePublishComponent(asset_name="p", target="vercel", source_dir="x", vercel_project="m", vercel_protection=False)
     assert c.vercel_protection == "off"
+
+
+def test_vercel_protection_stays_on_when_the_deployment_fails(mod, tmp_path, monkeypatch):
+    site = _signin_site(tmp_path)
+    calls = []
+
+    def fake(method, url, **kw):
+        calls.append((method, url))
+        if method == "GET" and "/v13/deployments/" in url:
+            return types.SimpleNamespace(status_code=200, json=lambda: {"readyState": "ERROR"}, text="")
+        return types.SimpleNamespace(status_code=200, json=lambda: {"id": "dpl_4", "url": "mon-y.vercel.app"}, text="")
+
+    monkeypatch.setattr(mod, "_http", fake)
+    monkeypatch.setenv("VERCEL_TOKEN", "v")
+    for k, v in SIGNIN_ENV.items():
+        monkeypatch.setenv(k, v)
+    with pytest.raises(RuntimeError, match="protection was left as it was"):
+        mod.StaticSitePublishComponent(asset_name="p", target="vercel", source_dir=str(site), vercel_project="mon",
+                                       vercel_protection="off", vercel_signin={"allowed_email_domains": ["example.com"]}).publish()
+    assert not any(m == "PATCH" for m, _ in calls)

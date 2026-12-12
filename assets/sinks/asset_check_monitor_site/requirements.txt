@@ -1,0 +1,4 @@
+dagster>=1.8.0
+pydantic>=2
+# The site's Vercel functions need only Node 18+ (fetch). The agent in ingestion_monitor_site lists @anthropic-ai/sdk in the
+# package.json it writes; Vercel installs it.

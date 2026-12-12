@@ -1,0 +1,1443 @@
+"""ingestion_monitor_site: a Fivetran-style monitoring site for the ingestion assets of a Dagster+ deployment.
+
+The asset writes a folder (index.html + Vercel functions) that static_site_publish (target: vercel) deploys:
+
+  /                   Overview: ingestion assets, healthy vs failing, last sync, rows, run success rate, runs per day.
+  /#/assets           Every ingestion asset with its schedule or sensor, last sync, status, sync history and next tick.
+  /#/asset/<key>      One asset: recent runs and durations, failures with their error, metadata, upstream and downstream lineage.
+  /#/new              Build a new pipeline: pick an ingestion component from the community registry (or describe it to a
+                      small agent that only knows those components), fill in its schema fields, and open a pull request.
+
+The page reads live data on open through its own functions (api/state.js, api/asset.js), which query the Dagster+ GraphQL API
+with a token from the host's env var (token_env_var). "Run now" (api/run.js) launches the asset through the same API and
+"Open pull request" (api/pipeline.js) commits the generated defs.yaml with a GitHub token from another env var. No token
+is written into the files, and none reaches the browser. Deploy it behind Vercel protection (vercel_protection: all).
+"""
+
+import json
+import os
+import re
+from typing import Any, Dict, List, Literal, Optional
+
+import dagster as dg
+from pydantic import Field, model_validator
+
+SNAPSHOT_MAX_BYTES = 20 * 1024 * 1024
+ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+DEFAULT_REGISTRY = "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main"
+
+
+def folder_snapshot(folder: str) -> Optional[Dict[str, str]]:
+    """Every file under folder as {relative path: base64}, so the asset value carries the site itself (Dagster+ Serverless
+    runs start in a fresh container, so a later static_site_publish run can't rely on the folder). None past 20 MB."""
+    import base64 as _b64
+    out, total = {}, 0
+    for root, _, names in os.walk(folder):
+        for n in names:
+            p = os.path.join(root, n)
+            total += os.path.getsize(p)
+            if total > SNAPSHOT_MAX_BYTES:
+                return None
+            with open(p, "rb") as f:
+                out[os.path.relpath(p, folder).replace("\\", "/")] = _b64.b64encode(f.read()).decode("ascii")
+    return out
+
+
+class AssetSelection(dg.Model):
+    """Which assets count as ingestion assets. An asset matches when it passes every filter you set. With no filter set,
+    every materializable asset with no upstream asset (a root of the graph: where data enters) is an ingestion asset."""
+    groups: Optional[List[str]] = Field(default=None, description="Asset groups to include, e.g. [ingestion, raw].")
+    kinds: Optional[List[str]] = Field(default=None, description="Kinds to include (any of), e.g. [dlt, fivetran, airbyte, sling].")
+    key_prefixes: Optional[List[str]] = Field(default=None, description="Asset key prefixes to include (any of), e.g. [raw, stripe].")
+    keys: Optional[List[str]] = Field(default=None, description="Exact asset keys to include, e.g. [raw/stripe_charges]. "
+                                      "When set, these are always included even if other filters don't match.")
+    tags: Optional[Dict[str, str]] = Field(default=None, description="Asset tags that must all match, e.g. {layer: bronze}. "
+                                           "An empty value matches any value.")
+    exclude_keys: Optional[List[str]] = Field(default=None, description="Asset keys never to include.")
+    roots_only: bool = Field(default=False, description="Also require the asset to have no upstream asset.")
+
+
+class VendorConfig(dg.Model):
+    """Copy the chosen component into the target repo in the same pull request, the way `dagster-component add` vendors it,
+    so the new defs.yaml loads without installing the community package."""
+    components_path: str = Field(description="Repo path of the project's components package, e.g. "
+                                 "projects/my_project/src/my_project/components.")
+    module: str = Field(description="Python module of that package, e.g. my_project.components. defs.yaml gets "
+                        "type: <module>.<ComponentClass>.")
+
+
+class NewPipelineConfig(dg.Model):
+    """The New pipeline tab: builds a defs.yaml for one ingestion component and opens a pull request with it."""
+    repo: str = Field(description="GitHub repo the pull request is opened on, as owner/name.")
+    base_branch: str = Field(default="main", description="Branch the pull request targets (use a scratch branch to try it out).")
+    defs_path: str = Field(description="Repo path of the project's defs folder; each pipeline goes in <defs_path>/<folder>/defs.yaml, "
+                           "e.g. projects/my_project/src/my_project/defs.")
+    github_token_env_var: str = Field(default="GITHUB_TOKEN", description="Env var on the host holding a GitHub token that can push "
+                                      "branches and open pull requests on repo (contents + pull requests: write).")
+    branch_prefix: str = Field(default="new-pipeline/", description="Prefix of the branch each pull request is pushed to.")
+    components: Optional[List[str]] = Field(default=None, description="Registry ids to offer (default: every component under "
+                                            "assets/ingestion/ in the registry).")
+    registry_url: str = Field(default=DEFAULT_REGISTRY, description="Raw base URL of the component registry (its manifest.json and "
+                              "each component's schema.json are read from here).")
+    vendor: Optional[VendorConfig] = Field(default=None, description="Copy the component's files into the target repo in the same "
+                                           "pull request (otherwise defs.yaml uses dagster_community_components.<Class>).")
+    agent: bool = Field(default=True, description="Offer 'Describe it': a small agent (Claude) scoped to the ingestion components "
+                        "that picks one and fills in the form for you to review. Needs anthropic_api_key_env_var on the host.")
+    anthropic_api_key_env_var: str = Field(default="ANTHROPIC_API_KEY", description="Env var on the host holding the Anthropic API key.")
+    model: str = Field(default="claude-sonnet-5-5", description="Claude model for the agent.")
+
+
+class NavLink(dg.Model):
+    label: str = Field(description="Link text.")
+    href: str = Field(description="URL, e.g. the check monitor site.")
+
+
+class IngestionMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
+    """Fivetran-style ingestion monitoring site for a Dagster+ deployment: overview, every ingestion asset with its schedule,
+    status and next tick, a page per asset (runs, failures, metadata, lineage), a Run now button and a New pipeline tab that
+    opens a pull request. Live data through its own Vercel functions; tokens stay in the host's env vars."""
+
+    asset_name: str = Field(description="Name of the asset that writes the site folder.")
+    output_dir: str = Field(description="Folder to write the site into (index.html, api/*.js, package.json, vercel.json).")
+    graphql_url: str = Field(description="Dagster+ GraphQL endpoint of the deployment, e.g. "
+                             "https://my-org.dagster.cloud/prod/graphql.")
+    token_env_var: str = Field(default="DAGSTER_CLOUD_API_TOKEN", description="Env var on the host (Vercel) holding a Dagster+ user "
+                               "token. Read by the functions only; it never reaches the page.")
+    ui_url: Optional[str] = Field(default=None, description="Dagster+ UI base for links (default: graphql_url without /graphql).")
+    selection: AssetSelection = Field(default_factory=AssetSelection, description="Which assets are ingestion assets.")
+    run_now: bool = Field(default=True, description="Show a Run now button on each asset (launches only assets in selection).")
+    lookback_days: int = Field(default=7, ge=1, le=90, description="Window for the run success rate, run counts and sync history.")
+    max_runs: int = Field(default=500, ge=50, le=5000, description="Most runs read for that window.")
+    refresh_seconds: int = Field(default=60, ge=0, description="Reload the data this often while the page is open (0: never).")
+    new_pipeline: Optional[NewPipelineConfig] = Field(default=None, description="Enable the New pipeline tab (opens pull requests).")
+    site_title: str = Field(default="Ingestion", description="Page title.")
+    tagline: Optional[str] = Field(default=None, description="Line under the title, e.g. the deployment name.")
+    accent: str = Field(default="#4f46e5", description="Accent color.")
+    theme: Literal["auto", "light", "dark"] = Field(default="auto", description="Color theme (auto follows the system; the page has a toggle).")
+    links: Optional[List[NavLink]] = Field(default=None, description="Extra header links, e.g. to the check monitor site.")
+    max_duration_seconds: int = Field(default=60, description="Vercel function time limit.")
+    group_name: Optional[str] = Field(default=None, description="Asset group.")
+    description: Optional[str] = Field(default=None, description="Asset description.")
+
+    @model_validator(mode="after")
+    def _check(self):
+        if not re.match(r"^https?://", self.graphql_url):
+            raise ValueError("graphql_url must be an http(s) URL, e.g. https://my-org.dagster.cloud/prod/graphql")
+        for name, value in (("token_env_var", self.token_env_var),
+                            ("new_pipeline.github_token_env_var", self.new_pipeline and self.new_pipeline.github_token_env_var),
+                            ("new_pipeline.anthropic_api_key_env_var", self.new_pipeline and self.new_pipeline.anthropic_api_key_env_var)):
+            if value and not ENV_NAME.match(value):
+                raise ValueError(f"{name} must name an environment variable (letters, digits, _), not hold a secret: got {value[:4]}...")
+        if self.new_pipeline and not REPO.match(self.new_pipeline.repo):
+            raise ValueError("new_pipeline.repo must be owner/name")
+        return self
+
+    # ---- files -------------------------------------------------------------------------------------------------------
+    def config(self) -> Dict[str, Any]:
+        """What the functions read (api/_config.json). Env var names only, never their values."""
+        sel = self.selection.model_dump()
+        np = self.new_pipeline
+        ui = (self.ui_url or re.sub(r"/graphql/?$", "", self.graphql_url)).rstrip("/")
+        return {
+            "graphql_url": self.graphql_url, "token_env_var": self.token_env_var, "ui_url": ui, "selection": sel,
+            "run_now": self.run_now, "lookback_days": self.lookback_days, "max_runs": self.max_runs,
+            "new_pipeline": ({"repo": np.repo, "base_branch": np.base_branch, "defs_path": np.defs_path.strip("/"),
+                              "github_token_env_var": np.github_token_env_var, "branch_prefix": np.branch_prefix,
+                              "components": np.components, "registry_url": np.registry_url.rstrip("/"),
+                              "vendor": (np.vendor.model_dump() if np.vendor else None), "agent": np.agent,
+                              "anthropic_api_key_env_var": np.anthropic_api_key_env_var, "model": np.model} if np else None),
+        }
+
+    def page_config(self) -> Dict[str, Any]:
+        """What the page reads (embedded in index.html): no env var names, no repo internals beyond what it shows."""
+        np = self.new_pipeline
+        return {"title": self.site_title, "tagline": self.tagline, "accent": self.accent, "theme": self.theme,
+                "run_now": self.run_now, "refresh_seconds": self.refresh_seconds, "lookback_days": self.lookback_days,
+                "links": [link.model_dump() for link in (self.links or [])],
+                "new_pipeline": ({"repo": np.repo, "base_branch": np.base_branch, "agent": np.agent} if np else None)}
+
+    def site_files(self) -> Dict[str, str]:
+        files = {
+            "index.html": PAGE_HTML.replace("__TITLE__", _esc(self.site_title))
+                                   .replace("__PAGECFG__", json.dumps(self.page_config()).replace("</", "<\\/")),
+            "api/_config.json": json.dumps(self.config(), indent=2) + "\n",
+            "api/_dagster.js": DAGSTER_JS,
+            "api/state.js": STATE_JS,
+            "api/asset.js": ASSET_JS,
+            "api/run.js": RUN_JS,
+        }
+        fns = {"api/state.js": self.max_duration_seconds, "api/asset.js": self.max_duration_seconds, "api/run.js": 30}
+        deps: Dict[str, str] = {}
+        if self.new_pipeline:
+            files["api/_registry.js"] = REGISTRY_JS
+            files["api/catalog.js"] = CATALOG_JS
+            files["api/pipeline.js"] = PIPELINE_JS
+            fns.update({"api/catalog.js": 30, "api/pipeline.js": 60})
+            if self.new_pipeline.agent:
+                files["api/pipeline_agent.js"] = AGENT_JS
+                fns["api/pipeline_agent.js"] = max(self.max_duration_seconds, 120)
+                deps["@anthropic-ai/sdk"] = "^1.20.0"
+        files["package.json"] = json.dumps({"private": True, "dependencies": deps}, indent=2) + "\n"
+        files["vercel.json"] = json.dumps({"functions": {k: {"maxDuration": v} for k, v in fns.items()}}, indent=2) + "\n"
+        return files
+
+    def write(self) -> Dict[str, Any]:
+        """Write every file; returns {output_dir, index_path, files, snapshot} (the shape static_site_publish takes)."""
+        os.makedirs(self.output_dir, exist_ok=True)
+        written = []
+        for rel, text in self.site_files().items():
+            path = os.path.join(self.output_dir, *rel.split("/"))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+            written.append(rel)
+        return {"output_dir": os.path.abspath(self.output_dir), "index_path": os.path.abspath(os.path.join(self.output_dir, "index.html")),
+                "files": written, "pages": 1, "snapshot": folder_snapshot(self.output_dir)}
+
+    def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        component = self
+
+        @dg.asset(name=self.asset_name, group_name=self.group_name, kinds={"html", "vercel"},
+                  description=self.description or f"Ingestion monitor site for {self.graphql_url}, written to {self.output_dir}.")
+        def _site(context: dg.AssetExecutionContext):
+            result = component.write()
+            context.add_output_metadata({"index_path": dg.MetadataValue.path(result["index_path"]),
+                                         "files": dg.MetadataValue.json(result["files"])})
+            return result
+
+        return dg.Definitions(assets=[_site])
+
+    @classmethod
+    def get_description(cls) -> str:
+        return cls.__doc__ or ""
+
+
+def _esc(s: str) -> str:
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+
+# =====================================================================================================================
+# Vercel functions (Node 18+). Files starting with _ are not routes.
+# =====================================================================================================================
+
+DAGSTER_JS = r"""// api/_dagster.js -- written by the ingestion_monitor_site component. Shared by api/state.js, api/asset.js and api/run.js.
+// The Dagster+ token comes from the host's env var (CFG.token_env_var) and is only ever sent to CFG.graphql_url.
+const CFG = require("./_config.json");
+
+async function gql(query, variables) {
+  const headers = { "Content-Type": "application/json" };
+  const token = process.env[CFG.token_env_var];
+  if (token) headers["Dagster-Cloud-Api-Token"] = token;
+  const r = await fetch(CFG.graphql_url, { method: "POST", headers, body: JSON.stringify({ query, variables: variables || {} }) });
+  const text = await r.text();
+  let body;
+  try { body = JSON.parse(text); } catch (e) { throw new Error(`Dagster API HTTP ${r.status}: ${text.slice(0, 200)}`); }
+  if (body.errors && body.errors.length) throw new Error(body.errors[0].message);
+  if (!r.ok) throw new Error(`Dagster API HTTP ${r.status}`);
+  return body.data;
+}
+
+const keyStr = (path) => path.join("/");
+const keyPath = (s) => String(s || "").split("/").map((p) => p.trim()).filter(Boolean);
+
+const META = `metadataEntries { label description __typename
+  ... on TextMetadataEntry { text } ... on IntMetadataEntry { intValue intRepr } ... on FloatMetadataEntry { floatValue }
+  ... on BoolMetadataEntry { boolValue } ... on JsonMetadataEntry { jsonString } ... on MarkdownMetadataEntry { mdStr }
+  ... on UrlMetadataEntry { url } ... on PathMetadataEntry { path } ... on TimestampMetadataEntry { timestamp }
+  ... on TableSchemaMetadataEntry { schema { columns { name type } } }
+  ... on TableColumnLineageMetadataEntry { __typename } ... on CodeReferencesMetadataEntry { __typename } }`;
+
+const NODES = `query MonitorNodes { assetNodes {
+  assetKey { path } groupName kinds description jobNames isMaterializable isPartitioned
+  tags { key value } owners { __typename ... on UserAssetOwner { email } ... on TeamAssetOwner { team } }
+  repository { name location { name } }
+  dependedByKeys { path } dependencyKeys { path }
+  automationCondition { label }
+  targetingInstigators { __typename
+    ... on Schedule { name cronSchedule executionTimezone scheduleState { status } futureTicks(limit: 1) { results { timestamp } } }
+    ... on Sensor { name sensorType minIntervalSeconds sensorState { status nextTick { timestamp } } } }
+  assetMaterializations(limit: 1) { runId timestamp metadataEntries { label __typename ... on IntMetadataEntry { intValue } } }
+} }`;
+
+const LATEST = `query MonitorLatest($keys: [AssetKeyInput!]!) { assetsLatestInfo(assetKeys: $keys) {
+  assetKey { path } unstartedRunIds inProgressRunIds
+  latestRun { id status startTime endTime }
+  latestMaterialization { timestamp runId } } }`;
+
+const RUNS = `query MonitorRuns($limit: Int!, $after: Float) { runsOrError(limit: $limit, filter: { createdAfter: $after }) {
+  __typename ... on Runs { results { runId status startTime endTime creationTime jobName
+    assetSelection { path } tags { key value } } }
+  ... on PythonError { message } } }`;
+
+function matchesSelection(node, sel) {
+  sel = sel || {};
+  const key = keyStr(node.assetKey.path);
+  if ((sel.exclude_keys || []).includes(key)) return false;
+  if ((sel.keys || []).includes(key)) return true;
+  if (!node.isMaterializable) return false;
+  const any = (want, have) => !want || !want.length || want.some((w) => have.includes(w));
+  if (sel.groups && sel.groups.length && !sel.groups.includes(node.groupName)) return false;
+  if (!any(sel.kinds, node.kinds || [])) return false;
+  if (sel.key_prefixes && sel.key_prefixes.length && !sel.key_prefixes.some((p) => key === p || key.startsWith(p.replace(/\/$/, "") + "/"))) return false;
+  const tags = Object.fromEntries((node.tags || []).map((t) => [t.key, t.value]));
+  for (const [k, v] of Object.entries(sel.tags || {})) {
+    if (!(k in tags) || (v && tags[k] !== v)) return false;
+  }
+  const filtered = ["groups", "kinds", "key_prefixes", "keys", "tags"].some((f) => sel[f] && (Array.isArray(sel[f]) ? sel[f].length : Object.keys(sel[f]).length));
+  if ((sel.roots_only || !filtered) && (node.dependencyKeys || []).length) return false;
+  return true;
+}
+
+function instigators(node) {
+  return (node.targetingInstigators || []).map((i) => {
+    if (i.__typename === "Schedule") {
+      const t = i.futureTicks && i.futureTicks.results && i.futureTicks.results[0];
+      return { type: "schedule", name: i.name, cron: i.cronSchedule, timezone: i.executionTimezone,
+               status: i.scheduleState && i.scheduleState.status, next_tick: t ? Number(t.timestamp) : null };
+    }
+    const t = i.sensorState && i.sensorState.nextTick;
+    return { type: "sensor", name: i.name, sensor_type: i.sensorType, interval_seconds: i.minIntervalSeconds,
+             status: i.sensorState && i.sensorState.status, next_tick: t ? Number(t.timestamp) : null };
+  });
+}
+
+// Materialization timestamps are milliseconds (as strings); run times are seconds. Everything here returns seconds.
+const matTs = (m) => (m && m.timestamp != null ? Number(m.timestamp) / 1000 : null);
+const rowCount = (m) => {
+  const e = ((m && m.metadataEntries) || []).find((x) => x.label === "dagster/row_count" || x.label === "row_count" || x.label === "rows");
+  return e && e.intValue != null ? Number(e.intValue) : null;
+};
+
+function runAssets(run, byJob) {
+  if (run.assetSelection && run.assetSelection.length) return run.assetSelection.map((k) => keyStr(k.path));
+  if (run.assetSelection == null && run.jobName && !run.jobName.startsWith("__ASSET_JOB")) return byJob[run.jobName] || [];
+  return [];
+}
+
+function statusOf(latest, mat) {
+  if (latest && ((latest.inProgressRunIds || []).length || (latest.unstartedRunIds || []).length)) return "syncing";
+  const run = latest && latest.latestRun;
+  const lastMat = latest && latest.latestMaterialization ? matTs(latest.latestMaterialization) : matTs(mat);
+  if (run && ["FAILURE", "CANCELED"].includes(run.status) && (!lastMat || (run.startTime || run.endTime || 0) >= lastMat - 1)) return "failing";
+  if (lastMat) return "healthy";
+  return "never";
+}
+
+function launchSelector(node) {
+  const jobs = node.jobNames || [];
+  const job = jobs.find((j) => j.startsWith("__ASSET_JOB")) || jobs[0];
+  if (!job) throw new Error(`no job can materialize ${keyStr(node.assetKey.path)}`);
+  return { repositoryLocationName: node.repository.location.name, repositoryName: node.repository.name, jobName: job,
+           assetSelection: [{ path: node.assetKey.path }] };
+}
+
+// Load everything the overview and the asset list need, in three queries.
+async function loadState(now) {
+  now = now || Date.now() / 1000;
+  const nodes = (await gql(NODES)).assetNodes || [];
+  const picked = nodes.filter((n) => matchesSelection(n, CFG.selection));
+  const after = now - CFG.lookback_days * 86400;
+  const [latestData, runsData] = await Promise.all([
+    picked.length ? gql(LATEST, { keys: picked.map((n) => ({ path: n.assetKey.path })) }) : { assetsLatestInfo: [] },
+    gql(RUNS, { limit: CFG.max_runs, after }),
+  ]);
+  const latestBy = Object.fromEntries((latestData.assetsLatestInfo || []).map((l) => [keyStr(l.assetKey.path), l]));
+  const runs = (runsData.runsOrError && runsData.runsOrError.results) || [];
+  const state = summarize(nodes, picked, latestBy, runs, now);
+  state.summary.runs_truncated = runs.length >= CFG.max_runs;
+  return state;
+}
+
+function summarize(nodes, picked, latestBy, runs, now) {
+  const pickedKeys = new Set(picked.map((n) => keyStr(n.assetKey.path)));
+  const byJob = {};
+  for (const n of picked) for (const j of n.jobNames || []) (byJob[j] = byJob[j] || []).push(keyStr(n.assetKey.path));
+  const runsBy = {};
+  const ingestionRuns = [];
+  for (const r of runs) {
+    const keys = runAssets(r, byJob).filter((k) => pickedKeys.has(k));
+    if (!keys.length) continue;
+    const run = { id: r.runId, status: r.status, start: r.startTime || r.creationTime, end: r.endTime, job: r.jobName,
+                  duration: r.startTime && r.endTime ? r.endTime - r.startTime : null, assets: keys };
+    ingestionRuns.push(run);
+    for (const k of keys) (runsBy[k] = runsBy[k] || []).push(run);
+  }
+  const assets = picked.map((n) => {
+    const key = keyStr(n.assetKey.path);
+    const latest = latestBy[key];
+    const mat = (n.assetMaterializations || [])[0];
+    const own = (runsBy[key] || []).slice().sort((a, b) => (b.start || 0) - (a.start || 0));
+    const done = own.filter((r) => ["SUCCESS", "FAILURE", "CANCELED"].includes(r.status));
+    const ok = done.filter((r) => r.status === "SUCCESS").length;
+    const durs = done.filter((r) => r.duration != null).map((r) => r.duration);
+    const ins = instigators(n);
+    const ticks = ins.filter((i) => i.status === "RUNNING" && i.next_tick).map((i) => i.next_tick);
+    const lr = latest && latest.latestRun;
+    return {
+      key, path: n.assetKey.path, group: n.groupName, kinds: n.kinds || [], description: n.description,
+      owners: (n.owners || []).map((o) => o.email || o.team).filter(Boolean),
+      location: n.repository && n.repository.location.name, status: statusOf(latest, mat),
+      last_sync: (latest && latest.latestMaterialization && matTs(latest.latestMaterialization)) || matTs(mat),
+      last_sync_run: (latest && latest.latestMaterialization && latest.latestMaterialization.runId) || (mat && mat.runId) || null,
+      rows: rowCount(mat),
+      last_run: lr ? { id: lr.id, status: lr.status, start: lr.startTime, end: lr.endTime,
+                        duration: lr.startTime && lr.endTime ? lr.endTime - lr.startTime : null } : null,
+      instigators: ins, automation: n.automationCondition ? n.automationCondition.label : null,
+      next_tick: ticks.length ? Math.min(...ticks) : null,
+      runs: own.length, success_rate: done.length ? ok / done.length : null,
+      avg_duration: durs.length ? durs.reduce((a, b) => a + b, 0) / durs.length : null,
+      history: own.slice(0, 30).map((r) => ({ id: r.id, status: r.status, start: r.start, duration: r.duration })),
+      downstream: (n.dependedByKeys || []).length, can_run: CFG.run_now && n.isMaterializable && (n.jobNames || []).length > 0,
+    };
+  }).sort((a, b) => a.key.localeCompare(b.key));
+  const done = ingestionRuns.filter((r) => ["SUCCESS", "FAILURE", "CANCELED"].includes(r.status));
+  const ok = done.filter((r) => r.status === "SUCCESS").length;
+  const count = (s) => assets.filter((a) => a.status === s).length;
+  const days = {};
+  for (let i = CFG.lookback_days - 1; i >= 0; i--) {
+    const d = new Date((now - i * 86400) * 1000).toISOString().slice(0, 10);
+    days[d] = { day: d, success: 0, failure: 0, other: 0 };
+  }
+  for (const r of ingestionRuns) {
+    const d = r.start ? new Date(r.start * 1000).toISOString().slice(0, 10) : null;
+    if (!d || !days[d]) continue;
+    days[d][r.status === "SUCCESS" ? "success" : ["FAILURE", "CANCELED"].includes(r.status) ? "failure" : "other"] += 1;
+  }
+  const rows = assets.filter((a) => a.rows != null);
+  const durs = done.filter((r) => r.duration != null).map((r) => r.duration);
+  return {
+    generated_at: now, ui_url: CFG.ui_url, lookback_days: CFG.lookback_days, run_now: CFG.run_now,
+    summary: {
+      assets: assets.length, healthy: count("healthy"), failing: count("failing"), syncing: count("syncing"), never: count("never"),
+      last_sync: assets.reduce((m, a) => Math.max(m, a.last_sync || 0), 0) || null,
+      rows: rows.length ? rows.reduce((s, a) => s + a.rows, 0) : null, rows_assets: rows.length,
+      runs: ingestionRuns.length, finished: done.length, succeeded: ok, failed: done.length - ok,
+      success_rate: done.length ? ok / done.length : null,
+      avg_duration: durs.length ? durs.reduce((a, b) => a + b, 0) / durs.length : null,
+      scheduled: assets.filter((a) => a.instigators.some((i) => i.status === "RUNNING")).length,
+    },
+    per_day: Object.values(days),
+    recent_failures: ingestionRuns.filter((r) => ["FAILURE", "CANCELED"].includes(r.status)).slice(0, 10),
+    assets,
+  };
+}
+
+function readBody(req) {
+  if (req.body && typeof req.body === "object") return req.body;
+  try { return JSON.parse(req.body || "{}"); } catch (e) { return {}; }
+}
+
+// POSTs must come from the page itself (same origin): a form or script on another site can't launch runs.
+function sameOrigin(req) {
+  const origin = req.headers && (req.headers.origin || req.headers.referer);
+  const host = req.headers && (req.headers["x-forwarded-host"] || req.headers.host);
+  if (!origin || !host) return false;
+  try { return new URL(origin).host === host; } catch (e) { return false; }
+}
+
+function send(res, status, body) {
+  res.setHeader("Cache-Control", "no-store");
+  res.status(status).json(body);
+}
+
+const errMsg = (e) => String((e && e.message) || e).slice(0, 300);
+
+module.exports = { CFG, gql, keyStr, keyPath, META, NODES, LATEST, RUNS, matchesSelection, instigators, matTs, rowCount,
+                   runAssets, statusOf, launchSelector, loadState, summarize, readBody, sameOrigin, send, errMsg };
+"""
+
+STATE_JS = r"""// api/state.js -- written by the ingestion_monitor_site component. GET -> overview + every ingestion asset (live).
+const D = require("./_dagster.js");
+
+module.exports = async function handler(req, res) {
+  if (req.method !== "GET") { res.setHeader("Allow", "GET"); return D.send(res, 405, { error: "method not allowed" }); }
+  try {
+    D.send(res, 200, await D.loadState());
+  } catch (e) {
+    D.send(res, 502, { error: D.errMsg(e) });
+  }
+};
+"""
+
+ASSET_JS = r"""// api/asset.js -- written by the ingestion_monitor_site component. GET ?key=a/b -> one ingestion asset in detail:
+// recent materializations and runs (with durations and the error of each failure), metadata, upstream and downstream lineage.
+const D = require("./_dagster.js");
+
+const DETAIL = `query MonitorAsset($key: AssetKeyInput!, $limit: Int!) {
+  assetOrError(assetKey: $key) { __typename ... on Asset {
+    assetMaterializations(limit: $limit) { runId timestamp partition ${D.META} } } } }`;
+const GRAPH = `query MonitorGraph { assetNodes { assetKey { path } groupName kinds dependedByKeys { path } dependencyKeys { path } } }`;
+const RUN_ERRORS = `query MonitorRunErrors($id: ID!) { logsForRun(runId: $id, limit: 2000) { __typename
+  ... on EventConnection { events { __typename
+    ... on ExecutionStepFailureEvent { stepKey timestamp error { message className cause { message className cause { message className } } } }
+    ... on RunFailureEvent { message timestamp } } } } }`;
+
+function innermost(err) {
+  let e = err, last = err;
+  while (e) { last = e; e = e.cause; }
+  return last;
+}
+
+async function failureOf(runId) {
+  const data = await D.gql(RUN_ERRORS, { id: runId });
+  const events = (data.logsForRun && data.logsForRun.events) || [];
+  const step = events.find((e) => e.__typename === "ExecutionStepFailureEvent");
+  if (step && step.error) {
+    const root = innermost(step.error);
+    return { step: step.stepKey, message: (root.message || step.error.message || "").trim().slice(0, 2000),
+             class_name: root.className || step.error.className };
+  }
+  const runFail = events.find((e) => e.__typename === "RunFailureEvent");
+  return runFail ? { step: null, message: String(runFail.message || "").slice(0, 2000), class_name: null } : null;
+}
+
+function lineage(nodes, start, dir, depth) {
+  const by = Object.fromEntries(nodes.map((n) => [D.keyStr(n.assetKey.path), n]));
+  const out = [], seen = new Set([start]);
+  let frontier = [start];
+  for (let level = 1; level <= depth && frontier.length; level++) {
+    const next = [];
+    for (const k of frontier) {
+      const n = by[k];
+      for (const c of ((n && (dir === "down" ? n.dependedByKeys : n.dependencyKeys)) || [])) {
+        const ck = D.keyStr(c.path);
+        if (seen.has(ck)) continue;
+        seen.add(ck);
+        next.push(ck);
+        const cn = by[ck];
+        out.push({ key: ck, level, parent: k, group: cn && cn.groupName, kinds: (cn && cn.kinds) || [] });
+      }
+    }
+    frontier = next;
+  }
+  return out;
+}
+
+module.exports = async function handler(req, res) {
+  if (req.method !== "GET") { res.setHeader("Allow", "GET"); return D.send(res, 405, { error: "method not allowed" }); }
+  const key = D.keyStr(D.keyPath((req.query || {}).key));
+  if (!key) return D.send(res, 400, { error: "key is required, e.g. ?key=raw/stripe_charges" });
+  try {
+    const state = await D.loadState();
+    const asset = state.assets.find((a) => a.key === key);
+    if (!asset) return D.send(res, 404, { error: `${key} is not one of the monitored ingestion assets` });
+    const [detail, graph] = await Promise.all([D.gql(DETAIL, { key: { path: asset.path }, limit: 25 }), D.gql(GRAPH)]);
+    const mats = (detail.assetOrError && detail.assetOrError.assetMaterializations) || [];
+    const failedRuns = asset.history.filter((r) => ["FAILURE", "CANCELED"].includes(r.status)).slice(0, 5);
+    const errors = await Promise.all(failedRuns.map((r) => failureOf(r.id).catch((e) => ({ message: "could not read the error: " + D.errMsg(e) }))));
+    const failures = failedRuns.map((r, i) => Object.assign({}, r, { error: errors[i] }));
+    const nodes = graph.assetNodes || [];
+    D.send(res, 200, {
+      generated_at: state.generated_at, ui_url: state.ui_url, lookback_days: state.lookback_days, asset,
+      materializations: mats.map((m) => ({ run_id: m.runId, timestamp: D.matTs(m), partition: m.partition, rows: D.rowCount(m),
+                                           metadata: m.metadataEntries || [] })),
+      failures,
+      upstream: lineage(nodes, key, "up", 2),
+      downstream: lineage(nodes, key, "down", 4),
+    });
+  } catch (e) {
+    D.send(res, 502, { error: D.errMsg(e) });
+  }
+};
+"""
+
+RUN_JS = r"""// api/run.js -- written by the ingestion_monitor_site component.
+// POST {asset_key}  -> launches a run of that one ingestion asset (only assets the page monitors), returns {run_id, run_url}.
+// GET  ?run_id=...  -> {status} of a run, so the page can follow the run it launched.
+const D = require("./_dagster.js");
+
+const LAUNCH = `mutation MonitorLaunch($p: ExecutionParams!) { launchRun(executionParams: $p) { __typename
+  ... on LaunchRunSuccess { run { runId status } }
+  ... on RunConfigValidationInvalid { errors { message } }
+  ... on Error { message } } }`;
+const STATUS = `query MonitorRunStatus($id: ID!) { runOrError(runId: $id) { __typename ... on Run { status startTime endTime } ... on Error { message } } }`;
+
+async function launch(body) {
+  if (!D.CFG.run_now) return [403, { error: "Run now is turned off for this page." }];
+  const key = D.keyStr(D.keyPath(body.asset_key));
+  if (!key) return [400, { error: "asset_key is required" }];
+  const nodes = (await D.gql(D.NODES)).assetNodes || [];
+  const node = nodes.find((n) => D.keyStr(n.assetKey.path) === key);
+  if (!node || !D.matchesSelection(node, D.CFG.selection)) return [403, { error: `${key} is not one of the monitored ingestion assets` }];
+  const p = { selector: D.launchSelector(node), mode: "default",
+              executionMetadata: { tags: [{ key: "dagster/from_ui", value: "true" }, { key: "monitor/launched_by", value: "ingestion_monitor_site" }] } };
+  const data = await D.gql(LAUNCH, { p });
+  const out = data.launchRun || {};
+  if (out.__typename !== "LaunchRunSuccess") {
+    const msg = out.message || (out.errors || []).map((e) => e.message).join("; ") || out.__typename;
+    return [502, { error: `Dagster+ did not launch the run: ${msg}` }];
+  }
+  return [200, { run_id: out.run.runId, status: out.run.status, run_url: `${D.CFG.ui_url}/runs/${out.run.runId}` }];
+}
+
+async function status(id) {
+  if (!/^[0-9a-f-]{8,64}$/i.test(id)) return [400, { error: "run_id is required" }];
+  const data = await D.gql(STATUS, { id });
+  const r = data.runOrError || {};
+  if (r.__typename !== "Run") return [404, { error: r.message || "run not found" }];
+  return [200, { status: r.status, start: r.startTime, end: r.endTime, run_url: `${D.CFG.ui_url}/runs/${id}` }];
+}
+
+module.exports = async function handler(req, res) {
+  try {
+    let out;
+    if (req.method === "POST") out = D.sameOrigin(req) ? await launch(D.readBody(req)) : [403, { error: "cross-origin request refused" }];
+    else if (req.method === "GET") out = await status(String((req.query || {}).run_id || ""));
+    else { res.setHeader("Allow", "GET, POST"); out = [405, { error: "method not allowed" }]; }
+    D.send(res, out[0], out[1]);
+  } catch (e) {
+    D.send(res, 502, { error: D.errMsg(e) });
+  }
+};
+module.exports.launch = launch;
+"""
+
+REGISTRY_JS = r"""// api/_registry.js -- written by the ingestion_monitor_site component. Reads the community component registry
+// (manifest.json + each component's schema.json), scoped to ingestion components, and turns a filled-in form into defs.yaml.
+// Shared by api/catalog.js, api/pipeline.js and api/pipeline_agent.js.
+const CFG = require("./_config.json");
+const NP = CFG.new_pipeline || {};
+
+let manifestCache = null;
+async function manifest() {
+  if (manifestCache && Date.now() - manifestCache.at < 10 * 60 * 1000) return manifestCache.data;
+  const r = await fetch(`${NP.registry_url}/manifest.json`);
+  if (!r.ok) throw new Error(`registry manifest: HTTP ${r.status}`);
+  const data = await r.json();
+  manifestCache = { at: Date.now(), data };
+  return data;
+}
+
+// Only components under assets/ingestion/ (optionally narrowed to NP.components) are offered, described or written.
+async function components() {
+  const m = await manifest();
+  return (m.components || []).filter((c) => String(c.path || "").startsWith("assets/ingestion/") && c.component_type &&
+    (!NP.components || !NP.components.length || NP.components.includes(c.id)));
+}
+
+async function component(id) {
+  const c = (await components()).find((x) => x.id === id);
+  if (!c) throw Object.assign(new Error(`${id} is not an ingestion component in the registry`), { status: 400 });
+  return c;
+}
+
+const schemaCache = new Map();
+async function schema(id) {
+  const c = await component(id);
+  const hit = schemaCache.get(id);
+  if (hit && Date.now() - hit.at < 30 * 60 * 1000) return hit.data;
+  const r = await fetch(`${NP.registry_url}/${c.path}/schema.json`);
+  if (!r.ok) throw new Error(`schema for ${id}: HTTP ${r.status}`);
+  const s = await r.json();
+  const attrs = s.attributes || (s.properties ? Object.fromEntries(Object.entries(s.properties).map(([k, v]) =>
+    [k, Object.assign({ required: (s.required || []).includes(k) }, v)])) : {});
+  const data = { id, name: c.name, description: c.description, component_type: c.component_type, path: c.path,
+                 readme_url: c.readme_url, attributes: attrs, pip: (c.dependencies && c.dependencies.pip) || [] };
+  schemaCache.set(id, { at: Date.now(), data });
+  return data;
+}
+
+const SECRETISH = /(password|passwd|secret|token|api_?key|private_?key|access_?key|credentials?|client_secret|connection_string|dsn)$/i;
+const isEnvField = (name) => /(_env_var|_env|_env_vars)$/i.test(name);
+
+function typeOk(spec, v) {
+  const t = spec.type;
+  if (v === null) return true;
+  if (t === "string") return typeof v === "string";
+  if (t === "integer") return Number.isInteger(v);
+  if (t === "number") return typeof v === "number" && isFinite(v);
+  if (t === "boolean") return typeof v === "boolean";
+  if (t === "array") return Array.isArray(v);
+  if (t === "object") return v && typeof v === "object" && !Array.isArray(v);
+  return true;
+}
+
+// Checks a filled-in form against the component's schema. Returns {attributes, errors}.
+function validate(sch, attrs) {
+  const errors = [];
+  const out = {};
+  for (const [k, v] of Object.entries(attrs || {})) {
+    const spec = sch.attributes[k];
+    if (!spec) { errors.push(`${k} is not a field of ${sch.id}`); continue; }
+    if (v === "" || v === undefined || (Array.isArray(v) && !v.length)) continue;
+    if (!typeOk(spec, v)) { errors.push(`${k} must be ${spec.type}`); continue; }
+    if (spec.enum && !spec.enum.includes(v)) { errors.push(`${k} must be one of ${spec.enum.join(", ")}`); continue; }
+    if (isEnvField(k) && typeof v === "string" && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(v)) {
+      errors.push(`${k} names an environment variable (letters, digits, _), not the secret itself`); continue;
+    }
+    if (!isEnvField(k) && SECRETISH.test(k) && typeof v === "string" && !/^\{\{\s*env\.[A-Za-z_][A-Za-z0-9_]*\s*\}\}$/.test(v)) {
+      errors.push(`${k} looks like a secret: don't put secrets in defs.yaml. Use the component's *_env_var field, or write {{ env.MY_VAR }}`);
+      continue;
+    }
+    out[k] = v;
+  }
+  for (const [k, spec] of Object.entries(sch.attributes)) {
+    if (spec.required && spec.default == null && !(k in out)) errors.push(`${k} is required`);
+  }
+  return { attributes: out, errors };
+}
+
+// A small YAML writer: block style for maps and lists, plain scalars where YAML reads them back unchanged, JSON quoting otherwise.
+function scalar(v) {
+  if (v === null || v === undefined) return "null";
+  if (typeof v === "boolean" || typeof v === "number") return String(v);
+  const s = String(v);
+  if (s === "" || /^[\s]|[\s]$/.test(s) || /[:#\n\r\t"'{}\[\],&*!|>%@`]/.test(s) || /^[-?]/.test(s) ||
+      /^(true|false|yes|no|on|off|null|~|y|n)$/i.test(s) || !isNaN(Number(s))) return JSON.stringify(s);
+  return s;
+}
+
+function yaml(v, indent) {
+  indent = indent || 0;
+  const pad = " ".repeat(indent);
+  if (Array.isArray(v)) {
+    if (!v.length) return " []";
+    return v.map((x) => {
+      if (x && typeof x === "object" && !Array.isArray(x) && Object.keys(x).length) {
+        const body = yaml(x, indent + 2).replace(/^\n/, "").replace(/^\s+/, "");
+        return `\n${pad}- ${body}`;
+      }
+      return `\n${pad}-${x && typeof x === "object" ? yaml(x, indent + 2) : " " + scalar(x)}`;
+    }).join("");
+  }
+  if (v && typeof v === "object") {
+    const keys = Object.keys(v);
+    if (!keys.length) return " {}";
+    return keys.map((k) => {
+      const x = v[k];
+      return `\n${pad}${scalar(k)}:${x && typeof x === "object" ? yaml(x, indent + 2) : " " + scalar(x)}`;
+    }).join("");
+  }
+  return " " + scalar(v);
+}
+
+const className = (componentType) => String(componentType).split(".").pop();
+
+function defsYaml(sch, attributes, comment) {
+  const type = NP.vendor ? `${NP.vendor.module}.${className(sch.component_type)}` : sch.component_type;
+  const head = (comment ? comment.split("\n").map((l) => `# ${l}`).join("\n") + "\n" : "");
+  return `${head}type: ${type}\nattributes:${yaml(attributes, 2)}\n`;
+}
+
+function slug(s) {
+  return String(s || "").toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60);
+}
+
+module.exports = { CFG, NP, manifest, components, component, schema, validate, defsYaml, yaml, scalar, slug, className, isEnvField, SECRETISH };
+"""
+
+CATALOG_JS = r"""// api/catalog.js -- written by the ingestion_monitor_site component.
+// GET          -> the ingestion components the New pipeline tab offers.
+// GET ?id=x    -> that component's schema fields (from the registry), for the form.
+const R = require("./_registry.js");
+const D = require("./_dagster.js");
+
+module.exports = async function handler(req, res) {
+  if (req.method !== "GET") { res.setHeader("Allow", "GET"); return D.send(res, 405, { error: "method not allowed" }); }
+  try {
+    const id = String((req.query || {}).id || "");
+    if (id) return D.send(res, 200, await R.schema(id));
+    const list = (await R.components()).map((c) => ({ id: c.id, name: c.name, description: c.description, tags: c.tags || [],
+                                                      vendor: c.vendor || null, icon: c.icon || null }));
+    D.send(res, 200, { components: list, repo: R.NP.repo, base_branch: R.NP.base_branch, defs_path: R.NP.defs_path,
+                       agent: !!(R.NP.agent && process.env[R.NP.anthropic_api_key_env_var]) });
+  } catch (e) {
+    D.send(res, e.status || 502, { error: D.errMsg(e) });
+  }
+};
+"""
+
+PIPELINE_JS = r"""// api/pipeline.js -- written by the ingestion_monitor_site component.
+// POST {component_id, folder, attributes, preview?} -> checks the fields against the component's schema, writes
+// <defs_path>/<folder>/defs.yaml (and, with vendor, the component's files) on a new branch, and opens a pull request.
+// preview: true returns the defs.yaml without touching GitHub. The GitHub token comes from the host's env var only.
+const R = require("./_registry.js");
+const D = require("./_dagster.js");
+
+const NP = R.NP;
+const GH = "https://api.github.com";
+
+async function gh(method, path, body) {
+  const token = process.env[NP.github_token_env_var];
+  if (!token) throw Object.assign(new Error(`${NP.github_token_env_var} is not set on the host`), { status: 500 });
+  const r = await fetch(`${GH}${path}`, { method, headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "ingestion-monitor-site", "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined });
+  const text = await r.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch (e) { data = { message: text.slice(0, 200) }; }
+  return { status: r.status, data };
+}
+
+const b64 = (s) => Buffer.from(s, "utf8").toString("base64");
+const fromB64 = (s) => Buffer.from(s, "base64").toString("utf8");
+const enc = (p) => p.split("/").map(encodeURIComponent).join("/");
+
+async function putFile(branch, path, content, message, sha) {
+  const r = await gh("PUT", `/repos/${NP.repo}/contents/${enc(path)}`, { message, content: b64(content), branch, sha });
+  if (r.status >= 300) throw new Error(`GitHub: writing ${path}: ${(r.data && r.data.message) || r.status}`);
+}
+
+async function getFile(branch, path) {
+  const r = await gh("GET", `/repos/${NP.repo}/contents/${enc(path)}?ref=${encodeURIComponent(branch)}`);
+  if (r.status === 404) return null;
+  if (r.status >= 300) throw new Error(`GitHub: reading ${path}: ${(r.data && r.data.message) || r.status}`);
+  return r.data;
+}
+
+// The re-export block `dagster-component add` maintains in <components>/__init__.py.
+function addReexport(init, id, cls) {
+  const line = `from .${id} import ${cls}`;
+  if (init.includes(line)) return init;
+  let out = init.includes("# END dagster-component managed re-exports")
+    ? init.replace("# END dagster-component managed re-exports", `${line}\n# END dagster-component managed re-exports`)
+    : init.replace(/\s*$/, "\n") + line + "\n";
+  out = out.replace(/__all__\s*=\s*\[([^\]]*)\]/, (m, inner) => inner.includes(`"${cls}"`) ? m : `__all__ = [${inner.trim() ? inner.replace(/\s*$/, "") + ", " : ""}"${cls}"]`);
+  return out;
+}
+
+async function vendorFiles(sch) {
+  const files = {};
+  for (const name of ["__init__.py", "component.py", "schema.json", "README.md", "example.yaml", "requirements.txt"]) {
+    const r = await fetch(`${NP.registry_url}/${sch.path}/${name}`);
+    if (r.ok) files[name] = await r.text();
+  }
+  if (!files["component.py"]) throw new Error(`could not read ${sch.id}/component.py from the registry`);
+  return files;
+}
+
+async function openPr(sch, folder, yamlText, attributes) {
+  const base = await gh("GET", `/repos/${NP.repo}/git/ref/heads/${enc(NP.base_branch)}`);
+  if (base.status >= 300) throw new Error(`GitHub: base branch ${NP.base_branch}: ${(base.data && base.data.message) || base.status}`);
+  const defsFile = `${NP.defs_path}/${folder}/defs.yaml`;
+  if (await getFile(NP.base_branch, defsFile)) throw Object.assign(new Error(`${defsFile} already exists on ${NP.base_branch}: pick another folder name`), { status: 409 });
+  const branch = `${NP.branch_prefix}${folder}-${Date.now().toString(36)}`;
+  const made = await gh("POST", `/repos/${NP.repo}/git/refs`, { ref: `refs/heads/${branch}`, sha: base.data.object.sha });
+  if (made.status >= 300) throw new Error(`GitHub: creating ${branch}: ${(made.data && made.data.message) || made.status}`);
+  const changed = [defsFile];
+  await putFile(branch, defsFile, yamlText, `Add ${folder}: ${sch.name} pipeline`);
+  if (NP.vendor) {
+    const dir = `${NP.vendor.components_path.replace(/\/$/, "")}/${sch.id}`;
+    if (!(await getFile(branch, `${dir}/component.py`))) {
+      const files = await vendorFiles(sch);
+      for (const [name, text] of Object.entries(files)) {
+        await putFile(branch, `${dir}/${name}`, text, `Vendor ${sch.id} from the community registry`);
+        changed.push(`${dir}/${name}`);
+      }
+      const initPath = `${NP.vendor.components_path.replace(/\/$/, "")}/__init__.py`;
+      const init = await getFile(branch, initPath);
+      const before = init ? fromB64(init.content) : "";
+      const after = addReexport(before, sch.id, R.className(sch.component_type));
+      if (after !== before) { await putFile(branch, initPath, after, `Export ${R.className(sch.component_type)}`, init && init.sha); changed.push(initPath); }
+    }
+  }
+  const envs = Object.entries(attributes).filter(([k]) => R.isEnvField(k)).map(([k, v]) => `- \`${v}\` (${k})`);
+  const body = [
+    `Adds a **${sch.name}** ingestion pipeline (\`${sch.id}\` from the [community component registry](${sch.readme_url || NP.registry_url})).`,
+    "", "**Files**", ...changed.map((f) => `- \`${f}\``), "",
+    "**defs.yaml**", "```yaml", yamlText.trim(), "```", "",
+    envs.length ? "**Env vars to set in Dagster+ before it runs**\n" + envs.join("\n") + "\n" : "",
+    sch.pip && sch.pip.length ? `**Python packages it needs**: ${sch.pip.map((p) => "`" + p + "`").join(", ")}\n` : "",
+    "Check it loads with `dg check defs` (CI runs it on this pull request if the repo has a deploy workflow).", "",
+    "_Opened from the ingestion monitor's New pipeline tab._",
+  ].join("\n");
+  const pr = await gh("POST", `/repos/${NP.repo}/pulls`, { title: `Add ${folder} (${sch.name})`, head: branch, base: NP.base_branch, body });
+  if (pr.status >= 300) throw new Error(`GitHub: opening the pull request: ${(pr.data && pr.data.message) || pr.status}`);
+  return { pr_url: pr.data.html_url, pr_number: pr.data.number, branch, files: changed };
+}
+
+async function handle(body) {
+  const id = String(body.component_id || "");
+  const folder = R.slug(body.folder);
+  if (!id) return [400, { error: "component_id is required" }];
+  if (!folder) return [400, { error: "folder is required (letters, digits, _)" }];
+  const sch = await R.schema(id);
+  const { attributes, errors } = R.validate(sch, body.attributes || {});
+  if (errors.length) return [400, { error: errors.join("; "), errors }];
+  const yamlText = R.defsYaml(sch, attributes, `${sch.name} pipeline. Built in the ingestion monitor's New pipeline tab.`);
+  if (body.preview) return [200, { yaml: yamlText, path: `${NP.defs_path}/${folder}/defs.yaml` }];
+  return [200, Object.assign({ yaml: yamlText }, await openPr(sch, folder, yamlText, attributes))];
+}
+
+module.exports = async function handler(req, res) {
+  if (req.method !== "POST") { res.setHeader("Allow", "POST"); return D.send(res, 405, { error: "method not allowed" }); }
+  if (!D.sameOrigin(req)) return D.send(res, 403, { error: "cross-origin request refused" });
+  try {
+    const out = await handle(D.readBody(req));
+    D.send(res, out[0], out[1]);
+  } catch (e) {
+    D.send(res, e.status || 502, { error: D.errMsg(e) });
+  }
+};
+module.exports.handle = handle;
+module.exports.addReexport = addReexport;
+"""
+
+AGENT_JS = r"""// api/pipeline_agent.js -- written by the ingestion_monitor_site component.
+// POST {prompt} -> a small agent (Claude) that only knows the registry's ingestion components picks one and fills in its
+// fields. It reads schemas through tools (as the DCC agent does) and answers with a proposal that the page loads into the
+// form for review; nothing is written to GitHub here. The Anthropic key comes from the host's env var only.
+const Anthropic = require("@anthropic-ai/sdk");
+const R = require("./_registry.js");
+const D = require("./_dagster.js");
+
+const NP = R.NP;
+const MAX_TURNS = 8;
+const SYSTEM = `You help a data engineer add ONE ingestion pipeline to their Dagster project, built from a component in the
+dagster-community-components registry. You may only use ingestion components that search_components returns.
+Steps: search_components for the source the user names, fetch_component_schema for the best match, then call propose with
+real field names from that schema. Rules:
+- Fill every required field. Use the user's details; for anything they didn't say, use a sensible, clearly-named placeholder
+  (e.g. a table name) and mention it in notes.
+- Secrets never go in the attributes. Use the component's *_env_var / *_env fields with an UPPER_SNAKE env var name
+  (e.g. STRIPE_API_KEY) and list each in env_vars.
+- folder is a short snake_case name for the pipeline, e.g. stripe_charges.
+- If nothing in the registry fits, call propose with component_id "" and explain in notes.
+Always answer with a tool call; plain text is never shown.`;
+
+const TOOLS = [
+  { name: "search_components", description: "Search the registry's ingestion components by source system or keywords. Returns up to 12 matches (id, name, description).",
+    input_schema: { type: "object", properties: { query: { type: "string" } }, required: ["query"], additionalProperties: false } },
+  { name: "fetch_component_schema", description: "The fields (name, type, required, default, description) of one ingestion component. Call before propose.",
+    input_schema: { type: "object", properties: { component_id: { type: "string" } }, required: ["component_id"], additionalProperties: false } },
+  { name: "propose", description: "Your final answer: the component and its filled-in fields. The user reviews it in a form before any pull request.",
+    input_schema: { type: "object", properties: {
+      component_id: { type: "string" }, folder: { type: "string" },
+      attributes: { type: "object", description: "Field name -> value, using only fields from the schema." },
+      env_vars: { type: "array", items: { type: "string" } }, notes: { type: "string" } },
+      required: ["component_id", "folder", "attributes", "notes"], additionalProperties: false } },
+];
+
+const tokens = (s) => String(s || "").toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length > 1);
+
+async function search(query) {
+  const want = tokens(query);
+  const scored = (await R.components()).map((c) => {
+    const hay = tokens([c.id, c.name, c.description, (c.tags || []).join(" "), c.vendor].join(" "));
+    const idt = tokens(c.id);
+    const score = want.reduce((s, w) => s + (idt.includes(w) ? 5 : 0) + hay.filter((h) => h === w || h.startsWith(w)).length, 0);
+    return { c, score };
+  }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, 12);
+  return scored.map(({ c }) => ({ id: c.id, name: c.name, description: String(c.description || "").slice(0, 240) }));
+}
+
+async function schemaForModel(id) {
+  const s = await R.schema(id);
+  const fields = Object.fromEntries(Object.entries(s.attributes).map(([k, v]) => [k, {
+    type: v.type, required: !!v.required, default: v.default, enum: v.enum, description: String(v.description || "").slice(0, 300) }]));
+  return { id: s.id, name: s.name, component_type: s.component_type, fields };
+}
+
+async function runTool(name, input) {
+  if (name === "search_components") return await search(input.query);
+  if (name === "fetch_component_schema") return await schemaForModel(String(input.component_id || ""));
+  throw new Error(`unknown tool ${name}`);
+}
+
+async function handle(body) {
+  const prompt = String(body.prompt || "").trim();
+  if (!prompt) return [400, { error: "Describe the pipeline, e.g. 'Load Stripe charges and customers daily into Snowflake'." }];
+  if (prompt.length > 2000) return [400, { error: "Keep it under 2000 characters." }];
+  const key = process.env[NP.anthropic_api_key_env_var];
+  if (!NP.agent || !key) return [503, { error: "The pipeline agent isn't set up on this host. Use the form instead." }];
+  const claude = new Anthropic({ apiKey: key });
+  const messages = [{ role: "user", content: prompt }];
+  const used = [];
+  for (let turn = 0; turn < MAX_TURNS; turn++) {
+    const msg = await claude.beta.messages.create({
+      model: NP.model, max_tokens: 16000, system: SYSTEM, tools: TOOLS, tool_choice: { type: "auto" },
+      output_config: { effort: "low" }, messages,
+      betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",  // a declined request is retried on a fallback model
+    });
+    if (msg.stop_reason === "refusal") return [422, { error: "The model declined this request. Use the form instead." }];
+    messages.push({ role: "assistant", content: msg.content });
+    const calls = msg.content.filter((b) => b.type === "tool_use");
+    const final = calls.find((b) => b.name === "propose");
+    if (final) {
+      const p = final.input || {};
+      if (!p.component_id) return [200, { proposal: null, notes: p.notes || "No ingestion component fits.", tools: used }];
+      const sch = await R.schema(p.component_id);
+      const { attributes, errors } = R.validate(sch, p.attributes || {});
+      return [200, { proposal: { component_id: sch.id, folder: R.slug(p.folder) || R.slug(sch.id), attributes, env_vars: p.env_vars || [] },
+                     notes: p.notes || "", problems: errors, tools: used }];
+    }
+    if (!calls.length) {
+      messages.push({ role: "user", content: "Answer with a tool call: search_components, fetch_component_schema or propose." });
+      continue;
+    }
+    const results = [];
+    for (const c of calls) {
+      used.push(c.name);
+      try { results.push({ type: "tool_result", tool_use_id: c.id, content: JSON.stringify(await runTool(c.name, c.input || {})) }); }
+      catch (e) { results.push({ type: "tool_result", tool_use_id: c.id, is_error: true, content: D.errMsg(e) }); }
+    }
+    messages.push({ role: "user", content: results });
+  }
+  return [504, { error: "The agent didn't settle on a component. Try naming the source system, or use the form." }];
+}
+
+module.exports = async function handler(req, res) {
+  if (req.method !== "POST") { res.setHeader("Allow", "POST"); return D.send(res, 405, { error: "method not allowed" }); }
+  if (!D.sameOrigin(req)) return D.send(res, 403, { error: "cross-origin request refused" });
+  try {
+    const out = await handle(D.readBody(req));
+    D.send(res, out[0], out[1]);
+  } catch (e) {
+    D.send(res, e.status || 502, { error: D.errMsg(e) });
+  }
+};
+module.exports.search = search;
+"""
+
+
+# =====================================================================================================================
+# The page: one index.html, hash routes, live data from the functions above.
+# =====================================================================================================================
+
+PAGE_HTML = r"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__TITLE__</title>
+<script type="application/json" id="cfg">__PAGECFG__</script>
+<style>
+:root{--accent:#4f46e5;--bg:#f7f8fa;--card:#fff;--border:#e4e7ec;--text:#101828;--muted:#667085;--soft:#f2f4f7;
+--ok:#12b76a;--okbg:#ecfdf3;--bad:#f04438;--badbg:#fef3f2;--warn:#f79009;--warnbg:#fffaeb;--run:#2e90fa;--runbg:#eff8ff;--none:#98a2b3}
+html[data-theme=dark]{--bg:#0c111d;--card:#161b26;--border:#2a3242;--text:#f5f5f6;--muted:#94969c;--soft:#1f242f;
+--okbg:#053321;--badbg:#55160c;--warnbg:#4e1d09;--runbg:#102a56}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+header{background:var(--card);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:5}
+.bar{max-width:1280px;margin:0 auto;padding:0 24px;display:flex;align-items:center;gap:22px;height:58px}
+.brand{font-weight:700;font-size:16px;display:flex;align-items:center;gap:10px}.brand i{width:10px;height:10px;border-radius:3px;background:var(--accent);display:inline-block}
+.brand small{color:var(--muted);font-weight:500;font-size:13px}
+nav{display:flex;gap:4px;height:100%}nav a{display:flex;align-items:center;padding:0 12px;color:var(--muted);font-weight:600;border-bottom:2px solid transparent}
+nav a:hover{color:var(--text);text-decoration:none}nav a.on{color:var(--text);border-bottom-color:var(--accent)}
+.right{margin-left:auto;display:flex;gap:10px;align-items:center;color:var(--muted);font-size:13px}
+main{max-width:1280px;margin:0 auto;padding:24px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:0 0 12px}.sub{color:var(--muted);margin:0 0 20px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:18px}
+.kpi{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:14px 16px}.kpi .l{color:var(--muted);font-size:12.5px;font-weight:600}
+.kpi .v{font-size:26px;font-weight:750;letter-spacing:-.02em;margin-top:2px}.kpi .s{color:var(--muted);font-size:12.5px}
+.kpi.bad .v{color:var(--bad)}.kpi.ok .v{color:var(--ok)}
+.grid2{display:grid;grid-template-columns:2fr 1fr;gap:14px;margin-bottom:14px}@media(max-width:900px){.grid2{grid-template-columns:1fr!important}}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px 18px;margin-bottom:14px;min-width:0}
+.grid2>.card{margin-bottom:0}
+table{width:100%;border-collapse:collapse}th{text-align:left;color:var(--muted);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;padding:8px 10px;border-bottom:1px solid var(--border);white-space:nowrap}
+td{padding:10px;border-bottom:1px solid var(--border);vertical-align:middle}tr:last-child td{border-bottom:0}tr.click{cursor:pointer}tr.click:hover td{background:var(--soft)}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:650;white-space:nowrap}
+.pill::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.healthy,.SUCCESS,.passing{background:var(--okbg);color:var(--ok)}.failing,.FAILURE,.CANCELED,.error{background:var(--badbg);color:var(--bad)}
+.syncing,.running,.STARTED,.STARTING,.QUEUED,.NOT_STARTED,.CANCELING{background:var(--runbg);color:var(--run)}.never{background:var(--soft);color:var(--none)}
+.paused,.warning{background:var(--warnbg);color:var(--warn)}
+.tag{display:inline-block;font-size:11.5px;padding:1px 7px;border-radius:6px;background:var(--soft);color:var(--muted);margin:1px 3px 1px 0}
+.muted{color:var(--muted)}.small{font-size:12.5px}.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}.nowrap{white-space:nowrap}
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:8px;padding:6px 12px;font:inherit;font-weight:600;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--accent);text-decoration:none}.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}.btn:disabled{opacity:.6;cursor:default}
+.hist{display:inline-flex;gap:2px;align-items:flex-end;height:22px}.hist i{display:block;width:6px;border-radius:2px;background:var(--none);height:40%}
+.hist i.SUCCESS{background:var(--ok);height:100%}.hist i.FAILURE,.hist i.CANCELED{background:var(--bad);height:100%}.hist i.o{background:var(--run);height:70%}
+.filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+input[type=search],input[type=text],input[type=number],select,textarea{border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:8px;padding:7px 10px;font:inherit}
+input[type=search]{min-width:260px}textarea{width:100%;min-height:70px;font-family:ui-monospace,Menlo,monospace;font-size:12.5px}
+.chip{border:1px solid var(--border);background:var(--card);color:var(--muted);border-radius:999px;padding:4px 12px;cursor:pointer;font:inherit;font-size:13px}.chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.err{background:var(--badbg);color:var(--bad);border-radius:10px;padding:10px 14px;margin:10px 0;white-space:pre-wrap;word-break:break-word}
+.note{background:var(--runbg);color:var(--text);border-radius:10px;padding:10px 14px;margin:10px 0;white-space:pre-wrap}
+pre.code{background:var(--soft);border-radius:8px;padding:12px;overflow:auto;font-size:12.5px;margin:0;white-space:pre-wrap;word-break:break-word}
+.meta{display:grid;grid-template-columns:minmax(140px,220px) 1fr;gap:6px 14px}.meta .k{color:var(--muted)}
+.tree div{padding:3px 0}.crumbs{color:var(--muted);margin-bottom:8px}.empty{color:var(--muted);padding:24px 0;text-align:center}
+.picker{max-height:520px;overflow:auto;border:1px solid var(--border);border-radius:10px}.picker div{padding:9px 12px;border-bottom:1px solid var(--border);cursor:pointer}
+.picker div:hover,.picker div.on{background:var(--soft)}.picker b{display:block}.field{margin-bottom:12px}.field label{display:block;font-weight:600;margin-bottom:3px}
+.field .d{color:var(--muted);font-size:12.5px;margin-bottom:4px}.field input[type=text],.field input[type=number],.field select{width:100%}
+details summary{cursor:pointer;font-weight:600;margin:8px 0}.req{color:var(--bad)}
+.spin{display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:s 1s linear infinite}@keyframes s{to{transform:rotate(360deg)}}
+svg text{fill:var(--muted);font-size:11px}
+</style></head>
+<body>
+<header><div class="bar"><div class="brand"><i></i><span id="title"></span><small id="tagline"></small></div>
+<nav id="nav"></nav><div class="right"><span id="updated"></span><button class="btn" id="refresh" title="Reload">&#8635;</button><button class="btn" id="theme" title="Theme">&#9680;</button></div></div></header>
+<main id="main"><div class="empty"><span class="spin"></span> Loading…</div></main>
+<script>
+(function () {
+  var CFG = JSON.parse(document.getElementById("cfg").textContent);
+  var S = { state: null, error: null, loading: false, detail: {}, catalog: null, schema: {}, filter: { q: "", status: "" }, runs: {}, form: null };
+  var $ = function (id) { return document.getElementById(id); };
+  document.documentElement.style.setProperty("--accent", CFG.accent);
+  var theme = localStorage.getItem("monitor-theme") || CFG.theme;
+  function applyTheme() {
+    var dark = theme === "dark" || (theme === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+  }
+  applyTheme();
+  $("theme").onclick = function () { theme = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark"; localStorage.setItem("monitor-theme", theme); applyTheme(); };
+  $("title").textContent = CFG.title; $("tagline").textContent = CFG.tagline || ""; document.title = CFG.title;
+
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function now() { return Date.now() / 1000; }
+  function rel(ts) {
+    if (!ts) return "—";
+    var d = ts - now(), a = Math.abs(d), u = a < 60 ? [a, "s"] : a < 3600 ? [a / 60, "m"] : a < 86400 ? [a / 3600, "h"] : [a / 86400, "d"];
+    var t = Math.round(u[0]) + u[1];
+    return d > 0 ? "in " + t : t + " ago";
+  }
+  function abs(ts) { return ts ? new Date(ts * 1000).toLocaleString() : ""; }
+  function dur(s) {
+    if (s == null) return "—";
+    s = Math.round(s); if (s < 60) return s + "s";
+    if (s < 3600) return Math.floor(s / 60) + "m " + (s % 60) + "s";
+    return Math.floor(s / 3600) + "h " + Math.floor((s % 3600) / 60) + "m";
+  }
+  function num(n) { return n == null || isNaN(n) ? "—" : n >= 1e9 ? (n / 1e9).toFixed(1) + "B" : n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e4 ? (n / 1e3).toFixed(1) + "K" : Number(n).toLocaleString(); }
+  function pct(x) { return x == null ? "—" : Math.round(x * 1000) / 10 + "%"; }
+  var LABEL = { healthy: "Healthy", failing: "Failing", syncing: "Syncing", never: "Never synced" };
+  function pill(status, label) { return '<span class="pill ' + esc(status) + '">' + esc(label || LABEL[status] || String(status).replace(/_/g, " ").toLowerCase()) + "</span>"; }
+  function assetHref(key) { return "#/asset/" + key.split("/").map(encodeURIComponent).join("/"); }
+  function go(key) { return " onclick=\"location.hash='" + esc(assetHref(key)) + "'\""; }
+  function uiAsset(key) { return S.state ? S.state.ui_url + "/assets/" + key : "#"; }
+  function uiRun(id) { return S.state ? S.state.ui_url + "/runs/" + id : "#"; }
+  function hist(h) {
+    var items = (h || []).slice(0, 20).reverse();
+    if (!items.length) return '<span class="muted small">no runs</span>';
+    return '<span class="hist" title="Last ' + items.length + ' runs, oldest first">' + items.map(function (r) {
+      var c = ["SUCCESS", "FAILURE", "CANCELED"].indexOf(r.status) >= 0 ? r.status : "o";
+      return '<i class="' + c + '" title="' + esc(r.status + " · " + abs(r.start) + (r.duration ? " · " + dur(r.duration) : "")) + '"></i>';
+    }).join("") + "</span>";
+  }
+  function schedule(a) {
+    if (!a.instigators.length) return a.automation ? '<span class="tag">automation</span> <span class="small muted">' + esc(a.automation) + "</span>" : '<span class="muted small">manual</span>';
+    return a.instigators.map(function (i) {
+      var on = i.status === "RUNNING";
+      return '<div class="nowrap"><span class="tag">' + i.type + "</span>" + esc(i.name) + (on ? "" : ' <span class="pill paused">paused</span>') +
+        (i.cron ? ' <span class="mono muted">' + esc(i.cron) + "</span>" : "") + "</div>";
+    }).join("");
+  }
+
+  // ---- data ------------------------------------------------------------------------------------------------------
+  function api(path, opts) {
+    return fetch(path, opts).then(function (r) {
+      return r.json().catch(function () { return { error: "HTTP " + r.status }; }).then(function (b) {
+        if (!r.ok) throw new Error(b.error || "HTTP " + r.status);
+        return b;
+      });
+    });
+  }
+  function post(path, body) { return api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); }
+  function load(quiet) {
+    if (S.loading) return;
+    S.loading = true; if (!quiet) $("updated").innerHTML = '<span class="spin"></span>';
+    api("api/state").then(function (st) { S.state = st; S.error = null; S.detail = {}; })
+      .catch(function (e) { S.error = e.message; })
+      .then(function () { S.loading = false; $("updated").textContent = S.state ? "Updated " + new Date(S.state.generated_at * 1000).toLocaleTimeString() : ""; render(); });
+  }
+  $("refresh").onclick = function () { load(); };
+  if (CFG.refresh_seconds > 0) setInterval(function () { if (!document.hidden && route().view !== "new") load(true); }, CFG.refresh_seconds * 1000);
+
+  // ---- run now ---------------------------------------------------------------------------------------------------
+  var TERMINAL = ["SUCCESS", "FAILURE", "CANCELED"];
+  window.__runNow = function (key, btn) {
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Launching'; }
+    post("api/run", { asset_key: key }).then(function (r) {
+      S.runs[key] = { id: r.run_id, status: r.status, url: r.run_url };
+      render(); follow(key);
+    }).catch(function (e) { S.runs[key] = { error: e.message }; render(); });
+  };
+  function follow(key) {
+    var r = S.runs[key]; if (!r || !r.id) return;
+    setTimeout(function () {
+      api("api/run?run_id=" + encodeURIComponent(r.id)).then(function (s) {
+        r.status = s.status; render();
+        if (TERMINAL.indexOf(s.status) < 0) follow(key); else load(true);
+      }).catch(function () { follow(key); });
+    }, 4000);
+  }
+  function runBtn(a, big) {
+    if (!CFG.run_now || !a.can_run) return "";
+    var r = S.runs[a.key], cell = "";
+    if (r && r.error) cell = '<div class="small" style="color:var(--bad);max-width:260px;white-space:normal">' + esc(r.error) + "</div>";
+    if (r && r.id) {
+      var done = TERMINAL.indexOf(r.status) >= 0;
+      cell = '<div class="small"><a href="' + esc(r.url) + '" target="_blank" onclick="event.stopPropagation()">' + (done ? "" : '<span class="spin"></span> ') + "run " + esc(String(r.status).toLowerCase()) + "</a></div>";
+      if (!done) return cell;
+    }
+    return '<button class="btn' + (big ? " primary" : "") + '" data-run="' + esc(a.key) + '">&#9654; Run now</button>' + cell;
+  }
+  document.addEventListener("click", function (ev) {
+    var b = ev.target.closest && ev.target.closest("button[data-run]");
+    if (!b) return;
+    ev.stopPropagation(); ev.preventDefault();
+    window.__runNow(b.getAttribute("data-run"), b);
+  }, true);
+
+  // ---- routes ----------------------------------------------------------------------------------------------------
+  function route() {
+    var h = location.hash.replace(/^#\/?/, "");
+    if (h.indexOf("asset/") === 0) return { view: "asset", key: h.slice(6).split("/").map(decodeURIComponent).join("/") };
+    if (h === "assets" || h === "new") return { view: h };
+    return { view: "overview" };
+  }
+  window.addEventListener("hashchange", function () { render(); window.scrollTo(0, 0); });
+  function nav(view) {
+    var tabs = [["overview", "#/", "Overview"], ["assets", "#/assets", "Connectors"]];
+    if (CFG.new_pipeline) tabs.push(["new", "#/new", "New pipeline"]);
+    $("nav").innerHTML = tabs.map(function (t) { return '<a href="' + t[1] + '" class="' + (view === t[0] || (view === "asset" && t[0] === "assets") ? "on" : "") + '">' + t[2] + "</a>"; }).join("") +
+      (CFG.links || []).map(function (l) { return '<a href="' + esc(l.href) + '">' + esc(l.label) + " &#8599;</a>"; }).join("");
+  }
+  function render() {
+    var r = route(); nav(r.view);
+    if (r.view === "new") return newPipeline();
+    if (S.error && !S.state) { $("main").innerHTML = '<div class="err">Could not load Dagster+ data: ' + esc(S.error) + "</div>"; return; }
+    if (!S.state) return;
+    if (r.view === "assets") return assets();
+    if (r.view === "asset") return asset(r.key);
+    overview();
+  }
+
+  // ---- overview --------------------------------------------------------------------------------------------------
+  function bars(days) {
+    var w = 640, h = 170, pad = 24, n = days.length, bw = Math.max(4, (w - pad * 2) / n - 6);
+    var max = Math.max(1, Math.max.apply(null, days.map(function (d) { return d.success + d.failure + d.other; })));
+    var out = '<svg viewBox="0 0 ' + w + " " + h + '" width="100%" role="img" aria-label="Runs per day">';
+    days.forEach(function (d, i) {
+      var x = pad + i * ((w - pad * 2) / n), y = h - 22, parts = [["success", "var(--ok)"], ["failure", "var(--bad)"], ["other", "var(--run)"]];
+      parts.forEach(function (p) {
+        var v = d[p[0]]; if (!v) return;
+        var bh = (v / max) * (h - 44); y -= bh;
+        out += '<rect x="' + x + '" y="' + y + '" width="' + bw + '" height="' + bh + '" rx="2" fill="' + p[1] + '"><title>' + d.day + ": " + v + " " + p[0] + "</title></rect>";
+      });
+      if (n <= 14 || i % Math.ceil(n / 10) === 0) out += '<text x="' + (x + bw / 2) + '" y="' + (h - 6) + '" text-anchor="middle">' + d.day.slice(5) + "</text>";
+    });
+    return out + "</svg>";
+  }
+  function kpi(label, value, sub, tone) { return '<div class="kpi ' + (tone || "") + '"><div class="l">' + label + '</div><div class="v">' + value + '</div><div class="s">' + (sub || "&nbsp;") + "</div></div>"; }
+  function overview() {
+    var st = S.state, s = st.summary, A = st.assets;
+    var failing = A.filter(function (a) { return a.status === "failing"; });
+    var recent = A.filter(function (a) { return a.last_sync; }).sort(function (a, b) { return b.last_sync - a.last_sync; }).slice(0, 8);
+    var upcoming = A.filter(function (a) { return a.next_tick; }).sort(function (a, b) { return a.next_tick - b.next_tick; }).slice(0, 6);
+    var h = "<h1>Ingestion overview</h1><p class='sub'>Every ingestion asset in this Dagster+ deployment, live. Run stats cover the last " + st.lookback_days + " days.</p>";
+    h += '<div class="kpis">' + kpi("Ingestion assets", s.assets, s.scheduled + " on a running schedule or sensor") +
+      kpi("Healthy", s.healthy, s.assets ? pct(s.healthy / s.assets) + " of assets" : "", "ok") +
+      kpi("Failing", s.failing, s.syncing + " syncing · " + s.never + " never synced", s.failing ? "bad" : "") +
+      kpi("Last sync", rel(s.last_sync), abs(s.last_sync)) +
+      kpi("Rows (latest syncs)", num(s.rows), s.rows_assets ? "from " + s.rows_assets + " assets that report rows" : "no asset reports row counts") +
+      kpi("Run success rate", pct(s.success_rate), s.succeeded + " of " + s.finished + " finished runs" + (s.runs_truncated ? " (latest only)" : ""), s.success_rate != null && s.success_rate < 0.9 ? "bad" : "") +
+      kpi("Runs", s.runs, "avg " + dur(s.avg_duration)) + "</div>";
+    h += '<div class="grid2"><div class="card"><h2>Runs per day</h2>' + bars(st.per_day) +
+      '<div class="small muted"><span class="pill SUCCESS">success</span> <span class="pill FAILURE">failed</span> <span class="pill STARTED">other</span></div></div>';
+    h += '<div class="card"><h2>Needs attention</h2>' + (failing.length ? "<table>" + failing.map(function (a) {
+      return '<tr class="click"' + go(a.key) + '><td><b>' + esc(a.key) + '</b><div class="small muted">failed ' + rel(a.last_run && (a.last_run.end || a.last_run.start)) + "</div></td><td>" + runBtn(a) + "</td></tr>";
+    }).join("") + "</table>" : '<div class="empty">Nothing is failing.</div>') + "</div></div>";
+    h += '<div class="grid2"><div class="card"><h2>Recently synced</h2><table><tr><th>Asset</th><th>Synced</th><th>Rows</th><th>Last run</th></tr>' + recent.map(function (a) {
+      return '<tr class="click"' + go(a.key) + "><td>" + pill(a.status) + " " + esc(a.key) + "</td><td title='" + esc(abs(a.last_sync)) + "'>" + rel(a.last_sync) + "</td><td>" + num(a.rows) + "</td><td>" + dur(a.last_run && a.last_run.duration) + "</td></tr>";
+    }).join("") + "</table></div>";
+    h += '<div class="card"><h2>Next syncs</h2>' + (upcoming.length ? "<table>" + upcoming.map(function (a) {
+      return '<tr class="click"' + go(a.key) + "><td>" + esc(a.key) + '</td><td class="nowrap" title="' + esc(abs(a.next_tick)) + '">' + rel(a.next_tick) + "</td></tr>";
+    }).join("") + "</table>" : '<div class="empty">No running schedule or sensor targets these assets.</div>') + "</div></div>";
+    if (st.recent_failures.length) h += '<div class="card"><h2>Recent failed runs</h2><table><tr><th>Run</th><th>Assets</th><th>Started</th><th>Duration</th></tr>' + st.recent_failures.map(function (r) {
+      return "<tr><td><a class='mono' target='_blank' href='" + esc(uiRun(r.id)) + "'>" + esc(r.id.slice(0, 8)) + "</a></td><td>" + r.assets.map(function (k) { return "<a href='" + esc(assetHref(k)) + "'>" + esc(k) + "</a>"; }).join(", ") + "</td><td>" + rel(r.start) + "</td><td>" + dur(r.duration) + "</td></tr>";
+    }).join("") + "</table></div>";
+    $("main").innerHTML = h;
+  }
+
+  // ---- asset list ------------------------------------------------------------------------------------------------
+  function assets() {
+    var A = S.state.assets, f = S.filter;
+    var shown = A.filter(function (a) {
+      return (!f.status || a.status === f.status) && (!f.q || (a.key + " " + (a.group || "") + " " + a.kinds.join(" ")).toLowerCase().indexOf(f.q.toLowerCase()) >= 0);
+    });
+    var counts = {}; A.forEach(function (a) { counts[a.status] = (counts[a.status] || 0) + 1; });
+    var h = "<h1>Connectors</h1><p class='sub'>" + A.length + " ingestion assets. Click one for its runs, errors, metadata and lineage.</p>";
+    h += '<div class="filters"><input type="search" id="q" placeholder="Filter by name, group or kind" value="' + esc(f.q) + '">' +
+      [["", "All", A.length], ["healthy", "Healthy"], ["failing", "Failing"], ["syncing", "Syncing"], ["never", "Never synced"]].map(function (c) {
+        return '<button class="chip' + (f.status === c[0] ? " on" : "") + '" data-s="' + c[0] + '">' + c[1] + " " + (c[2] != null ? c[2] : counts[c[0]] || 0) + "</button>";
+      }).join("") + "</div>";
+    h += '<div class="card" style="padding:4px 6px;overflow:auto"><table><tr><th>Status</th><th>Asset</th><th>Schedule / sensor</th><th>Last sync</th><th>Rows</th><th>Last run</th><th>Sync history</th><th>Success</th><th>Next tick</th><th></th></tr>' +
+      (shown.length ? shown.map(function (a) {
+        return '<tr class="click"' + go(a.key) + "><td>" + pill(a.status) + "</td><td><b>" + esc(a.key) + "</b><div>" +
+          (a.group ? '<span class="tag">' + esc(a.group) + "</span>" : "") + a.kinds.map(function (k) { return '<span class="tag">' + esc(k) + "</span>"; }).join("") + "</div></td><td>" + schedule(a) +
+          "</td><td class='nowrap' title='" + esc(abs(a.last_sync)) + "'>" + rel(a.last_sync) + "</td><td>" + num(a.rows) + "</td><td class='nowrap'>" +
+          (a.last_run ? pill(a.last_run.status) + '<div class="small muted">' + dur(a.last_run.duration) + "</div>" : '<span class="muted">—</span>') + "</td><td>" + hist(a.history) +
+          "</td><td>" + pct(a.success_rate) + "</td><td class='nowrap' title='" + esc(abs(a.next_tick)) + "'>" + rel(a.next_tick) + "</td><td>" + runBtn(a) + "</td></tr>";
+      }).join("") : '<tr><td colspan="10" class="empty">No ingestion assets match.</td></tr>') + "</table></div>";
+    $("main").innerHTML = h;
+    var q = $("q"); q.oninput = function () { f.q = q.value; var pos = q.selectionStart; assets(); var n = $("q"); n.focus(); n.setSelectionRange(pos, pos); };
+    Array.prototype.forEach.call(document.querySelectorAll(".chip"), function (b) { b.onclick = function () { f.status = b.getAttribute("data-s"); assets(); }; });
+  }
+
+  // ---- asset detail ----------------------------------------------------------------------------------------------
+  function metaValue(e) {
+    switch (e.__typename) {
+      case "TextMetadataEntry": return esc(e.text);
+      case "IntMetadataEntry": return num(e.intValue != null ? e.intValue : Number(e.intRepr));
+      case "FloatMetadataEntry": return esc(e.floatValue);
+      case "BoolMetadataEntry": return esc(e.boolValue);
+      case "UrlMetadataEntry": return '<a target="_blank" href="' + esc(e.url) + '">' + esc(e.url) + "</a>";
+      case "PathMetadataEntry": return '<span class="mono">' + esc(e.path) + "</span>";
+      case "TimestampMetadataEntry": return esc(abs(e.timestamp));
+      case "MarkdownMetadataEntry": return '<pre class="code">' + esc(e.mdStr) + "</pre>";
+      case "JsonMetadataEntry": try { return '<pre class="code">' + esc(JSON.stringify(JSON.parse(e.jsonString), null, 2)) + "</pre>"; } catch (x) { return esc(e.jsonString); }
+      case "TableSchemaMetadataEntry": return (e.schema && e.schema.columns || []).map(function (c) { return '<span class="tag">' + esc(c.name) + " " + esc(c.type) + "</span>"; }).join("");
+      default: return '<span class="muted">' + esc(String(e.__typename).replace("MetadataEntry", "")) + "</span>";
+    }
+  }
+  function asset(key) {
+    var d = S.detail[key], crumbs = '<div class="crumbs"><a href="#/assets">Connectors</a> / ' + esc(key) + "</div>";
+    if (!d) {
+      $("main").innerHTML = crumbs + '<div class="empty"><span class="spin"></span> Loading ' + esc(key) + "…</div>";
+      S.detail[key] = { loading: true };
+      api("api/asset?key=" + encodeURIComponent(key)).then(function (x) { S.detail[key] = x; }).catch(function (e) { S.detail[key] = { error: e.message }; }).then(function () { if (route().key === key) render(); });
+      return;
+    }
+    if (d.loading) return;
+    if (d.error) { $("main").innerHTML = crumbs + '<div class="err">' + esc(d.error) + "</div>"; return; }
+    var a = (S.state.assets.filter(function (x) { return x.key === key; })[0]) || d.asset;
+    var h = crumbs + '<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:6px"><h1 style="margin:0">' + esc(key) + "</h1>" + pill(a.status) +
+      '<span style="margin-left:auto;display:flex;gap:8px;align-items:center">' + runBtn(a, true) + '<a class="btn" target="_blank" href="' + esc(uiAsset(key)) + '">Open in Dagster+ &#8599;</a></span></div>';
+    h += '<p class="sub">' + esc(a.description || "") + (a.group ? ' <span class="tag">' + esc(a.group) + "</span>" : "") + a.kinds.map(function (k) { return '<span class="tag">' + esc(k) + "</span>"; }).join("") +
+      (a.owners.length ? ' <span class="small muted">owners: ' + esc(a.owners.join(", ")) + "</span>" : "") + "</p>";
+    h += '<div class="kpis">' + kpi("Last sync", rel(a.last_sync), abs(a.last_sync)) + kpi("Rows (last sync)", num(a.rows)) +
+      kpi("Success rate", pct(a.success_rate), a.runs + " runs in " + d.lookback_days + " days", a.success_rate != null && a.success_rate < 0.9 ? "bad" : "") +
+      kpi("Avg duration", dur(a.avg_duration)) + kpi("Next tick", rel(a.next_tick), abs(a.next_tick)) + "</div>";
+    h += '<div class="card"><h2>Schedule &amp; sensors</h2>' + schedule(a) + "</div>";
+    h += '<div class="card"><h2>Recent runs</h2>' + (a.history.length ? '<div style="margin-bottom:10px">' + hist(a.history) + "</div><table><tr><th>Run</th><th>Status</th><th>Started</th><th>Duration</th></tr>" + a.history.map(function (r) {
+      return "<tr><td><a class='mono' target='_blank' href='" + esc(uiRun(r.id)) + "'>" + esc(r.id.slice(0, 8)) + "</a></td><td>" + pill(r.status) + "</td><td title='" + esc(abs(r.start)) + "'>" + rel(r.start) + "</td><td>" + dur(r.duration) + "</td></tr>";
+    }).join("") + "</table>" : '<div class="empty">No runs in the last ' + d.lookback_days + " days.</div>") + "</div>";
+    if (d.failures.length) h += '<div class="card"><h2>Failures</h2>' + d.failures.map(function (f) {
+      var e = f.error || {};
+      return '<div style="margin-bottom:14px"><div>' + pill(f.status) + ' <a class="mono" target="_blank" href="' + esc(uiRun(f.id)) + '">' + esc(f.id.slice(0, 8)) + "</a> <span class='muted small'>" + esc(abs(f.start)) +
+        (e.step ? " · step " + esc(e.step) : "") + (e.class_name ? " · " + esc(e.class_name) : "") + "</span></div>" + (e.message ? '<div class="err mono">' + esc(e.message) + "</div>" : "") + "</div>";
+    }).join("") + "</div>";
+    var last = d.materializations[0];
+    h += '<div class="grid2" style="grid-template-columns:1fr 1fr"><div class="card"><h2>Latest metadata</h2>' + (last && last.metadata.length ? '<div class="meta">' + last.metadata.map(function (e) {
+      return '<div class="k">' + esc(e.label) + "</div><div>" + metaValue(e) + "</div>";
+    }).join("") + "</div>" : '<div class="empty">The last materialization recorded no metadata.</div>') + "</div>";
+    h += '<div class="card"><h2>Lineage</h2><div class="small muted">Upstream</div><div class="tree">' + (d.upstream.length ? d.upstream.map(function (n) {
+      return '<div style="padding-left:' + (n.level - 1) * 16 + 'px">&#8593; ' + esc(n.key) + "</div>"; }).join("") : '<div class="muted">none: this is where data enters</div>') +
+      '</div><div class="small muted" style="margin-top:10px">Downstream</div><div class="tree">' + (d.downstream.length ? d.downstream.map(function (n) {
+      var known = S.state.assets.some(function (x) { return x.key === n.key; });
+      return '<div style="padding-left:' + (n.level - 1) * 16 + 'px">&#8595; ' + (known ? '<a href="' + esc(assetHref(n.key)) + '">' + esc(n.key) + "</a>" : '<a target="_blank" href="' + esc(uiAsset(n.key)) + '">' + esc(n.key) + "</a>") +
+        (n.group ? ' <span class="tag">' + esc(n.group) + "</span>" : "") + "</div>"; }).join("") : '<div class="muted">nothing reads this asset</div>') + "</div></div></div>";
+    h += '<div class="card"><h2>Materializations</h2>' + (d.materializations.length ? "<table><tr><th>When</th><th>Rows</th><th>Partition</th><th>Run</th></tr>" + d.materializations.map(function (m) {
+      return "<tr><td title='" + esc(abs(m.timestamp)) + "'>" + rel(m.timestamp) + "</td><td>" + num(m.rows) + "</td><td>" + esc(m.partition || "") + "</td><td><a class='mono' target='_blank' href='" + esc(uiRun(m.run_id)) + "'>" + esc(String(m.run_id).slice(0, 8)) + "</a></td></tr>";
+    }).join("") + "</table>" : '<div class="empty">Never materialized.</div>') + "</div>";
+    $("main").innerHTML = h;
+  }
+
+  // ---- new pipeline ----------------------------------------------------------------------------------------------
+  function newPipeline() {
+    var np = CFG.new_pipeline;
+    if (!np) { $("main").innerHTML = '<div class="empty">The New pipeline tab is not enabled.</div>'; return; }
+    if (!S.catalog) {
+      $("main").innerHTML = '<div class="empty"><span class="spin"></span> Loading the ingestion components…</div>';
+      S.catalog = { loading: true, components: [] };
+      api("api/catalog").then(function (c) { S.catalog = c; }).catch(function (e) { S.catalog = { error: e.message, components: [] }; }).then(newPipeline);
+      return;
+    }
+    if (S.catalog.loading) return;
+    if (!S.form) S.form = { q: "", id: null, folder: "", values: {}, notes: null, result: null, error: null, yaml: "", busy: false, prompt: "" };
+    var F = S.form, C = S.catalog;
+    var h = "<h1>New pipeline</h1><p class='sub'>Pick an ingestion component from the community registry and fill in its fields. You get a pull request on <b>" +
+      esc(np.repo) + "</b> (into <b>" + esc(np.base_branch) + "</b>) with its <span class='mono'>defs.yaml</span>; nothing runs until it's merged.</p>";
+    if (C.error) h += '<div class="err">' + esc(C.error) + "</div>";
+    if (C.agent) h += '<div class="card"><h2>Describe it</h2><div class="small muted" style="margin-bottom:6px">A small agent that only knows the registry\'s ingestion components picks one and fills in the form below for you to review.</div>' +
+      '<textarea id="prompt" placeholder="e.g. Pull Stripe charges and customers into our Postgres warehouse every morning">' + esc(F.prompt) + '</textarea><div style="margin-top:8px"><button class="btn primary" id="ask"' + (F.busy ? " disabled" : "") + ">" + (F.busy === "agent" ? '<span class="spin"></span> Thinking…' : "Suggest a pipeline") + "</button></div>" +
+      (F.notes ? '<div class="note">' + esc(F.notes) + "</div>" : "") + "</div>";
+    h += '<div class="grid2" style="grid-template-columns:1fr 2fr"><div class="card"><h2>1. Component</h2><input type="search" id="cq" placeholder="Search ' + C.components.length + ' ingestion components" value="' + esc(F.q) + '" style="width:100%;margin-bottom:8px;min-width:0"><div class="picker" id="picker"></div></div>';
+    h += '<div class="card"><h2>2. Fields</h2><div id="form">' + (F.id ? "" : '<div class="empty">Pick a component.</div>') + "</div></div></div>";
+    $("main").innerHTML = h;
+    renderPicker();
+    $("cq").oninput = function () { F.q = $("cq").value; renderPicker(); };
+    if ($("ask")) $("ask").onclick = function () {
+      F.prompt = $("prompt").value; F.busy = "agent"; F.notes = null; newPipeline();
+      post("api/pipeline_agent", { prompt: F.prompt }).then(function (r) {
+        F.notes = (r.notes || "") + (r.problems && r.problems.length ? "\nCheck: " + r.problems.join("; ") : "");
+        if (r.proposal) { F.id = r.proposal.component_id; F.folder = r.proposal.folder; F.values = r.proposal.attributes; F.q = ""; F.result = null; F.yaml = ""; }
+      }).catch(function (e) { F.notes = "The agent failed: " + e.message; }).then(function () { F.busy = false; newPipeline(); });
+    };
+    if (F.id) renderForm();
+  }
+  function renderPicker() {
+    var F = S.form, q = F.q.toLowerCase();
+    var list = S.catalog.components.filter(function (c) { return !q || (c.id + " " + c.name + " " + (c.description || "") + " " + (c.tags || []).join(" ")).toLowerCase().indexOf(q) >= 0; });
+    $("picker").innerHTML = list.slice(0, 300).map(function (c) {
+      return '<div data-id="' + esc(c.id) + '" class="' + (F.id === c.id ? "on" : "") + '"><b>' + esc(c.name) + '</b><span class="small muted">' + esc(String(c.description || "").slice(0, 110)) + "</span></div>";
+    }).join("") || '<div class="muted">No match.</div>';
+    Array.prototype.forEach.call(document.querySelectorAll("#picker div[data-id]"), function (el) {
+      el.onclick = function () { var id = el.getAttribute("data-id"); if (F.id !== id) { F.id = id; F.values = {}; F.folder = id.replace(/_ingestion$/, ""); F.result = null; F.error = null; F.yaml = ""; } renderPicker(); renderForm(); };
+    });
+  }
+  function isList(spec) { return spec.type === "array" && (!spec.items || ["string", "number", "integer"].indexOf(spec.items.type) >= 0); }
+  function fieldInput(name, spec, value) {
+    var id = "f_" + name, t = spec.type, v = value == null ? "" : value, def = spec.default != null && typeof spec.default !== "object" ? spec.default : "";
+    if (spec.enum) return '<select id="' + id + '"><option value="">(default' + (def !== "" ? ": " + esc(def) : "") + ")</option>" + spec.enum.map(function (o) { return "<option" + (String(v) === String(o) ? " selected" : "") + ">" + esc(o) + "</option>"; }).join("") + "</select>";
+    if (t === "boolean") return '<select id="' + id + '"><option value="">(default' + (def !== "" ? ": " + esc(def) : "") + ')</option><option value="true"' + (v === true ? " selected" : "") + '>true</option><option value="false"' + (v === false ? " selected" : "") + ">false</option></select>";
+    if (t === "integer" || t === "number") return '<input type="number" id="' + id + '" value="' + esc(v) + '" placeholder="' + esc(def) + '">';
+    if (isList(spec)) return '<textarea id="' + id + '" placeholder="one per line">' + esc(Array.isArray(v) ? v.join("\n") : v) + "</textarea>";
+    if (t === "array" || t === "object") return '<textarea id="' + id + '" placeholder="JSON, e.g. ' + (t === "array" ? "[...]" : "{...}") + '">' + esc(v === "" ? "" : JSON.stringify(v, null, 2)) + "</textarea>";
+    var env = /(_env_var|_env)$/i.test(name), secret = !env && /(password|passwd|secret|token|api_?key|private_?key|access_?key|credentials?|connection_string|dsn)$/i.test(name);
+    return '<input type="text" id="' + id + '" value="' + esc(typeof v === "object" ? JSON.stringify(v) : v) + '" placeholder="' +
+      esc(env ? "ENV_VAR_NAME (the secret stays in Dagster+)" : secret ? "{{ env.MY_SECRET }} (never the secret itself)" : def) + '">';
+  }
+  function readField(name, spec) {
+    var el = $("f_" + name); if (!el) return undefined;
+    var raw = el.value, t = spec.type;
+    if (raw === "") return undefined;
+    if (spec.enum) return t === "integer" || t === "number" ? Number(raw) : raw;
+    if (t === "boolean") return raw === "true";
+    if (t === "integer") return parseInt(raw, 10);
+    if (t === "number") return Number(raw);
+    if (isList(spec)) {
+      var items = raw.split("\n").map(function (x) { return x.trim(); }).filter(Boolean);
+      return spec.items && spec.items.type !== "string" ? items.map(Number) : items;
+    }
+    if (t === "array" || t === "object") { try { return JSON.parse(raw); } catch (e) { throw new Error(name + ": not valid JSON"); } }
+    return raw;
+  }
+  function renderForm() {
+    var F = S.form, sch = S.schema[F.id];
+    if (!sch) {
+      $("form").innerHTML = '<div class="empty"><span class="spin"></span> Reading the schema…</div>';
+      S.schema[F.id] = { loading: true };
+      var want = F.id;
+      api("api/catalog?id=" + encodeURIComponent(want)).then(function (s) { S.schema[want] = s; }).catch(function (e) { S.schema[want] = { error: e.message }; }).then(function () { if (S.form.id === want) renderForm(); });
+      return;
+    }
+    if (sch.loading) return;
+    if (sch.error) { $("form").innerHTML = '<div class="err">' + esc(sch.error) + "</div>"; return; }
+    var names = Object.keys(sch.attributes), req = names.filter(function (n) { return sch.attributes[n].required && sch.attributes[n].default == null; });
+    var opt = names.filter(function (n) { return req.indexOf(n) < 0; });
+    var setOpt = opt.filter(function (n) { return F.values[n] != null && F.values[n] !== ""; });
+    function field(n) {
+      var s = sch.attributes[n];
+      return '<div class="field"><label>' + esc(s.label || n) + ' <span class="mono muted">' + esc(n) + "</span>" + (req.indexOf(n) >= 0 ? ' <span class="req">*</span>' : "") + '</label><div class="d">' + esc(String(s.description || "").slice(0, 300)) + "</div>" + fieldInput(n, s, F.values[n]) + "</div>";
+    }
+    var h = '<div style="margin-bottom:10px"><b>' + esc(sch.name) + '</b> <span class="mono muted">' + esc(sch.id) + "</span>" + (sch.readme_url ? ' · <a target="_blank" href="' + esc(sch.readme_url.replace("raw.githubusercontent.com", "github.com").replace("/main/", "/blob/main/")) + '">README</a>' : "") +
+      '<div class="small muted">' + esc(sch.description || "") + "</div></div>";
+    h += '<div class="field"><label>Folder <span class="req">*</span></label><div class="d">The pipeline\'s folder under the defs path (snake_case).</div><input type="text" id="folder" value="' + esc(F.folder) + '"></div>';
+    h += req.map(field).join("") + setOpt.map(field).join("");
+    var rest = opt.filter(function (n) { return setOpt.indexOf(n) < 0; });
+    if (rest.length) h += "<details><summary>" + rest.length + " optional fields</summary>" + rest.map(field).join("") + "</details>";
+    h += '<div style="display:flex;gap:8px;margin-top:12px"><button class="btn" id="preview">Preview defs.yaml</button><button class="btn primary" id="openpr"' + (F.busy ? " disabled" : "") + ">" + (F.busy === "pr" ? '<span class="spin"></span> Opening…' : "Open pull request") + "</button></div>";
+    if (F.error) h += '<div class="err">' + esc(F.error) + "</div>";
+    if (F.yaml) h += '<div style="margin-top:12px"><div class="small muted">' + esc(F.yamlPath || "defs.yaml") + '</div><pre class="code">' + esc(F.yaml) + "</pre></div>";
+    if (F.result) h += '<div class="note">Pull request opened: <a target="_blank" href="' + esc(F.result.pr_url) + '">' + esc(F.result.pr_url) + "</a> (branch <span class='mono'>" + esc(F.result.branch) + "</span>)</div>";
+    $("form").innerHTML = h;
+    function collect() {
+      F.folder = $("folder").value; var vals = {};
+      names.forEach(function (n) { var v = readField(n, sch.attributes[n]); if (v !== undefined) vals[n] = v; });
+      F.values = vals; return { component_id: F.id, folder: F.folder, attributes: vals };
+    }
+    function submit(preview) {
+      var body;
+      try { body = collect(); } catch (e) { F.error = e.message; return renderForm(); }
+      body.preview = preview; F.error = null; if (!preview) { F.busy = "pr"; renderForm(); }
+      post("api/pipeline", body).then(function (r) { F.yaml = r.yaml; F.yamlPath = r.path || (r.files && r.files[0]); if (!preview) F.result = r; })
+        .catch(function (e) { F.error = e.message; }).then(function () { F.busy = false; renderForm(); });
+    }
+    $("preview").onclick = function () { submit(true); };
+    $("openpr").onclick = function () { if (confirm("Open a pull request on " + CFG.new_pipeline.repo + " (into " + CFG.new_pipeline.base_branch + ")?")) submit(false); };
+  }
+
+  render(); load();
+})();
+</script>
+</body></html>
+"""

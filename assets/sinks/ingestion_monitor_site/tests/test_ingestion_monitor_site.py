@@ -1,0 +1,343 @@
+"""ingestion_monitor_site: the files it writes, what they keep server-side, and its Vercel functions run under node against
+a mocked Dagster+ GraphQL API, registry and GitHub API (the response shapes are the ones Dagster 1.13 returned in a live
+probe: assetNodes, assetsLatestInfo, runsOrError, logsForRun, launchRun)."""
+import json
+import shutil
+import subprocess
+import time
+
+import dagster as dg
+import pytest
+
+NOW = 1_800_000_000.0
+NODE = shutil.which("node")
+needs_node = pytest.mark.skipif(not NODE, reason="node not installed")
+
+
+def _site(mod, tmp_path, **kw):
+    attrs = dict(asset_name="ingestion_site", output_dir=str(tmp_path / "site"), graphql_url="https://acme.dagster.cloud/prod/graphql",
+                 token_env_var="DAGSTER_CHAT_API_TOKEN")
+    attrs.update(kw)
+    return mod.IngestionMonitorSiteComponent(**attrs)
+
+
+NEW_PIPELINE = {"repo": "acme/data", "base_branch": "sandbox", "defs_path": "projects/p/src/p/defs",
+                "vendor": {"components_path": "projects/p/src/p/components", "module": "p.components"}}
+
+
+def test_writes_page_and_functions_and_keeps_secrets_on_the_host(mod, tmp_path, monkeypatch):
+    for k in ("DAGSTER_CHAT_API_TOKEN", "GITHUB_TOKEN", "ANTHROPIC_API_KEY"):
+        monkeypatch.setenv(k, f"secret-{k}")
+    out = _site(mod, tmp_path, new_pipeline=NEW_PIPELINE).write()
+    assert sorted(out["files"]) == sorted(["index.html", "api/_config.json", "api/_dagster.js", "api/state.js", "api/asset.js", "api/run.js",
+                                           "api/_registry.js", "api/catalog.js", "api/pipeline.js", "api/pipeline_agent.js",
+                                           "package.json", "vercel.json"])
+    site = tmp_path / "site"
+    every = "".join((site / f).read_text(encoding="utf-8") for f in out["files"])
+    assert "secret-" not in every
+    page = (site / "index.html").read_text(encoding="utf-8")
+    # The page never learns which env vars hold the keys, nor the GraphQL URL: only the functions read them.
+    assert "DAGSTER_CHAT_API_TOKEN" not in page and "GITHUB_TOKEN" not in page and "graphql" not in page
+    cfg = json.loads((site / "api" / "_config.json").read_text())
+    assert cfg["token_env_var"] == "DAGSTER_CHAT_API_TOKEN" and cfg["new_pipeline"]["github_token_env_var"] == "GITHUB_TOKEN"
+    assert cfg["ui_url"] == "https://acme.dagster.cloud/prod"
+    assert json.loads((site / "package.json").read_text())["dependencies"] == {"@anthropic-ai/sdk": "^1.20.0"}
+    assert set(json.loads((site / "vercel.json").read_text())["functions"]) == {
+        "api/state.js", "api/asset.js", "api/run.js", "api/catalog.js", "api/pipeline.js", "api/pipeline_agent.js"}
+    assert out["snapshot"] and "api/run.js" in out["snapshot"]
+
+
+def test_without_new_pipeline_there_is_no_github_or_agent_code(mod, tmp_path):
+    out = _site(mod, tmp_path).write()
+    assert not any(f in out["files"] for f in ("api/pipeline.js", "api/pipeline_agent.js", "api/catalog.js"))
+    assert json.loads((tmp_path / "site" / "package.json").read_text())["dependencies"] == {}
+
+
+@pytest.mark.parametrize("bad", [dict(token_env_var="dagster_cloud_user_abc123-XYZ"), dict(graphql_url="acme.dagster.cloud/graphql"),
+                                 dict(new_pipeline=dict(NEW_PIPELINE, repo="not-a-repo")),
+                                 dict(new_pipeline=dict(NEW_PIPELINE, github_token_env_var="ghp_abc-def"))])
+def test_rejects_secrets_and_malformed_settings(mod, tmp_path, bad):
+    with pytest.raises(Exception):
+        _site(mod, tmp_path, **bad)
+
+
+def test_asset_writes_the_site(mod, tmp_path):
+    comp = _site(mod, tmp_path)
+    defs = comp.build_defs(None)
+    res = dg.materialize(list(defs.assets))
+    assert res.success
+    value = res.output_for_node("ingestion_site")
+    assert value["output_dir"].endswith("site") and "index.html" in value["files"]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The functions, under node
+# ---------------------------------------------------------------------------------------------------------------------
+
+def _node(site, script, fixtures):
+    test = site / "api" / "_test.js"
+    test.write_text(MOCK_JS + "\nconst FX = " + json.dumps(fixtures) + ";\n" + script, encoding="utf-8")
+    r = subprocess.run([NODE, str(test)], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout.strip().splitlines()[-1])
+
+
+MOCK_JS = r"""
+// Routes fetch() to fixtures and records every call (url, headers, parsed body).
+const CALLS = [];
+global.fetch = async (url, opts) => {
+  opts = opts || {};
+  const body = opts.body ? JSON.parse(opts.body) : null;
+  CALLS.push({ url, method: opts.method || "GET", headers: opts.headers || {}, body });
+  const reply = (status, data) => ({ ok: status < 300, status, text: async () => JSON.stringify(data), json: async () => data });
+  if (url.endsWith("/graphql")) {
+    const q = body.query;
+    if (q.includes("MonitorNodes") || q.includes("MonitorGraph")) return reply(200, { data: { assetNodes: FX.nodes } });
+    if (q.includes("MonitorLatest")) return reply(200, { data: { assetsLatestInfo: FX.latest } });
+    if (q.includes("MonitorRuns")) return reply(200, { data: { runsOrError: { __typename: "Runs", results: FX.runs } } });
+    if (q.includes("MonitorAsset(")) return reply(200, { data: { assetOrError: { __typename: "Asset", assetMaterializations: FX.mats } } });
+    if (q.includes("MonitorRunErrors")) return reply(200, { data: { logsForRun: { __typename: "EventConnection", events: FX.events } } });
+    if (q.includes("MonitorLaunch")) return reply(200, { data: { launchRun: { __typename: "LaunchRunSuccess", run: { runId: "abcd1234-0000", status: "QUEUED" } } } });
+    return reply(400, { errors: [{ message: "unexpected query" }] });
+  }
+  if (url.endsWith("/manifest.json")) return reply(200, FX.manifest);
+  if (url.endsWith("/schema.json")) return reply(200, FX.schema);
+  if (url.includes("raw.example") ) return reply(200, "# file\n");
+  if (url.startsWith("https://api.github.com")) {
+    const p = url.replace("https://api.github.com", "");
+    if (p.includes("/git/ref/heads/")) return reply(200, { object: { sha: "base123" } });
+    if (p.includes("/git/refs")) return reply(201, { ref: body.ref });
+    if (opts.method === "GET" && p.includes("/contents/") && p.includes("__init__.py")) return reply(200, { sha: "init1", content: Buffer.from(FX.init).toString("base64") });
+    if (opts.method === "GET" && p.includes("/contents/")) return reply(404, { message: "Not Found" });
+    if (opts.method === "PUT" && p.includes("/contents/")) return reply(201, { content: {} });
+    if (p.endsWith("/pulls")) return reply(201, { html_url: "https://github.com/acme/data/pull/7", number: 7 });
+  }
+  return reply(404, { message: "no route for " + url });
+};
+const out = (o) => console.log(JSON.stringify(o));
+const res = () => { const r = { headers: {}, setHeader(k, v) { r.headers[k] = v; }, status(c) { r.code = c; return r; }, json(b) { r.body = b; return r; } }; return r; };
+"""
+
+
+def _node_def(key, *, group="ingestion", kinds=("dlt",), deps=(), down=(), jobs=("__ASSET_JOB",), instigators=(), mat=None, materializable=True):
+    return {"assetKey": {"path": key.split("/")}, "groupName": group, "kinds": list(kinds), "description": None, "jobNames": list(jobs),
+            "isMaterializable": materializable, "isPartitioned": False, "tags": [{"key": f"dagster/kind/{k}", "value": ""} for k in kinds],
+            "owners": [{"__typename": "TeamAssetOwner", "team": "data"}], "repository": {"name": "__repository__", "location": {"name": "bot"}},
+            "dependedByKeys": [{"path": d.split("/")} for d in down], "dependencyKeys": [{"path": d.split("/")} for d in deps],
+            "automationCondition": None, "targetingInstigators": list(instigators),
+            "assetMaterializations": [mat] if mat else []}
+
+
+def _fixtures():
+    sched = {"__typename": "Schedule", "name": "stripe_daily", "cronSchedule": "0 6 * * *", "executionTimezone": "UTC",
+             "scheduleState": {"status": "RUNNING"}, "futureTicks": {"results": [{"timestamp": NOW + 3600}]}}
+    sensor = {"__typename": "Sensor", "name": "hubspot_sensor", "sensorType": "STANDARD", "minIntervalSeconds": 300,
+              "sensorState": {"status": "STOPPED", "nextTick": None}}
+    mat = lambda ts, rows, run: {"runId": run, "timestamp": str(int(ts * 1000)),
+                                 "metadataEntries": [{"label": "dagster/row_count", "__typename": "IntMetadataEntry", "intValue": rows}]}
+    nodes = [
+        _node_def("raw/stripe", down=["marts/revenue"], instigators=[sched], mat=mat(NOW - 600, 250, "r-ok")),
+        _node_def("raw/hubspot", kinds=("python",), down=["marts/revenue"], jobs=("__ASSET_JOB", "hubspot_job"), instigators=[sensor],
+                  mat=mat(NOW - 7200, 42, "r-old")),
+        _node_def("raw/zendesk"),
+        _node_def("raw/salesforce"),
+        _node_def("marts/revenue", group="marts", kinds=(), deps=["raw/stripe", "raw/hubspot"]),
+        _node_def("raw/observed_only", materializable=False),
+    ]
+    latest = [
+        {"assetKey": {"path": ["raw", "stripe"]}, "unstartedRunIds": [], "inProgressRunIds": [],
+         "latestRun": {"id": "r-ok", "status": "SUCCESS", "startTime": NOW - 660, "endTime": NOW - 600}, "latestMaterialization": {"timestamp": str(int((NOW - 600) * 1000)), "runId": "r-ok"}},
+        {"assetKey": {"path": ["raw", "hubspot"]}, "unstartedRunIds": [], "inProgressRunIds": [],
+         "latestRun": {"id": "r-bad", "status": "FAILURE", "startTime": NOW - 300, "endTime": NOW - 290}, "latestMaterialization": {"timestamp": str(int((NOW - 7200) * 1000)), "runId": "r-old"}},
+        {"assetKey": {"path": ["raw", "zendesk"]}, "unstartedRunIds": [], "inProgressRunIds": ["r-now"], "latestRun": None, "latestMaterialization": None},
+        {"assetKey": {"path": ["raw", "salesforce"]}, "unstartedRunIds": [], "inProgressRunIds": [], "latestRun": None, "latestMaterialization": None},
+    ]
+    run = lambda rid, status, start, sel, job="__ASSET_JOB": {"runId": rid, "status": status, "startTime": start, "endTime": start + 60,
+                                                              "creationTime": start - 1, "jobName": job, "tags": [],
+                                                              "assetSelection": [{"path": k.split("/")} for k in sel] if sel is not None else None}
+    runs = [run("r-bad", "FAILURE", NOW - 300, ["raw/hubspot"]), run("r-ok", "SUCCESS", NOW - 660, ["raw/stripe"]),
+            run("r-job", "SUCCESS", NOW - 3000, None, job="hubspot_job"), run("r-mart", "SUCCESS", NOW - 100, ["marts/revenue"]),
+            run("r-old2", "SUCCESS", NOW - 86400 * 2, ["raw/stripe", "raw/hubspot"])]
+    events = [{"__typename": "ExecutionStepStartEvent"},
+              {"__typename": "ExecutionStepFailureEvent", "stepKey": "raw__hubspot", "timestamp": "1",
+               "error": {"message": "dagster._core.errors.DagsterExecutionStepExecutionError: Error occurred while executing op", "className": "DagsterExecutionStepExecutionError",
+                         "cause": {"message": "Exception: HubSpot API returned 429 Too Many Requests\n", "className": "Exception", "cause": None}}}]
+    manifest = {"components": [
+        {"id": "stripe_ingestion", "name": "Stripe Ingestion", "path": "assets/ingestion/stripe_ingestion", "component_type": "dagster_community_components.StripeIngestionComponent",
+         "description": "Ingest Stripe charges, customers and invoices", "tags": ["stripe", "payments"], "readme_url": "https://raw.example/stripe/README.md",
+         "dependencies": {"pip": ["dlt>=1.0"]}},
+        {"id": "hubspot_ingestion", "name": "HubSpot Ingestion", "path": "assets/ingestion/hubspot_ingestion", "component_type": "dagster_community_components.HubspotIngestionComponent",
+         "description": "Ingest HubSpot CRM", "tags": ["crm"]},
+        {"id": "static_site", "name": "Static Site", "path": "assets/sinks/static_site", "component_type": "dagster_community_components.StaticSiteComponent",
+         "description": "Stripe-like website builder", "tags": ["stripe"]},
+    ]}
+    schema = {"attributes": {
+        "asset_name": {"type": "string", "required": True, "description": "Asset name"},
+        "api_key": {"type": "string", "required": False, "description": "Stripe key"},
+        "api_key_env_var": {"type": "string", "required": False, "description": "Env var with the Stripe key"},
+        "resources": {"type": "array", "items": {"type": "string"}, "required": False},
+        "incremental": {"type": "boolean", "required": False, "default": True},
+        "mode": {"type": "string", "enum": ["append", "replace"], "required": False},
+        "asset_tags": {"type": "object", "required": False}}}
+    init = ('# BEGIN dagster-component managed re-exports\nfrom .cron_schedule import CronScheduleComponent\n'
+            '__all__ = ["CronScheduleComponent"]\n# END dagster-component managed re-exports\n')
+    return {"nodes": nodes, "latest": latest, "runs": runs, "events": events, "manifest": manifest, "schema": schema, "init": init,
+            "mats": [mat(NOW - 600, 250, "r-ok")]}
+
+
+@needs_node
+def test_state_classifies_assets_and_computes_the_overview(mod, tmp_path):
+    _site(mod, tmp_path, selection={"groups": ["ingestion"]}).write()
+    got = _node(tmp_path / "site", f"""
+      process.env.DAGSTER_CHAT_API_TOKEN = "tok-123";
+      require("./_dagster.js").loadState({NOW}).then((s) => out({{ s, calls: CALLS }}));""", _fixtures())
+    s = got["s"]
+    by = {a["key"]: a for a in s["assets"]}
+    assert set(by) == {"raw/stripe", "raw/hubspot", "raw/zendesk", "raw/salesforce"}  # marts/revenue and the unmaterializable one are out
+    assert by["raw/stripe"]["status"] == "healthy" and by["raw/hubspot"]["status"] == "failing"
+    assert by["raw/zendesk"]["status"] == "syncing" and by["raw/salesforce"]["status"] == "never"
+    assert by["raw/stripe"]["next_tick"] == NOW + 3600 and by["raw/stripe"]["rows"] == 250
+    assert by["raw/hubspot"]["next_tick"] is None  # its sensor is stopped
+    assert by["raw/hubspot"]["instigators"][0] == {"type": "sensor", "name": "hubspot_sensor", "sensor_type": "STANDARD",
+                                                    "interval_seconds": 300, "status": "STOPPED", "next_tick": None}
+    # hubspot: r-bad (failure), r-job (its own job, assetSelection null), r-old2 (both assets) -> 2 of 3 succeeded
+    assert by["raw/hubspot"]["runs"] == 3 and abs(by["raw/hubspot"]["success_rate"] - 2 / 3) < 1e-9
+    sm = s["summary"]
+    assert (sm["assets"], sm["healthy"], sm["failing"], sm["syncing"], sm["never"]) == (4, 1, 1, 1, 1)
+    assert sm["runs"] == 4 and sm["succeeded"] == 3 and sm["rows"] == 292 and sm["scheduled"] == 1
+    assert sum(d["success"] + d["failure"] for d in s["per_day"]) == 4
+    assert [r["id"] for r in s["recent_failures"]] == ["r-bad"]
+    # The token goes to the GraphQL endpoint only, in the Dagster+ header.
+    assert all(c["url"] == "https://acme.dagster.cloud/prod/graphql" and c["headers"]["Dagster-Cloud-Api-Token"] == "tok-123" for c in got["calls"])
+
+
+@needs_node
+def test_default_selection_is_the_roots_of_the_graph(mod, tmp_path):
+    _site(mod, tmp_path).write()
+    got = _node(tmp_path / "site", f"""
+      const D = require("./_dagster.js");
+      out(FX.nodes.filter((n) => D.matchesSelection(n, D.CFG.selection)).map((n) => D.keyStr(n.assetKey.path)));""", _fixtures())
+    assert got == ["raw/stripe", "raw/hubspot", "raw/zendesk", "raw/salesforce"]
+
+
+@needs_node
+def test_asset_detail_reads_the_root_cause_and_lineage(mod, tmp_path):
+    _site(mod, tmp_path, selection={"key_prefixes": ["raw"]}).write()
+    got = _node(tmp_path / "site", """
+      const r = res();
+      require("./asset.js")({ method: "GET", query: { key: "raw/hubspot" } }, r).then(() => out(r));""", _fixtures())
+    assert got["code"] == 200, got
+    b = got["body"]
+    assert b["failures"][0]["error"]["message"] == "Exception: HubSpot API returned 429 Too Many Requests"
+    assert b["failures"][0]["error"]["step"] == "raw__hubspot"
+    assert [n["key"] for n in b["downstream"]] == ["marts/revenue"] and b["upstream"] == []
+    assert b["materializations"][0]["rows"] == 250
+
+
+@needs_node
+def test_run_now_launches_only_monitored_assets_and_needs_same_origin(mod, tmp_path):
+    _site(mod, tmp_path, selection={"groups": ["ingestion"]}).write()
+    got = _node(tmp_path / "site", """
+      const run = require("./run.js");
+      const hdr = { origin: "https://mon.vercel.app", host: "mon.vercel.app" };
+      (async () => {
+        const ok = res(); await run({ method: "POST", headers: hdr, body: { asset_key: "raw/hubspot" } }, ok);
+        const launch = CALLS.find((c) => c.body && c.body.query.includes("MonitorLaunch"));
+        const mart = res(); await run({ method: "POST", headers: hdr, body: { asset_key: "marts/revenue" } }, mart);
+        const cross = res(); await run({ method: "POST", headers: { origin: "https://evil.example", host: "mon.vercel.app" }, body: { asset_key: "raw/hubspot" } }, cross);
+        out({ ok, launch: launch.body.variables, mart, cross, launches: CALLS.filter((c) => c.body && c.body.query.includes("MonitorLaunch")).length });
+      })();""", _fixtures())
+    assert got["ok"]["code"] == 200 and got["ok"]["body"]["run_url"] == "https://acme.dagster.cloud/prod/runs/abcd1234-0000"
+    sel = got["launch"]["p"]["selector"]
+    assert sel == {"repositoryLocationName": "bot", "repositoryName": "__repository__", "jobName": "__ASSET_JOB",
+                   "assetSelection": [{"path": ["raw", "hubspot"]}]}
+    assert got["mart"]["code"] == 403 and got["cross"]["code"] == 403 and got["launches"] == 1
+
+
+@needs_node
+def test_new_pipeline_validates_against_the_schema_and_writes_yaml(mod, tmp_path):
+    _site(mod, tmp_path, new_pipeline=dict(NEW_PIPELINE, registry_url="https://raw.example/reg")).write()
+    got = _node(tmp_path / "site", """
+      const P = require("./pipeline.js");
+      (async () => {
+        const good = await P.handle({ component_id: "stripe_ingestion", folder: "Stripe Charges!", preview: true,
+          attributes: { asset_name: "stripe_charges", api_key: "{{ env.STRIPE_API_KEY }}", resources: ["charges", "customers"],
+                        incremental: false, mode: "append", asset_tags: { team: "finance", "odd:key": "yes: no" } } });
+        const secret = await P.handle({ component_id: "stripe_ingestion", folder: "s", preview: true, attributes: { asset_name: "a", api_key: "sk_live_123" } });
+        const envval = await P.handle({ component_id: "stripe_ingestion", folder: "s", preview: true, attributes: { asset_name: "a", api_key_env_var: "sk_live_123-xyz" } });
+        const missing = await P.handle({ component_id: "stripe_ingestion", folder: "s", preview: true, attributes: { bogus: 1 } });
+        const scoped = await P.handle({ component_id: "static_site", folder: "s", preview: true, attributes: {} }).catch((e) => [e.status, e.message]);
+        out({ good, secret, envval, missing, scoped, github: CALLS.filter((c) => c.url.includes("api.github.com")).length });
+      })();""", _fixtures())
+    code, body = got["good"]
+    assert code == 200, body
+    assert body["path"] == "projects/p/src/p/defs/stripe_charges/defs.yaml"
+    assert body["yaml"].splitlines()[1:] == [
+        "type: p.components.StripeIngestionComponent", "attributes:", "  asset_name: stripe_charges", '  api_key: "{{ env.STRIPE_API_KEY }}"',
+        "  resources:", "    - charges", "    - customers", "  incremental: false", "  mode: append", "  asset_tags:", "    team: finance",
+        '    "odd:key": "yes: no"']
+    assert got["secret"][0] == 400 and "looks like a secret" in got["secret"][1]["error"]
+    assert got["envval"][0] == 400 and "names an environment variable" in got["envval"][1]["error"]
+    assert got["missing"][0] == 400 and "bogus is not a field" in got["missing"][1]["error"] and "asset_name is required" in got["missing"][1]["error"]
+    assert got["scoped"] == [400, "static_site is not an ingestion component in the registry"]
+    assert got["github"] == 0  # previews never touch GitHub
+
+
+@needs_node
+def test_yaml_round_trips(mod, tmp_path):
+    yaml = pytest.importorskip("yaml")
+    _site(mod, tmp_path, new_pipeline=NEW_PIPELINE).write()
+    value = {"a": "plain", "b": "with: colon", "c": "123", "d": "true", "e": 5, "f": 1.5, "g": False, "h": None, "i": "-dash", "j": "",
+             "k": ["x", 1, {"n": "y", "m": ["z"]}], "l": {"nested": {"deep": "#hash"}}, "m": [], "n": {}, "o": "multi\nline", "p": "{{ env.X }}"}
+    got = _node(tmp_path / "site", f"""const R = require("./_registry.js"); out("x:" + R.yaml({json.dumps(value)}, 2));""", _fixtures())
+    assert yaml.safe_load(got) == {"x": value}
+
+
+@needs_node
+def test_open_pr_writes_defs_vendors_the_component_and_exports_it(mod, tmp_path):
+    _site(mod, tmp_path, new_pipeline=dict(NEW_PIPELINE, registry_url="https://raw.example/reg")).write()
+    got = _node(tmp_path / "site", """
+      process.env.GITHUB_TOKEN = "ghp-secret";
+      const run = require("./pipeline.js");
+      const r = res();
+      run({ method: "POST", headers: { origin: "https://m.vercel.app", host: "m.vercel.app" },
+            body: { component_id: "stripe_ingestion", folder: "stripe", attributes: { asset_name: "stripe", api_key_env_var: "STRIPE_API_KEY" } } }, r)
+        .then(() => out({ r, calls: CALLS.filter((c) => c.url.includes("api.github.com")).map((c) => ({ m: c.method, url: c.url, body: c.body, auth: c.headers.Authorization })) }));
+    """, _fixtures())
+    assert got["r"]["code"] == 200, got["r"]
+    assert got["r"]["body"]["pr_url"] == "https://github.com/acme/data/pull/7"
+    calls = got["calls"]
+    assert all(c["auth"] == "Bearer ghp-secret" for c in calls)
+    puts = {c["url"].split("/contents/")[1].split("?")[0]: c["body"] for c in calls if c["m"] == "PUT"}
+    assert "projects/p/src/p/defs/stripe/defs.yaml" in puts and "projects/p/src/p/components/stripe_ingestion/component.py" in puts
+    import base64
+    init = base64.b64decode(puts["projects/p/src/p/components/__init__.py"]["content"]).decode()
+    assert "from .stripe_ingestion import StripeIngestionComponent\n# END dagster-component managed re-exports" in init
+    assert '__all__ = ["CronScheduleComponent", "StripeIngestionComponent"]' in init
+    assert all(b["branch"].startswith("new-pipeline/stripe-") for b in puts.values())
+    pr = next(c for c in calls if c["url"].endswith("/pulls"))
+    assert pr["body"]["base"] == "sandbox" and "STRIPE_API_KEY" in pr["body"]["body"] and "dlt>=1.0" in pr["body"]["body"]
+
+
+@needs_node
+def test_agent_only_sees_ingestion_components(mod, tmp_path):
+    _site(mod, tmp_path, new_pipeline=dict(NEW_PIPELINE, registry_url="https://raw.example/reg")).write()
+    (tmp_path / "site" / "node_modules" / "@anthropic-ai" / "sdk").mkdir(parents=True)
+    (tmp_path / "site" / "node_modules" / "@anthropic-ai" / "sdk" / "index.js").write_text("module.exports = function () {};")
+    got = _node(tmp_path / "site", """require("./pipeline_agent.js").search("stripe payments").then(out);""", _fixtures())
+    assert [c["id"] for c in got] == ["stripe_ingestion"]
+
+
+@needs_node
+def test_functions_parse(mod, tmp_path):
+    out = _site(mod, tmp_path, new_pipeline=NEW_PIPELINE).write()
+    for f in out["files"]:
+        if f.endswith(".js"):
+            r = subprocess.run([NODE, "--check", str(tmp_path / "site" / f)], capture_output=True, text=True)
+            assert r.returncode == 0, (f, r.stderr)
+    page = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
+    script = page.split("<script>", 1)[1].split("</script>", 1)[0]
+    (tmp_path / "page.js").write_text(script, encoding="utf-8")
+    r = subprocess.run([NODE, "--check", str(tmp_path / "page.js")], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert time.time() > 0

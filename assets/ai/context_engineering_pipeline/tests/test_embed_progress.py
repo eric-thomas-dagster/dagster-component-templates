@@ -67,3 +67,29 @@ def test_concurrency_does_not_change_the_recipe_fingerprint():
     m = _mod()
     base = [{"id": "e", "op": "embed", "provider": "openai"}]
     assert m._recipe_fingerprint(base) == m._recipe_fingerprint([{**base[0], "concurrency": 8}])
+
+
+def test_checkpoint_table_only_for_pgvector_reuse_and_can_be_turned_off():
+    m = _mod()
+    pg = {"op": "embed", "reuse_from": {"provider": "pgvector", "collection_name": "public.kb"}}
+    assert m._checkpoint_table(pg) == "public.kb_embed_checkpoint"
+    assert m._checkpoint_table({**pg, "checkpoint_table": "public.ck"}) == "public.ck"
+    assert m._checkpoint_table({**pg, "checkpoint": False}) is None
+    assert m._checkpoint_table({"op": "embed", "reuse_from": {"provider": "chromadb", "collection_name": "kb"}}) is None
+    assert m._checkpoint_table({"op": "embed"}) is None
+
+
+def test_psycopg_url_accepts_sqlalchemy_form():
+    m = _mod()
+    assert m._psycopg_url("postgresql+psycopg://u:p@h/db?sslmode=require") == "postgresql://u:p@h/db?sslmode=require"
+    assert m._psycopg_url("postgres+psycopg2://u@h/db") == "postgresql://u@h/db"
+    assert m._psycopg_url("postgresql://u@h/db") == "postgresql://u@h/db"
+
+
+def test_on_batch_hook_sees_every_batch():
+    m = _mod()
+    seen = []
+    vecs = m._Float32Vectors(total=30, on_batch=lambda v: seen.append(len(v)))
+    for _ in range(3):
+        vecs.extend([[0.0]] * 10)
+    assert seen == [10, 20, 30]

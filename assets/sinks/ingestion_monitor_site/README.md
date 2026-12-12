@@ -12,8 +12,8 @@ Vercel functions, and they read the Dagster GraphQL API on every load. Nothing i
 
 The asset writes a folder (`index.html` plus `api/*.js` Vercel functions) and returns `{output_dir, index_path, files, pages, snapshot}`.
 That is the shape `static_site_publish` takes, so publish it with `target: vercel`, or with `target: netlify`,
-`cloudflare_pages` or `aws_lambda`: there the same functions run through a small adapter, and `protection` is required
-(a password on any plan, Cloudflare Access, or protection you manage on the host). See `static_site_publish`'s README.
+`cloudflare_pages`, `aws_lambda`, `azure_static_web_apps` or `cloud_run`: there the same functions run through a small
+adapter. See `static_site_publish`'s README.
 
 ## Security model
 
@@ -26,7 +26,7 @@ That is the shape `static_site_publish` takes, so publish it with `target: verce
   `assets/ingestion/`, rejects a literal value in any secret-looking field (use `{{ env.NAME }}`), refuses to overwrite an existing
   `defs.yaml`, and always opens a pull request on a new branch. It never pushes to the base branch.
 - **POSTs must be same-origin.** A page on another site can't launch runs or open PRs.
-- **Keep the site private.** Publish with `vercel_protection: all` so only your Vercel team can open it, or with `vercel_signin` (and `vercel_protection: off`) so anyone with an email at your company's domain can sign in. Off Vercel, `static_site_publish` refuses to publish the site without `protection`.
+- **Keep the site private.** Publish with `vercel_protection: all` so only your Vercel team can open it, or with `vercel_signin` (and `vercel_protection: off`) so anyone with an email at your company's domain can sign in. On the other hosts, set `static_site_publish`'s `protection` (a password on any plan, Cloudflare Access, Entra sign-in, IAP, or your own), since Run now and Open pull request act on your behalf.
 
 ## Example
 
@@ -151,5 +151,5 @@ Ingestion: the asset list has a row count sparkline per asset, the overview has 
 
 ## Pairs with
 
-- `static_site_publish` (`target: vercel`, `netlify`, `cloudflare_pages` or `aws_lambda`) publishes the site.
+- `static_site_publish` (`target: vercel`, `netlify`, `cloudflare_pages`, `aws_lambda`, `azure_static_web_apps` or `cloud_run`) publishes the site.
 - `asset_check_monitor_site` is the same kind of page for asset checks. Link the two with `links`.

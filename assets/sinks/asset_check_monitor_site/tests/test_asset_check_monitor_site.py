@@ -503,7 +503,8 @@ def test_loads_from_yaml_as_dg_resolves_it(mod, tmp_path):
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Other hosts: static_site_publish lays the site out for netlify, cloudflare_pages and aws_lambda with one adapter per
+# Other hosts: static_site_publish lays the site out for netlify, cloudflare_pages, aws_lambda, azure_static_web_apps and
+# cloud_run with one adapter per
 # function. Every function, run through each adapter under node, gives the same response as the Vercel path.
 # ---------------------------------------------------------------------------------------------------------------------
 
@@ -524,7 +525,16 @@ const imp = (rel) => import(pathToFileURL(path.join(__dirname, rel)).href);
 const ORIGIN = "https://mon.example";
 process.env.SITE_PASSWORD = "a long site password";  // the Lambda's password gate is on: requests carry the password
 const strip = (o) => JSON.parse(JSON.stringify(o === undefined ? null : o, (k, v) => (k === "generated_at" ? undefined : v)));
+const http = require("http");
+const local = (port, method, p, headers, body) => new Promise((ok, fail) => {
+  const r = http.request({ host: "127.0.0.1", port, method, path: p, headers }, (res) => {
+    const parts = []; res.on("data", (c) => parts.push(c)); res.on("end", () => ok({ status: res.statusCode, body: Buffer.concat(parts).toString("utf8") }));
+  });
+  r.on("error", fail); if (body) r.write(body); r.end();
+});
 (async () => {
+  const srv = require("./server.js").server;
+  await new Promise((ok) => srv.listen(0, "127.0.0.1", ok));
   const results = [];
   for (const c of HOST_CALLS) {
     const qs = new URLSearchParams(c.query || {}).toString();
@@ -539,9 +549,15 @@ const strip = (o) => JSON.parse(JSON.stringify(o === undefined ? null : o, (k, v
     const l = await require("./index.js").handler({ rawPath: "/api/" + c.fn, rawQueryString: qs, body: text, isBase64Encoded: false,
       headers: Object.assign({ origin: ORIGIN, host: "mon.example", authorization: "Basic " + Buffer.from("ops:a long site password").toString("base64") },
                              text ? { "content-type": "application/json" } : {}), requestContext: { http: { method: c.method } } });
+    require("./api/functions/api__" + c.fn + ".js");
+    const a = await AZ["api__" + c.fn].handler(mk(), {});
+    const r = await local(srv.address().port, c.method, url, Object.assign({ origin: ORIGIN, host: "mon.example",
+      authorization: "Basic " + Buffer.from("ops:a long site password").toString("base64") }, text ? { "content-type": "application/json" } : {}), text);
     results.push({ fn: c.fn, method: c.method, vercel: { code: v.code, body: strip(v.body) }, netlify: { code: n.status, body: strip(await n.json()) },
-                   cloudflare: { code: w.status, body: strip(await w.json()) }, lambda: { code: l.statusCode, body: strip(JSON.parse(l.body)) } });
+                   cloudflare: { code: w.status, body: strip(await w.json()) }, lambda: { code: l.statusCode, body: strip(JSON.parse(l.body)) },
+                   azure: { code: a.status, body: strip(JSON.parse(a.body.toString("utf8"))) }, cloud_run: { code: r.status, body: strip(JSON.parse(r.body)) } });
   }
+  srv.close();
   const tokens = [...new Set(CALLS.filter((c) => c.headers && c.headers["Dagster-Cloud-Api-Token"]).map((c) => c.headers["Dagster-Cloud-Api-Token"]))];
   console.log(JSON.stringify({ results, tokens }));
 })().catch((e) => { console.error(e && e.stack || e); process.exit(1); });
@@ -555,6 +571,7 @@ def _run_on_hosts(site_dir, build, prelude, calls):
     layout = {}
     for host in pub.FUNCTION_HOSTS:
         layout.update(pub.host_layout(str(site_dir), files, host, protection="password", project="mon"))
+    layout["api/node_modules/@azure/functions/index.js"] = b"exports.app = { http(n, o) { (global.AZ = global.AZ || {})[n] = o; } };\n"
     for rel, data in layout.items():
         p = build / rel
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -571,12 +588,12 @@ def _assert_same_on_every_host(got, calls):
     assert [r["fn"] for r in got["results"]] == [c["fn"] for c in calls]
     for r in got["results"]:
         assert r["vercel"]["code"] in (200, 201), r
-        for host in ("netlify", "cloudflare", "lambda"):
+        for host in ("netlify", "cloudflare", "lambda", "azure", "cloud_run"):
             assert r[host] == r["vercel"], (r["fn"], r["method"], host)
 
 
 @needs_node
-def test_every_function_answers_the_same_on_netlify_cloudflare_and_lambda(mod, tmp_path):
+def test_every_function_answers_the_same_on_every_function_host(mod, tmp_path):
     _site(mod, tmp_path, selection={"groups": ["raw"]}).write()
     calls = [
         {"fn": "state", "method": "GET"},

@@ -12,8 +12,8 @@ the Dagster GraphQL API on every load.
 
 The asset writes a folder (`index.html` plus `api/*.js` Vercel functions) and returns `{output_dir, index_path, files, pages, snapshot}`.
 That is the shape `static_site_publish` takes, so publish it with `target: vercel`, or with `target: netlify`,
-`cloudflare_pages` or `aws_lambda`: there the same functions run through a small adapter, and `protection` is required
-(a password on any plan, Cloudflare Access, or protection you manage on the host). See `static_site_publish`'s README.
+`cloudflare_pages`, `aws_lambda`, `azure_static_web_apps` or `cloud_run`: there the same functions run through a small
+adapter. See `static_site_publish`'s README.
 
 ## Outcomes
 
@@ -36,7 +36,7 @@ still show their history and full metadata.
   The page never sees the token, the variable name or the GraphQL URL.
 - **Server-side only.** Run now is a Vercel function, and it executes only checks the page monitors. A check that must run with its
   asset (`REQUIRES_MATERIALIZATION`) launches together with that asset.
-- **Keep the site private.** Publish with `vercel_protection: all` (your Vercel team), or `vercel_signin` with `allowed_email_domains` and `vercel_protection: off` (anyone at your company). Off Vercel, `static_site_publish` refuses to publish the site without `protection`.
+- **Keep the site private.** Publish with `vercel_protection: all` (your Vercel team), or `vercel_signin` with `allowed_email_domains` and `vercel_protection: off` (anyone at your company). On the other hosts, set `static_site_publish`'s `protection` (a password on any plan, Cloudflare Access, Entra sign-in, IAP, or your own), since Run now and Open pull request act on your behalf.
 - **New check** (when on) reads the GitHub token from `github_token_env_var` on the host. Previews never call GitHub.
 
 ## Example
@@ -167,5 +167,5 @@ definitions load.
 ## Pairs with
 
 - `enhanced_data_quality_checks` defines the checks this page reads.
-- `static_site_publish` (`target: vercel`, `netlify`, `cloudflare_pages` or `aws_lambda`) publishes the site.
+- `static_site_publish` (`target: vercel`, `netlify`, `cloudflare_pages`, `aws_lambda`, `azure_static_web_apps` or `cloud_run`) publishes the site.
 - `ingestion_monitor_site` is the same kind of page for ingestion assets.

@@ -66,6 +66,8 @@ attributes:
     DAGSTER_CLOUD_API_TOKEN: DAGSTER_CLOUD_API_TOKEN
 ```
 
+Metadata entries whose label contains "preview" (for example `dagster/preview` tables) are hidden. Set `show_preview_metadata: true` to show them.
+
 ## Expected band
 
 Charts of values over time carry an **expected band**. For each value, it is the mean of the previous `window` values ± `sigmas`

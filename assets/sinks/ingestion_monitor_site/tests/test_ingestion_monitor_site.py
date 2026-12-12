@@ -650,3 +650,9 @@ def test_asset_page_leads_with_row_counts_and_hides_previews(mod, tmp_path):
     page = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
     assert page.index("Row count per sync") < page.index("<h2>Recent runs</h2>")
     assert "function shownMeta" in page and "shown.map(" in page
+
+
+def test_preview_metadata_is_opt_in(mod, tmp_path):
+    assert _site(mod, tmp_path).page_config()["show_previews"] is False
+    assert _site(mod, tmp_path, show_preview_metadata=True).page_config()["show_previews"] is True
+    mod.IngestionMonitorSiteComponent.model()

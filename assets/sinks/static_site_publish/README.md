@@ -22,12 +22,12 @@ Publishes a folder of static files so people can open them in a browser. Usually
 - **How it works:** the deployment gets a `middleware.js` that checks a signed session cookie on every request: a page sends people to sign in, anything else (`api/*`, data files) answers 401. `api/auth/login`, `api/auth/callback` and `api/auth/logout` run the OpenID Connect sign-in. The callback accepts only a verified email at `allowed_email_domains` (or one of `allowed_emails`).
 - **Provider:** Google by default (`issuer: https://accounts.google.com`, which also hints the domain at the account picker). Okta, Microsoft Entra, Auth0, Clerk or any OpenID Connect issuer works the same way.
 - **Set up once:** create an OAuth client (Google Cloud > APIs & Services > Credentials > OAuth client ID, type Web application). Add `https://<project>.vercel.app/api/auth/callback` as an authorized redirect URI for each site. Put its ID and secret, plus a long random session secret (`openssl rand -hex 32`), in the env vars the block names. The publisher copies them to the Vercel project as `SIGNIN_CLIENT_ID`, `SIGNIN_CLIENT_SECRET` and `SIGNIN_SESSION_SECRET`. They never go in the YAML or the site files.
-- **Turn off Vercel's login for production** with `vercel_protection: off` (or `previews`), or people would be asked to log in twice.
+- **Turn off Vercel's login for production** with `vercel_protection: "off"` (or `previews`), or people would be asked to log in twice.
 
 ```yaml
 target: vercel
 vercel_project: my-monitor
-vercel_protection: off
+vercel_protection: "off"
 vercel_signin:
   allowed_email_domains: [example.com]
 ```

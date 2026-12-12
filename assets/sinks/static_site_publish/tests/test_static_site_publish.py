@@ -533,3 +533,8 @@ def test_vercel_signin_flow_in_node(mod, tmp_path):
     assert out["mw_ok"] and out["mw_auth_public"]
     assert out["mw_page"] == [302, "https://mon.vercel.app/api/auth/login?next=%2Fchecks"]
     assert out["mw_api"] == 401 and out["mw_forged"] == 302  # forged cookie: back to sign-in
+
+
+def test_vercel_protection_bare_off_from_yaml(mod):
+    c = mod.StaticSitePublishComponent(asset_name="p", target="vercel", source_dir="x", vercel_project="m", vercel_protection=False)
+    assert c.vercel_protection == "off"

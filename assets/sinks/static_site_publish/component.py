@@ -747,6 +747,14 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
     def _coerce_upstream_asset_keys(cls, data):
         return coerce_upstream_input(data, component=cls.__name__, mode="single", optional=True)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _protection_off(cls, data):
+        # YAML reads a bare `off` as false: treat it as "off" rather than failing.
+        if isinstance(data, dict) and data.get("vercel_protection") is False:
+            data = {**data, "vercel_protection": "off"}
+        return data
+
     @model_validator(mode="after")
     def _check(self):
         if not (self.upstream_asset_key or self.source_dir):

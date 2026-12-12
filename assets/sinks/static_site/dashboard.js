@@ -297,7 +297,7 @@
     });
     if (C.workbook_url) {  // the same rows in the workbook, with these filters applied there
       var wbl = el("a", "dbtn dwb", "Open in workbook ↗"); wbl.href = C.workbook_url;
-      wbl.addEventListener("click", function () { wbl.href = workbookHref(); });
+      ["mouseenter", "focus", "mousedown", "click"].forEach(function (e) { wbl.addEventListener(e, function () { wbl.href = workbookHref(); }); });  // hover, middle-click and Copy link address get the filtered view too
       bar.appendChild(wbl);
     }
     var reset = el("button", "dbtn", "Reset"); reset.type = "button";
@@ -518,7 +518,7 @@
       csv.type = png.type = undo.type = "button"; ctl.appendChild(csv); ctl.appendChild(png); ctl.appendChild(undo);
       if (C.workbook_url) {
         var wbt = el("a", "dbtn", "Rows in workbook ↗"); wbt.href = C.workbook_url; wbt.title = "Open the rows behind this tile in the workbook";
-        wbt.addEventListener("click", function () { wbt.href = workbookHref(spec(i).where); });
+        ["mouseenter", "focus", "mousedown", "click"].forEach(function (e) { wbt.addEventListener(e, function () { wbt.href = workbookHref(spec(i).where); }); });
         ctl.appendChild(wbt);
       }
       csv.addEventListener("click", function () { if (last) download(fileName(spec(i), "csv"), URL.createObjectURL(new Blob([csvOf(last.head, last.rows)], {type: "text/csv"}))); });

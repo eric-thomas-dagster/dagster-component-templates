@@ -30,6 +30,9 @@
 <script>try{var s=localStorage.getItem("site-theme");if(s==="light"||s==="dark")document.documentElement.setAttribute("data-theme",s)}catch(e){}</script>
 {%- endif %}
 {% if kind == "map" %}<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">{% endif %}
+{%- if kind == "chat" %}
+<script>if(/[?&]embed=1(&|$)/.test(location.search)){document.documentElement.className+=" embed";var eb=document.createElement("base");eb.target="_blank";document.head.appendChild(eb)}</script>
+{%- endif %}
 <style>
 :root{--accent:{{ c.accent or accent or "#4f46e5" }};--font:{{ (font_family or 'Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif')|safe }};{{ palette(themes[base], c) }}}
 html[data-theme="{{ other }}"]{ {{- palette(themes[other], {}) -}} }
@@ -190,6 +193,12 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 .examples{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
 .askbar{position:sticky;bottom:0;background:var(--bg);padding:12px 0 6px;display:flex;gap:10px;align-items:flex-end;border-top:1px solid var(--border)}
 .askbar textarea{flex:1;min-height:48px;max-height:180px;resize:vertical;padding:12px 14px;border-radius:12px;border:1px solid var(--border);background:var(--card);color:var(--text);font:inherit;font-size:15.5px}
+.embedlink{display:inline-block;background:none;border:0;padding:0;margin-top:10px;color:var(--muted);font:inherit;font-size:13px;text-decoration:underline;cursor:pointer}.embedlink:hover{color:var(--accent)}
+dialog.embeddlg{max-width:640px;width:calc(100% - 32px);border:1px solid var(--border);border-radius:14px;background:var(--card);color:var(--text);padding:20px 22px}dialog.embeddlg::backdrop{background:rgba(15,23,42,.45)}
+.embeddlg h2{font-size:18px;margin:0 0 6px}.embeddlg p{font-size:13.5px;color:var(--muted);margin:6px 0 8px}.embeddlg code{font-size:12.5px}.embeddlg .row{display:flex;gap:8px;margin:6px 0 14px}
+.embeddlg textarea{width:100%;box-sizing:border-box;font:12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);resize:vertical}
+html.embed header.nav,html.embed .site-foot,html.embed .preview-banner,html.embed .chatwrap .page-head,html.embed .embedlink{display:none}
+html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.embed .chatlog{padding-top:14px}html.embed .msg{font-size:14.5px;max-width:94%}html.embed .askbar textarea{font-size:14.5px;min-height:42px}
 .site-foot{border-top:1px solid var(--border);padding:28px 0 40px;color:var(--muted);font-size:14px}.site-foot .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
 {{ (custom_css or "")|safe }}
 </style>
@@ -357,13 +366,23 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 </div>
 {% elif kind == "chat" %}
 <div class="chatwrap">
-  <div class="page-head">{% if site.tagline %}<div class="eyebrow">{{ site.tagline }}</div>{% endif %}<h1>{{ page.title or site.title }}</h1>{% if intro %}<div class="lede">{{ intro|rich }}</div>{% endif %}</div>
+  <div class="page-head">{% if site.tagline %}<div class="eyebrow">{{ site.tagline }}</div>{% endif %}<h1>{{ page.title or site.title }}</h1>{% if intro %}<div class="lede">{{ intro|rich }}</div>{% endif %}
+    {%- if chat.embed %}<button type="button" class="embedlink" id="embedbtn">Embed this chat</button>{% endif %}</div>
   <div class="chatlog" id="chatlog" aria-live="polite">{% if chat.welcome %}<div class="msg bot">{{ chat.welcome|md }}</div>{% endif %}</div>
   {% if chat.examples %}<div class="examples" id="examples">{% for q in chat.examples %}<button type="button" class="chip" data-q="{{ q }}">{{ q }}</button>{% endfor %}</div>{% endif %}
   <div class="sharebar" id="sharebar" hidden><button type="button" class="chip" id="copymd">Copy as Markdown</button>{% if chat.share %}<button type="button" class="chip" id="sharebtn">Share link</button>{% endif %}<span class="sharenote" id="sharenote" aria-live="polite"></span>
     <div class="sharelink" id="sharelink" hidden><input id="shareurl" readonly aria-label="Share link"><button type="button" class="chip" id="sharecopy">Copy</button><button type="button" class="chip" id="shareoff">Stop sharing</button></div></div>
   <form class="askbar" id="askform"><textarea id="q" rows="1" maxlength="{{ chat.max_question_chars }}" placeholder="{{ chat.placeholder }}" aria-label="Your question"></textarea>
     <button class="btn" type="submit" id="askbtn">Ask</button></form>
+  {%- if chat.embed %}
+  <dialog class="embeddlg" id="embeddlg" aria-labelledby="embedh"><h2 id="embedh">Embed this chat</h2>
+    <p>A launcher button that opens a side panel. Paste it before <code>&lt;/body&gt;</code>. Options: <code>data-position</code> (right or left), <code>data-title</code>, <code>data-accent</code>, <code>data-open</code> (true opens it on load) and <code>data-width</code> (e.g. 480px).</p>
+    <textarea id="embedjs" rows="3" readonly aria-label="Launcher snippet"></textarea><div class="row"><button type="button" class="chip" data-copy="embedjs">Copy</button></div>
+    <p>Or a plain iframe, sized by your page:</p>
+    <textarea id="embedframe" rows="3" readonly aria-label="Iframe snippet"></textarea><div class="row"><button type="button" class="chip" data-copy="embedframe">Copy</button></div>
+    <p>It works only on <span id="embedwhere"></span>, the sites in <code>chat.embed_allowed_origins</code>.</p>
+    <form method="dialog"><button class="btn" type="submit">Done</button></form></dialog>
+  {%- endif %}
   <script type="application/json" id="chatcfg">{{ chat|json }}</script>
   {% if chart_js %}<script>window.ChartData = (function () { {{ chart_js|safe }}
     return { bucketRecords: bucketRecords, categoryCounts: categoryCounts, fieldValues: fieldValues }; })();</script>{% endif %}
@@ -449,6 +468,34 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
   var api = "{{ r }}api/ask", history = [], busy = false;
   // transcript: what Copy as Markdown and Share link use ({q, a, charts}); history is what api/ask gets.
   var transcript = [], curCharts = null;
+  // ?embed=1 (an iframe on another site): tell api/ask which site frames the page, for its embed_allowed_origins check.
+  var embedOrigin = null;
+  if (/(^| )embed( |$)/.test(document.documentElement.className)) {
+    try { embedOrigin = (location.ancestorOrigins && location.ancestorOrigins[0]) || (document.referrer ? new URL(document.referrer).origin : null); } catch (e) {}
+  }
+  function askBody(q) {
+    var o = {question: q, history: history.slice(-cfg.history_turns)};
+    if (embedOrigin) o.embed_origin = embedOrigin;
+    return JSON.stringify(o);
+  }
+  (function embedDialog() {
+    var open = document.getElementById("embedbtn"), dlg = document.getElementById("embeddlg");
+    if (!open || !dlg) return;
+    var base = location.origin + location.pathname.replace(/[^\/]*$/, "");
+    var name = ((document.querySelector(".chatwrap h1") || {}).textContent || document.title).trim();
+    document.getElementById("embedjs").value = '<script src="' + base + 'embed.js" data-position="right" data-title="' + esc(name) + '" defer></' + 'script>';
+    document.getElementById("embedframe").value = '<iframe src="' + base + '?embed=1" title="' + esc(name) + '" allow="clipboard-write"\n  style="width:100%;max-width:480px;height:640px;border:1px solid #e2e8f0;border-radius:12px"></iframe>';
+    document.getElementById("embedwhere").textContent = cfg.embed_origins.indexOf("*") >= 0 ? "any site" : cfg.embed_origins.join(", ");
+    open.addEventListener("click", function () { if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open", ""); });
+    Array.prototype.forEach.call(dlg.querySelectorAll("[data-copy]"), function (b) {
+      b.addEventListener("click", function () {
+        var t = document.getElementById(b.getAttribute("data-copy"));
+        var done = function () { b.textContent = "Copied"; setTimeout(function () { b.textContent = "Copy"; }, 1500); };
+        t.select();
+        (navigator.clipboard ? navigator.clipboard.writeText(t.value) : Promise.reject()).then(done, function () { try { document.execCommand("copy"); done(); } catch (e) {} });
+      });
+    });
+  })();
   function esc(t) { return String(t).replace(/[&<>"']/g, function (ch) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[ch]; }); }
   function safeUrl(u) { return /^https?:\/\//i.test(u) ? u : null; }
   function inline(t) {
@@ -574,7 +621,7 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
     loadChartLib().then(function (Chart) { paint(Chart); controls(Chart); }).catch(function () { box.textContent = "Couldn't load the chart library."; });
   }
   async function askDirect(q, bot, t0) {
-    var r = await fetch(api, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({question: q, history: history.slice(-cfg.history_turns)})});
+    var r = await fetch(api, {method: "POST", headers: {"Content-Type": "application/json"}, body: askBody(q)});
     if (!r.ok || !r.body) { var j = await r.json().catch(function () { return {error: "HTTP " + r.status}; }); throw new Error(j.error || ("HTTP " + r.status)); }
     bot.innerHTML = "";
     var body = document.createElement("div"), charts = document.createElement("div"); charts.className = "charts";
@@ -624,7 +671,7 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
       busy = false; btn.disabled = false; box.focus(); return;
     }
     try {
-      var r = await fetch(api, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({question: q, history: history.slice(-cfg.history_turns)})});
+      var r = await fetch(api, {method: "POST", headers: {"Content-Type": "application/json"}, body: askBody(q)});
       var j = await r.json().catch(function () { return {error: "HTTP " + r.status}; });
       if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
       var runId = j.run_id, status = "QUEUED", res = {};

@@ -183,6 +183,36 @@ The site gets `api/ask.js`, `api/feedback.js`, `api/share.js`, a shared `api/_kb
 - A question over the limit gets a message saying when it resets, and no model is called. If the count can't be recorded (database down), the question goes through and the error is logged.
 - Also set a spend limit with your model provider: these caps count questions, not tokens.
 
+**Embedding the chat on another site** (either backend; off by default). List the sites that may embed it:
+
+```yaml
+  chat:
+    embed_allowed_origins: [https://docs.example.com, https://www.example.com]
+```
+
+That gives you:
+- **`embed.js`, a launcher and side panel.** One tag on the other site adds a round button in the corner. It opens a panel that slides in from the side with the chat in it, like a docs-site assistant:
+
+  ```html
+  <script src="https://chat.example.com/embed.js" data-position="right" data-title="Ask Dagster"
+          data-accent="#4f43dd" data-open="false" data-width="420px" defer></script>
+  ```
+
+  The options are `data-position` (`right` or `left`), `data-title` (default: the page title), `data-accent` (default: the site's accent), `data-open` (`true` opens the panel on load) and `data-width` (default `420px`; full width on phones). The chat loads the first time the panel opens. Esc closes it, and the ↗ button opens the full page. `window.StaticSiteChat.open()`, `.close()` and `.toggle()` let your own buttons drive it.
+- **A compact `?embed=1` mode of the page**, for a plain iframe: no header, nav, title or footer, and the chat fills the frame. Links in answers open in a new tab.
+
+  ```html
+  <iframe src="https://chat.example.com/?embed=1" title="Ask Dagster" allow="clipboard-write"
+          style="width:100%;max-width:480px;height:640px;border:1px solid #e2e8f0;border-radius:12px"></iframe>
+  ```
+- **An "Embed this chat" link** under the page title. It opens a dialog with both snippets filled in with the site's own URL, ready to copy.
+- **`frame-ancestors` in `vercel.json`.** The `Content-Security-Policy` header lets only the page itself and the listed origins frame it, so browsers refuse it anywhere else. Without `embed_allowed_origins`, it's `frame-ancestors 'self'`: no other site can frame the chat. `'*'` allows any site. The header is set on Vercel only: other hosts ignore `vercel.json`.
+- **An origin check in `api/ask`.** A question is answered only if the request's `Origin` is the chat's own site or a listed origin, and the site framing the page (which the embedded page reports) is listed. Anything else gets a 403 before any model or database is called.
+
+Two limits to know before you turn it on:
+- **Vercel protection blocks embedding for most visitors.** A site behind `static_site_publish` `vercel_protection` (or `vercel_signin`) shows inside another site's frame only to a viewer who is already signed in to Vercel (or to the site) in that browser, *and* whose browser sends that sign-in cookie to a frame on another site. Many browsers block such third-party cookies, so for most visitors the panel shows a sign-in page or nothing. A public embed means turning protection off for the chat. You can also put your own gate in front of the chat endpoint instead.
+- **An open embed spends your API keys.** Every question calls Claude on your Anthropic key, and the embedding model on your OpenAI or Voyage key. Once protection is off, anyone who can load an allowed page can ask questions. The origin check stops other web pages from using your endpoint, but a script outside a browser can fake the `Origin` header. So with a public embed, also set `direct.daily_questions_per_person` and `direct.daily_questions_total`, and set a spend limit with each model provider. Keep `embed_allowed_origins` to the sites you mean, rather than `'*'`.
+
 **The same chat with agent tools:** add any of `knowledge_bases`, `skill_dir`, `mcp_servers`, `dagster_plus` or `charts` under `direct`. The docs search still runs first, so a simple question is still one Claude call. For the rest, Claude can:
 - search more pgvector knowledge bases (`search_<name>`, for example a GitHub repo and its issues);
 - read a bundled skill (SKILL.md goes in the system prompt, and `read_skill_file` reads its references);

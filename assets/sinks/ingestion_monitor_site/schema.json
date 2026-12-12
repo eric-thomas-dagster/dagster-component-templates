@@ -1,0 +1,289 @@
+{
+  "name": "Ingestion Monitor Site",
+  "component_type": "dagster_community_components.IngestionMonitorSiteComponent",
+  "description": "A Fivetran-style monitoring site for the ingestion assets of a Dagster+ deployment: an overview (healthy vs failing, last sync, rows, run success rate, runs per day), every ingestion asset with its schedule or sensor, last sync, status, sync history and next tick, and a page per asset with its recent runs and durations, failures with their error, metadata and upstream/downstream lineage. Run now launches an asset through the Dagster+ GraphQL API, and the New pipeline tab builds a defs.yaml for any ingestion component in this registry (a schema-driven form, or a small agent scoped to those components that fills it in) and opens a pull request. The page reads live data through its own Vercel functions; the Dagster+, GitHub and Anthropic keys stay in the host env vars and never reach the browser. Publish with static_site_publish target: vercel and vercel_protection: all.",
+  "summary": "Fivetran-style ingestion monitoring site for Dagster+, with Run now and a New pipeline tab that opens a PR.",
+  "category": "sinks",
+  "icon": "Activity",
+  "tags": [
+    "monitoring",
+    "ingestion",
+    "observability",
+    "dagster plus",
+    "fivetran",
+    "dashboard",
+    "vercel",
+    "run now",
+    "pull request"
+  ],
+  "x-dagster-io": {
+    "outputs": {
+      "type": "dict",
+      "description": "{output_dir, files, snapshot} for static_site_publish (target: vercel)"
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Name of the asset that writes the site folder.",
+      "required": true
+    },
+    "output_dir": {
+      "type": "string",
+      "label": "Output Dir",
+      "description": "Folder to write the site into (index.html, api/*.js, package.json, vercel.json).",
+      "required": true
+    },
+    "graphql_url": {
+      "type": "string",
+      "label": "Graphql Url",
+      "description": "Dagster+ GraphQL endpoint of the deployment, e.g. https://my-org.dagster.cloud/prod/graphql.",
+      "required": true
+    },
+    "token_env_var": {
+      "type": "string",
+      "label": "Token Env Var",
+      "description": "Env var on the host (Vercel) holding a Dagster+ user token. Read by the functions only; it never reaches the page.",
+      "required": false,
+      "default": "DAGSTER_CLOUD_API_TOKEN"
+    },
+    "ui_url": {
+      "type": "string",
+      "label": "Ui Url",
+      "description": "Dagster+ UI base for links (default: graphql_url without /graphql).",
+      "required": false,
+      "default": null
+    },
+    "selection": {
+      "type": "object",
+      "properties": {
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Asset groups to include, e.g. [ingestion, raw]."
+        },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Kinds to include (any of), e.g. [dlt, fivetran, airbyte, sling]."
+        },
+        "key_prefixes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Asset key prefixes to include (any of), e.g. [raw, stripe]."
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Exact asset keys to include, e.g. [raw/stripe_charges]. When set, these are always included even if other filters don't match."
+        },
+        "tags": {
+          "type": "object",
+          "description": "Asset tags that must all match, e.g. {layer: bronze}. An empty value matches any value."
+        },
+        "exclude_keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Asset keys never to include."
+        },
+        "roots_only": {
+          "type": "boolean",
+          "description": "Also require the asset to have no upstream asset."
+        }
+      },
+      "required": false,
+      "label": "Selection",
+      "description": "Which assets are ingestion assets.",
+      "ui:widget": "object"
+    },
+    "run_now": {
+      "type": "boolean",
+      "label": "Run Now",
+      "description": "Show a Run now button on each asset (launches only assets in selection).",
+      "required": false,
+      "default": true
+    },
+    "lookback_days": {
+      "type": "integer",
+      "label": "Lookback Days",
+      "description": "Window for the run success rate, run counts and sync history.",
+      "required": false,
+      "default": 7
+    },
+    "max_runs": {
+      "type": "integer",
+      "label": "Max Runs",
+      "description": "Most runs read for that window.",
+      "required": false,
+      "default": 500
+    },
+    "refresh_seconds": {
+      "type": "integer",
+      "label": "Refresh Seconds",
+      "description": "Reload the data this often while the page is open (0: never).",
+      "required": false,
+      "default": 60
+    },
+    "new_pipeline": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "description": "GitHub repo the pull request is opened on, as owner/name."
+        },
+        "base_branch": {
+          "type": "string",
+          "description": "Branch the pull request targets (use a scratch branch to try it out)."
+        },
+        "defs_path": {
+          "type": "string",
+          "description": "Repo path of the project's defs folder; each pipeline goes in <defs_path>/<folder>/defs.yaml, e.g. projects/my_project/src/my_project/defs."
+        },
+        "github_token_env_var": {
+          "type": "string",
+          "description": "Env var on the host holding a GitHub token that can push branches and open pull requests on repo (contents + pull requests: write)."
+        },
+        "branch_prefix": {
+          "type": "string",
+          "description": "Prefix of the branch each pull request is pushed to."
+        },
+        "components": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Registry ids to offer (default: every component under assets/ingestion/ in the registry)."
+        },
+        "registry_url": {
+          "type": "string",
+          "description": "Raw base URL of the component registry (its manifest.json and each component's schema.json are read from here)."
+        },
+        "vendor": {
+          "type": "object",
+          "properties": {
+            "components_path": {
+              "type": "string",
+              "description": "Repo path of the project's components package, e.g. projects/my_project/src/my_project/components."
+            },
+            "module": {
+              "type": "string",
+              "description": "Python module of that package, e.g. my_project.components. defs.yaml gets type: <module>.<ComponentClass>."
+            }
+          },
+          "required": [
+            "components_path",
+            "module"
+          ],
+          "description": "Copy the component's files into the target repo in the same pull request (otherwise defs.yaml uses dagster_community_components.<Class>)."
+        },
+        "agent": {
+          "type": "boolean",
+          "description": "Offer 'Describe it': a small agent (Claude) scoped to the ingestion components that picks one and fills in the form for you to review. Needs anthropic_api_key_env_var on the host."
+        },
+        "anthropic_api_key_env_var": {
+          "type": "string",
+          "description": "Env var on the host holding the Anthropic API key."
+        },
+        "model": {
+          "type": "string",
+          "description": "Claude model for the agent."
+        }
+      },
+      "required": false,
+      "label": "New Pipeline",
+      "description": "Enable the New pipeline tab (opens pull requests).",
+      "default": null,
+      "ui:widget": "object"
+    },
+    "site_title": {
+      "type": "string",
+      "label": "Site Title",
+      "description": "Page title.",
+      "required": false,
+      "default": "Ingestion"
+    },
+    "tagline": {
+      "type": "string",
+      "label": "Tagline",
+      "description": "Line under the title, e.g. the deployment name.",
+      "required": false,
+      "default": null
+    },
+    "accent": {
+      "type": "string",
+      "label": "Accent",
+      "description": "Accent color.",
+      "required": false,
+      "default": "#4f46e5"
+    },
+    "theme": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "light",
+        "dark"
+      ],
+      "label": "Theme",
+      "description": "Color theme (auto follows the system; the page has a toggle).",
+      "required": false,
+      "default": "auto"
+    },
+    "links": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "Link text."
+          },
+          "href": {
+            "type": "string",
+            "description": "URL, e.g. the check monitor site."
+          }
+        },
+        "required": [
+          "label",
+          "href"
+        ]
+      },
+      "label": "Links",
+      "description": "Extra header links, e.g. to the check monitor site.",
+      "required": false,
+      "default": null,
+      "ui:widget": "list"
+    },
+    "max_duration_seconds": {
+      "type": "integer",
+      "label": "Max Duration Seconds",
+      "description": "Vercel function time limit.",
+      "required": false,
+      "default": 60
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Asset group.",
+      "required": false,
+      "default": null
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false,
+      "default": null
+    }
+  }
+}

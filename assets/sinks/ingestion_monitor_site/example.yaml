@@ -1,0 +1,28 @@
+type: dagster_community_components.IngestionMonitorSiteComponent
+attributes:
+  asset_name: ingestion_monitor_site
+  output_dir: /tmp/ingestion_monitor
+  graphql_url: https://acme.dagster.cloud/prod/graphql
+  token_env_var: DAGSTER_CLOUD_API_TOKEN       # a user or agent token that can launch runs
+  selection:
+    groups: [ingestion]                        # or kinds / key_prefixes / keys / tags; empty = root assets
+  new_pipeline:
+    repo: acme/data-platform
+    base_branch: main
+    defs_path: projects/acme/src/acme/defs
+    vendor:                                    # copy the component into the repo too
+      components_path: projects/acme/src/acme/components
+      module: acme.components
+---
+type: dagster_community_components.StaticSitePublishComponent
+attributes:
+  asset_name: ingestion_monitor_published
+  upstream_asset_key: ingestion_monitor_site
+  target: vercel
+  vercel_project: acme-ingestion-monitor
+  vercel_token_env_var: VERCEL_TOKEN
+  vercel_protection: all
+  vercel_env:                                # {NAME_ON_VERCEL: ENV_VAR_IN_THE_RUN}, copied to the project
+    DAGSTER_CLOUD_API_TOKEN: DAGSTER_CLOUD_API_TOKEN
+    GITHUB_TOKEN: GITHUB_TOKEN
+    ANTHROPIC_API_KEY: ANTHROPIC_API_KEY

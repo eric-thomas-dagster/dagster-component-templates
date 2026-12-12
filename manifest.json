@@ -87464,9 +87464,102 @@
         "last_validated": "2026-12-11",
         "evidence": "tests/ in the component dir run real ffmpeg (imageio-ffmpeg) on synthetic clips and tones: scene scaling/cropping, held last frame for long narration, Pillow captions, the concat, index.html/storyboard.json/archive, a voice-over asset joined by position, validation, and a real dg.materialize."
       }
+    },
+    {
+      "id": "ingestion_monitor_site",
+      "component_type": "dagster_community_components.IngestionMonitorSiteComponent",
+      "name": "Ingestion Monitor Site",
+      "category": "sinks",
+      "description": "A live, connector-style monitoring site for the ingestion assets in a Dagster+ deployment. The overview shows healthy and failing assets, last sync, rows and run success rate. A listing shows every asset with its schedule or sensor and next tick. Each asset gets a detail page with runs, durations, failures with their root-cause error, metadata and lineage. Run now launches an asset through the GraphQL API. A New pipeline wizard or agent, scoped to the registry's assets/ingestion components, writes defs.yaml and opens a pull request. Vercel functions read the API with a token from a host env var, so no secret is in the YAML or the page. Returns the shape static_site_publish takes (target: vercel).",
+      "path": "assets/sinks/ingestion_monitor_site",
+      "tags": [
+        "monitoring",
+        "observability",
+        "ingestion",
+        "dagster+",
+        "website",
+        "vercel",
+        "run now",
+        "pull request",
+        "agent"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/ingestion_monitor_site/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/ingestion_monitor_site/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/ingestion_monitor_site/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/ingestion_monitor_site/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/ingestion_monitor_site/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster>=1.8.0",
+          "pydantic>=2"
+        ]
+      },
+      "icon": "Activity",
+      "agent_hints": {
+        "when_to_use": "User wants a Fivetran-style page for their ingestion pipelines. It should show what's healthy or failing, when each asset last synced and syncs next, and why one failed. It should let them re-run an asset and add a new ingestion pipeline (defs.yaml PR) without opening Dagster+.",
+        "pairs_with": [
+          "static_site_publish",
+          "asset_check_monitor_site",
+          "enhanced_data_quality_checks"
+        ],
+        "notes": "Publish with static_site_publish target: vercel, vercel_protection: all, and vercel_env mapping the token env vars. With no selection it monitors root assets. The new-pipeline PR needs a GitHub token with contents and pull_requests write."
+      },
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-12",
+        "evidence": "tests/ run the Vercel functions under node against a mocked Dagster+ GraphQL API, registry and GitHub API: status classification, overview math, root-cause errors, lineage, run-now scoping and the same-origin check, schema validation, secret rejection, YAML round trip, PR files and re-export. Manually verified against a local Dagster 1.13 instance: the pages render and Run now launched real runs."
+      }
+    },
+    {
+      "id": "asset_check_monitor_site",
+      "component_type": "dagster_community_components.AssetCheckMonitorSiteComponent",
+      "name": "Asset Check Monitor Site",
+      "category": "sinks",
+      "description": "A live data-quality monitoring site for the asset checks in a Dagster+ deployment, built around enhanced_data_quality_checks. The overview shows passing, failing (and blocking), warning and errored checks, pass rate and evaluations per day. A listing shows each check's type, BLOCKING flag, severity, observed value and thresholds. Each check gets a detail page with the observed value charted against its thresholds, the full evaluation history and metadata. Run now executes one check through the GraphQL API. Vercel functions read the API with a token from a host env var. Returns the shape static_site_publish takes (target: vercel).",
+      "path": "assets/sinks/asset_check_monitor_site",
+      "tags": [
+        "monitoring",
+        "data quality",
+        "asset checks",
+        "observability",
+        "dagster+",
+        "website",
+        "vercel",
+        "run now"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/asset_check_monitor_site/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/asset_check_monitor_site/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/asset_check_monitor_site/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/asset_check_monitor_site/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/asset_check_monitor_site/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster>=1.8.0",
+          "pydantic>=2"
+        ]
+      },
+      "icon": "ShieldCheck",
+      "agent_hints": {
+        "when_to_use": "User wants one page for data quality: which checks fail or warn, which are blocking, how values trend against thresholds, and a button to re-run a check.",
+        "pairs_with": [
+          "enhanced_data_quality_checks",
+          "static_site_publish",
+          "ingestion_monitor_site"
+        ],
+        "notes": "Publish with static_site_publish target: vercel and vercel_protection: all. A check that requires its asset runs together with the asset."
+      },
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-12",
+        "evidence": "tests/ run the Vercel functions under node against a mocked Dagster+ GraphQL API: every outcome (passing, failing, warning, errored, running, never), severity, blocking, thresholds, pass rate, name patterns and exclusions, check detail, run-now selectors and the same-origin check. Manually verified against a local Dagster 1.13 instance: the pages render and Run now executed real checks."
+      }
     }
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1571
+  "total": 1596
 }

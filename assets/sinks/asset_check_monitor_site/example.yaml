@@ -1,0 +1,22 @@
+type: dagster_community_components.AssetCheckMonitorSiteComponent
+attributes:
+  asset_name: data_quality_site
+  output_dir: /tmp/data_quality
+  graphql_url: https://acme.dagster.cloud/prod/graphql
+  token_env_var: DAGSTER_CLOUD_API_TOKEN
+  selection:
+    groups: [ingestion, marts]        # assets whose checks to show; plus name_patterns (regex) and exclude_checks ("asset:name")
+  links:
+    - label: Ingestion
+      href: https://acme-ingestion-monitor.vercel.app
+---
+type: dagster_community_components.StaticSitePublishComponent
+attributes:
+  asset_name: data_quality_published
+  upstream_asset_key: data_quality_site
+  target: vercel
+  vercel_project: acme-data-quality
+  vercel_token_env_var: VERCEL_TOKEN
+  vercel_protection: all
+  vercel_env:
+    DAGSTER_CLOUD_API_TOKEN: DAGSTER_CLOUD_API_TOKEN

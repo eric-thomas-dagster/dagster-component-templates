@@ -1,0 +1,220 @@
+{
+  "name": "Asset Check Monitor Site",
+  "component_type": "dagster_community_components.AssetCheckMonitorSiteComponent",
+  "description": "A monitoring site for the asset checks of a Dagster+ deployment, built around what enhanced_data_quality_checks records: an overview (passing, failing, warnings, errored checks, blocking failures, pass rate, evaluations per day, checks by type), every check with its asset, type, severity, blocking flag, observed value, thresholds, history and pass rate, and a page per check with the observed value charted against its thresholds, every evaluation in its history and all recorded metadata. Run now executes just that check through the Dagster+ GraphQL API. Live data through its own Vercel functions; the Dagster+ token stays in the host env var and never reaches the browser. Publish with static_site_publish target: vercel and vercel_protection: all.",
+  "summary": "Data quality monitoring site for Dagster+ asset checks: thresholds, history, blocking vs warning, Run now.",
+  "category": "sinks",
+  "icon": "ShieldCheck",
+  "tags": [
+    "monitoring",
+    "data quality",
+    "asset checks",
+    "observability",
+    "dagster plus",
+    "dashboard",
+    "vercel",
+    "run now"
+  ],
+  "x-dagster-io": {
+    "outputs": {
+      "type": "dict",
+      "description": "{output_dir, files, snapshot} for static_site_publish (target: vercel)"
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Name of the asset that writes the site folder.",
+      "required": true
+    },
+    "output_dir": {
+      "type": "string",
+      "label": "Output Dir",
+      "description": "Folder to write the site into (index.html, api/*.js, package.json, vercel.json).",
+      "required": true
+    },
+    "graphql_url": {
+      "type": "string",
+      "label": "Graphql Url",
+      "description": "Dagster+ GraphQL endpoint of the deployment, e.g. https://my-org.dagster.cloud/prod/graphql.",
+      "required": true
+    },
+    "token_env_var": {
+      "type": "string",
+      "label": "Token Env Var",
+      "description": "Env var on the host (Vercel) holding a Dagster+ user token. Read by the functions only; it never reaches the page.",
+      "required": false,
+      "default": "DAGSTER_CLOUD_API_TOKEN"
+    },
+    "ui_url": {
+      "type": "string",
+      "label": "Ui Url",
+      "description": "Dagster+ UI base for links (default: graphql_url without /graphql).",
+      "required": false,
+      "default": null
+    },
+    "selection": {
+      "type": "object",
+      "properties": {
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Groups of the checked assets, e.g. [ingestion, marts]."
+        },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Kinds of the checked assets (any of)."
+        },
+        "key_prefixes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Asset key prefixes (any of), e.g. [marts]."
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Exact asset keys whose checks to show."
+        },
+        "tags": {
+          "type": "object",
+          "description": "Asset tags that must all match (empty value: any value)."
+        },
+        "name_patterns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Regexes; a check is shown if its name matches any, e.g. ['_row_count$', '_null_check$']."
+        },
+        "exclude_checks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Checks never to show, as <asset key>:<check name>."
+        }
+      },
+      "required": false,
+      "label": "Selection",
+      "description": "Which checks to show.",
+      "ui:widget": "object"
+    },
+    "run_now": {
+      "type": "boolean",
+      "label": "Run Now",
+      "description": "Show a Run now button on each check (runs only checks in selection).",
+      "required": false,
+      "default": true
+    },
+    "history": {
+      "type": "integer",
+      "label": "History",
+      "description": "Evaluations read per check (history table, trend and pass rate).",
+      "required": false,
+      "default": 20
+    },
+    "lookback_days": {
+      "type": "integer",
+      "label": "Lookback Days",
+      "description": "Window for the evaluations-per-day chart and the pass rate.",
+      "required": false,
+      "default": 7
+    },
+    "refresh_seconds": {
+      "type": "integer",
+      "label": "Refresh Seconds",
+      "description": "Reload the data this often while the page is open (0: never).",
+      "required": false,
+      "default": 60
+    },
+    "site_title": {
+      "type": "string",
+      "label": "Site Title",
+      "description": "Page title.",
+      "required": false,
+      "default": "Data quality"
+    },
+    "tagline": {
+      "type": "string",
+      "label": "Tagline",
+      "description": "Line under the title, e.g. the deployment name.",
+      "required": false,
+      "default": null
+    },
+    "accent": {
+      "type": "string",
+      "label": "Accent",
+      "description": "Accent color.",
+      "required": false,
+      "default": "#0e9384"
+    },
+    "theme": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "light",
+        "dark"
+      ],
+      "label": "Theme",
+      "description": "Color theme (auto follows the system; the page has a toggle).",
+      "required": false,
+      "default": "auto"
+    },
+    "links": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "Link text."
+          },
+          "href": {
+            "type": "string",
+            "description": "URL, e.g. the ingestion monitor site."
+          }
+        },
+        "required": [
+          "label",
+          "href"
+        ]
+      },
+      "label": "Links",
+      "description": "Extra header links, e.g. to the ingestion monitor site.",
+      "required": false,
+      "default": null,
+      "ui:widget": "list"
+    },
+    "max_duration_seconds": {
+      "type": "integer",
+      "label": "Max Duration Seconds",
+      "description": "Vercel function time limit.",
+      "required": false,
+      "default": 60
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Asset group.",
+      "required": false,
+      "default": null
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false,
+      "default": null
+    }
+  }
+}

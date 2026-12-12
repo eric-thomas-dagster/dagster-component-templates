@@ -133,7 +133,7 @@
     "show_preview_metadata": {
       "type": "boolean",
       "default": false,
-      "description": "Show data-preview metadata entries (labels containing 'preview') on the page. Off by default."
+      "description": "Show data-preview metadata entries (labels containing 'preview') as tables on the page. Off by default."
     },
     "expected_band": {
       "type": [

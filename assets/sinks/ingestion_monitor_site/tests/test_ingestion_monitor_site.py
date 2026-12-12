@@ -656,3 +656,18 @@ def test_preview_metadata_is_opt_in(mod, tmp_path):
     assert _site(mod, tmp_path).page_config()["show_previews"] is False
     assert _site(mod, tmp_path, show_preview_metadata=True).page_config()["show_previews"] is True
     mod.IngestionMonitorSiteComponent.model()
+
+
+def test_preview_renders_as_a_table_when_turned_on(mod, tmp_path):
+    import json, subprocess
+    site = _site(mod, tmp_path, show_preview_metadata=True)
+    site.write()
+    page = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
+    script = page[page.index("function previewCard"):page.index("  function metaValue(e)")]
+    js = ("var CFG={show_previews:true};function esc(s){return String(s)};function metaValue(e){return 'raw'};" + script +
+          "var md={label:'preview',__typename:'MarkdownMetadataEntry',mdStr:'| a | b |\\n|---|---|\\n| 1 | 2 |\\n| 3 | 4 |'};"
+          "var js={label:'dagster/preview',__typename:'JsonMetadataEntry',jsonString:JSON.stringify([{x:1},{x:2,y:'z'}])};"
+          "console.log(JSON.stringify([previewCard([md,{label:'rows'}]), previewTable(js)]));")
+    out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout)
+    assert "<th>a</th><th>b</th>" in out[0] and "2 rows" in out[0] and "rows</h2>" not in out[0]
+    assert "<th>x</th><th>y</th>" in out[1] and "2 rows" in out[1]

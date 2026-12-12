@@ -66,7 +66,7 @@ attributes:
     DAGSTER_CLOUD_API_TOKEN: DAGSTER_CLOUD_API_TOKEN
 ```
 
-Metadata entries whose label contains "preview" (for example `dagster/preview` tables) are hidden. Set `show_preview_metadata: true` to show them.
+Metadata entries whose label contains "preview" (for example `dagster/preview` tables) are hidden. Set `show_preview_metadata: true` to show each one as a table (from a markdown table or JSON records) in its own scrollable card.
 
 ## Expected band
 

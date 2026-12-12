@@ -251,6 +251,10 @@ class ChatConfig(dg.Model):
     max_question_chars: int = Field(default=1000, description="Longest question accepted.")
     history_turns: int = Field(default=4, description="Earlier turns sent with a follow-up (0 = each question stands alone).")
     timeout_seconds: int = Field(default=240, description="How long the page waits for a run before giving up.")
+    embed_allowed_origins: Optional[List[str]] = Field(default=None, description="Sites that may embed this chat (an iframe, or "
+        "the embed.js launcher and side panel), as origins: https://docs.example.com. Sets the CSP frame-ancestors header "
+        "(vercel.json), makes api/ask answer only requests from this site or these origins, writes embed.js and adds an "
+        "'Embed this chat' dialog. '*' allows any site (then cap spend with direct.daily_questions_*). Unset: no embedding.")
 
 
 class NavLink(dg.Model):
@@ -862,6 +866,10 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             if not ch:
                 raise ValueError("site_type chat needs a chat block (backend dagster: graphql_url, location_name, asset_key; "
                                  "backend direct: direct.table)")
+            for o in ch.embed_allowed_origins or []:
+                if o != "*" and not re.match(r"^(https://[a-z0-9.-]+|http://(localhost|127\.0\.0\.1))(:\d{1,5})?$", o):
+                    raise ValueError(f"chat.embed_allowed_origins: {o!r} must be an origin like https://docs.example.com "
+                                     "(scheme and host, no path or trailing slash; http only for localhost) or '*'")
             if ch.backend == "direct":
                 if not ch.direct:
                     raise ValueError("chat backend direct needs chat.direct (table, ...)")
@@ -1196,7 +1204,9 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                                                   "max_question_chars": ch.max_question_chars, "backend": ch.backend,
                                                   "feedback": bool(ch.backend == "direct" and ch.direct.receipts),
                                                   "charts": bool(ch.backend == "direct" and ch.direct.charts),
-                                                  "share": bool(ch.backend == "direct" and ch.direct.share_links)},
+                                                  "share": bool(ch.backend == "direct" and ch.direct.share_links),
+                                                  "embed": bool(ch.embed_allowed_origins),
+                                                  "embed_origins": list(ch.embed_allowed_origins or [])},
                                          "chart_js": CHART_HELPERS_JS if (ch.backend == "direct" and ch.direct.charts) else ""}))
         elif self.site_type == "summary":
             summ = self._summary(rows, now)
@@ -1297,6 +1307,9 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                     put(rel, text)
             else:
                 put("api/ask.js", self.chat_function())
+                put("vercel.json", json.dumps({"headers": self._chat_frame_headers()}, indent=2) + "\n")
+            if self.chat.embed_allowed_origins:
+                put("embed.js", self.chat_embed_js())
         else:
             put("data.json", json.dumps(built["data"], indent=2, default=str))
         if self.site_type == "dashboard" and self.dashboard.live:
@@ -1321,8 +1334,20 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                "job_name": ch.job_name, "asset_key": dg.AssetKey.from_user_string(ch.asset_key).path,
                "answer_metadata_key": ch.answer_metadata_key, "token_env_var": ch.token_env_var, "run_tags": tags,
                "in_process": ch.in_process, "run_url_base": ch.run_url_base, "max_question_chars": ch.max_question_chars,
-               "history_turns": ch.history_turns, "max_history_chars": 3000}
-        return CHAT_FUNCTION_JS.replace("__CONFIG__", json.dumps(cfg, indent=2))
+               "history_turns": ch.history_turns, "max_history_chars": 3000,
+               "embed_allowed_origins": ch.embed_allowed_origins or None}
+        return CHAT_FUNCTION_JS.replace("__CONFIG__", json.dumps(cfg, indent=2)).replace("__ORIGIN_CHECK__", ORIGIN_CHECK_JS)
+
+    def _chat_frame_headers(self) -> List[Dict[str, Any]]:
+        """vercel.json headers: which sites may frame the chat (CSP frame-ancestors). Unset embed_allowed_origins: only itself."""
+        origins = self.chat.embed_allowed_origins or []
+        ancestors = "*" if "*" in origins else " ".join(["'self'"] + origins)
+        return [{"source": "/(.*)", "headers": [{"key": "Content-Security-Policy", "value": f"frame-ancestors {ancestors}"}]}]
+
+    def chat_embed_js(self) -> str:
+        """embed.js: one <script> tag on another site adds a launcher button and a slide-in panel holding the chat (?embed=1)."""
+        defaults = {"title": self.page_title or self.site_title, "accent": (self.colors or {}).get("accent") or self.accent}
+        return CHAT_EMBED_JS.replace("__DEFAULTS__", json.dumps(defaults))
 
     def direct_chat_files(self) -> Dict[str, str]:
         """backend direct: api/ask.js (retrieve + stream Claude's answer), api/feedback.js (thumbs), package.json, vercel.json.
@@ -1344,6 +1369,7 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                "mcp_servers": _direct_mcp_servers(d),
                "charts": d.charts, "skill": bool(d.skill_dir), "max_tool_turns": d.max_tool_turns,
                "share_table": d.share_table.split(".") if d.share_links else None,
+               "embed_allowed_origins": ch.embed_allowed_origins or None,
                "limits": ({"per_person": d.daily_questions_per_person, "total": d.daily_questions_total,
                            "table": d.usage_table.split(".")}
                           if (d.daily_questions_per_person or d.daily_questions_total) else None)}
@@ -1355,11 +1381,13 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         deps = {"@anthropic-ai/sdk": "^1.20.0", "pg": "^8.13.0"}
         if cfg["mcp_servers"]:
             deps["@modelcontextprotocol/sdk"] = "^1.20.0"
-        files = {"api/_kb.js": DIRECT_KB_JS.replace("__CONFIG__", conf), "api/ask.js": DIRECT_ASK_JS,
+        files = {"api/_kb.js": DIRECT_KB_JS.replace("__CONFIG__", conf).replace("__ORIGIN_CHECK__", ORIGIN_CHECK_JS),
+                 "api/ask.js": DIRECT_ASK_JS,
                  "package.json": json.dumps({"private": True, "dependencies": deps}, indent=2) + "\n",
                  "vercel.json": json.dumps({"functions": {"api/ask.js": {"maxDuration": d.max_duration_seconds},
                                                           "api/feedback.js": {"maxDuration": 10},
-                                                          **({"api/share.js": {"maxDuration": 10}} if d.share_links else {})}},
+                                                          **({"api/share.js": {"maxDuration": 10}} if d.share_links else {})},
+                                            "headers": self._chat_frame_headers()},
                                            indent=2) + "\n"}
         if agent:
             files["api/_agent.js"] = DIRECT_AGENT_JS
@@ -1714,6 +1742,9 @@ SITE_TEMPLATE = r"""<!DOCTYPE html>
 <script>try{var s=localStorage.getItem("site-theme");if(s==="light"||s==="dark")document.documentElement.setAttribute("data-theme",s)}catch(e){}</script>
 {%- endif %}
 {% if kind == "map" %}<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">{% endif %}
+{%- if kind == "chat" %}
+<script>if(/[?&]embed=1(&|$)/.test(location.search)){document.documentElement.className+=" embed";var eb=document.createElement("base");eb.target="_blank";document.head.appendChild(eb)}</script>
+{%- endif %}
 <style>
 :root{--accent:{{ c.accent or accent or "#4f46e5" }};--font:{{ (font_family or 'Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif')|safe }};{{ palette(themes[base], c) }}}
 html[data-theme="{{ other }}"]{ {{- palette(themes[other], {}) -}} }
@@ -1874,6 +1905,12 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 .examples{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
 .askbar{position:sticky;bottom:0;background:var(--bg);padding:12px 0 6px;display:flex;gap:10px;align-items:flex-end;border-top:1px solid var(--border)}
 .askbar textarea{flex:1;min-height:48px;max-height:180px;resize:vertical;padding:12px 14px;border-radius:12px;border:1px solid var(--border);background:var(--card);color:var(--text);font:inherit;font-size:15.5px}
+.embedlink{display:inline-block;background:none;border:0;padding:0;margin-top:10px;color:var(--muted);font:inherit;font-size:13px;text-decoration:underline;cursor:pointer}.embedlink:hover{color:var(--accent)}
+dialog.embeddlg{max-width:640px;width:calc(100% - 32px);border:1px solid var(--border);border-radius:14px;background:var(--card);color:var(--text);padding:20px 22px}dialog.embeddlg::backdrop{background:rgba(15,23,42,.45)}
+.embeddlg h2{font-size:18px;margin:0 0 6px}.embeddlg p{font-size:13.5px;color:var(--muted);margin:6px 0 8px}.embeddlg code{font-size:12.5px}.embeddlg .row{display:flex;gap:8px;margin:6px 0 14px}
+.embeddlg textarea{width:100%;box-sizing:border-box;font:12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);resize:vertical}
+html.embed header.nav,html.embed .site-foot,html.embed .preview-banner,html.embed .chatwrap .page-head,html.embed .embedlink{display:none}
+html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.embed .chatlog{padding-top:14px}html.embed .msg{font-size:14.5px;max-width:94%}html.embed .askbar textarea{font-size:14.5px;min-height:42px}
 .site-foot{border-top:1px solid var(--border);padding:28px 0 40px;color:var(--muted);font-size:14px}.site-foot .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
 {{ (custom_css or "")|safe }}
 </style>
@@ -2041,13 +2078,23 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 </div>
 {% elif kind == "chat" %}
 <div class="chatwrap">
-  <div class="page-head">{% if site.tagline %}<div class="eyebrow">{{ site.tagline }}</div>{% endif %}<h1>{{ page.title or site.title }}</h1>{% if intro %}<div class="lede">{{ intro|rich }}</div>{% endif %}</div>
+  <div class="page-head">{% if site.tagline %}<div class="eyebrow">{{ site.tagline }}</div>{% endif %}<h1>{{ page.title or site.title }}</h1>{% if intro %}<div class="lede">{{ intro|rich }}</div>{% endif %}
+    {%- if chat.embed %}<button type="button" class="embedlink" id="embedbtn">Embed this chat</button>{% endif %}</div>
   <div class="chatlog" id="chatlog" aria-live="polite">{% if chat.welcome %}<div class="msg bot">{{ chat.welcome|md }}</div>{% endif %}</div>
   {% if chat.examples %}<div class="examples" id="examples">{% for q in chat.examples %}<button type="button" class="chip" data-q="{{ q }}">{{ q }}</button>{% endfor %}</div>{% endif %}
   <div class="sharebar" id="sharebar" hidden><button type="button" class="chip" id="copymd">Copy as Markdown</button>{% if chat.share %}<button type="button" class="chip" id="sharebtn">Share link</button>{% endif %}<span class="sharenote" id="sharenote" aria-live="polite"></span>
     <div class="sharelink" id="sharelink" hidden><input id="shareurl" readonly aria-label="Share link"><button type="button" class="chip" id="sharecopy">Copy</button><button type="button" class="chip" id="shareoff">Stop sharing</button></div></div>
   <form class="askbar" id="askform"><textarea id="q" rows="1" maxlength="{{ chat.max_question_chars }}" placeholder="{{ chat.placeholder }}" aria-label="Your question"></textarea>
     <button class="btn" type="submit" id="askbtn">Ask</button></form>
+  {%- if chat.embed %}
+  <dialog class="embeddlg" id="embeddlg" aria-labelledby="embedh"><h2 id="embedh">Embed this chat</h2>
+    <p>A launcher button that opens a side panel. Paste it before <code>&lt;/body&gt;</code>. Options: <code>data-position</code> (right or left), <code>data-title</code>, <code>data-accent</code>, <code>data-open</code> (true opens it on load) and <code>data-width</code> (e.g. 480px).</p>
+    <textarea id="embedjs" rows="3" readonly aria-label="Launcher snippet"></textarea><div class="row"><button type="button" class="chip" data-copy="embedjs">Copy</button></div>
+    <p>Or a plain iframe, sized by your page:</p>
+    <textarea id="embedframe" rows="3" readonly aria-label="Iframe snippet"></textarea><div class="row"><button type="button" class="chip" data-copy="embedframe">Copy</button></div>
+    <p>It works only on <span id="embedwhere"></span>, the sites in <code>chat.embed_allowed_origins</code>.</p>
+    <form method="dialog"><button class="btn" type="submit">Done</button></form></dialog>
+  {%- endif %}
   <script type="application/json" id="chatcfg">{{ chat|json }}</script>
   {% if chart_js %}<script>window.ChartData = (function () { {{ chart_js|safe }}
     return { bucketRecords: bucketRecords, categoryCounts: categoryCounts, fieldValues: fieldValues }; })();</script>{% endif %}
@@ -2133,6 +2180,34 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
   var api = "{{ r }}api/ask", history = [], busy = false;
   // transcript: what Copy as Markdown and Share link use ({q, a, charts}); history is what api/ask gets.
   var transcript = [], curCharts = null;
+  // ?embed=1 (an iframe on another site): tell api/ask which site frames the page, for its embed_allowed_origins check.
+  var embedOrigin = null;
+  if (/(^| )embed( |$)/.test(document.documentElement.className)) {
+    try { embedOrigin = (location.ancestorOrigins && location.ancestorOrigins[0]) || (document.referrer ? new URL(document.referrer).origin : null); } catch (e) {}
+  }
+  function askBody(q) {
+    var o = {question: q, history: history.slice(-cfg.history_turns)};
+    if (embedOrigin) o.embed_origin = embedOrigin;
+    return JSON.stringify(o);
+  }
+  (function embedDialog() {
+    var open = document.getElementById("embedbtn"), dlg = document.getElementById("embeddlg");
+    if (!open || !dlg) return;
+    var base = location.origin + location.pathname.replace(/[^\/]*$/, "");
+    var name = ((document.querySelector(".chatwrap h1") || {}).textContent || document.title).trim();
+    document.getElementById("embedjs").value = '<script src="' + base + 'embed.js" data-position="right" data-title="' + esc(name) + '" defer></' + 'script>';
+    document.getElementById("embedframe").value = '<iframe src="' + base + '?embed=1" title="' + esc(name) + '" allow="clipboard-write"\n  style="width:100%;max-width:480px;height:640px;border:1px solid #e2e8f0;border-radius:12px"></iframe>';
+    document.getElementById("embedwhere").textContent = cfg.embed_origins.indexOf("*") >= 0 ? "any site" : cfg.embed_origins.join(", ");
+    open.addEventListener("click", function () { if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open", ""); });
+    Array.prototype.forEach.call(dlg.querySelectorAll("[data-copy]"), function (b) {
+      b.addEventListener("click", function () {
+        var t = document.getElementById(b.getAttribute("data-copy"));
+        var done = function () { b.textContent = "Copied"; setTimeout(function () { b.textContent = "Copy"; }, 1500); };
+        t.select();
+        (navigator.clipboard ? navigator.clipboard.writeText(t.value) : Promise.reject()).then(done, function () { try { document.execCommand("copy"); done(); } catch (e) {} });
+      });
+    });
+  })();
   function esc(t) { return String(t).replace(/[&<>"']/g, function (ch) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[ch]; }); }
   function safeUrl(u) { return /^https?:\/\//i.test(u) ? u : null; }
   function inline(t) {
@@ -2258,7 +2333,7 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
     loadChartLib().then(function (Chart) { paint(Chart); controls(Chart); }).catch(function () { box.textContent = "Couldn't load the chart library."; });
   }
   async function askDirect(q, bot, t0) {
-    var r = await fetch(api, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({question: q, history: history.slice(-cfg.history_turns)})});
+    var r = await fetch(api, {method: "POST", headers: {"Content-Type": "application/json"}, body: askBody(q)});
     if (!r.ok || !r.body) { var j = await r.json().catch(function () { return {error: "HTTP " + r.status}; }); throw new Error(j.error || ("HTTP " + r.status)); }
     bot.innerHTML = "";
     var body = document.createElement("div"), charts = document.createElement("div"); charts.className = "charts";
@@ -2308,7 +2383,7 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
       busy = false; btn.disabled = false; box.focus(); return;
     }
     try {
-      var r = await fetch(api, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({question: q, history: history.slice(-cfg.history_turns)})});
+      var r = await fetch(api, {method: "POST", headers: {"Content-Type": "application/json"}, body: askBody(q)});
       var j = await r.json().catch(function () { return {error: "HTTP " + r.status}; });
       if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
       var runId = j.run_id, status = "QUEUED", res = {};
@@ -2444,6 +2519,8 @@ function readBody(req) {
   try { return JSON.parse(req.body || "{}"); } catch (e) { return {}; }
 }
 
+__ORIGIN_CHECK__
+
 async function launch(body) {
   const question = String(body.question || "").trim();
   if (!question) return [400, { error: "Ask a question." }];
@@ -2482,7 +2559,10 @@ async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   try {
     let out;
-    if (req.method === "POST") out = await launch(readBody(req));
+    if (req.method === "POST") {
+      const body = readBody(req), refused = originError(req, body);
+      out = refused ? [403, { error: refused }] : await launch(body);
+    }
     else if (req.method === "GET") out = await result(String((req.query || {}).run_id || ""));
     else { res.setHeader("Allow", "GET, POST"); out = [405, { error: "method not allowed" }]; }
     res.status(out[0]).json(out[1]);
@@ -2493,8 +2573,106 @@ async function handler(req, res) {
 
 module.exports = handler;
 module.exports.CFG = CFG;
+module.exports.originError = originError;  // for tests
 """
 
+
+ORIGIN_CHECK_JS = r"""// Origin check (chat.embed_allowed_origins). Off when that is unset. On, api/ask answers only a browser on this site
+// (the page, or the page framed by an allowed site): the Origin header must be this host or an allowed origin, and the
+// framing site the embedded page reports (embed_origin) must be allowed. A script can fake both headers, so this stops
+// other web pages from spending the model key, not a determined caller: for that, keep daily_questions_* limits on.
+function originError(req, body) {
+  const allowed = CFG.embed_allowed_origins;
+  if (!allowed || !allowed.length) return null;
+  const h = (req && req.headers) || {};
+  const get = (k) => String((typeof h.get === "function" ? h.get(k) : h[k]) || "");
+  const self = (get("x-forwarded-host") || get("host")).split(",")[0].trim().toLowerCase();
+  const ok = (o) => {
+    let u;
+    try { u = new URL(o); } catch (e) { return false; }
+    return u.host.toLowerCase() === self || allowed.includes("*") || allowed.some((a) => a.toLowerCase() === u.origin.toLowerCase());
+  };
+  const origin = get("origin");
+  if (!origin || !ok(origin)) return "This chat answers only its own page and the sites allowed to embed it.";
+  const parent = body && body.embed_origin;
+  if (parent && !ok(String(parent))) return "This site is not allowed to embed this chat.";
+  return null;
+}
+"""
+
+CHAT_EMBED_JS = r"""// embed.js -- written by the static_site component (site_type chat, chat.embed_allowed_origins). Puts the chat on
+// another site: a launcher button that opens a side panel holding the chat page (?embed=1) in an iframe.
+//   <script src="https://chat.example.com/embed.js" data-position="right" data-title="Ask" data-accent="#4f46e5"
+//           data-open="false" data-width="420px" defer></script>
+// The site must be listed in chat.embed_allowed_origins, or the browser refuses to show the frame.
+// window.StaticSiteChat.open() / .close() / .toggle() drive the panel from your own buttons.
+(function () {
+  var D = __DEFAULTS__;
+  if (window.StaticSiteChat) return;
+  var me = document.currentScript || (function () { var all = document.querySelectorAll('script[src*="embed.js"]'); return all[all.length - 1]; })();
+  if (!me || !me.src) return;
+  var ds = me.dataset || {};
+  var src = new URL(".", me.src).href + "?embed=1";
+  var side = ds.position === "left" ? "left" : "right";
+  var title = ds.title || D.title;
+  var accent = /^#[0-9a-f]{3,8}$/i.test(ds.accent || "") ? ds.accent : D.accent;
+  var width = /^\d+(\.\d+)?(px|rem|em|vw)$/.test(ds.width || "") ? ds.width : "420px";
+  var css = ":host{all:initial}" +
+    ".launch{position:fixed;bottom:20px;" + side + ":20px;z-index:2147483000;width:56px;height:56px;border-radius:50%;border:0;" +
+    "background:" + accent + ";color:#fff;box-shadow:0 6px 20px rgba(0,0,0,.25);cursor:pointer;display:flex;align-items:center;" +
+    "justify-content:center;transition:transform .15s}.launch:hover{transform:scale(1.06)}.launch svg{width:26px;height:26px}" +
+    ".panel{position:fixed;top:0;bottom:0;" + side + ":0;z-index:2147483001;width:min(" + width + ",100vw);background:#fff;" +
+    "box-shadow:0 0 30px rgba(0,0,0,.22);display:flex;flex-direction:column;visibility:hidden;" +
+    "transform:translateX(" + (side === "left" ? "-" : "") + "100%);transition:transform .25s ease,visibility 0s linear .25s}" +
+    ".panel.open{transform:none;visibility:visible;transition:transform .25s ease,visibility 0s}.panel.open+.launch{display:none}" +
+    ".bar{display:flex;align-items:center;gap:6px;padding:10px 10px 10px 14px;background:" + accent + ";color:#fff;" +
+    "font:600 15px/1.3 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}.t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
+    ".bar a,.bar button{color:#fff;background:transparent;border:0;font:inherit;font-size:18px;line-height:1;cursor:pointer;" +
+    "text-decoration:none;padding:4px 7px;border-radius:6px}.bar a:hover,.bar button:hover{background:rgba(255,255,255,.2)}" +
+    ".body{flex:1;min-height:0}iframe{width:100%;height:100%;border:0;display:block}@media (max-width:520px){.panel{width:100vw}}";
+  var icon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>';
+  var panel, launch, body, frame, isOpen = false;
+  function build() {
+    var host = document.createElement("div");
+    host.setAttribute("data-static-site-chat", "");
+    var root = host.attachShadow ? host.attachShadow({ mode: "open" }) : host;
+    root.innerHTML = "<style>" + css + "</style>" +
+      '<aside class="panel" role="dialog" aria-hidden="true"><div class="bar"><span class="t"></span>' +
+      '<a class="pop" target="_blank" rel="noopener" title="Open in a new tab" aria-label="Open in a new tab">&#8599;</a>' +
+      '<button type="button" class="x" title="Close" aria-label="Close">&times;</button></div><div class="body"></div></aside>' +
+      '<button type="button" class="launch" aria-expanded="false">' + icon + "</button>";
+    panel = root.querySelector(".panel"); launch = root.querySelector(".launch"); body = root.querySelector(".body");
+    panel.setAttribute("aria-label", title);
+    root.querySelector(".t").textContent = title;
+    root.querySelector(".pop").href = src.replace(/\?embed=1$/, "");
+    launch.setAttribute("aria-label", "Open " + title);
+    launch.title = title;
+    launch.addEventListener("click", open);
+    root.querySelector(".x").addEventListener("click", close);
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && isOpen) close(); });
+    document.body.appendChild(host);
+  }
+  function open() {
+    if (!panel) build();
+    if (!frame) {  // loaded on first open, so pages that never open the chat don't load it
+      frame = document.createElement("iframe");
+      frame.src = src; frame.title = title; frame.setAttribute("allow", "clipboard-write");
+      body.appendChild(frame);
+    }
+    isOpen = true; panel.classList.add("open"); panel.setAttribute("aria-hidden", "false"); launch.setAttribute("aria-expanded", "true");
+    setTimeout(function () { try { frame.focus(); } catch (e) {} }, 260);
+  }
+  function close() {
+    if (!panel) return;
+    isOpen = false; panel.classList.remove("open"); panel.setAttribute("aria-hidden", "true"); launch.setAttribute("aria-expanded", "false");
+    launch.focus();
+  }
+  window.StaticSiteChat = { open: open, close: close, toggle: function () { (isOpen ? close : open)(); } };
+  function start() { if (!panel) build(); if (ds.open === "true") open(); }
+  if (document.body) start(); else document.addEventListener("DOMContentLoaded", start);
+})();
+"""
 
 DIRECT_SYSTEM_PROMPT = (
     "You answer questions using ONLY the documentation passages in the user's message. Be concise. Use Markdown: **bold**, "
@@ -2538,7 +2716,8 @@ function readBody(req) {
   try { return JSON.parse(req.body || "{}"); } catch (e) { return {}; }
 }
 
-module.exports = { CFG, db, ident, tableName, kbTable, receiptTable, newReceiptId, readBody };
+__ORIGIN_CHECK__
+module.exports = { CFG, db, ident, tableName, kbTable, receiptTable, newReceiptId, readBody, originError };
 """
 
 
@@ -2548,7 +2727,7 @@ DIRECT_ASK_JS = r"""// api/ask.js -- written by the static_site component (site_
 // feedback_quarantined by its receipts: policy are skipped), and streams Claude's answer from those passages.
 // With receipts configured it records which chunks were retrieved, in the same tables Dagster reads.
 const crypto = require("crypto");
-const { CFG, db, tableName, kbTable, receiptTable, newReceiptId, readBody } = require("./_kb.js");
+const { CFG, db, tableName, kbTable, receiptTable, newReceiptId, readBody, originError } = require("./_kb.js");
 
 let client = null;
 function claude() {
@@ -2638,6 +2817,8 @@ function passages(hits) {
 async function handler(req, res) {
   if (req.method !== "POST") { res.setHeader("Allow", "POST"); return res.status(405).json({ error: "method not allowed" }); }
   const body = readBody(req);
+  const refused = originError(req, body);
+  if (refused) return res.status(403).json({ error: refused });
   const question = String(body.question || "").trim();
   if (!question) return res.status(400).json({ error: "Ask a question." });
   if (question.length > CFG.max_question_chars) return res.status(400).json({ error: `Keep questions under ${CFG.max_question_chars} characters.` });

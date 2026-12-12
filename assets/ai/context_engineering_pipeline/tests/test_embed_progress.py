@@ -93,3 +93,17 @@ def test_on_batch_hook_sees_every_batch():
     for _ in range(3):
         vecs.extend([[0.0]] * 10)
     assert seen == [10, 20, 30]
+
+
+def test_write_progress_logs_each_tenth_and_the_end():
+    m = _mod()
+    msgs = []
+    log = type("L", (), {"info": lambda self, s: msgs.append(s)})()
+    p = m._WriteProgress(1000, log, "pgvector table 'public.kb'")
+    for _ in range(40):
+        p.add(25)
+    assert msgs[0] == "write_vector_store: writing 1,000 chunks to pgvector table 'public.kb'"
+    done = [s for s in msgs if "chunks written" in s]
+    assert len(done) == 10 and "(10%)" in done[0] and "1,000 of 1,000 chunks written (100%)" in done[-1]
+    assert "left" in done[0] and "left" not in done[-1]
+    m._WriteProgress(5, None, "x").add(5)  # no log: no error

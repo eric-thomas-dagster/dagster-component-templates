@@ -1444,6 +1444,32 @@ def _do_classify(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
 
 # ── embed op ────────────────────────────────────────────────────────────
 
+class _WriteProgress:
+    """Logs "write_vector_store: N of M chunks written (P%) in XmYYs, about Zm left" at each 10% and at least once a
+    minute, so a long index write (tens of thousands of chunks) shows it is moving."""
+    def __init__(self, total: int, log, where: str):
+        import time as _t
+        self.total, self.log, self.where, self.done = total, log, where, 0
+        self.t0 = self.last_t = _t.time()
+        self.last_tenth = 0
+        if log is not None and total:
+            log.info(f"write_vector_store: writing {total:,} chunks to {where}")
+
+    def add(self, n: int) -> None:
+        import time as _t
+        self.done += n
+        if self.log is None or not self.total:
+            return
+        now, tenth = _t.time(), (10 * self.done) // self.total
+        if tenth > self.last_tenth or now - self.last_t >= 60 or self.done >= self.total:
+            el = now - self.t0
+            left = el / self.done * (self.total - self.done) if self.done else 0
+            eta = f", about {int(left // 60)}m{int(left % 60):02d}s left" if self.done < self.total else ""
+            self.log.info(f"write_vector_store: {self.done:,} of {self.total:,} chunks written "
+                          f"({100 * self.done // self.total}%) in {int(el // 60)}m{int(el % 60):02d}s{eta}")
+            self.last_tenth, self.last_t = tenth, now
+
+
 class _Float32Vectors(list):
     """Embeddings kept as float32 numpy arrays (6 KB for 1536 dims) instead of lists of Python floats (~49 KB):
     a knowledge base of 100k+ chunks otherwise runs a 4-8 GB worker out of memory.
@@ -2020,9 +2046,11 @@ def _do_write_vector_store(df: pd.DataFrame, step: dict, id_column: str, context
                     )
         embeddings = [_as_list(v) for v in df[embedding_column]]
         documents = df[text_column].astype(str).tolist()
+        progress = _WriteProgress(len(df), getattr(context, "log", None), f"chromadb collection {step['collection_name']!r}")
         for i in range(0, len(df), batch_size):
             j = min(i + batch_size, len(df))
             collection.upsert(ids=ids[i:j], embeddings=embeddings[i:j], documents=documents[i:j], metadatas=metadatas[i:j])
+            progress.add(j - i)
         orphans: List[str] = []
         # Sync is scoped to this asset's own chunks when provenance is stamped, so one asset's rebuild never
         # deletes another's chunks in a shared collection.
@@ -2069,8 +2097,10 @@ def _do_write_vector_store(df: pd.DataFrame, step: dict, id_column: str, context
             meta = dict(metadatas[pos])
             meta[text_column] = str(df[text_column].iloc[pos])
             vectors.append({"id": ids[pos], "values": _as_list(df[embedding_column].iloc[pos]), "metadata": meta})
+        progress = _WriteProgress(len(vectors), getattr(context, "log", None), f"pinecone index {step['collection_name']!r}")
         for i in range(0, len(vectors), batch_size):
             index.upsert(vectors=vectors[i:i + batch_size])
+            progress.add(len(vectors[i:i + batch_size]))
         if sync_mode != "upsert":
             context.log.warning("write_vector_store: pinecone cannot delete by metadata filter on serverless indexes; stale chunks of changed documents are NOT removed (behaves as sync_mode='upsert').")
         context.log.info(f"write_vector_store: upserted {len(df)} chunks into pinecone index {step['collection_name']!r}")
@@ -2090,8 +2120,10 @@ def _do_write_vector_store(df: pd.DataFrame, step: dict, id_column: str, context
             payload[text_column] = str(df[text_column].iloc[pos])
             # Deterministic id from the chunk id: the row index would overwrite unrelated chunks across runs.
             points.append(PointStruct(id=str(uuid.uuid5(uuid.NAMESPACE_URL, ids[pos])), vector=_as_list(df[embedding_column].iloc[pos]), payload=payload))
+        progress = _WriteProgress(len(points), getattr(context, "log", None), f"qdrant collection {step['collection_name']!r}")
         for i in range(0, len(points), batch_size):
             client.upsert(collection_name=step["collection_name"], points=points[i:i + batch_size])
+            progress.add(len(points[i:i + batch_size]))
         if sync_mode == "replace_sources":
             for i in range(0, len(source_ids), 500):
                 client.delete(
@@ -2141,8 +2173,10 @@ def _do_write_vector_store(df: pd.DataFrame, step: dict, id_column: str, context
                 "data": {"float32": [float(x) for x in df[embedding_column].iloc[pos]]},
                 "metadata": meta,
             })
+        progress = _WriteProgress(len(vectors), getattr(context, "log", None), f"s3vectors index {index_name!r}")
         for i in range(0, len(vectors), 500):  # put_vectors hard limit
             client.put_vectors(vectorBucketName=vector_bucket_name, indexName=index_name, vectors=vectors[i:i + 500])
+            progress.add(len(vectors[i:i + 500]))
         if sync_mode != "upsert":
             context.log.warning(
                 "write_vector_store: s3vectors has no server-side metadata filter for list/delete; "
@@ -2259,8 +2293,12 @@ def _do_write_vector_store(df: pd.DataFrame, step: dict, id_column: str, context
                     "ON CONFLICT (chunk_id) DO UPDATE SET document = EXCLUDED.document, "
                     "metadata = EXCLUDED.metadata, embedding = EXCLUDED.embedding"
                 ).format(table)
+                progress = _WriteProgress(n_rows, getattr(context, "log", None), f"pgvector table {step['collection_name']!r}")
                 for i in range(0, n_rows, batch_size):
                     cur.executemany(upsert, [row(pos) for pos in range(i, min(i + batch_size, n_rows))])
+                    progress.add(min(i + batch_size, n_rows) - i)
+                if getattr(context, "log", None) is not None and n_rows:
+                    context.log.info("write_vector_store: removing stale chunks and committing (rows become visible to search at commit)")
                 # With provenance stamped, only this asset's chunks are ever deleted.
                 scope = sql.SQL(" AND metadata->>'source_asset_key' = %s") if asset_key else sql.SQL("")
                 scope_args = [asset_key] if asset_key else []

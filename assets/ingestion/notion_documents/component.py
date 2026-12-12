@@ -255,6 +255,26 @@ def _query_database_pages(database_id: str, headers: Dict[str, str], page_size: 
     return pages
 
 
+def _search_shared_pages(headers: Dict[str, str], page_size: int = 100) -> List[Dict[str, Any]]:
+    """Every page shared with the integration: POST /v1/search filtered to pages, paginated like a query.
+    Returns full Page objects (the same shape a database query returns). Pages inside shared databases are
+    included too, because sharing a database shares its pages."""
+    pages: List[Dict[str, Any]] = []
+    start_cursor: Optional[str] = None
+    while True:
+        body: Dict[str, Any] = {"page_size": page_size, "filter": {"property": "object", "value": "page"}}
+        if start_cursor:
+            body["start_cursor"] = start_cursor
+        resp = _send("post", f"{NOTION_BASE_URL}/search", json=body, headers=headers, timeout=60)
+        _check(resp)
+        data = resp.json()
+        pages.extend(r for r in data.get("results") or [] if r.get("object") == "page" and not r.get("in_trash") and not r.get("archived"))
+        start_cursor = data.get("next_cursor")
+        if not data.get("has_more") or not start_cursor:
+            break
+    return pages
+
+
 def _get_page(page_id: str, headers: Dict[str, str]) -> Dict[str, Any]:
     resp = _send("get", f"{NOTION_BASE_URL}/pages/{page_id}", headers=headers, timeout=60)
     _check(resp)
@@ -726,7 +746,7 @@ class NotionDocumentsComponent(Component, Model, Resolvable):
     tree (`GET /v1/blocks/{id}/children`, recursively) and renders it to markdown.
     Set `database_id` to extract every page in a Notion database, or
     `root_page_ids` to walk one or more page trees by recursively following
-    `child_page` blocks (exactly one of the two is required). Output rows follow
+    `child_page` blocks, or `search_shared: true` to read every page shared with the integration (exactly one of the three). Output rows follow
     the document-source contract (`doc_id`/`content`/`title`/`url`/`source_type`/
     `updated_at`/`content_hash`) shared by every document-source ingestion
     component in this repo -- point `document_chunker`'s `source_column` at
@@ -754,8 +774,8 @@ class NotionDocumentsComponent(Component, Model, Resolvable):
         default=None,
         description=(
             "Notion database ID to query (POST /v1/databases/{id}/query) -- every page "
-            "in the database becomes one output row. Required unless root_page_ids is set "
-            "(exactly one of the two must be set)."
+            "in the database becomes one output row. Set exactly one of database_id, "
+            "root_page_ids or search_shared."
         ),
     )
     root_page_ids: Optional[str] = Field(
@@ -763,8 +783,17 @@ class NotionDocumentsComponent(Component, Model, Resolvable):
         description=(
             "Comma-separated Notion page IDs to walk as page trees: each root page becomes "
             "a row, and any child_page block discovered while walking its content is "
-            "recursively walked and emitted as its own row too. Required unless database_id "
-            "is set (exactly one of the two must be set)."
+            "recursively walked and emitted as its own row too. Set exactly one of database_id, "
+            "root_page_ids or search_shared."
+        ),
+    )
+    search_shared: bool = Field(
+        default=False,
+        description=(
+            "Read every page shared with the integration (POST /v1/search filtered to pages), including "
+            "pages in shared databases: share pages or databases with the integration in Notion and they "
+            "are picked up on the next run, with no IDs in the YAML. Works with incremental_cache_url_env_var. "
+            "Set exactly one of database_id, root_page_ids or search_shared."
         ),
     )
     include_child_databases: bool = Field(
@@ -1072,16 +1101,16 @@ class NotionDocumentsComponent(Component, Model, Resolvable):
 
     @model_validator(mode="after")
     def _check_database_id_or_root_page_ids(self):
-        if bool(self.database_id) == bool(self.root_page_ids):
+        if sum([bool(self.database_id), bool(self.root_page_ids), bool(self.search_shared)]) != 1:
             raise ValueError(
                 "NotionDocumentsComponent requires exactly one of 'database_id' (query a "
-                "database) or 'root_page_ids' (comma-separated page IDs to walk as page "
-                "trees) to be set -- not both, not neither."
+                "database), 'root_page_ids' (comma-separated page IDs to walk as page "
+                "trees) or 'search_shared: true' (every page shared with the integration)."
             )
-        if self.incremental_cache_url_env_var and not self.database_id:
+        if self.incremental_cache_url_env_var and self.root_page_ids:
             raise ValueError(
-                "incremental_cache_url_env_var works with database_id only: a page tree has to be walked to find "
-                "its pages, so there is nothing to skip.")
+                "incremental_cache_url_env_var works with database_id or search_shared: a page tree has to be walked "
+                "to find its pages, so there is nothing to skip.")
         if self.incremental_cache_table is not None:
             import re as _re
             if not _re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?", self.incremental_cache_table):
@@ -1175,6 +1204,7 @@ class NotionDocumentsComponent(Component, Model, Resolvable):
         api_key_env_var = self.api_key_env_var
         database_id = self.database_id
         root_page_ids = self.root_page_ids
+        search_shared = self.search_shared
         include_child_databases = self.include_child_databases
         rate_limit_delay = self.rate_limit_delay
         incremental_cache_url_env_var = self.incremental_cache_url_env_var
@@ -1279,9 +1309,10 @@ class NotionDocumentsComponent(Component, Model, Resolvable):
                 context.log.info(f"Notion progress: {done}{of} page(s) read in {now - started:.0f}s"
                                  f"{waits}; {len(skipped)} unreadable block(s) skipped")
 
-            if database_id:
-                context.log.info(f"Querying Notion database {database_id!r}...")
-                page_objs = _query_database_pages(database_id, headers)
+            if database_id or search_shared:
+                source_label = f"database {database_id!r}" if database_id else "the pages shared with the integration"
+                context.log.info(f"Listing {source_label}...")
+                page_objs = _query_database_pages(database_id, headers) if database_id else _search_shared_pages(headers)
                 cache, cached = None, {}
                 if incremental_cache_url_env_var:
                     cache = _NotionPageCache(_require_env(incremental_cache_url_env_var), incremental_cache_table)
@@ -1291,11 +1322,11 @@ class NotionDocumentsComponent(Component, Model, Resolvable):
                 removed = [d for d in cached if d not in current_ids]
                 if cache:
                     context.log.info(
-                        f"Incremental: database {database_id!r} has {len(page_objs)} page(s); "
+                        f"Incremental: {source_label} has {len(page_objs)} page(s); "
                         f"{len(todo)} new or edited to read, {len(page_objs) - len(todo)} unchanged from the cache "
                         f"({incremental_cache_table}), {len(removed)} removed.")
                 else:
-                    context.log.info(f"Database {database_id!r} has {len(page_objs)} page(s); walking block content...")
+                    context.log.info(f"{source_label[0].upper() + source_label[1:]} has {len(page_objs)} page(s); walking block content...")
                 fresh: Dict[str, Dict[str, Any]] = {}
                 batch: List[Dict[str, Any]] = []
                 for page_obj in todo:

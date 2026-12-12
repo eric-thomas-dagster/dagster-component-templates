@@ -30,13 +30,20 @@
     "database_id": {
       "type": "string",
       "label": "Database Id",
-      "description": "Notion database ID to query (POST /v1/databases/{id}/query) -- every page in the database becomes one output row. Required unless root_page_ids is set (exactly one of the two must be set).",
+      "description": "Notion database ID to query (POST /v1/databases/{id}/query) -- every page in the database becomes one output row. Set exactly one of database_id, root_page_ids or search_shared.",
       "required": false
     },
     "root_page_ids": {
       "type": "string",
       "label": "Root Page Ids",
-      "description": "Comma-separated Notion page IDs to walk as page trees: each root page becomes a row, and any child_page block discovered while walking its content is recursively walked and emitted as its own row too. Required unless database_id is set (exactly one of the two must be set).",
+      "description": "Comma-separated Notion page IDs to walk as page trees: each root page becomes a row, and any child_page block discovered while walking its content is recursively walked and emitted as its own row too. Set exactly one of database_id, root_page_ids or search_shared.",
+      "required": false
+    },
+    "search_shared": {
+      "type": "boolean",
+      "label": "Search Shared",
+      "default": false,
+      "description": "Read every page shared with the integration (POST /v1/search filtered to pages), including pages in shared databases: share pages or databases with the integration in Notion and they are picked up on the next run, with no IDs in the YAML. Works with incremental_cache_url_env_var. Set exactly one of database_id, root_page_ids or search_shared.",
       "required": false
     },
     "include_child_databases": {

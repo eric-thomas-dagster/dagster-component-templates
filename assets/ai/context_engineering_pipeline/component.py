@@ -1476,6 +1476,24 @@ class _Float32Vectors(list):
             self._last_at, self._last_decile = now, decile
 
 
+def _embed_batches(call, texts: List[str], batch_size: int, concurrency: int):
+    """Yield call(batch) for each batch of texts, in order, with up to `concurrency` requests in flight.
+    Sequential batches made a 70k-chunk embed take ~20 minutes; a long silent step also outlived the idle
+    connection Dagster+'s serverless IO manager opened at step start, so storing the output then failed.
+    At most 2 x concurrency responses are held at once, so memory stays flat."""
+    batches = [texts[i:i + batch_size] for i in range(0, len(texts), batch_size)]
+    if concurrency <= 1 or len(batches) <= 1:
+        for b in batches:
+            yield call(b)
+        return
+    from concurrent.futures import ThreadPoolExecutor
+    window = 2 * concurrency
+    with ThreadPoolExecutor(max_workers=concurrency) as pool:
+        for start in range(0, len(batches), window):
+            for result in pool.map(call, batches[start:start + window]):
+                yield result
+
+
 def _as_list(v) -> List[float]:
     """A plain list of floats for vector-store clients that don't take numpy arrays."""
     return v.tolist() if hasattr(v, "tolist") else [float(x) for x in v]
@@ -1535,9 +1553,8 @@ def _do_embed_raw(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
         model_name = model or "text-embedding-3-small"
         api_key_env_var = step.get("api_key_env_var", "OPENAI_API_KEY")
         client = openai.OpenAI(api_key=os.environ.get(api_key_env_var))
-        for i in range(0, len(texts), batch_size):
-            batch = texts[i:i + batch_size]
-            resp = client.embeddings.create(model=model_name, input=batch)
+        for resp in _embed_batches(lambda batch: client.embeddings.create(model=model_name, input=batch),
+                                   texts, batch_size, int(step.get("concurrency", 4))):
             embeddings.extend([d.embedding for d in resp.data])
             total_tokens = _accumulate_tokens(total_tokens, getattr(getattr(resp, "usage", None), "total_tokens", None))
 
@@ -1578,9 +1595,8 @@ def _do_embed_raw(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
         api_key_env_var = step.get("api_key_env_var")
         api_key = os.environ.get(api_key_env_var) if api_key_env_var else None
         extra_kwargs = _litellm_extra_kwargs(step)
-        for i in range(0, len(texts), batch_size):
-            batch = texts[i:i + batch_size]
-            resp = litellm.embedding(model=model_name, input=batch, api_key=api_key, **extra_kwargs)
+        for resp in _embed_batches(lambda batch: litellm.embedding(model=model_name, input=batch, api_key=api_key, **extra_kwargs),
+                                   texts, batch_size, int(step.get("concurrency", 4))):
             embeddings.extend([d["embedding"] for d in resp.data])
             # litellm normalizes every provider's response to an OpenAI-shaped `usage` -- verified
             # against litellm.types.utils.EmbeddingResponse (installed version) -- but a provider
@@ -2214,7 +2230,7 @@ def _recipe_fingerprint(steps_cfg: List[dict]) -> str:
     """Hash of the build recipe: every step except where it is written (ids, locations, credentials, batch
     sizes and sync mode do not change what is built). Used as the asset's Dagster ``code_version``."""
     recipe = [
-        {k: v for k, v in step.items() if k not in ("id", "source", "connection_string", "api_key_env_var", "batch_size", "reuse_from", "sync_mode")}
+        {k: v for k, v in step.items() if k not in ("id", "source", "connection_string", "api_key_env_var", "batch_size", "concurrency", "reuse_from", "sync_mode")}
         for step in steps_cfg if step.get("op") != "write_vector_store"
     ]
     return hashlib.sha256(json.dumps(recipe, sort_keys=True, default=str).encode()).hexdigest()[:16]

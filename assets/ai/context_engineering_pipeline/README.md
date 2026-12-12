@@ -186,6 +186,8 @@ chunks whose `chunk_id`, `content_hash` and embedding model already exist in the
 pay for an embedding call. Every embedded row records its `embedding_model`. `embeddings_reused`/`embeddings_computed`
 are promoted to the asset's top-level materialization metadata (alongside `embedding_model`/`embedding_time_seconds`),
 not just nested inside `step_metadata` -- present only when `reuse_from` is configured.
+`concurrency` (default 4; openai and litellm) sends that many embedding batches at once, which cuts a large
+first build from ~20 minutes to a few; set 1 for strict per-key rate limits. The step logs progress every 10%.
 
 **`write_vector_store`**: `purge_expired: true` (chromadb) also deletes this asset's chunks whose `valid_until` has passed; `sync_mode: replace_sources` (default; deletes chunks of the source rows in this run that no
 longer exist, so a shrunk document leaves no stale chunks) | `upsert` (never deletes) | `replace_all` (collection becomes

@@ -97,3 +97,12 @@ def test_workbook_url_must_be_safe(mod, tmp_path):
     with pytest.raises(ValueError, match="workbook_url"):
         mod.StaticSiteComponent(asset_name="d", site_type="dashboard", upstream_asset_key="runs", output_dir=str(tmp_path),
                                 dashboard={"tiles": [{"title": "Runs", "kind": "number"}], "workbook_url": "javascript:alert(1)"})
+
+
+def test_workbook_links_carry_filters_before_click(mod):
+    # The filtered href must be set on hover, focus and mousedown too, so middle-click and "Copy link address" keep the view.
+    js = mod.DASHBOARD_JS
+    for var in ("wbl", "wbt"):
+        line = next(l for l in js.splitlines() if f"{var}.href = workbookHref(" in l)
+        for e in ("mouseenter", "focus", "mousedown", "click"):
+            assert f'"{e}"' in line, (var, e)

@@ -544992,6 +544992,19 @@
               "default": null,
               "description": "The dashboard's date column: adds a date-range filter (presets and custom) and is what clicking a time bucket narrows to.",
               "title": "Time Column"
+            },
+            "workbook_url": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "A workbook page over the same rows (relative path or https URL): adds 'Open in workbook' to the filter bar and each tile, carrying the filters. Set for you inside site_type pages.",
+              "title": "Workbook Url"
             }
           },
           "required": [
@@ -546779,6 +546792,12 @@
         "NavLink": {
           "additionalProperties": false,
           "properties": {
+            "active": {
+              "default": false,
+              "description": "Highlight it as the current page (set for you by site_type pages).",
+              "title": "Active",
+              "type": "boolean"
+            },
             "href": {
               "description": "URL or relative path.",
               "title": "Href",
@@ -546795,6 +546814,354 @@
             "href"
           ],
           "title": "NavLink",
+          "type": "object"
+        },
+        "SitePage": {
+          "additionalProperties": false,
+          "properties": {
+            "columns": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "site_type directory / map: field mapping.",
+              "title": "Columns"
+            },
+            "dashboard": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/DashboardConfig"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "site_type dashboard."
+            },
+            "description": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "One line for the link cards on a summary page.",
+              "title": "Description"
+            },
+            "intro": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Intro text under the heading (markdown).",
+              "title": "Intro"
+            },
+            "label": {
+              "description": "Its name in the header nav.",
+              "title": "Label",
+              "type": "string"
+            },
+            "page_title": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Heading (defaults to label).",
+              "title": "Page Title"
+            },
+            "path": {
+              "description": "Folder of the page in the site: '' for the home page, or e.g. 'dashboard'.",
+              "title": "Path",
+              "type": "string"
+            },
+            "site_type": {
+              "description": "What the page is.",
+              "enum": [
+                "summary",
+                "dashboard",
+                "workbook",
+                "directory",
+                "map"
+              ],
+              "title": "Site Type",
+              "type": "string"
+            },
+            "summary": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SummaryConfig"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "site_type summary."
+            },
+            "workbook": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkbookConfig"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "site_type workbook."
+            }
+          },
+          "required": [
+            "path",
+            "label",
+            "site_type"
+          ],
+          "title": "SitePage",
+          "type": "object"
+        },
+        "SummaryConfig": {
+          "additionalProperties": false,
+          "properties": {
+            "anchor": {
+              "default": "now",
+              "description": "Periods end now, or at the newest row (for data that lags).",
+              "enum": [
+                "now",
+                "latest"
+              ],
+              "title": "Anchor",
+              "type": "string"
+            },
+            "metrics": {
+              "description": "Headline numbers, each with its change and a sparkline.",
+              "items": {
+                "$ref": "#/$defs/SummaryMetric"
+              },
+              "title": "Metrics",
+              "type": "array"
+            },
+            "period": {
+              "default": "week",
+              "description": "Compare the last day / 7 days / 30 days / 90 days with the one before.",
+              "enum": [
+                "day",
+                "week",
+                "month",
+                "quarter"
+              ],
+              "title": "Period",
+              "type": "string"
+            },
+            "time_column": {
+              "description": "Date column: what falls in this period and the one before.",
+              "title": "Time Column",
+              "type": "string"
+            },
+            "tops": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/SummaryTop"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Ranked lists, with each entry's previous value.",
+              "title": "Tops"
+            }
+          },
+          "required": [
+            "time_column",
+            "metrics"
+          ],
+          "title": "SummaryConfig",
+          "type": "object"
+        },
+        "SummaryMetric": {
+          "additionalProperties": false,
+          "properties": {
+            "agg": {
+              "default": "count",
+              "description": "Aggregate of value.",
+              "enum": [
+                "count",
+                "count_distinct",
+                "sum",
+                "avg",
+                "min",
+                "max"
+              ],
+              "title": "Agg",
+              "type": "string"
+            },
+            "format": {
+              "default": "number",
+              "description": "percent: 0.12 shows as 12%; duration: seconds as 1h 5m.",
+              "enum": [
+                "number",
+                "compact",
+                "percent",
+                "currency",
+                "duration"
+              ],
+              "title": "Format",
+              "type": "string"
+            },
+            "good": {
+              "default": "up",
+              "description": "Which direction is good (colors the change).",
+              "enum": [
+                "up",
+                "down",
+                "none"
+              ],
+              "title": "Good",
+              "type": "string"
+            },
+            "label": {
+              "description": "Card title, e.g. 'Failure rate'.",
+              "title": "Label",
+              "type": "string"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Column to aggregate. Unset: count rows.",
+              "title": "Value"
+            },
+            "where": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Only rows matching {column: value or [values]}.",
+              "title": "Where"
+            }
+          },
+          "required": [
+            "label"
+          ],
+          "title": "SummaryMetric",
+          "type": "object"
+        },
+        "SummaryTop": {
+          "additionalProperties": false,
+          "properties": {
+            "agg": {
+              "default": "count",
+              "description": "Aggregate of value.",
+              "enum": [
+                "count",
+                "count_distinct",
+                "sum",
+                "avg",
+                "min",
+                "max"
+              ],
+              "title": "Agg",
+              "type": "string"
+            },
+            "by": {
+              "description": "Column to rank.",
+              "title": "By",
+              "type": "string"
+            },
+            "format": {
+              "default": "number",
+              "description": "Value format.",
+              "enum": [
+                "number",
+                "compact",
+                "percent",
+                "currency",
+                "duration"
+              ],
+              "title": "Format",
+              "type": "string"
+            },
+            "limit": {
+              "default": 5,
+              "description": "Rows in the list.",
+              "title": "Limit",
+              "type": "integer"
+            },
+            "title": {
+              "description": "List title, e.g. 'Jobs with the most failures'.",
+              "title": "Title",
+              "type": "string"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Column to aggregate. Unset: count rows.",
+              "title": "Value"
+            },
+            "where": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Only rows matching {column: value or [values]}.",
+              "title": "Where"
+            }
+          },
+          "required": [
+            "title",
+            "by"
+          ],
+          "title": "SummaryTop",
           "type": "object"
         },
         "WorkbookChart": {
@@ -547394,6 +547761,24 @@
           "default": null,
           "title": "Page Title"
         },
+        "pages": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/SitePage"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pages"
+        },
         "rank_by": {
           "anyOf": [
             {
@@ -547422,7 +547807,9 @@
                 "map",
                 "chat",
                 "dashboard",
-                "workbook"
+                "workbook",
+                "summary",
+                "pages"
               ],
               "type": "string"
             },
@@ -547430,7 +547817,7 @@
               "type": "string"
             }
           ],
-          "description": "blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS), map (Leaflet), chat (a chat page whose api/ask function launches a Dagster run per question; host on Vercel) dashboard (tiles, a filter bar and cross-filtering over the upstream rows, all in the browser) or workbook (a Sigma-style spreadsheet over the rows: formula columns, grouping with subtotals, filters, a chart; SQL runs in the browser with DuckDB over data.parquet).",
+          "description": "blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS), map (Leaflet), chat (a chat page whose api/ask function launches a Dagster run per question; host on Vercel) dashboard (tiles, a filter bar and cross-filtering over the upstream rows, all in the browser) or workbook (a Sigma-style spreadsheet over the rows: formula columns, grouping with subtotals, filters, a chart; SQL runs in the browser with DuckDB over data.parquet), summary (headline numbers with their change since the last period, sparklines, ranked lists and a written summary) or pages (several of these as one linked site: see pages).",
           "title": "Site Type"
         },
         "sort_by": {
@@ -547450,6 +547837,21 @@
           ],
           "default": null,
           "title": "Sort By"
+        },
+        "summary": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SummaryConfig"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Summary"
         },
         "tagline": {
           "anyOf": [
@@ -547572,6 +547974,8 @@
         "chat",
         "dashboard",
         "workbook",
+        "summary",
+        "pages",
         "columns",
         "site_title",
         "tagline",

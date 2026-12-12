@@ -51,6 +51,18 @@
     var qs = p.toString();
     history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
   }
+  // A link into the workbook page (site_type pages / dashboard.workbook_url) that opens the rows these filters (and a
+  // tile's where) select. The workbook reads its view from #v=<base64 JSON>; q holds its filters.
+  function workbookHref(where) {
+    var q = {};
+    Object.keys(S.f).forEach(function (c) { if (S.f[c] && S.f[c].length) q[c] = {v: S.f[c].map(function (v) { return v === "(empty)" ? null : v; })}; });
+    Object.keys(S.q).forEach(function (c) { if (S.q[c]) q[c] = {s: S.q[c]}; });
+    Object.keys(S.r).forEach(function (c) { var r = S.r[c]; if (r && (r[0] != null || r[1] != null)) q[c] = {lo: r[0] == null ? "" : r[0], hi: r[1] == null ? "" : r[1]}; });
+    if (C.time_column && (S.from || S.to)) q[C.time_column] = {from: S.from || "", to: S.to || ""};
+    Object.keys(where || {}).forEach(function (c) { var v = where[c]; q[c] = {v: (Array.isArray(v) ? v : [v]).map(function (x) { return x == null ? null : String(x); })}; });
+    var v = btoa(unescape(encodeURIComponent(JSON.stringify({q: q})))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    return String(C.workbook_url).replace(/#.*$/, "") + "#v=" + v;
+  }
   function presetFrom(preset) {
     var m = /^(\d+)([dwmy])$/.exec(preset || ""); if (!m) return "";
     var d = new Date(), n = Number(m[1]);
@@ -283,6 +295,11 @@
       }
       bar.appendChild(lab);
     });
+    if (C.workbook_url) {  // the same rows in the workbook, with these filters applied there
+      var wbl = el("a", "dbtn dwb", "Open in workbook ↗"); wbl.href = C.workbook_url;
+      wbl.addEventListener("click", function () { wbl.href = workbookHref(); });
+      bar.appendChild(wbl);
+    }
     var reset = el("button", "dbtn", "Reset"); reset.type = "button";
     reset.addEventListener("click", function () { S = {f: {}, q: {}, r: {}, from: C.default_range ? presetFrom(C.default_range) : "", to: "", tiles: {}, tab: S.tab}; tiles.forEach(function (t) { t.rebuild(); }); refresh(); });
     var count = el("span", "dcount"); bar.appendChild(reset); bar.appendChild(count);
@@ -499,6 +516,11 @@
       }
       var csv = el("button", "dbtn", "CSV"), png = el("button", "dbtn", "PNG"), undo = el("button", "dbtn", "Reset tile");
       csv.type = png.type = undo.type = "button"; ctl.appendChild(csv); ctl.appendChild(png); ctl.appendChild(undo);
+      if (C.workbook_url) {
+        var wbt = el("a", "dbtn", "Rows in workbook ↗"); wbt.href = C.workbook_url; wbt.title = "Open the rows behind this tile in the workbook";
+        wbt.addEventListener("click", function () { wbt.href = workbookHref(spec(i).where); });
+        ctl.appendChild(wbt);
+      }
       csv.addEventListener("click", function () { if (last) download(fileName(spec(i), "csv"), URL.createObjectURL(new Blob([csvOf(last.head, last.rows)], {type: "text/csv"}))); });
       png.addEventListener("click", function () {
         var bg = getComputedStyle(box).backgroundColor || "#fff";

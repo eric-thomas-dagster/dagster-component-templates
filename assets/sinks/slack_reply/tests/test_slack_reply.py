@@ -758,3 +758,47 @@ def test_failure_watcher_updates_placeholder_and_swaps_reaction(monkeypatch, mod
     assert client.calls == []  # updated the placeholder, never posted a new message
     assert client.reactions_removed == [{"channel": "C1", "timestamp": "100.001", "name": "eyes"}]
     assert client.reactions_added == [{"channel": "C1", "timestamp": "100.001", "name": "warning"}]
+
+
+def test_split_never_breaks_a_link_and_prefers_paragraph_breaks():
+    _split_or_truncate = load_component_module()._split_or_truncate
+
+    url = "https://github.com/ethomasii/ask-dagster-bot/blob/" + "a" * 40 + "/projects/defs/dagster_github/defs.yaml"
+    text = ("word " * 590).strip() + "\n\nSources\n• <" + url + "|defs/dagster_github/defs.yaml>\n• done"
+    parts = _split_or_truncate(text, 3000, "split")
+    assert len(parts) == 2
+    assert all(len(p) <= 3000 for p in parts)
+    for p in parts:  # every link is whole inside one part
+        assert p.count("<") == p.count(">")
+    assert "<" + url + "|defs/dagster_github/defs.yaml>" in parts[1]
+    assert not parts[0].endswith("wor")  # cut on a boundary, not mid-word
+
+
+def test_split_link_straddling_the_limit_moves_whole_to_next_part():
+    _split_or_truncate = load_component_module()._split_or_truncate
+
+    link = "<https://example.com/" + "x" * 200 + "|title>"
+    text = "y" * 2900 + link + " tail"
+    parts = _split_or_truncate(text, 3000, "split")
+    assert all(len(p) <= 3000 for p in parts)
+    assert any(link in p for p in parts)
+
+
+def test_split_closes_and_reopens_code_blocks():
+    _split_or_truncate = load_component_module()._split_or_truncate
+
+    code = "\n".join(f"line {i} " + "z" * 40 for i in range(120))
+    text = "Intro\n\n```\n" + code + "\n```\n\nAfter"
+    parts = _split_or_truncate(text, 3000, "split")
+    assert len(parts) >= 2
+    for p in parts:
+        assert len(p) <= 3000
+        assert p.count("```") % 2 == 0
+
+
+def test_truncate_cuts_at_a_word_boundary():
+    _split_or_truncate = load_component_module()._split_or_truncate
+
+    (out,) = _split_or_truncate("alpha " * 1000, 100, "truncate")
+    assert len(out) <= 100
+    assert out.endswith("alpha… (truncated)")

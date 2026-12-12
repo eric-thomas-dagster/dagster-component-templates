@@ -42,7 +42,7 @@
         "truncate"
       ],
       "label": "On Long Answer",
-      "description": "'split' (default): post as multiple sequential thread replies, each <= max_chars_per_message. 'truncate': post one reply, cut short with an ellipsis.",
+      "description": "'split' (default): post as multiple sequential thread replies, each <= max_chars_per_message, broken at paragraph, line or word boundaries and never inside a link (a code block split between replies is closed and reopened). 'truncate': post one reply, cut short at a word boundary with an ellipsis.",
       "required": false
     },
     "include_run_link": {

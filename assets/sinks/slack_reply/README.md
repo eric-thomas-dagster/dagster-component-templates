@@ -155,7 +155,7 @@ attributes:
 | `answer_field` | `str` | — | Which key of the upstream asset's output dict holds the answer text. Defaults to 'final_answer' (the agent components' own documented output shape) when the upstream value is a dict; used verbatim (str()'d) otherwise. |
 | `convert_markdown` | `bool` | `true` | Convert common markdown a model writes into Slack's mrkdwn dialect before posting: **x**/__x__ -> *x*, [text](url) -> <url\|text>, '# Heading' -> *Heading*, '* item'/'- item' -> bullet list items, and a markdown table ->… _(full docs in schema.json + component README)_ |
 | `max_chars_per_message` | `int` | `3000` | Split or truncate (see on_long_answer) an answer longer than this many characters. |
-| `on_long_answer` | `Literal['split', 'truncate']` | `"split"` | 'split' (default): post as multiple sequential thread replies, each <= max_chars_per_message. 'truncate': post one reply, cut short with an ellipsis. |
+| `on_long_answer` | `Literal['split', 'truncate']` | `"split"` | 'split' (default): post as multiple sequential thread replies, each <= max_chars_per_message, broken at paragraph, line or word boundaries and never inside a link (a code block split between replies is closed and reopened). 'truncate': post one reply, cut short at a word boundary with an ellipsis. |
 | `include_run_link` | `bool` | `true` | Append a link to the Dagster run (requires webserver_base_url) to the last reply posted. |
 | `run_link_label` | `str` | `"View run"` | Link text for include_run_link. |
 | `webserver_base_url` | `str` | — | Base URL of the Dagster webserver (e.g. 'http://localhost:3000' or your Dagster+ deployment URL) -- used to build the run link. Leave unset to omit the link entirely. |

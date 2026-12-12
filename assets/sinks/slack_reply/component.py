@@ -661,13 +661,61 @@ def _extract_answer(value: Any, answer_field: Optional[str]) -> str:
     return str(value)
 
 
+def _inside_link(text: str, pos: int) -> bool:
+    """True when `pos` falls inside a Slack `<url|title>` link (an unclosed `<` before it)."""
+    return text.rfind("<", 0, pos) > text.rfind(">", 0, pos)
+
+
+def _best_cut(text: str, limit: int) -> int:
+    """Where to cut `text` so the first part is at most `limit` chars: the last paragraph break,
+    else line break, else space, that is not inside a `<url|title>` link and leaves the first part
+    at least half full. Falls back to just before an open link, then to a hard cut."""
+    floor = limit // 2
+    for sep in ("\n\n", "\n", " "):
+        pos = text.rfind(sep, 0, limit)
+        while pos >= floor:
+            if not _inside_link(text, pos):
+                return pos
+            pos = text.rfind(sep, 0, pos)
+    if _inside_link(text, limit):
+        start = text.rfind("<", 0, limit)
+        if start > 0:
+            return start
+    return limit
+
+
 def _split_or_truncate(text: str, max_chars: int, mode: str) -> List[str]:
+    """Splits (or truncates) an answer longer than `max_chars` at paragraph, line or word
+    boundaries -- never inside a `<url|title>` link, which Slack would show as raw text. A code
+    block split across parts is closed at the end of one part and reopened at the start of the next."""
     text = text or "_(empty)_"
     if len(text) <= max_chars:
         return [text]
+    def _head(t: str, limit: int) -> str:
+        # The first part of `t` within `limit`, with room kept to close a code block it splits.
+        head = t[: _best_cut(t, limit)].rstrip()
+        if head.count("```") % 2 and len(head) + 4 > limit and limit > 8:
+            head = t[: _best_cut(t, limit - 4)].rstrip()
+        return head
+
     if mode == "truncate":
-        return [text[: max(0, max_chars - 20)].rstrip() + "… (truncated)"]
-    parts = [text[i: i + max_chars] for i in range(0, len(text), max_chars)]
+        suffix = "… (truncated)"
+        head = _head(text, max(1, max_chars - len(suffix)))
+        if head.count("```") % 2:
+            head += "\n```"
+        return [head + suffix]
+    parts: List[str] = []
+    rest = text
+    while len(rest) > max_chars:
+        head = _head(rest, max_chars)
+        rest = rest[len(head):].lstrip(" \n")
+        if head.count("```") % 2:
+            head += "\n```"
+            rest = "```\n" + rest
+        if head:
+            parts.append(head)
+    if rest:
+        parts.append(rest)
     return parts or [text]
 
 
@@ -781,7 +829,7 @@ class SlackReplyComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
     max_chars_per_message: int = Field(default=3000, description="Split or truncate (see on_long_answer) an answer longer than this many characters.")
-    on_long_answer: Literal["split", "truncate"] = Field(default="split", description="'split' (default): post as multiple sequential thread replies, each <= max_chars_per_message. 'truncate': post one reply, cut short with an ellipsis.")
+    on_long_answer: Literal["split", "truncate"] = Field(default="split", description="'split' (default): post as multiple sequential thread replies, each <= max_chars_per_message, broken at paragraph, line or word boundaries and never inside a link (a code block split between replies is closed and reopened). 'truncate': post one reply, cut short at a word boundary with an ellipsis.")
     include_run_link: bool = Field(default=True, description="Append a link to the Dagster run (requires webserver_base_url) to the last reply posted.")
     run_link_label: str = Field(default="View run", description="Link text for include_run_link.")
     webserver_base_url: Optional[str] = Field(default=None, description="Base URL of the Dagster webserver (e.g. 'http://localhost:3000' or your Dagster+ deployment URL) -- used to build the run link. Leave unset to omit the link entirely.")

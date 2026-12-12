@@ -128,7 +128,7 @@ class IngestionMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
     refresh_seconds: int = Field(default=60, ge=0, description="Reload the data this often while the page is open (0: never).")
     trend_points: int = Field(default=20, ge=2, le=100, description="Recent materializations read per asset for the row count "
                               "trend in the asset list (each asset page reads 50).")
-    show_preview_metadata: bool = Field(default=False, description="Show data-preview metadata entries (any label containing 'preview', such as dagster/preview tables) on the page. Off by default: previews are long and meant for other tools.")
+    show_preview_metadata: bool = Field(default=False, description="Show data-preview metadata entries (any label containing 'preview', such as dagster/preview tables) as tables on the page. Off by default: previews are long and meant for other tools.")
     expected_band: Optional[ExpectedBand] = Field(default_factory=ExpectedBand, description="The expected row count band on the "
                                                   "charts, and the flag on counts outside it. null: no band.")
     new_pipeline: Optional[NewPipelineConfig] = Field(default=None, description="Enable the New pipeline tab (opens pull requests).")
@@ -1272,6 +1272,7 @@ input[type=date],input[type=time]{border:1px solid var(--border);background:var(
 table.sum th{width:150px;text-transform:none;font-size:13px;letter-spacing:0;color:var(--muted)}
 .spin{display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:s 1s linear infinite}@keyframes s{to{transform:rotate(360deg)}}
 svg text{fill:var(--muted);font-size:11px}
+.pv{max-height:420px;overflow:auto}
 .minis{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}.mini{border:1px solid var(--border);border-radius:10px;padding:8px 10px}.mini:hover{border-color:var(--accent)}
 </style></head>
 <body>
@@ -1616,8 +1617,30 @@ svg text{fill:var(--muted);font-size:11px}
   }
 
   // ---- asset detail ----------------------------------------------------------------------------------------------
-  // Data previews (dagster/preview, preview tables) are for other tools and long: hidden unless show_preview_metadata.
-  function shownMeta(list) { return (list || []).filter(function (e) { return CFG.show_previews || !/preview/i.test(e.label || ""); }); }
+  // Data previews (dagster/preview, preview tables) are for other tools and long: never in the metadata list; show_preview_metadata draws them as tables.
+  function shownMeta(list) { return (list || []).filter(function (e) { return !/preview/i.test(e.label || ""); }); }
+  function previewCard(list) {  // show_preview_metadata: each preview entry as a real table, in its own scrollable card
+    if (!CFG.show_previews) return "";
+    var ps = (list || []).filter(function (e) { return /preview/i.test(e.label || ""); });
+    return ps.map(function (e) { return '<div class="card"><h2>' + esc(e.label) + '</h2><div class="pv">' + previewTable(e) + "</div></div>"; }).join("");
+  }
+  function previewTable(e) {
+    var rows = null, cols = [];
+    if (e.__typename === "JsonMetadataEntry") {
+      try { var j = JSON.parse(e.jsonString); if (j && !Array.isArray(j) && Array.isArray(j.data)) j = j.data; if (Array.isArray(j) && j.length && typeof j[0] === "object") rows = j; } catch (x) {}
+      if (rows) rows.forEach(function (r) { Object.keys(r).forEach(function (k) { if (cols.indexOf(k) < 0) cols.push(k); }); });
+      if (rows) rows = rows.map(function (r) { return cols.map(function (k) { var v = r[k]; return v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v); }); });
+    } else {
+      var md = e.__typename === "MarkdownMetadataEntry" ? e.mdStr : e.__typename === "TextMetadataEntry" ? e.text : "";
+      var lines = String(md || "").split("\n").map(function (l) { return l.trim(); }).filter(function (l) { return /^\|.*\|$/.test(l); });
+      var cells = function (l) { return l.slice(1, -1).split("|").map(function (c) { return c.trim(); }); };
+      if (lines.length >= 2 && /^[\s|:\-]+$/.test(lines[1])) { cols = cells(lines[0]); rows = lines.slice(2).map(cells); }
+    }
+    if (!rows) return metaValue(e);
+    return "<table><tr>" + cols.map(function (c) { return "<th>" + esc(c) + "</th>"; }).join("") + "</tr>" + rows.map(function (r) {
+      return "<tr>" + r.map(function (c) { return '<td class="small">' + esc(c) + "</td>"; }).join("") + "</tr>"; }).join("") + "</table>" +
+      '<div class="small muted" style="margin-top:6px">' + rows.length + " rows</div>";
+  }
   function metaValue(e) {
     switch (e.__typename) {
       case "TextMetadataEntry": return esc(e.text);
@@ -1672,6 +1695,7 @@ svg text{fill:var(--muted);font-size:11px}
       var known = S.state.assets.some(function (x) { return x.key === n.key; });
       return '<div style="padding-left:' + (n.level - 1) * 16 + 'px">&#8595; ' + (known ? '<a href="' + esc(assetHref(n.key)) + '">' + esc(n.key) + "</a>" : '<a target="_blank" href="' + esc(uiAsset(n.key)) + '">' + esc(n.key) + "</a>") +
         (n.group ? ' <span class="tag">' + esc(n.group) + "</span>" : "") + "</div>"; }).join("") : '<div class="muted">nothing reads this asset</div>') + "</div></div></div>";
+    h += previewCard(last && last.metadata);
     h += '<div class="card"><h2>Materializations</h2>' + (d.materializations.length ? "<table><tr><th>When</th><th>Rows</th><th>Partition</th><th>Run</th></tr>" + d.materializations.map(function (m) {
       return "<tr><td title='" + esc(abs(m.timestamp)) + "'>" + rel(m.timestamp) + "</td><td>" + num(m.rows) + "</td><td>" + esc(m.partition || "") + "</td><td><a class='mono' target='_blank' href='" + esc(uiRun(m.run_id)) + "'>" + esc(String(m.run_id).slice(0, 8)) + "</a></td></tr>";
     }).join("") + "</table>" : '<div class="empty">Never materialized.</div>') + "</div>";

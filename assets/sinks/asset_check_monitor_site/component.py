@@ -111,7 +111,7 @@ class AssetCheckMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
     run_now: bool = Field(default=True, description="Show a Run now button on each check (runs only checks in selection).")
     history: int = Field(default=20, ge=2, le=100, description="Evaluations read per check (history table, trend and pass rate).")
     lookback_days: int = Field(default=7, ge=1, le=90, description="Window for the evaluations-per-day chart and the pass rate.")
-    show_preview_metadata: bool = Field(default=False, description="Show data-preview metadata entries (any label containing 'preview', such as dagster/preview tables) on the page. Off by default: previews are long and meant for other tools.")
+    show_preview_metadata: bool = Field(default=False, description="Show data-preview metadata entries (any label containing 'preview', such as dagster/preview tables) as tables on the page. Off by default: previews are long and meant for other tools.")
     expected_band: Optional[ExpectedBand] = Field(default_factory=ExpectedBand, description="The expected band on each check's "
                                                   "values across its past evaluations, and the flag on a value outside it. null: no band.")
     refresh_seconds: int = Field(default=60, ge=0, description="Reload the data this often while the page is open (0: never).")
@@ -1175,6 +1175,7 @@ table.sum th{width:150px;text-transform:none;font-size:13px;letter-spacing:0;col
 .suffix{display:flex;align-items:center;gap:8px}.suffix input{max-width:180px}.suffix span{color:var(--muted)}
 .spin{display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:s 1s linear infinite}@keyframes s{to{transform:rotate(360deg)}}
 svg text{fill:var(--muted);font-size:11px}
+.pv{max-height:420px;overflow:auto}
 .minis{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}.mini{border:1px solid var(--border);border-radius:10px;padding:8px 10px}
 .sev{font-size:11px;font-weight:700;letter-spacing:.04em;padding:1px 6px;border-radius:5px;border:1px solid var(--border)}.sev.ERROR{color:var(--bad)}.sev.WARN{color:var(--warn)}
 .blk{font-size:11px;font-weight:700;padding:1px 6px;border-radius:5px;background:var(--text);color:var(--bg)}
@@ -1534,8 +1535,30 @@ svg text{fill:var(--muted);font-size:11px}
   }
 
   // ---- check detail ----------------------------------------------------------------------------------------------
-  // Data previews (dagster/preview, preview tables) are for other tools and long: hidden unless show_preview_metadata.
-  function shownMeta(list) { return (list || []).filter(function (e) { return CFG.show_previews || !/preview/i.test(e.label || ""); }); }
+  // Data previews (dagster/preview, preview tables) are for other tools and long: never in the metadata list; show_preview_metadata draws them as tables.
+  function shownMeta(list) { return (list || []).filter(function (e) { return !/preview/i.test(e.label || ""); }); }
+  function previewCard(list) {  // show_preview_metadata: each preview entry as a real table, in its own scrollable card
+    if (!CFG.show_previews) return "";
+    var ps = (list || []).filter(function (e) { return /preview/i.test(e.label || ""); });
+    return ps.map(function (e) { return '<div class="card"><h2>' + esc(e.label) + '</h2><div class="pv">' + previewTable(e) + "</div></div>"; }).join("");
+  }
+  function previewTable(e) {
+    var rows = null, cols = [];
+    if (e.__typename === "JsonMetadataEntry") {
+      try { var j = JSON.parse(e.jsonString); if (j && !Array.isArray(j) && Array.isArray(j.data)) j = j.data; if (Array.isArray(j) && j.length && typeof j[0] === "object") rows = j; } catch (x) {}
+      if (rows) rows.forEach(function (r) { Object.keys(r).forEach(function (k) { if (cols.indexOf(k) < 0) cols.push(k); }); });
+      if (rows) rows = rows.map(function (r) { return cols.map(function (k) { var v = r[k]; return v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v); }); });
+    } else {
+      var md = e.__typename === "MarkdownMetadataEntry" ? e.mdStr : e.__typename === "TextMetadataEntry" ? e.text : "";
+      var lines = String(md || "").split("\n").map(function (l) { return l.trim(); }).filter(function (l) { return /^\|.*\|$/.test(l); });
+      var cells = function (l) { return l.slice(1, -1).split("|").map(function (c) { return c.trim(); }); };
+      if (lines.length >= 2 && /^[\s|:\-]+$/.test(lines[1])) { cols = cells(lines[0]); rows = lines.slice(2).map(cells); }
+    }
+    if (!rows) return metaValue(e);
+    return "<table><tr>" + cols.map(function (c) { return "<th>" + esc(c) + "</th>"; }).join("") + "</tr>" + rows.map(function (r) {
+      return "<tr>" + r.map(function (c) { return '<td class="small">' + esc(c) + "</td>"; }).join("") + "</tr>"; }).join("") + "</table>" +
+      '<div class="small muted" style="margin-top:6px">' + rows.length + " rows</div>";
+  }
   function metaValue(e) {
     switch (e.__typename) {
       case "TextMetadataEntry": return esc(e.text);
@@ -1591,6 +1614,7 @@ svg text{fill:var(--muted);font-size:11px}
     h += '<div class="card"><h2>Recorded metadata (latest evaluation)</h2>' + (last && shownMeta(last.metadata).length ? '<div class="meta">' + shownMeta(last.metadata).map(function (e) {
       return '<div class="k">' + esc(e.label) + "</div><div>" + metaValue(e) + "</div>";
     }).join("") + "</div>" : '<div class="empty">No metadata recorded.</div>') + "</div>";
+    h += previewCard(last && last.metadata);
     $("main").innerHTML = h;
   }
 

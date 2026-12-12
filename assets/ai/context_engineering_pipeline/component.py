@@ -1446,7 +1446,16 @@ def _do_classify(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
 
 class _Float32Vectors(list):
     """Embeddings kept as float32 numpy arrays (6 KB for 1536 dims) instead of lists of Python floats (~49 KB):
-    a knowledge base of 100k+ chunks otherwise runs a 4-8 GB worker out of memory."""
+    a knowledge base of 100k+ chunks otherwise runs a 4-8 GB worker out of memory.
+
+    With `total` and `log`, every extend (one per embedding batch) logs progress at most once a minute and at
+    each 10%, so a long embed step shows how far it got instead of going quiet for many minutes."""
+    def __init__(self, total: int = 0, log=None):
+        super().__init__()
+        import time as _t
+        self._total, self._log, self._t0 = total, log, _t.time()
+        self._last_at, self._last_decile = self._t0, 0
+
     def append(self, v):
         import numpy as np
         super().append(np.asarray(v, dtype=np.float32))
@@ -1454,6 +1463,17 @@ class _Float32Vectors(list):
     def extend(self, vs):
         for v in vs:
             self.append(v)
+        if self._log is None or not self._total:
+            return
+        import time as _t
+        now, done = _t.time(), len(self)
+        decile = done * 10 // self._total
+        if done >= self._total or decile > self._last_decile or now - self._last_at >= 60:
+            elapsed = now - self._t0
+            eta = f", about {int(elapsed / done * (self._total - done) // 60)}m left" if 0 < done < self._total else ""
+            self._log.info(f"embed: {done:,} of {self._total:,} chunks ({done * 100 // self._total}%) "
+                           f"in {int(elapsed // 60)}m{int(elapsed % 60):02d}s{eta}")
+            self._last_at, self._last_decile = now, decile
 
 
 def _as_list(v) -> List[float]:
@@ -1473,7 +1493,9 @@ def _do_embed_raw(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
 
     out = df.copy()
     texts = out[text_column].astype(str).tolist()
-    embeddings: List[Any] = _Float32Vectors()
+    embeddings: List[Any] = _Float32Vectors(total=len(texts), log=getattr(context, "log", None))
+    if getattr(context, "log", None) is not None and texts:
+        context.log.info(f"embed: {len(texts):,} chunks to embed with {provider} in batches of {batch_size}")
     total_tokens: Optional[int] = 0
     import time as _time
     _t0 = _time.time()
@@ -1716,6 +1738,8 @@ def _reuse_embeddings(df: pd.DataFrame, step: dict, output_column: str, context)
             raise ValueError(f"embed op reuse_from needs column {needed!r} (produced by the chunk op)")
     model_name = _resolve_embedding_model_name(step)
     ids = df["chunk_id"].astype(str).tolist()
+    if getattr(context, "log", None) is not None:
+        context.log.info(f"embed: checking {len(ids):,} chunks against the existing {cfg.get('provider')} index")
     existing = _fetch_existing_embeddings(ids, cfg)
     if not existing:
         return df.iloc[0:0], df  # nothing indexed yet

@@ -13,6 +13,8 @@ One component covers seven kinds of site, picked with `site_type`:
 | `map` | Points on an interactive Leaflet + OpenStreetMap map, with a clickable side list. | Incidents, listings, store sites, shipwrecks. |
 | `dashboard` | A Superset-style dashboard: 40 tile kinds (numbers, line/bar/area/pie, pivot tables, scatter, heatmaps, histograms and box plots, sankey, network and chord, treemaps and sunbursts, gauges and bullets, Gantt, choropleth and flow maps, and more) in a 4-column grid with optional **tabs**, a **filter bar** (date range with presets, multi-selects, numeric ranges, search), **cross-filtering** (click a bar, a stacked segment or legend entry, a slice or a table row), per-tile settings (type, x axis, period, split, measure) and CSV/PNG downloads. Every setting lives in the URL, so a link reopens the same view. All in the browser: no server. | Pipeline health, spend, KPIs, incident and listing explorers, anything one DataFrame describes. |
 | `workbook` | A Sigma-style **spreadsheet over the rows**: a grid that scrolls through millions of rows, **formula columns** (`DateDiff("minute", [started_at], [ended_at])`, `If([status] = "FAILURE", 1, 0)`; a guided editor with a function reference, column picker, autocomplete and a live preview), **grouping** in levels with subtotals and drill-in, filters on any column, sort, hide/rename columns, a chart, CSV download. The view lives in the URL, so a link is a saved analysis. SQL runs in the browser (DuckDB-WASM) over `data.parquet` written beside the page: no server, nothing written back. | Letting people explore a table themselves: run history, orders, events, anything too big or too open-ended for fixed tiles. |
+| `summary` | A one-page **brief**: headline numbers with their change since the last period (colored by which way is good), sparklines, a *What changed* list written from the numbers, ranked lists with movers and new entries, and an optional write-up from a document (e.g. an agent's). | A weekly ops / KPI summary, the home page of a `pages` site. |
+| `pages` | **Several of these as one linked site** over the same rows: e.g. a summary at `/`, a dashboard at `/dashboard/`, a workbook at `/workbook/`. A header nav links them, the summary links to the others, and the dashboard gets *Open in workbook* (filter bar and each tile) carrying its filters. One asset, one folder, one publish. | When people should land on a summary and drill into charts or rows. |
 | `chat` | A chat page plus `api/ask.js`, a serverless function that either launches **one Dagster run per question** (`backend: dagster`) or answers **directly from the pgvector knowledge base in seconds** (`backend: direct`). Host it on Vercel. | An internal docs or data assistant whose every answer is a run you can open, with the same assets, evals and receipts as a Slack bot. |
 
 Content comes from two inputs; set at least one (a `chat` site needs neither, only a `chat` block):
@@ -344,6 +346,38 @@ attributes:
 - **Data**: times become UTC, lists and dicts become JSON text. Anyone who can open the page can download `data.parquet`, so `exclude` what they shouldn't see and protect the deployment if the data isn't public. Needs `pyarrow`.
 - **Not (yet)**: writing back, pivots, several tables on one page.
 
+**A linked site (summary → dashboard → workbook):** `site_type: pages` builds only the pages you list, each in its own folder, from the same upstream rows. A page on its own (`site_type: workbook`, `dashboard`, `summary`) stays standalone: no nav, no links to pages that don't exist.
+
+```yaml
+type: dagster_community_components.StaticSiteComponent
+attributes:
+  asset_name: run_history_site
+  site_type: pages
+  upstream_asset_key: dagster_plus_runs
+  content_asset_key: weekly_note          # optional: a document whose body becomes the summary's write-up
+  output_dir: /tmp/run_history_site
+  site_title: Run history
+  pages:
+    - path: ""                            # the home page
+      label: Summary
+      site_type: summary
+      summary:
+        time_column: started_at
+        period: week                      # day | week (7 days) | month (30) | quarter (90), vs the one before
+        metrics:
+          - {label: Runs}
+          - {label: Failure rate, value: is_failure, agg: avg, format: percent, good: down}
+          - {label: Avg duration, value: duration_seconds, agg: avg, format: duration, good: down}
+        tops:
+          - {title: Jobs with the most failures, by: jobName, where: {status: FAILURE}}
+    - {path: dashboard, label: Dashboard, site_type: dashboard, description: "Trends and failure rates", dashboard: {tiles: [...]}}
+    - {path: workbook, label: Workbook, site_type: workbook, description: "Every run as a spreadsheet", workbook: {...}}
+```
+
+- The **summary**'s *What changed* list comes from the numbers (biggest moves first, entries new to a ranked list); a `content_asset_key` document's `body` is shown under it, so an agent can add the why.
+- The **dashboard** links into the workbook with its filters, date range and (from a tile) the tile's `where`; outside `pages`, set `dashboard.workbook_url` to do the same across two sites.
+- Pair it with one `static_site_publish`: the whole folder (all pages) is one deployment.
+
 **Shipwrecks on a map:** `site_type: map` with `columns: {lat: latitude, lon: longitude}`. `fields: [depth_m]` adds values to each popup, and a `color` column (hex) colors each marker.
 
 ## Make it look the way you want
@@ -365,7 +399,7 @@ Copy [`template.html.j2`](template.html.j2), change it, commit it, and set `temp
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Name of the asset this component creates. |
-| `site_type` | `Literal['blog', 'directory', 'landing', 'changelog', 'map',…` | blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS), map (Leaflet), chat (a chat page whose api/ask function launches a Dagster run per question; host on Vercel) dashboard (tiles, a filter bar and cross-filtering over the upstream rows, all in the browser) or workbook (a Sigma-style spreadsheet over the rows: formula columns, grouping with subtotals, filters, a chart; SQL runs in the browser with DuckDB over data.parquet). |
+| `site_type` | `Literal['blog', 'directory', 'landing', 'changelog', 'map',…` | blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS), map (Leaflet), chat (a chat page whose api/ask function launches a Dagster run per question; host on Vercel) dashboard (tiles, a filter bar and cross-filtering over the upstream rows, all in the browser) workbook (a Sigma-style spreadsheet over the rows: formula columns, grouping with subtotals, filters, a chart; SQL runs in the browser with DuckDB over data.parquet), summary (headline numbers with their change since the last period, sparklines, ranked lists and a written summary) or pages (several of these as one linked site: see pages). |
 | `output_dir` | `str` | Folder to write the site into (index.html, pages, feed.xml, sitemap.xml, data.json). |
 
 ### Connection
@@ -397,6 +431,8 @@ Copy [`template.html.j2`](template.html.j2), change it, commit it, and set `temp
 | `chat` | `ChatConfig` | — | site_type chat: the Dagster run each question launches. |
 | `dashboard` | `DashboardConfig` | — | site_type dashboard: tiles, filters and the time column. |
 | `workbook` | `WorkbookConfig` | — | site_type workbook: starting columns, formulas, grouping and chart. |
+| `summary` | `SummaryConfig` | — | site_type summary: the period, headline metrics and ranked lists. |
+| `pages` | `List[SitePage]` | — | site_type pages: several pages over the same rows as one site, each in its own folder, with a header nav between them; a dashboard links into the workbook. Only what you list is built. |
 | `columns` | `Dict[str, str]` | — | Map page fields to your column names, e.g. {title: name, image: photo_url, lat: latitude}. Fields: title, subtitle, summary, body, image, url, date, author, tags, badge, score, slug, lat, lon, color, version, type, text. |
 | `site_title` | `str` | `"My site"` | Site name in the header and browser tab. |
 | `tagline` | `str` | — | Small line above page titles. |

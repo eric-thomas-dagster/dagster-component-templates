@@ -249,6 +249,7 @@ class ChatConfig(dg.Model):
 class NavLink(dg.Model):
     label: str = Field(description="Link text.")
     href: str = Field(description="URL or relative path.")
+    active: bool = Field(default=False, description="Highlight it as the current page (set for you by site_type pages).")
 
 
 # ---------------------------------------------------------------------------- helpers
@@ -683,6 +684,35 @@ class DashboardLive(dg.Model):
     statement_timeout_seconds: int = Field(default=15, description="Cancel a query that runs longer than this.")
 
 
+class SummaryMetric(dg.Model):
+    label: str = Field(description="Card title, e.g. 'Failure rate'.")
+    value: Optional[str] = Field(default=None, description="Column to aggregate. Unset: count rows.")
+    agg: Literal["count", "count_distinct", "sum", "avg", "min", "max"] = Field(default="count", description="Aggregate of value.")
+    where: Optional[Dict[str, Any]] = Field(default=None, description="Only rows matching {column: value or [values]}.")
+    format: Literal["number", "compact", "percent", "currency", "duration"] = Field(
+        default="number", description="percent: 0.12 shows as 12%; duration: seconds as 1h 5m.")
+    good: Literal["up", "down", "none"] = Field(default="up", description="Which direction is good (colors the change).")
+
+
+class SummaryTop(dg.Model):
+    title: str = Field(description="List title, e.g. 'Jobs with the most failures'.")
+    by: str = Field(description="Column to rank.")
+    value: Optional[str] = Field(default=None, description="Column to aggregate. Unset: count rows.")
+    agg: Literal["count", "count_distinct", "sum", "avg", "min", "max"] = Field(default="count", description="Aggregate of value.")
+    where: Optional[Dict[str, Any]] = Field(default=None, description="Only rows matching {column: value or [values]}.")
+    format: Literal["number", "compact", "percent", "currency", "duration"] = Field(default="number", description="Value format.")
+    limit: int = Field(default=5, description="Rows in the list.")
+
+
+class SummaryConfig(dg.Model):
+    time_column: str = Field(description="Date column: what falls in this period and the one before.")
+    period: Literal["day", "week", "month", "quarter"] = Field(
+        default="week", description="Compare the last day / 7 days / 30 days / 90 days with the one before.")
+    anchor: Literal["now", "latest"] = Field(default="now", description="Periods end now, or at the newest row (for data that lags).")
+    metrics: List[SummaryMetric] = Field(description="Headline numbers, each with its change and a sparkline.")
+    tops: Optional[List[SummaryTop]] = Field(default=None, description="Ranked lists, with each entry's previous value.")
+
+
 class WorkbookFormula(dg.Model):
     name: str = Field(description="Column name.")
     formula: str = Field(description="Sigma-style formula over [Column] references, e.g. DateDiff(\"minute\", [started_at], [ended_at]) "
@@ -723,6 +753,9 @@ class WorkbookConfig(dg.Model):
 class DashboardConfig(dg.Model):
     tiles: List[DashboardTile] = Field(description="The tiles, laid out left to right in a 4-column grid.")
     filters: Optional[List[DashboardFilter]] = Field(default=None, description="Filter bar: each applies to every tile.")
+    workbook_url: Optional[str] = Field(
+        default=None, description="A workbook page over the same rows (relative path or https URL): adds 'Open in workbook' to the filter "
+                                  "bar and each tile, carrying the filters. Set for you inside site_type pages.")
     time_column: Optional[str] = Field(default=None, description="The dashboard's date column: adds a date-range filter (presets and "
                                                                  "custom) and is what clicking a time bucket narrows to.")
     default_range: Optional[str] = Field(default=None, description="Date range when the page opens, e.g. 30d, 12w, 6m, 1y (default: all).")
@@ -736,16 +769,30 @@ class DashboardConfig(dg.Model):
 
 # ---------------------------------------------------------------------------- the component
 
+class SitePage(dg.Model):
+    path: str = Field(description="Folder of the page in the site: '' for the home page, or e.g. 'dashboard'.")
+    label: str = Field(description="Its name in the header nav.")
+    site_type: Literal["summary", "dashboard", "workbook", "directory", "map"] = Field(description="What the page is.")
+    description: Optional[str] = Field(default=None, description="One line for the link cards on a summary page.")
+    page_title: Optional[str] = Field(default=None, description="Heading (defaults to label).")
+    intro: Optional[str] = Field(default=None, description="Intro text under the heading (markdown).")
+    summary: Optional[SummaryConfig] = Field(default=None, description="site_type summary.")
+    dashboard: Optional[DashboardConfig] = Field(default=None, description="site_type dashboard.")
+    workbook: Optional[WorkbookConfig] = Field(default=None, description="site_type workbook.")
+    columns: Optional[Dict[str, str]] = Field(default=None, description="site_type directory / map: field mapping.")
+
+
 class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
     """Build a static website (blog, directory, landing page, changelog or map) from data with a fixed, styled template."""
 
     asset_name: str = Field(description="Name of the asset this component creates.")
-    site_type: Literal["blog", "directory", "landing", "changelog", "map", "chat", "dashboard", "workbook"] = Field(
+    site_type: Literal["blog", "directory", "landing", "changelog", "map", "chat", "dashboard", "workbook", "summary", "pages"] = Field(
         description="blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS), "
                     "map (Leaflet), chat (a chat page whose api/ask function launches a Dagster run per question; host on Vercel) "
                     "dashboard (tiles, a filter bar and cross-filtering over the upstream rows, all in the browser) or workbook "
                     "(a Sigma-style spreadsheet over the rows: formula columns, grouping with subtotals, filters, a chart; SQL runs in "
-                    "the browser with DuckDB over data.parquet).")
+                    "the browser with DuckDB over data.parquet), summary (headline numbers with their change since the last period, "
+                    "sparklines, ranked lists and a written summary) or pages (several of these as one linked site: see pages).")
     output_dir: str = Field(description="Folder to write the site into (index.html, pages, feed.xml, sitemap.xml, data.json).")
     upstream_asset_key: Optional[Union[str, List[str]]] = Field(
         default=None, description="DataFrame (or list of dicts) with one row per post / item / change / point.")
@@ -755,6 +802,10 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
     chat: Optional[ChatConfig] = Field(default=None, description="site_type chat: the Dagster run each question launches.")
     dashboard: Optional[DashboardConfig] = Field(default=None, description="site_type dashboard: tiles, filters and the time column.")
     workbook: Optional[WorkbookConfig] = Field(default=None, description="site_type workbook: starting columns, formulas, grouping and chart.")
+    summary: Optional[SummaryConfig] = Field(default=None, description="site_type summary: the period, headline metrics and ranked lists.")
+    pages: Optional[List[SitePage]] = Field(
+        default=None, description="site_type pages: several pages over the same rows as one site, each in its own folder, with a header "
+                                  "nav between them; a dashboard links into the workbook. Only what you list is built.")
     columns: Optional[Dict[str, str]] = Field(
         default=None, description="Map page fields to your column names, e.g. {title: name, image: photo_url, lat: latitude}. "
                                   "Fields: title, subtitle, summary, body, image, url, date, author, tags, badge, score, slug, lat, lon, color, version, type, text.")
@@ -840,6 +891,21 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                     raise ValueError("chat backend dagster needs graphql_url, location_name and asset_key")
                 if not re.match(r"^https?://", ch.graphql_url):
                     raise ValueError("chat.graphql_url must be an http(s) URL")
+        elif self.site_type == "pages":
+            if not self.pages:
+                raise ValueError("site_type pages needs a pages list")
+            paths = [pg.path.strip("/") for pg in self.pages]
+            if len(set(paths)) != len(paths):
+                raise ValueError("pages: paths must be unique")
+            for pth in paths:
+                if pth and not re.match(r"^[a-z0-9][a-z0-9_-]*(/[a-z0-9][a-z0-9_-]*)*$", pth):
+                    raise ValueError(f"pages: path {pth!r} must be lowercase letters, digits, - and _ (folders with /)")
+            self._page_components()  # each page validates as its own site
+        elif self.site_type == "summary":
+            if not self.upstream_asset_key:
+                raise ValueError("site_type summary needs upstream_asset_key")
+            if not self.summary or not self.summary.metrics:
+                raise ValueError("site_type summary needs a summary block with metrics")
         elif self.site_type == "workbook":
             if not self.upstream_asset_key:
                 raise ValueError("site_type workbook needs upstream_asset_key (the rows it opens)")
@@ -854,6 +920,8 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             db = self.dashboard
             if not db or not db.tiles:
                 raise ValueError("site_type dashboard needs a dashboard block with tiles")
+            if db.workbook_url and not (re.match(r"^https?://", db.workbook_url) or not re.match(r"^[a-z][a-z0-9+.-]*:", db.workbook_url, re.I)):
+                raise ValueError("dashboard.workbook_url must be a relative path or an http(s) URL")
             lv = db.live
             if not self.upstream_asset_key and not lv:
                 raise ValueError("site_type dashboard needs upstream_asset_key (rows embedded at build time) or dashboard.live (queried when the page opens)")
@@ -1041,7 +1109,7 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                     now: Optional[_dt.datetime] = None) -> Dict[str, Any]:
         """{pages: [(path, context)], data, posts}: everything to render, without touching disk."""
         doc = parse_document(content)
-        recs = _records(rows)[: self.max_items] if self.site_type not in ("dashboard", "workbook") else []
+        recs = _records(rows)[: self.max_items] if self.site_type not in ("dashboard", "workbook", "summary") else []
         now = now or self._now()
         common = {"site": self.site(doc), "generated_at": f"{now:%b} {now.day}, {now.year}",
                   "intro": doc.get("intro") or self.intro, **self.style()}
@@ -1118,6 +1186,12 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                                                   "charts": bool(ch.backend == "direct" and ch.direct.charts),
                                                   "share": bool(ch.backend == "direct" and ch.direct.share_links)},
                                          "chart_js": CHART_HELPERS_JS if (ch.backend == "direct" and ch.direct.charts) else ""}))
+        elif self.site_type == "summary":
+            summ = self._summary(rows, now)
+            body = doc.get("body") or doc.get("summary")
+            pages.append(("index.html", {**common, "kind": "summary", "page": page, "root": "", "summary": summ, "writeup": body,
+                                         "links": getattr(self, "_summary_links", None) or []}))
+            data["summary"] = {"period": summ["period"], "metrics": [{k: m[k] for k in ("label", "value", "previous", "change")} for m in summ["metrics"]]}
         elif self.site_type == "workbook":
             cfg, frame = self._workbook(rows)
             pages.append(("index.html", {**common, "kind": "workbook", "page": page, "root": "", "workbook": cfg, "workbook_js": WORKBOOK_JS}))
@@ -1164,6 +1238,20 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
     def write(self, rows: Any = None, content: Any = None, now: Optional[_dt.datetime] = None) -> Dict[str, Any]:
         """Render and write every file; returns {output_dir, index_path, files, pages}. Usable without Dagster."""
         os.makedirs(self.output_dir, exist_ok=True)
+        if self.site_type == "pages":
+            files, n = [], 0
+            for here, comp in self._page_components():
+                got = comp.write(rows, content, now)
+                files += [(here + "/" + f) if here else f for f in got["files"]]
+                n += got["pages"]
+            if not any(pg.path.strip("/") == "" for pg in self.pages):  # no home page: send / to the first page
+                first = self.pages[0].path.strip("/") + "/"
+                with open(os.path.join(self.output_dir, "index.html"), "w", encoding="utf-8") as f:
+                    f.write(f'<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url={_html.escape(first)}">'
+                            f'<a href="{_html.escape(first)}">{_html.escape(self.pages[0].label)}</a>\n')
+                files.append("index.html")
+            return {"output_dir": os.path.abspath(self.output_dir), "index_path": os.path.abspath(os.path.join(self.output_dir, "index.html")),
+                    "files": files, "pages": n, "snapshot": folder_snapshot(self.output_dir)}
         archive_path = os.path.join(self.output_dir, "posts.json")
         archive = None
         if self.site_type == "blog" and self.keep_posts and os.path.isfile(archive_path):
@@ -1297,6 +1385,157 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         if lv.dialect == "postgres":  # the others need nothing beyond Node's fetch and crypto
             files["package.json"] = json.dumps({"name": "static-site-dashboard", "private": True, "dependencies": {"pg": "^8.13.0"}}, indent=2) + "\n"
         return files
+
+    def _page_components(self) -> List[Tuple[str, "StaticSiteComponent"]]:
+        """site_type pages: one StaticSiteComponent per page (same rows, style and site name), with the nav filled in."""
+        import posixpath
+        pages = self.pages or []
+        base = self.model_dump(exclude_none=True, exclude={"pages", "dashboard", "workbook", "summary", "page_title", "intro", "columns", "nav"})
+        wb = next((pg.path.strip("/") for pg in pages if pg.site_type == "workbook"), None)
+
+        def rel(frm: str, to: str) -> str:
+            r = posixpath.relpath(to or ".", frm or ".")
+            return "./" if r == "." else r + "/"
+        out = []
+        for pg in pages:
+            here = pg.path.strip("/")
+            nav = [{"label": o.label, "href": rel(here, o.path.strip("/")), "active": o is pg} for o in pages] + \
+                [n.model_dump() for n in (self.nav or [])]
+            attrs = dict(base, site_type=pg.site_type, output_dir=os.path.join(self.output_dir, *here.split("/")) if here else self.output_dir,
+                         page_title=pg.page_title or pg.label, intro=pg.intro, nav=nav)
+            if pg.columns:
+                attrs["columns"] = pg.columns
+            for key in ("summary", "dashboard", "workbook"):
+                cfg = getattr(pg, key)
+                if cfg is not None:
+                    attrs[key] = cfg.model_dump(exclude_none=True)
+            if pg.site_type == "dashboard" and wb is not None and attrs.get("dashboard") is not None:
+                attrs["dashboard"].setdefault("workbook_url", rel(here, wb))
+            if pg.site_type == "summary":
+                attrs["_links"] = [{"label": o.label, "href": rel(here, o.path.strip("/")), "description": o.description, "kind": o.site_type}
+                                   for o in pages if o is not pg]
+            links = attrs.pop("_links", None)
+            comp = type(self).model_validate(attrs)
+            object.__setattr__(comp, "_summary_links", links)
+            out.append((here, comp))
+        return out
+
+    def _summary(self, rows: Any, now: _dt.datetime) -> Dict[str, Any]:
+        """Headline numbers for this period vs the one before, sparklines over the last 8 periods, ranked lists and highlights."""
+        import pandas as pd
+        sm = self.summary
+        df = rows if isinstance(rows, pd.DataFrame) else pd.DataFrame(_records(rows))
+        cols = set(df.columns)
+        refs = [sm.time_column] + [c for m in sm.metrics for c in ([m.value] if m.value else []) + list(m.where or {})] + \
+            [c for t in sm.tops or [] for c in [t.by] + ([t.value] if t.value else []) + list(t.where or {})]
+        missing = sorted(set(refs) - cols)
+        if missing:
+            raise ValueError(f"summary: {missing} aren't columns; columns are {sorted(map(str, cols))}")
+        t = pd.to_datetime(df[sm.time_column], errors="coerce", utc=True)
+        days = {"day": 1, "week": 7, "month": 30, "quarter": 90}[sm.period]
+        span = pd.Timedelta(days=days)
+        end = pd.Timestamp(now).tz_convert("UTC") if pd.Timestamp(now).tzinfo else pd.Timestamp(now, tz="UTC")
+        if sm.anchor == "latest" and t.notna().any():
+            end = t.max() + pd.Timedelta(microseconds=1)
+
+        def pick(where):
+            mask = pd.Series(True, index=df.index)
+            for c, v in (where or {}).items():
+                mask &= df[c].isin(v if isinstance(v, list) else [v])
+            return mask
+
+        def agg(frame, value, how):
+            if how == "count":
+                return float(len(frame))
+            sr = frame[value]
+            if how == "count_distinct":
+                return float(sr.nunique())
+            sr = pd.to_numeric(sr, errors="coerce").dropna()
+            if sr.empty:
+                return None
+            return float({"sum": sr.sum, "avg": sr.mean, "min": sr.min, "max": sr.max}[how]())
+
+        def window(k):  # rows in the k-th period back (0 = current)
+            hi, lo = end - span * k, end - span * (k + 1)
+            return (t >= lo) & (t < hi)
+
+        def fmt(v, kind):
+            if v is None:
+                return "–"
+            if kind == "percent":
+                return f"{v * 100:.1f}%"
+            if kind == "duration":
+                v = int(round(v))
+                h, m, sec = v // 3600, v % 3600 // 60, v % 60
+                return f"{h}h {m}m" if h else f"{m}m {sec}s" if m else f"{sec}s"
+            if kind == "currency":
+                return f"${v:,.2f}" if abs(v) < 1000 else f"${v:,.0f}"
+            if kind == "compact":
+                for div, suf in ((1e9, "B"), (1e6, "M"), (1e3, "k")):
+                    if abs(v) >= div:
+                        return f"{v / div:.1f}{suf}"
+            return f"{v:,.0f}" if float(v).is_integer() or abs(v) >= 100 else f"{v:,.2f}"
+
+        def spark(vals):
+            pts = [v for v in vals if v is not None]
+            if len(pts) < 2:
+                return ""
+            lo, hi = min(pts), max(pts)
+            w, h, n = 120, 30, len(vals)
+            xy = [(i * w / (n - 1), h - 3 - ((v - lo) / (hi - lo) * (h - 6) if hi > lo else (h - 6) / 2)) for i, v in enumerate(vals) if v is not None]
+            line = " ".join(f"{x:.1f},{y:.1f}" for x, y in xy)
+            return (f'<svg viewBox="0 0 {w} {h}" width="{w}" height="{h}" class="spk"><polyline points="{line}" fill="none" stroke="currentColor" '
+                    f'stroke-width="1.8" stroke-linejoin="round"/><circle cx="{xy[-1][0]:.1f}" cy="{xy[-1][1]:.1f}" r="2.6" fill="currentColor"/></svg>')
+
+        names = {"day": "day", "week": "7 days", "month": "30 days", "quarter": "90 days"}[sm.period]
+        metrics, highlights = [], []
+        for m in sm.metrics:
+            base = pick(m.where)
+            series = [agg(df[base & window(k)], m.value, m.agg) for k in range(7, -1, -1)]
+            cur, prev = series[-1], series[-2]
+            change = None if cur is None or prev in (None, 0) else (cur - prev) / abs(prev)
+            if m.format == "percent" and cur is not None and prev is not None:
+                diff = (cur - prev) * 100
+                delta = f"{'+' if diff >= 0 else '−'}{abs(diff):.1f} pts"
+            elif change is not None:
+                delta = f"{'+' if change >= 0 else '−'}{abs(change) * 100:.0f}%"
+            else:
+                delta = "new" if cur and not prev else ""
+            moved = cur is not None and prev is not None and cur != prev and not (change is not None and abs(change) < 0.005)
+            if not moved and delta and m.format != "percent" and change is not None:
+                delta = "±0%"
+            tone = "flat" if not moved or m.good == "none" else ("good" if (cur > prev) == (m.good == "up") else "bad")
+            metrics.append({"label": m.label, "value": cur, "previous": prev, "change": change, "text": fmt(cur, m.format),
+                            "prev_text": fmt(prev, m.format), "delta": delta, "tone": tone, "up": bool(moved and cur > prev), "spark": spark(series)})
+            big = change is not None and abs(change) >= 0.1 or (m.format == "percent" and moved and cur is not None and abs(cur - prev) >= 0.02)
+            if big:
+                highlights.append((abs(change or 0) + (1 if tone == "bad" else 0),
+                                   f"{m.label} {'rose' if cur > prev else 'fell'} from {fmt(prev, m.format)} to {fmt(cur, m.format)}."))
+        tops = []
+        for tp in sm.tops or []:
+            base = pick(tp.where)
+            def ranked(k):
+                fr = df[base & window(k)]
+                if fr.empty:
+                    return {}
+                g = fr.groupby(fr[tp.by].astype(str), dropna=True)
+                vals = g.size() if tp.agg == "count" else (g[tp.value].nunique() if tp.agg == "count_distinct" else
+                                                           getattr(g[tp.value].apply(lambda x: pd.to_numeric(x, errors="coerce")), {"sum": "sum", "avg": "mean", "min": "min", "max": "max"}[tp.agg])())
+                return {k2: float(v) for k2, v in vals.items() if v == v}
+            cur, prev = ranked(0), ranked(1)
+            order = sorted(cur, key=lambda k2: -cur[k2])[: tp.limit]
+            prev_rank = {k2: i for i, k2 in enumerate(sorted(prev, key=lambda k2: -prev[k2]))}
+            rows_ = []
+            for i, k2 in enumerate(order):
+                pv = prev.get(k2)
+                rows_.append({"name": k2, "text": fmt(cur[k2], tp.format), "prev_text": fmt(pv, tp.format) if pv is not None else "–",
+                              "move": "new" if k2 not in prev_rank else ("up" if prev_rank[k2] > i else "down" if prev_rank[k2] < i else "")})
+                if k2 not in prev_rank and len(prev):
+                    highlights.append((0.5, f"{k2} is new in “{tp.title}”."))
+            tops.append({"title": tp.title, "rows": rows_})
+        highlights = [h for _, h in sorted(highlights, key=lambda x: -x[0])][:4]
+        return {"period": f"Last {names} vs the {names} before", "end": end.strftime("%b %d, %Y %H:%M UTC"), "metrics": metrics,
+                "tops": tops, "highlights": highlights}
 
     def _workbook(self, rows: Any) -> Tuple[Dict[str, Any], Any]:
         """(config for the page, the DataFrame written to data.parquet). Times become naive UTC; lists and dicts become JSON text."""
@@ -1473,7 +1712,7 @@ img{max-width:100%;height:auto;display:block}
 .nav .wrap{display:flex;align-items:center;gap:18px;height:60px}
 .brand{display:flex;align-items:center;gap:10px;font-weight:750;color:var(--text);letter-spacing:-.01em;font-size:17px}
 .brand img{height:26px;width:auto}.brand:hover{text-decoration:none}
-.nav .links{margin-left:auto;display:flex;gap:18px;align-items:center;font-size:14.5px}.nav .links a{color:var(--muted)}.nav .links a:hover{color:var(--text);text-decoration:none}
+.nav .links{margin-left:auto;display:flex;gap:18px;align-items:center;font-size:14.5px}.nav .links a{color:var(--muted)}.nav .links a:hover{color:var(--text);text-decoration:none}.nav .links a.on{color:var(--text);font-weight:600;box-shadow:inset 0 -2px 0 var(--accent);padding-bottom:3px}
 .theme-btn{background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:999px;padding:4px 11px;font:inherit;font-size:13px;cursor:pointer}
 .page-head{padding:56px 0 28px}.eyebrow{color:var(--accent);font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;margin-bottom:10px}
 h1{font-size:clamp(30px,4.2vw,46px);line-height:1.1;letter-spacing:-.025em;margin:0 0 12px;font-weight:780}
@@ -1540,6 +1779,19 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 .plist{max-height:560px;overflow:auto;display:flex;flex-direction:column;gap:10px}.pitem{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px 14px;cursor:pointer}
 .pitem:hover{border-color:var(--accent)}.pitem h3{font-size:15.5px;margin:0 0 3px}.pitem p{margin:0;font-size:13.5px;color:var(--muted)}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--accent);margin-right:6px}
+.sumwrap{max-width:1100px;padding-bottom:50px}.sumper{color:var(--muted);font-size:13.5px;margin-top:4px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin:8px 0 22px}
+.kpi{border:1px solid var(--border);border-radius:14px;padding:16px 18px;background:var(--card,var(--bg))}.kpi .kl{color:var(--muted);font-size:13px}
+.kpi .kv{font-size:32px;font-weight:700;letter-spacing:-.02em;margin:4px 0 6px}.kpi .kd{display:flex;gap:8px;align-items:center;font-size:12.5px}
+.kpi .chip{border-radius:999px;padding:2px 8px;background:var(--border)}.kpi.tone-good .chip{background:#dcf5e3;color:#17803d}.kpi.tone-bad .chip{background:#fde2e1;color:#b42318}
+.kpi .kp{color:var(--muted)}.kpi .ks{margin-top:8px;color:var(--accent)}.kpi.tone-bad .ks{color:#d64545}.kpi.tone-good .ks{color:#22a052}
+.sumtext{border:1px solid var(--border);border-radius:14px;padding:6px 22px 14px;margin-bottom:22px;background:var(--card,var(--bg))}.sumtext h2{font-size:17px}.sumtext .hl li{margin:4px 0}
+.tops{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin-bottom:22px}.topcard{border:1px solid var(--border);border-radius:14px;padding:4px 18px 12px;background:var(--card,var(--bg))}
+.topcard h3{font-size:15px}.topcard table{width:100%;border-collapse:collapse;font-size:14px}.topcard td{padding:6px 4px;border-top:1px solid var(--border)}.topcard .tn{color:var(--muted);width:22px}
+.topcard .tv{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}.topcard .tp{text-align:right;color:var(--muted);font-size:12px;white-space:nowrap;width:90px}
+.topcard .tag{font-size:10.5px;border-radius:4px;padding:1px 5px;background:color-mix(in srgb,var(--accent) 15%,transparent);color:var(--accent)}.mv.up{color:#17803d}.mv.down{color:#b42318}
+.golinks{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}.golink{display:block;border:1px solid var(--border);border-radius:14px;padding:16px 18px;color:var(--text);background:var(--card,var(--bg))}
+.golink:hover{border-color:var(--accent);text-decoration:none}.golink b{display:block;color:var(--accent);font-size:16px}.golink span{display:block;color:var(--muted);font-size:13.5px;margin-top:4px}
 .dashwrap{max-width:1440px;margin:0 auto;padding:0 22px 50px}.dashwrap .page-head{padding:34px 0 14px}
 .dfilters{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:12px;margin-bottom:10px;font-size:13.5px}
 .dfilter{display:inline-flex;gap:6px;align-items:center}.dflabel{color:var(--muted);font-weight:600}
@@ -1548,7 +1800,7 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 .ddrop{position:relative}.ddrop summary{list-style:none;cursor:pointer;padding:4px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);min-width:90px}.ddrop summary::-webkit-details-marker{display:none}
 .ddrop summary::after{content:" \25BE";color:var(--muted)}.ddpanel{position:absolute;z-index:20;top:calc(100% + 4px);left:0;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:8px;width:260px;box-shadow:0 8px 24px rgba(0,0,0,.12)}
 .ddpanel input{width:100%!important;margin-bottom:6px}.ddlist{max-height:260px;overflow:auto}.ddopt{display:flex;gap:6px;align-items:center;padding:2px 4px;border-radius:6px;cursor:pointer;font-size:13px;overflow-wrap:anywhere}.ddopt:hover{background:var(--surface)}
-.dbtn{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:3px 10px;cursor:pointer;font:inherit;font-size:13px}.dbtn:hover{border-color:var(--accent)}
+.dbtn{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:3px 10px;cursor:pointer;font:inherit;font-size:13px}.dbtn:hover{border-color:var(--accent)}a.dbtn{text-decoration:none;display:inline-block}
 .dcount{color:var(--muted);margin-left:auto}.dchips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}.dchips:empty{display:none}
 .dchip{background:var(--accent);color:#fff;border:0;border-radius:999px;padding:3px 12px;font:inherit;font-size:13px;cursor:pointer}
 .dgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}.dtile{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;min-width:0}
@@ -1613,7 +1865,7 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 {% if preview_banner %}<div class="preview-banner">{{ preview_banner }}</div>{% endif %}
 <header class="nav"><div class="wrap">
   <a class="brand" href="{{ r }}index.html">{% if site.logo_url %}<img src="{{ site.logo_url }}" alt="">{% endif %}{{ site.title }}</a>
-  <nav class="links">{% for n in site.nav or [] %}<a href="{{ n.href }}">{{ n.label }}</a>{% endfor %}
+  <nav class="links">{% for n in site.nav or [] %}<a href="{{ n.href }}"{% if n.active %} class="on" aria-current="page"{% endif %}>{{ n.label }}</a>{% endfor %}
   {% if theme_toggle %}<button class="theme-btn" type="button" id="theme-btn" aria-label="Switch light or dark mode">&#9680;</button>{% endif %}</nav>
 </div></header>
 <main>
@@ -1726,6 +1978,34 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
     <div class="plist">{% for p in points %}<div class="pitem" data-i="{{ loop.index0 }}"><h3><span class="dot" style="background:{{ p.color or 'var(--accent)' }}"></span>{{ p.title }}</h3>{% if p.subtitle %}<p>{{ p.subtitle }}</p>{% endif %}</div>{% endfor %}</div>
   </div>
   <script type="application/json" id="points">{{ points|json }}</script>
+</div>
+{% elif kind == "summary" %}
+<div class="wrap sumwrap">
+  <div class="page-head">{% if site.tagline %}<div class="eyebrow">{{ site.tagline }}</div>{% endif %}<h1>{{ page.title or site.title }}</h1>
+    <div class="sumper">{{ summary.period }} · to {{ summary.end }}</div>{% if intro %}<div class="lede">{{ intro|rich }}</div>{% endif %}</div>
+  <div class="kpis">
+  {% for m in summary.metrics %}
+    <div class="kpi tone-{{ m.tone }}"><div class="kl">{{ m.label }}</div><div class="kv">{{ m.text }}</div>
+      <div class="kd">{% if m.delta %}<span class="chip">{{ "▲" if m.up else ("▼" if m.tone != "flat" else "") }} {{ m.delta }}</span>{% endif %}<span class="kp">was {{ m.prev_text }}</span></div>
+      <div class="ks">{{ m.spark|safe }}</div></div>
+  {% endfor %}
+  </div>
+  {% if summary.highlights or writeup %}
+  <div class="sumtext">
+    {% if summary.highlights %}<h2>What changed</h2><ul class="hl">{% for h in summary.highlights %}<li>{{ h }}</li>{% endfor %}</ul>{% endif %}
+    {% if writeup %}<div class="prose">{{ writeup|rich }}</div>{% endif %}
+  </div>
+  {% endif %}
+  {% if summary.tops %}
+  <div class="tops">
+  {% for tp in summary.tops %}
+    <div class="topcard"><h3>{{ tp.title }}</h3>{% if tp.rows %}<table>{% for r in tp.rows %}<tr><td class="tn">{{ loop.index }}</td><td>{{ r.name }}{% if r.move == "new" %} <span class="tag">new</span>{% elif r.move %} <span class="mv {{ r.move }}">{{ "↑" if r.move == "up" else "↓" }}</span>{% endif %}</td><td class="tv">{{ r.text }}</td><td class="tp">was {{ r.prev_text }}</td></tr>{% endfor %}</table>{% else %}<p class="muted">Nothing in this period.</p>{% endif %}</div>
+  {% endfor %}
+  </div>
+  {% endif %}
+  {% if links %}
+  <div class="golinks">{% for l in links %}<a class="golink" href="{{ l.href }}"><b>{{ l.label }} →</b>{% if l.description %}<span>{{ l.description }}</span>{% endif %}</a>{% endfor %}</div>
+  {% endif %}
 </div>
 {% elif kind == "workbook" %}
 <div class="dashwrap wbwrap">
@@ -2482,6 +2762,18 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
     var qs = p.toString();
     history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
   }
+  // A link into the workbook page (site_type pages / dashboard.workbook_url) that opens the rows these filters (and a
+  // tile's where) select. The workbook reads its view from #v=<base64 JSON>; q holds its filters.
+  function workbookHref(where) {
+    var q = {};
+    Object.keys(S.f).forEach(function (c) { if (S.f[c] && S.f[c].length) q[c] = {v: S.f[c].map(function (v) { return v === "(empty)" ? null : v; })}; });
+    Object.keys(S.q).forEach(function (c) { if (S.q[c]) q[c] = {s: S.q[c]}; });
+    Object.keys(S.r).forEach(function (c) { var r = S.r[c]; if (r && (r[0] != null || r[1] != null)) q[c] = {lo: r[0] == null ? "" : r[0], hi: r[1] == null ? "" : r[1]}; });
+    if (C.time_column && (S.from || S.to)) q[C.time_column] = {from: S.from || "", to: S.to || ""};
+    Object.keys(where || {}).forEach(function (c) { var v = where[c]; q[c] = {v: (Array.isArray(v) ? v : [v]).map(function (x) { return x == null ? null : String(x); })}; });
+    var v = btoa(unescape(encodeURIComponent(JSON.stringify({q: q})))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    return String(C.workbook_url).replace(/#.*$/, "") + "#v=" + v;
+  }
   function presetFrom(preset) {
     var m = /^(\d+)([dwmy])$/.exec(preset || ""); if (!m) return "";
     var d = new Date(), n = Number(m[1]);
@@ -2714,6 +3006,11 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
       }
       bar.appendChild(lab);
     });
+    if (C.workbook_url) {  // the same rows in the workbook, with these filters applied there
+      var wbl = el("a", "dbtn dwb", "Open in workbook ↗"); wbl.href = C.workbook_url;
+      wbl.addEventListener("click", function () { wbl.href = workbookHref(); });
+      bar.appendChild(wbl);
+    }
     var reset = el("button", "dbtn", "Reset"); reset.type = "button";
     reset.addEventListener("click", function () { S = {f: {}, q: {}, r: {}, from: C.default_range ? presetFrom(C.default_range) : "", to: "", tiles: {}, tab: S.tab}; tiles.forEach(function (t) { t.rebuild(); }); refresh(); });
     var count = el("span", "dcount"); bar.appendChild(reset); bar.appendChild(count);
@@ -2930,6 +3227,11 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
       }
       var csv = el("button", "dbtn", "CSV"), png = el("button", "dbtn", "PNG"), undo = el("button", "dbtn", "Reset tile");
       csv.type = png.type = undo.type = "button"; ctl.appendChild(csv); ctl.appendChild(png); ctl.appendChild(undo);
+      if (C.workbook_url) {
+        var wbt = el("a", "dbtn", "Rows in workbook ↗"); wbt.href = C.workbook_url; wbt.title = "Open the rows behind this tile in the workbook";
+        wbt.addEventListener("click", function () { wbt.href = workbookHref(spec(i).where); });
+        ctl.appendChild(wbt);
+      }
       csv.addEventListener("click", function () { if (last) download(fileName(spec(i), "csv"), URL.createObjectURL(new Blob([csvOf(last.head, last.rows)], {type: "text/csv"}))); });
       png.addEventListener("click", function () {
         var bg = getComputedStyle(box).backgroundColor || "#fff";

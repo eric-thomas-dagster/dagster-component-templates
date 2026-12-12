@@ -80,7 +80,8 @@
         "parquet",
         "csv",
         "json",
-        "avro"
+        "avro",
+        "newline_delimited_json"
       ],
       "ui:widget": "select"
     },

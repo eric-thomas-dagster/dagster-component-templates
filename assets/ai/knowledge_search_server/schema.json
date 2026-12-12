@@ -33,7 +33,9 @@
         "pinecone",
         "qdrant",
         "faiss",
-        "s3vectors"
+        "s3vectors",
+        "lancedb",
+        "pgvector"
       ],
       "label": "Provider",
       "description": "Vector store the knowledge base lives in.",

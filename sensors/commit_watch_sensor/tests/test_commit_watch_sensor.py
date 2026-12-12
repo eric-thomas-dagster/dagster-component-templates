@@ -305,3 +305,36 @@ def test_wait_for_check_waits_on_github_errors(monkeypatch):
     monkeypatch.setattr(requests, "get", fake_get)
     ctx = dg.build_sensor_context(cursor="old")
     assert isinstance(sensor_fn(ctx), dg.SkipReason) and ctx.cursor == "old"
+
+
+@pytest.mark.parametrize("job,fires", [
+    ({"name": "Deploy", "status": "completed", "conclusion": "success", "started_at": "1"}, True),
+    ({"name": "Deploy", "status": "in_progress", "started_at": "1"}, False),
+    ({"name": "Other", "status": "completed", "conclusion": "success", "started_at": "1"}, False),
+])
+def test_wait_for_check_falls_back_to_the_actions_api_when_checks_are_forbidden(monkeypatch, job, fires):
+    import requests
+
+    sensor_fn = _get_sensor_fn(_build_component(wait_for_check="Deploy"))
+    seen = []
+
+    class _Forbidden:
+        status_code = 403
+
+        def raise_for_status(self):
+            raise requests.HTTPError("403")
+
+    def fake_get(url, headers=None, timeout=None, params=None):
+        seen.append((url, params))
+        if url.endswith("/check-runs"):
+            return _Forbidden()
+        if url.endswith("/actions/runs"):
+            return _fake_json({"workflow_runs": [{"id": 42}]})
+        if url.endswith("/actions/runs/42/jobs"):
+            return _fake_json({"jobs": [job]})
+        return _fake_commit_response("new")
+
+    monkeypatch.setattr(requests, "get", fake_get)
+    ctx = dg.build_sensor_context(cursor="old")
+    assert isinstance(sensor_fn(ctx), dg.RunRequest) == fires
+    assert ("https://api.github.com/repos/my-org/my-repo/actions/runs", {"head_sha": "new", "per_page": 20}) in seen

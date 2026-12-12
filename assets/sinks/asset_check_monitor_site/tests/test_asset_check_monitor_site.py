@@ -492,3 +492,11 @@ def test_expected_band_rule(mod, tmp_path):
     assert got["win"]["n"] == 3 and got["win"]["mean"] == 11  # only the window before the point, not the 1000
     assert got["zero"]["lo"] == 0  # never below zero for values that never were
     assert got["v"] == ["low", "ok", None]
+
+
+def test_loads_from_yaml_as_dg_resolves_it(mod, tmp_path):
+    # dg builds a YAML model of the component; nested models can't carry ge/le constraints there (only Python construction
+    # did, which is why the other tests missed it once).
+    mod.AssetCheckMonitorSiteComponent.model()
+    with pytest.raises(Exception, match="expected_band"):
+        _site(mod, tmp_path, expected_band={"window": 1})

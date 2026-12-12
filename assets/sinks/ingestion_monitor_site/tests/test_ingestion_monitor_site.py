@@ -521,3 +521,11 @@ def test_expected_band_can_be_turned_off(mod, tmp_path):
     cfg = json.loads((tmp_path / "site" / "api" / "_config.json").read_text(encoding="utf-8"))
     assert cfg["band"] is None and '"band": null' in (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
     assert out["files"]
+
+
+def test_loads_from_yaml_as_dg_resolves_it(mod, tmp_path):
+    # dg builds a YAML model of the component; nested models can't carry ge/le constraints there (only Python construction
+    # did, which is why the other tests missed it once).
+    mod.IngestionMonitorSiteComponent.model()
+    with pytest.raises(Exception, match="expected_band"):
+        _site(mod, tmp_path, expected_band={"window": 1})

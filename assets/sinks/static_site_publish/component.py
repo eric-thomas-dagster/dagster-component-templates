@@ -444,14 +444,16 @@ class VercelSignIn(dg.Model):
 
 
 SIGNIN_COOKIE = "__Host-signin"
-SIGNIN_FILES = ("middleware.js", "api/auth/_lib.js", "api/auth/login.js", "api/auth/callback.js", "api/auth/logout.js")
+SIGNIN_FILES = ("middleware.js", "api/auth/_lib.js", "api/auth/login.js", "api/auth/callback.js", "api/auth/logout.js",
+                "api/auth/privacy.js")
 
 
 def signin_files(cfg: Dict[str, Any]) -> Dict[str, str]:
     """The files vercel_signin adds to a deployment: a routing middleware that gates every path, and three functions."""
     blob = json.dumps(cfg)
     return {"middleware.js": SIGNIN_MIDDLEWARE_JS.replace("__CFG__", blob), "api/auth/_lib.js": SIGNIN_LIB_JS.replace("__CFG__", blob),
-            "api/auth/login.js": SIGNIN_LOGIN_JS, "api/auth/callback.js": SIGNIN_CALLBACK_JS, "api/auth/logout.js": SIGNIN_LOGOUT_JS}
+            "api/auth/login.js": SIGNIN_LOGIN_JS, "api/auth/callback.js": SIGNIN_CALLBACK_JS, "api/auth/logout.js": SIGNIN_LOGOUT_JS,
+            "api/auth/privacy.js": SIGNIN_PRIVACY_JS}
 
 
 SIGNIN_MIDDLEWARE_JS = r"""// middleware.js -- added by static_site_publish (vercel_signin). Runs before every request: no valid
@@ -672,6 +674,20 @@ const A = require("./_lib.js");
 module.exports = async (req, res) => {
   res.setHeader("set-cookie", A.setCookie(A.COOKIE, "", 0));
   A.page(res, 200, "Signed out", "You are signed out of this site.", ["Sign in again", "/api/auth/login"]);
+};
+"""
+
+SIGNIN_PRIVACY_JS = r"""// api/auth/privacy.js -- added by static_site_publish (vercel_signin). A public page saying what the sign-in keeps,
+// for the identity provider's consent screen (Google asks for a privacy policy URL before an app can go to production).
+const A = require("./_lib.js");
+
+module.exports = async (req, res) => {
+  A.page(res, 200, "Privacy",
+    `This is an internal site for ${A.who()}. Signing in with your identity provider is used only to check that your ` +
+    `verified email is allowed. The site keeps your email address in a signed, HttpOnly session cookie in your browser ` +
+    `for up to ${A.CFG.hours} hours, and nothing else from your account: no profile, contacts or files, and nothing is ` +
+    `shared or sold. If the site limits questions per day, it counts them against your email. Sign out at any time ` +
+    `at /api/auth/logout. Questions: contact the team that runs this site.`, ["Open the site", "/"]);
 };
 """
 
@@ -963,7 +979,7 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
         extra["package.json"] = (json.dumps(pkg, indent=2) + "\n").encode("utf-8")
         vj = read_json("vercel.json")
         if vj.get("functions"):
-            for fn in ("api/auth/login.js", "api/auth/callback.js", "api/auth/logout.js"):
+            for fn in ("api/auth/login.js", "api/auth/callback.js", "api/auth/logout.js", "api/auth/privacy.js"):
                 vj["functions"].setdefault(fn, {"maxDuration": 15})
             extra["vercel.json"] = (json.dumps(vj, indent=2) + "\n").encode("utf-8")
         return extra

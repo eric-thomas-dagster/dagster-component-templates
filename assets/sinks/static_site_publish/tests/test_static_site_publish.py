@@ -512,6 +512,9 @@ function res() { const r = { headers: {}, statusCode: 200, body: "" };
   const forged = token.slice(0, -2) + (token.endsWith("A") ? "BB" : "AA");
   out.mw_forged = (await mw(req("/", "__Host-signin=" + encodeURIComponent(forged)))).status;
   out.mw_auth_public = (await mw(req("/api/auth/login"))).next === true;
+  out.mw_privacy_public = (await mw(req("/api/auth/privacy"))).next === true;
+  const pv = res(); await require(path.join(dir, "api/auth/privacy.js"))({ url: "/api/auth/privacy", headers: {} }, pv);
+  out.privacy = [pv.statusCode, /@example\.com/.test(pv.body), /12 hours/.test(pv.body)];
   console.log(JSON.stringify(out));
 })().catch((e) => { console.error(e); process.exit(1); });
 """
@@ -530,7 +533,8 @@ def test_vercel_signin_flow_in_node(mod, tmp_path):
     assert out["login"] == [302, "https://idp/auth", "example.com", "https://mon.vercel.app/api/auth/callback"]
     assert out["ok"] == [302, "/checks?a=1", True]
     assert (out["other"], out["unverified"], out["badnonce"], out["badaud"], out["badstate"]) == (403, 403, 502, 502, 400)
-    assert out["mw_ok"] and out["mw_auth_public"]
+    assert out["mw_ok"] and out["mw_auth_public"] and out["mw_privacy_public"]
+    assert out["privacy"] == [200, True, True]
     assert out["mw_page"] == [302, "https://mon.vercel.app/api/auth/login?next=%2Fchecks"]
     assert out["mw_api"] == 401 and out["mw_forged"] == 302  # forged cookie: back to sign-in
 

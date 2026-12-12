@@ -25,6 +25,7 @@ from pydantic import Field, model_validator
 SNAPSHOT_MAX_BYTES = 20 * 1024 * 1024
 ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+SECRETISH = re.compile(r"(password|passwd|secret|token|api_?key|private_?key|access_?key|credentials?|client_secret|connection_string|dsn)$", re.I)
 DEFAULT_REGISTRY = "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main"
 
 
@@ -77,7 +78,15 @@ class NewPipelineConfig(dg.Model):
                                       "branches and open pull requests on repo (contents + pull requests: write).")
     branch_prefix: str = Field(default="new-pipeline/", description="Prefix of the branch each pull request is pushed to.")
     components: Optional[List[str]] = Field(default=None, description="Registry ids to offer (default: every component under "
-                                            "assets/ingestion/ in the registry).")
+                                            "assets/ingestion/ in the registry). Use it to allow only certain sources, e.g. "
+                                            "[stripe_ingestion, hubspot_ingestion, postgres_ingestion].")
+    destinations: Optional[List[str]] = Field(default=None, description="Destinations allowed (values of the components' "
+                                              "destination field, e.g. [snowflake]). Components that can't load into one of them "
+                                              "are not offered, and a single destination is picked for the user. Add none to also "
+                                              "allow no destination (the asset's output, stored by the IO manager). Default: any.")
+    defaults: Optional[Dict[str, Any]] = Field(default=None, description="Values the form starts with, for components that have "
+                                               "the field, e.g. {destination_credentials_env_var: SNOWFLAKE_URL, persist_only: true}. "
+                                               "The user can change them. Env var names only, never secrets.")
     registry_url: str = Field(default=DEFAULT_REGISTRY, description="Raw base URL of the component registry (its manifest.json and "
                               "each component's schema.json are read from here).")
     vendor: Optional[VendorConfig] = Field(default=None, description="Copy the component's files into the target repo in the same "
@@ -131,6 +140,14 @@ class IngestionMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                 raise ValueError(f"{name} must name an environment variable (letters, digits, _), not hold a secret: got {value[:4]}...")
         if self.new_pipeline and not REPO.match(self.new_pipeline.repo):
             raise ValueError("new_pipeline.repo must be owner/name")
+        np = self.new_pipeline
+        if np and np.destinations is not None and not [d for d in np.destinations if d]:
+            raise ValueError("new_pipeline.destinations must list at least one destination (or leave it out to allow any)")
+        for k, v in ((np and np.defaults) or {}).items():
+            if re.search(r"(_env_var|_env)$", k) and not (isinstance(v, str) and ENV_NAME.match(v)):
+                raise ValueError(f"new_pipeline.defaults.{k} must name an environment variable, not hold a secret")
+            if SECRETISH.search(k) and not re.search(r"(_env_var|_env|_env_vars)$", k):
+                raise ValueError(f"new_pipeline.defaults.{k} looks like a secret: give the component's *_env_var field instead")
         return self
 
     # ---- files -------------------------------------------------------------------------------------------------------
@@ -145,6 +162,7 @@ class IngestionMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             "new_pipeline": ({"repo": np.repo, "base_branch": np.base_branch, "defs_path": np.defs_path.strip("/"),
                               "github_token_env_var": np.github_token_env_var, "branch_prefix": np.branch_prefix,
                               "components": np.components, "registry_url": np.registry_url.rstrip("/"),
+                              "destinations": np.destinations, "defaults": np.defaults or {},
                               "vendor": (np.vendor.model_dump() if np.vendor else None), "agent": np.agent,
                               "anthropic_api_key_env_var": np.anthropic_api_key_env_var, "model": np.model} if np else None),
         }
@@ -637,6 +655,24 @@ async function components() {
     (!NP.components || !NP.components.length || NP.components.includes(c.id)));
 }
 
+// NP.destinations: the destinations allowed ("none" = no destination, the asset's output). Null: any.
+const DESTS = Array.isArray(NP.destinations) && NP.destinations.length ? NP.destinations.map(String) : null;
+const allowsNone = () => !DESTS || DESTS.includes("none");
+
+// The components the wizard offers: components(), less those that can't load into an allowed destination. That needs each
+// one's schema, so with destinations set the list reads them (a few at a time, cached).
+async function offered() {
+  const list = await components();
+  if (!DESTS) return list;
+  const out = [];
+  for (let i = 0; i < list.length; i += 24) {
+    const part = list.slice(i, i + 24);
+    const ok = await Promise.all(part.map((c) => rawSchema(c).then((s) => destinationsOf(s.attributes) !== null, () => false)));
+    part.forEach((c, j) => { if (ok[j]) out.push(c); });
+  }
+  return out;
+}
+
 async function component(id) {
   const c = (await components()).find((x) => x.id === id);
   if (!c) throw Object.assign(new Error(`${id} is not an ingestion component in the registry`), { status: 400 });
@@ -644,19 +680,45 @@ async function component(id) {
 }
 
 const schemaCache = new Map();
-async function schema(id) {
-  const c = await component(id);
-  const hit = schemaCache.get(id);
+async function rawSchema(c) {
+  const hit = schemaCache.get(c.id);
   if (hit && Date.now() - hit.at < 30 * 60 * 1000) return hit.data;
   const r = await fetch(`${NP.registry_url}/${c.path}/schema.json`);
-  if (!r.ok) throw new Error(`schema for ${id}: HTTP ${r.status}`);
+  if (!r.ok) throw new Error(`schema for ${c.id}: HTTP ${r.status}`);
   const s = await r.json();
   const attrs = s.attributes || (s.properties ? Object.fromEntries(Object.entries(s.properties).map(([k, v]) =>
     [k, Object.assign({ required: (s.required || []).includes(k) }, v)])) : {});
-  const data = { id, name: c.name, description: c.description, component_type: c.component_type, path: c.path,
+  const data = { id: c.id, name: c.name, description: c.description, component_type: c.component_type, path: c.path,
                  readme_url: c.readme_url, attributes: attrs, pip: (c.dependencies && c.dependencies.pip) || [] };
-  schemaCache.set(id, { at: Date.now(), data });
+  schemaCache.set(c.id, { at: Date.now(), data });
   return data;
+}
+
+// The allowed destinations a component can load into ([] = only "none"), or null when it can't meet NP.destinations.
+function destinationsOf(attrs) {
+  const spec = attrs.destination;
+  const own = spec && Array.isArray(spec.enum) ? spec.enum : null;
+  if (!DESTS) return own || [];
+  const ok = own ? own.filter((d) => DESTS.includes(d)) : [];
+  return ok.length || (allowsNone() && !(own && spec.required)) ? ok : null;
+}
+
+// A component's schema as the wizard uses it: its destination choices narrowed to NP.destinations (so validate() holds
+// the form to them), plus the values the form starts with (NP.defaults, and the destination when only one is allowed).
+async function schema(id) {
+  const base = await rawSchema(await component(id));
+  const dests = destinationsOf(base.attributes);
+  if (dests === null) throw Object.assign(new Error(`${id} can't load into ${DESTS.join(" or ")}, so it isn't offered here`), { status: 400 });
+  const attributes = Object.assign({}, base.attributes);
+  if (DESTS && attributes.destination) {
+    attributes.destination = Object.assign({}, attributes.destination, { enum: dests });
+    if (!allowsNone()) attributes.destination.required = true;
+    if (!dests.length) delete attributes.destination;
+  }
+  const defaults = {};
+  for (const [k, v] of Object.entries(NP.defaults || {})) if (attributes[k]) defaults[k] = v;
+  if (attributes.destination && dests.length === 1 && !allowsNone()) defaults.destination = dests[0];
+  return Object.assign({}, base, { attributes, defaults, allow_no_destination: allowsNone() });
 }
 
 const SECRETISH = /(password|passwd|secret|token|api_?key|private_?key|access_?key|credentials?|client_secret|connection_string|dsn)$/i;
@@ -788,7 +850,7 @@ function scheduleYaml(entry, attrs) {
   return `---\n# Runs it on a schedule (cron_schedule from the same registry).\ntype: ${type}\nattributes:${yaml(attrs, 2)}\n`;
 }
 
-module.exports = { CFG, NP, manifest, components, component, schema, validate, defsYaml, yaml, scalar, slug, className, isEnvField, SECRETISH,
+module.exports = { CFG, NP, manifest, components, offered, component, schema, DESTS, validate, defsYaml, yaml, scalar, slug, className, isEnvField, SECRETISH,
                    registryEntry, scheduleAttributes, scheduleYaml, TIME_PARTITIONS };
 """
 
@@ -803,9 +865,9 @@ module.exports = async function handler(req, res) {
   try {
     const id = String((req.query || {}).id || "");
     if (id) return D.send(res, 200, await R.schema(id));
-    const list = (await R.components()).map((c) => ({ id: c.id, name: c.name, description: c.description, tags: c.tags || [],
+    const list = (await R.offered()).map((c) => ({ id: c.id, name: c.name, description: c.description, tags: c.tags || [],
                                                       vendor: c.vendor || null, icon: c.icon || null }));
-    D.send(res, 200, { components: list, repo: R.NP.repo, base_branch: R.NP.base_branch, defs_path: R.NP.defs_path,
+    D.send(res, 200, { components: list, repo: R.NP.repo, base_branch: R.NP.base_branch, defs_path: R.NP.defs_path, destinations: R.DESTS,
                        agent: !!(R.NP.agent && process.env[R.NP.anthropic_api_key_env_var]) });
   } catch (e) {
     D.send(res, e.status || 502, { error: D.errMsg(e) });
@@ -1013,7 +1075,7 @@ const tokens = (s) => String(s || "").toLowerCase().split(/[^a-z0-9]+/).filter((
 
 async function search(query) {
   const want = tokens(query);
-  const scored = (await R.components()).map((c) => {
+  const scored = (await R.offered()).map((c) => {
     const hay = tokens([c.id, c.name, c.description, (c.tags || []).join(" "), c.vendor].join(" "));
     const idt = tokens(c.id);
     const score = want.reduce((s, w) => s + (idt.includes(w) ? 5 : 0) + hay.filter((h) => h === w || h.startsWith(w)).length, 0);
@@ -1046,7 +1108,7 @@ async function handle(body) {
   const used = [];
   for (let turn = 0; turn < MAX_TURNS; turn++) {
     const msg = await claude.beta.messages.create({
-      model: NP.model, max_tokens: 16000, system: SYSTEM, tools: TOOLS, tool_choice: { type: "auto" },
+      model: NP.model, max_tokens: 16000, system: SYSTEM + (R.DESTS ? `\nThis team only loads into: ${R.DESTS.map((d) => d === "none" ? "no destination (the asset's output)" : d).join(", ")}. Use one of those for destination.` : ""), tools: TOOLS, tool_choice: { type: "auto" },
       output_config: { effort: "low" }, messages,
       betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",  // a declined request is retried on a fallback model
     });
@@ -1058,7 +1120,7 @@ async function handle(body) {
       const p = final.input || {};
       if (!p.component_id) return [200, { proposal: null, notes: p.notes || "No ingestion component fits.", tools: used }];
       const sch = await R.schema(p.component_id);
-      const { attributes, errors } = R.validate(sch, p.attributes || {});
+      const { attributes, errors } = R.validate(sch, Object.assign({}, sch.defaults, p.attributes || {}));
       const cron = p.schedule && String(p.schedule.cron || "").trim().replace(/\s+/g, " ");
       const schedule = cron && /^[0-9*\/,\-]+( [0-9*\/,\-]+){4}$/.test(cron) ? { cron, timezone: String(p.schedule.timezone || "").slice(0, 64) } : null;
       return [200, { proposal: { component_id: sch.id, folder: R.slug(p.folder) || R.slug(sch.id), attributes, env_vars: p.env_vars || [], schedule },
@@ -1529,6 +1591,10 @@ svg text{fill:var(--muted);font-size:11px}
     }
     var sch = F.id ? S.schema[F.id] : null;
     if (sch && sch.loading) return;
+    if (sch && !sch.error && F.defaulted !== F.id) {  // the values this site starts every form with (new_pipeline.defaults)
+      F.defaulted = F.id;
+      Object.keys(sch.defaults || {}).forEach(function (n) { if (F.values[n] === undefined || F.values[n] === "") F.values[n] = sch.defaults[n]; });
+    }
     var key = STEPS[F.step][0];
     var h = "<h1>New pipeline</h1><p class='sub'>Builds a <span class='mono'>defs.yaml</span> from a registry ingestion component and opens a pull request on <b>" +
       esc(np.repo) + "</b> (into <b>" + esc(np.base_branch) + "</b>). Nothing runs until it's merged and deployed.</p>";
@@ -1559,6 +1625,7 @@ svg text{fill:var(--muted);font-size:11px}
       '<textarea id="prompt" placeholder="e.g. Pull Stripe charges and customers into our Postgres warehouse every morning">' + esc(F.prompt) + '</textarea><div style="margin:8px 0 18px"><button class="btn primary" id="ask"' + (F.busy ? " disabled" : "") + ">" + (F.busy === "agent" ? '<span class="spin"></span> Thinking…' : "Suggest a pipeline") + "</button></div>" +
       (F.notes ? '<div class="note">' + esc(F.notes) + "</div>" : "") + "<h2>Or pick a source</h2>";
     else h += "<h2>Pick a source</h2>";
+    if (C.destinations) h += '<div class="small muted" style="margin:-4px 0 8px">' + C.components.length + " source" + (C.components.length === 1 ? "" : "s") + " that load into " + C.destinations.map(function (d) { return d === "none" ? "the asset's output" : destName(d); }).join(" or ") + " (this site's choice).</div>";
     h += '<input type="search" id="cq" placeholder="Search ' + C.components.length + ' ingestion components (Stripe, Postgres, HubSpot…)" value="' + esc(F.q) + '" style="width:100%;margin-bottom:10px;min-width:0"><div class="srcgrid" id="picker"></div>';
     return h;
   }
@@ -1603,7 +1670,7 @@ svg text{fill:var(--muted);font-size:11px}
     if (!names.length) return h + "<p class='sub'>This component returns its data as the asset's output (your IO manager stores it). Nothing to set here.</p>";
     var dest = F.values.destination || "";
     if (A.destination && A.destination.enum) {
-      h += "<p class='sub'>Where the data lands.</p><div class='choices grid'>" + [["", "Asset output", "the IO manager stores it"]].concat(A.destination.enum.map(function (d) { return [d, destName(d), ""]; })).map(function (c) {
+      h += "<p class='sub'>Where the data lands." + (sch.allow_no_destination ? "" : " This site allows " + A.destination.enum.map(destName).join(", ") + ".") + "</p><div class='choices grid'>" + (sch.allow_no_destination ? [["", "Asset output", "the IO manager stores it"]] : []).concat(A.destination.enum.map(function (d) { return [d, destName(d), ""]; })).map(function (c) {
         return '<button class="choice' + (dest === c[0] ? " on" : "") + '" data-dest="' + esc(c[0]) + '"><b>' + esc(c[1]) + "</b>" + (c[2] ? '<span class="small muted">' + esc(c[2]) + "</span>" : "") + "</button>";
       }).join("") + "</div>";
     }

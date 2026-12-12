@@ -75,6 +75,13 @@ class NewCheckConfig(dg.Model):
                                            "uses dagster_community_components.EnhancedDataQualityChecks (the pip package).")
     database_resource_key: Optional[str] = Field(default=None, description="Offered as the default resource for checks that query a "
                                                  "table instead of loading the asset (e.g. duckdb, snowflake).")
+    checks: Optional[List[str]] = Field(default=None, description="Check types the wizard offers (default: all). Each is a wizard id "
+                                        "(row_count, not_null, unique, range, accepted_values, pattern, custom_sql, ...) or an "
+                                        "enhanced_data_quality_checks list name (null_check, range_check, ...), which offers every "
+                                        "wizard type built on it. See the README for the list.")
+    connections: Optional[List[str]] = Field(default=None, description="New-connection types the wizard can add for checks that "
+                                             "query a table: postgres, duckdb (default: both). [] adds none, so checks use only the "
+                                             "code location's own resources.")
 
 
 class NavLink(dg.Model):
@@ -122,6 +129,17 @@ class AssetCheckMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                 raise ValueError(f"new_check.repo must be owner/name, got {nc.repo!r}")
             if not ENV_NAME.match(nc.github_token_env_var):
                 raise ValueError("new_check.github_token_env_var must name an environment variable, not hold a token")
+            if nc.checks is not None:
+                known = {i for pair in CHECK_KINDS for i in pair}
+                bad = [c for c in nc.checks if c not in known]
+                if bad:
+                    raise ValueError(f"new_check.checks: unknown check type(s) {bad}; use one of {[i for i, _ in CHECK_KINDS]} "
+                                     f"or an enhanced_data_quality_checks list name")
+                if not nc.checks:
+                    raise ValueError("new_check.checks must list at least one check type (or leave it out to offer all)")
+            for c in nc.connections or []:
+                if c not in CONNECTION_TYPES:
+                    raise ValueError(f"new_check.connections: {c!r} is not one of {list(CONNECTION_TYPES)}")
         return self
 
     def config(self) -> Dict[str, Any]:
@@ -499,7 +517,7 @@ const KINDS = [
     build: (p) => ({ min_rows: p.min_rows, max_rows: p.max_rows }) },
   { id: "anomaly", key: "anomaly_detection", group: "Volume", label: "Volume anomaly", hint: "Flag a row count (or any metric) far from its recent history.",
     fields: [{ name: "metric", label: "Metric", type: "metric", required: true, default: "num_rows" },
-             { name: "method", label: "Method", type: "select", options: ["z_score", "iqr"], default: "z_score" },
+             { name: "method", label: "Method", type: "select", options: ["z_score", "iqr", "isolation_forest"], default: "z_score" },
              { name: "threshold", label: "Sensitivity", type: "number", default: 3, help: "Standard deviations (z-score) or IQR multiples; lower flags more." },
              { name: "history", label: "History", type: "integer", default: 10, suffix: "past evaluations" }],
     build: (p) => ({ metric: p.metric, method: p.method, threshold: p.threshold, history: p.history }) },
@@ -508,6 +526,17 @@ const KINDS = [
              { name: "max_delta", label: "Max change", type: "number", required: true, default: 50, suffix: "%" },
              { name: "history", label: "History", type: "integer", default: 10, suffix: "past evaluations" }],
     build: (p) => ({ metric: p.metric, max_delta: p.max_delta, history: p.history }) },
+  { id: "predicted_range", key: "predicted_range", group: "Volume", label: "Forecast range", hint: "Predict a metric from its history; fail when it lands outside the forecast.",
+    fields: [{ name: "metric", label: "Metric", type: "metric", required: true, default: "num_rows" },
+             { name: "method", label: "Forecast", type: "select", options: ["moving_average", "linear_regression", "exponential_smoothing", "arima"], default: "moving_average" },
+             { name: "confidence", label: "Confidence", type: "number", default: 0.95, help: "0 to 1; higher widens the range." },
+             { name: "history", label: "History", type: "integer", default: 10, suffix: "past evaluations" }],
+    build: (p) => ({ metric: p.metric, method: p.method, confidence: p.confidence, history: p.history }) },
+  { id: "distribution_change", key: "distribution_change", group: "Volume", label: "Distribution shift", hint: "A statistical test that a metric's distribution hasn't changed from its history.",
+    fields: [{ name: "metric", label: "Metric", type: "metric", required: true, default: "mean:<column>" },
+             { name: "method", label: "Test", type: "select", options: ["ks_test", "chi_square"], default: "ks_test" },
+             { name: "significance_level", label: "Significance", type: "number", default: 0.05 }],
+    build: (p) => ({ metric: p.metric, method: p.method, significance_level: p.significance_level }) },
   { id: "not_null", key: "null_check", group: "Values", label: "No nulls", hint: "Fail when any of these columns has a null.",
     fields: [{ name: "columns", label: "Columns", type: "columns", required: true }],
     build: (p) => ({ columns: p.columns }) },
@@ -534,9 +563,27 @@ const KINDS = [
     build: (p) => ({ column: p.column, preset: p.preset, regex_pattern: p.regex_pattern, match_percentage: p.match_percentage }) },
   { id: "distinct", key: "distinct_check", group: "Values", label: "Distinct values", hint: "How many different values a column may have.",
     fields: [{ name: "column", label: "Column", type: "column", required: true },
-             { name: "min_distinct_count", label: "At least", type: "integer" }, { name: "max_distinct_count", label: "At most", type: "integer" }],
-    check: (p) => (p.min_distinct_count == null && p.max_distinct_count == null ? "set at least or at most" : null),
-    build: (p) => ({ column: p.column, min_distinct_count: p.min_distinct_count, max_distinct_count: p.max_distinct_count }) },
+             { name: "min_distinct_count", label: "At least", type: "integer" }, { name: "max_distinct_count", label: "At most", type: "integer" },
+             { name: "min_distinct_pct", label: "…or at least", type: "number", suffix: "% of rows distinct" },
+             { name: "max_distinct_pct", label: "…at most", type: "number", suffix: "% of rows distinct" }],
+    check: (p) => (["min_distinct_count", "max_distinct_count", "min_distinct_pct", "max_distinct_pct"].every((n) => p[n] == null) ? "set at least one bound" : null),
+    build: (p) => ({ column: p.column, min_distinct_count: p.min_distinct_count, max_distinct_count: p.max_distinct_count,
+                     min_distinct_pct: p.min_distinct_pct, max_distinct_pct: p.max_distinct_pct }) },
+  { id: "unique_together", key: "uniqueness_check", group: "Values", label: "Unique together", hint: "A combination of columns must be unique (a composite key).",
+    fields: [{ name: "columns", label: "Columns", type: "columns", required: true },
+             { name: "max_duplicates", label: "Duplicates allowed", type: "integer", default: 0 }],
+    check: (p) => (p.columns.length < 2 ? "pick two or more columns (for one column use Unique)" : null),
+    build: (p) => ({ columns: [{ columns: p.columns, max_duplicates: p.max_duplicates }] }) },
+  { id: "near_target", key: "range_check", group: "Values", label: "Near a target", hint: "A numeric column within N% of a target value (or at least / at most it).",
+    fields: [{ name: "column", label: "Column", type: "column", required: true },
+             { name: "target_value", label: "Target", type: "number", required: true },
+             { name: "tolerance_pct", label: "Tolerance", type: "number", required: true, default: 10, suffix: "%" },
+             { name: "tolerance_check_type", label: "Bound", type: "select", options: ["equal_to", "geq_to", "leq_to"], default: "equal_to", help: "equal_to: both sides; geq_to: at least; leq_to: at most." }],
+    build: (p) => ({ columns: [{ column: p.column, target_value: p.target_value, tolerance_pct: p.tolerance_pct, tolerance_check_type: p.tolerance_check_type }] }) },
+  { id: "data_type", key: "data_type_check", group: "Values", label: "Data type", hint: "Values in a column must parse as integer, float, string, boolean or datetime.",
+    fields: [{ name: "column", label: "Column", type: "column", required: true },
+             { name: "expected_type", label: "Type", type: "select", options: ["integer", "float", "string", "boolean", "datetime"], default: "integer" }],
+    build: (p) => ({ columns: [{ column: p.column, expected_type: p.expected_type }] }) },
   { id: "metric_threshold", key: "static_threshold", group: "Values", label: "Metric threshold", hint: "Any metric (mean, sum, null %, distinct count…) inside fixed bounds.",
     fields: [{ name: "metric", label: "Metric", type: "metric", required: true, default: "null_pct:<column>" },
              { name: "min_value", label: "Minimum", type: "number" }, { name: "max_value", label: "Maximum", type: "number" }],
@@ -547,8 +594,56 @@ const KINDS = [
              { name: "comparison", label: "Result must be", type: "select", options: ["equals", "not_equals", "greater_than", "less_than", "greater_than_or_equal", "less_than_or_equal"], default: "equals" },
              { name: "expected_result", label: "Expected", type: "text", default: "0" }],
     build: (p) => ({ sql_query: p.sql_query, comparison: p.comparison, expected_result: isNaN(Number(p.expected_result)) ? p.expected_result : Number(p.expected_result) }) },
+  { id: "correlation", key: "correlation_check", group: "Statistics", label: "Correlation", hint: "Two numeric columns must stay correlated (or uncorrelated) within bounds.",
+    fields: [{ name: "column_x", label: "Column", type: "column", required: true },
+             { name: "column_y", label: "…and column", type: "column", required: true },
+             { name: "method", label: "Method", type: "select", options: ["pearson", "spearman", "kendall"], default: "pearson" },
+             { name: "min_correlation", label: "At least", type: "number", help: "-1 to 1" }, { name: "max_correlation", label: "At most", type: "number" }],
+    check: (p) => (p.min_correlation == null && p.max_correlation == null ? "set at least, at most or both" : null),
+    build: (p) => ({ column_x: p.column_x, column_y: p.column_y, method: p.method, min_correlation: p.min_correlation, max_correlation: p.max_correlation }) },
+  { id: "entropy", key: "entropy_analysis", group: "Statistics", label: "Entropy", hint: "How varied a column's values are (Shannon entropy): catch a column that collapses to one value.",
+    fields: [{ name: "column", label: "Column", type: "column", required: true },
+             { name: "min_entropy", label: "At least", type: "number", suffix: "bits" }, { name: "max_entropy", label: "At most", type: "number", suffix: "bits" }],
+    check: (p) => (p.min_entropy == null && p.max_entropy == null ? "set at least, at most or both" : null),
+    build: (p) => ({ column: p.column, min_entropy: p.min_entropy, max_entropy: p.max_entropy }) },
+  { id: "benford", key: "benford_law", group: "Statistics", label: "Benford's law", hint: "Leading digits of amounts should follow Benford's law; a common fraud and fabrication test.",
+    fields: [{ name: "column", label: "Column", type: "column", required: true },
+             { name: "digit_position", label: "Digits", type: "select", options: ["1", "2", "12"], default: "1", help: "1: first digit; 2: second; 12: first two." },
+             { name: "threshold", label: "Significance", type: "number", default: 0.05 },
+             { name: "min_samples", label: "Needs at least", type: "integer", default: 100, suffix: "rows" }],
+    build: (p) => ({ column: p.column, digit_position: Number(p.digit_position), threshold: p.threshold, min_samples: p.min_samples }) },
+  { id: "duration_anomaly", key: "duration_anomaly_check", group: "Runtime", label: "Slow run", hint: "Flag a materialization that took much longer (or shorter) than usual.", no_source: true,
+    fields: [{ name: "direction", label: "Flag", type: "select", options: ["slow_only", "fast_only", "both"], default: "slow_only" },
+             { name: "method", label: "Method", type: "select", options: ["z_score", "iqr"], default: "z_score" },
+             { name: "threshold", label: "Sensitivity", type: "number", default: 2, help: "Standard deviations (z-score) or IQR multiples." },
+             { name: "history", label: "Baseline", type: "integer", default: 20, suffix: "past runs" },
+             { name: "min_history", label: "Skip until", type: "integer", default: 3, suffix: "runs recorded" }],
+    build: (p) => ({ direction: p.direction, method: p.method, threshold: p.threshold, history: p.history, min_history: p.min_history }) },
+  { id: "cross_table", key: "cross_table_validation", group: "Custom", label: "Compare with a source table", hint: "Row counts, values or totals must match another table (e.g. the source it was loaded from).", database: true,
+    fields: [{ name: "source_table", label: "Other table", type: "text", required: true, placeholder: "raw.orders" },
+             { name: "source_database", label: "Its resource", type: "text", help: "Resource key of the other table's database; empty: the same one." },
+             { name: "join_columns", label: "Join on", type: "list", required: true },
+             { name: "validation_type", label: "Compare", type: "select", options: ["row_count", "column_values", "aggregate"], default: "row_count" },
+             { name: "aggregate_column", label: "Aggregate column", type: "text", help: "For aggregate: the column to total." },
+             { name: "aggregate_function", label: "Aggregate", type: "select", options: ["sum", "avg", "min", "max", "count"], default: "sum" }],
+    check: (p) => (p.validation_type === "aggregate" && !p.aggregate_column ? "set the aggregate column" : null),
+    build: (p) => ({ source_table: p.source_table, source_database: p.source_database, join_columns: p.join_columns, validation_type: p.validation_type,
+                     aggregate_column: p.validation_type === "aggregate" ? p.aggregate_column : undefined,
+                     aggregate_function: p.validation_type === "aggregate" ? p.aggregate_function : undefined }) },
+  { id: "dataframe_query", key: "dataframe_query_check", group: "Custom", label: "DataFrame expression", hint: "A pandas expression on the asset's DataFrame (df); compare its result with what you expect.", dataframe: true,
+    fields: [{ name: "query", label: "Expression", type: "code", required: true, default: "len(df[df['amount'] < 0])" },
+             { name: "comparison", label: "Result must be", type: "select", options: ["equals", "not_equals", "greater_than", "less_than", "greater_than_or_equal", "less_than_or_equal"], default: "equals" },
+             { name: "expected_result", label: "Expected", type: "text", default: "0" }],
+    build: (p) => ({ query: p.query, comparison: p.comparison, expected_result: isNaN(Number(p.expected_result)) ? p.expected_result : Number(p.expected_result) }) },
+  { id: "custom_python", key: "custom_dataframe_check", group: "Custom", label: "Custom Python", hint: "Your own Python on the asset's DataFrame (df). Runs in the code location: review it in the PR.", dataframe: true,
+    fields: [{ name: "python_code", label: "Code", type: "code", required: true, default: "result = int(df.duplicated().sum())" },
+             { name: "comparison", label: "Result must be", type: "select", options: ["equals", "not_equals", "greater_than", "less_than", "greater_than_or_equal", "less_than_or_equal"], default: "equals" },
+             { name: "expected_result", label: "Expected", type: "text", default: "0" }],
+    build: (p) => ({ python_code: p.python_code, comparison: p.comparison, expected_result: isNaN(Number(p.expected_result)) ? p.expected_result : Number(p.expected_result) }) },
 ];
-const kindsForPage = () => KINDS.map(({ build, check, ...k }) => k);
+// new_check.checks narrows the kinds offered (by id, or by the enhanced_data_quality_checks list name, e.g. null_check).
+const OFFERED = Array.isArray(NC.checks) && NC.checks.length ? KINDS.filter((k) => NC.checks.includes(k.id) || NC.checks.includes(k.key)) : KINDS;
+const kindsForPage = () => OFFERED.map(({ build, check, ...k }) => k);
 
 // New connections: a resource component from the registry, added to the same defs.yaml, for checks that query a table
 // when the code location has no database resource yet. Only databases whose resource has run every check kind here
@@ -565,11 +660,13 @@ const CONNECTIONS = [
   { id: "duckdb", registry: "duckdb_resource", label: "DuckDB", hint: "A DuckDB file the code location can read.",
     fields: [{ name: "database", label: "Database file", type: "text", required: true, placeholder: "/data/warehouse.duckdb" }] },
 ];
-const connectionsForPage = () => CONNECTIONS.map(({ registry, ...c }) => c);
+// new_check.connections narrows the new-connection types offered ([] offers none: only the code location's own resources).
+const CONNS = Array.isArray(NC.connections) ? CONNECTIONS.filter((c) => NC.connections.includes(c.id)) : CONNECTIONS;
+const connectionsForPage = () => CONNS.map(({ registry, ...c }) => c);
 function readConnection(raw, existing) {
   const errors = [];
-  const conn = CONNECTIONS.find((c) => c.id === (raw && raw.type));
-  if (!conn) return { errors: [`New connection: pick ${CONNECTIONS.map((c) => c.label).join(" or ")}`] };
+  const conn = CONNS.find((c) => c.id === (raw && raw.type));
+  if (!conn) return { errors: [CONNS.length ? `New connection: pick ${CONNS.map((c) => c.label).join(" or ")}` : "New connection: this site doesn't add connections; pick one of the code location's resources"] };
   const key = String(raw.resource_key || "").trim();
   if (!/^[a-z_][a-z0-9_]*$/.test(key)) errors.push("New connection: the resource name is lowercase letters, digits and _");
   if (existing.includes(key)) errors.push(`New connection: the code location already has a resource named ${key}; pick it instead, or another name`);
@@ -693,8 +790,8 @@ function readParams(kind, raw) {
 
 async function build(body) {
   const errors = [];
-  const kind = KINDS.find((k) => k.id === body.kind);
-  if (!kind) return { errors: [`unknown check kind ${body.kind}`] };
+  const kind = OFFERED.find((k) => k.id === body.kind);
+  if (!kind) return { errors: [KINDS.some((k) => k.id === body.kind) ? `${body.kind} checks aren't offered on this site` : `unknown check kind ${body.kind}`] };
   const key = D.keyStr(D.keyPath(body.asset_key));
   const all = await assets();
   const asset = all.find((a) => a.key === key);
@@ -711,7 +808,7 @@ async function build(body) {
   const { params, errors: perr } = readParams(kind, body.params || {});
   errors.push(...perr);
   const src = body.source || {};
-  const database = kind.database || src.type === "database";
+  const database = kind.database || (!kind.dataframe && !kind.no_source && src.type === "database");
   const source = {};
   let connection = null;
   if (database && src.new_connection) {
@@ -874,6 +971,7 @@ module.exports = async function handler(req, res) {
 };
 module.exports.handle = handle;
 module.exports.KINDS = KINDS;
+module.exports.OFFERED = OFFERED;
 module.exports.yaml = yaml;
 """
 
@@ -1384,6 +1482,8 @@ svg text{fill:var(--muted);font-size:11px}
   function ckKind() {
     var F = S.cform, groups = [];
     S.wiz.kinds.forEach(function (k) { if (groups.indexOf(k.group) < 0) groups.push(k.group); });
+    var ORDER = ["Volume", "Values", "Statistics", "Runtime", "Custom"];
+    groups.sort(function (a, b) { return (ORDER.indexOf(a) + 1 || 99) - (ORDER.indexOf(b) + 1 || 99); });
     return "<h2>What should it check?</h2>" + groups.map(function (g) {
       return "<h3>" + esc(g) + "</h3><div class='choices grid'>" + S.wiz.kinds.filter(function (k) { return k.group === g; }).map(function (k) {
         return '<button class="choice wide' + (F.kind === k.id ? " on" : "") + '" data-kind="' + k.id + '"><b>' + esc(k.label) + '</b><span class="small muted">' + esc(k.hint) + "</span></button>";
@@ -1399,22 +1499,26 @@ svg text{fill:var(--muted);font-size:11px}
           (a.checks.length ? " · " + a.checks.length + " check" + (a.checks.length > 1 ? "s" : "") : "") + "</span></div>";
       }).join("") + "</div>";
     var A = assetOf(F.asset);
-    if (A) {
-      var mustDb = kind && kind.database, type = mustDb ? "database" : (F.source.type || (A.table_like ? "database" : "dataframe"));
+    if (A && kind && kind.no_source) h += '<div class="note small">This check reads the asset\'s run history, not its data.</div>';
+    else if (A) {
+      var mustDb = kind && kind.database, mustDf = kind && kind.dataframe;
+      var type = mustDb ? "database" : mustDf ? "dataframe" : (F.source.type || (A.table_like ? "database" : "dataframe"));
       F.source.type = type;
       var res = (S.wiz.resources || {})[A.location] || [];
       h += "<h3>How the check reads " + esc(A.key) + "</h3><div class='choices grid'>" +
         (mustDb ? "" : '<button class="choice wide' + (type === "dataframe" ? " on" : "") + '" data-src="dataframe"><b>Load the asset\'s value</b><span class="small muted">its IO manager hands the check a DataFrame</span></button>') +
-        '<button class="choice wide' + (type === "database" ? " on" : "") + '" data-src="database"><b>Query a table</b><span class="small muted">the asset lands in a warehouse table; the check runs SQL on it</span></button></div>';
+        (mustDf ? "" : '<button class="choice wide' + (type === "database" ? " on" : "") + '" data-src="database"><b>Query a table</b><span class="small muted">the asset lands in a warehouse table; the check runs SQL on it</span></button>') + "</div>";
       if (A.table_like && type === "dataframe") h += '<div class="note small">' + esc(A.key) + " is a " + esc(A.kinds.join("/")) + " asset; if it doesn't return a DataFrame, query its table instead.</div>";
       if (type === "database") {
         if (!F.source.table_name) F.source.table_name = A.key.split("/").join(".");
-        if (!F.source.res) F.source.res = S.wiz.database_resource_key || (res[0] && res[0].name) || "__new__";
+        var canNew = (S.wiz.connections || []).length > 0;
+        if (!F.source.res) F.source.res = S.wiz.database_resource_key || (res[0] && res[0].name) || (canNew ? "__new__" : "");
         h += '<div class="field"><label>Table <span class="req">*</span></label><div class="d">schema.table the check queries.</div><input type="text" id="s_table" class="mono" value="' + esc(F.source.table_name) + '"></div>';
         h += "<h3>Through which connection</h3><div class='choices grid'>" + res.map(function (r) {
           return '<button class="choice' + (F.source.res === r.name ? " on" : "") + '" data-res="' + esc(r.name) + '"><b class="mono">' + esc(r.name) + '</b><span class="small muted">' + esc(r.type || "resource") + " in this code location</span></button>";
-        }).join("") + '<button class="choice' + (F.source.res === "__new__" ? " on" : "") + '" data-res="__new__"><b>+ New connection</b><span class="small muted">' +
-          (res.length ? "another database" : "this code location has no database resource yet") + "</span></button></div>";
+        }).join("") + (canNew ? '<button class="choice' + (F.source.res === "__new__" ? " on" : "") + '" data-res="__new__"><b>+ New connection</b><span class="small muted">' +
+          (res.length ? "another database" : "this code location has no database resource yet") + "</span></button>" : "") + "</div>" +
+          (!canNew && !res.length ? '<div class="note small">This code location has no database resource, and this site doesn\'t add connections. Add one to the code location first.</div>' : "");
         if (F.source.res === "__new__") h += ckConnection();
       }
     }
@@ -1452,7 +1556,7 @@ svg text{fill:var(--muted);font-size:11px}
     if (f.type === "select") input = '<select id="' + id + '">' + (f.required || f.default ? "" : "<option value=''>—</option>") + f.options.map(function (o) { return "<option" + (String(v) === o ? " selected" : "") + ">" + esc(o) + "</option>"; }).join("") + "</select>";
     else if (f.type === "columns" && cols && cols.length) input = '<div class="colpick">' + cols.map(function (c) { var on = [].concat(v || []).indexOf(c.name) >= 0; return '<label class="chip' + (on ? " on" : "") + '"><input type="checkbox" data-col="' + esc(c.name) + '"' + (on ? " checked" : "") + "> " + esc(c.name) + "</label>"; }).join("") + "</div>";
     else if (f.type === "columns" || f.type === "list") input = '<textarea id="' + id + '" placeholder="one per line">' + esc([].concat(v || []).join("\n")) + "</textarea>";
-    else if (f.type === "sql") input = '<textarea id="' + id + '" class="mono" style="min-height:90px">' + esc(v) + "</textarea>";
+    else if (f.type === "sql" || f.type === "code") input = '<textarea id="' + id + '" class="mono" style="min-height:90px">' + esc(v) + "</textarea>";
     else if (f.type === "column" && cols && cols.length) input = '<select id="' + id + '"><option value="">pick a column</option>' + cols.map(function (c) { return "<option value='" + esc(c.name) + "'" + (c.name === v ? " selected" : "") + ">" + esc(c.name) + (c.type ? "  (" + esc(c.type) + ")" : "") + "</option>"; }).join("") + "</select>";
     else input = '<input type="' + (f.type === "integer" || f.type === "number" ? "number" : "text") + '" id="' + id + '" value="' + esc(v) + '"' + (f.type === "metric" ? dl + ' class="mono"' : "") + ">";
     if (f.suffix) input = '<div class="suffix">' + input + "<span>" + esc(f.suffix) + "</span></div>";
@@ -1505,7 +1609,7 @@ svg text{fill:var(--muted);font-size:11px}
   }
   function ckReview(kind) {
     var F = S.cform, cron = ckCron(F.schedule);
-    var rows = [["Check", esc(kind.label) + " · <span class='mono'>" + esc(F.name) + "</span>", 0], ["Asset", "<span class='mono'>" + esc(F.asset) + "</span>" + (F.source.type === "database" ? " · queries <span class='mono'>" + esc(F.source.table_name) + "</span> through " + (F.source.res === "__new__" ? "a new " + esc(F_conn().type) + " connection, <span class='mono'>" + esc(F_conn().resource_key) + "</span>" : "<span class='mono'>" + esc(F.source.res) + "</span>") : " · loads its value"), 1],
+    var rows = [["Check", esc(kind.label) + " · <span class='mono'>" + esc(F.name) + "</span>", 0], ["Asset", "<span class='mono'>" + esc(F.asset) + "</span>" + (kind.no_source ? " · reads its run history" : F.source.type === "database" ? " · queries <span class='mono'>" + esc(F.source.table_name) + "</span> through " + (F.source.res === "__new__" ? "a new " + esc(F_conn().type) + " connection, <span class='mono'>" + esc(F_conn().resource_key) + "</span>" : "<span class='mono'>" + esc(F.source.res) + "</span>") : " · loads its value"), 1],
                 ["On failure", F.severity === "WARN" ? "Warn" : F.blocking ? "Error and block downstream" : "Error", 2], ["Schedule", cron ? "<span class='mono'>" + esc(cron) + "</span> " + esc(F.schedule.timezone || "UTC") : "Runs with the asset", 3]];
     var h = "<h2>Review</h2><table class='sum'>" + rows.map(function (r) { return "<tr><th>" + r[0] + "</th><td>" + r[1] + '</td><td style="text-align:right"><a href="javascript:void 0" data-step="' + r[2] + '">Edit</a></td></tr>'; }).join("") + "</table>";
     h += '<div style="margin-top:14px" class="small muted">' + esc(F.path || CFG.new_check.defs_path + "/" + F.name + "/defs.yaml") + "</div>";
@@ -1606,3 +1710,8 @@ svg text{fill:var(--muted);font-size:11px}
 </script>
 </body></html>
 """
+
+
+# The wizard's check types as (id, enhanced_data_quality_checks list), read from the functions' own table so the two can't drift.
+CHECK_KINDS = re.findall(r'\{ id: "([a-z_]+)", key: "([a-z_]+)"', NEW_CHECK_JS)
+CONNECTION_TYPES = tuple(re.findall(r'\{ id: "([a-z_]+)", registry: "', NEW_CHECK_JS))

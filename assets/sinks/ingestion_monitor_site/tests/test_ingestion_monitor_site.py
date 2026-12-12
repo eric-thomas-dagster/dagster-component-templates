@@ -108,7 +108,7 @@ global.fetch = async (url, opts) => {
     return reply(400, { errors: [{ message: "unexpected query" }] });
   }
   if (url.endsWith("/manifest.json")) return reply(200, FX.manifest);
-  if (url.endsWith("/schema.json")) return reply(200, FX.schema);
+  if (url.endsWith("/schema.json")) return reply(200, (FX.schemas && FX.schemas[url.split("/").slice(-2)[0]]) || FX.schema);
   if (url.includes("raw.example") ) return reply(200, "# file\n");
   if (url.startsWith("https://api.github.com")) {
     const p = url.replace("https://api.github.com", "");
@@ -436,3 +436,54 @@ def test_functions_parse(mod, tmp_path):
     r = subprocess.run([NODE, "--check", str(tmp_path / "page.js")], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     assert time.time() > 0
+
+
+@needs_node
+def test_new_pipeline_holds_the_form_to_the_allowed_destinations_and_starts_it_with_the_defaults(mod, tmp_path):
+    with pytest.raises(Exception, match="defaults.destination_credentials_env_var"):
+        _site(mod, tmp_path, new_pipeline=dict(NEW_PIPELINE, defaults={"destination_credentials_env_var": "snowflake://u:p@acct"}))
+    with pytest.raises(Exception, match="looks like a secret"):
+        _site(mod, tmp_path, new_pipeline=dict(NEW_PIPELINE, defaults={"api_key": "sk_live_1"}))
+    _site(mod, tmp_path, new_pipeline=dict(NEW_PIPELINE, registry_url="https://raw.example/reg", destinations=["snowflake"],
+                                           defaults={"destination_credentials_env_var": "SNOWFLAKE_URL", "not_a_field": 1})).write()
+    fx = _fixtures()
+    dest = {"type": "string", "enum": ["snowflake", "bigquery", "duckdb"], "required": False}
+    fx["schemas"] = {
+        "stripe_ingestion": {"attributes": dict(fx["schema"]["attributes"], destination=dest,
+                                                destination_credentials_env_var={"type": "string", "required": False})},
+        "hubspot_ingestion": {"attributes": dict(fx["schema"]["attributes"])},  # no destination field: can't load into Snowflake
+    }
+    got = _node(tmp_path / "site", """
+      const C = require("./catalog.js"), P = require("./pipeline.js");
+      (async () => {
+        const list = res(); await C({ method: "GET", query: {} }, list);
+        const sch = res(); await C({ method: "GET", query: { id: "stripe_ingestion" } }, sch);
+        const hub = res(); await C({ method: "GET", query: { id: "hubspot_ingestion" } }, hub);
+        const base = { asset_name: "s", destination_credentials_env_var: "SNOWFLAKE_URL" };
+        out({ list: list.body, sch: sch.body, hub: [hub.code, hub.body],
+              ok: await P.handle({ component_id: "stripe_ingestion", folder: "s", preview: true, attributes: Object.assign({ destination: "snowflake" }, base) }),
+              other: await P.handle({ component_id: "stripe_ingestion", folder: "s", preview: true, attributes: Object.assign({ destination: "duckdb" }, base) }),
+              none: await P.handle({ component_id: "stripe_ingestion", folder: "s", preview: true, attributes: base }) });
+      })();""", fx)
+    assert [c["id"] for c in got["list"]["components"]] == ["stripe_ingestion"] and got["list"]["destinations"] == ["snowflake"]
+    sch = got["sch"]
+    assert sch["attributes"]["destination"]["enum"] == ["snowflake"] and sch["attributes"]["destination"]["required"] is True
+    assert sch["defaults"] == {"destination_credentials_env_var": "SNOWFLAKE_URL", "destination": "snowflake"}
+    assert sch["allow_no_destination"] is False
+    assert got["hub"][0] == 400 and "can't load into snowflake" in got["hub"][1]["error"]
+    assert got["ok"][0] == 200 and "destination: snowflake" in got["ok"][1]["yaml"]
+    assert got["other"][0] == 400 and "destination must be one of snowflake" in got["other"][1]["error"]
+    assert got["none"][0] == 400 and "destination is required" in got["none"][1]["error"]
+
+
+@needs_node
+def test_new_pipeline_destinations_can_allow_no_destination(mod, tmp_path):
+    _site(mod, tmp_path, new_pipeline=dict(NEW_PIPELINE, registry_url="https://raw.example/reg", destinations=["snowflake", "none"])).write()
+    fx = _fixtures()
+    fx["schemas"] = {"hubspot_ingestion": {"attributes": dict(fx["schema"]["attributes"])}}
+    got = _node(tmp_path / "site", """
+      const C = require("./catalog.js");
+      (async () => { const l = res(); await C({ method: "GET", query: {} }, l); const h = res(); await C({ method: "GET", query: { id: "hubspot_ingestion" } }, h);
+                     out({ ids: l.body.components.map((c) => c.id), hub: h.body }); })();""", fx)
+    assert got["ids"] == ["stripe_ingestion", "hubspot_ingestion"]  # neither has a destination field; asset output is allowed
+    assert got["hub"]["allow_no_destination"] is True and "destination" not in got["hub"]["defaults"]

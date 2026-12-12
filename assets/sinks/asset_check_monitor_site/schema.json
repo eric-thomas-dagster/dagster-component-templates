@@ -251,6 +251,67 @@
         "database_resource_key": {
           "type": "string",
           "description": "Default resource for checks that query a table instead of loading the asset."
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "accepted_values",
+              "anomaly",
+              "anomaly_detection",
+              "benford",
+              "benford_law",
+              "correlation",
+              "correlation_check",
+              "cross_table",
+              "cross_table_validation",
+              "custom_dataframe_check",
+              "custom_python",
+              "custom_sql",
+              "custom_sql_check",
+              "data_type",
+              "data_type_check",
+              "dataframe_query",
+              "dataframe_query_check",
+              "distinct",
+              "distinct_check",
+              "distribution_change",
+              "duration_anomaly",
+              "duration_anomaly_check",
+              "entropy",
+              "entropy_analysis",
+              "metric_threshold",
+              "near_target",
+              "not_null",
+              "null_check",
+              "pattern",
+              "pattern_matching",
+              "percent_delta",
+              "predicted_range",
+              "range",
+              "range_check",
+              "row_count",
+              "row_count_check",
+              "static_threshold",
+              "unique",
+              "unique_together",
+              "uniqueness_check",
+              "value_set_validation"
+            ]
+          },
+          "description": "Check types the wizard offers (default: all). Each is a wizard id (row_count, not_null, unique, range, accepted_values, pattern, custom_sql, ...) or an enhanced_data_quality_checks list name (null_check, range_check, ...), which offers every wizard type built on it. See the README for the list."
+        },
+        "connections": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "postgres",
+              "duckdb"
+            ]
+          },
+          "description": "New-connection types the wizard can add for checks that query a table: postgres, duckdb (default: both). [] adds none, so checks use only the code location's own resources."
         }
       }
     },

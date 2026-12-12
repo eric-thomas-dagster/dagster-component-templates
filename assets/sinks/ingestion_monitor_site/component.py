@@ -99,9 +99,9 @@ class NewPipelineConfig(dg.Model):
 
 class ExpectedBand(dg.Model):
     """How the expected band is drawn: the mean of the previous `window` values plus or minus `sigmas` standard deviations."""
-    window: int = Field(default=10, ge=2, le=100, description="Values before each one that its band is computed from.")
-    sigmas: float = Field(default=3.0, gt=0, le=10, description="Width of the band, in standard deviations (at least 1% of the mean).")
-    min_points: int = Field(default=4, ge=2, le=100, description="Values needed before a band is drawn.")
+    window: int = Field(default=10, description="Values before each one that its band is computed from.")
+    sigmas: float = Field(default=3.0, description="Width of the band, in standard deviations (at least 1% of the mean).")
+    min_points: int = Field(default=4, description="Values needed before a band is drawn.")
 
 
 class NavLink(dg.Model):
@@ -142,6 +142,9 @@ class IngestionMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
 
     @model_validator(mode="after")
     def _check(self):
+        b = self.expected_band
+        if b and not (2 <= b.window <= 100 and 0 < b.sigmas <= 10 and 2 <= b.min_points <= 100):
+            raise ValueError("expected_band: window and min_points are 2 to 100, sigmas is above 0 and at most 10")
         if not re.match(r"^https?://", self.graphql_url):
             raise ValueError("graphql_url must be an http(s) URL, e.g. https://my-org.dagster.cloud/prod/graphql")
         for name, value in (("token_env_var", self.token_env_var),

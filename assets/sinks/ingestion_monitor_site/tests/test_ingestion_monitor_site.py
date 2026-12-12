@@ -487,3 +487,37 @@ def test_new_pipeline_destinations_can_allow_no_destination(mod, tmp_path):
                      out({ ids: l.body.components.map((c) => c.id), hub: h.body }); })();""", fx)
     assert got["ids"] == ["stripe_ingestion", "hubspot_ingestion"]  # neither has a destination field; asset output is allowed
     assert got["hub"]["allow_no_destination"] is True and "destination" not in got["hub"]["defaults"]
+
+
+@needs_node
+def test_row_counts_get_a_trend_and_an_expected_band(mod, tmp_path):
+    _site(mod, tmp_path, selection={"groups": ["ingestion"]}, expected_band={"window": 5, "sigmas": 2, "min_points": 4}).write()
+    fx = _fixtures()
+    mat = lambda i, rows: {"runId": f"r{i}", "timestamp": str(int((NOW - 3600 * (10 - i)) * 1000)),
+                           "metadataEntries": [{"label": "dagster/row_count", "__typename": "IntMetadataEntry", "intValue": rows}]}
+    steady = [100, 102, 98, 101, 99, 100]
+    by = {"/".join(n["assetKey"]["path"]): n for n in fx["nodes"]}
+    # newest first, as Dagster returns them
+    by["raw/stripe"]["assetMaterializations"] = [mat(i, r) for i, r in enumerate(steady + [10])][::-1]
+    by["raw/zendesk"]["assetMaterializations"] = [mat(i, r) for i, r in enumerate(steady + [101])][::-1]
+    by["raw/salesforce"]["assetMaterializations"] = [mat(i, r) for i, r in enumerate([5, 6])][::-1]  # too little history
+    got = _node(tmp_path / "site", f"""
+      process.env.DAGSTER_CHAT_API_TOKEN = "tok-123";
+      require("./_dagster.js").loadState({NOW}).then((s) => out({{ s, calls: CALLS }}));""", fx)
+    a = {x["key"]: x for x in got["s"]["assets"]}
+    stripe, zen, sf = a["raw/stripe"], a["raw/zendesk"], a["raw/salesforce"]
+    assert [p["v"] for p in stripe["rows_trend"]] == steady + [10]  # oldest first
+    assert stripe["rows_flag"] == "low" and 95 < stripe["rows_band"]["lo"] < 100 < stripe["rows_band"]["hi"] < 105
+    assert stripe["rows_band"]["n"] == 5  # the window, not the whole history
+    assert zen["rows_flag"] == "ok"
+    assert sf["rows_band"] is None and sf["rows_flag"] is None
+    assert got["s"]["summary"]["rows_off"] == 1
+    q = next(c for c in got["calls"] if c["body"] and "MonitorNodes" in c["body"]["query"])["body"]["query"]
+    assert "assetMaterializations(limit: 20)" in q
+
+
+def test_expected_band_can_be_turned_off(mod, tmp_path):
+    out = _site(mod, tmp_path, expected_band=None).write()
+    cfg = json.loads((tmp_path / "site" / "api" / "_config.json").read_text(encoding="utf-8"))
+    assert cfg["band"] is None and '"band": null' in (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
+    assert out["files"]

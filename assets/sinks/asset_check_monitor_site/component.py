@@ -84,6 +84,13 @@ class NewCheckConfig(dg.Model):
                                              "code location's own resources.")
 
 
+class ExpectedBand(dg.Model):
+    """How the expected band is drawn: the mean of the previous `window` values plus or minus `sigmas` standard deviations."""
+    window: int = Field(default=10, ge=2, le=100, description="Values before each one that its band is computed from.")
+    sigmas: float = Field(default=3.0, gt=0, le=10, description="Width of the band, in standard deviations (at least 1% of the mean).")
+    min_points: int = Field(default=4, ge=2, le=100, description="Values needed before a band is drawn.")
+
+
 class NavLink(dg.Model):
     label: str = Field(description="Link text.")
     href: str = Field(description="URL, e.g. the ingestion monitor site.")
@@ -104,6 +111,8 @@ class AssetCheckMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
     run_now: bool = Field(default=True, description="Show a Run now button on each check (runs only checks in selection).")
     history: int = Field(default=20, ge=2, le=100, description="Evaluations read per check (history table, trend and pass rate).")
     lookback_days: int = Field(default=7, ge=1, le=90, description="Window for the evaluations-per-day chart and the pass rate.")
+    expected_band: Optional[ExpectedBand] = Field(default_factory=ExpectedBand, description="The expected band on each check's "
+                                                  "values across its past evaluations, and the flag on a value outside it. null: no band.")
     refresh_seconds: int = Field(default=60, ge=0, description="Reload the data this often while the page is open (0: never).")
     site_title: str = Field(default="Data quality", description="Page title.")
     tagline: Optional[str] = Field(default=None, description="Line under the title, e.g. the deployment name.")
@@ -147,13 +156,14 @@ class AssetCheckMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         ui = (self.ui_url or re.sub(r"/graphql/?$", "", self.graphql_url)).rstrip("/")
         return {"graphql_url": self.graphql_url, "token_env_var": self.token_env_var, "ui_url": ui,
                 "selection": self.selection.model_dump(), "run_now": self.run_now, "history": self.history,
-                "lookback_days": self.lookback_days,
+                "lookback_days": self.lookback_days, "band": self.expected_band.model_dump() if self.expected_band else None,
                 "new_check": self.new_check.model_dump() if self.new_check else None}
 
     def page_config(self) -> Dict[str, Any]:
         return {"title": self.site_title, "tagline": self.tagline, "accent": self.accent, "theme": self.theme,
                 "run_now": self.run_now, "refresh_seconds": self.refresh_seconds, "lookback_days": self.lookback_days,
                 "links": [link.model_dump() for link in (self.links or [])],
+                "band": self.expected_band.model_dump() if self.expected_band else None,
                 "new_check": ({"repo": self.new_check.repo, "base_branch": self.new_check.base_branch, "defs_path": self.new_check.defs_path,
                                "database_resource_key": self.new_check.database_resource_key} if self.new_check else None)}
 
@@ -167,7 +177,7 @@ class AssetCheckMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             "index.html": PAGE_HTML.replace("__TITLE__", _esc(self.site_title))
                                    .replace("__PAGECFG__", json.dumps(self.page_config()).replace("</", "<\\/")),
             "api/_config.json": json.dumps(self.config(), indent=2) + "\n",
-            "api/_dagster.js": DAGSTER_JS,
+            "api/_dagster.js": DAGSTER_JS + BAND_JS + "module.exports.expectedBand = expectedBand;\nmodule.exports.bandVerdict = bandVerdict;\n",
             "api/state.js": STATE_JS,
             "api/check.js": CHECK_JS,
             "api/run.js": RUN_JS,
@@ -214,6 +224,26 @@ def _esc(s: str) -> str:
 # =====================================================================================================================
 # Vercel functions (Node 18+). Files starting with _ are not routes.
 # =====================================================================================================================
+
+BAND_JS = r"""
+// ---- expected band (the same rule on the server and in the page) ------------------------------------------------------
+// For value i (values oldest first; null = none): the mean of the up-to-`window` values before it, plus or minus `sigmas`
+// standard deviations (at least 1% of the mean), once there are `min_points` of them. Never below 0 for values that never were.
+function expectedBand(vals, i, o) {
+  if (!o) return null;
+  var prev = [];
+  for (var j = i - 1; j >= 0 && prev.length < o.window; j--) if (typeof vals[j] === "number" && isFinite(vals[j])) prev.push(vals[j]);
+  if (prev.length < Math.max(2, o.min_points)) return null;
+  var mean = prev.reduce(function (s, v) { return s + v; }, 0) / prev.length;
+  var sd = Math.sqrt(prev.reduce(function (s, v) { return s + (v - mean) * (v - mean); }, 0) / (prev.length - 1));
+  var half = Math.max(o.sigmas * sd, Math.abs(mean) * 0.01);
+  var lo = mean - half;
+  if (lo < 0 && prev.every(function (v) { return v >= 0; })) lo = 0;
+  return { lo: lo, hi: mean + half, mean: mean, n: prev.length };
+}
+// "low" | "high" | "ok", or null when there's no band (too little history) or no value.
+function bandVerdict(v, b) { return !b || typeof v !== "number" ? null : v < b.lo ? "low" : v > b.hi ? "high" : "ok"; }
+"""
 
 DAGSTER_JS = r"""// api/_dagster.js -- written by the asset_check_monitor_site component. Shared by api/state.js, api/check.js and api/run.js.
 // The Dagster+ token comes from the host's env var (CFG.token_env_var) and is only ever sent to CFG.graphql_url.
@@ -370,12 +400,16 @@ function summarizeCheck(item, execs, now) {
   const evald = rows.filter((r) => ["passing", "failing", "warning"].includes(r.outcome));
   const recent = evald.filter((r) => (r.timestamp || 0) >= since);
   const lastMeta = execs && execs[0] ? metaMap(execs[0].evaluation) : {};
+  // The observed value across past evaluations, oldest first, and the band the latest one is judged against.
+  const vals = rows.slice().reverse().map((r) => (typeof r.value === "number" ? r.value : null));
+  const band = last && typeof last.value === "number" ? expectedBand(vals, vals.length - 1, CFG.band) : null;
   return {
     id: checkId(key, item.check.name), asset: key, asset_path: item.node.assetKey.path, name: item.check.name,
     description: item.check.description, type: checkType(item.check.name, item.check.description), blocking: !!item.check.blocking,
     group: item.node.groupName, kinds: item.node.kinds || [], status: last ? last.outcome : "never", last,
     severity: last && last.severity ? last.severity : null,
     value: last ? last.value : null, value_key: last ? last.value_key : null, thresholds: last ? last.thresholds : {},
+    value_band: band, value_flag: bandVerdict(last && last.value, band),
     failed_groups: Array.isArray(lastMeta.failed_groups) ? lastMeta.failed_groups.length : null,
     pass_rate: evald.length ? evald.filter((r) => r.outcome === "passing").length / evald.length : null,
     evaluations: rows.length, recent_evaluations: recent.length,
@@ -424,6 +458,7 @@ async function loadState(now) {
       running: count("running"), never: count("never"), skipped: count("skipped"),
       blocking: checks.filter((c) => c.blocking).length,
       blocking_failures: checks.filter((c) => c.blocking && c.status === "failing").length,
+      values_off: checks.filter((c) => c.value_flag === "low" || c.value_flag === "high").length,
       evaluations: evals, pass_rate: evals ? passed / evals : null,
       last_evaluation: checks.reduce((m, c) => Math.max(m, (c.last && c.last.timestamp) || 0), 0) || null,
     },
@@ -1135,6 +1170,7 @@ table.sum th{width:150px;text-transform:none;font-size:13px;letter-spacing:0;col
 .suffix{display:flex;align-items:center;gap:8px}.suffix input{max-width:180px}.suffix span{color:var(--muted)}
 .spin{display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:s 1s linear infinite}@keyframes s{to{transform:rotate(360deg)}}
 svg text{fill:var(--muted);font-size:11px}
+.minis{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}.mini{border:1px solid var(--border);border-radius:10px;padding:8px 10px}
 .sev{font-size:11px;font-weight:700;letter-spacing:.04em;padding:1px 6px;border-radius:5px;border:1px solid var(--border)}.sev.ERROR{color:var(--bad)}.sev.WARN{color:var(--warn)}
 .blk{font-size:11px;font-weight:700;padding:1px 6px;border-radius:5px;background:var(--text);color:var(--bg)}
 .hist i.passing{background:var(--ok);height:100%}.hist i.failing{background:var(--bad);height:100%}.hist i.warning{background:var(--warn);height:100%}.hist i.errored{background:var(--bad);height:55%}
@@ -1148,6 +1184,123 @@ svg text{fill:var(--muted);font-size:11px}
 <script>
 (function () {
   var CFG = JSON.parse(document.getElementById("cfg").textContent);
+  var BAND = CFG.band;
+
+  // ---- expected band (the same rule on the server and in the page) ------------------------------------------------------
+  // For value i (values oldest first; null = none): the mean of the up-to-`window` values before it, plus or minus `sigmas`
+  // standard deviations (at least 1% of the mean), once there are `min_points` of them. Never below 0 for values that never were.
+  function expectedBand(vals, i, o) {
+    if (!o) return null;
+    var prev = [];
+    for (var j = i - 1; j >= 0 && prev.length < o.window; j--) if (typeof vals[j] === "number" && isFinite(vals[j])) prev.push(vals[j]);
+    if (prev.length < Math.max(2, o.min_points)) return null;
+    var mean = prev.reduce(function (s, v) { return s + v; }, 0) / prev.length;
+    var sd = Math.sqrt(prev.reduce(function (s, v) { return s + (v - mean) * (v - mean); }, 0) / (prev.length - 1));
+    var half = Math.max(o.sigmas * sd, Math.abs(mean) * 0.01);
+    var lo = mean - half;
+    if (lo < 0 && prev.every(function (v) { return v >= 0; })) lo = 0;
+    return { lo: lo, hi: mean + half, mean: mean, n: prev.length };
+  }
+  // "low" | "high" | "ok", or null when there's no band (too little history) or no value.
+  function bandVerdict(v, b) { return !b || typeof v !== "number" ? null : v < b.lo ? "low" : v > b.hi ? "high" : "ok"; }
+
+  // ---- charts with an expected band -------------------------------------------------------------------------------------
+  // pts: [{t, v, color?, note?}] oldest first. Draws the band each point was judged against (shaded), the values, and
+  // opts.lines ([label, value], e.g. configured thresholds) dashed. Points outside their band are red unless given a color.
+  function bnum(v) {  // band bounds and axis labels: whole numbers from 100 up, else 3 significant digits
+    if (v == null || !isFinite(v)) return "—";
+    var a = Math.abs(v);
+    return num(a >= 100 ? Math.round(v) : a >= 1 ? Math.round(v * 100) / 100 : Number(v.toPrecision(3)));
+  }
+  function bandChart(pts, opts) {
+    opts = opts || {};
+    pts = pts.filter(function (p) { return typeof p.v === "number" && isFinite(p.v); });
+    if (pts.length < 2) return "";
+    var vals = pts.map(function (p) { return p.v; });
+    var bands = pts.map(function (p, i) { return expectedBand(vals, i, BAND); });
+    var next = expectedBand(vals, vals.length, BAND);
+    var lines = [];  // one line per value: thresholds that share one (threshold and expected_min, say) share a label
+    (opts.lines || []).forEach(function (l) {
+      if (typeof l[1] !== "number" || !isFinite(l[1])) return;
+      var same = lines.filter(function (x) { return x[1] === l[1]; })[0];
+      if (same) same[0] += " / " + l[0]; else lines.push([l[0], l[1]]);
+    });
+    var all = vals.concat(lines.map(function (l) { return l[1]; }));
+    bands.concat([next]).forEach(function (b) { if (b) all.push(b.lo, b.hi); });
+    var lo = Math.min.apply(null, all), hi = Math.max.apply(null, all);
+    if (hi === lo) { hi += Math.abs(hi) * 0.05 || 1; lo -= Math.abs(lo) * 0.05 || 1; }
+    var w = opts.width || 640, h = opts.height || 190, L = 54, R = 14, T = 12, B = 24, n = pts.length;
+    var X = function (i) { return L + (i / n) * (w - L - R); }, Y = function (v) { return T + (1 - (v - lo) / (hi - lo)) * (h - T - B); };
+    var out = '<svg viewBox="0 0 ' + w + " " + h + '" width="100%" role="img" aria-label="' + esc(opts.label || "value") + ' over time">';
+    [lo, (lo + hi) / 2, hi].forEach(function (v) { out += '<text x="' + (L - 6) + '" y="' + (Y(v) + 4) + '" text-anchor="end">' + bnum(v) + "</text>"; });
+    // the band: one polygon per run of consecutive points that have one, extended to the next (expected) slot
+    var bs = bands.concat([next]), seg = [];
+    var flush = function () {
+      if (seg.length) {
+        var top = seg.map(function (i) { return X(i) + "," + Y(bs[i].hi); }), bot = seg.slice().reverse().map(function (i) { return X(i) + "," + Y(bs[i].lo); });
+        if (seg.length === 1) { top.push((X(seg[0]) + 6) + "," + Y(bs[seg[0]].hi)); bot.unshift((X(seg[0]) + 6) + "," + Y(bs[seg[0]].lo)); }
+        out += '<polygon points="' + top.concat(bot).join(" ") + '" fill="var(--accent)" opacity=".12"/>';
+      }
+      seg = [];
+    };
+    bs.forEach(function (b, i) { if (b) seg.push(i); else flush(); });
+    flush();
+    if (next) out += '<line x1="' + X(n) + '" x2="' + X(n) + '" y1="' + Y(next.hi) + '" y2="' + Y(next.lo) + '" stroke="var(--accent)" stroke-width="2" opacity=".5"><title>Expected next: ' + esc(bnum(next.lo) + " to " + bnum(next.hi)) + "</title></line>";
+    lines.forEach(function (l) {
+      out += '<line x1="' + L + '" x2="' + (w - R) + '" y1="' + Y(l[1]) + '" y2="' + Y(l[1]) + '" stroke="var(--warn)" stroke-dasharray="5 4"/><text x="' + (w - R) + '" y="' + (Y(l[1]) - 4) + '" text-anchor="end">' + esc(l[0] + " " + bnum(l[1])) + "</text>";
+    });
+    out += '<polyline fill="none" stroke="var(--accent)" stroke-width="2" points="' + pts.map(function (p, i) { return X(i) + "," + Y(p.v); }).join(" ") + '"/>';
+    pts.forEach(function (p, i) {
+      var vd = bandVerdict(p.v, bands[i]), col = p.color || (vd === "low" || vd === "high" ? "var(--bad)" : "var(--accent)");
+      var tip = abs(p.t) + ": " + bnum(p.v) + (bands[i] ? " (expected " + bnum(bands[i].lo) + " to " + bnum(bands[i].hi) + ")" : "") + (p.note ? " · " + p.note : "");
+      out += '<circle cx="' + X(i) + '" cy="' + Y(p.v) + '" r="' + (vd === "low" || vd === "high" ? 5 : 3.5) + '" fill="' + col + '"' + (vd === "low" || vd === "high" ? ' stroke="var(--bad)" stroke-width="2"' : "") + "><title>" + esc(tip) + "</title></circle>";
+    });
+    out += '<text x="' + L + '" y="' + (h - 6) + '">' + esc(abs(pts[0].t)) + '</text><text x="' + X(n - 1) + '" y="' + (h - 6) + '" text-anchor="end">' + esc(abs(pts[n - 1].t)) + "</text>";
+    return out + "</svg>" + (opts.legend === false ? "" : '<div class="small muted">' + bandLegend(next) + "</div>");
+  }
+  function bandLegend(next) {
+    if (!BAND) return "Expected band off for this site.";
+    return "Shaded: the expected band, the mean of the previous " + BAND.window + " values ± " + BAND.sigmas + "σ (after " + BAND.min_points + " values). Red: outside it." +
+      (next ? " Expected next: <b>" + bnum(next.lo) + " to " + bnum(next.hi) + "</b>." : "");
+  }
+  // A small line with its latest band shaded, for tables.
+  function spark(pts, band) {
+    pts = pts.filter(function (p) { return typeof p.v === "number"; });
+    if (pts.length < 2) return '<span class="muted small">—</span>';
+    var w = 120, h = 28, vals = pts.map(function (p) { return p.v; }).concat(band ? [band.lo, band.hi] : []);
+    var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals); if (hi === lo) { hi += 1; lo -= 1; }
+    var X = function (i) { return 2 + (i / (pts.length - 1)) * (w - 6); }, Y = function (v) { return 3 + (1 - (v - lo) / (hi - lo)) * (h - 6); };
+    var last = pts[pts.length - 1], vd = bandVerdict(last.v, band);
+    return '<svg viewBox="0 0 ' + w + " " + h + '" width="' + w + '" height="' + h + '" style="vertical-align:middle">' +
+      (band ? '<rect x="0" width="' + w + '" y="' + Y(band.hi) + '" height="' + Math.max(1, Y(band.lo) - Y(band.hi)) + '" fill="var(--accent)" opacity=".13"/>' : "") +
+      '<polyline fill="none" stroke="var(--accent)" stroke-width="1.5" points="' + pts.map(function (p, i) { return X(i) + "," + Y(p.v); }).join(" ") + '"/>' +
+      '<circle cx="' + X(pts.length - 1) + '" cy="' + Y(last.v) + '" r="3" fill="' + (vd === "low" || vd === "high" ? "var(--bad)" : "var(--accent)") + '"/></svg>';
+  }
+  function offBand(vd, band) {
+    return vd === "low" || vd === "high" ? '<div class="small" style="color:var(--bad)">' + (vd === "low" ? "&#9660; below" : "&#9650; above") + " expected (" + bnum(band.lo) + " to " + bnum(band.hi) + ")</div>" : "";
+  }
+
+  var THRESH = ["threshold", "expected_min", "expected_max", "min_value", "max_value", "min_rows", "max_rows", "lower_bound", "upper_bound",
+    "expected", "required_percentage", "tolerance_pct", "allowed_failures", "significance_level", "max_null_percentage"];
+  var OUTCOME_COLOR = { passing: "var(--ok)", warning: "var(--warn)", failing: "var(--bad)", errored: "var(--bad)" };
+  function numOf(e) {
+    var v = e.intValue != null ? Number(e.intValue) : e.floatValue != null ? Number(e.floatValue) : e.text != null && e.text !== "" && !isNaN(Number(e.text)) ? Number(e.text) : null;
+    return v != null && isFinite(v) ? v : null;
+  }
+  // Every numeric value the check records, across its evaluations (oldest first): {label: [{t, v, color, note}]}.
+  // Thresholds are drawn on the main chart instead; values that never change are left out.
+  function numericSeries(E, skip) {
+    var by = {}, order = [];
+    E.slice().reverse().forEach(function (e) {
+      (e.metadata || []).forEach(function (m) {
+        var v = numOf(m);
+        if (v == null || THRESH.indexOf(m.label) >= 0 || m.label === skip) return;
+        if (!by[m.label]) { by[m.label] = []; order.push(m.label); }
+        by[m.label].push({ t: e.timestamp, v: v, color: OUTCOME_COLOR[e.outcome], note: e.outcome });
+      });
+    });
+    return order.filter(function (k) { return by[k].length >= 2 && by[k].some(function (p) { return p.v !== by[k][0].v; }); }).map(function (k) { return [k, by[k]]; });
+  }
   var S = { who: { github: (function () { try { return localStorage.getItem("who") || ""; } catch (e) { return ""; } })(), note: "" }, state: null, error: null, loading: false, detail: {}, filter: { q: "", status: "", type: "" }, runs: {} };
   var $ = function (id) { return document.getElementById(id); };
   document.documentElement.style.setProperty("--accent", CFG.accent);
@@ -1322,7 +1475,7 @@ svg text{fill:var(--muted);font-size:11px}
   function kpi(label, value, sub, tone) { return '<div class="kpi ' + (tone || "") + '"><div class="l">' + label + '</div><div class="v">' + value + '</div><div class="s">' + (sub || "&nbsp;") + "</div></div>"; }
   function overview() {
     var st = S.state, s = st.summary, C = st.checks;
-    var bad = C.filter(function (c) { return ["failing", "warning", "errored"].indexOf(c.status) >= 0; })
+    var bad = C.filter(function (c) { return ["failing", "warning", "errored"].indexOf(c.status) >= 0 || c.value_flag === "low" || c.value_flag === "high"; })
       .sort(function (a, b) { return (b.blocking - a.blocking) || (["failing", "errored", "warning"].indexOf(a.status) - ["failing", "errored", "warning"].indexOf(b.status)); });
     var h = "<h1>Data quality overview</h1><p class='sub'>Every asset check in this Dagster+ deployment, live. Pass rate and the chart cover the last " + st.lookback_days + " days.</p>";
     h += '<div class="kpis">' + kpi("Checks", s.checks, "on " + s.assets + " assets · " + s.blocking + " blocking") +
@@ -1331,11 +1484,12 @@ svg text{fill:var(--muted);font-size:11px}
       kpi("Warnings", s.warning, "severity WARN: reported, not blocking") +
       kpi("Errored", s.errored, "the check itself crashed", s.errored ? "bad" : "") +
       kpi("Pass rate", pct(s.pass_rate), s.evaluations + " evaluations", s.pass_rate != null && s.pass_rate < 0.9 ? "bad" : "") +
+      (BAND ? kpi("Unusual values", s.values_off || 0, "latest value outside its expected band", s.values_off ? "bad" : "") : "") +
       kpi("Last evaluation", rel(s.last_evaluation), abs(s.last_evaluation) || (s.never + " never run")) + "</div>";
     h += '<div class="grid2"><div class="card"><h2>Evaluations per day</h2>' + bars(st.per_day) +
       '<div class="small muted"><span class="pill passing">passed</span> <span class="pill warning">warning</span> <span class="pill failing">failed</span></div></div>';
     h += '<div class="card"><h2>Needs attention</h2>' + (bad.length ? "<table>" + bad.slice(0, 10).map(function (c) {
-      return '<tr class="click"' + go(c) + "><td>" + pill(c.status) + "</td><td><b>" + esc(c.name) + '</b><div class="small muted">' + esc(c.asset) + " · " + rel(c.last && c.last.timestamp) + "</div></td><td>" + flags(c) + "</td></tr>";
+      return '<tr class="click"' + go(c) + "><td>" + pill(c.status) + "</td><td><b>" + esc(c.name) + '</b><div class="small muted">' + esc(c.asset) + " · " + rel(c.last && c.last.timestamp) + "</div>" + offBand(c.value_flag, c.value_band) + "</td><td>" + flags(c) + "</td></tr>";
     }).join("") + "</table>" : '<div class="empty">Every check passes.</div>') + "</div></div>";
     h += '<div class="grid2" style="grid-template-columns:1fr 1fr"><div class="card"><h2>By check type</h2><table><tr><th>Type</th><th>Checks</th><th>Passing</th><th>Warning</th><th>Failing</th></tr>' + st.by_type.map(function (t) {
       return "<tr><td>" + esc(t.type.replace(/_/g, " ")) + "</td><td>" + t.checks + "</td><td>" + t.passing + "</td><td>" + t.warning + "</td><td>" + t.failing + "</td></tr>";
@@ -1361,12 +1515,13 @@ svg text{fill:var(--muted);font-size:11px}
       [["", "All", C.length], ["failing", "Failing"], ["warning", "Warning"], ["errored", "Errored"], ["passing", "Passing"], ["never", "Never run"], ["blocking", "Blocking", C.filter(function (c) { return c.blocking; }).length]].map(function (c) {
         return '<button class="chip' + (f.status === c[0] ? " on" : "") + '" data-s="' + c[0] + '">' + c[1] + " " + (c[2] != null ? c[2] : counts[c[0]] || 0) + "</button>";
       }).join("") + '<select id="type"><option value="">All types</option>' + types.map(function (t) { return "<option" + (f.type === t ? " selected" : "") + ">" + esc(t) + "</option>"; }).join("") + "</select></div>";
-    h += '<div class="card" style="padding:4px 6px;overflow:auto"><table><tr><th>Status</th><th>Check</th><th>Asset</th><th>Type</th><th>Severity</th><th>Observed</th><th>Thresholds</th><th>History</th><th>Pass rate</th><th>Last run</th><th></th></tr>' +
+    h += '<div class="card" style="padding:4px 6px;overflow:auto"><table><tr><th>Status</th><th>Check</th><th>Asset</th><th>Type</th><th>Severity</th><th>Observed</th><th>Trend</th><th>Thresholds</th><th>History</th><th>Pass rate</th><th>Last run</th><th></th></tr>' +
       (shown.length ? shown.map(function (c) {
         return '<tr class="click"' + go(c) + "><td>" + pill(c.status) + "</td><td><b>" + esc(c.name) + '</b><div class="small muted">' + esc(String(c.description || "").slice(0, 90)) + "</div></td><td>" + esc(c.asset) + "</td><td><span class='tag'>" + esc(c.type.replace(/_/g, " ")) + "</span></td><td class='nowrap'>" + flags(c) +
-          "</td><td>" + (c.value != null ? num(c.value) + '<div class="small muted">' + esc(c.value_key) + "</div>" : '<span class="muted">—</span>') + "</td><td>" + thr(c.thresholds) + "</td><td>" + hist(c.history) + "</td><td>" + pct(c.pass_rate) +
+          "</td><td>" + (c.value != null ? num(c.value) + '<div class="small muted">' + esc(c.value_key) + "</div>" + offBand(c.value_flag, c.value_band) : '<span class="muted">—</span>') +
+          "</td><td>" + spark((c.history || []).slice().reverse().map(function (x) { return { t: x.timestamp, v: x.value }; }), c.value_band) + "</td><td>" + thr(c.thresholds) + "</td><td>" + hist(c.history) + "</td><td>" + pct(c.pass_rate) +
           "</td><td class='nowrap' title='" + esc(abs(c.last && c.last.timestamp)) + "'>" + rel(c.last && c.last.timestamp) + "</td><td>" + runBtn(c) + "</td></tr>";
-      }).join("") : '<tr><td colspan="11" class="empty">No checks match.</td></tr>') + "</table></div>";
+      }).join("") : '<tr><td colspan="12" class="empty">No checks match.</td></tr>') + "</table></div>";
     $("main").innerHTML = h;
     var q = $("q"); q.oninput = function () { f.q = q.value; var pos = q.selectionStart; checks(); var n = $("q"); n.focus(); n.setSelectionRange(pos, pos); };
     $("type").onchange = function () { f.type = $("type").value; checks(); };
@@ -1389,25 +1544,6 @@ svg text{fill:var(--muted);font-size:11px}
     }
   }
   // The observed value over time, with the thresholds it is compared with as dashed lines.
-  function trend(evals) {
-    var pts = evals.filter(function (e) { return typeof e.value === "number" && e.timestamp; }).slice().reverse();
-    if (pts.length < 2) return "";
-    var t = evals[0].thresholds || {}, lines = [];
-    ["threshold", "expected_min", "expected_max", "min_value", "max_value", "min_rows", "max_rows", "lower_bound", "upper_bound"].forEach(function (k) { if (typeof t[k] !== "number") return; var same = lines.filter(function (l) { return l[1] === t[k]; })[0]; if (same) same[0] += " / " + k; else lines.push([k, t[k]]); });
-    var vals = pts.map(function (p) { return p.value; }).concat(lines.map(function (l) { return l[1]; }));
-    var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals); if (hi === lo) { hi += 1; lo -= 1; }
-    var w = 640, h = 200, L = 50, R = 12, T = 12, B = 24;
-    var X = function (i) { return L + (i / (pts.length - 1)) * (w - L - R); }, Y = function (v) { return T + (1 - (v - lo) / (hi - lo)) * (h - T - B); };
-    var out = '<svg viewBox="0 0 ' + w + " " + h + '" width="100%" role="img" aria-label="Observed value over time">';
-    [lo, (lo + hi) / 2, hi].forEach(function (v) { out += '<text x="' + (L - 6) + '" y="' + (Y(v) + 4) + '" text-anchor="end">' + num(v) + "</text>"; });
-    lines.forEach(function (l) { out += '<line x1="' + L + '" x2="' + (w - R) + '" y1="' + Y(l[1]) + '" y2="' + Y(l[1]) + '" stroke="var(--warn)" stroke-dasharray="5 4"/><text x="' + (w - R) + '" y="' + (Y(l[1]) - 4) + '" text-anchor="end">' + esc(l[0].replace(/_/g, " ")) + " " + num(l[1]) + "</text>"; });
-    out += '<polyline fill="none" stroke="var(--accent)" stroke-width="2" points="' + pts.map(function (p, i) { return X(i) + "," + Y(p.value); }).join(" ") + '"/>';
-    pts.forEach(function (p, i) {
-      var col = p.outcome === "passing" ? "var(--ok)" : p.outcome === "warning" ? "var(--warn)" : "var(--bad)";
-      out += '<circle cx="' + X(i) + '" cy="' + Y(p.value) + '" r="4" fill="' + col + '"><title>' + esc(abs(p.timestamp) + ": " + p.value + " (" + p.outcome + ")") + "</title></circle>";
-    });
-    return out + '</svg><div class="small muted">' + esc(pts[0].value_key || "value") + " per evaluation; dots colored by outcome; dashed lines are the thresholds of the latest evaluation.</div>";
-  }
   function check(asset, name) {
     var id = asset + ":" + name, d = S.detail[id];
     var crumbs = '<div class="crumbs"><a href="#/checks">Checks</a> / ' + esc(asset) + " / " + esc(name) + "</div>";
@@ -1425,12 +1561,22 @@ svg text{fill:var(--muted);font-size:11px}
       '<span style="margin-left:auto;display:flex;gap:8px;align-items:center">' + runBtn(c, true) + (CFG.new_check ? '<a class="btn" href="#/new/' + esc(encodeURIComponent(asset)) + '">+ Another check</a>' : "") + '<a class="btn" target="_blank" href="' + esc(uiChecks(asset)) + '">Open in Dagster+ &#8599;</a></span></div>';
     h += '<p class="sub">' + esc(c.description || "") + ' <span class="tag">' + esc(c.type.replace(/_/g, " ")) + '</span> on <a target="_blank" href="' + esc(uiAsset(asset)) + '">' + esc(asset) + "</a>" +
       (c.blocking ? " · <b>blocking</b>: when it fails with severity ERROR, assets downstream of " + esc(asset) + " in the same run don't materialize" : " · non-blocking: a failure is reported, the run continues") + "</p>" + logPanel(id);
-    h += '<div class="kpis">' + kpi("Observed", c.value != null ? num(c.value) : "—", c.value_key || "", c.status === "failing" ? "bad" : c.status === "passing" ? "ok" : "") +
+    h += '<div class="kpis">' + kpi("Observed", c.value != null ? num(c.value) : "—", (c.value_key || "") + (c.value_band ? " · expected " + bnum(c.value_band.lo) + " to " + bnum(c.value_band.hi) : ""), c.status === "failing" || c.value_flag === "low" || c.value_flag === "high" ? "bad" : c.status === "passing" ? "ok" : "") +
       kpi("Pass rate", pct(c.pass_rate), c.evaluations + " evaluations read") + kpi("Last evaluation", rel(last && last.timestamp), abs(last && last.timestamp)) +
       kpi("Severity", (last && last.severity) || "—", c.blocking ? "blocking" : "warning only") + (c.failed_groups != null ? kpi("Failed groups", c.failed_groups) : "") + "</div>";
     h += '<div class="card"><h2>Thresholds</h2>' + thr(c.thresholds) + (last && last.description ? '<div class="small muted" style="margin-top:8px">' + esc(last.description) + "</div>" : "") + "</div>";
-    var tr = trend(E);
-    if (tr) h += '<div class="card"><h2>Observed value vs thresholds</h2>' + tr + "</div>";
+    var t0 = (last && last.thresholds) || {};
+    var tr = bandChart(E.slice().reverse().map(function (e) { return { t: e.timestamp, v: e.value, color: OUTCOME_COLOR[e.outcome], note: e.outcome }; }),
+      { label: (last && last.value_key) || "value", lines: THRESH.filter(function (k) { return typeof t0[k] === "number"; }).map(function (k) { return [k, t0[k]]; }) });
+    if (tr) h += '<div class="card"><h2>' + esc((last && last.value_key) || "Observed value") + ' across runs</h2>' + tr +
+      '<div class="small muted">Dots are colored by outcome; dashed lines are the thresholds configured on the check (latest evaluation).</div></div>';
+    var more = numericSeries(E, last && last.value_key);
+    if (more.length) h += '<div class="card"><h2>Every value it records, across runs</h2><div class="small muted" style="margin-bottom:8px">' + more.length +
+      " numeric values from this check's metadata, over its last " + E.length + " evaluations. " + bandLegend(null) + '</div><div class="minis">' + more.map(function (m) {
+        var vals = m[1].map(function (p) { return p.v; }), b = expectedBand(vals, vals.length - 1, BAND), vd = bandVerdict(vals[vals.length - 1], b);
+        return '<div class="mini"><div class="small"><b class="mono">' + esc(m[0]) + "</b> " + num(vals[vals.length - 1]) + "</div>" + offBand(vd, b) +
+          bandChart(m[1], { width: 320, height: 120, legend: false, label: m[0] }) + "</div>";
+      }).join("") + "</div></div>";
     h += '<div class="card"><h2>History</h2>' + (E.length ? '<div style="margin-bottom:10px">' + hist(c.history) + "</div><table><tr><th>When</th><th>Outcome</th><th>Severity</th><th>Observed</th><th>Thresholds</th><th>Run</th></tr>" + E.map(function (e) {
       return "<tr><td class='nowrap' title='" + esc(abs(e.timestamp)) + "'>" + rel(e.timestamp) + "</td><td>" + pill(e.outcome) + "</td><td>" + (e.severity ? '<span class="sev ' + esc(e.severity) + '">' + esc(e.severity) + "</span>" : "") +
         "</td><td>" + num(e.value) + "</td><td>" + thr(e.thresholds) + "</td><td><a class='mono' target='_blank' href='" + esc(uiRun(e.run_id)) + "'>" + esc(String(e.run_id).slice(0, 8)) + "</a></td></tr>";

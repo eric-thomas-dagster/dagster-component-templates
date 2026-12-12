@@ -64,6 +64,19 @@ attributes:
     DAGSTER_CLOUD_API_TOKEN: DAGSTER_CLOUD_API_TOKEN
 ```
 
+## Expected band
+
+Charts of values over time carry an **expected band**. For each value, it is the mean of the previous `window` values ± `sigmas`
+standard deviations. The band is never narrower than ±1% of the mean, and never goes below 0 for counts. It is drawn once there are
+`min_points` earlier values. A value outside its band is drawn red and flagged in the tables and the overview. The tick at the right
+of each chart is the band for the next value.
+
+```yaml
+  expected_band: {window: 10, sigmas: 3, min_points: 4}   # the defaults; null turns the band off
+```
+
+Checks: values are compared across past evaluations (runs), not per partition. Each check page charts its observed value with the configured thresholds dashed, and also gives every other numeric value the check records in its metadata (counts, percentages, durations…) a chart of its own. The check list shows each check's trend and flags a value outside its band.
+
 ## Options
 
 | Field | Default | Notes |

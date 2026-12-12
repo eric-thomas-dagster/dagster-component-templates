@@ -135,6 +135,35 @@
       "required": false,
       "default": 60
     },
+    "trend_points": {
+      "type": "integer",
+      "default": 20,
+      "description": "Recent materializations read per asset for the row count trend in the asset list (each asset page reads 50)."
+    },
+    "expected_band": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "window": {
+          "type": "integer",
+          "default": 10,
+          "description": "Values before each one that its band is computed from."
+        },
+        "sigmas": {
+          "type": "number",
+          "default": 3.0,
+          "description": "Width of the band, in standard deviations (at least 1% of the mean)."
+        },
+        "min_points": {
+          "type": "integer",
+          "default": 4,
+          "description": "Values needed before a band is drawn."
+        }
+      },
+      "description": "The expected row count band on the charts, and the flag on counts outside it. null: no band."
+    },
     "new_pipeline": {
       "type": "object",
       "properties": {

@@ -205,7 +205,7 @@ That gives you:
   <iframe src="https://chat.example.com/?embed=1" title="Ask Dagster" allow="clipboard-write"
           style="width:100%;max-width:480px;height:640px;border:1px solid #e2e8f0;border-radius:12px"></iframe>
   ```
-- **An "Embed this chat" link** under the page title. It opens a dialog with both snippets filled in with the site's own URL, ready to copy.
+- **An "Embed this chat" link**, only if you also set `show_embed_link: true` (off by default). It goes under the page title and opens a dialog with both snippets filled in with the site's own URL, ready to copy. Without it, nothing on the page mentions embedding; copy the snippets above instead.
 - **`frame-ancestors` in `vercel.json`.** The `Content-Security-Policy` header lets only the page itself and the listed origins frame it, so browsers refuse it anywhere else. Without `embed_allowed_origins`, it's `frame-ancestors 'self'`: no other site can frame the chat. `'*'` allows any site. The header is set on Vercel only: other hosts ignore `vercel.json`.
 - **An origin check in `api/ask`.** A question is answered only if the request's `Origin` is the chat's own site or a listed origin, and the site framing the page (which the embedded page reports) is listed. Anything else gets a 403 before any model or database is called.
 

@@ -170,6 +170,8 @@ def _fixtures():
          "description": "Ingest HubSpot CRM", "tags": ["crm"]},
         {"id": "static_site", "name": "Static Site", "path": "assets/sinks/static_site", "component_type": "dagster_community_components.StaticSiteComponent",
          "description": "Stripe-like website builder", "tags": ["stripe"]},
+        {"id": "cron_schedule", "name": "Cron Schedule", "path": "schedules/cron_schedule", "component_type": "dagster_community_components.CronScheduleComponent",
+         "description": "Run assets on a cron", "tags": ["schedule"]},
     ]}
     schema = {"attributes": {
         "asset_name": {"type": "string", "required": True, "description": "Asset name"},
@@ -178,7 +180,9 @@ def _fixtures():
         "resources": {"type": "array", "items": {"type": "string"}, "required": False},
         "incremental": {"type": "boolean", "required": False, "default": True},
         "mode": {"type": "string", "enum": ["append", "replace"], "required": False},
-        "asset_tags": {"type": "object", "required": False}}}
+        "asset_tags": {"type": "object", "required": False},
+        "partition_type": {"type": "string", "enum": ["none", "daily", "hourly", "weekly", "monthly", "static"], "required": False},
+        "partition_start": {"type": "string", "required": False}}}
     init = ('# BEGIN dagster-component managed re-exports\nfrom .cron_schedule import CronScheduleComponent\n'
             '__all__ = ["CronScheduleComponent"]\n# END dagster-component managed re-exports\n')
     return {"nodes": nodes, "latest": latest, "runs": runs, "events": events, "manifest": manifest, "schema": schema, "init": init,
@@ -287,7 +291,7 @@ def test_new_pipeline_validates_against_the_schema_and_writes_yaml(mod, tmp_path
 def test_yaml_round_trips(mod, tmp_path):
     yaml = pytest.importorskip("yaml")
     _site(mod, tmp_path, new_pipeline=NEW_PIPELINE).write()
-    value = {"a": "plain", "b": "with: colon", "c": "123", "d": "true", "e": 5, "f": 1.5, "g": False, "h": None, "i": "-dash", "j": "",
+    value = {"a": "plain", "b": "with: colon", "c": "123", "d": "true", "e": 5, "f": 1.5, "g": False, "h": None, "i": "-dash", "j": "", "q": "2026-01-01", "r": "2026-01-01T00:00:00",
              "k": ["x", 1, {"n": "y", "m": ["z"]}], "l": {"nested": {"deep": "#hash"}}, "m": [], "n": {}, "o": "multi\nline", "p": "{{ env.X }}"}
     got = _node(tmp_path / "site", f"""const R = require("./_registry.js"); out("x:" + R.yaml({json.dumps(value)}, 2));""", _fixtures())
     assert yaml.safe_load(got) == {"x": value}
@@ -301,7 +305,8 @@ def test_open_pr_writes_defs_vendors_the_component_and_exports_it(mod, tmp_path)
       const run = require("./pipeline.js");
       const r = res();
       run({ method: "POST", headers: { origin: "https://m.vercel.app", host: "m.vercel.app" },
-            body: { component_id: "stripe_ingestion", folder: "stripe", attributes: { asset_name: "stripe", api_key_env_var: "STRIPE_API_KEY" } } }, r)
+            body: { component_id: "stripe_ingestion", folder: "stripe", attributes: { asset_name: "stripe", api_key_env_var: "STRIPE_API_KEY" },
+                    requested_by: { github: "octocat" }, schedule: { cron: "0 6 * * *", timezone: "UTC" } } }, r)
         .then(() => out({ r, calls: CALLS.filter((c) => c.url.includes("api.github.com")).map((c) => ({ m: c.method, url: c.url, body: c.body, auth: c.headers.Authorization })) }));
     """, _fixtures())
     assert got["r"]["code"] == 200, got["r"]
@@ -317,6 +322,35 @@ def test_open_pr_writes_defs_vendors_the_component_and_exports_it(mod, tmp_path)
     assert all(b["branch"].startswith("new-pipeline/stripe-") for b in puts.values())
     pr = next(c for c in calls if c["url"].endswith("/pulls"))
     assert pr["body"]["base"] == "sandbox" and "STRIPE_API_KEY" in pr["body"]["body"] and "dlt>=1.0" in pr["body"]["body"]
+    assert "**Requested by**: @octocat (typed into the form; not verified)" in pr["body"]["body"]
+    assert "cron_schedule" in pr["body"]["body"] and "CronScheduleComponent" in base64.b64decode(puts["projects/p/src/p/defs/stripe/defs.yaml"]["content"]).decode()
+
+
+@needs_node
+def test_schedule_doc_follows_the_partitions(mod, tmp_path):
+    yaml = pytest.importorskip("yaml")
+    _site(mod, tmp_path, new_pipeline=dict(NEW_PIPELINE, registry_url="https://raw.example/reg")).write()
+    got = _node(tmp_path / "site", """
+      const P = require("./pipeline.js");
+      const base = { component_id: "stripe_ingestion", folder: "stripe", preview: true };
+      const a = (x) => Object.assign({ asset_name: "stripe", api_key_env_var: "STRIPE_API_KEY" }, x);
+      (async () => out({
+        daily: await P.handle(Object.assign({}, base, { attributes: a({ partition_type: "daily", partition_start: "2026-01-01" }), schedule: { cron: "0 6 * * *", timezone: "America/New_York" } })),
+        plain: await P.handle(Object.assign({}, base, { attributes: a({}), schedule: { cron: "30 * * * *", timezone: "UTC", status: "STOPPED" } })),
+        mismatch: await P.handle(Object.assign({}, base, { attributes: a({ partition_type: "daily", partition_start: "2026-01-01" }), schedule: { cron: "0 * * * *" } })),
+        badCron: await P.handle(Object.assign({}, base, { attributes: a({}), schedule: { cron: "every day" } })),
+        badWho: await P.handle(Object.assign({}, base, { attributes: a({}), requested_by: { github: "-nope-" } })),
+      }))();""", _fixtures())
+    code, body = got["daily"]
+    assert code == 200, body
+    docs = list(yaml.safe_load_all(body["yaml"]))
+    assert docs[0]["attributes"]["partition_start"] == "2026-01-01"  # quoted, so it stays a string
+    assert docs[1]["type"].endswith("CronScheduleComponent")
+    assert docs[1]["attributes"] == {"schedule_name": "stripe_schedule", "asset_keys": ["stripe"], "cron_expression": "0 6 * * *", "default_status": "RUNNING",
+                                     "partition_type": "daily", "partition_start": "2026-01-01", "partition_timezone": "America/New_York"}
+    plain = list(yaml.safe_load_all(got["plain"][1]["yaml"]))[1]["attributes"]
+    assert plain["execution_timezone"] == "UTC" and plain["default_status"] == "STOPPED" and "partition_type" not in plain
+    assert got["mismatch"][0] == 400 and got["badCron"][0] == 400 and got["badWho"][0] == 400
 
 
 @needs_node

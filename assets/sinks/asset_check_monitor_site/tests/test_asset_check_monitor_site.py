@@ -185,3 +185,156 @@ def test_functions_and_page_script_parse(mod, tmp_path):
     (tmp_path / "page.js").write_text(script, encoding="utf-8")
     r = subprocess.run([NODE, "--check", str(tmp_path / "page.js")], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
+
+
+# ---- New check ----------------------------------------------------------------------------------------------------------
+NEW_CHECK = {"repo": "acme/data", "defs_path": "src/acme/defs", "registry_url": "https://reg.example",
+             "vendor": {"components_path": "src/acme/components", "module": "acme.components"}}
+
+NC_MOCK_JS = r"""
+const CALLS = [];
+const FILES = { "src/acme/components/__init__.py": "from .other import Other\n__all__ = [\"Other\"]\n" };
+const json = (status, data) => ({ ok: status < 300, status, text: async () => JSON.stringify(data), json: async () => data });
+global.fetch = async (url, opts) => {
+  opts = opts || {};
+  const body = opts.body ? JSON.parse(opts.body) : null;
+  CALLS.push({ url, method: opts.method || "GET", headers: opts.headers || {}, body });
+  if (url === "https://reg.example/manifest.json") return json(200, { components: [
+    { id: "enhanced_data_quality_checks", component_type: "dagster_community_components.EnhancedDataQualityChecks", path: "asset_checks/enhanced_data_quality_checks" },
+    { id: "cron_schedule", component_type: "dagster_community_components.CronScheduleComponent", path: "schedules/cron_schedule" }] });
+  if (url.startsWith("https://reg.example/")) return { ok: true, status: 200, text: async () => "# " + url.split("/").pop() + "\n" };
+  if (url.startsWith("https://api.github.com")) {
+    const p = url.replace("https://api.github.com/repos/acme/data", "");
+    if (p.startsWith("/git/ref/heads/")) return json(200, { object: { sha: "base123" } });
+    if (p === "/git/refs") return json(201, {});
+    if (p === "/pulls") return json(201, { html_url: "https://github.com/acme/data/pull/9", number: 9 });
+    if (p.startsWith("/contents/")) {
+      const path = decodeURIComponent(p.slice(10).split("?")[0]);
+      if ((opts.method || "GET") === "GET") return FILES[path] ? json(200, { sha: "s1", content: Buffer.from(FILES[path]).toString("base64") }) : json(404, { message: "Not Found" });
+      FILES[path] = Buffer.from(body.content, "base64").toString("utf8");
+      return json(201, {});
+    }
+  }
+  const q = body && body.query;
+  const reply = (data) => json(200, { data });
+  if (q && q.includes("NewCheckAssets")) return reply({ assetNodes: [
+    { assetKey: { path: ["raw", "orders"] }, groupName: "raw", kinds: ["duckdb"], isMaterializable: true, isPartitioned: false,
+      repository: { name: "__repository__", location: { name: "bot" } }, assetChecksOrError: { checks: [{ name: "orders_row_count" }] } },
+    { assetKey: { path: ["events"] }, groupName: "raw", kinds: ["python"], isMaterializable: true, isPartitioned: true,
+      repository: { name: "__repository__", location: { name: "bot" } }, assetChecksOrError: { checks: [] } },
+    { assetKey: { path: ["ext"] }, groupName: null, kinds: [], isMaterializable: false, isPartitioned: false, repository: null, assetChecksOrError: {} }] });
+  if (q && q.includes("NewCheckResources")) return reply({ repositoriesOrError: { nodes: [{ name: "__repository__", location: { name: "bot" },
+    allTopLevelResourceDetails: [{ name: "duckdb", resourceType: "dagster_duckdb.DuckDBResource" }, { name: "io_manager", resourceType: "x.IOManager" }] }] } });
+  if (q && q.includes("NewCheckColumns")) return reply({ assetNodes: [{ assetKey: { path: ["raw", "orders"] }, metadataEntries: [],
+    assetMaterializations: [{ metadataEntries: [{ label: "dagster/column_schema", schema: { columns: [{ name: "id", type: "int" }, { name: "email", type: "str" }] } }] }] }] });
+  return json(400, { errors: [{ message: "unexpected " + url }] });
+};
+const out = (o) => console.log(JSON.stringify(o));
+const res = () => { const r = { headers: {}, setHeader(k, v) { r.headers[k] = v; }, status(c) { r.code = c; return r; }, json(b) { r.body = b; return r; } }; return r; };
+const HDR = { origin: "https://dq.vercel.app", host: "dq.vercel.app" };
+"""
+
+
+def _nc_node(site, script, env=None):
+    import os
+    test = site / "api" / "_nctest.js"
+    test.write_text(NC_MOCK_JS + script, encoding="utf-8")
+    r = subprocess.run([NODE, str(test)], capture_output=True, text=True, timeout=60, env={**os.environ, **(env or {})})
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout.strip().splitlines()[-1])
+
+
+def test_new_check_is_off_unless_configured_and_keeps_the_github_token_on_the_host(mod, tmp_path, monkeypatch):
+    monkeypatch.setenv("GITHUB_TOKEN", "ghp-secret")
+    assert "api/new_check.js" not in _site(mod, tmp_path).write()["files"]
+    out = _site(mod, tmp_path, output_dir=str(tmp_path / "s2"), new_check=NEW_CHECK).write()
+    assert "api/new_check.js" in out["files"]
+    text = "".join((tmp_path / "s2" / f).read_text(encoding="utf-8") for f in out["files"])
+    assert "ghp-secret" not in text
+    page = (tmp_path / "s2" / "index.html").read_text(encoding="utf-8")
+    assert "GITHUB_TOKEN" not in page and "reg.example" not in page and "acme/data" in page
+    with pytest.raises(Exception):
+        _site(mod, tmp_path, new_check={**NEW_CHECK, "github_token_env_var": "ghp_abc-123"})
+
+
+@needs_node
+def test_new_check_lists_assets_resources_and_columns(mod, tmp_path):
+    _site(mod, tmp_path, new_check=NEW_CHECK).write()
+    got = _nc_node(tmp_path / "site", """
+      const h = require("./new_check.js");
+      (async () => { const a = res(); await h({ method: "GET", headers: HDR, query: {} }, a);
+                     const c = res(); await h({ method: "GET", headers: HDR, query: { asset: "raw/orders" } }, c); out({ a: a.body, c: c.body }); })();""")
+    assets = {a["key"]: a for a in got["a"]["assets"]}
+    assert sorted(assets) == ["events", "raw/orders"]  # not the external asset
+    assert assets["raw/orders"]["table_like"] is True and assets["events"]["table_like"] is False and assets["events"]["partitioned"]
+    assert got["a"]["resources"] == {"bot/__repository__": [{"name": "duckdb", "type": "DuckDBResource"}]}
+    assert {k["id"] for k in got["a"]["kinds"]} >= {"row_count", "not_null", "unique", "range", "accepted_values", "pattern", "custom_sql"}
+    assert got["c"]["columns"] == [{"name": "id", "type": "int"}, {"name": "email", "type": "str"}]
+
+
+@needs_node
+def test_new_check_validates_and_previews_yaml(mod, tmp_path):
+    import yaml
+    _site(mod, tmp_path, new_check=NEW_CHECK).write()
+    got = _nc_node(tmp_path / "site", """
+      const N = require("./new_check.js");
+      (async () => out({
+        good: await N.handle({ asset_key: "raw/orders", kind: "unique", name: "orders_id_unique", severity: "ERROR", blocking: true, preview: true,
+                               params: { column: "id", max_duplicates: "0" }, schedule: { cron: "0 7 * * *", timezone: "America/New_York" } }),
+        table: await N.handle({ asset_key: "raw/orders", kind: "not_null", preview: true, params: { columns: "id, email" },
+                                source: { type: "database", table_name: "main.orders", database_resource_key: "duckdb" } }),
+        warnBlock: await N.handle({ asset_key: "raw/orders", kind: "row_count", severity: "WARN", blocking: true, preview: true, params: { min_rows: 5 } }),
+        dup: await N.handle({ asset_key: "raw/orders", kind: "row_count", name: "orders_row_count", preview: true, params: { min_rows: 1 } }),
+        missing: await N.handle({ asset_key: "raw/orders", kind: "range", preview: true, params: { column: "amount" } }),
+        badAsset: await N.handle({ asset_key: "ext", kind: "row_count", preview: true, params: { min_rows: 1 } }),
+        partSched: await N.handle({ asset_key: "events", kind: "row_count", preview: true, params: { min_rows: 1 }, schedule: { cron: "0 7 * * *" } }),
+        badSql: await N.handle({ asset_key: "raw/orders", kind: "custom_sql", preview: true, params: { sql_query: "select 1" }, source: { table_name: "x;drop", database_resource_key: "duckdb" } }),
+        badWho: await N.handle({ asset_key: "raw/orders", kind: "row_count", preview: true, params: { min_rows: 1 }, requested_by: { github: "not a user!" } }),
+        github: CALLS.filter((c) => c.url.includes("api.github.com")).length }))();""")
+    code, body = got["good"]
+    assert code == 200, body
+    docs = list(yaml.safe_load_all(body["yaml"]))
+    assert docs[0]["type"] == "acme.components.EnhancedDataQualityChecks"
+    assert docs[0]["attributes"]["assets"]["raw/orders"] == {"data_source_type": "dataframe", "uniqueness_check": [
+        {"name": "orders_id_unique", "columns": [{"column": "id", "max_duplicates": 0}], "severity": "ERROR", "blocking": True}]}
+    assert docs[1]["type"] == "acme.components.CronScheduleComponent"
+    assert docs[1]["attributes"] == {"schedule_name": "orders_id_unique_schedule", "asset_check_keys": ["raw/orders:orders_id_unique"],
+                                     "cron_expression": "0 7 * * *", "execution_timezone": "America/New_York", "default_status": "RUNNING"}
+    assert body["path"] == "src/acme/defs/orders_id_unique/defs.yaml"
+    t = yaml.safe_load(got["table"][1]["yaml"])["attributes"]["assets"]["raw/orders"]
+    assert t["data_source_type"] == "database" and t["table_name"] == "main.orders" and t["database_resource_key"] == "duckdb"
+    assert t["null_check"][0]["columns"] == ["id", "email"] and t["null_check"][0]["name"] == "orders_not_null"
+    wb = yaml.safe_load(got["warnBlock"][1]["yaml"])["attributes"]["assets"]["raw/orders"]["row_count_check"][0]
+    assert wb["severity"] == "WARN" and wb["blocking"] is False  # a warning never blocks
+    assert wb["name"] == "orders_row_count_2"  # the generated name skips the existing orders_row_count
+    assert got["dup"][0] == 400 and "already has a check" in got["dup"][1]["error"]
+    assert got["missing"][0] == 400 and "minimum" in got["missing"][1]["error"]
+    assert got["badAsset"][0] == 400 and got["partSched"][0] == 400 and "partitioned" in got["partSched"][1]["error"]
+    assert got["badSql"][0] == 400 and "Table" in got["badSql"][1]["error"]
+    assert got["badWho"][0] == 400 and "GitHub username" in got["badWho"][1]["error"]
+    assert got["github"] == 0
+
+
+@needs_node
+def test_new_check_opens_a_pr_vendoring_the_components_and_needs_same_origin(mod, tmp_path):
+    _site(mod, tmp_path, new_check=NEW_CHECK).write()
+    got = _nc_node(tmp_path / "site", """
+      const h = require("./new_check.js");
+      const body = { asset_key: "raw/orders", kind: "pattern", name: "orders_email_format", params: { column: "email", preset: "email" }, schedule: { cron: "0 * * * *" },
+                     requested_by: { github: "@octo-cat", note: "finance asked" } };
+      (async () => {
+        const cross = res(); await h({ method: "POST", headers: { origin: "https://evil.example", host: "dq.vercel.app" }, body }, cross);
+        const r = res(); await h({ method: "POST", headers: HDR, body }, r);
+        out({ cross, r, files: Object.keys(FILES), pr: CALLS.find((c) => c.url.endsWith("/pulls")).body, init: FILES["src/acme/components/__init__.py"],
+              auth: [...new Set(CALLS.filter((c) => c.url.includes("api.github.com")).map((c) => c.headers.Authorization))] });
+      })();""", env={"GITHUB_TOKEN": "ghp-test"})
+    assert got["cross"]["code"] == 403
+    assert got["r"]["code"] == 200, got["r"]
+    assert got["r"]["body"]["pr_url"] == "https://github.com/acme/data/pull/9"
+    assert "src/acme/defs/orders_email_format/defs.yaml" in got["files"]
+    assert "src/acme/components/enhanced_data_quality_checks/component.py" in got["files"]
+    assert "src/acme/components/cron_schedule/component.py" in got["files"]
+    assert "from .enhanced_data_quality_checks import EnhancedDataQualityChecks" in got["init"]
+    assert "from .cron_schedule import CronScheduleComponent" in got["init"] and '"EnhancedDataQualityChecks"' in got["init"]
+    assert got["auth"] == ["Bearer ghp-test"]
+    assert "**Requested by**: @octo-cat (typed into the form; not verified)\n> finance asked" in got["pr"]["body"]

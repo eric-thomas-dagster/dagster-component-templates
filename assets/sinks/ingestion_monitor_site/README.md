@@ -73,14 +73,27 @@ page read-only.
 
 ## New pipeline
 
-1. Pick a component. Search covers the registry manifest, filtered to `assets/ingestion/*`. Or describe what you want in plain words.
-   With `agent: true` and an Anthropic key on the host, an agent searches the same list, reads the component's schema, and proposes
-   the attributes.
-2. The form is built from the component's `schema.json`. Secret fields default to `{{ env.NAME }}`.
-3. **Preview** shows the exact `defs.yaml` and where it goes. **Open PR** creates the branch
+A step wizard, modeled on Dagster Designer's ingestion wizard. Each step shows only what it needs:
+
+1. **Source**: pick a component. Search covers the registry manifest, filtered to `assets/ingestion/*`. Or describe what you want
+   in plain words: with `agent: true` and an Anthropic key on the host, an agent searches the same list, reads the component's
+   schema, and proposes the attributes.
+2. **Connection**: the pipeline's name and the source's own fields. Secrets are entered as env var names, never values
+   (`{{ env.NAME }}`, or the component's `*_env_var` field). Fields marked `x-dagster-step` / `x-dagster-secret` in a schema are
+   honored.
+3. **Destination**: warehouse or storage cards (Snowflake, BigQuery, Postgres, DuckDB, cloud storage…), then only that
+   destination's fields.
+4. **Partitions**: none, hourly, daily, weekly or monthly, plus the first partition date.
+5. **Schedule**: none, or hourly, daily, weekly or cron, with a timezone. A partitioned pipeline runs once per partition. This adds a
+   `cron_schedule` document to the same defs.yaml. Also on this step: freshness and retries.
+6. **Review**: a summary with Edit links, the generated `defs.yaml`, and **Open pull request**. That creates the branch
    `<branch_prefix><folder>-<timestamp>`, writes `<defs_path>/<folder>/defs.yaml`, and opens a PR. With `vendor` set, it also copies
-   the component's files into `components_path` and adds its re-export to that package's `__init__.py`. The PR body lists the env vars
-   and pip packages the pipeline needs.
+   the component (and `cron_schedule`, if used) into `components_path` and adds the re-exports. The PR body lists the env vars and
+   pip packages the pipeline needs.
+
+**Who opened it.** The PR is opened with the token in `github_token_env_var`, so GitHub shows that account (use a bot or service
+account) as the author. Vercel protection doesn't tell the function who is using the page, so the review step asks for a GitHub
+username. The PR body @mentions that user and marks it as typed into the form, not verified.
 
 The GitHub token needs `contents: write` and `pull_requests: write` on the target repository.
 

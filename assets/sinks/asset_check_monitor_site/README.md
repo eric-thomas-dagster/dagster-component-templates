@@ -35,6 +35,7 @@ still show their history and full metadata.
 - **Server-side only.** Run now is a Vercel function, and it executes only checks the page monitors. A check that must run with its
   asset (`REQUIRES_MATERIALIZATION`) launches together with that asset.
 - **POSTs must be same-origin.** Publish with `vercel_protection: all`.
+- **New check** (when on) reads the GitHub token from `github_token_env_var` on the host. Previews never call GitHub.
 
 ## Example
 
@@ -76,7 +77,30 @@ attributes:
 | `lookback_days` | `7` | Window for the chart and the pass rate |
 | `refresh_seconds` | `60` | Auto refresh while open (0 = off) |
 | `site_title`, `tagline`, `accent`, `theme`, `links` | | Look and nav links, for example to the ingestion monitor |
+| `new_check` | off | The New check tab (below): `repo`, `defs_path`, `base_branch`, `github_token_env_var`, `branch_prefix`, `vendor`, `database_resource_key` |
 | `max_duration_seconds` | `60` | Vercel function time limit |
+
+## New check
+
+Set `new_check` to add a **New check** tab. It's a five-step wizard, modeled on Dagster Designer's monitor dialog:
+
+1. **Kind**: row count, volume anomaly, change vs. last time, no nulls, unique, value range, accepted values, format (email, URL,
+   UUID…), distinct values, metric threshold or custom SQL.
+2. **Target**: the asset, and how the check reads it. *Load the asset's value* hands the check whatever the asset's IO manager
+   loads (a DataFrame). *Query a table* runs SQL on the table the asset writes, through a database resource from the asset's code
+   location. Assets of warehouse kinds (duckdb, snowflake, postgres, dbt…) default to querying a table.
+3. **Configure**: that kind's fields, with column pickers fed by the asset's column schema metadata, and what a failure does: warn,
+   error, or error and block downstream assets.
+4. **Schedule**: with the asset only, or also on its own (hourly, daily, weekly, cron) through `cron_schedule`.
+5. **Review**: the defs.yaml, then **Open pull request**.
+
+The function writes `<defs_path>/<check name>/defs.yaml` (one `EnhancedDataQualityChecks` entry, plus a `CronScheduleComponent`
+document if scheduled) on a new branch. With `vendor` set, it also copies those components into the repo when they're missing. The
+check shows up here once the PR is merged and deployed.
+
+**Who opened it.** The PR is opened with the token in `github_token_env_var`, so GitHub shows that account (use a bot or service
+account) as the author. Vercel protection doesn't tell the function who is using the page, so the review step asks for a GitHub
+username. The PR body @mentions that user and marks it as typed into the form, not verified.
 
 ## Pairs with
 

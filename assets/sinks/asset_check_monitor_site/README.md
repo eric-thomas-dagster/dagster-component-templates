@@ -34,7 +34,7 @@ still show their history and full metadata.
   The page never sees the token, the variable name or the GraphQL URL.
 - **Server-side only.** Run now is a Vercel function, and it executes only checks the page monitors. A check that must run with its
   asset (`REQUIRES_MATERIALIZATION`) launches together with that asset.
-- **POSTs must be same-origin.** Publish with `vercel_protection: all`.
+- **Keep the site private.** Publish with `vercel_protection: all` (your Vercel team), or `vercel_signin` with `allowed_email_domains` and `vercel_protection: off` (anyone at your company).
 - **New check** (when on) reads the GitHub token from `github_token_env_var` on the host. Previews never call GitHub.
 
 ## Example

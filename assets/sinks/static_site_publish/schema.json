@@ -231,11 +231,71 @@
       "type": "string",
       "enum": [
         "all",
-        "previews"
+        "previews",
+        "off"
       ],
       "label": "Vercel Protection",
-      "description": "vercel: require Vercel login (your team) to open the site: 'all' deployments including production (needs a plan that allows it) or 'previews' only. Unset leaves the project's setting alone.",
+      "description": "vercel: require Vercel login (your team) to open the site: 'all' deployments including production (needs a plan that allows it), 'previews' only, or 'off'. Unset leaves the project's setting alone.",
       "required": false
+    },
+    "vercel_signin": {
+      "type": "object",
+      "label": "Vercel Sign-In",
+      "required": false,
+      "description": "vercel: sign-in on the site itself, open to people with an email at your company's domains (Google Workspace or any OpenID Connect provider), on any Vercel plan. Adds middleware.js and api/auth/* to the deployment and sets SIGNIN_CLIENT_ID, SIGNIN_CLIENT_SECRET and SIGNIN_SESSION_SECRET on the project from the env vars it names. Register https://<project>.vercel.app/api/auth/callback as the OAuth redirect URI.",
+      "properties": {
+        "allowed_email_domains": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Email domains that may sign in, e.g. [example.com]. The address must be verified by the identity provider."
+        },
+        "allowed_emails": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Single addresses that may also sign in (e.g. a contractor)."
+        },
+        "issuer": {
+          "type": "string",
+          "default": "https://accounts.google.com",
+          "description": "OpenID Connect issuer: Google (default), or Okta, Microsoft Entra, Auth0, Clerk and the like."
+        },
+        "client_id_env_var": {
+          "type": "string",
+          "default": "SIGNIN_CLIENT_ID",
+          "description": "Env var with the OAuth client ID.",
+          "ui:widget": "env_var"
+        },
+        "client_secret_env_var": {
+          "type": "string",
+          "default": "SIGNIN_CLIENT_SECRET",
+          "description": "Env var with the OAuth client secret.",
+          "ui:widget": "env_var"
+        },
+        "session_secret_env_var": {
+          "type": "string",
+          "default": "SIGNIN_SESSION_SECRET",
+          "description": "Env var with a long random string (32+ characters) that signs the session cookie. Changing it signs everyone out.",
+          "ui:widget": "env_var"
+        },
+        "session_hours": {
+          "type": "integer",
+          "default": 12,
+          "minimum": 1,
+          "maximum": 720,
+          "description": "How long a sign-in lasts."
+        },
+        "public_paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Paths anyone may open without signing in, e.g. [/robots.txt]; a trailing * matches a prefix."
+        }
+      }
     },
     "notion_page_id": {
       "type": "string",

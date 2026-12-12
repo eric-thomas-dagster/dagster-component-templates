@@ -14,6 +14,7 @@ maps and charts can't, so pages that had them get a note linking to public_url.
 """
 import base64
 import io
+import json
 import mimetypes
 import os
 import re
@@ -405,6 +406,276 @@ def _notion_id(value: str) -> str:
     return m[-1]
 
 
+class VercelSignIn(dg.Model):
+    """vercel: sign-in on the site itself (OpenID Connect, e.g. Google Workspace), limited to company email domains."""
+
+    allowed_email_domains: List[str] = Field(default_factory=list, description="Email domains that may sign in, e.g. [example.com]. "
+                                             "The address must be verified by the identity provider.")
+    allowed_emails: Optional[List[str]] = Field(default=None, description="Single addresses that may also sign in (e.g. a contractor).")
+    issuer: str = Field(default="https://accounts.google.com", description="OpenID Connect issuer: Google (default), or Okta, "
+                        "Microsoft Entra, Auth0, Clerk and the like. Its /.well-known/openid-configuration is read at sign-in.")
+    client_id_env_var: str = Field(default="SIGNIN_CLIENT_ID", description="Env var with the OAuth client ID.",
+                                   json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: str = Field(default="SIGNIN_CLIENT_SECRET", description="Env var with the OAuth client secret.",
+                                       json_schema_extra={"ui:widget": "env_var"})
+    session_secret_env_var: str = Field(default="SIGNIN_SESSION_SECRET", description="Env var with a long random string that signs "
+                                        "the session cookie (e.g. openssl rand -hex 32). Changing it signs everyone out.",
+                                        json_schema_extra={"ui:widget": "env_var"})
+    session_hours: int = Field(default=12, ge=1, le=720, description="How long a sign-in lasts.")
+    public_paths: Optional[List[str]] = Field(default=None, description="Paths anyone may open without signing in, e.g. "
+                                              "[/robots.txt]; a trailing * matches a prefix.")
+
+    @model_validator(mode="after")
+    def _check(self):
+        if not self.allowed_email_domains and not self.allowed_emails:
+            raise ValueError("vercel_signin needs allowed_email_domains or allowed_emails")
+        self.allowed_email_domains = [d.strip().lower().lstrip("@") for d in self.allowed_email_domains]
+        if any(not d or "@" in d or "." not in d for d in self.allowed_email_domains):
+            raise ValueError("allowed_email_domains are bare domains, e.g. example.com")
+        if not self.issuer.startswith("https://"):
+            raise ValueError("issuer must be an https:// URL")
+        return self
+
+    def site_config(self) -> Dict[str, Any]:
+        """What the generated files read. Env var NAMES on Vercel are fixed (SIGNIN_*); no values here."""
+        return {"issuer": self.issuer.rstrip("/"), "domains": self.allowed_email_domains,
+                "emails": [e.strip().lower() for e in (self.allowed_emails or [])],
+                "hours": self.session_hours, "public": self.public_paths or []}
+
+
+SIGNIN_COOKIE = "__Host-signin"
+SIGNIN_FILES = ("middleware.js", "api/auth/_lib.js", "api/auth/login.js", "api/auth/callback.js", "api/auth/logout.js")
+
+
+def signin_files(cfg: Dict[str, Any]) -> Dict[str, str]:
+    """The files vercel_signin adds to a deployment: a routing middleware that gates every path, and three functions."""
+    blob = json.dumps(cfg)
+    return {"middleware.js": SIGNIN_MIDDLEWARE_JS.replace("__CFG__", blob), "api/auth/_lib.js": SIGNIN_LIB_JS.replace("__CFG__", blob),
+            "api/auth/login.js": SIGNIN_LOGIN_JS, "api/auth/callback.js": SIGNIN_CALLBACK_JS, "api/auth/logout.js": SIGNIN_LOGOUT_JS}
+
+
+SIGNIN_MIDDLEWARE_JS = r"""// middleware.js -- added by static_site_publish (vercel_signin). Runs before every request: no valid
+// session cookie -> pages redirect to sign-in, everything else (api/*, data files) gets 401.
+import { next } from "@vercel/functions";
+
+const CFG = __CFG__;
+const COOKIE = "__Host-signin";
+
+function b64urlToBytes(s) {
+  s = s.replace(/-/g, "+").replace(/_/g, "/");
+  const bin = atob(s + "===".slice((s.length + 3) % 4));
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+}
+
+async function verify(token, secret) {
+  const dot = (token || "").indexOf(".");
+  if (!secret || dot < 1) return null;
+  const body = token.slice(0, dot), sig = token.slice(dot + 1);
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+  let ok = false;
+  try { ok = await crypto.subtle.verify("HMAC", key, b64urlToBytes(sig), new TextEncoder().encode(body)); } catch (e) { ok = false; }
+  if (!ok) return null;
+  let s;
+  try { s = JSON.parse(new TextDecoder().decode(b64urlToBytes(body))); } catch (e) { return null; }
+  if (!s || typeof s.e !== "string" || !(s.x > Date.now() / 1000)) return null;
+  return allowed(s.e) ? s : null;
+}
+
+export function allowed(email) {
+  email = String(email || "").toLowerCase();
+  const at = email.lastIndexOf("@");
+  return at > 0 && (CFG.emails.includes(email) || CFG.domains.includes(email.slice(at + 1)));
+}
+
+function isPublic(path) {
+  if (path.startsWith("/api/auth/")) return true;
+  return CFG.public.some((p) => (p.endsWith("*") ? path.startsWith(p.slice(0, -1)) : path === p));
+}
+
+function cookie(req, name) {
+  const all = req.headers.get("cookie") || "";
+  for (const part of all.split(";")) {
+    const i = part.indexOf("=");
+    if (i > 0 && part.slice(0, i).trim() === name) return decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return null;
+}
+
+export default async function middleware(req) {
+  const url = new URL(req.url);
+  if (isPublic(url.pathname)) return next();
+  const s = await verify(cookie(req, COOKIE), process.env.SIGNIN_SESSION_SECRET);
+  if (s) return next();
+  const page = req.method === "GET" && !url.pathname.startsWith("/api/") && (req.headers.get("accept") || "").includes("text/html");
+  if (page) return Response.redirect(new URL("/api/auth/login?next=" + encodeURIComponent(url.pathname + url.search), url), 302);
+  return new Response(JSON.stringify({ error: "Sign in to use this site.", signin: "/api/auth/login" }),
+                      { status: 401, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+}
+"""
+
+SIGNIN_LIB_JS = r"""// api/auth/_lib.js -- added by static_site_publish (vercel_signin). Shared by login.js, callback.js, logout.js.
+const crypto = require("crypto");
+
+const CFG = __CFG__;
+const COOKIE = "__Host-signin";
+const STATE = "__Host-signin-state";
+let discovery = null;
+
+function env(name) {
+  const v = process.env[name];
+  if (!v) throw new Error(`${name} is not set on this Vercel project`);
+  return v;
+}
+
+async function provider() {
+  if (!discovery) {
+    const r = await fetch(`${CFG.issuer}/.well-known/openid-configuration`);
+    if (!r.ok) throw new Error(`OpenID discovery failed: HTTP ${r.status}`);
+    discovery = await r.json();
+  }
+  return discovery;
+}
+
+function origin(req) {
+  const host = req.headers["x-forwarded-host"] || req.headers.host;
+  return `https://${host}`;
+}
+
+const b64url = (buf) => Buffer.from(buf).toString("base64url");
+const sign = (body) => crypto.createHmac("sha256", env("SIGNIN_SESSION_SECRET")).update(body).digest("base64url");
+
+function session(email) {
+  const body = b64url(JSON.stringify({ e: email, x: Math.floor(Date.now() / 1000) + CFG.hours * 3600 }));
+  return `${body}.${sign(body)}`;
+}
+
+function allowed(email) {
+  email = String(email || "").toLowerCase();
+  const at = email.lastIndexOf("@");
+  return at > 0 && (CFG.emails.includes(email) || CFG.domains.includes(email.slice(at + 1)));
+}
+
+function cookies(req) {
+  const out = {};
+  for (const part of (req.headers.cookie || "").split(";")) {
+    const i = part.indexOf("=");
+    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return out;
+}
+
+function setCookie(name, value, seconds) {
+  return `${name}=${encodeURIComponent(value)}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${seconds}`;
+}
+
+function safeNext(n) {
+  return typeof n === "string" && n.startsWith("/") && !n.startsWith("//") && !n.startsWith("/\\") ? n : "/";
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+
+function page(res, status, title, text, link) {
+  res.statusCode = status;
+  res.setHeader("content-type", "text/html; charset=utf-8");
+  res.setHeader("cache-control", "no-store");
+  res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(title)}</title><style>body{font:16px/1.5 system-ui,sans-serif;margin:0;display:grid;place-items:center;min-height:100vh;background:#f6f7fb;color:#15172e}
+main{max-width:440px;padding:32px;background:#fff;border:1px solid #dcddeb;border-radius:14px}h1{font-size:22px;margin:0 0 8px}
+a{display:inline-block;margin-top:16px;padding:10px 16px;background:#4f46e5;color:#fff;border-radius:8px;text-decoration:none}</style></head>
+<body><main><h1>${esc(title)}</h1><p>${esc(text)}</p>${link ? `<a href="${esc(link[1])}">${esc(link[0])}</a>` : ""}</main></body></html>`);
+}
+
+function who() {
+  const parts = CFG.domains.map((d) => "@" + d);
+  if (CFG.emails.length) parts.push("a few named addresses");
+  return parts.join(", ");
+}
+
+module.exports = { CFG, COOKIE, STATE, env, provider, origin, b64url, session, allowed, cookies, setCookie, safeNext, page, who, crypto };
+"""
+
+SIGNIN_LOGIN_JS = r"""// api/auth/login.js -- added by static_site_publish (vercel_signin). Sends the browser to the identity provider.
+const A = require("./_lib.js");
+
+module.exports = async (req, res) => {
+  try {
+    const p = await A.provider();
+    const state = A.b64url(A.crypto.randomBytes(24)), nonce = A.b64url(A.crypto.randomBytes(24));
+    const next = A.safeNext(new URL(req.url, "https://x").searchParams.get("next"));
+    const q = new URLSearchParams({ response_type: "code", client_id: A.env("SIGNIN_CLIENT_ID"), scope: "openid email profile",
+                                    redirect_uri: `${A.origin(req)}/api/auth/callback`, state, nonce, prompt: "select_account" });
+    if (A.CFG.domains.length === 1 && /accounts\.google\.com/.test(A.CFG.issuer)) q.set("hd", A.CFG.domains[0]);
+    res.setHeader("set-cookie", A.setCookie(A.STATE, JSON.stringify({ state, nonce, next }), 600));
+    res.setHeader("cache-control", "no-store");
+    res.statusCode = 302;
+    res.setHeader("location", `${p.authorization_endpoint}?${q}`);
+    res.end();
+  } catch (e) {
+    A.page(res, 500, "Sign-in is not set up", e.message);
+  }
+};
+"""
+
+SIGNIN_CALLBACK_JS = r"""// api/auth/callback.js -- added by static_site_publish (vercel_signin). Exchanges the code for an ID token
+// (straight from the provider's token endpoint over TLS), checks it and the email, then sets the session cookie.
+const A = require("./_lib.js");
+
+module.exports = async (req, res) => {
+  const clear = A.setCookie(A.STATE, "", 0);
+  try {
+    const q = new URL(req.url, "https://x").searchParams;
+    let saved = {};
+    try { saved = JSON.parse(A.cookies(req)[A.STATE] || "{}"); } catch (e) { saved = {}; }
+    if (q.get("error")) { res.setHeader("set-cookie", clear); return A.page(res, 403, "Sign-in was cancelled", q.get("error"), ["Try again", "/api/auth/login"]); }
+    if (!saved.state || q.get("state") !== saved.state) {
+      res.setHeader("set-cookie", clear);
+      return A.page(res, 400, "Sign-in expired", "Start again from the site.", ["Sign in", "/api/auth/login"]);
+    }
+    const p = await A.provider();
+    const r = await fetch(p.token_endpoint, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ grant_type: "authorization_code", code: q.get("code") || "", redirect_uri: `${A.origin(req)}/api/auth/callback`,
+                                  client_id: A.env("SIGNIN_CLIENT_ID"), client_secret: A.env("SIGNIN_CLIENT_SECRET") }) });
+    const tok = await r.json().catch(() => ({}));
+    if (!r.ok || !tok.id_token) throw new Error(`token exchange failed (HTTP ${r.status}${tok.error ? ": " + tok.error : ""})`);
+    const claims = JSON.parse(Buffer.from(tok.id_token.split(".")[1] || "", "base64url").toString("utf8"));
+    const iss = String(claims.iss || "").replace(/\/$/, ""), want = A.CFG.issuer.replace(/\/$/, "");
+    const aud = [].concat(claims.aud || []);
+    if (!(iss === want || "https://" + iss === want)) throw new Error("the ID token came from another issuer");
+    if (!aud.includes(A.env("SIGNIN_CLIENT_ID"))) throw new Error("the ID token is for another client");
+    if (!(claims.exp > Date.now() / 1000) || claims.nonce !== saved.nonce) throw new Error("the ID token is expired or replayed");
+    const email = String(claims.email || "").toLowerCase();
+    if (!email || claims.email_verified === false || claims.email_verified === "false") {
+      res.setHeader("set-cookie", clear);
+      return A.page(res, 403, "Email not verified", "Your account has no verified email address.", ["Use another account", "/api/auth/login"]);
+    }
+    if (!A.allowed(email)) {
+      res.setHeader("set-cookie", clear);
+      return A.page(res, 403, "Not allowed", `You signed in as ${email}. This site is open to ${A.who()} only.`, ["Use another account", "/api/auth/login"]);
+    }
+    res.setHeader("set-cookie", [clear, A.setCookie(A.COOKIE, A.session(email), A.CFG.hours * 3600)]);
+    res.setHeader("cache-control", "no-store");
+    res.statusCode = 302;
+    res.setHeader("location", A.safeNext(saved.next));
+    res.end();
+  } catch (e) {
+    res.setHeader("set-cookie", clear);
+    A.page(res, 502, "Sign-in failed", e.message, ["Try again", "/api/auth/login"]);
+  }
+};
+"""
+
+SIGNIN_LOGOUT_JS = r"""// api/auth/logout.js -- added by static_site_publish (vercel_signin). Clears the session cookie.
+const A = require("./_lib.js");
+
+module.exports = async (req, res) => {
+  res.setHeader("set-cookie", A.setCookie(A.COOKIE, "", 0));
+  A.page(res, 200, "Signed out", "You are signed out of this site.", ["Sign in again", "/api/auth/login"]);
+};
+"""
+
+
 class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
     """Publish a folder of static files (e.g. html_dashboard's output) to S3, GCS, Azure $web, GitHub Pages, Netlify or a folder."""
 
@@ -445,10 +716,16 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
         description="vercel: env vars to set on the project before deploying, as {NAME_ON_VERCEL: ENV_VAR_HERE}; each value is read "
                     "from this run's environment and stored encrypted for production and preview. Use it for a function's secrets, "
                     "e.g. a chat site's {DAGSTER_API_TOKEN: DAGSTER_CHAT_API_TOKEN}. Values never appear in YAML or the site files.")
-    vercel_protection: Optional[Literal["all", "previews"]] = Field(
+    vercel_protection: Optional[Literal["all", "previews", "off"]] = Field(
         default=None,
         description="vercel: require Vercel login (your team) to open the site: 'all' deployments including production "
-                    "(needs a plan that allows it) or 'previews' only. Unset leaves the project's setting alone.")
+                    "(needs a plan that allows it), 'previews' only, or 'off'. Unset leaves the project's setting alone.")
+    vercel_signin: Optional[VercelSignIn] = Field(
+        default=None,
+        description="vercel: sign-in on the site itself, open to people with an email at your company's domains (Google "
+                    "Workspace or any OpenID Connect provider), on any Vercel plan. Adds middleware.js and api/auth/* to the "
+                    "deployment and sets SIGNIN_CLIENT_ID, SIGNIN_CLIENT_SECRET and SIGNIN_SESSION_SECRET on the project from "
+                    "the env vars it names. Register https://<project>.vercel.app/api/auth/callback as the OAuth redirect URI.")
     # notion
     notion_page_id: Optional[str] = Field(
         default=None,
@@ -477,6 +754,10 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
         need = {"s3": "bucket", "gcs": "bucket", "github_pages": "repo", "netlify": "site_id", "vercel": "vercel_project", "notion": "notion_page_id", "local": "dest_dir"}.get(self.target)
         if need and not getattr(self, need):
             raise ValueError(f"target {self.target} needs {need}")
+        if self.vercel_signin and self.target != "vercel":
+            raise ValueError("vercel_signin works with target: vercel only")
+        if self.vercel_signin and self.vercel_protection in ("all",):
+            raise ValueError("vercel_signin and vercel_protection: all would ask for two logins; use vercel_protection: off or previews")
         return self
 
     @classmethod
@@ -632,24 +913,70 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
                 if r.status_code not in (200, 201):
                     raise RuntimeError(f"Vercel env {key} failed: HTTP {r.status_code} {r.text[:300]}")
             out["env_set"] = sorted(self.vercel_env)
+        if self.vercel_signin:
+            q = dict(params or {}, upsert="true")
+            sv = self.vercel_signin
+            for key, src in (("SIGNIN_CLIENT_ID", sv.client_id_env_var), ("SIGNIN_CLIENT_SECRET", sv.client_secret_env_var),
+                             ("SIGNIN_SESSION_SECRET", sv.session_secret_env_var)):
+                value = self._env(src)
+                if key == "SIGNIN_SESSION_SECRET" and len(value) < 32:
+                    raise ValueError(f"{src} must be at least 32 characters (e.g. openssl rand -hex 32)")
+                r = _http("POST", f"{api}/v10/projects/{name}/env", params=q, headers=headers,
+                          json={"key": key, "value": value, "type": "encrypted", "target": ["production", "preview"]})
+                if r.status_code not in (200, 201):
+                    raise RuntimeError(f"Vercel env {key} failed: HTTP {r.status_code} {r.text[:300]}")
+            out["signin"] = {"domains": sv.allowed_email_domains, "emails": len(sv.allowed_emails or []), "issuer": sv.issuer}
         if self.vercel_protection:
-            kind = "all" if self.vercel_protection == "all" else "preview"
-            r = _http("PATCH", f"{api}/v9/projects/{name}", params=params, headers=headers, json={"ssoProtection": {"deploymentType": kind}})
+            if self.vercel_protection == "off":
+                body = {"ssoProtection": None}
+                kind = "off"
+            else:
+                kind = "all" if self.vercel_protection == "all" else "preview"
+                body = {"ssoProtection": {"deploymentType": kind}}
+            r = _http("PATCH", f"{api}/v9/projects/{name}", params=params, headers=headers, json=body)
             out["protection"] = kind if r.status_code == 200 else f"not set (HTTP {r.status_code}: {r.text[:160]})"
         return out
 
+    def _signin_payload(self, folder: str, files: List[str]) -> Dict[str, bytes]:
+        """vercel_signin: the files to add or replace in the deployment (middleware, auth functions, package.json, vercel.json)."""
+        clash = [f for f in files if f in SIGNIN_FILES or f.startswith("api/auth/")]
+        if clash:
+            raise ValueError(f"vercel_signin adds {', '.join(SIGNIN_FILES)}; the site already has {', '.join(clash)}")
+        extra = {k: v.encode("utf-8") for k, v in signin_files(self.vercel_signin.site_config()).items()}
+
+        def read_json(rel):
+            if rel not in files:
+                return {}
+            with open(os.path.join(folder, rel), "rb") as f:
+                return json.loads(f.read().decode("utf-8") or "{}")
+        pkg = read_json("package.json")
+        pkg.setdefault("private", True)
+        pkg.setdefault("dependencies", {})["@vercel/functions"] = pkg.get("dependencies", {}).get("@vercel/functions", "^2.2.0")
+        extra["package.json"] = (json.dumps(pkg, indent=2) + "\n").encode("utf-8")
+        vj = read_json("vercel.json")
+        if vj.get("functions"):
+            for fn in ("api/auth/login.js", "api/auth/callback.js", "api/auth/logout.js"):
+                vj["functions"].setdefault(fn, {"maxDuration": 15})
+            extra["vercel.json"] = (json.dumps(vj, indent=2) + "\n").encode("utf-8")
+        return extra
+
     def _vercel(self, folder: str, files: List[str]) -> Dict[str, Any]:
+        extra = self._signin_payload(folder, files) if self.vercel_signin else {}
         payload_files = []
         for rel in files:
+            if rel in extra:
+                continue
             with open(os.path.join(folder, rel), "rb") as f:
                 payload_files.append({"file": rel, "data": base64.b64encode(f.read()).decode("ascii"), "encoding": "base64"})
+        for rel, data in extra.items():
+            payload_files.append({"file": rel, "data": base64.b64encode(data).decode("ascii"), "encoding": "base64"})
         body = {"name": self.vercel_project, "project": self.vercel_project, "files": payload_files,
                 "projectSettings": {"framework": None}}
         if self.vercel_production:
             body["target"] = "production"
         params = {"teamId": self.vercel_team_id} if self.vercel_team_id else None
         headers = {"Authorization": f"Bearer {self._env(self.vercel_token_env_var)}"}
-        setup = self._vercel_project_setup(headers, params) if (self.vercel_env or self.vercel_protection) else {}
+        setup = self._vercel_project_setup(headers, params) if (self.vercel_env or self.vercel_protection or self.vercel_signin) else {}
         r = _http("POST", "https://api.vercel.com/v13/deployments", params=params, json=body, headers=headers)
         if r.status_code not in (200, 201):
             raise RuntimeError(f"Vercel deploy failed: HTTP {r.status_code} {r.text[:300]}")

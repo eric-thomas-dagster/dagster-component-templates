@@ -128,6 +128,7 @@ class IngestionMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
     refresh_seconds: int = Field(default=60, ge=0, description="Reload the data this often while the page is open (0: never).")
     trend_points: int = Field(default=20, ge=2, le=100, description="Recent materializations read per asset for the row count "
                               "trend in the asset list (each asset page reads 50).")
+    show_preview_metadata: bool = Field(default=False, description="Show data-preview metadata entries (any label containing 'preview', such as dagster/preview tables) on the page. Off by default: previews are long and meant for other tools.")
     expected_band: Optional[ExpectedBand] = Field(default_factory=ExpectedBand, description="The expected row count band on the "
                                                   "charts, and the flag on counts outside it. null: no band.")
     new_pipeline: Optional[NewPipelineConfig] = Field(default=None, description="Enable the New pipeline tab (opens pull requests).")
@@ -188,6 +189,7 @@ class IngestionMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         return {"title": self.site_title, "tagline": self.tagline, "accent": self.accent, "theme": self.theme,
                 "run_now": self.run_now, "refresh_seconds": self.refresh_seconds, "lookback_days": self.lookback_days,
                 "links": [link.model_dump() for link in (self.links or [])],
+                "show_previews": self.show_preview_metadata,
                 "band": self.expected_band.model_dump() if self.expected_band else None,
                 "new_pipeline": ({"repo": np.repo, "base_branch": np.base_branch, "defs_path": np.defs_path, "agent": np.agent} if np else None)}
 
@@ -1614,8 +1616,8 @@ svg text{fill:var(--muted);font-size:11px}
   }
 
   // ---- asset detail ----------------------------------------------------------------------------------------------
-  // Data previews (dagster/preview, preview tables) are for other tools: long, and not what this page is for.
-  function shownMeta(list) { return (list || []).filter(function (e) { return !/preview/i.test(e.label || ""); }); }
+  // Data previews (dagster/preview, preview tables) are for other tools and long: hidden unless show_preview_metadata.
+  function shownMeta(list) { return (list || []).filter(function (e) { return CFG.show_previews || !/preview/i.test(e.label || ""); }); }
   function metaValue(e) {
     switch (e.__typename) {
       case "TextMetadataEntry": return esc(e.text);

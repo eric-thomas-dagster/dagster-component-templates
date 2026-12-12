@@ -121,6 +121,8 @@ refused.
 - `defaults`: field values every form starts with, for components that have the field. Env var names only: a secret-looking
   field, or a `*_env_var` value that isn't an env var name, fails when the definitions load.
 
+Metadata entries whose label contains "preview" (for example `dagster/preview` tables) are hidden. Set `show_preview_metadata: true` to show them.
+
 ## Expected band
 
 Charts of values over time carry an **expected band**. For each value, it is the mean of the previous `window` values ± `sigmas`

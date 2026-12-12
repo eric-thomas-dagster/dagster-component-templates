@@ -140,6 +140,11 @@
       "default": 20,
       "description": "Recent materializations read per asset for the row count trend in the asset list (each asset page reads 50)."
     },
+    "show_preview_metadata": {
+      "type": "boolean",
+      "default": false,
+      "description": "Show data-preview metadata entries (labels containing 'preview') on the page. Off by default."
+    },
     "expected_band": {
       "type": [
         "object",

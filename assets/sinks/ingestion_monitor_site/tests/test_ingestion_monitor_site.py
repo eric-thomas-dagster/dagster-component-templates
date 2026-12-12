@@ -117,6 +117,7 @@ global.fetch = async (url, opts) => {
     if (opts.method === "GET" && p.includes("/contents/") && p.includes("__init__.py")) return reply(200, { sha: "init1", content: Buffer.from(FX.init).toString("base64") });
     if (opts.method === "GET" && p.includes("/contents/")) return reply(404, { message: "Not Found" });
     if (opts.method === "PUT" && p.includes("/contents/")) return reply(201, { content: {} });
+    if (p.endsWith("/pulls") && global.PR_FORBIDDEN) return reply(403, { message: "Resource not accessible by personal access token" });
     if (p.endsWith("/pulls")) return reply(201, { html_url: "https://github.com/acme/data/pull/7", number: 7 });
   }
   return reply(404, { message: "no route for " + url });
@@ -366,6 +367,24 @@ def test_open_pr_writes_defs_vendors_the_component_and_exports_it(mod, tmp_path)
     assert pr["body"]["base"] == "sandbox" and "STRIPE_API_KEY" in pr["body"]["body"] and "dlt>=1.0" in pr["body"]["body"]
     assert "**Requested by**: @octocat (typed into the form; not verified)" in pr["body"]["body"]
     assert "cron_schedule" in pr["body"]["body"] and "CronScheduleComponent" in base64.b64decode(puts["projects/p/src/p/defs/stripe/defs.yaml"]["content"]).decode()
+
+
+@needs_node
+def test_open_pr_falls_back_to_a_create_link_when_the_token_cannot_open_prs(mod, tmp_path):
+    _site(mod, tmp_path, new_pipeline=dict(NEW_PIPELINE, registry_url="https://raw.example/reg")).write()
+    got = _node(tmp_path / "site", """
+      process.env.GITHUB_TOKEN = "ghp-secret"; global.PR_FORBIDDEN = true;
+      const run = require("./pipeline.js");
+      const r = res();
+      run({ method: "POST", headers: { origin: "https://m.vercel.app", host: "m.vercel.app" },
+            body: { component_id: "stripe_ingestion", folder: "stripe", attributes: { asset_name: "stripe", api_key_env_var: "STRIPE_API_KEY" },
+                    requested_by: { github: "octocat" } } }, r).then(() => out({ r }));
+    """, _fixtures())
+    b = got["r"]["body"]
+    assert got["r"]["code"] == 200 and b["pr_url"] is None and "personal access token" in b["pr_error"]
+    assert b["branch"].startswith("new-pipeline/stripe-") and "projects/p/src/p/defs/stripe/defs.yaml" in b["files"]
+    assert b["compare_url"].startswith("https://github.com/acme/data/compare/sandbox..." + b["branch"] + "?expand=1&title=Add+stripe")
+    assert "%40octocat" in b["compare_url"]  # the PR body (with Requested by) rides along
 
 
 @needs_node

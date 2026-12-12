@@ -926,7 +926,14 @@ async function openPr(sch, folder, yamlText, attributes, cronEntry, who) {
     "_Opened from the ingestion monitor's New pipeline tab._",
   ].join("\n");
   const pr = await gh("POST", `/repos/${NP.repo}/pulls`, { title: `Add ${folder} (${sch.name})`, head: branch, base: NP.base_branch, body });
-  if (pr.status >= 300) throw new Error(`GitHub: opening the pull request: ${(pr.data && pr.data.message) || pr.status}`);
+  if (pr.status >= 300) {
+    // The branch and its commits are in place; only opening the pull request failed (typically a token without
+    // "Pull requests: write"). Hand back a link that opens GitHub's own "Open a pull request" page for that branch.
+    const q = new URLSearchParams({ expand: "1", title: `Add ${folder} (${sch.name})` });
+    if (body.length < 6000) q.set("body", body);
+    return { pr_url: null, branch, files: changed, pr_error: String((pr.data && pr.data.message) || pr.status),
+             compare_url: `https://github.com/${NP.repo}/compare/${enc(NP.base_branch)}...${enc(branch)}?${q}` };
+  }
   return { pr_url: pr.data.html_url, pr_number: pr.data.number, branch, files: changed };
 }
 
@@ -982,6 +989,8 @@ real field names from that schema. Rules:
 - Secrets never go in the attributes. Use the component's *_env_var / *_env fields with an UPPER_SNAKE env var name
   (e.g. STRIPE_API_KEY) and list each in env_vars.
 - folder is a short snake_case name for the pipeline, e.g. stripe_charges.
+- If the user says when it should run ("every morning at 7", "hourly"), put that in schedule (a 5-field cron and an IANA
+  timezone if they named one), not in the component's freshness fields.
 - If nothing in the registry fits, call propose with component_id "" and explain in notes.
 Always answer with a tool call; plain text is never shown.`;
 
@@ -994,7 +1003,9 @@ const TOOLS = [
     input_schema: { type: "object", properties: {
       component_id: { type: "string" }, folder: { type: "string" },
       attributes: { type: "object", description: "Field name -> value, using only fields from the schema." },
-      env_vars: { type: "array", items: { type: "string" } }, notes: { type: "string" } },
+      env_vars: { type: "array", items: { type: "string" } }, notes: { type: "string" },
+      schedule: { type: "object", description: "When it runs, if the user said: a 5-field cron and optional IANA timezone.",
+                  properties: { cron: { type: "string" }, timezone: { type: "string" } }, required: ["cron"], additionalProperties: false } },
       required: ["component_id", "folder", "attributes", "notes"], additionalProperties: false } },
 ];
 
@@ -1048,7 +1059,9 @@ async function handle(body) {
       if (!p.component_id) return [200, { proposal: null, notes: p.notes || "No ingestion component fits.", tools: used }];
       const sch = await R.schema(p.component_id);
       const { attributes, errors } = R.validate(sch, p.attributes || {});
-      return [200, { proposal: { component_id: sch.id, folder: R.slug(p.folder) || R.slug(sch.id), attributes, env_vars: p.env_vars || [] },
+      const cron = p.schedule && String(p.schedule.cron || "").trim().replace(/\s+/g, " ");
+      const schedule = cron && /^[0-9*\/,\-]+( [0-9*\/,\-]+){4}$/.test(cron) ? { cron, timezone: String(p.schedule.timezone || "").slice(0, 64) } : null;
+      return [200, { proposal: { component_id: sch.id, folder: R.slug(p.folder) || R.slug(sch.id), attributes, env_vars: p.env_vars || [], schedule },
                      notes: p.notes || "", problems: errors, tools: used }];
     }
     if (!calls.length) {
@@ -1676,7 +1689,7 @@ svg text{fill:var(--muted);font-size:11px}
   function summaryRows(sch) {
     var F = S.form, v = F.values, sc = F.schedule, rows = [];
     var creds = Object.keys(v).filter(function (n) { return isEnv(n) || isSecret(n); }).map(function (n) { var m = String(v[n]).match(/env\.([A-Za-z0-9_]+)/); return m ? m[1] : v[n]; });
-    rows.push(["Source", esc(sch.name) + (v.resources ? ' <span class="muted">(' + esc([].concat(v.resources).join(", ")) + ")</span>" : ""), 1]);
+    rows.push(["Source", esc(sch.name) + (v.resources ? ' <span class="muted">(' + esc([].concat(v.resources).map(function (r) { return r && typeof r === "object" ? (r.name || (r.endpoint && r.endpoint.path) || "resource") : r; }).join(", ")) + ")</span>" : ""), 1]);
     rows.push(["Credentials", creds.length ? creds.map(function (c) { return '<span class="mono">' + esc(c) + "</span>"; }).join(", ") + ' <span class="muted">env vars to set in Dagster+</span>' : '<span class="muted">none</span>', 1]);
     rows.push(["Destination", v.destination ? esc(destName(v.destination)) + (v.dataset_name ? " · " + esc(v.dataset_name) : "") : "Asset output (IO manager)", 2]);
     rows.push(["Partitions", v.partition_type ? esc(v.partition_type) + (v.partition_start ? " from " + esc(v.partition_start) : "") : "Not partitioned", 3]);
@@ -1694,7 +1707,8 @@ svg text{fill:var(--muted);font-size:11px}
       '<div class="field" style="flex:2"><label>Why</label><div class="d">Optional, for the reviewer.</div><input type="text" id="why" value="' + esc(S.who.note) + '"></div></div>';
     h += '<div style="margin-top:14px" class="small muted">' + esc(F.yamlPath || CFG.new_pipeline.defs_path + "/" + (F.folder || "…") + "/defs.yaml") + "</div>";
     h += F.yaml ? '<pre class="code">' + esc(F.yaml) + "</pre>" : '<div class="empty"><span class="spin"></span> Building defs.yaml…</div>';
-    if (F.result) h += '<div class="note">Pull request opened: <a target="_blank" href="' + esc(F.result.pr_url) + '">' + esc(F.result.pr_url) + "</a> (branch <span class='mono'>" + esc(F.result.branch) + "</span>). Merge it to deploy the pipeline.</div>";
+    if (F.result && F.result.pr_url) h += '<div class="note">Pull request opened: <a target="_blank" href="' + esc(F.result.pr_url) + '">' + esc(F.result.pr_url) + "</a> (branch <span class='mono'>" + esc(F.result.branch) + "</span>). Merge it to deploy the pipeline.</div>";
+    else if (F.result) h += '<div class="note">Branch <span class="mono">' + esc(F.result.branch) + "</span> is ready with " + F.result.files.length + " files, but GitHub didn't let the site open the pull request (" + esc(F.result.pr_error) + '). <a class="btn primary" target="_blank" href="' + esc(F.result.compare_url) + '">Create the pull request on GitHub &#8599;</a></div>';
     return h;
   }
 
@@ -1760,7 +1774,8 @@ svg text{fill:var(--muted);font-size:11px}
         F.prompt = $("prompt").value; F.busy = "agent"; F.notes = null; newPipeline();
         post("api/pipeline_agent", { prompt: F.prompt }).then(function (r) {
           F.notes = (r.notes || "") + (r.problems && r.problems.length ? "\nCheck: " + r.problems.join("; ") : "");
-          if (r.proposal) { var notes = F.notes, prompt = F.prompt; S.form = F = blankForm(); F.prompt = prompt; F.notes = notes; F.id = r.proposal.component_id; F.folder = r.proposal.folder; F.values = r.proposal.attributes; F.step = 1; }
+          if (r.proposal) { var notes = F.notes, prompt = F.prompt; S.form = F = blankForm(); F.prompt = prompt; F.notes = notes; F.id = r.proposal.component_id; F.folder = r.proposal.folder; F.values = r.proposal.attributes; F.step = 1;
+            if (r.proposal.schedule) { F.schedule.mode = "custom"; F.schedule.cron = r.proposal.schedule.cron; if (r.proposal.schedule.timezone) F.schedule.timezone = r.proposal.schedule.timezone; } }
         }).catch(function (e) { F.notes = "The agent failed: " + e.message; }).then(function () { F.busy = false; newPipeline(); });
       };
       return;

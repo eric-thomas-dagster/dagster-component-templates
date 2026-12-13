@@ -336,11 +336,17 @@ class SkillRunComponent(dg.Component, dg.Model, dg.Resolvable):
                     got = comp._download_input(config.input, inp, secrets, log)
                 venv = root / "venv"
                 uv = shutil.which("uv") or "uv"
-                subprocess.run([uv, "venv", "-q", "-p", comp.python_version, str(venv)], check=True)
+                # The run's own virtualenv, not the code location's: a code-location image may forbid Python downloads
+                # (UV_PYTHON_DOWNLOADS=0) or point uv at its own project env, which must not apply here.
+                uv_env = {k: v for k, v in os.environ.items() if k not in ("UV_PROJECT_ENVIRONMENT", "VIRTUAL_ENV", "UV_PYTHON")}
+                uv_env["UV_PYTHON_DOWNLOADS"] = "automatic"
+                r = subprocess.run([uv, "venv", "-q", "-p", comp.python_version, str(venv)], capture_output=True, text=True, env=uv_env)
+                if r.returncode != 0:
+                    raise dg.Failure(f"creating the run's Python {comp.python_version} virtualenv failed:\n" + (r.stderr or r.stdout)[-2000:])
                 py = str(venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python"))
                 if comp.packages:
                     log.info(f"installing {len(comp.packages)} package(s) into the run's virtualenv")
-                    r = subprocess.run([uv, "pip", "install", "-q", "--python", py, *comp.packages], capture_output=True, text=True)
+                    r = subprocess.run([uv, "pip", "install", "-q", "--python", py, *comp.packages], capture_output=True, text=True, env=uv_env)
                     if r.returncode != 0:
                         raise dg.Failure("installing packages failed:\n" + (r.stderr or r.stdout)[-2000:])
                 values = {"python": py, "repo": str(repo), "skill": str(repo / comp.skill_path) if comp.skill_path else str(repo),

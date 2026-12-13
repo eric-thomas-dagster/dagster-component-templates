@@ -1,0 +1,188 @@
+{
+  "name": "Skill Run",
+  "component_type": "dagster_community_components.SkillRunComponent",
+  "description": "Run a skill's own script (a folder with SKILL.md and scripts, fetched from GitHub at its latest commit) on what a person hands over -- an upload, a URL such as a GitHub repo, form fields and encrypted credentials -- as one Dagster run per request: a fresh uv virtualenv, a scrubbed environment, progress relayed to the run log, the report recorded as metadata and the result file put in a private Vercel Blob store. Pairs with static_site's site_type: tool page, which launches the run and hands the result back. Works for any skill with a script: migration converters, transcoders, translators, report builders.",
+  "summary": "Run any skill's script on an upload or URL as a Dagster run; result to a private Blob store.",
+  "category": "ai",
+  "icon": "Sparkles",
+  "tags": [
+    "skill",
+    "agent skills",
+    "tool",
+    "upload",
+    "migration",
+    "uv",
+    "vercel blob",
+    "long running"
+  ],
+  "x-dagster-io": {
+    "inputs": {
+      "type": "run_config",
+      "required": true,
+      "description": "input (Blob pathname or URL), fields (JSON), secrets (encrypted), requested_by"
+    },
+    "outputs": {
+      "type": "none",
+      "description": "Metadata: skill_commit, report, counts, result_pathname"
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Asset each request materializes, e.g. airflow_migration.",
+      "required": true
+    },
+    "skill_repo": {
+      "type": "string",
+      "label": "Skill Repo",
+      "description": "GitHub repo holding the skill, owner/name, e.g. eric-thomas-dagster/dagster-community-components-cli.",
+      "required": true
+    },
+    "skill_path": {
+      "type": "string",
+      "label": "Skill Path",
+      "description": "The skill's folder in that repo, e.g. skills/migrating-airflow-to-dagster ({skill} in commands).",
+      "required": false,
+      "default": ""
+    },
+    "skill_ref": {
+      "type": "string",
+      "label": "Skill Ref",
+      "description": "Branch, tag or commit to fetch on every run. A branch means every run uses the latest published skill; the commit it resolved to is recorded on the run.",
+      "required": false,
+      "default": "main"
+    },
+    "github_token_env_var": {
+      "type": "string",
+      "label": "Github Token Env Var",
+      "description": "Env var with a GitHub token, for a private skill repo (and private repo URLs as input).",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "packages": {
+      "type": "array",
+      "label": "Packages",
+      "description": "Packages installed with uv into a fresh virtualenv for this run ({python} in commands). Empty: commands run on a bare virtualenv of python_version.",
+      "required": false,
+      "default": []
+    },
+    "python_version": {
+      "type": "string",
+      "label": "Python Version",
+      "description": "Python for that virtualenv (uv downloads it if missing).",
+      "required": false,
+      "default": "3.12"
+    },
+    "commands": {
+      "type": "array",
+      "label": "Commands",
+      "description": "Commands run in order, as argument lists. Placeholders: {python} (the run's virtualenv), {repo} (the fetched repo), {skill} (repo + skill_path), {input} (the downloaded input folder), {work} (an empty folder for outputs), {run_id}. Each field arrives as env SKILL_FIELD_<NAME>, each secret as SKILL_SECRET_<NAME>; the commit as SKILL_COMMIT.",
+      "required": true
+    },
+    "env": {
+      "type": "object",
+      "label": "Env",
+      "description": "Extra literal env vars for the commands (no secrets: use the form's secret fields or pass_env_vars).",
+      "required": false,
+      "default": {}
+    },
+    "pass_env_vars": {
+      "type": "array",
+      "label": "Pass Env Vars",
+      "description": "Names of the run's env vars to pass through to the commands (everything else of the run's environment is withheld from them).",
+      "required": false,
+      "default": []
+    },
+    "timeout_seconds": {
+      "type": "integer",
+      "label": "Timeout Seconds",
+      "description": "Longest one command may run.",
+      "required": false,
+      "default": 3600
+    },
+    "status_file": {
+      "type": "string",
+      "label": "Status File",
+      "description": "JSON file the commands update with {phase, message, log: [...]}: new log lines and phase changes go to the run's log as they happen.",
+      "required": false,
+      "default": "{work}/status.json"
+    },
+    "report_file": {
+      "type": "string",
+      "label": "Report File",
+      "description": "JSON report the commands write; recorded as the 'report' metadata entry the page shows. With {counts, rows: [{status, ...}]} the page draws a table.",
+      "required": false,
+      "default": "{work}/report.json"
+    },
+    "result_file": {
+      "type": "string",
+      "label": "Result File",
+      "description": "File to hand back. Uploaded to the Blob store; the page offers it as a download.",
+      "required": false,
+      "default": "{work}/result.zip"
+    },
+    "blob_token_env_var": {
+      "type": "string",
+      "label": "Blob Token Env Var",
+      "description": "Env var with the Vercel Blob store's read-write token (the same store the page uploads to). Private store.",
+      "required": false,
+      "default": "BLOB_READ_WRITE_TOKEN",
+      "ui:widget": "env_var"
+    },
+    "blob_prefix": {
+      "type": "string",
+      "label": "Blob Prefix",
+      "description": "Folder in the Blob store: inputs under <prefix>/in/, results under <prefix>/out/<run_id>/.",
+      "required": false,
+      "default": "tool"
+    },
+    "delete_input": {
+      "type": "boolean",
+      "label": "Delete Input",
+      "description": "Delete the uploaded input from the Blob store as soon as it is downloaded.",
+      "required": false,
+      "default": true
+    },
+    "retention_hours": {
+      "type": "integer",
+      "label": "Retention Hours",
+      "description": "Results (and any inputs left behind) older than this are deleted from the Blob store at the start of each run.",
+      "required": false,
+      "default": 24
+    },
+    "secret_key_env_var": {
+      "type": "string",
+      "label": "Secret Key Env Var",
+      "description": "Env var with the key shared with the page, to decrypt the request's secrets. Same value on the page's host.",
+      "required": false,
+      "default": "SKILL_RUN_SECRET_KEY",
+      "ui:widget": "env_var"
+    },
+    "max_input_mb": {
+      "type": "integer",
+      "label": "Max Input Mb",
+      "description": "Largest input downloaded.",
+      "required": false,
+      "default": 200
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Asset group.",
+      "required": false
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false
+    },
+    "owners": {
+      "type": "array",
+      "label": "Owners",
+      "description": "Asset owners.",
+      "required": false
+    }
+  }
+}

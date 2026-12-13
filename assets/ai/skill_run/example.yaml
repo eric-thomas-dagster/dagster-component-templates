@@ -1,0 +1,18 @@
+# Every request (a static_site `site_type: tool` page, or the launchpad) is one run of this asset. The run fetches the
+# skill repo at its latest commit, makes a fresh virtualenv, runs the commands on the request's input, and puts the
+# result in a private Vercel Blob store for the page to hand back.
+type: dagster_community_components.SkillRunComponent
+attributes:
+  asset_name: airflow_migration          # one asset per skill: adf_migration, streamsets_migration, ... the same way
+  group_name: tools
+  skill_repo: eric-thomas-dagster/dagster-community-components-cli
+  skill_path: skills/migrating-airflow-to-dagster
+  skill_ref: main                       # a branch: every run uses the latest published skill (the commit is recorded)
+  packages: [dagster, dagster-dg-cli, dagster-community-components, jinja2, croniter, pyyaml, click, esprima, defusedxml]
+  commands:
+    - ["{python}", "{repo}/tools/migrate_service/runner.py", "prepare", "--tool", "airflow", "--input", "{input}", "--work", "{work}"]
+    - ["{python}", "{repo}/tools/migrate_service/runner.py", "check", "--work", "{work}"]
+  timeout_seconds: 5400
+  blob_token_env_var: BLOB_READ_WRITE_TOKEN
+  secret_key_env_var: SKILL_RUN_SECRET_KEY
+  retention_hours: 24

@@ -1,0 +1,170 @@
+"""site_type tool: a form whose submit starts one Dagster run (usually a skill_run asset) and a run view that follows it.
+
+The build writes the page plus api/tool.js; the function is run under node with the Dagster API (fetch) and
+@vercel/blob faked: upload -> launch (fields checked, secrets encrypted, upload must be the caller's own) -> status
+(only for the same owner) -> download."""
+import base64
+import datetime as dt
+import hashlib
+import json
+import shutil
+import subprocess
+
+import pytest
+
+NOW = dt.datetime(2026, 12, 12, 9, 0)
+node = shutil.which("node")
+needs_node = pytest.mark.skipif(not node, reason="node not installed")
+
+TOOL = {
+    "graphql_url": "https://o.dagster.cloud/prod/graphql", "location_name": "loc", "asset_key": "pipeline_migration",
+    "run_url_base": "https://o.dagster.cloud/prod",
+    "fields": [
+        {"name": "upload", "type": "file", "required": True, "accept": ".zip"},
+        {"name": "repo_url", "type": "url", "required": True},
+        {"name": "tool", "type": "select", "default": "auto", "options": ["auto|Detect it", "airflow|Apache Airflow"]},
+        {"name": "project_name", "type": "text", "default": "migrated"},
+        {"name": "github_token", "type": "secret"},
+    ],
+}
+
+
+def _write(mod, tmp_path, **tool):
+    c = mod.StaticSiteComponent(asset_name="site", output_dir=str(tmp_path / "site"), site_type="tool", site_title="Migrate",
+                                tool={**TOOL, **tool})
+    return c.write(now=NOW), tmp_path / "site"
+
+
+def test_tool_site_files_and_form(mod, tmp_path):
+    out, site = _write(mod, tmp_path)
+    assert {"index.html", "api/tool.js", "api/_tool.js", "package.json", "vercel.json"} <= set(out["files"])
+    assert "api/_limit.js" not in out["files"] and "data.json" not in out["files"]
+    assert json.loads((site / "package.json").read_text())["dependencies"].keys() == {"@vercel/blob"}
+    html = (site / "index.html").read_text(encoding="utf-8")
+    assert 'id="toolform"' in html and 'type="password" id="f_github_token"' in html and 'accept=".zip"' in html
+    assert '<option value="auto" selected>Detect it</option>' in html and 'id="newrun"' in html
+    for secret in ("DAGSTER_API_TOKEN", "BLOB_READ_WRITE_TOKEN", "SKILL_RUN_SECRET_KEY"):
+        assert secret not in html                      # env var names stay in the functions
+    cfg = (site / "api/_tool.js").read_text()
+    assert '"pipeline_migration"' in cfg and '"auto"' in cfg and "Detect it" not in cfg
+
+
+def test_tool_limits_add_pg_and_limit_module(mod, tmp_path):
+    out, site = _write(mod, tmp_path, daily_runs_per_person=3)
+    assert "api/_limit.js" in out["files"]
+    assert "pg" in json.loads((site / "package.json").read_text())["dependencies"]
+
+
+def test_tool_needs_its_block(mod, tmp_path):
+    with pytest.raises(ValueError):
+        mod.StaticSiteComponent(asset_name="site", output_dir=str(tmp_path / "s"), site_type="tool").write(now=NOW)
+
+
+FAKES = r"""
+const fs = require("fs"), path = require("path");
+fs.mkdirSync("node_modules/@vercel/blob", { recursive: true });
+fs.writeFileSync("node_modules/@vercel/blob/index.js", `
+const store = global.__store = global.__store || {};
+exports.put = async (p, body, o) => { if (o.access !== "private") throw new Error("public"); store[p] = Buffer.from(body); return { pathname: p }; };
+exports.get = async (p, o) => store[p] ? { statusCode: 200, stream: new ReadableStream({ start(c) { c.enqueue(store[p]); c.close(); } }) } : null;
+exports.del = async (p) => { delete store[p]; };`);
+process.env.SKILL_RUN_SECRET_KEY = "k".repeat(32);
+process.env.DAGSTER_API_TOKEN = "tok";
+const calls = [];
+let runTags = [];
+global.fetch = async (url, opts) => {
+  const b = JSON.parse(opts.body);
+  calls.push({ url, headers: opts.headers, body: b });
+  let data;
+  if (b.query.includes("launchRun")) {
+    runTags = b.variables.p.executionMetadata.tags;
+    data = { launchRun: { __typename: "LaunchRunSuccess", run: { runId: "11111111-2222-3333-4444-555555555555" } } };
+  } else {
+    data = { runOrError: { __typename: "Run", status: "SUCCESS", tags: runTags,
+      assetMaterializations: [{ assetKey: { path: ["pipeline_migration"] }, metadataEntries: [
+        { label: "report", jsonString: JSON.stringify({ counts: { converted: 2 } }) },
+        { label: "skill_commit", text: "abc" },
+        { label: "result_pathname", text: "tool/out/1111/result.zip" }] }],
+      eventConnection: { cursor: "c1", events: [{ __typename: "LogMessageEvent", message: "hello", level: "INFO", timestamp: "1" },
+                                                { __typename: "LogMessageEvent", message: "noise", level: "DEBUG", timestamp: "2" }] } } };
+  }
+  return { status: 200, text: async () => JSON.stringify({ data }) };
+};
+const h = require("./api/tool.js");
+function call(req) {
+  return new Promise((resolve) => {
+    const res = { code: 200, headers: {}, chunks: [], setHeader(k, v) { this.headers[k] = v; }, status(c) { this.code = c; return this; },
+      json(o) { resolve([this.code, o]); }, write(b) { this.chunks.push(Buffer.from(b)); }, end() { resolve([this.code, Buffer.concat(this.chunks).toString()]); } };
+    h(Object.assign({ headers: { "x-real-ip": "1.2.3.4" }, query: {} }, req), res);
+  });
+}
+(async () => {
+  const out = {};
+  out.upload = await call({ method: "POST", query: { op: "upload" }, headers: { "x-real-ip": "1.2.3.4", "x-filename": "my dags.zip" }, body: Buffer.from("PK") });
+  const input = out.upload[1].input;
+  out.badSelect = await call({ method: "POST", body: { input, fields: { tool: "nope" } } });
+  out.notMine = await call({ method: "POST", headers: { "x-real-ip": "9.9.9.9" }, body: { input, fields: {} } });
+  out.noInput = await call({ method: "POST", body: { fields: { tool: "auto" } } });
+  out.launch = await call({ method: "POST", body: { input, fields: { tool: "airflow", project_name: "acme", github_token: "ghp_secret" } } });
+  out.launchBody = calls.find((c) => c.body.query.includes("launchRun"));
+  out.status = await call({ method: "GET", query: { run_id: "11111111-2222-3333-4444-555555555555" } });
+  out.otherStatus = await call({ method: "GET", headers: { "x-real-ip": "9.9.9.9" }, query: { run_id: "11111111-2222-3333-4444-555555555555" } });
+  global.__store["tool/out/1111/result.zip"] = Buffer.from("ZIPDATA");
+  out.download = await call({ method: "GET", query: { download: "11111111-2222-3333-4444-555555555555" } });
+  out.del = await call({ method: "POST", query: { op: "delete" }, body: { run_id: "11111111-2222-3333-4444-555555555555" } });
+  out.storeAfter = Object.keys(global.__store);
+  process.stdout.write(JSON.stringify(out));
+})();
+"""
+
+
+@needs_node
+def test_tool_function_flow(mod, tmp_path):
+    _, site = _write(mod, tmp_path)
+    r = subprocess.run([node, "-e", FAKES], cwd=site, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    out = json.loads(r.stdout)
+    code, up = out["upload"]
+    assert code == 200 and up["input"].startswith("tool/in/") and up["input"].endswith("/my_dags.zip")
+    assert out["badSelect"][0] == 400 and out["notMine"][0] == 403 and out["noInput"][0] == 400
+    assert out["launch"] == [200, {"run_id": "11111111-2222-3333-4444-555555555555"}]
+    p = out["launchBody"]["body"]["variables"]["p"]
+    assert out["launchBody"]["headers"]["Dagster-Cloud-Api-Token"] == "tok"
+    assert p["selector"]["assetSelection"] == [{"path": ["pipeline_migration"]}]
+    cfg = p["runConfigData"]["ops"]["pipeline_migration"]["config"]
+    assert cfg["input"] == up["input"] and json.loads(cfg["fields"]) == {"repo_url": "", "tool": "airflow", "project_name": "acme"}
+    assert "ghp_secret" not in json.dumps(p) and cfg["requested_by"].startswith("ip:")
+    tags = {t["key"]: t["value"] for t in p["executionMetadata"]["tags"]}
+    assert tags["tool/source"] == "web" and tags["tool/owner"] == cfg["requested_by"]
+    code, st = out["status"]
+    assert code == 200 and st["status"] == "SUCCESS" and [l["msg"] for l in st["logs"]] == ["hello"]
+    assert st["report"] == {"counts": {"converted": 2}} and st["skill_commit"] == "abc" and st["result"]["name"] == "result.zip"
+    assert st["run_url"] == "https://o.dagster.cloud/prod/runs/11111111-2222-3333-4444-555555555555"
+    assert out["otherStatus"][0] == 404                    # someone else's run is invisible
+    assert out["download"] == [200, "ZIPDATA"]
+    assert out["del"] == [200, {"deleted": True}] and "tool/out/1111/result.zip" not in out["storeAfter"]
+    # The run (skill_run) decrypts the secrets with the shared key: same scheme in Python.
+    aead = pytest.importorskip("cryptography.hazmat.primitives.ciphers.aead")
+    raw = base64.urlsafe_b64decode(cfg["secrets"] + "=" * (-len(cfg["secrets"]) % 4))
+    key = hashlib.sha256(b"k" * 32).digest()
+    assert json.loads(aead.AESGCM(key).decrypt(raw[:12], raw[12:], None)) == {"github_token": "ghp_secret"}
+
+
+def test_routes_validation(mod, tmp_path):
+    with pytest.raises(ValueError, match="go together"):
+        _write(mod, tmp_path, route_field="tool")
+    with pytest.raises(ValueError, match="not options"):
+        _write(mod, tmp_path, route_field="tool", asset_routes={"adf": "adf_migration"})
+    with pytest.raises(ValueError, match="select field"):
+        _write(mod, tmp_path, route_field="project_name", asset_routes={"x": "y"})
+
+
+@needs_node
+def test_route_field_picks_the_asset(mod, tmp_path):
+    _, site = _write(mod, tmp_path, route_field="tool", asset_routes={"airflow": "airflow_migration"})
+    r = subprocess.run([node, "-e", FAKES], cwd=site, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    p = json.loads(r.stdout)["launchBody"]["body"]["variables"]["p"]
+    assert p["selector"]["assetSelection"] == [{"path": ["airflow_migration"]}]
+    assert list(p["runConfigData"]["ops"]) == ["airflow_migration"]
+    assert {t["key"]: t["value"] for t in p["executionMetadata"]["tags"]}["tool/asset"] == "airflow_migration"

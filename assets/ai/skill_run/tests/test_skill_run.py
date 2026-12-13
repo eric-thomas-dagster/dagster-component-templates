@@ -1,0 +1,117 @@
+"""skill_run end to end with GitHub and the Blob store faked: the skill is a local folder, the commands a tiny script
+that reads its input, fields and secrets and writes a status file, a report and a result."""
+import json
+import shutil
+import sys
+import types
+
+import pytest
+
+SCRIPT = r'''
+import json, os, sys, pathlib
+inp, work = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+names = sorted(p.name for p in inp.rglob("*") if p.is_file())
+(work / "status.json").write_text(json.dumps({"phase": "working", "message": "read input", "log": ["saw " + ",".join(names)]}))
+env = {k: v for k, v in os.environ.items() if k.startswith(("SKILL_", "LEAK"))}
+(work / "report.json").write_text(json.dumps({"counts": {"converted": len(names), "failed": 0},
+    "rows": [{"pipeline": n, "status": "converted"} for n in names], "env": env}))
+(work / "result.zip").write_bytes(b"PK-result")
+'''
+
+
+class FakeBlob:
+    def __init__(self):
+        self.store, self.deleted = {}, []
+
+    def get_blob(self, path, access=None):
+        assert access == "private"
+        return types.SimpleNamespace(body=self.store[path])
+
+    def put_blob(self, path, body, access=None, allow_overwrite=False):
+        assert access == "private"
+        self.store[path] = body
+
+    def delete_blob(self, path):
+        self.deleted += path if isinstance(path, list) else [path]
+
+    def query_blobs(self, prefix=""):
+        return []
+
+
+@pytest.fixture()
+def setup(mod, tmp_path, monkeypatch):
+    if not shutil.which("uv"):
+        pytest.skip("uv not installed")
+    skill = tmp_path / "skillrepo"
+    (skill / "skills" / "demo").mkdir(parents=True)
+    (skill / "skills" / "demo" / "run.py").write_text(SCRIPT)
+
+    def fake_fetch(self, repo, ref, dest, headers):
+        shutil.copytree(skill, dest)
+        return "a" * 40
+
+    blob = FakeBlob()
+    blob.store["tool/in/me/1/dags.zip"] = b"zipbytes"
+    monkeypatch.setattr(mod.SkillRunComponent, "_fetch_github", fake_fetch)
+    monkeypatch.setattr(mod.SkillRunComponent, "_blob", lambda self: blob)
+    monkeypatch.setenv("SKILL_RUN_SECRET_KEY", "k" * 32)
+    monkeypatch.setenv("LEAK_ME", "should-not-pass")
+    return blob
+
+
+def _component(mod, **kw):
+    args = dict(asset_name="demo_tool", skill_repo="o/r", skill_path="skills/demo", python_version=f"{sys.version_info[0]}.{sys.version_info[1]}",
+                commands=[["{python}", "{skill}/run.py", "{input}", "{work}"]])
+    args.update(kw)
+    return mod.SkillRunComponent(**args)
+
+
+def _materialize(mod, comp, config):
+    import dagster as dg
+    defs = comp.build_defs(None)
+    asset = list(defs.assets)[0]
+    return dg.materialize([asset], run_config={"ops": {"demo_tool": {"config": config}}}, raise_on_error=False)
+
+
+def test_secrets_roundtrip(mod):
+    tok = mod.encrypt_secrets({"github_token": "x1"}, "key")
+    assert "x1" not in tok and mod.decrypt_secrets(tok, "key") == {"github_token": "x1"}
+    with pytest.raises(Exception):
+        mod.decrypt_secrets(tok, "other")
+
+
+def test_run_upload_end_to_end(mod, setup):
+    blob = setup
+    secrets = mod.encrypt_secrets({"api key": "s3cret"}, "k" * 32)
+    res = _materialize(mod, _component(mod), {"input": "tool/in/me/1/dags.zip", "fields": json.dumps({"tool": "airflow"}),
+                                             "secrets": secrets, "requested_by": "a@b.c"})
+    assert res.success
+    mat = res.asset_materializations_for_node("demo_tool")[0]
+    md = mat.metadata
+    assert md["skill_commit"].value == "a" * 40
+    rep = md["report"].value
+    assert rep["counts"]["converted"] == 1 and rep["rows"][0]["pipeline"] == "dags.zip"
+    assert rep["env"]["SKILL_FIELD_TOOL"] == "airflow" and rep["env"]["SKILL_SECRET_API_KEY"] == "s3cret"
+    assert rep["env"]["SKILL_COMMIT"] == "a" * 40 and "LEAK_ME" not in rep["env"]
+    assert md["count_converted"].value == 1
+    run_id = res.run_id
+    assert blob.store[f"tool/out/{run_id}/result.zip"] == b"PK-result"
+    assert md["result_pathname"].value == f"tool/out/{run_id}/result.zip"
+    assert "tool/in/me/1/dags.zip" in blob.deleted                 # the upload is gone once downloaded
+
+
+def test_failed_command_without_result_fails(mod, setup):
+    comp = _component(mod, commands=[["{python}", "-c", "import sys; sys.exit(3)"]])
+    res = _materialize(mod, comp, {"input": "tool/in/me/1/dags.zip"})
+    assert not res.success
+
+
+def test_secrets_without_key_fail(mod, setup, monkeypatch):
+    monkeypatch.delenv("SKILL_RUN_SECRET_KEY")
+    res = _materialize(mod, _component(mod), {"input": "", "secrets": "abc"})
+    assert not res.success
+
+
+def test_bad_input_rejected(mod, setup):
+    res = _materialize(mod, _component(mod), {"input": "file:///etc/passwd"})
+    assert not res.success

@@ -168,3 +168,17 @@ def test_route_field_picks_the_asset(mod, tmp_path):
     assert p["selector"]["assetSelection"] == [{"path": ["airflow_migration"]}]
     assert list(p["runConfigData"]["ops"]) == ["airflow_migration"]
     assert {t["key"]: t["value"] for t in p["executionMetadata"]["tags"]}["tool/asset"] == "airflow_migration"
+
+
+@needs_node
+def test_chain_of_assets_and_step_progress(mod, tmp_path):
+    _, site = _write(mod, tmp_path, asset_keys=["upload_result", "notify"])
+    r = subprocess.run([node, "-e", FAKES], cwd=site, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    out = json.loads(r.stdout)
+    p = out["launchBody"]["body"]["variables"]["p"]
+    assert p["selector"]["assetSelection"] == [{"path": ["pipeline_migration"]}, {"path": ["upload_result"]}, {"path": ["notify"]}]
+    assert list(p["runConfigData"]["ops"]) == ["pipeline_migration"]          # the request's config goes to the first
+    assert out["status"][1]["steps"] == {"done": 0, "total": 3}
+    html = (site / "index.html").read_text(encoding="utf-8")
+    assert 'id="pbar"' in html and "progress:" in html

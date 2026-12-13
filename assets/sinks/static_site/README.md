@@ -479,6 +479,10 @@ How a request flows, and what keeps it private:
 - **Follow.** `GET api/tool?run_id=` returns the status and new log lines, plus `report`, `skill_commit` and
   `result_pathname` from the materialization's metadata. It answers only for runs the function launched for that same
   owner.
+- **Progress bar.** The bar counts finished steps across the run, and `asset_keys` launches a chain of assets in the
+  same run (the request's config goes to the first). Within a step, it follows the asset's own `progress: 40%` or
+  `progress: 12/40` log lines: `skill_run` writes them from its script's `status.json`, and any other asset can log
+  them with `context.log.info(...)`.
 - **Download and delete.** `GET api/tool?download=<run_id>` streams the result from the private store. The page's
   *Delete the result now* removes it early; otherwise `skill_run` deletes results after `retention_hours`.
 - The Dagster+ token and the Blob token stay on the host (`token_env_var`, `blob_token_env_var`), never in the page.

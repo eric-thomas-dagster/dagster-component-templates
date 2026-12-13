@@ -97,8 +97,9 @@ class SkillRunComponent(dg.Component, dg.Model, dg.Resolvable):
     pass_env_vars: List[str] = Field(default_factory=list, description="Names of the run's env vars to pass through to the commands (everything else "
                                                                        "of the run's environment is withheld from them).")
     timeout_seconds: int = Field(default=3600, description="Longest one command may run.")
-    status_file: Optional[str] = Field(default="{work}/status.json", description="JSON file the commands update with {phase, message, log: [...]}: "
-                                                                                 "new log lines and phase changes go to the run's log as they happen.")
+    status_file: Optional[str] = Field(default="{work}/status.json", description="JSON file the commands update with {phase, message, progress, log: [...]}: "
+                                                                                 "new log lines and phase changes go to the run's log as they happen; progress "
+                                                                                 "(0-100, or {done, total}) is logged as a `progress: ...` line the tool page draws as a bar.")
     report_file: Optional[str] = Field(default="{work}/report.json", description="JSON report the commands write; recorded as the 'report' metadata "
                                                                                  "entry the page shows. With {counts, rows: [{status, ...}]} the page draws a table.")
     result_file: Optional[str] = Field(default="{work}/result.zip", description="File to hand back. Uploaded to the Blob store; the page offers it as a download.")
@@ -240,20 +241,20 @@ class SkillRunComponent(dg.Component, dg.Model, dg.Resolvable):
 
         t = threading.Thread(target=pump, daemon=True)
         t.start()
-        seen, phase, start = 0, None, time.time()
+        seen, phase, start, seen_progress = 0, None, time.time(), {}
         while proc.poll() is None:
             if time.time() - start > self.timeout_seconds:
                 proc.kill()
                 raise dg.Failure(f"command timed out after {self.timeout_seconds}s: {cmd[:3]}")
-            seen, phase = self._relay(status, seen, phase, log)
+            seen, phase = self._relay(status, seen, phase, log, seen_progress)
             time.sleep(2)
         t.join(timeout=5)
-        self._relay(status, seen, phase, log)
+        self._relay(status, seen, phase, log, seen_progress)
         if proc.returncode != 0:
             log.warning("last output:\n" + "\n".join(tail[-40:]))
         return proc.returncode
 
-    def _relay(self, status: Optional[Path], seen: int, phase, log):
+    def _relay(self, status: Optional[Path], seen: int, phase, log, seen_progress: Dict[str, Any]):
         if not status or not status.exists():
             return seen, phase
         try:
@@ -267,7 +268,21 @@ class SkillRunComponent(dg.Component, dg.Model, dg.Resolvable):
             log.debug(line)
         if st.get("phase") != phase or seen == 0 and st.get("message"):
             log.info(f"[{st.get('phase')}] {st.get('message', '')}")
+        prog = self._progress_line(st.get("progress"))
+        if prog and prog != seen_progress.get("last"):
+            seen_progress["last"] = prog
+            log.info(prog)
         return len(lines), st.get("phase")
+
+    @staticmethod
+    def _progress_line(p) -> Optional[str]:
+        """status.json `progress`: a number 0-100, or {done, total}. Logged as `progress: N%` / `progress: done/total`,
+        the line the static_site tool page (or anything reading the run's log) turns into a progress bar."""
+        if isinstance(p, (int, float)) and not isinstance(p, bool):
+            return f"progress: {max(0, min(100, round(p)))}%"
+        if isinstance(p, dict) and isinstance(p.get("done"), int) and isinstance(p.get("total"), int) and p["total"] > 0:
+            return f"progress: {p['done']}/{p['total']}"
+        return None
 
     # --- the asset -------------------------------------------------------------------------------------------------
 

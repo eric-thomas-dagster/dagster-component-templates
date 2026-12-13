@@ -78,6 +78,18 @@ attributes:
   timeout_seconds: 7200
 ```
 
+## Progress
+
+Dagster knows a run's steps, not how far a single step has got. A script reports its own progress in `status_file`:
+
+```json
+{"phase": "converting", "message": "Converting 40 DAGs", "progress": 35}
+```
+
+`progress` is a number from 0 to 100, or `{"done": 12, "total": 40}`. Each change is logged to the run as
+`progress: 35%` (or `progress: 12/40`). The tool page draws that line as a progress bar. Any asset can do the same
+without `skill_run`: `context.log.info("progress: 12/40")`.
+
 ## Run config (one request)
 
 | Key | What |

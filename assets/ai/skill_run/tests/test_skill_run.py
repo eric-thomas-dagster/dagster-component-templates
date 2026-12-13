@@ -115,3 +115,9 @@ def test_secrets_without_key_fail(mod, setup, monkeypatch):
 def test_bad_input_rejected(mod, setup):
     res = _materialize(mod, _component(mod), {"input": "file:///etc/passwd"})
     assert not res.success
+
+
+def test_progress_lines(mod):
+    f = mod.SkillRunComponent._progress_line
+    assert f(41.6) == "progress: 42%" and f(150) == "progress: 100%" and f({"done": 3, "total": 10}) == "progress: 3/10"
+    assert f(None) is None and f(True) is None and f({"done": 1, "total": 0}) is None

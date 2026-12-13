@@ -158,3 +158,21 @@ def test_url_passed_through_when_not_fetched(mod, setup):
 
 def test_python_version_number_from_yaml(mod):
     assert _component(mod, python_version=3.12).python_version == "3.12"
+
+
+def test_python_downloads_allowed_for_the_run_env(mod, setup, monkeypatch):
+    """A code-location image may set UV_PYTHON_DOWNLOADS=0; the run's own virtualenv still gets its Python."""
+    monkeypatch.setenv("UV_PYTHON_DOWNLOADS", "0")
+    monkeypatch.setenv("UV_PROJECT_ENVIRONMENT", "/app/.venv")
+    seen = []
+    real = mod.subprocess.run
+
+    def spy(cmd, *a, **kw):
+        if len(cmd) > 1 and cmd[1] == "venv":
+            seen.append(kw.get("env") or {})
+        return real(cmd, *a, **kw)
+
+    monkeypatch.setattr(mod.subprocess, "run", spy)
+    res = _materialize(mod, _component(mod), {"input": "tool/in/me/1/dags.zip"})
+    assert res.success and seen
+    assert seen[0]["UV_PYTHON_DOWNLOADS"] == "automatic" and "UV_PROJECT_ENVIRONMENT" not in seen[0]

@@ -276,6 +276,29 @@ class XmlParser(Component, Model, Resolvable):
         default=None,
         description="Prefix added to every streamsets_flatten column name (e.g. 'xml_'). Default none.",
     )
+    flatten_style: Literal["indexed", "xml_flattener"] = Field(
+        default="indexed",
+        description=(
+            "Naming for streamsets_flatten. 'indexed' (default, unchanged): no root segment and every "
+            "element below the root indexed, e.g. `#id`, `note(0)`, `items(0).item(1)`. 'xml_flattener': "
+            "StreamSets' XML Flattener processor -- names start with the root (or record delimiter) tag, "
+            "only repeated sibling elements get an index, only leaf elements carry text, and namespaces "
+            "are dropped, e.g. `order#id`, `order.note`, `order.items.item(1)`."
+        ),
+    )
+    flatten_record_delimiter: Optional[str] = Field(
+        default=None,
+        description=(
+            "Element tag that delimits records for streamsets_flatten (StreamSets' 'Record Delimiter'): "
+            "one output row per matching element anywhere in the document, flattened from that element, "
+            "with the row's other columns copied. A document with no match (or not XML) keeps one row "
+            "with empty flatten columns. Default none: one row per document."
+        ),
+    )
+    flatten_ignore_attributes: bool = Field(
+        default=False,
+        description="Leave XML attributes out of streamsets_flatten columns (StreamSets 'Ignore Attributes'). Default false.",
+    )
     namespace: Optional[Dict[str, str]] = Field(default=None, description="XML namespace mapping e.g. {ns: 'http://...'}")
     mode: str = Field(
         default="first",
@@ -466,6 +489,11 @@ class XmlParser(Component, Model, Resolvable):
         _fdelim = self.flatten_field_delimiter
         _adelim = self.flatten_attribute_delimiter
         _fprefix = self.flatten_prefix or ""
+        _fstyle = self.flatten_style
+        _fdelimiter = self.flatten_record_delimiter
+        _fignore_attrs = self.flatten_ignore_attributes
+        if _fdelimiter and not _flatten:
+            raise ValueError("XmlParser: flatten_record_delimiter needs streamsets_flatten: true.")
         # Standard catalog fields — phase 2 wiring
         _retry_policy = None
         if self.retry_policy_max_retries is not None:
@@ -661,16 +689,16 @@ group_name=group_name,
                 df[streamsets_tree_column] = df[xml_column].apply(parse_streamsets_tree)
 
             if _flatten:
-                def _flatten_xml(xml_str):
-                    try:
-                        root = ET.fromstring(xml_str)
-                    except Exception:
-                        return {}
+                def _local(tag):
+                    return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else tag
+
+                def _flatten_indexed(root):
                     flat: Dict[str, Any] = {}
 
                     def _walk(elem, path):
-                        for a_name, a_val in elem.attrib.items():
-                            flat[f"{_fprefix}{path}{_adelim}{a_name}"] = a_val
+                        if not _fignore_attrs:
+                            for a_name, a_val in elem.attrib.items():
+                                flat[f"{_fprefix}{path}{_adelim}{a_name}"] = a_val
                         text = (elem.text or "").strip()
                         if text and path:
                             flat[f"{_fprefix}{path}"] = text
@@ -689,7 +717,53 @@ group_name=group_name,
                         flat[f"{_fprefix}value"] = root_text
                     return flat
 
-                _flat_rows = [_flatten_xml(x) for x in df[xml_column]]
+                def _flatten_xml_flattener(root):
+                    # StreamSets XML Flattener: root-prefixed paths, index only repeated siblings.
+                    flat: Dict[str, Any] = {}
+
+                    def _walk(elem, path):
+                        if not _fignore_attrs:
+                            for a_name, a_val in elem.attrib.items():
+                                flat[f"{_fprefix}{path}{_adelim}{_local(a_name)}"] = a_val
+                        kids = [k for k in elem if isinstance(k.tag, str)]
+                        if not kids:
+                            text = (elem.text or "").strip()
+                            if text:
+                                flat[f"{_fprefix}{path}"] = text
+                            return
+                        totals: Dict[str, int] = {}
+                        for k in kids:
+                            totals[_local(k.tag)] = totals.get(_local(k.tag), 0) + 1
+                        seen: Dict[str, int] = {}
+                        for k in kids:
+                            t = _local(k.tag)
+                            n = seen.get(t, 0)
+                            seen[t] = n + 1
+                            _walk(k, f"{path}{_fdelim}{t}" + (f"({n})" if totals[t] > 1 else ""))
+
+                    _walk(root, _local(root.tag))
+                    return flat
+
+                _flatten_one = _flatten_xml_flattener if _fstyle == "xml_flattener" else _flatten_indexed
+
+                def _flatten_doc(xml_str):
+                    """List of flat dicts: one per record (delimiter element), or one for the document."""
+                    try:
+                        root = ET.fromstring(xml_str)
+                    except Exception:
+                        return [{}]
+                    if not _fdelimiter:
+                        return [_flatten_one(root)]
+                    found = [el for el in root.iter() if isinstance(el.tag, str) and _local(el.tag) == _fdelimiter]
+                    return [_flatten_one(el) for el in found] or [{}]
+
+                _per_doc = [_flatten_doc(x) for x in df[xml_column]]
+                if _fdelimiter:
+                    _pos = [i for i, recs in enumerate(_per_doc) for _ in recs]
+                    df = df.iloc[_pos].reset_index(drop=True)
+                    _flat_rows = [r for recs in _per_doc for r in recs]
+                else:
+                    _flat_rows = [recs[0] for recs in _per_doc]
                 _flat_cols: List[str] = []
                 for _r in _flat_rows:
                     for _k in _r:

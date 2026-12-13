@@ -80,7 +80,11 @@ Writes a Pandas DataFrame to a relational database table. This is a terminal sin
 |---|---|---|---|
 | `database_url` | `str` | — | SQLAlchemy database URL (e.g. 'postgres://user:pass@host/db'). Set this OR database_url_env_var. |
 | `operation` | `Literal['insert', 'update', 'delete', 'upsert']` | `"insert"` | Row operation. 'insert' (default) writes rows per if_exists, as always. 'update' updates the existing row matching key_columns (rows with no match are skipped), 'delete' deletes the row(s) matching key_columns, 'upsert'… _(full docs in schema.json + component README)_ |
-| `key_columns` | `List[str]` | — | Columns identifying a row for operation update/delete/upsert (e.g. [id]). Non-key DataFrame columns are the ones updated. |
+| `key_columns` | `Union[List[str], Literal['auto']]` | — | Columns identifying a row for operation update/delete/upsert (e.g. [id]). Non-key DataFrame columns are the ones updated. 'auto' reflects the destination table's primary key at run time (as a StreamSets JDBC Producer doe… _(full docs in schema.json + component README)_ |
+| `operation_column` | `str` | — | Column holding a per-row CDC operation code (e.g. StreamSets sdc.operation.type): insert rows are inserted, delete rows are deleted by key_columns, update rows update a matching row only (never inserted), upsert rows upd… _(full docs in schema.json + component README)_ |
+| `operation_codes` | `Dict[str, str]` | — | Code -> operation (insert, delete, update, upsert) for operation_column, merged over the defaults 1=insert, 2=delete, 3=update, 4=upsert (StreamSets sdc.operation.type), plus the names themselves and I/D/U (case-insensit… _(full docs in schema.json + component README)_ |
+| `delete_column` | `str` | — | Column whose truthy value (True, 1, 'true', 'yes', 'y', 'd', 'delete', 'deleted' -- case-insensitive) marks a row for DELETE by key_columns; other rows are upserted. Needs key_columns. Use this OR operation_column. |
+| `strip_delete_column` | `bool` | `false` | Don't write delete_column (or operation_column) into the target table: the flag only drives the CDC apply. Default false keeps it as a column of the table. |
 | `drop_timezone` | `bool` | `true` | Drop tz from tz-aware datetime columns before INSERT. Default True because SQLite has no native tz, MySQL silently truncates, and even Postgres-bound users often want a normalized UTC. Set False to keep tz info (works on… _(full docs in schema.json + component README)_ |
 | `chunksize` | `int` | — | Rows per batch when writing to the database |
 | `match_table_columns` | `bool` | `false` | Auto-detect the destination table's REAL columns via SQLAlchemy reflection (sqlalchemy.inspect(engine).get_columns) and write only the DataFrame columns that already exist there, dropping the rest -- matching how a Strea… _(full docs in schema.json + component README)_ |
@@ -114,6 +118,31 @@ attributes:
 - `replace_partition`: Deletes just the rows matching this run's partition key (via `partition_date_column`/`partition_static_column`), then inserts, in one transaction. The shape a partitioned pipeline (one partition materialized per run) almost always actually wants -- see [Partitions](#partitions) above. Requires the asset to be partitioned and at least one of those two column fields set to a real column in the upstream DataFrame; creates the table on the very first run same as the other modes.
 
 `replace` is the safest default for an UNPARTITIONED, idempotent pipeline. For a partitioned one, use `replace_partition`.
+
+### Row operations and CDC (`operation`, `key_columns`, `operation_column`)
+
+`operation: update | delete | upsert` applies every row by `key_columns` in one transaction
+(portable UPDATE / DELETE / INSERT, no MERGE). `key_columns: auto` reads the destination
+table's primary key at run time, like a StreamSets JDBC Producer; the table must exist and
+have one.
+
+For a CDC feed, `operation_column` names a per-row code column (StreamSets
+`sdc.operation.type`: 1=insert, 2=delete, 3=update, 4=upsert; also the names and I/D/U).
+Insert rows are inserted, delete rows deleted, update rows update a match only, upsert rows
+update or insert. `operation_codes` maps other codes, merged over those defaults. Or set
+`delete_column` (truthy = delete, otherwise upsert). `strip_delete_column: true` keeps the
+code column out of the table. These are the same field names as the other CDC sinks
+(`dataframe_to_snowflake`, `dataframe_to_databricks`, `mongodb_writer`).
+
+```yaml
+key_columns: auto
+operation_column: sdc_operation_type
+operation_codes: {"5": delete}
+strip_delete_column: true
+```
+
+`match_table_columns: true` also applies to these operations: DataFrame columns the table
+lacks are dropped before the UPDATE / INSERT (the code column is read first).
 
 ### Chunked Writing
 

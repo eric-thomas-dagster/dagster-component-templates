@@ -36,6 +36,20 @@
       "default": null,
       "ui:widget": "env_var"
     },
+    "username_env_var": {
+      "type": "string",
+      "label": "Username Env Var",
+      "description": "Env var holding the username for HTTP basic auth (set with password_env_var).",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "password_env_var": {
+      "type": "string",
+      "label": "Password Env Var",
+      "description": "Env var holding the password for HTTP basic auth (set with username_env_var).",
+      "required": false,
+      "ui:widget": "env_var"
+    },
     "index_name": {
       "type": "string",
       "label": "Index Name",

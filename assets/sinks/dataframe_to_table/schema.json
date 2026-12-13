@@ -312,13 +312,48 @@
       "required": false
     },
     "key_columns": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      },
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        {
+          "type": "string",
+          "enum": [
+            "auto"
+          ]
+        }
+      ],
       "label": "Key Columns",
-      "description": "Columns identifying a row for operation update/delete/upsert (e.g. [id]). Non-key DataFrame columns are the ones updated.",
+      "description": "Columns identifying a row for operation update/delete/upsert (e.g. [id]). Non-key DataFrame columns are the ones updated. 'auto' reflects the destination table's primary key at run time (as a StreamSets JDBC Producer does); the table must exist and have one.",
       "required": false
+    },
+    "operation_column": {
+      "type": "string",
+      "label": "Operation Column",
+      "description": "Column holding a per-row CDC operation code (e.g. StreamSets sdc.operation.type): insert rows are inserted, delete rows are deleted by key_columns, update rows update a matching row only (never inserted), upsert rows update a match or are inserted. Overrides operation row by row; needs key_columns. Codes are mapped by operation_codes. Use this OR delete_column.",
+      "required": false
+    },
+    "operation_codes": {
+      "type": "object",
+      "label": "Operation Codes",
+      "description": "Code -> operation (insert, delete, update, upsert) for operation_column, merged over the defaults 1=insert, 2=delete, 3=update, 4=upsert (StreamSets sdc.operation.type), plus the names themselves and I/D/U (case-insensitive). An unmapped code fails the run.",
+      "required": false
+    },
+    "delete_column": {
+      "type": "string",
+      "label": "Delete Column",
+      "description": "Column whose truthy value (True, 1, 'true', 'yes', 'y', 'd', 'delete', 'deleted' -- case-insensitive) marks a row for DELETE by key_columns; other rows are upserted. Needs key_columns. Use this OR operation_column.",
+      "required": false
+    },
+    "strip_delete_column": {
+      "type": "boolean",
+      "label": "Strip Delete Column",
+      "description": "Don't write delete_column (or operation_column) into the target table: the flag only drives the CDC apply. Default false keeps it as a column of the table.",
+      "required": false,
+      "default": false
     }
   },
   "tags": [

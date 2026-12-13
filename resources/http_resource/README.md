@@ -43,7 +43,15 @@ needs it. A caller whose every request already passes an absolute URL never need
 |---|---|---|---|
 | `connection_uri_env_var` | `str` | — | Env var holding an Airflow-style connection URI ('https://login:password@host:port/path?...') as an alternative to setting base_url/auth_* individually. base_url, if also set, wins; otherwise base_url is derived from the… _(full docs in schema.json + component README)_ |
 | `auth_header_env_var` | `str` | — | Env var containing a fully-formed Authorization header value, e.g. 'Bearer token123'. Mutually exclusive with auth_type. Genuinely optional: if this env var is not actually set in a given deployment, the resource proceed… _(full docs in schema.json + component README)_ |
-| `auth_type` | `Literal['none', 'basic', 'bearer', 'oauth2_client_credentia…` | `"none"` | Auth scheme, as an alternative to auth_header_env_var: none/basic/bearer/oauth2_client_credentials/oauth2_refresh_token. Authorization-code OAuth2 is NOT supported -- it needs a live, interactive user redirect a headless… _(full docs in schema.json + component README)_ |
+| `auth_header_name` | `str` | — | Header that auth_header_env_var's value is sent in. Default 'Authorization'. Set e.g. 'x-functions-key' (Azure Functions) or 'X-API-Key' for an API-key header; a non-Authorization header can be combined with auth_type (e… _(full docs in schema.json + component README)_ |
+| `auth_type` | `Literal['none', 'basic', 'bearer', 'oauth2_client_credentia…` | `"none"` | Auth scheme, as an alternative to auth_header_env_var: none/basic/bearer/oauth2_client_credentials/oauth2_refresh_token/azure_managed_identity. azure_managed_identity gets a bearer token from azure-identity's DefaultAzur… _(full docs in schema.json + component README)_ |
+| `azure_scope` | `str` | — | Required for auth_type='azure_managed_identity': the token scope, e.g. 'https://management.azure.com/.default', or a bare resource URI such as 'https://management.azure.com' (ADF's MSI 'resource'), to which '/.default' is appended. |
+| `azure_managed_identity_client_id` | `str` | — | Client ID of a user-assigned managed identity for auth_type='azure_managed_identity'. Leave unset for the system-assigned identity / the DefaultAzureCredential chain. |
+| `client_cert_pfx_env_var` | `str` | — | Env var holding a client certificate for mutual-TLS (ADF 'ClientCertificate' auth): either a path to a .pfx/.p12 file or the PKCS#12 bundle base64-encoded. Converted once per process to PEM files for requests (needs the… _(full docs in schema.json + component README)_ |
+| `client_cert_password_env_var` | `str` | — | Env var holding the password of the client_cert_pfx_env_var bundle, if it has one. |
+| `poll_async_location` | `bool` | `false` | request(): when a response is 202 Accepted with a Location header, poll that URL (GET) until it stops returning 202 and return the final response -- the async request-reply pattern ADF's Web activity follows. Off by defa… _(full docs in schema.json + component README)_ |
+| `async_poll_interval_seconds` | `float` | `5.0` | Seconds between 202/Location polls when the response has no Retry-After header. |
+| `async_poll_timeout_seconds` | `float` | `3600.0` | Give up (dg.Failure) when a 202/Location operation is still 202 after this many seconds. |
 | `auth_username_env_var` | `str` | — | Required for auth_type='basic'. |
 | `auth_password_env_var` | `str` | — | Required for auth_type='basic'. |
 | `auth_token_env_var` | `str` | — | Required for auth_type='bearer'. |
@@ -91,7 +99,22 @@ def my_asset(http_resource: HTTPResource):
 
 `request()` raises `dg.Failure` on a non-matching status code / response value by default
 (`raise_on_failure=True`) -- pass `raise_on_failure=False` to inspect `result.success`
-yourself instead. Retries (`retries`, `retry_on_status_codes`, `retry_backoff_seconds`)
+yourself instead. `result.content` holds the raw response bytes (binary downloads),
+`result.body` the decoded text.
+
+Request bodies: `json_body=` (JSON), `data=` (a dict is form-encoded,
+`application/x-www-form-urlencoded`; str/bytes are sent verbatim), `files=` (multipart/form-data
+in the `requests` shape, e.g. `{"file": ("a.csv", csv_bytes, "text/csv")}`, with a dict `data=`
+as the other form fields), or `body=` (raw string).
+
+### Async (202 Accepted) operations
+
+With `poll_async_location: true` (or `request(..., poll_async_location=True)` per call), a
+`202 Accepted` response carrying a `Location` header is followed: the resource GETs that URL
+(relative locations resolve against the request URL) every `async_poll_interval_seconds`, or
+the response's `Retry-After`, until the status is no longer 202, and returns that final
+response. This is the async request-reply pattern ADF's Web activity follows. Still 202 after
+`async_poll_timeout_seconds` raises `dg.Failure`. Off by default: the 202 is returned as-is. Retries (`retries`, `retry_on_status_codes`, `retry_backoff_seconds`)
 apply only to `request()`, not the lower-level `get()`/`post()` helpers.
 
 ## Authentication
@@ -99,7 +122,9 @@ apply only to `request()`, not the lower-level `get()`/`post()` helpers.
 Two shapes, set one or the other (not both):
 
 - `auth_header_env_var` -- a fully-formed `Authorization` header value already in an env var.
-- `auth_type: none|basic|bearer|oauth2_client_credentials|oauth2_refresh_token` -- `basic` needs
+  With `auth_header_name` (e.g. `x-functions-key` for Azure Functions, `X-API-Key`) the value
+  goes in that header instead; a non-`Authorization` header may be combined with `auth_type`.
+- `auth_type: none|basic|bearer|oauth2_client_credentials|oauth2_refresh_token|azure_managed_identity` -- `basic` needs
   `auth_username_env_var`/`auth_password_env_var`; `bearer` needs `auth_token_env_var`;
   `oauth2_client_credentials` needs `oauth2_token_url`, `oauth2_client_id_env_var`,
   `oauth2_client_secret_env_var` (fetches and caches an access token, refreshing before it
@@ -107,7 +132,18 @@ Two shapes, set one or the other (not both):
   same three plus `oauth2_refresh_token_env_var` -- a standard RFC 6749
   `grant_type=refresh_token` request, cached and refreshed before expiry the same way.
   (Authorization-code flow is out of scope -- it needs a live interactive redirect, which a
-  headless resource can't do.)
+  headless resource can't do.) `azure_managed_identity` gets a bearer token from
+  azure-identity's `DefaultAzureCredential` (managed identity, workload identity, service
+  principal env vars, `az login`) for `azure_scope` -- a scope such as
+  `https://management.azure.com/.default`, or a bare resource URI (ADF's MSI `resource`) to
+  which `/.default` is appended. `azure_managed_identity_client_id` picks a user-assigned
+  identity. Needs `pip install azure-identity` (imported only when used).
+
+Client certificate (mutual TLS, ADF's `ClientCertificate` auth): `client_cert_pfx_env_var`
+names an env var holding either a path to a `.pfx`/`.p12` file or the PKCS#12 bundle
+base64-encoded; `client_cert_password_env_var` its password. The bundle is converted once per
+process to PEM files for `requests` (needs `pip install cryptography`, imported only when used).
+It combines with any `auth_type`.
 
 All secret fields accept an **environment variable name** (not the secret value itself).
 Set the corresponding environment variable before running Dagster:
@@ -136,3 +172,12 @@ Both `has_next_field` and `next_url_field` are checked independently -- a page c
 stale/dangling `nextUrl` while still signaling `hasNext: false`, and pagination stops there
 rather than following the dangling link. `max_pages` bounds runaway pagination regardless of
 what either field says.
+
+The return value is a list (as before) with extra attributes: `.pages` holds one
+`HTTPRequestResult` per page fetched (status code, headers, JSON, raw bytes), plus
+`.status_codes` and `.success`. Options:
+
+- `raise_on_failure=False` -- a failed page (status outside `success_status_codes`, default
+  2xx) stops pagination without raising; its status code stays on `result.pages[-1]`.
+- `flatten=False` -- a page whose items are a list is appended as one element (a list of
+  pages) instead of being extended into the result.

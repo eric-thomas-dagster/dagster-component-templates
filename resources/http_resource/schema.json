@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.HTTPResourceComponent",
-  "description": "Register an HTTP resource (base URL + auth: raw header, basic, bearer, OAuth2 client-credentials, or OAuth2 refresh-token) with retry-with-backoff, a one-shot request() helper, and a paginate() helper for hasNext/nextUrl-style APIs, for use by other components",
+  "description": "Register an HTTP resource (base URL + auth: raw header, basic, bearer, OAuth2 client-credentials, OAuth2 refresh-token, Azure managed identity, custom API-key header, client certificate), 202/Location async polling, multipart/form bodies with retry-with-backoff, a one-shot request() helper, and a paginate() helper for hasNext/nextUrl-style APIs, for use by other components",
   "category": "resource",
   "icon": "si:curl",
   "x-dagster-io": {},
@@ -40,7 +40,7 @@
     "auth_type": {
       "type": "string",
       "label": "Auth Type",
-      "description": "Auth scheme, as an alternative to auth_header_env_var: none/basic/bearer/oauth2_client_credentials/oauth2_refresh_token.",
+      "description": "Auth scheme, as an alternative to auth_header_env_var: none/basic/bearer/oauth2_client_credentials/oauth2_refresh_token/azure_managed_identity (DefaultAzureCredential bearer token for azure_scope).",
       "required": false,
       "default": "none",
       "enum": [
@@ -48,7 +48,8 @@
         "basic",
         "bearer",
         "oauth2_client_credentials",
-        "oauth2_refresh_token"
+        "oauth2_refresh_token",
+        "azure_managed_identity"
       ],
       "ui:widget": "select"
     },
@@ -121,11 +122,19 @@
     },
     "retry_on_status_codes": {
       "type": "array",
-      "items": { "type": "integer" },
+      "items": {
+        "type": "integer"
+      },
       "label": "Retry On Status Codes",
       "description": "Response status codes that trigger a retry (in addition to connection/timeout errors, which always retry). Only takes effect when retries > 0.",
       "required": false,
-      "default": [429, 500, 502, 503, 504]
+      "default": [
+        429,
+        500,
+        502,
+        503,
+        504
+      ]
     },
     "retry_backoff_seconds": {
       "type": "number",
@@ -140,6 +149,64 @@
       "description": "Env var holding an Airflow-style connection URI ('https://login:password@host:port/path?...') as an alternative to setting base_url/auth_* individually. base_url, if also set, wins; otherwise base_url is derived from the URI's scheme+host+port+path, and a login/password in the URI is used for basic auth unless auth_type/auth_header_env_var is explicitly set to something else.",
       "required": false,
       "ui:widget": "env_var"
+    },
+    "auth_header_name": {
+      "type": "string",
+      "label": "Auth Header Name",
+      "description": "Header that auth_header_env_var's value is sent in. Default 'Authorization'. Set e.g. 'x-functions-key' (Azure Functions) or 'X-API-Key' for an API-key header; a non-Authorization header can be combined with auth_type (e.g. a function key plus a managed-identity bearer token).",
+      "required": false,
+      "default": null
+    },
+    "azure_scope": {
+      "type": "string",
+      "label": "Azure Scope",
+      "description": "Required for auth_type='azure_managed_identity': the token scope, e.g. 'https://management.azure.com/.default', or a bare resource URI such as 'https://management.azure.com' (ADF's MSI 'resource'), to which '/.default' is appended.",
+      "required": false,
+      "default": null
+    },
+    "azure_managed_identity_client_id": {
+      "type": "string",
+      "label": "Azure Managed Identity Client Id",
+      "description": "Client ID of a user-assigned managed identity for auth_type='azure_managed_identity'. Leave unset for the system-assigned identity / the DefaultAzureCredential chain.",
+      "required": false,
+      "default": null
+    },
+    "client_cert_pfx_env_var": {
+      "type": "string",
+      "label": "Client Cert Pfx Env Var",
+      "description": "Env var holding a client certificate for mutual-TLS (ADF 'ClientCertificate' auth): either a path to a .pfx/.p12 file or the PKCS#12 bundle base64-encoded. Converted once per process to PEM files for requests (needs the cryptography package). Combines with any auth_type.",
+      "required": false,
+      "ui:widget": "env_var",
+      "default": null
+    },
+    "client_cert_password_env_var": {
+      "type": "string",
+      "label": "Client Cert Password Env Var",
+      "description": "Env var holding the password of the client_cert_pfx_env_var bundle, if it has one.",
+      "required": false,
+      "ui:widget": "env_var",
+      "default": null
+    },
+    "poll_async_location": {
+      "type": "boolean",
+      "label": "Poll Async Location",
+      "description": "request(): when a response is 202 Accepted with a Location header, poll that URL (GET) until it stops returning 202 and return the final response -- the async request-reply pattern ADF's Web activity follows. Off by default (the 202 is returned as-is); request(poll_async_location=...) overrides per call.",
+      "required": false,
+      "default": false
+    },
+    "async_poll_interval_seconds": {
+      "type": "number",
+      "label": "Async Poll Interval Seconds",
+      "description": "Seconds between 202/Location polls when the response has no Retry-After header.",
+      "required": false,
+      "default": 5.0
+    },
+    "async_poll_timeout_seconds": {
+      "type": "number",
+      "label": "Async Poll Timeout Seconds",
+      "description": "Give up (dg.Failure) when a 202/Location operation is still 202 after this many seconds.",
+      "required": false,
+      "default": 3600.0
     }
   },
   "tags": [

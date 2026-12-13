@@ -615,10 +615,30 @@ class _AssetSpec(dg.Model, dg.Resolvable):
     dynamic_partition_name: Optional[str] = None
     partition_dimensions: Optional[List[Dict[str, Any]]] = None
 
+    pool: Optional[str] = Field(
+        default=None,
+        description="Dagster concurrency pool for this asset; overrides the component-level pool.",
+    )
+
     # HTTP-specific
     trigger: _TriggerSpec
-    status: _StatusSpec
+    status: Optional[_StatusSpec] = Field(
+        default=None,
+        description=(
+            "Status-poll spec. Omit for a synchronous call: the trigger response IS the "
+            "result (HTTP < 400 = success; trigger.run_id is then optional)."
+        ),
+    )
     logs: Optional[_LogsSpec] = None
+
+    @model_validator(mode="after")
+    def _logs_need_status(self) -> "_AssetSpec":
+        if self.logs is not None and self.status is None:
+            raise ValueError(
+                f"asset {self.key!r}: logs needs a status block (logs are fetched for a polled "
+                "external run); a synchronous call (no status) has no run to fetch logs for."
+            )
+        return self
 
 
 # ───────────────────────────────────────────────────────────────────────────
@@ -797,6 +817,7 @@ def _execute_asset(
     base_url: str,
     auth: Optional[HttpAuthResource],
     context: dg.AssetExecutionContext,
+    dry_run: bool = False,
 ) -> dg.MaterializeResult:
     """Run the trigger → poll → log loop for one asset materialization."""
     log = context.log
@@ -819,14 +840,16 @@ def _execute_asset(
     )
 
     # ── Idempotency: check for existing run-id stored as a Dagster run tag ──
+    synchronous = asset_spec.status is None
     tag_key = f"{_RUN_TAG_PREFIX}/{asset_key_str}"
     prior_run_id: Optional[str] = None
-    try:
-        run = context.instance.get_run_by_id(context.run_id) if context.run_id else None
-        if run and run.tags:
-            prior_run_id = run.tags.get(tag_key)
-    except Exception:
-        prior_run_id = None
+    if not synchronous and not dry_run:
+        try:
+            run = context.instance.get_run_by_id(context.run_id) if context.run_id else None
+            if run and run.tags:
+                prior_run_id = run.tags.get(tag_key)
+        except Exception:
+            prior_run_id = None
 
     started_at = time.monotonic()
     poll_count = 0
@@ -848,6 +871,24 @@ def _execute_asset(
         trigger_query = _render_value(asset_spec.trigger.query_params, template_ctx)
         trigger_headers = _render_value(asset_spec.trigger.headers, template_ctx)
         body_bytes, body_json, body_ct = _render_body(asset_spec.trigger.body, template_ctx, trigger_ctx)
+
+        if dry_run:
+            # Plan only: render the request, send nothing, touch no auth resource.
+            log.info(f"dry_run: would {asset_spec.trigger.method} {trigger_url} (no HTTP call made)")
+            dry_meta: Dict[str, Any] = {
+                "dry_run": True,
+                "trigger_method": asset_spec.trigger.method,
+                "trigger_url": trigger_url,
+                "synchronous": synchronous,
+            }
+            if trigger_query:
+                dry_meta["trigger_query"] = dg.MetadataValue.json(trigger_query)
+            if body_bytes is not None:
+                dry_meta["trigger_body_preview"] = body_bytes[:2000].decode("utf-8", "replace")
+            elif body_json is not None:
+                dry_meta["trigger_body_preview"] = dg.MetadataValue.json(body_json)
+            return dg.MaterializeResult(metadata=dry_meta)
+
         if auth:
             trigger_headers, trigger_query = auth.apply_auth(trigger_headers or {}, trigger_query or {})
 
@@ -870,6 +911,9 @@ def _execute_asset(
             trigger_response_data = resp.json()
         except Exception:
             trigger_response_data = resp.text
+
+        if synchronous:
+            return _synchronous_result(asset_spec, resp, trigger_response_data, started_at)
 
         # ── Extract run-id ──
         if asset_spec.trigger.run_id is None:
@@ -1029,6 +1073,30 @@ def _execute_asset(
     return dg.MaterializeResult(metadata=metadata)
 
 
+def _synchronous_result(
+    asset_spec: _AssetSpec, resp: Any, trigger_response_data: Any, started_at: float,
+) -> dg.MaterializeResult:
+    """A trigger with no status block: the trigger's own response is the result (any
+    status >= 400 has already raised)."""
+    metadata: Dict[str, Any] = {
+        "http_status_code": dg.MetadataValue.int(int(resp.status_code)),
+        "duration_seconds": dg.MetadataValue.float(time.monotonic() - started_at),
+    }
+    if asset_spec.trigger.run_id is not None:
+        run_id_extractor = asset_spec.trigger.run_id.model_copy(update={"source": "trigger_response"})
+        rid = extract_value(run_id_extractor, _SourceData(trigger_response=trigger_response_data))
+        if rid is not None:
+            metadata["external_run_id"] = str(rid)
+    if isinstance(trigger_response_data, (dict, list)):
+        metadata["response_preview"] = dg.MetadataValue.json(trigger_response_data)
+    elif trigger_response_data:
+        metadata["response_preview"] = str(trigger_response_data)[:2000]
+    if asset_spec.metadata:
+        for k, v in asset_spec.metadata.items():
+            metadata.setdefault(k, _to_metadata_value(k, v))
+    return dg.MaterializeResult(metadata=metadata)
+
+
 def _to_metadata_value(name: str, v: Any):
     """Best-effort coercion of an extracted value to a Dagster MetadataValue."""
     if v is None:
@@ -1147,6 +1215,21 @@ class HttpExternalAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     assets: List[_AssetSpec] = Field(
         description="One or more asset specs. Each emits a Dagster asset.",
     )
+    pool: Optional[str] = Field(
+        default=None,
+        description=(
+            "Dagster's native named concurrency pool applied to every asset (an asset's own "
+            "pool wins). The slot count is configured at the deployment level (dagster.yaml "
+            "concurrency: pools:, or the Dagster+ UI), not here."
+        ),
+    )
+    dry_run: bool = Field(
+        default=False,
+        description=(
+            "Plan only: render each trigger request (method, URL, query, body) into "
+            "materialization metadata and send nothing -- no HTTP call, no auth resource used."
+        ),
+    )
 
     @field_validator("assets")
     @classmethod
@@ -1202,6 +1285,7 @@ class HttpExternalAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         base_url_local = self.base_url
         auth_resource_key_local = self.auth_resource_key
         spec_local = spec
+        dry_run_local = self.dry_run
 
         @dg.asset(
             key=dg.AssetKey.from_user_string(spec.key),
@@ -1217,6 +1301,7 @@ class HttpExternalAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             partitions_def=partitions_def,
             code_version=spec.code_version,
             required_resource_keys={auth_resource_key_local} if auth_resource_key_local else set(),
+            pool=spec.pool or self.pool,
         )
         def _http_asset(context) -> dg.MaterializeResult:
             auth = (
@@ -1233,7 +1318,7 @@ class HttpExternalAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     deps_meta={},
                 ),
             )
-            return _execute_asset(spec_local, base_url_rendered, auth, context)
+            return _execute_asset(spec_local, base_url_rendered, auth, context, dry_run=dry_run_local)
 
         return _http_asset
 

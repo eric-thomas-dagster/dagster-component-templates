@@ -567,3 +567,330 @@ def test_absolute_path_without_base_url_works(mod, monkeypatch):
     resource = defs.resources["http_resource"]
     resource.get("https://example.com/absolute/path")
     assert calls == ["https://example.com/absolute/path"]
+
+
+# --- custom auth header, managed identity, client certificate --------------------------------
+
+def test_auth_header_name_sends_the_value_in_a_custom_header(mod, monkeypatch):
+    monkeypatch.setenv("FUNC_KEY", "k-123")
+    seen = []
+
+    def fake_request(self, method, url, **kwargs):
+        seen.append(dict(self.headers))
+        return FakeResponse(status_code=200)
+
+    monkeypatch.setattr("requests.Session.request", fake_request)
+    component = mod.HTTPResourceComponent(
+        base_url="https://fn.example.com", auth_header_env_var="FUNC_KEY", auth_header_name="x-functions-key",
+    )
+    _, success = run_request(mod, component)
+    assert success
+    assert seen[0]["x-functions-key"] == "k-123"
+    assert "Authorization" not in seen[0]
+
+
+def test_custom_auth_header_combines_with_auth_type(mod, monkeypatch):
+    monkeypatch.setenv("FUNC_KEY", "k-123")
+    monkeypatch.setenv("TOK", "t-1")
+    seen = []
+
+    def fake_request(self, method, url, **kwargs):
+        seen.append(dict(self.headers))
+        return FakeResponse(status_code=200)
+
+    monkeypatch.setattr("requests.Session.request", fake_request)
+    component = mod.HTTPResourceComponent(
+        base_url="https://fn.example.com", auth_header_env_var="FUNC_KEY", auth_header_name="x-functions-key",
+        auth_type="bearer", auth_token_env_var="TOK",
+    )
+    _, success = run_request(mod, component)
+    assert success
+    assert seen[0]["x-functions-key"] == "k-123"
+    assert seen[0]["Authorization"] == "Bearer t-1"
+
+
+def test_auth_header_name_requires_auth_header_env_var(mod):
+    with pytest.raises(ValueError, match="auth_header_name"):
+        mod.HTTPResourceComponent(base_url="https://x", auth_header_name="x-functions-key").build_defs(context=None)
+
+
+def _fake_azure_identity(monkeypatch, calls):
+    import sys
+    import types
+
+    class _Token:
+        def __init__(self, token, expires_on):
+            self.token = token
+            self.expires_on = expires_on
+
+    class DefaultAzureCredential:
+        def __init__(self, **kwargs):
+            calls.append(("init", kwargs))
+
+        def get_token(self, *scopes):
+            calls.append(("get_token", scopes))
+            import time
+            return _Token("mi-token", int(time.time()) + 3600)
+
+    azure = types.ModuleType("azure")
+    identity = types.ModuleType("azure.identity")
+    identity.DefaultAzureCredential = DefaultAzureCredential
+    azure.identity = identity
+    monkeypatch.setitem(sys.modules, "azure", azure)
+    monkeypatch.setitem(sys.modules, "azure.identity", identity)
+
+
+def test_azure_managed_identity_gets_a_bearer_token_for_the_scope(mod, monkeypatch):
+    calls = []
+    _fake_azure_identity(monkeypatch, calls)
+    monkeypatch.setattr(mod, "_OAUTH2_TOKEN_CACHE", {})
+    monkeypatch.setattr(mod, "_AZURE_CREDENTIALS", {})
+    seen = []
+
+    def fake_request(self, method, url, **kwargs):
+        seen.append(dict(self.headers))
+        return FakeResponse(status_code=200)
+
+    monkeypatch.setattr("requests.Session.request", fake_request)
+    component = mod.HTTPResourceComponent(
+        base_url="https://management.azure.com", auth_type="azure_managed_identity",
+        azure_scope="https://management.azure.com", azure_managed_identity_client_id="uami-1",
+    )
+    _, success = run_request(mod, component)
+    assert success
+    assert seen[0]["Authorization"] == "Bearer mi-token"
+    assert ("init", {"managed_identity_client_id": "uami-1"}) in calls
+    assert ("get_token", ("https://management.azure.com/.default",)) in calls
+
+    # cached: a second call does not ask for another token
+    run_request(mod, component)
+    assert sum(1 for c in calls if c[0] == "get_token") == 1
+
+
+def test_azure_managed_identity_requires_scope(mod):
+    with pytest.raises(ValueError, match="azure_scope"):
+        mod.HTTPResourceComponent(auth_type="azure_managed_identity").build_defs(context=None)
+
+
+def test_module_does_not_import_azure_or_cryptography_at_load(mod):
+    import ast
+    import pathlib
+
+    tree = ast.parse((pathlib.Path(mod.__file__)).read_text(encoding="utf-8"))
+    top_level = set()
+    for node in tree.body:
+        if isinstance(node, ast.Import):
+            top_level.update(a.name.split(".")[0] for a in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            top_level.add(node.module.split(".")[0])
+    assert "azure" not in top_level and "cryptography" not in top_level
+
+
+def _make_pfx(password: bytes):
+    cryptography = pytest.importorskip("cryptography")  # noqa: F841
+    import datetime
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.serialization import pkcs12
+    from cryptography.x509.oid import NameOID
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "client")])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    cert = (
+        x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+        .serial_number(1).not_valid_before(now).not_valid_after(now + datetime.timedelta(days=1))
+        .sign(key, hashes.SHA256())
+    )
+    return pkcs12.serialize_key_and_certificates(
+        b"client", key, cert, None, serialization.BestAvailableEncryption(password),
+    )
+
+
+def test_client_certificate_pfx_from_env_var_sets_session_cert(mod, monkeypatch):
+    import base64
+
+    pfx = _make_pfx(b"pfx-pass")
+    monkeypatch.setenv("CLIENT_PFX", base64.b64encode(pfx).decode())
+    monkeypatch.setenv("CLIENT_PFX_PW", "pfx-pass")
+    monkeypatch.setattr(mod, "_CLIENT_CERT_FILES", {})
+    seen = []
+
+    def fake_request(self, method, url, **kwargs):
+        seen.append(self.cert)
+        return FakeResponse(status_code=200)
+
+    monkeypatch.setattr("requests.Session.request", fake_request)
+    component = mod.HTTPResourceComponent(
+        base_url="https://mtls.example.com", client_cert_pfx_env_var="CLIENT_PFX",
+        client_cert_password_env_var="CLIENT_PFX_PW",
+    )
+    _, success = run_request(mod, component)
+    assert success
+    cert_path, key_path = seen[0]
+    with open(cert_path, "rb") as fh:
+        assert b"BEGIN CERTIFICATE" in fh.read()
+    with open(key_path, "rb") as fh:
+        assert b"BEGIN PRIVATE KEY" in fh.read()
+
+
+def test_client_certificate_pfx_file_path_works_too(mod, monkeypatch, tmp_path):
+    pfx_file = tmp_path / "client.pfx"
+    pfx_file.write_bytes(_make_pfx(b"pw"))
+    monkeypatch.setattr(mod, "_CLIENT_CERT_FILES", {})
+    resource = mod.HTTPResource(base_url="https://x", client_cert_pfx=str(pfx_file), client_cert_password="pw")
+    cert_path, key_path = resource.get_session().cert
+    assert cert_path.endswith("-cert.pem") and key_path.endswith("-key.pem")
+
+
+# --- 202/Location polling, raw bytes, multipart/form bodies ------------------------------------
+
+def test_202_location_polling_returns_the_final_body(mod, monkeypatch):
+    calls = []
+    responses = [
+        FakeResponse(status_code=202, headers={"Location": "/ops/1", "Retry-After": "0"}),
+        FakeResponse(status_code=202, headers={"Location": "https://api.example.com/ops/1"}),
+        FakeResponse(status_code=200, json_data={"status": "Succeeded", "output": 42}),
+    ]
+
+    def fake_request(self, method, url, **kwargs):
+        calls.append((method, url))
+        return responses[len(calls) - 1]
+
+    monkeypatch.setattr("requests.Session.request", fake_request)
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    resource = mod.HTTPResource(base_url="https://api.example.com", poll_async_location=True, async_poll_interval_seconds=0)
+    result = resource.request("POST", "/start", json_body={"go": 1})
+    assert result.status_code == 200
+    assert result.json == {"status": "Succeeded", "output": 42}
+    assert calls == [
+        ("POST", "https://api.example.com/start"),
+        ("GET", "https://api.example.com/ops/1"),
+        ("GET", "https://api.example.com/ops/1"),
+    ]
+
+
+def test_202_is_returned_as_is_by_default(mod, monkeypatch):
+    def fake_request(self, method, url, **kwargs):
+        return FakeResponse(status_code=202, headers={"Location": "/ops/1"})
+
+    monkeypatch.setattr("requests.Session.request", fake_request)
+    resource = mod.HTTPResource(base_url="https://api.example.com")
+    result = resource.request("POST", "/start")
+    assert result.status_code == 202
+
+
+def test_202_polling_times_out_with_failure(mod, monkeypatch):
+    def fake_request(self, method, url, **kwargs):
+        return FakeResponse(status_code=202, headers={"Location": "/ops/1"})
+
+    monkeypatch.setattr("requests.Session.request", fake_request)
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    resource = mod.HTTPResource(base_url="https://api.example.com", async_poll_timeout_seconds=0)
+    with pytest.raises(dg.Failure, match="still 202"):
+        resource.request("POST", "/start", poll_async_location=True)
+
+
+def test_result_content_holds_raw_bytes(mod, monkeypatch):
+    def fake_request(self, method, url, **kwargs):
+        return FakeResponse(status_code=200, headers={"content-type": "application/octet-stream"}, content=b"\x00\x01")
+
+    monkeypatch.setattr("requests.Session.request", fake_request)
+    resource = mod.HTTPResource(base_url="https://api.example.com")
+    result = resource.request("GET", "/blob")
+    assert result.content == b"\x00\x01"
+
+
+def test_files_sends_multipart_form_data(mod, monkeypatch):
+    import requests
+
+    prepared = []
+
+    def fake_send(self, request, **kwargs):
+        prepared.append(request)
+        resp = requests.Response()
+        resp.status_code = 200
+        resp._content = b"ok"
+        return resp
+
+    monkeypatch.setattr(requests.Session, "send", fake_send)
+    resource = mod.HTTPResource(base_url="https://api.example.com")
+    result = resource.request("POST", "/upload", files={"file": ("a.csv", b"x,y\n1,2\n", "text/csv")}, data={"kind": "csv"})
+    assert result.success
+    req = prepared[0]
+    assert req.headers["Content-Type"].startswith("multipart/form-data")
+    assert b'name="file"; filename="a.csv"' in req.body
+    assert b'name="kind"' in req.body
+
+
+def test_dict_data_is_form_encoded(mod, monkeypatch):
+    import requests
+
+    prepared = []
+
+    def fake_send(self, request, **kwargs):
+        prepared.append(request)
+        resp = requests.Response()
+        resp.status_code = 200
+        resp._content = b""
+        return resp
+
+    monkeypatch.setattr(requests.Session, "send", fake_send)
+    resource = mod.HTTPResource(base_url="https://api.example.com")
+    resource.request("POST", "/form", data={"a": "1", "b": "two words"})
+    req = prepared[0]
+    assert req.headers["Content-Type"] == "application/x-www-form-urlencoded"
+    assert req.body == "a=1&b=two+words"
+
+
+# --- paginate(raise_on_failure=False, flatten=False) -------------------------------------------
+
+def test_paginate_raise_on_failure_false_keeps_the_500_status_code(mod, monkeypatch):
+    pages = [
+        FakeResponse(status_code=200, json_data={"items": [1, 2], "next": "https://api.example.com/items?page=2"}),
+        FakeResponse(status_code=500, text="boom"),
+    ]
+    calls = []
+
+    def fake_request(self, method, url, **kwargs):
+        calls.append(url)
+        return pages[len(calls) - 1]
+
+    monkeypatch.setattr("requests.Session.request", fake_request)
+    resource = mod.HTTPResource(base_url="https://api.example.com")
+    result = resource.paginate("GET", "/items", items_field="items", next_url_field="next", raise_on_failure=False)
+    assert list(result) == [1, 2]
+    assert result.status_codes == [200, 500]
+    assert result.pages[-1].status_code == 500
+    assert result.pages[-1].body == "boom"
+    assert result.success is False
+
+
+def test_paginate_default_still_raises_on_a_500(mod, monkeypatch):
+    def fake_request(self, method, url, **kwargs):
+        return FakeResponse(status_code=500)
+
+    monkeypatch.setattr("requests.Session.request", fake_request)
+    resource = mod.HTTPResource(base_url="https://api.example.com")
+    with pytest.raises(Exception, match="500"):
+        resource.paginate("GET", "/items")
+
+
+def test_paginate_flatten_false_keeps_each_page_list_whole(mod, monkeypatch):
+    pages = [
+        {"items": [1, 2], "next": "https://api.example.com/items?page=2"},
+        {"items": [3], "next": None},
+    ]
+    calls = []
+
+    def fake_request(self, method, url, **kwargs):
+        calls.append(url)
+        return FakeResponse(status_code=200, json_data=pages[len(calls) - 1])
+
+    monkeypatch.setattr("requests.Session.request", fake_request)
+    resource = mod.HTTPResource(base_url="https://api.example.com")
+    result = resource.paginate("GET", "/items", items_field="items", next_url_field="next", flatten=False)
+    assert list(result) == [[1, 2], [3]]
+    assert result.status_codes == [200, 200]

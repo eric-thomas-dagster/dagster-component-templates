@@ -208,6 +208,20 @@ _SUCCESS_STATES = {"success"}
 _FAILURE_STATES = {"dead", "killed", "error"}
 
 
+def _with_basic_auth(headers: Dict[str, str], username_env_var: str, password_env_var: str) -> Dict[str, str]:
+    """Add 'Authorization: Basic base64(user:password)' from two env vars, read at run time."""
+    import base64
+    import os
+
+    missing = [n for n in (username_env_var, password_env_var) if os.environ.get(n) is None]
+    if missing:
+        raise RuntimeError(f"spark_livy_batch_asset: basic-auth env var(s) not set: {', '.join(missing)}")
+    token = base64.b64encode(f"{os.environ[username_env_var]}:{os.environ[password_env_var]}".encode("utf-8")).decode("ascii")
+    out = {k: v for k, v in headers.items() if k.lower() != "authorization"}
+    out["Authorization"] = f"Basic {token}"
+    return out
+
+
 def _submit_batch(
     livy_url: str, file: str, class_name: Optional[str], args: Optional[List[str]],
     jars: Optional[List[str]], py_files: Optional[List[str]], files: Optional[List[str]], archives: Optional[List[str]],
@@ -301,6 +315,8 @@ class SparkLivyBatchAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     batch_name: Optional[str] = Field(default=None, description="A name for the Livy batch. Defaults to the asset name.")
     spark_conf: Optional[Dict[str, str]] = Field(default=None, description="Extra Spark configuration, e.g. {'spark.executor.memoryOverhead': '512m'}.")
     request_headers: Optional[Dict[str, str]] = Field(default=None, description="Extra HTTP headers for every request, e.g. an Authorization header if Livy sits behind an authenticating proxy.")
+    auth_username_env_var: Optional[str] = Field(default=None, description="Env var holding the username for HTTP basic auth to Livy (e.g. Knox, or Livy's own livy.server.auth basic mode). Set together with auth_password_env_var. When set, every request carries 'Authorization: Basic ...' (overriding an Authorization entry in request_headers).", json_schema_extra={"ui:widget": "env_var"})
+    auth_password_env_var: Optional[str] = Field(default=None, description="Env var holding the password for HTTP basic auth to Livy. Set together with auth_username_env_var.", json_schema_extra={"ui:widget": "env_var"})
 
     poll_interval_seconds: float = Field(default=5.0, gt=0.0, description="Seconds between status polls.")
     timeout_seconds: int = Field(default=1800, ge=1, description="Max time to wait for the batch to reach a terminal state.")
@@ -358,6 +374,12 @@ class SparkLivyBatchAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     def _coerce_field_shapes(cls, data):
         return coerce_field_shapes(data, lists=("owners", "kinds", "deps", "args", "jars", "py_files", "files", "archives"), csv=("partition_values",), tags=("asset_tags",))
 
+    @model_validator(mode="after")
+    def _basic_auth_pair(self):
+        if bool(self.auth_username_env_var) != bool(self.auth_password_env_var):
+            raise ValueError("Set auth_username_env_var and auth_password_env_var together (HTTP basic auth to Livy).")
+        return self
+
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
@@ -411,6 +433,8 @@ class SparkLivyBatchAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         def _spark_livy_batch_asset(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
             self = _self
             headers = dict(self.request_headers or {})
+            if self.auth_username_env_var:
+                headers = _with_basic_auth(headers, self.auth_username_env_var, self.auth_password_env_var)
 
             batch_id = _submit_batch(
                 self.livy_url, self.file, self.class_name, self.args, self.jars, self.py_files,

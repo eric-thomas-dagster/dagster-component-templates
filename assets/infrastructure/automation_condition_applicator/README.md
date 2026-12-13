@@ -93,7 +93,7 @@ from dagster_community_components import defs_with_automation_rules
 defs = defs_with_automation_rules(__file__)
 ```
 
-The helper: loads the defs folder → walks it for any `AutomationConditionApplicatorComponent` YAML → applies each one's rules to the merged Definitions. Multiple applicator YAML files compose; each keeps its own `preserve_existing` / `precedence`.
+The helper: loads the defs folder → walks it for any `AutomationConditionApplicatorComponent` YAML → applies each one's rules to the merged Definitions. Multiple applicator YAML files compose; each keeps its own `preserve_existing` / `precedence`. A `defs.yaml` holding several component instances separated by `---` is read document by document; every document whose `type` is the applicator counts.
 
 ### Why the one-line wiring is unavoidable for shape 2
 
@@ -183,6 +183,16 @@ Any zero-arg method on `dg.AutomationCondition`. Most common: `eager`, `on_missi
 - selection: "*"
   preset: eager
 ```
+
+`ignore_selection` / `allow_selection` work on presets the same way they do on `cron` rules: they're passed to the condition's `.ignore()` / `.allow()`, narrowing every dependency check inside it. The common case is an asset that depends on upstream pipeline assets **and** on an external source asset that is never materialized. Bare `eager()` won't request it, because `any_deps_missing()` stays true for that external dependency forever. Allow only the upstreams Dagster builds:
+
+```yaml
+- selection: "key:orders_summary"
+  preset: eager
+  allow_selection: "key:orders_clean or key:customers_clean"   # -> eager().allow(...)
+```
+
+A preset whose condition has no `.allow()` / `.ignore()` (e.g. `any_downstream_conditions`) is rejected with an error instead of silently ignoring the field.
 
 #### `preset: eager_fill_missing` — turning automation on for a graph that already has its data
 
@@ -824,7 +834,7 @@ If a rule isn't applying:
 
 | Field | Type | Description |
 |---|---|---|
-| `rules` | `List[Dict[str, Any]]` | Ordered list of rules. First selection-match wins (fall-through). Each rule has 'selection' + one of: 'cron' (with optional 'ignore_selection'/'allow_selection'), 'preset' (incl. 'eager_fill_missing', and the Airflow-tri… _(full docs in schema.json + component README)_ |
+| `rules` | `List[Dict[str, Any]]` | Ordered list of rules. First selection-match wins (fall-through). Each rule has 'selection' + one of: 'cron' (with optional 'ignore_selection'/'allow_selection'), 'preset' (also takes optional 'ignore_selection'/'allow_selection', e.g. eager().allow(...)) (incl. 'eager_fill_missing', and the Airflow-tri… _(full docs in schema.json + component README)_ |
 
 ### Other
 

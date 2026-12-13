@@ -17,7 +17,8 @@ Five rule shapes supported:
 
 1. **Cron string** — `cron: "0 9 * * *"` → `on_cron(cron)`
    With optional `ignore_selection` / `allow_selection` for the daily+monthly
-   mix pattern (see README).
+   mix pattern (see README). Preset rules take the same two fields, e.g.
+   `preset: eager` + `allow_selection` -> `eager().allow(...)`.
 
 2. **Preset** — `preset: eager` / `any_downstream_conditions` / `on_missing` /
    `on_deploy_if_code_changed` / `eager_fill_missing` — the named
@@ -116,6 +117,31 @@ def _parse_selection(selection: Any):
             return dg.AssetSelection.all()
         return dg.AssetSelection.from_string(s)
     raise ValueError(f"selection must be str or AssetSelection, got {type(selection).__name__}")
+
+
+def _apply_dep_selection(condition: dg.AutomationCondition, rule: dict) -> dg.AutomationCondition:
+    """Apply a rule's optional `ignore_selection` / `allow_selection` to a
+    condition via `.ignore()` / `.allow()` (used by the `cron` and `preset`
+    shapes). Both narrow every dependency-based sub-condition inside it."""
+    ignore_sel = rule.get("ignore_selection")
+    allow_sel = rule.get("allow_selection")
+    if not ignore_sel and not allow_sel:
+        return condition
+    for field, sel, method_name in (
+        ("ignore_selection", ignore_sel, "ignore"),
+        ("allow_selection", allow_sel, "allow"),
+    ):
+        if not sel:
+            continue
+        method = getattr(condition, method_name, None)
+        if method is None:
+            raise ValueError(
+                f"rule {rule.get('name', '<unnamed>')!r}: {field} is not supported for "
+                f"{rule.get('preset') or 'this rule'!r} ({type(condition).__name__} has no "
+                f".{method_name}()); use it with 'cron' or a dep-based preset such as 'eager'."
+            )
+        condition = method(_parse_selection(sel))
+    return condition
 
 
 def _build_condition_for_rule(
@@ -263,18 +289,17 @@ def _build_condition_for_rule(
                     f"preset={preset!r} did not return an AutomationCondition (got {type(result).__name__})."
                 )
             condition = result
+        # allow_selection / ignore_selection scope which dependencies the
+        # preset's dep-based sub-conditions (any_deps_updated, any_deps_missing,
+        # ...) look at -- e.g. eager().allow(<upstream pipeline assets>) so an
+        # asset that also reads a never-materialized external source still gets
+        # requested when its other upstreams update.
+        condition = _apply_dep_selection(condition, rule)
 
     # ---- Explicit cron ---------------------------------------------------
     elif rule.get("cron"):
         cron = rule["cron"]
-        cond = dg.AutomationCondition.on_cron(cron)
-        ignore_sel = rule.get("ignore_selection")
-        allow_sel = rule.get("allow_selection")
-        if ignore_sel:
-            cond = cond.ignore(_parse_selection(ignore_sel))
-        if allow_sel:
-            cond = cond.allow(_parse_selection(allow_sel))
-        condition = cond
+        condition = _apply_dep_selection(dg.AutomationCondition.on_cron(cron), rule)
 
     # ---- Derive from upstreams ------------------------------------------
     elif rule.get("derive_from_upstreams"):
@@ -1041,7 +1066,8 @@ class AutomationConditionApplicatorComponent(dg.Component, dg.Model, dg.Resolvab
         description=(
             "Ordered list of rules. First selection-match wins (fall-through). "
             "Each rule has 'selection' + one of: 'cron' (with optional "
-            "'ignore_selection'/'allow_selection'), 'preset' (incl. 'eager_fill_missing', and the "
+            "'ignore_selection'/'allow_selection'), 'preset' (also takes optional "
+            "'ignore_selection'/'allow_selection', e.g. eager().allow(...)) (incl. 'eager_fill_missing', and the "
             "Airflow-trigger-rule presets 'all_upstream_done', 'any_upstream_failed', "
             "'none_failed_min_one_success', 'any_of_updated'), "
             "'all_deps_updated_since_cron' (wait for every dependency since a cron tick, "
@@ -1154,7 +1180,7 @@ def _find_applicator_yaml_configs(project_dir):
     """Walk ``project_dir`` for ``defs.yaml`` files whose ``type:`` targets
     ``AutomationConditionApplicatorComponent``. Yield the resolved
     ``attributes:`` dict from each match, in filesystem-sorted order for
-    determinism.
+    determinism (and document order within a multi-document ``---`` file).
 
     Matches on suffix ``AutomationConditionApplicatorComponent`` so
     subclasses / re-exports resolve too.
@@ -1162,17 +1188,20 @@ def _find_applicator_yaml_configs(project_dir):
     import yaml as _yaml
 
     for defs_yaml in sorted(project_dir.rglob("defs.yaml")):
+        # A defs.yaml may hold several component instances separated by
+        # `---`; safe_load() raises on that, so read every document.
         try:
-            raw = _yaml.safe_load(defs_yaml.read_text())
+            docs = list(_yaml.safe_load_all(defs_yaml.read_text(encoding="utf-8")))
         except Exception:
             continue
-        if not isinstance(raw, dict):
-            continue
-        typ = raw.get("type") or ""
-        if not typ.endswith("AutomationConditionApplicatorComponent"):
-            continue
-        attrs = raw.get("attributes") or {}
-        rules = attrs.get("rules")
-        if not rules:
-            continue
-        yield attrs
+        for raw in docs:
+            if not isinstance(raw, dict):
+                continue
+            typ = raw.get("type") or ""
+            if not typ.endswith("AutomationConditionApplicatorComponent"):
+                continue
+            attrs = raw.get("attributes") or {}
+            rules = attrs.get("rules")
+            if not rules:
+                continue
+            yield attrs

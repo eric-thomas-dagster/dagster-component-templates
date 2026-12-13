@@ -23,6 +23,14 @@ attributes:
       derive_from_upstreams: true
       strategy: most_frequent     # or 'least_frequent'
 
+    # eager(), but only on the upstream pipeline assets: the external
+    # source this asset also reads is never materialized, so bare eager()
+    # would never request it (any_deps_missing stays true).
+    - name: eager_on_pipeline_upstreams
+      selection: "key:orders_summary"
+      preset: eager
+      allow_selection: "key:orders_clean or key:customers_clean"
+
     # Wait for a job Dagster doesn't own (e.g. an external HL7 feed) to
     # report in since this morning's cron tick, then run once. Also gates
     # on upstream data-quality checks, not just upstream freshness.

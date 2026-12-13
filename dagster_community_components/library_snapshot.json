@@ -3448,6 +3448,18 @@
           "default": false,
           "title": "Json Lines"
         },
+        "json_native_types": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Json Native Types"
+        },
         "kinds": {
           "anyOf": [
             {
@@ -3829,6 +3841,7 @@
         "if_exists",
         "file_format",
         "json_lines",
+        "json_native_types",
         "sheet_name",
         "csv_delimiter",
         "header_row",
@@ -153035,6 +153048,18 @@
           "default": null,
           "title": "Description"
         },
+        "drop_routing_columns": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Drop Routing Columns"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -153046,6 +153071,18 @@
           ],
           "default": null,
           "title": "Dynamic Partition Name"
+        },
+        "endpoint_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Endpoint Url"
         },
         "format": {
           "default": "parquet",
@@ -153404,7 +153441,9 @@
         "aws_access_key_env_var",
         "aws_secret_key_env_var",
         "aws_region",
+        "endpoint_url",
         "compression",
+        "drop_routing_columns",
         "partition_cols",
         "include_preview_metadata",
         "preview_rows",
@@ -155307,6 +155346,18 @@
           "default": null,
           "title": "Kinds"
         },
+        "merge_schema": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Merge Schema"
+        },
         "operation_codes": {
           "anyOf": [
             {
@@ -155749,6 +155800,7 @@
         "strip_delete_column",
         "operation_column",
         "operation_codes",
+        "merge_schema",
         "chunksize",
         "include_preview_metadata",
         "preview_rows",
@@ -156200,6 +156252,18 @@
           "title": "Database Url Env Var",
           "ui:widget": "env_var"
         },
+        "delete_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Delete Column"
+        },
         "deps": {
           "anyOf": [
             {
@@ -156307,6 +156371,10 @@
               "type": "array"
             },
             {
+              "const": "auto",
+              "type": "string"
+            },
+            {
               "type": "string"
             },
             {
@@ -156363,6 +156431,36 @@
           ],
           "default": "insert",
           "title": "Operation"
+        },
+        "operation_codes": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Operation Codes"
+        },
+        "operation_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Operation Column"
         },
         "owners": {
           "anyOf": [
@@ -156599,6 +156697,18 @@
           "default": null,
           "title": "Schema"
         },
+        "strip_delete_column": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Strip Delete Column"
+        },
         "table": {
           "description": "Destination database table name",
           "title": "Table",
@@ -156636,6 +156746,10 @@
         "if_exists",
         "operation",
         "key_columns",
+        "operation_column",
+        "operation_codes",
+        "delete_column",
+        "strip_delete_column",
         "schema_name",
         "drop_timezone",
         "chunksize",
@@ -194375,6 +194489,19 @@
           "default": null,
           "title": "Partition Values"
         },
+        "password_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Password Env Var",
+          "ui:widget": "env_var"
+        },
         "preview_rows": {
           "anyOf": [
             {
@@ -194483,6 +194610,19 @@
           ],
           "default": null,
           "title": "Upstream Asset Key"
+        },
+        "username_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Username Env Var",
+          "ui:widget": "env_var"
         }
       },
       "required": [
@@ -194496,6 +194636,8 @@
         "asset_name",
         "elasticsearch_url_env_var",
         "api_key_env_var",
+        "username_env_var",
+        "password_env_var",
         "index_name",
         "mode",
         "source",
@@ -549661,6 +549803,18 @@
           "default": null,
           "title": "Kinds"
         },
+        "nullable_integers": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Nullable Integers"
+        },
         "owners": {
           "anyOf": [
             {
@@ -549974,6 +550128,7 @@
         "azure_client_id_env_var",
         "azure_client_secret_env_var",
         "query_params",
+        "nullable_integers",
         "column_mapping",
         "csv_delimiter",
         "csv_quotechar",
@@ -638535,6 +638690,18 @@
           "title": "Flatten Field Delimiter",
           "type": "string"
         },
+        "flatten_ignore_attributes": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Flatten Ignore Attributes"
+        },
         "flatten_prefix": {
           "anyOf": [
             {
@@ -638546,6 +638713,34 @@
           ],
           "default": null,
           "title": "Flatten Prefix"
+        },
+        "flatten_record_delimiter": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Flatten Record Delimiter"
+        },
+        "flatten_style": {
+          "anyOf": [
+            {
+              "enum": [
+                "indexed",
+                "xml_flattener"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "indexed",
+          "title": "Flatten Style"
         },
         "freshness_cron": {
           "anyOf": [
@@ -638946,6 +639141,9 @@
         "flatten_field_delimiter",
         "flatten_attribute_delimiter",
         "flatten_prefix",
+        "flatten_style",
+        "flatten_record_delimiter",
+        "flatten_ignore_attributes",
         "namespace",
         "mode",
         "group_name",

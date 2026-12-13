@@ -8,6 +8,9 @@ an ordered list of `steps`, each with `depends_on` conditions (Succeeded / Faile
 ops are Filter, ForEach, If, Switch, Until, Set / Append Variable, Fail and Wait. Data ops read, transform and write
 pandas DataFrames.
 
+It is built as the **target of the ADF-to-Dagster converter**: one ADF pipeline becomes one `defs.yaml`, with each
+activity becoming one step that has the same name, dependency conditions, retry policy, timeout and inactive mark.
+
 Status: **prototype (v0.1)**. It is the first of a planned family of engines (polars, PySpark, Snowpark, SQL
 warehouse) that share one engine-neutral step list. Only the data ops are engine-specific.
 
@@ -96,6 +99,8 @@ attributes:
 | `steps` | The step list (see below). |
 | `outputs` | `name: "@expression"`, evaluated after the last step and shown as metadata. This is ADF's `pipelineReturnValue`. |
 | `output_dataset` | The name of a top-level dataset to return as the asset's value. If unset, the asset returns `None`. |
+| `pipelines` | Child pipelines for `execute_pipeline`: `name: {parameters, variables, steps, outputs}`. Each has its own step names, variables and scope. Load fails if a call names a missing pipeline or the calls loop. |
+| `global_parameters` | ADF global parameters, read as `@pipeline().globalParameters.<name>` by every pipeline. |
 | `group_name`, `description`, `deps`, `owners`, `asset_tags`, `kinds`, `pool` | The usual catalog settings. |
 | `retry_policy_*`, `freshness_*` | These apply to the whole pipeline. Per-step retry is the step's own `retry` field. |
 
@@ -106,7 +111,9 @@ attributes:
 | `name` | Unique across the whole pipeline, nested steps included, as in ADF. |
 | `op` | One of the ops listed below. |
 | `depends_on` | `A`, `[A, B]`, `{A: Failed}`, `{A: [Succeeded, Skipped]}` or `[{step: A, conditions: [Completed]}]`. It may only name earlier steps in the same list. |
-| `retry`, `retry_interval_seconds` | Per-step retry. A `fail` step is never retried. |
+| `retry`, `retry_interval_seconds` | Per-step retry (ADF `policy.retry` / `retryIntervalInSeconds`). A `fail` step is never retried. |
+| `timeout_seconds` | ADF `policy.timeout`. The step fails with `ActivityTimeout` at the deadline. (On `until` this is the loop's own timeout.) |
+| `state`, `on_inactive_mark_as` | ADF's `"state": "Inactive"` and `onInactiveMarkAs`. An inactive step does not run; it takes the status Succeeded (the default), Failed or Skipped, and its followers and the leaf rule see that status. |
 
 Steps run in the order they are listed, and a step runs only if its `depends_on` conditions hold (otherwise it is
 **Skipped**). Each list (the top level, a foreach body, an if branch) then succeeds or fails by **ADF's leaf rule**.
@@ -126,6 +133,7 @@ fails the run.
 | `set_variable` / `append_variable` | `variable`, `value` | `{value}` |
 | `fail` | `message`, `error_code` | |
 | `wait` | `seconds` | `{seconds}` |
+| `execute_pipeline` | `pipeline` (a name under `pipelines:`), `parameters` (case-insensitive; a missing required one fails the step) | `{pipelineName, pipelineRunId, pipelineReturnValue}`, where the return value is the child's `outputs`. A child failure fails the step. The child's steps appear in the same step log as `Caller>step`. It always waits for the child, even with `wait_on_completion: false`. |
 
 A foreach iteration's steps see the iteration's own outputs. As in ADF, steps inside a foreach or if are not visible
 outside it. A failed iteration fails the foreach, but only after every iteration has run. Until follows ADF: a failed
@@ -151,6 +159,9 @@ branch or an until loop are visible after it.
 | `distinct` | `input`, optional `columns` |
 | `limit` | `input`, `n` |
 | `lookup` | `input` (a dataset) or a read spec (`path` / `query`), plus `first_row_only` (default true). The output is `{count, firstRow}` or `{count, value}`. This is the bridge from data to control flow: `foreach` over `@activity('L').output.value`. |
+| `invoke_component` | Runs an **existing registry component's** asset function in-process on a dataset, without registering an asset. Fields: `component_type` (for example `dagster_community_components.FilterComponent`, or any `module.Class`), `attributes` (its own YAML attributes; `@expressions` allowed), `input` (one dataset) or `inputs` (`{asset input name: dataset}`), `resources` (`{its resource key: this asset's resource key}`) `asset_name` (when it builds several assets) and `asset_key` (as on `write`: the result is also its own asset). A DataFrame result becomes this step's dataset; anything else is `output.value`. Its metadata is in `output.metadata`. |
+| `call_resource` | Calls a method of a Dagster resource: `resource_key`, `method`, `args`, `kwargs`. A DataFrame result becomes a dataset; anything else is `output.value`. |
+| `call_python` | Calls a function in your project: `function` (`pkg.module:name`), `args`, `kwargs`, `pass_context` (adds `context={parameters, variables, run_id, pipeline, log, resources}`). This is the escape hatch for an activity with no step of its own. A DataFrame result becomes a dataset; a dict result's keys are on `output` (so `activity('Web1').output.statusCode` works). |
 | `write` | `input`. Files: `path`, `format`, `mode` (overwrite/append/error_if_exists/ignore; append works for csv and jsonl), `options` and `storage_options`. Database: `table`, `schema`, `mode` (overwrite/append/error_if_exists) and a connection. `asset_key` makes the write its own asset. |
 
 ## Expressions
@@ -159,13 +170,16 @@ There are two expression languages, each used where it fits.
 
 **Pipeline expressions** use the ADF syntax. A field that starts with `@` is an expression
 (`@greater(item(), 3)`), and `@{...}` interpolates inside a string (`out/@{item().region}.csv`). `@@` escapes a literal
-`@`. They support `pipeline().parameters.x`, `pipeline().RunId` / `.Pipeline` / `.TriggerTime`,
+`@`. They support `pipeline().parameters.x`, `pipeline().RunId` / `.Pipeline` / `.TriggerTime` / `.globalParameters` /
+`.TriggeredByPipelineName` / `.TriggeredByPipelineRunId`, `trigger().startTime`,
 `activity('x').output` / `.status` / `.error.message`, `variables('v')`, `item()` and `env('NAME')`, with `.prop`,
 `?.prop` and `[i]` access. Property names are case-insensitive, as in ADF. The functions are equals, not, and, or, if
 (evaluated lazily), greater/less(OrEquals), add, sub, mul, div, mod, concat, string, int, float, bool, json, length,
 empty, first, last, contains, startsWith, endsWith, toLower, toUpper, trim, substring, replace, split, join, indexOf,
 coalesce, createArray, union, intersection, take, skip, range, min, max, utcNow, formatDateTime, addDays/Hours/Minutes/Seconds,
-startOfDay, dayOfMonth, dayOfWeek, guid, base64, uriComponent and their inverses.
+addToTime, subtractFromTime, getFutureTime, getPastTime, startOfDay/Hour/Month, dayOfMonth, dayOfWeek, dayOfYear, ticks, rand,
+guid, base64, uriComponent, dataUri and their inverses. Not supported yet: the time-zone conversions (convertTimeZone and
+the rest), xml/xpath, and `trigger().outputs`.
 
 **Row expressions** (`where`, `derive`, `aggregate`) are a small SQL expression subset, the one notation that pandas,
 polars, Spark, Snowpark and a warehouse all share. It has `+ - * / %`, `||`, `= != <> < <= > >=`, AND / OR / NOT,
@@ -195,8 +209,9 @@ components together with `deps`.
 ## Limits (v0.1)
 
 - Everything runs in one process and in memory: pandas data must fit on the machine.
-- There are no partitions yet, no ExecutePipeline (`run_pipeline`), no Copy-activity connectors beyond fsspec files and
-  SQLAlchemy, no web, notebook or stored-procedure activities, and no ADF data flows.
+- There are no partitions yet, no Copy-activity connectors beyond fsspec files and SQLAlchemy (use `invoke_component`
+  with a registry ingestion or sink component), no built-in web, notebook or stored-procedure activities (use
+  `invoke_component` / `call_resource`), and no ADF data flows.
 - Parallel `foreach` uses threads, so `set_variable` inside a parallel loop races, exactly as in ADF.
 - Data ops use their own row-expression evaluator, not DuckDB as `pandas_pipeline` does. The two components' op names
   and fields differ.

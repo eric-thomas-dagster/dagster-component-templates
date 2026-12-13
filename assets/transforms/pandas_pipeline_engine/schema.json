@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.PandasPipelineEngineComponent",
   "name": "Pipeline Engine (pandas)",
-  "description": "Run a whole ADF-style pipeline as one Dagster asset: parameters from run config, variables, steps with depends_on conditions (Succeeded/Failed/Completed/Skipped), control flow (filter, foreach, if, switch, until, set/append variable, fail, wait) and pandas data steps (read, filter_rows, derive, select, sort, join, aggregate, union, pivot, distinct, limit, lookup, write). ADF-style @expressions for control flow, a SQL expression subset for rows; each write with an asset_key is its own asset.",
+  "description": "Run a whole ADF-style pipeline as one Dagster asset (built as the ADF converter's target): parameters from run config, variables, steps with depends_on Succeeded/Failed/Completed/Skipped, retry, timeout and ADF's inactive mark; control flow (filter, foreach, if, switch, until, set/append variable, fail, wait, execute_pipeline); pandas data steps (read, filter_rows, derive, select, sort, join, aggregate, union, pivot, distinct, limit, lookup, write) and steps that call existing registry components (invoke_component), Dagster resources (call_resource) or project functions (call_python). ADF @expressions; a SQL expression subset for rows; each write with an asset_key is its own asset.",
   "category": "transformation",
   "icon": "Workflow",
   "version": "0.1.0",
@@ -50,6 +50,18 @@
       "type": "string",
       "label": "Output Dataset",
       "description": "Name of a dataset (a top-level data step's name or 'as:') to return as the pipeline asset's value, so downstream DataFrame components can take it as their upstream asset. Unset: the asset returns None (its writes are the result).",
+      "required": false
+    },
+    "pipelines": {
+      "type": "object",
+      "label": "Pipelines",
+      "description": "Child pipelines for execute_pipeline (ADF ExecutePipeline): name -> {parameters, variables, steps, outputs}, each with its own step names, variables and scope. Their outputs are the caller's activity('x').output.pipelineReturnValue.",
+      "required": false
+    },
+    "global_parameters": {
+      "type": "object",
+      "label": "Global Parameters",
+      "description": "ADF global parameters, read as @pipeline().globalParameters.<name> (by every pipeline, children included).",
       "required": false
     },
     "group_name": {

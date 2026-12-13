@@ -447,6 +447,189 @@ def _run_javascript(init_script, script, destroy_script, records, user_params, s
     return {"records": out_records, "errors": errors, "events": events, "state": final_state}
 
 
+# ── SnapLogic ScriptHook mode ────────────────────────────────────────────────
+# SnapLogic's Script Snap runs a script that defines `hook` -- an object with execute() -- and
+# hands it `input` (hasNext()/next()), `output` (write(in_doc, out_doc)), `error`
+# (write(in_doc, err_doc)) and `log`. mode: script_hook runs such a script unchanged (Python on
+# CPython 3, so Python 2-only syntax like `print "x"` must be updated; JavaScript on QuickJS).
+
+
+class _HookInput:
+    def __init__(self, records):
+        self._records = list(records)
+        self._i = 0
+
+    def hasNext(self):
+        return self._i < len(self._records)
+
+    def next(self):
+        rec = self._records[self._i]
+        self._i += 1
+        return _wrap_for_script(rec)
+
+
+class _HookWriter:
+    def __init__(self, sink, input_view=None):
+        self._sink = sink
+        self._input = input_view
+
+    def write(self, *docs):
+        doc = docs[-1] if docs else None
+        index = (self._input._i - 1) if self._input is not None else None
+        self._sink.append((index, _unwrap_from_script(doc)))
+
+
+class _HookLog:
+    def __init__(self, sink):
+        self._sink = sink
+
+    def _add(self, level, msg, *args):
+        text = str(msg)
+        for a in args:  # SLF4J-style {} placeholders
+            text = text.replace("{}", str(a), 1)
+        self._sink.append({"level": level, "message": text})
+
+    def info(self, msg, *a):
+        self._add("info", msg, *a)
+
+    def warn(self, msg, *a):
+        self._add("warn", msg, *a)
+
+    warning = warn
+
+    def error(self, msg, *a):
+        self._add("error", msg, *a)
+
+    def debug(self, msg, *a):
+        self._add("debug", msg, *a)
+
+    trace = debug
+
+
+def _install_snaplogic_shims():
+    """`from com.snaplogic.scripting.language import ScriptHook` and `from java.util import HashMap`
+    as SnapLogic Python scripts write them."""
+    import sys
+    import types
+
+    class ScriptHook(object):
+        """Base class stand-in: subclasses implement execute()."""
+
+        def __init__(self, *args, **kwargs):
+            pass
+
+    names = {
+        "com": {}, "com.snaplogic": {}, "com.snaplogic.scripting": {},
+        "com.snaplogic.scripting.language": {"ScriptHook": ScriptHook},
+        "java": {}, "java.util": {"HashMap": JMap, "LinkedHashMap": JMap, "TreeMap": JMap, "ArrayList": JList,
+                                  "LinkedList": JList},
+        "java.lang": {"String": str, "Integer": int, "Long": int, "Double": float, "Boolean": bool},
+    }
+    for name, attrs in names.items():
+        mod = types.ModuleType(name)
+        for k, v in attrs.items():
+            setattr(mod, k, v)
+        sys.modules[name] = mod
+    for name in names:
+        if "." in name:
+            parent, child = name.rsplit(".", 1)
+            setattr(sys.modules[parent], child, sys.modules[name])
+
+
+def _run_jython_script_hook(script, records, user_params, state, on_script_error):
+    _install_snaplogic_shims()
+    out, errs, logs = [], [], []
+    inp = _HookInput(records)
+    events_list = JList([])
+    globals_ns = {
+        "_jython_div": _jython_div, "input": inp, "output": _HookWriter(out, inp),
+        "error": _HookWriter(errs, inp), "log": _HookLog(logs), "userParams": JMap(dict(user_params or {})),
+        "state": JMap(dict(state or {})), "events": events_list, "JList": JList, "JMap": JMap,
+        "__name__": "__script_hook__",
+    }
+    tree = ast.parse(script)
+    _JythonDivTransformer().visit(tree)
+    ast.fix_missing_locations(tree)
+    errors = []
+    try:
+        exec(compile(tree, "<script_evaluator>", "exec"), globals_ns)  # noqa: S102 -- see module docstring
+        hook = globals_ns.get("hook")
+        if hook is None or not hasattr(hook, "execute"):
+            raise ValueError("mode 'script_hook': the script must assign `hook` (an object with execute()).")
+        hook.execute()
+    except Exception as e:  # noqa: BLE001
+        if on_script_error == "fail":
+            raise
+        errors.append({"index": None, "message": f"{type(e).__name__}: {e}"})
+    errors.extend({"index": i, "message": "error.write", "document": d} for i, d in errs)
+    final_state = globals_ns["state"].unwrap() if isinstance(globals_ns.get("state"), JMap) else {}
+    return {"records": [d for _, d in out], "errors": errors, "events": events_list.unwrap(),
+            "state": final_state, "logs": logs}
+
+
+_JS_SCRIPT_HOOK_PRELUDE = r"""
+globalThis.importPackage = function () {};
+globalThis.importClass = function () {};
+function ScriptHook(impl) { return impl; }
+globalThis.ScriptHook = ScriptHook;
+globalThis.com = {snaplogic: {scripting: {language: {ScriptHook: ScriptHook}}}};
+function HashMap() {}
+Object.defineProperty(HashMap.prototype, 'put', {value: function (k, v) { this[k] = v; return v; }});
+Object.defineProperty(HashMap.prototype, 'get', {value: function (k) { return this[k]; }});
+Object.defineProperty(HashMap.prototype, 'containsKey', {value: function (k) { return Object.prototype.hasOwnProperty.call(this, k); }});
+Object.defineProperty(HashMap.prototype, 'remove', {value: function (k) { var v = this[k]; delete this[k]; return v; }});
+Object.defineProperty(HashMap.prototype, 'size', {value: function () { return Object.keys(this).length; }});
+function ArrayList() { var a = []; a.add = function (v) { this.push(v); return true; };
+  a.get = function (i) { return this[i]; }; a.size = function () { return this.length; }; return a; }
+globalThis.java = {util: {HashMap: HashMap, LinkedHashMap: HashMap, TreeMap: HashMap, ArrayList: ArrayList, LinkedList: ArrayList}};
+globalThis.__out = []; globalThis.__err = []; globalThis.__logs = []; globalThis.__i = 0;
+globalThis.input = {
+  hasNext: function () { return __i < __records.length; },
+  next: function () { var d = __records[__i]; __i += 1; return d; }
+};
+globalThis.output = {write: function () { __out.push(arguments[arguments.length - 1]); }};
+globalThis.error = {write: function () { __err.push({index: __i - 1, document: arguments[arguments.length - 1]}); }};
+function __log(level) { return function (msg) { var t = String(msg);
+  for (var j = 1; j < arguments.length; j++) { t = t.replace('{}', String(arguments[j])); }
+  __logs.push({level: level, message: t}); }; }
+globalThis.log = {info: __log('info'), warn: __log('warn'), warning: __log('warn'), error: __log('error'),
+  debug: __log('debug'), trace: __log('debug')};
+"""
+
+
+def _run_javascript_script_hook(script, records, user_params, state, on_script_error, memory_limit_bytes):
+    import quickjs
+
+    ctx = quickjs.Context()
+    ctx.set_memory_limit(memory_limit_bytes)
+    ctx.set("__user_params_json", json.dumps(user_params or {}))
+    ctx.set("__state_json", json.dumps(state or {}))
+    ctx.set("__records_json", json.dumps(list(records)))
+    ctx.eval(
+        "globalThis.userParams = JSON.parse(__user_params_json); "
+        "globalThis.state = JSON.parse(__state_json); globalThis.events = []; "
+        "globalThis.__records = JSON.parse(__records_json);"
+    )
+    ctx.eval(_JS_SCRIPT_HOOK_PRELUDE)
+    errors = []
+    try:
+        ctx.eval(script)
+        ctx.eval(
+            "if (typeof hook === 'undefined' || !hook || typeof hook.execute !== 'function') "
+            "{ throw new Error(\"mode 'script_hook': the script must assign `hook` (an object with execute()).\"); } "
+            "hook.execute();"
+        )
+    except Exception as e:  # noqa: BLE001
+        if on_script_error == "fail":
+            raise
+        errors.append({"index": None, "message": str(e)})
+    out = json.loads(ctx.eval("JSON.stringify(__out)"))
+    errs = json.loads(ctx.eval("JSON.stringify(__err)"))
+    errors.extend({"index": e.get("index"), "message": "error.write", "document": e.get("document")} for e in errs)
+    return {"records": out, "errors": errors, "events": json.loads(ctx.eval("JSON.stringify(events)")),
+            "state": json.loads(ctx.eval("JSON.stringify(state)")), "logs": json.loads(ctx.eval("JSON.stringify(__logs)"))}
+
+
 # BEGIN Groovy driver (inlined per component; fixed, non-templated -- user script text is
 # never embedded into this source, only passed as a JSON string value over stdin at runtime)
 _GROOVY_DRIVER_SRC = r"""
@@ -632,7 +815,17 @@ def _worker_main():
 
     payload = json.loads(sys.stdin.read())
     try:
-        if payload["language"] == "jython":
+        if payload["mode"] == "script_hook" and payload["language"] == "jython":
+            result = _run_jython_script_hook(
+                payload["script"], payload["records"], payload["user_params"], payload["state"],
+                payload["on_script_error"],
+            )
+        elif payload["mode"] == "script_hook":
+            result = _run_javascript_script_hook(
+                payload["script"], payload["records"], payload["user_params"], payload["state"],
+                payload["on_script_error"], payload["memory_limit_bytes"],
+            )
+        elif payload["language"] == "jython":
             result = _run_jython(
                 payload["init_script"], payload["script"], payload["destroy_script"],
                 payload["records"], payload["user_params"], payload["state"],
@@ -672,11 +865,16 @@ class ScriptEvaluatorComponent(Component, Model, Resolvable):
                     "(and JVM) -- not pip-installable, install it yourself (e.g. `brew install groovy`); "
                     "record/records are real java.util.Map/List, no emulation shim needed. See module docstring."
     )
-    mode: Literal["record", "batch"] = Field(
+    mode: Literal["record", "batch", "script_hook"] = Field(
         default="record",
         description="record: script runs once per row, sees `record` (a dict, or Java-collection-wrapped "
                     "for Jython). batch: script runs once, sees `records` (a list of all rows this "
-                    "materialization is processing)."
+                    "materialization is processing). script_hook: a SnapLogic Script Snap script, run "
+                    "unchanged -- it assigns `hook` (an object with execute()) and uses input.hasNext()/next(), "
+                    "output.write(in_doc, out_doc), error.write(in_doc, err_doc) and log; "
+                    "`from com.snaplogic.scripting.language import ScriptHook` and java.util HashMap/ArrayList "
+                    "are provided. jython (CPython 3 syntax) and javascript only; init_script/destroy_script "
+                    "are not used."
     )
     script: str = Field(description="The transform script body.")
     init_script: Optional[str] = Field(default=None, description="Runs once before the first record/batch.")
@@ -747,6 +945,8 @@ class ScriptEvaluatorComponent(Component, Model, Resolvable):
                     "ScriptEvaluatorComponent language='javascript' requires the 'quickjs-ng' package. "
                     "Run: pip install quickjs-ng"
                 ) from e
+        if mode == "script_hook" and language == "groovy":
+            raise ValueError("ScriptEvaluatorComponent: mode 'script_hook' supports language jython or javascript.")
         if language == "groovy" and not shutil.which("groovy"):
             raise ImportError(
                 "ScriptEvaluatorComponent language='groovy' requires the 'groovy' CLI (and a JVM) "
@@ -780,6 +980,9 @@ class ScriptEvaluatorComponent(Component, Model, Resolvable):
                 f"{len(result['errors'])} error(s), {len(result['events'])} event(s)"
             )
 
+            for _entry in result.get("logs") or []:  # script_hook mode's log.info/warn/error
+                getattr(context.log, {"warn": "warning"}.get(_entry["level"], _entry["level"]), context.log.info)(
+                    f"script: {_entry['message']}")
             context.add_output_metadata({
                 "row_count": MetadataValue.int(len(out_df)),
                 "error_count": MetadataValue.int(len(result["errors"])),

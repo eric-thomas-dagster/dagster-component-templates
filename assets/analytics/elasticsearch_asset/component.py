@@ -347,6 +347,30 @@ class ElasticsearchAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         default=500,
         description="Number of documents per bulk-index request in ``index`` mode.",
     )
+    index_column: Optional[str] = Field(
+        default=None,
+        description=(
+            "Column holding each row's target index (``index`` mode). Rows where it is empty go to "
+            "index_name. Unset: every row goes to index_name."
+        ),
+    )
+    op_type_column: Optional[str] = Field(
+        default=None,
+        description=(
+            "Column holding each row's bulk operation (``index`` mode): index, create, update, delete "
+            "or upsert (update with doc_as_upsert), case-insensitive; StreamSets sdc.operation.type codes "
+            "work too (1 insert -> create, 2 delete, 3 update, 4 upsert). update/delete/upsert need id_field. "
+            "Empty values use default_op_type."
+        ),
+    )
+    default_op_type: Literal["index", "create", "update", "delete", "upsert"] = Field(
+        default="index",
+        description="Bulk operation for rows with no op_type_column value (``index`` mode). Default index.",
+    )
+    drop_routing_columns: bool = Field(
+        default=True,
+        description="Leave index_column and op_type_column out of the indexed document. Default true.",
+    )
 
     # --- Query-mode -----------------------------------------------------------
     query: str = Field(
@@ -758,15 +782,52 @@ class ElasticsearchAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     f"in chunks of {component.chunk_size} ..."
                 )
 
+                _op_aliases = {"1": "create", "2": "delete", "3": "update", "4": "upsert", "insert": "create"}
+                _routing_cols = [c for c in (component.index_column, component.op_type_column) if c]
+                for _c in _routing_cols:
+                    if _c not in df.columns:
+                        raise ValueError(f"[Elasticsearch] column {_c!r} (index_column/op_type_column) is not in the DataFrame.")
+
+                def _blank(v):
+                    try:
+                        return v is None or bool(pd.isna(v)) or str(v).strip() == ""
+                    except (TypeError, ValueError):
+                        return False
+
                 def _generate_actions(dataframe):
-                    for _, row in dataframe.iterrows():
+                    for _pos, (_, row) in enumerate(dataframe.iterrows()):
                         doc = row.to_dict()
-                        action: dict = {
-                            "_index": component.index_name,
-                            "_source": doc,
-                        }
+                        target_index = component.index_name
+                        if component.index_column and not _blank(doc.get(component.index_column)):
+                            target_index = str(doc[component.index_column])
+                        op = component.default_op_type
+                        if component.op_type_column and not _blank(doc.get(component.op_type_column)):
+                            raw = doc[component.op_type_column]
+                            if isinstance(raw, float) and raw.is_integer():
+                                raw = int(raw)
+                            op = str(raw).strip().lower()
+                            op = _op_aliases.get(op, op)
+                            if op not in ("index", "create", "update", "delete", "upsert"):
+                                raise ValueError(f"[Elasticsearch] row {_pos}: unknown operation {raw!r} in {component.op_type_column!r}.")
+                        if component.drop_routing_columns:
+                            for _c in _routing_cols:
+                                doc.pop(_c, None)
+                        action: dict = {"_index": target_index}
                         if component.id_field and component.id_field in doc:
                             action["_id"] = str(doc[component.id_field])
+                        if op in ("update", "delete", "upsert") and "_id" not in action:
+                            raise ValueError(f"[Elasticsearch] row {_pos}: operation {op!r} needs id_field.")
+                        if op == "delete":
+                            action["_op_type"] = "delete"
+                        elif op in ("update", "upsert"):
+                            action["_op_type"] = "update"
+                            action["doc"] = doc
+                            if op == "upsert":
+                                action["doc_as_upsert"] = True
+                        else:
+                            if op == "create":
+                                action["_op_type"] = "create"
+                            action["_source"] = doc
                         yield action
 
                 success_count, errors = bulk(

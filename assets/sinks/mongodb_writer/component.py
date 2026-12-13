@@ -294,6 +294,38 @@ class MongodbWriterComponent(Component, Model, Resolvable):
         default=None,
         description="Field to use as the upsert key when if_exists='upsert'",
     )
+    delete_column: Optional[str] = Field(
+        default=None,
+        description=(
+            "Column whose truthy value (True, 1, 'true', 'yes', 'y', 'd', 'delete', 'deleted' -- "
+            "case-insensitive) marks a row for delete_one by upsert_key instead of upsert (CDC apply). "
+            "Only used with if_exists='upsert'. Use this OR operation_column."
+        ),
+    )
+    strip_delete_column: bool = Field(
+        default=False,
+        description=(
+            "Don't write delete_column (or operation_column) into the documents: the flag only "
+            "drives the CDC apply. Default false keeps it as a document field."
+        ),
+    )
+    operation_column: Optional[str] = Field(
+        default=None,
+        description=(
+            "Column holding a per-row CDC operation code (e.g. StreamSets sdc.operation.type) for "
+            "if_exists='upsert': delete rows are deleted by upsert_key, update rows update a matching "
+            "document only (upsert=False), insert and upsert rows are upserted. Codes are mapped by "
+            "operation_codes. Use this OR delete_column."
+        ),
+    )
+    operation_codes: Optional[Dict[str, str]] = Field(
+        default=None,
+        description=(
+            "Code -> operation (insert, delete, update, upsert) for operation_column, merged over the "
+            "defaults 1=insert, 2=delete, 3=update, 4=upsert (StreamSets sdc.operation.type), plus the "
+            "names themselves and I/D/U (case-insensitive). An unmapped code fails the run."
+        ),
+    )
     include_preview_metadata: bool = Field(
         default=False,
         description=(
@@ -480,6 +512,14 @@ class MongodbWriterComponent(Component, Model, Resolvable):
 
     @model_validator(mode="before")
     @classmethod
+    def _stringify_operation_codes(cls, data):
+        # YAML reads `1: insert` with an int key; operation_codes is keyed by string.
+        if isinstance(data, dict) and isinstance(data.get("operation_codes"), dict):
+            data = {**data, "operation_codes": {str(k): v for k, v in data["operation_codes"].items()}}
+        return data
+
+    @model_validator(mode="before")
+    @classmethod
     def _coerce_upstream_asset_keys(cls, data):
         return coerce_upstream_input(data, component=cls.__name__, mode="single", optional=False)
 
@@ -500,6 +540,10 @@ class MongodbWriterComponent(Component, Model, Resolvable):
         collection = self.collection
         if_exists = self.if_exists
         upsert_key = self.upsert_key
+        delete_column = self.delete_column
+        strip_delete_column = self.strip_delete_column
+        operation_column = self.operation_column
+        operation_codes = self.operation_codes
         group_name = self.group_name
 
         partitions_def = _build_partitions_def(
@@ -659,6 +703,27 @@ group_name=group_name,
                 coll.insert_many(records)
             elif if_exists == "append":
                 coll.insert_many(records)
+            elif if_exists == "upsert" and upsert_key and (delete_column or operation_column):
+                if delete_column and operation_column:
+                    raise ValueError("mongodb_writer: set delete_column OR operation_column, not both.")
+                _flag_col = delete_column or operation_column
+                if _flag_col not in upstream.columns:
+                    raise ValueError(f"{_flag_col!r} is not a column in the upstream DataFrame.")
+                from pymongo import DeleteOne
+                if operation_column:
+                    _ops = list(_row_operations(upstream[operation_column], operation_codes))
+                else:
+                    _ops = ["delete" if _is_delete_flag(v) else "upsert" for v in upstream[delete_column]]
+                ops = []
+                for r, _op in zip(records, _ops):
+                    _filter = {upsert_key: r[upsert_key]}
+                    if _op == "delete":
+                        ops.append(DeleteOne(_filter))
+                        continue
+                    doc = {k: v for k, v in r.items() if not (strip_delete_column and k == _flag_col)}
+                    ops.append(UpdateOne(_filter, {"$set": doc}, upsert=(_op != "update")))
+                if ops:
+                    coll.bulk_write(ops)
             elif if_exists == "upsert" and upsert_key:
                 ops = [
                     UpdateOne(
@@ -688,6 +753,48 @@ group_name=group_name,
             )
 
         return Definitions(assets=[mongodb_writer_asset])
+
+
+# Truthy delete-flag values (same set as the other sinks' delete_column).
+def _is_delete_flag(value) -> bool:
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return False
+    if isinstance(value, (int, float)):
+        return bool(value)
+    return str(value).strip().lower() in ("true", "1", "yes", "y", "d", "delete", "deleted")
+
+
+_DEFAULT_OPERATION_CODES = {
+    "1": "insert", "2": "delete", "3": "update", "4": "upsert",
+    "insert": "insert", "delete": "delete", "update": "update", "upsert": "upsert",
+    "i": "insert", "d": "delete", "u": "update",
+}
+
+
+def _row_operations(codes, operation_codes=None):
+    """Map a column of CDC operation codes (StreamSets sdc.operation.type 1..4, names, I/D/U) to
+    'insert' | 'delete' | 'update' | 'upsert'. operation_codes is merged over the defaults;
+    an unmapped code raises ValueError."""
+    mapping = dict(_DEFAULT_OPERATION_CODES)
+    for k, v in (operation_codes or {}).items():
+        op = str(v).strip().lower()
+        if op not in ("insert", "delete", "update", "upsert"):
+            raise ValueError(f"operation_codes: {k!r} maps to {v!r}; use insert, delete, update or upsert.")
+        mapping[str(k).strip().lower()] = op
+
+    def _one(value):
+        if isinstance(value, float) and value.is_integer():
+            value = int(value)
+        key = str(value).strip().lower()
+        if key not in mapping:
+            raise ValueError(f"operation_column: no operation for code {value!r}; add it to operation_codes "
+                             f"(known: {sorted(mapping)}).")
+        return mapping[key]
+
+    import pandas as _pd
+    return _pd.Series([_one(v) for v in codes], index=codes.index)
 
 
 # BEGIN freshness-policy compat (inlined per component; keep copies identical, see tests/test_freshness_policy_compat.py)

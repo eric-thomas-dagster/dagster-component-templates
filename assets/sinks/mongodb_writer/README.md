@@ -54,6 +54,8 @@ The `MongodbWriterComponent` accepts an upstream DataFrame asset and writes its 
 | `partition_type` | `str` | — | Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', or None for unpartitioned |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types. |
 | `partition_date_column` | `Union[str, int]` | — | Column used to filter upstream DataFrame to the current date partition key. |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set. |
@@ -67,7 +69,7 @@ The `MongodbWriterComponent` accepts an upstream DataFrame asset and writes its 
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -80,6 +82,10 @@ The `MongodbWriterComponent` accepts an upstream DataFrame asset and writes its 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `upsert_key` | `str` | — | Field to use as the upsert key when if_exists='upsert' |
+| `delete_column` | `str` | — | Column whose truthy value (True, 1, 'true', 'yes', 'y', 'd', 'delete', 'deleted' -- case-insensitive) marks a row for delete_one by upsert_key instead of upsert (CDC apply). Only used with if_exists='upsert'. Use this OR operation_column. |
+| `strip_delete_column` | `bool` | `false` | Don't write delete_column (or operation_column) into the documents: the flag only drives the CDC apply. Default false keeps it as a document field. |
+| `operation_column` | `str` | — | Column holding a per-row CDC operation code (e.g. StreamSets sdc.operation.type) for if_exists='upsert': delete rows are deleted by upsert_key, update rows update a matching document only (upsert=False), insert and upser… _(full docs in schema.json + component README)_ |
+| `operation_codes` | `Dict[str, str]` | — | Code -> operation (insert, delete, update, upsert) for operation_column, merged over the defaults 1=insert, 2=delete, 3=update, 4=upsert (StreamSets sdc.operation.type), plus the names themselves and I/D/U (case-insensit… _(full docs in schema.json + component README)_ |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the DataFrame about to be written, in metadata, so builder UIs can show 'what's being sunk' without warehouse access. |
 | `preview_rows` | `int` | `25` | Rows in the preview when include_preview_metadata=True. Random sample if len > 10x preview_rows; else head. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |

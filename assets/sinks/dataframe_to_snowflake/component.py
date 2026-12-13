@@ -64,6 +64,48 @@ def build_merge_sql(schema, table, staging_table, columns, key_columns, quote='"
 # END upsert-merge-sql
 
 
+# Truthy delete-flag values (same set as the other sinks' delete_column).
+def _is_delete_flag(value) -> bool:
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return False
+    if isinstance(value, (int, float)):
+        return bool(value)
+    return str(value).strip().lower() in ("true", "1", "yes", "y", "d", "delete", "deleted")
+
+
+_DEFAULT_OPERATION_CODES = {
+    "1": "insert", "2": "delete", "3": "update", "4": "upsert",
+    "insert": "insert", "delete": "delete", "update": "update", "upsert": "upsert",
+    "i": "insert", "d": "delete", "u": "update",
+}
+
+
+def _row_operations(codes, operation_codes=None):
+    """Map a column of CDC operation codes (StreamSets sdc.operation.type 1..4, names, I/D/U) to
+    'insert' | 'delete' | 'update' | 'upsert'. operation_codes is merged over the defaults;
+    an unmapped code raises ValueError."""
+    mapping = dict(_DEFAULT_OPERATION_CODES)
+    for k, v in (operation_codes or {}).items():
+        op = str(v).strip().lower()
+        if op not in ("insert", "delete", "update", "upsert"):
+            raise ValueError(f"operation_codes: {k!r} maps to {v!r}; use insert, delete, update or upsert.")
+        mapping[str(k).strip().lower()] = op
+
+    def _one(value):
+        if isinstance(value, float) and value.is_integer():
+            value = int(value)
+        key = str(value).strip().lower()
+        if key not in mapping:
+            raise ValueError(f"operation_column: no operation for code {value!r}; add it to operation_codes "
+                             f"(known: {sorted(mapping)}).")
+        return mapping[key]
+
+    import pandas as _pd
+    return _pd.Series([_one(v) for v in codes], index=codes.index)
+
+
 def _build_partitions_def(
     partition_type,
     partition_start,
@@ -327,6 +369,39 @@ class DataframeToSnowflakeComponent(Component, Model, Resolvable):
             "write, same as a normal write_pandas() call."
         ),
     )
+    delete_column: Optional[str] = Field(
+        default=None,
+        description=(
+            "Column whose truthy value (True, 1, 'true', 'yes', 'y', 'd', 'delete', 'deleted' -- "
+            "case-insensitive) marks a row for DELETE by upsert_key_columns instead of upsert (CDC "
+            "apply). Only used with if_exists='upsert'. A flagged row is deleted from the target if "
+            "matched and never inserted. Use this OR operation_column."
+        ),
+    )
+    strip_delete_column: bool = Field(
+        default=False,
+        description=(
+            "Don't write delete_column (or operation_column) into the target table: the flag only "
+            "drives the CDC apply. Default false keeps it as a column of the table."
+        ),
+    )
+    operation_column: Optional[str] = Field(
+        default=None,
+        description=(
+            "Column holding a per-row CDC operation code (e.g. StreamSets sdc.operation.type) for "
+            "if_exists='upsert': delete rows are deleted by upsert_key_columns, update rows update a "
+            "matching row only (never inserted), insert and upsert rows are merged. Codes are mapped by "
+            "operation_codes. Use this OR delete_column."
+        ),
+    )
+    operation_codes: Optional[Dict[str, str]] = Field(
+        default=None,
+        description=(
+            "Code -> operation (insert, delete, update, upsert) for operation_column, merged over the "
+            "defaults 1=insert, 2=delete, 3=update, 4=upsert (StreamSets sdc.operation.type), plus the "
+            "names themselves and I/D/U (case-insensitive). An unmapped code fails the run."
+        ),
+    )
     chunksize: Optional[int] = Field(default=None, description="Number of rows per write chunk")
     include_preview_metadata: bool = Field(
         default=False,
@@ -485,6 +560,14 @@ class DataframeToSnowflakeComponent(Component, Model, Resolvable):
 
     @model_validator(mode="before")
     @classmethod
+    def _stringify_operation_codes(cls, data):
+        # YAML reads `1: insert` with an int key; operation_codes is keyed by string.
+        if isinstance(data, dict) and isinstance(data.get("operation_codes"), dict):
+            data = {**data, "operation_codes": {str(k): v for k, v in data["operation_codes"].items()}}
+        return data
+
+    @model_validator(mode="before")
+    @classmethod
     def _coerce_upstream_asset_keys(cls, data):
         return coerce_upstream_input(data, component=cls.__name__, mode="single", optional=False)
 
@@ -543,6 +626,10 @@ class DataframeToSnowflakeComponent(Component, Model, Resolvable):
         token_env_var = self.token_env_var
         if_exists = self.if_exists
         upsert_key_columns = self.upsert_key_columns
+        delete_column = self.delete_column
+        strip_delete_column = self.strip_delete_column
+        operation_column = self.operation_column
+        operation_codes = self.operation_codes
         chunksize = self.chunksize
         group_name = self.group_name
 
@@ -763,6 +850,32 @@ group_name=group_name,
                     target_exists = cursor.fetchone()[0] > 0
                     cursor.close()
 
+                    # CDC apply: internal 0/1 columns staged next to the data, never written to the target.
+                    if delete_column and operation_column:
+                        raise ValueError("dataframe_to_snowflake: set delete_column OR operation_column, not both.")
+                    _keys = [k.upper() for k in upsert_key_columns]
+                    _strip = []
+                    _cdc = False
+                    for _c in (delete_column, operation_column):
+                        if _c and _c.upper() not in df_write.columns:
+                            raise ValueError(f"{_c!r} is not a column in the upstream DataFrame.")
+                    if delete_column:
+                        df_write["__DAGSTER_DELETE"] = [int(_is_delete_flag(v)) for v in df_write[delete_column.upper()]]
+                        df_write["__DAGSTER_UPDATE"] = 0
+                        _cdc = True
+                    if operation_column:
+                        _ops = _row_operations(df_write[operation_column.upper()], operation_codes)
+                        df_write["__DAGSTER_DELETE"] = (_ops == "delete").astype(int).to_numpy()
+                        df_write["__DAGSTER_UPDATE"] = (_ops == "update").astype(int).to_numpy()
+                        _cdc = True
+                    if _cdc:
+                        _strip = ["__DAGSTER_DELETE", "__DAGSTER_UPDATE"]
+                        if strip_delete_column:
+                            _strip += [_c.upper() for _c in (delete_column, operation_column) if _c]
+                        if not target_exists:  # nothing to delete or update yet
+                            df_write = df_write[(df_write["__DAGSTER_DELETE"] == 0) & (df_write["__DAGSTER_UPDATE"] == 0)]
+                            df_write = df_write[[c for c in df_write.columns if c not in _strip]]
+
                     stage_table_name = f"{table.upper()}_STAGE_{context.run.run_id.replace('-', '')[:12].upper()}"
                     success, nchunks, nrows, _ = write_pandas(
                         conn, df_write, stage_table_name, auto_create_table=True,
@@ -773,9 +886,20 @@ group_name=group_name,
                         if not target_exists:
                             cursor.execute(f"ALTER TABLE {stage_table_name} RENAME TO {table.upper()}")
                         else:
+                            if _cdc:
+                                _on = " AND ".join(f't."{k}" = s."{k}"' for k in _keys)
+                                cursor.execute(
+                                    f'DELETE FROM {stage_table_name} AS s WHERE s."__DAGSTER_UPDATE" = 1 AND NOT EXISTS '
+                                    f'(SELECT 1 FROM {table.upper()} AS t WHERE {_on})'
+                                )
+                                cursor.execute(
+                                    f'DELETE FROM {table.upper()} AS t USING {stage_table_name} AS s '
+                                    f'WHERE {_on} AND s."__DAGSTER_DELETE" = 1'
+                                )
+                                cursor.execute(f'DELETE FROM {stage_table_name} WHERE "__DAGSTER_DELETE" = 1')
                             merge_sql = build_merge_sql(
                                 None, table.upper(), stage_table_name,
-                                list(df_write.columns), [k.upper() for k in upsert_key_columns],
+                                [c for c in df_write.columns if c not in _strip], _keys,
                             )
                             cursor.execute(merge_sql)
                             cursor.execute(f"DROP TABLE IF EXISTS {stage_table_name}")

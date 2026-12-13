@@ -91,7 +91,7 @@ upsert_key_columns: [id]
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -104,6 +104,10 @@ upsert_key_columns: [id]
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `upsert_key_columns` | `List[str]` | — | Key columns identifying a row for if_exists='upsert' (ADF's SQL sink writeBehavior='upsert' + upsertSettings.keys). Writes to a staging table then MERGEs into the target by these keys; non-key columns are updated on a ma… _(full docs in schema.json + component README)_ |
+| `delete_column` | `str` | — | Column whose truthy value (True, 1, 'true', 'yes', 'y', 'd', 'delete', 'deleted' -- case-insensitive) marks a row for DELETE by upsert_key_columns instead of upsert (CDC apply). Only used with if_exists='upsert'. A flagg… _(full docs in schema.json + component README)_ |
+| `strip_delete_column` | `bool` | `false` | Don't write delete_column (or operation_column) into the target table: the flag only drives the CDC apply. Default false keeps it as a column of the table. |
+| `operation_column` | `str` | — | Column holding a per-row CDC operation code (e.g. StreamSets sdc.operation.type) for if_exists='upsert': delete rows are deleted by upsert_key_columns, update rows update a matching row only (never inserted), insert and… _(full docs in schema.json + component README)_ |
+| `operation_codes` | `Dict[str, str]` | — | Code -> operation (insert, delete, update, upsert) for operation_column, merged over the defaults 1=insert, 2=delete, 3=update, 4=upsert (StreamSets sdc.operation.type), plus the names themselves and I/D/U (case-insensit… _(full docs in schema.json + component README)_ |
 | `chunksize` | `int` | — | Number of rows per write chunk |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the DataFrame about to be written, in metadata, so builder UIs can show 'what's being sunk' without warehouse access. |
 | `preview_rows` | `int` | `25` | Rows in the preview when include_preview_metadata=True. Random sample if len > 10x preview_rows; else head. |

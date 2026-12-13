@@ -79,6 +79,8 @@ Writes a Pandas DataFrame to a relational database table. This is a terminal sin
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `database_url` | `str` | — | SQLAlchemy database URL (e.g. 'postgres://user:pass@host/db'). Set this OR database_url_env_var. |
+| `operation` | `Literal['insert', 'update', 'delete', 'upsert']` | `"insert"` | Row operation. 'insert' (default) writes rows per if_exists, as always. 'update' updates the existing row matching key_columns (rows with no match are skipped), 'delete' deletes the row(s) matching key_columns, 'upsert'… _(full docs in schema.json + component README)_ |
+| `key_columns` | `List[str]` | — | Columns identifying a row for operation update/delete/upsert (e.g. [id]). Non-key DataFrame columns are the ones updated. |
 | `drop_timezone` | `bool` | `true` | Drop tz from tz-aware datetime columns before INSERT. Default True because SQLite has no native tz, MySQL silently truncates, and even Postgres-bound users often want a normalized UTC. Set False to keep tz info (works on… _(full docs in schema.json + component README)_ |
 | `chunksize` | `int` | — | Rows per batch when writing to the database |
 | `match_table_columns` | `bool` | `false` | Auto-detect the destination table's REAL columns via SQLAlchemy reflection (sqlalchemy.inspect(engine).get_columns) and write only the DataFrame columns that already exist there, dropping the rest -- matching how a Strea… _(full docs in schema.json + component README)_ |

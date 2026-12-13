@@ -42,6 +42,8 @@ jsonpath-ng>=1.6.0
 | `base_url` | Yes | — | Base URL prepended to every endpoint path. Supports Jinja templating. |
 | `auth_resource_key` | No | `null` | Resource key of an `HttpAuthResource` subclass. Resource must be wired in your `Definitions` resources dict. |
 | `assets` | Yes | — | List of asset specs. At least one. |
+| `pool` | No | `null` | Dagster concurrency pool for every asset (an asset's own `pool` wins). Slot counts are set in the deployment (dagster.yaml `concurrency: pools:` or the Dagster+ UI). |
+| `dry_run` | No | `false` | Plan only: render each trigger (method, URL, query, body) into materialization metadata and send nothing -- no HTTP call, auth resource unused. |
 
 ## Per-asset fields
 
@@ -55,8 +57,9 @@ Standard Dagster per-asset attributes are at the top level; HTTP-specific config
 | `retry_policy` | No | `{max_retries, delay, backoff: linear\|exponential, jitter: full\|plus_minus}`. |
 | `code_version` | No | Asset code version string. |
 | `partition_type`, `partition_start`, `partition_values`, `dynamic_partition_name`, `partition_dimensions` | No | Canonical registry partition shape. |
+| `pool` | No | Dagster concurrency pool for this asset (overrides the top-level `pool`). |
 | `trigger` | Yes | HTTP request that starts the external run. |
-| `status` | Yes | Status-poll spec. |
+| `status` | No | Status-poll spec. Omit for a **synchronous call**: the trigger response is the result -- HTTP < 400 succeeds, the status code and response body go into metadata (`http_status_code`, `response_preview`), and `trigger.run_id` is optional. `logs` needs `status`. |
 | `logs` | No | Optional log-fetch + pattern-extraction spec. |
 
 ### `trigger`
@@ -68,8 +71,8 @@ Standard Dagster per-asset attributes are at the top level; HTTP-specific config
 | `path_params` | No | `{}` | Map substituted into `{placeholder}` segments of `path`. |
 | `query_params` | No | `{}` | Query-string parameters. |
 | `headers` | No | `{}` | Request headers (templated). |
-| `body` | No | `null` | String → sent verbatim (or detected as JSON); dict/list → JSON-serialized; null → no body. |
-| `run_id` | Yes | — | Extractor that pulls the external run-id out of the trigger response. |
+| `body` | No | `null` | String → sent verbatim (or detected as JSON); dict/list → JSON-serialized; null → no body. A raw XML/SOAP body is a string: it is sent byte-for-byte (after Jinja rendering) with no Content-Type added -- set `headers: {Content-Type: application/xml}` (or `text/xml`) yourself. |
+| `run_id` | With `status` | — | Extractor that pulls the external run-id out of the trigger response. Required when `status` is set; optional (recorded as metadata) for a synchronous call. |
 
 ### `status`
 
@@ -212,6 +215,8 @@ For HMAC signing, OAuth refresh, etc., subclass `HttpAuthResource` and override 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `auth_resource_key` | `str` | — | Resource key of an HttpAuthResource subclass (BearerTokenAuth, BasicAuth, HeaderAuth, or a custom subclass). Resource must be wired in your Definitions resources dict. |
+| `pool` | `str` | — | Dagster's native named concurrency pool applied to every asset (an asset's own pool wins). The slot count is configured at the deployment level (dagster.yaml concurrency: pools:, or the Dagster+ UI), not here. |
+| `dry_run` | `bool` | `false` | Plan only: render each trigger request (method, URL, query, body) into materialization metadata and send nothing -- no HTTP call, no auth resource used. |
 
 [//]: # (FIELDS:END)
 

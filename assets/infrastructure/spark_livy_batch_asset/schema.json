@@ -321,6 +321,18 @@
       "required": false,
       "type": "string",
       "ui:widget": "select"
+    },
+    "auth_username_env_var": {
+      "type": "string",
+      "label": "Auth Username Env Var",
+      "description": "Env var holding the username for HTTP basic auth to Livy (e.g. Knox, or Livy's own livy.server.auth basic mode). Set together with auth_password_env_var. When set, every request carries 'Authorization: Basic ...' (overriding an Authorization entry in request_headers).",
+      "required": false
+    },
+    "auth_password_env_var": {
+      "type": "string",
+      "label": "Auth Password Env Var",
+      "description": "Env var holding the password for HTTP basic auth to Livy. Set together with auth_username_env_var.",
+      "required": false
     }
   },
   "tags": [

@@ -1,7 +1,7 @@
 """HTTP Resource component."""
 import time as _time
-from typing import Any, Dict, List, Literal, Optional
-from urllib.parse import urlsplit, unquote
+from typing import Any, Dict, List, Literal, Optional, Tuple
+from urllib.parse import urljoin, urlsplit, unquote
 
 import dagster as dg
 from pydantic import Field
@@ -180,19 +180,159 @@ def _status_is_success(status_code: int, success_status_codes: Optional[List[int
     return 200 <= status_code < 300
 
 
-class HTTPRequestResult:
-    """Result of HTTPResource.request() -- a single HTTP call's outcome."""
+# Azure managed identity / DefaultAzureCredential: one credential object per
+# managed_identity_client_id, and a token cache keyed by (client id, scope). azure-identity
+# is imported lazily -- only when auth_type='azure_managed_identity' is actually used.
+_AZURE_CREDENTIALS: Dict[str, Any] = {}
 
-    def __init__(self, status_code: int, body: str, json: Any, headers: Dict[str, str], success: bool, response_value: Any = None):
+
+def _azure_scope(scope_or_resource: str) -> str:
+    """Accept either a scope ('https://management.azure.com/.default') or a bare resource /
+    audience URI ('https://management.azure.com', as ADF's MSI 'resource' field holds it);
+    a resource gets '/.default' appended, which is how AAD v2 expresses 'all static scopes
+    of that resource'."""
+    s = scope_or_resource.strip()
+    if s.endswith("/.default") or " " in s:
+        return s
+    return s.rstrip("/") + "/.default"
+
+
+def _get_azure_access_token(scope: str, managed_identity_client_id: Optional[str]) -> str:
+    cache_key = f"azure:{managed_identity_client_id or ''}:{scope}"
+    cached = _OAUTH2_TOKEN_CACHE.get(cache_key) or {}
+    if cached.get("expires", 0) > _time.time() + 60:
+        return cached["access_token"]
+    cred_key = managed_identity_client_id or ""
+    credential = _AZURE_CREDENTIALS.get(cred_key)
+    if credential is None:
+        try:
+            from azure.identity import DefaultAzureCredential
+        except ImportError as e:  # pragma: no cover - exercised only without the package
+            raise ImportError(
+                "auth_type='azure_managed_identity' needs the azure-identity package: pip install azure-identity"
+            ) from e
+        kwargs: Dict[str, Any] = {}
+        if managed_identity_client_id:
+            kwargs["managed_identity_client_id"] = managed_identity_client_id
+        credential = DefaultAzureCredential(**kwargs)
+        _AZURE_CREDENTIALS[cred_key] = credential
+    token = credential.get_token(scope)
+    _OAUTH2_TOKEN_CACHE[cache_key] = {"access_token": token.token, "expires": float(token.expires_on)}
+    return token.token
+
+
+# Client-certificate (mutual TLS) auth: requests wants PEM files, so a PFX/PKCS#12 bundle
+# is converted once per process into a temp cert+key PEM pair (cached by content hash).
+_CLIENT_CERT_FILES: Dict[str, Tuple[str, str]] = {}
+
+
+def _load_pfx_bytes(value: str) -> bytes:
+    """The env var holds either a path to a .pfx/.p12 file or the bundle itself, base64-encoded
+    (the usual way to put a binary certificate into an env var / secret store)."""
+    import base64
+    import os
+
+    if os.path.isfile(value):
+        with open(value, "rb") as fh:
+            return fh.read()
+    try:
+        return base64.b64decode(value, validate=False)
+    except Exception as e:
+        raise ValueError(
+            "client_cert_pfx_env_var must hold a path to a .pfx/.p12 file or the base64-encoded bundle."
+        ) from e
+
+
+def _client_cert_pem_files(pfx_value: str, password: Optional[str]) -> Tuple[str, str]:
+    import hashlib
+    import tempfile
+
+    cache_key = hashlib.sha256((pfx_value + "\0" + (password or "")).encode("utf-8")).hexdigest()
+    if cache_key in _CLIENT_CERT_FILES:
+        return _CLIENT_CERT_FILES[cache_key]
+    try:
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.serialization import pkcs12
+    except ImportError as e:  # pragma: no cover - exercised only without the package
+        raise ImportError("client_cert_pfx_env_var needs the cryptography package: pip install cryptography") from e
+    key, cert, extra = pkcs12.load_key_and_certificates(
+        _load_pfx_bytes(pfx_value), password.encode("utf-8") if password else None,
+    )
+    if key is None or cert is None:
+        raise ValueError("client certificate bundle has no private key or no certificate")
+    cert_pem = cert.public_bytes(serialization.Encoding.PEM)
+    for c in extra or []:
+        cert_pem += c.public_bytes(serialization.Encoding.PEM)
+    key_pem = key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption(),
+    )
+    with tempfile.NamedTemporaryFile("wb", suffix="-cert.pem", delete=False) as cf:
+        cf.write(cert_pem)
+    with tempfile.NamedTemporaryFile("wb", suffix="-key.pem", delete=False) as kf:
+        kf.write(key_pem)
+    _CLIENT_CERT_FILES[cache_key] = (cf.name, kf.name)
+    return cf.name, kf.name
+
+
+def _safe_json(response: Any) -> Any:
+    content_type = (response.headers.get("content-type", "") if response.headers else "") or ""
+    if "json" not in content_type.lower():
+        return None
+    try:
+        return response.json()
+    except ValueError:
+        return None
+
+
+def _response_bytes(response: Any) -> bytes:
+    content = getattr(response, "content", None)
+    if isinstance(content, (bytes, bytearray)):
+        return bytes(content)
+    text = getattr(response, "text", None)
+    return text.encode("utf-8") if isinstance(text, str) else b""
+
+
+def _retry_after_seconds(response: Any, default: float) -> float:
+    value = (response.headers or {}).get("Retry-After") if response is not None else None
+    try:
+        return max(0.0, float(value)) if value is not None else default
+    except (TypeError, ValueError):
+        return default
+
+
+class HTTPRequestResult:
+    """Result of HTTPResource.request() -- a single HTTP call's outcome. `content` is the raw
+    response bytes (binary downloads); `body` is the decoded text."""
+
+    def __init__(self, status_code: int, body: str, json: Any, headers: Dict[str, str], success: bool, response_value: Any = None, content: bytes = b"", url: Optional[str] = None):
         self.status_code = status_code
         self.body = body
         self.json = json
         self.headers = headers
         self.success = success
         self.response_value = response_value
+        self.content = content
+        self.url = url
 
     def __repr__(self):
         return f"HTTPRequestResult(status_code={self.status_code}, success={self.success})"
+
+
+class PaginateResult(list):
+    """paginate()'s return value: the accumulated items (a plain list, as before) plus
+    `.pages`, one HTTPRequestResult per page fetched (status_code, headers, json, content)."""
+
+    def __init__(self, items=(), pages: Optional[List[HTTPRequestResult]] = None):
+        super().__init__(items)
+        self.pages: List[HTTPRequestResult] = list(pages or [])
+
+    @property
+    def status_codes(self) -> List[int]:
+        return [p.status_code for p in self.pages]
+
+    @property
+    def success(self) -> bool:
+        return all(p.success for p in self.pages)
 
 
 class HTTPResource(dg.ConfigurableResource):
@@ -211,7 +351,8 @@ class HTTPResource(dg.ConfigurableResource):
 
     base_url: Optional[str] = None
     auth_header_value: str = ""
-    auth_type: Literal["none", "basic", "bearer", "oauth2_client_credentials", "oauth2_refresh_token"] = "none"
+    auth_header_name: str = "Authorization"
+    auth_type: Literal["none", "basic", "bearer", "oauth2_client_credentials", "oauth2_refresh_token", "azure_managed_identity"] = "none"
     auth_username: str = ""
     auth_password: str = ""
     auth_token: str = ""
@@ -221,6 +362,13 @@ class HTTPResource(dg.ConfigurableResource):
     oauth2_refresh_token_env_var: str = ""
     oauth2_scope: str = ""
     oauth2_audience: str = ""
+    azure_scope: str = ""
+    azure_managed_identity_client_id: str = ""
+    client_cert_pfx: str = ""
+    client_cert_password: str = ""
+    poll_async_location: bool = False
+    async_poll_interval_seconds: float = 5.0
+    async_poll_timeout_seconds: float = 3600.0
     timeout_seconds: int = 30
     retries: int = 0
     retry_on_status_codes: List[int] = Field(default_factory=lambda: [429, 500, 502, 503, 504])
@@ -229,8 +377,13 @@ class HTTPResource(dg.ConfigurableResource):
     def get_session(self):
         import requests
         session = requests.Session()
+        if self.client_cert_pfx:
+            session.cert = _client_cert_pem_files(self.client_cert_pfx, self.client_cert_password or None)
+        custom_header = bool(self.auth_header_name) and self.auth_header_name.lower() != "authorization"
         if self.auth_header_value:
-            session.headers["Authorization"] = self.auth_header_value
+            session.headers[self.auth_header_name or "Authorization"] = self.auth_header_value
+        if self.auth_header_value and not custom_header:
+            pass  # the raw Authorization header is the whole auth config
         elif self.auth_type == "basic":
             session.auth = (self.auth_username, self.auth_password)
         elif self.auth_type == "bearer":
@@ -250,6 +403,11 @@ class HTTPResource(dg.ConfigurableResource):
                 client_id_env_var=self.oauth2_client_id_env_var,
                 client_secret_env_var=self.oauth2_client_secret_env_var,
                 refresh_token_env_var=self.oauth2_refresh_token_env_var,
+            )
+            session.headers["Authorization"] = f"Bearer {token}"
+        elif self.auth_type == "azure_managed_identity":
+            token = _get_azure_access_token(
+                _azure_scope(self.azure_scope), self.azure_managed_identity_client_id or None,
             )
             session.headers["Authorization"] = f"Bearer {token}"
         return session
@@ -289,6 +447,9 @@ class HTTPResource(dg.ConfigurableResource):
         response_json_success_value: Optional[str] = None,
         timeout_seconds: Optional[int] = None,
         raise_on_failure: bool = True,
+        data: Optional[Any] = None,
+        files: Optional[Any] = None,
+        poll_async_location: Optional[bool] = None,
     ) -> HTTPRequestResult:
         """One HTTP call, with a status-code (and optional response-field) success check,
         and retry-with-backoff on a retryable status code or connection error (when
@@ -296,7 +457,19 @@ class HTTPResource(dg.ConfigurableResource):
         `params` is the query string (e.g. {"since": "2026-01-01"}), passed straight
         through to `requests`. Raises `dg.Failure` on a non-matching final result unless
         `raise_on_failure=False`, in which case the caller can inspect `result.success`
-        itself."""
+        itself.
+
+        Body: `json_body` (JSON), `data` (a dict is form-encoded as
+        application/x-www-form-urlencoded; str/bytes sent verbatim), `files` (multipart/
+        form-data, the `requests` files= shape, e.g. {"file": ("a.csv", b"...", "text/csv")};
+        combined with a dict `data` the dict becomes the other form fields), or `body` (raw
+        string). Precedence when several are given: json_body, then files/data, then body.
+
+        `poll_async_location` (default: the resource's poll_async_location field): when the
+        response is 202 Accepted with a Location header, GET that URL every
+        async_poll_interval_seconds (or the response's Retry-After) until the status is no
+        longer 202, and return that final response -- the Azure async request-reply pattern
+        ADF's Web activity follows. Raises dg.Failure after async_poll_timeout_seconds."""
         import requests
 
         session = self.get_session()
@@ -309,6 +482,11 @@ class HTTPResource(dg.ConfigurableResource):
             request_kwargs["params"] = params
         if json_body is not None:
             request_kwargs["json"] = json_body
+        elif files is not None or data is not None:
+            if files is not None:
+                request_kwargs["files"] = files
+            if data is not None:
+                request_kwargs["data"] = data
         elif body is not None:
             request_kwargs["data"] = body
 
@@ -333,15 +511,13 @@ class HTTPResource(dg.ConfigurableResource):
         if response is None:
             if raise_on_failure:
                 raise dg.Failure(f"HTTPResource.request: {method} {url} failed after {self.retries + 1} attempt(s): {last_exc}")
-            return HTTPRequestResult(status_code=-1, body=f"ERROR: {last_exc}", json=None, headers={}, success=False)
+            return HTTPRequestResult(status_code=-1, body=f"ERROR: {last_exc}", json=None, headers={}, success=False, url=url)
 
-        response_json: Any = None
-        content_type = response.headers.get("content-type", "")
-        if "json" in content_type.lower():
-            try:
-                response_json = response.json()
-            except ValueError:
-                response_json = None
+        should_poll = self.poll_async_location if poll_async_location is None else poll_async_location
+        if should_poll:
+            response, url = self._poll_location(session, response, url, request_kwargs["timeout"])
+
+        response_json = _safe_json(response)
 
         response_value = _extract_json_path(response_json, response_json_path) if response_json_path else None
         status_ok = _status_is_success(response.status_code, success_status_codes)
@@ -353,6 +529,7 @@ class HTTPResource(dg.ConfigurableResource):
         result = HTTPRequestResult(
             status_code=response.status_code, body=response.text, json=response_json,
             headers=dict(response.headers), success=success, response_value=response_value,
+            content=_response_bytes(response), url=url,
         )
 
         if raise_on_failure and not success:
@@ -363,6 +540,25 @@ class HTTPResource(dg.ConfigurableResource):
                 metadata={"status_code": dg.MetadataValue.int(response.status_code)},
             )
         return result
+
+    def _poll_location(self, session, response, url: str, timeout: Any):
+        """Follow a 202 Accepted + Location header until the status is no longer 202."""
+        deadline = _time.monotonic() + float(self.async_poll_timeout_seconds)
+        polls = 0
+        while response.status_code == 202:
+            location = (response.headers or {}).get("Location") or (response.headers or {}).get("location")
+            if not location:
+                return response, url
+            if _time.monotonic() >= deadline:
+                raise dg.Failure(
+                    f"HTTPResource: async operation at {location} still 202 after "
+                    f"{self.async_poll_timeout_seconds}s ({polls} poll(s))."
+                )
+            _time.sleep(_retry_after_seconds(response, float(self.async_poll_interval_seconds)))
+            url = urljoin(url, location)
+            response = session.request("GET", url, headers=dict(session.headers), timeout=timeout)
+            polls += 1
+        return response, url
 
     def poke(
         self,
@@ -411,6 +607,9 @@ class HTTPResource(dg.ConfigurableResource):
         params: Optional[Dict[str, Any]] = None,
         max_pages: int = 100,
         timeout_seconds: Optional[int] = None,
+        raise_on_failure: bool = True,
+        flatten: bool = True,
+        success_status_codes: Optional[List[int]] = None,
     ) -> List[Any]:
         """Declarative next-URL/has-next pagination -- the reusable shape behind SnapLogic's
         HTTP Client/REST Get `hasNext`/`nextUrl` response-driven pagination. After each page's
@@ -422,7 +621,17 @@ class HTTPResource(dg.ConfigurableResource):
         into each page's body) extracts that page's list of records into the accumulated
         result; leave unset to accumulate each page's whole parsed JSON body instead.
 
-        Returns the accumulated list of items (or page bodies) across every page fetched."""
+        `flatten` (default True): a page whose items are a list is extended into the result;
+        flatten=False appends each page's items as ONE element instead (a list of pages).
+
+        `raise_on_failure` (default True raises on a non-2xx page, as before). False: a
+        failed page (status outside success_status_codes, default 2xx) stops pagination
+        without raising; its status code, headers and body stay on the returned value's
+        `.pages`.
+
+        Returns a PaginateResult -- a list of the accumulated items (or page bodies) across
+        every page fetched, with `.pages` (one HTTPRequestResult per page, each with its
+        status_code), `.status_codes` and `.success`."""
         import requests
 
         session = self.get_session()
@@ -430,7 +639,7 @@ class HTTPResource(dg.ConfigurableResource):
             session.headers.update(headers)
 
         url = self._resolve_url(path)
-        results: List[Any] = []
+        results = PaginateResult()
         page_params = params
         for _ in range(max_pages):
             request_kwargs: Dict[str, Any] = {
@@ -440,11 +649,28 @@ class HTTPResource(dg.ConfigurableResource):
             if page_params is not None:
                 request_kwargs["params"] = page_params
             response = session.request(method, url, **request_kwargs)
-            response.raise_for_status()
-            body = response.json()
+            page_ok = _status_is_success(response.status_code, success_status_codes)
+            if raise_on_failure:
+                response.raise_for_status()
+                if success_status_codes and not page_ok:
+                    raise dg.Failure(f"HTTPResource.paginate: {method} {url} returned status {response.status_code}")
+                body = response.json()
+            else:
+                body = _safe_json(response)
+                if body is None and page_ok:
+                    try:
+                        body = response.json()
+                    except ValueError:
+                        body = None
+            results.pages.append(HTTPRequestResult(
+                status_code=response.status_code, body=getattr(response, "text", "") or "", json=body,
+                headers=dict(response.headers or {}), success=page_ok, content=_response_bytes(response), url=url,
+            ))
+            if not page_ok:
+                break
 
             page_items = _extract_json_path(body, items_field) if items_field else body
-            if isinstance(page_items, list):
+            if isinstance(page_items, list) and flatten:
                 results.extend(page_items)
             elif page_items is not None:
                 results.append(page_items)
@@ -476,7 +702,15 @@ class HTTPResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     base_url: Optional[str] = Field(default=None, description="Base URL for all requests, e.g. 'https://api.example.com/v1'. Optional: a caller whose every request already passes an absolute URL doesn't need this set at all -- in that case, leave it (and connection_uri_env_var) unset; only an actual relative-path request without one configured raises, at request time, not here.")
     connection_uri_env_var: Optional[str] = Field(default=None, description="Env var holding an Airflow-style connection URI ('https://login:password@host:port/path?...') as an alternative to setting base_url/auth_* individually. base_url, if also set, wins; otherwise base_url is derived from the URI's scheme+host+port+path, and a login/password in the URI is used for basic auth unless auth_type/auth_header_env_var is explicitly set to something else.", json_schema_extra={"ui:widget": "env_var"})
     auth_header_env_var: Optional[str] = Field(default=None, description="Env var containing a fully-formed Authorization header value, e.g. 'Bearer token123'. Mutually exclusive with auth_type. Genuinely optional: if this env var is not actually set in a given deployment, the resource proceeds with no auth header rather than failing the run -- use it if present, skip it otherwise.", json_schema_extra={"ui:widget": "env_var"})
-    auth_type: Literal["none", "basic", "bearer", "oauth2_client_credentials", "oauth2_refresh_token"] = Field(default="none", description="Auth scheme, as an alternative to auth_header_env_var: none/basic/bearer/oauth2_client_credentials/oauth2_refresh_token. Authorization-code OAuth2 is NOT supported -- it needs a live, interactive user redirect a headless Dagster resource can't perform.")
+    auth_header_name: Optional[str] = Field(default=None, description="Header that auth_header_env_var's value is sent in. Default 'Authorization'. Set e.g. 'x-functions-key' (Azure Functions) or 'X-API-Key' for an API-key header; a non-Authorization header can be combined with auth_type (e.g. a function key plus a managed-identity bearer token).")
+    auth_type: Literal["none", "basic", "bearer", "oauth2_client_credentials", "oauth2_refresh_token", "azure_managed_identity"] = Field(default="none", description="Auth scheme, as an alternative to auth_header_env_var: none/basic/bearer/oauth2_client_credentials/oauth2_refresh_token/azure_managed_identity. azure_managed_identity gets a bearer token from azure-identity's DefaultAzureCredential (managed identity, workload identity, env-var service principal, az login) for azure_scope. Authorization-code OAuth2 is NOT supported -- it needs a live, interactive user redirect a headless Dagster resource can't perform.")
+    azure_scope: Optional[str] = Field(default=None, description="Required for auth_type='azure_managed_identity': the token scope, e.g. 'https://management.azure.com/.default', or a bare resource URI such as 'https://management.azure.com' (ADF's MSI 'resource'), to which '/.default' is appended.")
+    azure_managed_identity_client_id: Optional[str] = Field(default=None, description="Client ID of a user-assigned managed identity for auth_type='azure_managed_identity'. Leave unset for the system-assigned identity / the DefaultAzureCredential chain.")
+    client_cert_pfx_env_var: Optional[str] = Field(default=None, description="Env var holding a client certificate for mutual-TLS (ADF 'ClientCertificate' auth): either a path to a .pfx/.p12 file or the PKCS#12 bundle base64-encoded. Converted once per process to PEM files for requests (needs the cryptography package). Combines with any auth_type.", json_schema_extra={"ui:widget": "env_var"})
+    client_cert_password_env_var: Optional[str] = Field(default=None, description="Env var holding the password of the client_cert_pfx_env_var bundle, if it has one.", json_schema_extra={"ui:widget": "env_var"})
+    poll_async_location: bool = Field(default=False, description="request(): when a response is 202 Accepted with a Location header, poll that URL (GET) until it stops returning 202 and return the final response -- the async request-reply pattern ADF's Web activity follows. Off by default (the 202 is returned as-is); request(poll_async_location=...) overrides per call.")
+    async_poll_interval_seconds: float = Field(default=5.0, description="Seconds between 202/Location polls when the response has no Retry-After header.")
+    async_poll_timeout_seconds: float = Field(default=3600.0, description="Give up (dg.Failure) when a 202/Location operation is still 202 after this many seconds.")
     auth_username_env_var: Optional[str] = Field(default=None, description="Required for auth_type='basic'.", json_schema_extra={"ui:widget": "env_var"})
     auth_password_env_var: Optional[str] = Field(default=None, description="Required for auth_type='basic'.", json_schema_extra={"ui:widget": "env_var"})
     auth_token_env_var: Optional[str] = Field(default=None, description="Required for auth_type='bearer'.", json_schema_extra={"ui:widget": "env_var"})
@@ -497,8 +731,15 @@ class HTTPResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='HTTP Resource', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
-        if self.auth_header_env_var and self.auth_type != "none":
+        custom_header = bool(self.auth_header_name) and self.auth_header_name.lower() != "authorization"
+        if self.auth_header_env_var and self.auth_type != "none" and not custom_header:
             raise ValueError("Set either auth_header_env_var or auth_type, not both.")
+        if self.auth_header_name and not self.auth_header_env_var:
+            raise ValueError("auth_header_name needs auth_header_env_var (the env var holding that header's value).")
+        if self.auth_type == "azure_managed_identity" and not self.azure_scope:
+            raise ValueError("auth_type='azure_managed_identity' requires azure_scope (e.g. 'https://management.azure.com/.default').")
+        if self.client_cert_password_env_var and not self.client_cert_pfx_env_var:
+            raise ValueError("client_cert_password_env_var needs client_cert_pfx_env_var.")
         if self.auth_type == "basic" and not (self.auth_username_env_var and self.auth_password_env_var):
             raise ValueError("auth_type='basic' requires auth_username_env_var + auth_password_env_var.")
         if self.auth_type == "bearer" and not self.auth_token_env_var:
@@ -539,7 +780,7 @@ class HTTPResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         # and doesn't have one, not at component-build time when nothing has been requested yet.
         if (
             auth_type == "none"
-            and not self.auth_header_env_var
+            and not (self.auth_header_env_var and not custom_header)
             and uri_username is not None
         ):
             # A login was present in the connection URI and no other auth was
@@ -550,6 +791,7 @@ class HTTPResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         resource = HTTPResource(
             base_url=base_url,
             auth_header_value=_optional_env_var_or_empty(self.auth_header_env_var),
+            auth_header_name=self.auth_header_name or "Authorization",
             auth_type=auth_type,
             auth_username=(dg.EnvVar(self.auth_username_env_var) if self.auth_username_env_var
                             else (uri_username or "")),
@@ -564,6 +806,13 @@ class HTTPResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             oauth2_refresh_token_env_var=self.oauth2_refresh_token_env_var or "",
             oauth2_scope=self.oauth2_scope or "",
             oauth2_audience=self.oauth2_audience or "",
+            azure_scope=self.azure_scope or "",
+            azure_managed_identity_client_id=self.azure_managed_identity_client_id or "",
+            client_cert_pfx=dg.EnvVar(self.client_cert_pfx_env_var) if self.client_cert_pfx_env_var else "",
+            client_cert_password=dg.EnvVar(self.client_cert_password_env_var) if self.client_cert_password_env_var else "",
+            poll_async_location=self.poll_async_location,
+            async_poll_interval_seconds=self.async_poll_interval_seconds,
+            async_poll_timeout_seconds=self.async_poll_timeout_seconds,
             timeout_seconds=self.timeout_seconds,
             retries=self.retries,
             retry_on_status_codes=list(self.retry_on_status_codes or [429, 500, 502, 503, 504]),

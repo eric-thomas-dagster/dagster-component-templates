@@ -28,6 +28,7 @@ class _LivyHandler(http.server.BaseHTTPRequestHandler):
     batch_id = 7
     submit_requests = []
     state_requests = []
+    auth_headers = []
 
     def _send_json(self, status, body):
         payload = json.dumps(body).encode()
@@ -42,6 +43,7 @@ class _LivyHandler(http.server.BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(length)) if length else {}
         if self.path == "/batches":
             self.__class__.submit_requests.append(body)
+            self.__class__.auth_headers.append(self.headers.get("Authorization"))
             self._send_json(201, {"id": self.__class__.batch_id, "state": "starting", "appId": None, "log": []})
             return
         self._send_json(404, {"msg": "not found"})
@@ -70,6 +72,7 @@ class _LivyHandler(http.server.BaseHTTPRequestHandler):
 def livy_server():
     _LivyHandler.submit_requests = []
     _LivyHandler.state_requests = []
+    _LivyHandler.auth_headers = []
     _LivyHandler.state_sequence = ["running", "success"]
     _LivyHandler.batch_id = 7
     server = _TestServer(("127.0.0.1", 0), _LivyHandler)
@@ -155,3 +158,37 @@ def test_weekday_cron_partition_builds_a_real_time_window_partitions_def(livy_se
     comp = _comp(livy_server, partition_type="cron", partition_start="2024-01-01", partition_cron_schedule="0 0 * * 1-5")
     pdef = list(comp.build_defs(None).assets)[0].partitions_def
     assert isinstance(pdef, dg.TimeWindowPartitionsDefinition)
+
+
+def test_basic_auth_env_vars_send_an_authorization_header(livy_server, monkeypatch):
+    import base64
+
+    monkeypatch.setenv("LIVY_USER", "alice")
+    monkeypatch.setenv("LIVY_PASS", "s3cr3t")
+    comp = _comp(livy_server, auth_username_env_var="LIVY_USER", auth_password_env_var="LIVY_PASS",
+                 request_headers={"Authorization": "Bearer stale", "X-Extra": "1"})
+    result = dg.materialize(list(comp.build_defs(None).assets))
+    assert result.success
+    expected = "Basic " + base64.b64encode(b"alice:s3cr3t").decode()
+    assert _LivyHandler.auth_headers == [expected]
+
+
+def test_no_auth_env_vars_sends_no_authorization_header(livy_server):
+    dg.materialize(list(_comp(livy_server).build_defs(None).assets))
+    assert _LivyHandler.auth_headers == [None]
+
+
+def test_basic_auth_env_vars_must_be_set_together(livy_server):
+    with pytest.raises(Exception, match="together"):
+        _comp(livy_server, auth_username_env_var="LIVY_USER")
+
+
+def test_basic_auth_env_var_unset_fails_the_run_clearly(livy_server, monkeypatch):
+    monkeypatch.delenv("LIVY_USER_UNSET_X", raising=False)
+    monkeypatch.setenv("LIVY_PASS", "pw")
+    comp = _comp(livy_server, auth_username_env_var="LIVY_USER_UNSET_X", auth_password_env_var="LIVY_PASS")
+    result = dg.materialize(list(comp.build_defs(None).assets), raise_on_error=False)
+    assert not result.success
+    failure = next(e for e in result.all_events if e.event_type_value == "STEP_FAILURE")
+    assert "LIVY_USER_UNSET_X" in str(failure.event_specific_data.error)
+    assert _LivyHandler.submit_requests == []

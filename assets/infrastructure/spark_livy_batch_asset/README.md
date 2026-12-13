@@ -51,6 +51,8 @@ Livy is a REST front door for `spark-submit`: one `POST /batches` creates a batc
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | — |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only. |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 
 ### Retry policy
 
@@ -58,7 +60,7 @@ Livy is a REST front door for `spark-submit`: one `POST /batches` creates a batc
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | — |
 | `retry_policy_delay_seconds` | `int` | — | — |
-| `retry_policy_backoff` | `str` | `"exponential"` | — |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -84,6 +86,8 @@ Livy is a REST front door for `spark-submit`: one `POST /batches` creates a batc
 | `batch_name` | `str` | — | A name for the Livy batch. Defaults to the asset name. |
 | `spark_conf` | `Dict[str, str]` | — | Extra Spark configuration, e.g. {'spark.executor.memoryOverhead': '512m'}. |
 | `request_headers` | `Dict[str, str]` | — | Extra HTTP headers for every request, e.g. an Authorization header if Livy sits behind an authenticating proxy. |
+| `auth_username_env_var` | `str` | — | Env var holding the username for HTTP basic auth to Livy (e.g. Knox, or Livy's own livy.server.auth basic mode). Set together with auth_password_env_var. When set, every request carries 'Authorization: Basic ...' (overri… _(full docs in schema.json + component README)_ |
+| `auth_password_env_var` | `str` | — | Env var holding the password for HTTP basic auth to Livy. Set together with auth_username_env_var. |
 | `request_timeout_seconds` | `int` | `60` | HTTP request timeout. |
 | `fail_on_batch_failure` | `bool` | `true` | Raise if the batch ends dead/killed/error. False materializes anyway with the state in metadata. |
 | `dynamic_partition_name` | `str` | — | — |
@@ -113,7 +117,14 @@ Livy's own docs only enumerate a state list for *interactive sessions* (not_star
 
 ## Authentication
 
-Set `request_headers` if your Livy server sits behind an authenticating proxy (e.g. `{"Authorization": "Bearer ..."}`).
+For HTTP basic auth (Knox, or Livy's own basic auth), set `auth_username_env_var` and `auth_password_env_var` -- names of env vars holding the credentials, read at run time. Every request then carries `Authorization: Basic ...` (replacing any `Authorization` entry in `request_headers`).
+
+```yaml
+auth_username_env_var: LIVY_USER
+auth_password_env_var: LIVY_PASSWORD
+```
+
+For any other scheme, set `request_headers` (e.g. `{"Authorization": "Bearer ..."}` behind an authenticating proxy).
 
 ## Requirements
 

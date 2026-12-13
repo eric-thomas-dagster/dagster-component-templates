@@ -30,11 +30,13 @@ def mod():
 
 
 class FakeResponse:
-    def __init__(self, status_code=200, json_data=None, text=None, headers=None):
+    def __init__(self, status_code=200, json_data=None, text=None, headers=None, content=None):
         self.status_code = status_code
         self._json_data = json_data
         self.text = text if text is not None else ("" if json_data is None else "")
         self.headers = headers or ({"content-type": "application/json"} if json_data is not None else {})
+        if content is not None:
+            self.content = content
 
     def json(self):
         if self._json_data is None:

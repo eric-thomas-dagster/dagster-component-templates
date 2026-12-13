@@ -1,5 +1,6 @@
 """`template_vars`: run-time `{name}` values (partition key, Airflow's ds/ts/data_interval_*, run id) inlined into
-sql_asset, shell_command_asset, task_chain_asset, email_send_asset and trigger_job_asset. Components share no
+sql_asset, shell_command_asset, task_chain_asset, email_send_asset, trigger_job_asset, spark_submit_asset,
+hive_query_asset and dbt_command_asset. Components share no
 helpers, so the block is copied; this guards the copies against drift and checks the helper itself."""
 import types
 from datetime import datetime, timezone
@@ -27,7 +28,7 @@ def _blocks():
 def test_inlined_blocks_are_identical():
     blocks = _blocks()
     assert len(blocks) == 1, {k[:60]: v for k, v in blocks.items()}
-    assert sum(len(v) for v in blocks.values()) >= 5
+    assert sum(len(v) for v in blocks.values()) >= 8
 
 
 @pytest.fixture(scope="module")
@@ -62,6 +63,7 @@ def test_time_window_partition(ns):
         "run_id": "r1", "partition_key": "2026-01-03", "partition_start": "2026-01-03T00:00:00",
         "partition_end": "2026-01-04T00:00:00", "partition_date": "2026-01-03", "ds": "2026-01-03",
         "ds_nodash": "20260103", "ts": "2026-01-03T00:00:00+00:00", "ts_nodash": "20260103T000000",
+        "logical_date": "2026-01-03T00:00:00+00:00",
         "data_interval_start": "2026-01-03T00:00:00+00:00", "data_interval_end": "2026-01-04T00:00:00+00:00",
         "prev_ds": "2026-01-02", "prev_ds_nodash": "20260102", "next_ds": "2026-01-04", "next_ds_nodash": "20260104",
     }
@@ -89,3 +91,18 @@ def test_render_only_replaces_known_names(ns):
         render("{partition_date}", tokens)
     with pytest.raises(ValueError, match="unpartitioned"):
         render("{partition_key}", {"ds": "x"})
+
+
+def test_strftime_format_token(ns):
+    render = ns["_render_run_template"]
+    tokens = {"ds": "2026-01-03", "ts": "2026-01-03T07:30:00+00:00", "logical_date": "2026-01-03T07:30:00+00:00",
+              "partition_key": "eu", "run_id": "r1", "data_interval_end": "2026-01-04T00:00:00+00:00"}
+    assert render("{ts:%H}|{logical_date:%Y/%m/%d %H:%M}|{ds:%d.%m.%Y}|{data_interval_end:%Y%m%d}", tokens) == \
+        "07|2026/01/03 07:30|03.01.2026|20260104"
+    assert render("{ts}", tokens) == "2026-01-03T07:30:00+00:00"
+    # unknown names with a colon (JSON-ish, python format specs) are left alone; ${ts:x} is shell
+    assert render("{other:%H} {\"a\": 1} ${ts:-x}", tokens) == "{other:%H} {\"a\": 1} ${ts:-x}"
+    with pytest.raises(ValueError, match="not a date/time"):
+        render("{partition_key:%Y}", tokens)
+    with pytest.raises(ValueError, match="not a date/time"):
+        render("{run_id:%Y}", tokens)

@@ -7,6 +7,24 @@ Dagster resource system. Built for BTEQ / TPT migrations:
     script checks after every statement (``.IF ERRORCODE <> 0``,
     ``.IF ACTIVITYCOUNT = 0``). It does not raise on a database error unless
     asked (``raise_on_error=True``).
+  * ``session()`` is one Teradata session for a whole BTEQ script: every
+    statement runs on the same connection, so volatile tables, ``SET SESSION``
+    / ``DATABASE`` settings and ``BT`` ... ``ET`` transactions carry from one
+    statement to the next, while Python does the ``.IF ERRORCODE`` /
+    ``.IF ACTIVITYCOUNT`` / ``.GOTO`` control flow between them::
+
+        with teradata.session() as s:
+            s.execute("SET SESSION DATEFORM = ANSIDATE")
+            s.execute("CREATE VOLATILE TABLE vt AS (SELECT ...) WITH DATA ON COMMIT PRESERVE ROWS")
+            if s.activity_count == 0:
+                return
+            s.execute("BT")
+            if s.execute("UPDATE ...")[0] != 0:
+                s.execute("ROLLBACK")
+            s.execute("ET")
+
+    (``execute`` / ``execute_statements`` on the resource itself open a new
+    session per call, so nothing carries between calls.)
   * ``bulk_load(table, rows)`` loads rows with FastLoad (teradatasql's
     ``{fn teradata_try_fastload}`` escape, which falls back to a regular batch
     insert when FastLoad cannot be used) and reports FastLoad errors/warnings.
@@ -54,6 +72,81 @@ def _error_code(exc) -> int:
     codes = _ERROR_CODE.findall(str(exc))
     # The driver nests messages; the last code is the database's own.
     return int(codes[-1]) if codes else -1
+
+
+class TeradataSession:
+    """One open Teradata session (a single connection), from ``TeradataResource.session()``.
+
+    Everything run through it shares the session: volatile tables, SET SESSION /
+    DATABASE settings, BT ... ET (Teradata-mode) transactions, global temporary
+    table contents. After each ``execute`` the BTEQ status of the last statement
+    is on ``error_code`` / ``activity_count`` / ``error_message``. A failed
+    statement leaves the session open (Teradata rolls back the current
+    transaction, as in BTEQ), so the script can branch on the error and go on."""
+
+    def __init__(self, connection, td):
+        self.connection = connection
+        self._td = td
+        self.error_code = 0
+        self.activity_count = 0
+        self.error_message: Optional[str] = None
+
+    def execute(self, sql: str, params: Optional[Sequence[Any]] = None, raise_on_error: bool = False) -> Tuple[int, int]:
+        """Run one statement on this session. Returns (error_code, activity_count) like
+        TeradataResource.execute, and records them on the session."""
+        with _cursor(self.connection) as cur:
+            try:
+                if params is None:
+                    cur.execute(sql)
+                else:
+                    cur.execute(sql, params)
+            except self._td.DatabaseError as e:
+                self.error_code, self.activity_count, self.error_message = _error_code(e), 0, str(e)
+                if raise_on_error:
+                    raise
+                return self.error_code, 0
+            count = cur.rowcount
+            self.error_code, self.error_message = 0, None
+            self.activity_count = int(count) if count is not None and count >= 0 else 0
+            return 0, self.activity_count
+
+    def execute_statements(self, statements: Sequence[str], stop_on_error: bool = True) -> List[Tuple[int, int]]:
+        """Run several statements on this session; one (error_code, activity_count) each.
+        stop_on_error=True (default) stops after the first failing statement."""
+        results: List[Tuple[int, int]] = []
+        for sql in statements:
+            results.append(self.execute(sql))
+            if results[-1][0] != 0 and stop_on_error:
+                break
+        return results
+
+    def query(self, sql: str, params: Optional[Sequence[Any]] = None) -> List[Dict[str, Any]]:
+        """Rows of a SELECT as dicts (sees this session's volatile tables). Sets activity_count to the row count."""
+        with _cursor(self.connection) as cur:
+            cur.execute(sql, params) if params is not None else cur.execute(sql)
+            cols = [d[0] for d in (cur.description or [])]
+            rows = [dict(zip(cols, row)) for row in cur.fetchall()]
+        self.error_code, self.error_message, self.activity_count = 0, None, len(rows)
+        return rows
+
+    def query_df(self, sql: str, params: Optional[Sequence[Any]] = None):
+        """A SELECT as a pandas DataFrame (sees this session's volatile tables)."""
+        import pandas as pd
+
+        with _cursor(self.connection) as cur:
+            cur.execute(sql, params) if params is not None else cur.execute(sql)
+            cols = [d[0] for d in (cur.description or [])]
+            df = pd.DataFrame([list(r) for r in cur.fetchall()], columns=cols)
+        self.error_code, self.error_message, self.activity_count = 0, None, len(df)
+        return df
+
+    def commit(self) -> None:
+        """Commit (for a session opened with autocommit=False)."""
+        self.connection.commit()
+
+    def rollback(self) -> None:
+        """Roll back (for a session opened with autocommit=False)."""
+        self.connection.rollback()
 
 
 class TeradataResource(dg.ConfigurableResource):
@@ -116,8 +209,34 @@ class TeradataResource(dg.ConfigurableResource):
         finally:
             con.close()
 
+    @contextmanager
+    def session(self, autocommit: bool = True, setup: Optional[Sequence[str]] = None):
+        """One Teradata session for several statements (a BTEQ script's body), as a TeradataSession.
+
+        All statements run on one connection, so volatile tables, SET SESSION and BT/ET
+        transactions span them; branch on ``s.error_code`` / ``s.activity_count`` (or the
+        (error_code, activity_count) each ``s.execute`` returns) between statements.
+        setup: statements run first that must succeed (e.g. ["SET SESSION DATEFORM = ANSIDATE",
+        "DATABASE edw_stage"]); a failing one raises. autocommit=False opens the session
+        without autocommit: it commits when the block exits normally and rolls back if it
+        raises. The session (and its volatile tables) ends when the block exits."""
+        td = _import_teradatasql()
+        with self.get_connection(autocommit=autocommit) as con:
+            s = TeradataSession(con, td)
+            for sql in setup or []:
+                s.execute(sql, raise_on_error=True)
+            if autocommit:
+                yield s
+                return
+            try:
+                yield s
+            except BaseException:
+                con.rollback()
+                raise
+            con.commit()
+
     def execute(self, sql: str, params: Optional[Sequence[Any]] = None, raise_on_error: bool = False) -> Tuple[int, int]:
-        """Run one statement. Returns (error_code, activity_count), as BTEQ's ERRORCODE / ACTIVITYCOUNT.
+        """Run one statement on a session of its own (see session() to keep one open). Returns (error_code, activity_count), as BTEQ's ERRORCODE / ACTIVITYCOUNT.
 
         error_code is 0 on success, else the Teradata error code from the driver
         (-1 when the message carries none), with activity_count 0. With
@@ -265,7 +384,8 @@ class TeradataResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """Register a Teradata resource (teradatasql) for other components and assets.
 
     Methods: execute(sql) -> (error_code, activity_count) like BTEQ's ERRORCODE /
-    ACTIVITYCOUNT; execute_statements([...]); query / query_df; bulk_load(table, rows)
+    ACTIVITYCOUNT; execute_statements([...]); session() -> one session for a whole
+    BTEQ script (volatile tables, SET SESSION, BT/ET across statements); query / query_df; bulk_load(table, rows)
     with FastLoad; bulk_export(sql, path=None) with FastExport; get_connection();
     connection_string (teradatasqlalchemy URL) for the generic SQL components.
 

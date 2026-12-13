@@ -202,3 +202,51 @@ def test_resource_is_registered_under_key(mod, monkeypatch):
     monkeypatch.setenv("TD_PW", "x")
     defs = mod.TeradataResourceComponent(host="h", username="u", password_env_var="TD_PW").build_defs(None)
     assert "teradata_resource" in defs.resources
+
+
+def test_session_runs_every_statement_on_one_connection(mod, db, monkeypatch):
+    def handler(sql, params):
+        if sql.startswith("SELECT"):
+            return (1, [("n",)], [(7,)])
+        if "bad" in sql:
+            return _DatabaseError("[Teradata Database] [Error 3807] Object 'bad' does not exist.")
+        return (2, None, [])
+    db.handler = handler
+    r = _resource(mod, monkeypatch, tmode="TERA")
+    with r.session(setup=["SET SESSION DATEFORM = ANSIDATE"]) as s:
+        assert s.execute("CREATE VOLATILE TABLE vt AS (SELECT 1 AS n) WITH DATA ON COMMIT PRESERVE ROWS") == (0, 2)
+        assert s.activity_count == 2 and s.error_code == 0
+        s.execute("BT")
+        assert s.execute("UPDATE bad SET a = 1") == (3807, 0)
+        assert s.error_code == 3807 and "3807" in s.error_message
+        s.execute("ET")
+        assert s.query("SELECT n FROM vt") == [{"n": 7}] and s.activity_count == 1
+        assert list(s.query_df("SELECT n FROM vt")["n"]) == [7]
+        assert s.execute_statements(["INSERT a", "INSERT bad", "INSERT c"]) == [(0, 2), (3807, 0)]
+    assert len(db.connections) == 1
+    con = db.connections[0]
+    assert con.closed and con.autocommit is True
+    assert [sql for sql, _ in con.log][:3] == [
+        "SET SESSION DATEFORM = ANSIDATE",
+        "CREATE VOLATILE TABLE vt AS (SELECT 1 AS n) WITH DATA ON COMMIT PRESERVE ROWS", "BT"]
+
+
+def test_session_setup_failure_raises(mod, db, monkeypatch):
+    db.handler = lambda sql, params: _DatabaseError("[Error 3706] Syntax error")
+    r = _resource(mod, monkeypatch)
+    with pytest.raises(_DatabaseError):
+        with r.session(setup=["SET SESSION NOPE"]):
+            pass
+    assert db.connections[0].closed
+
+
+def test_session_without_autocommit_commits_or_rolls_back(mod, db, monkeypatch):
+    r = _resource(mod, monkeypatch)
+    with r.session(autocommit=False) as s:
+        s.execute("DELETE FROM t")
+    assert db.connections[0].autocommit is False and db.connections[0].committed
+    with pytest.raises(RuntimeError):
+        with r.session(autocommit=False) as s:
+            s.execute("DELETE FROM t")
+            raise RuntimeError("boom")
+    assert db.connections[1].rolled_back and not db.connections[1].committed

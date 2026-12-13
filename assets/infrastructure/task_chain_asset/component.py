@@ -664,9 +664,12 @@ def _run_template_vars(context):
       partition_<dimension>    each dimension's key of a multi-partition
       ds / ds_nodash           YYYY-MM-DD / YYYYMMDD of the logical date [{{ ds }} / {{ ds_nodash }}]
       ts / ts_nodash           ISO logical datetime / YYYYMMDDTHHMMSS [{{ ts }} / {{ ts_nodash }}]
+      logical_date             ISO logical datetime, same as ts [{{ logical_date }}]
       data_interval_start/_end ISO datetimes [{{ data_interval_start }} / {{ data_interval_end }}]
       prev_ds / next_ds (+ _nodash)  the calendar day before / after ds [{{ prev_ds }} / {{ next_ds }}]
       run_id                   the Dagster run id [{{ run_id }}]
+    Any date/time name also takes a strftime format after a colon: `{ts:%H}`, `{logical_date:%Y/%m/%d}`,
+    `{data_interval_end:%Y%m%d%H}` (Airflow's `{{ logical_date.strftime("%H") }}`).
     Logical date: the start of the partition's time window. A partition key that isn't time-based
     but reads as a date ('2026-01-03', '20260103', '2026-01-03-05:00') is used as one. An
     unpartitioned run uses its schedule tick (the dagster/scheduled_execution_time tag), else the
@@ -737,6 +740,7 @@ def _run_template_vars(context):
         "ds_nodash": start.strftime("%Y%m%d"),
         "ts": start.isoformat(),
         "ts_nodash": start.strftime("%Y%m%dT%H%M%S"),
+        "logical_date": start.isoformat(),
         "data_interval_start": start.isoformat(),
         "data_interval_end": end.isoformat(),
         "prev_ds": (start - _td(days=1)).strftime("%Y-%m-%d"),
@@ -751,14 +755,27 @@ def _render_run_template(value, tokens):
     """Replace known `{name}` tokens in strings, recursively through dicts and lists. Only names in
     `tokens` are replaced, so other braces (JSON, awk '{print $1}', shell `${var}`) are left alone;
     `${name}` is never touched. A `{partition_...}` name the run doesn't have (an unpartitioned run,
-    or a dimension the partition doesn't have) raises instead of silently running with it."""
+    or a dimension the partition doesn't have) raises instead of silently running with it.
+    `{name:FORMAT}` formats a date/time name with strftime, e.g. `{ts:%H}` or `{ds:%Y/%m/%d}`; using it
+    on a name whose value isn't a date/time (run_id, a non-date partition key) raises."""
     import re as _re
+    from datetime import datetime as _dt
 
     if isinstance(value, str):
         def _one(match):
-            name = match.group(1)
+            name, fmt = match.group(1), match.group(2)
             if name in tokens:
-                return tokens[name]
+                if fmt is None:
+                    return tokens[name]
+                try:
+                    when = _dt.fromisoformat(str(tokens[name]).replace("Z", "+00:00"))
+                except ValueError:
+                    raise ValueError(
+                        f"template_vars: {{{name}:{fmt}}} -- {name} is not a date/time in this run "
+                        f"({tokens[name]!r}); a :format applies to ds, ts, logical_date, data_interval_start/_end, "
+                        "prev_ds/next_ds and a time-based partition's partition_date/_start/_end."
+                    ) from None
+                return when.strftime(fmt)
             if name.startswith("partition_"):
                 raise ValueError(
                     f"template_vars: {{{name}}} has no value in this run ("
@@ -767,7 +784,7 @@ def _render_run_template(value, tokens):
                 )
             return match.group(0)
 
-        return _re.sub(r"(?<!\$)\{([A-Za-z_][A-Za-z0-9_]*)\}", _one, value)
+        return _re.sub(r"(?<!\$)\{([A-Za-z_][A-Za-z0-9_]*)(?::([^{}\n]+))?\}", _one, value)
     if isinstance(value, dict):
         return {k: _render_run_template(v, tokens) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
@@ -908,9 +925,9 @@ class TaskChainAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "partitioned run, as before), substitute these run-time values written as `{name}` "
             "into every step's command, script, cwd, env_vars, sql, sql_statements, pre_sql, "
             "subject, body and html_body: {partition_date}, {partition_start}, "
-            "{partition_end}, {partition_<dimension>}, {ds}, {ds_nodash}, {ts}, {ts_nodash}, "
+            "{partition_end}, {partition_<dimension>}, {ds}, {ds_nodash}, {ts}, {ts_nodash}, {logical_date}, "
             "{data_interval_start}, {data_interval_end}, {prev_ds}, {next_ds}, "
-            "{prev_ds_nodash}, {next_ds_nodash}, {run_id} -- Airflow's `{{ ds }}` is written "
+            "{prev_ds_nodash}, {next_ds_nodash}, {run_id} (a date/time name also takes a strftime format: {ts:%H}, {logical_date:%Y/%m/%d}) -- Airflow's `{{ ds }}` is written "
             "`{ds}` (double braces are rendered by Dagster when the YAML loads, not at run "
             "time). Only these names are replaced: awk's '{print $1}', JSON and `${ds}` are "
             "left alone. An unpartitioned run's ds is its schedule tick (else now, UTC) and it "

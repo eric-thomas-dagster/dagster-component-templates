@@ -64,9 +64,12 @@ def _run_template_vars(context):
       partition_<dimension>    each dimension's key of a multi-partition
       ds / ds_nodash           YYYY-MM-DD / YYYYMMDD of the logical date [{{ ds }} / {{ ds_nodash }}]
       ts / ts_nodash           ISO logical datetime / YYYYMMDDTHHMMSS [{{ ts }} / {{ ts_nodash }}]
+      logical_date             ISO logical datetime, same as ts [{{ logical_date }}]
       data_interval_start/_end ISO datetimes [{{ data_interval_start }} / {{ data_interval_end }}]
       prev_ds / next_ds (+ _nodash)  the calendar day before / after ds [{{ prev_ds }} / {{ next_ds }}]
       run_id                   the Dagster run id [{{ run_id }}]
+    Any date/time name also takes a strftime format after a colon: `{ts:%H}`, `{logical_date:%Y/%m/%d}`,
+    `{data_interval_end:%Y%m%d%H}` (Airflow's `{{ logical_date.strftime("%H") }}`).
     Logical date: the start of the partition's time window. A partition key that isn't time-based
     but reads as a date ('2026-01-03', '20260103', '2026-01-03-05:00') is used as one. An
     unpartitioned run uses its schedule tick (the dagster/scheduled_execution_time tag), else the
@@ -137,6 +140,7 @@ def _run_template_vars(context):
         "ds_nodash": start.strftime("%Y%m%d"),
         "ts": start.isoformat(),
         "ts_nodash": start.strftime("%Y%m%dT%H%M%S"),
+        "logical_date": start.isoformat(),
         "data_interval_start": start.isoformat(),
         "data_interval_end": end.isoformat(),
         "prev_ds": (start - _td(days=1)).strftime("%Y-%m-%d"),
@@ -151,14 +155,27 @@ def _render_run_template(value, tokens):
     """Replace known `{name}` tokens in strings, recursively through dicts and lists. Only names in
     `tokens` are replaced, so other braces (JSON, awk '{print $1}', shell `${var}`) are left alone;
     `${name}` is never touched. A `{partition_...}` name the run doesn't have (an unpartitioned run,
-    or a dimension the partition doesn't have) raises instead of silently running with it."""
+    or a dimension the partition doesn't have) raises instead of silently running with it.
+    `{name:FORMAT}` formats a date/time name with strftime, e.g. `{ts:%H}` or `{ds:%Y/%m/%d}`; using it
+    on a name whose value isn't a date/time (run_id, a non-date partition key) raises."""
     import re as _re
+    from datetime import datetime as _dt
 
     if isinstance(value, str):
         def _one(match):
-            name = match.group(1)
+            name, fmt = match.group(1), match.group(2)
             if name in tokens:
-                return tokens[name]
+                if fmt is None:
+                    return tokens[name]
+                try:
+                    when = _dt.fromisoformat(str(tokens[name]).replace("Z", "+00:00"))
+                except ValueError:
+                    raise ValueError(
+                        f"template_vars: {{{name}:{fmt}}} -- {name} is not a date/time in this run "
+                        f"({tokens[name]!r}); a :format applies to ds, ts, logical_date, data_interval_start/_end, "
+                        "prev_ds/next_ds and a time-based partition's partition_date/_start/_end."
+                    ) from None
+                return when.strftime(fmt)
             if name.startswith("partition_"):
                 raise ValueError(
                     f"template_vars: {{{name}}} has no value in this run ("
@@ -167,7 +184,7 @@ def _render_run_template(value, tokens):
                 )
             return match.group(0)
 
-        return _re.sub(r"(?<!\$)\{([A-Za-z_][A-Za-z0-9_]*)\}", _one, value)
+        return _re.sub(r"(?<!\$)\{([A-Za-z_][A-Za-z0-9_]*)(?::([^{}\n]+))?\}", _one, value)
     if isinstance(value, dict):
         return {k: _render_run_template(v, tokens) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
@@ -224,6 +241,141 @@ def _this_module_name() -> str:
     )
 
 
+# BEGIN scaffold partitions-def builder (inlined per component; keep copies identical, see tests/test_partition_port_scaffold.py)
+from typing import Any, Dict, List, Optional, Union  # noqa: E402,F401
+from dagster import (  # noqa: E402,F401
+    DailyPartitionsDefinition,
+    DynamicPartitionsDefinition,
+    HourlyPartitionsDefinition,
+    MonthlyPartitionsDefinition,
+    MultiPartitionsDefinition,
+    StaticPartitionsDefinition,
+    WeeklyPartitionsDefinition,
+)
+
+
+def _build_partitions_def(
+    partition_type,
+    partition_start,
+    partition_values,
+    dynamic_partition_name,
+    partition_dimensions,
+    cron_schedule=None,
+    cron_fmt="%Y-%m-%d",
+    end_offset=0,
+    timezone=None,
+):
+    """Construct a Dagster partitions_def from the canonical partition fields.
+
+    Strict: raises ValueError on misconfigured combinations rather than
+    silently picking a default. Specifically:
+      - time-based partition_type without partition_start
+      - partition_type=multi without partition_values
+      - partition_type=dynamic without dynamic_partition_name
+      - both partition_dimensions AND flat fields set (ambiguous intent)
+    """
+    from dagster import (
+        DailyPartitionsDefinition, WeeklyPartitionsDefinition,
+        MonthlyPartitionsDefinition, HourlyPartitionsDefinition,
+        StaticPartitionsDefinition, MultiPartitionsDefinition,
+        DynamicPartitionsDefinition,
+    )
+
+    if partition_dimensions and partition_type:
+        raise ValueError(
+            "Set either partition_type (flat-fields shape) or "
+            "partition_dimensions (multi-axis shape), not both."
+        )
+
+    def _build_axis(spec):
+        t = spec.get("type")
+        _end_offset = spec.get("end_offset", 0)
+        _timezone = spec.get("timezone")
+        if t in ("daily", "weekly", "monthly", "hourly") and not spec.get("start"):
+            raise ValueError(f"partition dimension type={t!r} requires 'start' (ISO date)")
+        if t == "daily":
+            return DailyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "weekly":
+            return WeeklyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "monthly":
+            return MonthlyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "hourly":
+            return HourlyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "cron":
+            from dagster import TimeWindowPartitionsDefinition
+            if not spec.get("start"):
+                raise ValueError(f"partition dimension type={t!r} requires 'start' (ISO date)")
+            if not spec.get("cron_schedule"):
+                raise ValueError("partition dimension type='cron' requires 'cron_schedule'")
+            return TimeWindowPartitionsDefinition(start=spec["start"], fmt=spec.get("fmt") or "%Y-%m-%d", cron_schedule=spec["cron_schedule"], end_offset=_end_offset, timezone=_timezone)
+        if t == "static":
+            vals = spec.get("values") or []
+            if isinstance(vals, str):
+                vals = [v.strip() for v in vals.split(",") if v.strip()]
+            if not vals:
+                raise ValueError("partition dimension type='static' requires non-empty 'values'")
+            return StaticPartitionsDefinition(list(vals))
+        if t == "dynamic":
+            name = spec.get("dynamic_partition_name") or spec.get("name")
+            if not name:
+                raise ValueError("partition dimension type='dynamic' requires a name")
+            return DynamicPartitionsDefinition(name=name)
+        raise ValueError(f"unknown partition type: {t!r}")
+
+    if partition_dimensions:
+        if len(partition_dimensions) == 1:
+            return _build_axis(partition_dimensions[0])
+        axes = {d["name"]: _build_axis(d) for d in partition_dimensions}
+        return MultiPartitionsDefinition(axes)
+
+    if not partition_type:
+        return None
+    if isinstance(partition_values, (list, tuple)):
+        _values = [str(v).strip() for v in partition_values if str(v).strip()]
+    else:
+        _values = [v.strip() for v in (str(partition_values) if partition_values else "").split(",") if v.strip()]
+    if partition_type in ("daily", "weekly", "monthly", "hourly", "cron") and not partition_start:
+        raise ValueError(
+            f"partition_type={partition_type!r} requires partition_start (ISO date, e.g. '2024-01-01')."
+        )
+    if partition_type == "daily":
+        return DailyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "weekly":
+        return WeeklyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "monthly":
+        return MonthlyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "hourly":
+        return HourlyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "cron":
+        from dagster import TimeWindowPartitionsDefinition
+        if not cron_schedule:
+            raise ValueError(
+                "partition_type='cron' requires cron_schedule, e.g. '0 0 * * 1-5' for weekdays only."
+            )
+        return TimeWindowPartitionsDefinition(start=partition_start, fmt=cron_fmt, cron_schedule=cron_schedule, end_offset=end_offset, timezone=timezone)
+    if partition_type == "static":
+        if not _values:
+            raise ValueError("partition_type='static' requires partition_values (comma-separated).")
+        return StaticPartitionsDefinition(_values)
+    if partition_type == "dynamic":
+        if not dynamic_partition_name:
+            raise ValueError(
+                "partition_type='dynamic' requires dynamic_partition_name."
+            )
+        return DynamicPartitionsDefinition(name=dynamic_partition_name)
+    if partition_type == "multi":
+        if not _values:
+            raise ValueError("partition_type='multi' requires partition_values (comma-separated).")
+        if not partition_start:
+            raise ValueError("partition_type='multi' requires partition_start (the date axis start).")
+        return MultiPartitionsDefinition({
+            "date": DailyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone),
+            "static_dim": StaticPartitionsDefinition(_values),
+        })
+    raise ValueError(f"unknown partition_type: {partition_type!r}")
+# END scaffold partitions-def builder
+
+
 class TriggerJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """An asset that launches another Dagster job (or ad-hoc asset selection) with config --
     the Airflow `TriggerDagRunOperator` equivalent. `wait=True` (default) waits for it to
@@ -242,12 +394,12 @@ class TriggerJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "Opt-in: substitute run-time values written as `{name}` into partition_key, "
             "run_config (string values, recursively) and tags when the job is triggered: "
             "{partition_key}, {partition_date}, {partition_start}, {partition_end}, "
-            "{partition_<dimension>}, {ds}, {ds_nodash}, {ts}, {ts_nodash}, "
+            "{partition_<dimension>}, {ds}, {ds_nodash}, {ts}, {ts_nodash}, {logical_date}, "
             "{data_interval_start}, {data_interval_end}, {prev_ds}, {next_ds}, "
-            "{prev_ds_nodash}, {next_ds_nodash}, {run_id} -- Airflow's `{{ ds }}` is written "
+            "{prev_ds_nodash}, {next_ds_nodash}, {run_id} (a date/time name also takes a strftime format: {ts:%H}, {logical_date:%Y/%m/%d}) -- Airflow's `{{ ds }}` is written "
             "`{ds}` (double braces are rendered by Dagster when the YAML loads, not at run "
-            "time). This asset is unpartitioned, so the values come from the run: inside a "
-            "partitioned run they are that run's partition; otherwise ds is the schedule tick "
+            "time). The values come from the run: this asset\'s own partition when partition_type "
+            "is set; else, inside a partitioned run they are that run's partition; otherwise ds is the schedule tick "
             "(else now, UTC) and {partition_*} fails the run. Only these names are replaced. "
             "Default False: partition_key, run_config and tags are used exactly as written."
         ),
@@ -272,6 +424,72 @@ class TriggerJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     asset_tags: Optional[Union[Dict[str, Any], List[str]]] = Field(default=None, description="Additional key-value tags applied to the asset in the Dagster catalog (distinct from `tags`, which land on the triggered RUN).")
     kinds: Optional[List[str]] = Field(default=None, description="Asset kinds for the catalog.")
 
+    partition_type: Optional[str] = Field(
+        default=None,
+        description=(
+            "Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'cron', 'static', 'multi', 'dynamic', "
+            "or None for unpartitioned (default). Partitioning this asset lets it share a partitioned job "
+            "(e.g. a ds-partitioned Airflow DAG) with other partitioned assets -- Dagster refuses a "
+            "partitioned schedule over unpartitioned assets. With template_vars, {ds} / {partition_key} "
+            "are this asset's own partition."
+        ),
+    )
+    partition_cron_schedule: Optional[str] = Field(
+        default=None,
+        description=(
+            "Required when partition_type='cron'. A cron expression restricting the date axis to a "
+            "custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on "
+            "Dagster's TimeWindowPartitionsDefinition(cron_schedule=...)."
+        ),
+    )
+    partition_cron_fmt: Optional[str] = Field(
+        default="%Y-%m-%d",
+        description="strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule.",
+    )
+    partition_end_offset: int = Field(
+        default=0,
+        description=(
+            "Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron "
+            "partitions definition. 0 (the Dagster default) means a time-based "
+            "partition set only ever holds COMPLETED windows -- e.g. a daily set "
+            "never includes today until tomorrow. Set to 1 to include the "
+            "current, still-in-progress window."
+        ),
+    )
+    partition_timezone: Optional[str] = Field(
+        default=None,
+        description="IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
+    )
+    partition_start: Optional[str] = Field(
+        default=None,
+        description="Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types.",
+    )
+    partition_values: Optional[Union[str, List[str]]] = Field(
+        default=None,
+        description="Comma-separated values for static or multi partitioning, e.g. 'customer_a,customer_b'.",
+    )
+    dynamic_partition_name: Optional[str] = Field(
+        default=None,
+        description="Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'.",
+    )
+    partition_dimensions: Optional[List[Dict[str, Any]]] = Field(
+        default=None,
+        description="Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides the flat partition fields.",
+    )
+    backfill_policy: Optional[str] = Field(
+        default=None,
+        description=(
+            "Backfill execution strategy for a partitioned asset: 'single_run' (a whole backfill "
+            "range in one run; {partition_key} is then the comma-joined keys and {ds} / "
+            "{data_interval_start} / {data_interval_end} span the range) or 'multi_run' (one run "
+            "per partition, optionally capped by backfill_policy_max_partitions_per_run). Unset: "
+            "Dagster's default (one run per partition)."
+        ),
+    )
+    backfill_policy_max_partitions_per_run: Optional[int] = Field(
+        default=None,
+        description="For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run).",
+    )
     retry_policy_max_retries: Optional[int] = Field(default=None, description="Max retries on THIS trigger asset's own step if it fails. Defines a RetryPolicy -- re-triggers the downstream job again on retry (dagster.execute_job has no built-in retry of its own).")
     retry_policy_delay_seconds: Optional[int] = Field(default=None, description="Seconds between retries (default 1).")
     retry_policy_backoff: Optional[str] = Field(
@@ -327,6 +545,20 @@ class TriggerJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         component = self
+        partitions_def = _build_partitions_def(
+            component.partition_type, component.partition_start, component.partition_values,
+            component.dynamic_partition_name, component.partition_dimensions,
+            cron_schedule=component.partition_cron_schedule,
+            cron_fmt=component.partition_cron_fmt or "%Y-%m-%d",
+            end_offset=component.partition_end_offset, timezone=component.partition_timezone,
+        )
+        backfill_policy = None
+        if partitions_def is not None and component.backfill_policy == "single_run":
+            backfill_policy = dg.BackfillPolicy.single_run()
+        elif partitions_def is not None and component.backfill_policy == "multi_run":
+            backfill_policy = dg.BackfillPolicy.multi_run(
+                max_partitions_per_run=component.backfill_policy_max_partitions_per_run or 1
+            )
         deps_keys = [dg.AssetKey(d.split("/")) for d in (component.deps or [])]
 
         _retry_policy = None
@@ -354,6 +586,8 @@ class TriggerJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             kinds=set(component.kinds) if component.kinds else None,
             retry_policy=_retry_policy,
             pool=component.pool,
+            partitions_def=partitions_def,
+            backfill_policy=backfill_policy,
         )
         def _trigger(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
             from dagster._core.definitions.reconstruct import build_reconstructable_job

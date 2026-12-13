@@ -6,7 +6,7 @@ DataFrame. Supports query DSL, multi-match text search, and field filtering.
 
 import os
 from dataclasses import dataclass
-from typing import Any, Dict, List, Literal, Optional, Union
+from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 import pandas as pd
 from dagster import (
     AssetExecutionContext,
@@ -45,12 +45,42 @@ def _coerce_offset_value(value):
 # END offset-value coercion
 
 
+def _offset_text_as_written(context, value):
+    """initial_offset exactly as written in YAML. Dagster renders string fields as Jinja
+    native templates, which parse literals: "5e0123450000000000000000" (an ObjectId hex)
+    would become float inf, "1e3" would become 1000.0. Only a value that contains a
+    {{ }} template is rendered; numbers from unquoted YAML become their text."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return str(value)
+    if isinstance(value, str) and "{{" in value:
+        value = context.resolve_value(value)
+        return None if value is None else str(value)
+    return value
+
+
+def _offset_text_resolver():
+    from dagster.components import Resolver
+    return Resolver(_offset_text_as_written, model_field_type=Optional[Union[str, int, float]],
+                    inject_before_resolve=False)
+
+
+_OFFSET_TEXT_RESOLVER = _offset_text_resolver()
+
+
 def _es_typed_offset(value, offset_type):
     """The offset as offset_field's type: auto = number-looking text becomes a number."""
     if value is None or value == "":
         return None
     if offset_type == "auto":
-        return _coerce_offset_value(value)
+        v = _coerce_offset_value(value)
+        # "5e0123450000000000000000" (an ObjectId hex) parses as float inf: keep such text as text.
+        if isinstance(v, float) and (v != v or v in (float("inf"), float("-inf"))):
+            return value
+        return v
     if offset_type == "number":
         v = _coerce_offset_value(str(value).strip())
         if isinstance(v, str):
@@ -393,7 +423,7 @@ class ElasticsearchReaderComponent(Component, Model, Resolvable):
             "silently share one offset across every partition."
         ),
     )
-    initial_offset: Optional[str] = Field(
+    initial_offset: Annotated[Optional[str], _OFFSET_TEXT_RESOLVER] = Field(
         default=None,
         description=(
             "Starting value for offset_field on the FIRST run (or a manual backfill) "

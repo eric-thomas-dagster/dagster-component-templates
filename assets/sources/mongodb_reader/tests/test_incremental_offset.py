@@ -173,3 +173,28 @@ def test_offset_type_objectid_from_iso_date(mod, fake):
                      initial_offset="2026-01-03T00:00:00Z").build_defs(None).assets[0]
     m = dg.materialize([src]).asset_materializations_for_node("from_mongo")[0].metadata
     assert m["dagster/row_count"].value == 2  # the docs of Jan 3 and Jan 4
+
+
+@pytest.mark.parametrize("raw,want", [
+    ("0", "0"),                                                  # unquoted YAML number
+    ("1.5", "1.5"),
+    ('"5e0123450000000000000000"', "5e0123450000000000000000"),  # ObjectId hex: a float literal to Jinja
+    ('"0012"', "0012"),
+    ("'2026-01-01T00:00:00Z'", "2026-01-01T00:00:00Z"),
+])
+def test_initial_offset_loads_from_yaml_as_written(mod, raw, want):
+    c = mod.MongodbReaderComponent.resolve_from_yaml(
+        f"asset_name: a\ndatabase: d\ncollection: c\noffset_field: f\ninitial_offset: {raw}\n")
+    assert c.initial_offset == want
+
+
+def test_initial_offset_template_still_renders(mod, monkeypatch):
+    monkeypatch.setenv("START_AT", "42")
+    c = mod.MongodbReaderComponent.resolve_from_yaml(
+        "asset_name: a\ndatabase: d\ncollection: c\noffset_field: f\ninitial_offset: \"{{ env.START_AT }}\"\n")
+    assert c.initial_offset == "42"
+
+
+def test_auto_offset_keeps_an_objectid_hex_as_text(mod):
+    assert mod._typed_offset("5e0123450000000000000000", "auto") == "5e0123450000000000000000"
+    assert mod._typed_offset("7", "auto") == 7

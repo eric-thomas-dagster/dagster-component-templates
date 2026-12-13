@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import dagster as dg
-from pydantic import Field
+from pydantic import Field, field_validator
 
 PLACEHOLDER = re.compile(r"\{(python|repo|skill|input|input_url|work|run_id)\}")
 KEEP_ENV = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "TEMP", "TMP", "SYSTEMROOT", "COMSPEC", "PATHEXT", "UV_CACHE_DIR",
@@ -123,6 +123,12 @@ class SkillRunComponent(dg.Component, dg.Model, dg.Resolvable):
     group_name: Optional[str] = Field(default=None, description="Asset group.")
     description: Optional[str] = Field(default=None, description="Asset description.")
     owners: Optional[List[str]] = Field(default=None, description="Asset owners.")
+
+    @field_validator("python_version", mode="before")
+    @classmethod
+    def _version_as_text(cls, v):
+        # YAML (and dg's template pass) reads 3.12 as a number; 3.10 would become 3.1.
+        return str(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else v
 
     # --- helpers ---------------------------------------------------------------------------------------------------
 

@@ -154,3 +154,7 @@ def test_url_passed_through_when_not_fetched(mod, setup):
     md = res.asset_materializations_for_node("demo_tool")[0].metadata
     assert md["report"].value == {"url_arg": "https://www.youtube.com/watch?v=abc", "url_env": "https://www.youtube.com/watch?v=abc"}
     assert md["input"].value == {"kind": "url_passed", "url": "https://www.youtube.com/watch?v=abc"}
+
+
+def test_python_version_number_from_yaml(mod):
+    assert _component(mod, python_version=3.12).python_version == "3.12"

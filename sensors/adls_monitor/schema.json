@@ -122,6 +122,32 @@
       "label": "Target Op Name",
       "description": "When the target job materializes a single config-aware op/asset, set this to the op's name (e.g. the asset name from adls_to_database_asset). The sensor will emit run_config nested under `ops.<target_op_name>.config.{container_name, blob_name, blob_size}` so the asset's Config picks up the values directly. When None, the legacy generic shape (`ops.config.<keys>`) is emitted.",
       "required": false
+    },
+    "run_config_template": {
+      "type": "object",
+      "label": "Run Config Template",
+      "description": "Run config to send with each run instead of the built-in shape. Strings may use {file_name}, {file_path} (path inside the container), {directory} (the file's folder), {container}, {storage_account}, {size}, {last_modified} and {event} (created or deleted). A string that is exactly one placeholder keeps the value's type (e.g. size stays an int). Example: {ops: {load: {config: {path: '{file_path}', folder: '{directory}'}}}}. Unset (default): the existing run config (target_op_name shape or the generic shape).",
+      "required": false,
+      "default": null
+    },
+    "ignore_empty_files": {
+      "type": "boolean",
+      "label": "Ignore Empty Files",
+      "description": "Skip files of 0 bytes (e.g. a placeholder written before the upload, or a _SUCCESS marker). A skipped file is picked up later once it is rewritten with content, since that changes its last_modified. Default false.",
+      "required": false,
+      "default": false
+    },
+    "event_mode": {
+      "type": "string",
+      "enum": [
+        "created",
+        "deleted",
+        "both"
+      ],
+      "label": "Event Mode",
+      "description": "Which file events start runs: 'created' (default: new or modified files, as before), 'deleted' (matching files that disappeared since the previous listing), or 'both'. Deleted detection keeps every matching path in the cursor; the first tick only records a baseline. Deleted events need partition_mode run_config; their generic run config carries event: deleted and the last size/last_modified seen.",
+      "required": false,
+      "default": "created"
     }
   },
   "tags": [

@@ -1,0 +1,19 @@
+type: dagster_community_components.EventGridSensorComponent
+attributes:
+  sensor_name: blob_created_events
+  job_name: ingest_blob_job
+  source: storage_queue
+  storage_account_name: mystorage
+  queue_name: eventgrid-blob-events
+  event_types:
+    - Microsoft.Storage.BlobCreated
+  subject_begins_with: /blobServices/default/containers/landing/blobs/
+  subject_ends_with: .csv
+  run_config_template:
+    ops:
+      ingest:
+        config:
+          url: "{data.url}"
+          file_name: "{file_name}"
+          size: "{data.contentLength}"
+  minimum_interval_seconds: 30

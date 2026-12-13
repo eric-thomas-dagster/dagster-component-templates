@@ -1,0 +1,167 @@
+{
+  "component_type": "dagster_community_components.EventGridSensorComponent",
+  "name": "Azure Event Grid Sensor",
+  "description": "Start runs from Azure Event Grid events delivered to an Azure Storage Queue or Service Bus queue/topic subscription, filtered on event type and subject, with a run config built from each event.",
+  "category": "sensor",
+  "icon": "si:microsoftazure",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "RunRequest",
+      "description": "Sensor run requests"
+    }
+  },
+  "attributes": {
+    "sensor_name": {
+      "type": "string",
+      "label": "Sensor Name",
+      "description": "Unique name for this sensor",
+      "required": true
+    },
+    "job_name": {
+      "type": "string",
+      "label": "Job Name",
+      "description": "Name of the job to run for each matching event",
+      "required": true
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "storage_queue",
+        "service_bus"
+      ],
+      "label": "Source",
+      "description": "Where the Event Grid subscription delivers events: 'storage_queue' (an Azure Storage Queue endpoint) or 'service_bus' (a Service Bus queue, or a topic + subscription).",
+      "required": false,
+      "default": "storage_queue"
+    },
+    "queue_name": {
+      "type": "string",
+      "label": "Queue Name",
+      "description": "Storage Queue name (source storage_queue), or Service Bus queue name (source service_bus; or use topic_name + subscription_name).",
+      "required": false,
+      "default": null
+    },
+    "storage_account_name": {
+      "type": "string",
+      "label": "Storage Account Name",
+      "description": "Storage account name, for source storage_queue with DefaultAzureCredential (https://<account>.queue.core.windows.net). Not needed with connection_string_env_var.",
+      "required": false,
+      "default": null
+    },
+    "fully_qualified_namespace": {
+      "type": "string",
+      "label": "Fully Qualified Namespace",
+      "description": "Service Bus namespace host (e.g. 'mynamespace.servicebus.windows.net'), for source service_bus with DefaultAzureCredential.",
+      "required": false,
+      "default": null
+    },
+    "topic_name": {
+      "type": "string",
+      "label": "Topic Name",
+      "description": "Service Bus topic (source service_bus); needs subscription_name.",
+      "required": false,
+      "default": null
+    },
+    "subscription_name": {
+      "type": "string",
+      "label": "Subscription Name",
+      "description": "Service Bus topic subscription (with topic_name).",
+      "required": false,
+      "default": null
+    },
+    "connection_string_env_var": {
+      "type": "string",
+      "label": "Connection String Env Var",
+      "description": "Environment variable holding the Storage account or Service Bus connection string. Unset: DefaultAzureCredential (managed identity, AZURE_* env vars, az login).",
+      "required": false,
+      "default": null
+    },
+    "event_types": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Event Types",
+      "description": "Only events whose type matches one of these (glob patterns allowed, e.g. 'Microsoft.Storage.Blob*'). Unset: every type.",
+      "required": false,
+      "default": null
+    },
+    "subject_begins_with": {
+      "type": "string",
+      "label": "Subject Begins With",
+      "description": "Only events whose subject starts with this, e.g. '/blobServices/default/containers/landing/blobs/'.",
+      "required": false,
+      "default": null
+    },
+    "subject_ends_with": {
+      "type": "string",
+      "label": "Subject Ends With",
+      "description": "Only events whose subject ends with this, e.g. '.csv'.",
+      "required": false,
+      "default": null
+    },
+    "subject_pattern": {
+      "type": "string",
+      "label": "Subject Pattern",
+      "description": "Only events whose subject matches this regular expression (re.search).",
+      "required": false,
+      "default": null
+    },
+    "run_config_template": {
+      "type": "object",
+      "label": "Run Config Template",
+      "description": "Run config for each run. Strings may use {id}, {event_type}, {subject}, {event_time}, {topic}, {data_version}, {data} (the whole data object), {data.<path>} (e.g. {data.url}, {data.contentLength}) and, for Blob Storage events, {container}, {blob_path} and {file_name}. A string that is exactly one placeholder keeps the value's type. Unset: the event under ops.<target_op_name>.config, or ops.config when target_op_name is unset.",
+      "required": false,
+      "default": null
+    },
+    "target_op_name": {
+      "type": "string",
+      "label": "Target Op Name",
+      "description": "Op/asset name to nest the default run config under (ops.<target_op_name>.config). Ignored when run_config_template is set.",
+      "required": false,
+      "default": null
+    },
+    "delete_unmatched": {
+      "type": "boolean",
+      "label": "Delete Unmatched",
+      "description": "Remove messages whose events all fail the filters (default true), so they are not received again every tick. False leaves them for another consumer (they reappear after the visibility timeout / lock expires).",
+      "required": false,
+      "default": true
+    },
+    "max_messages_per_poll": {
+      "type": "integer",
+      "label": "Max Messages Per Poll",
+      "description": "Most queue messages to receive per tick.",
+      "required": false,
+      "default": 32
+    },
+    "visibility_timeout_seconds": {
+      "type": "integer",
+      "label": "Visibility Timeout Seconds",
+      "description": "Storage Queue only: seconds a received message stays hidden before it can be received again if not deleted.",
+      "required": false,
+      "default": 300
+    },
+    "minimum_interval_seconds": {
+      "type": "integer",
+      "label": "Minimum Interval Seconds",
+      "description": "Minimum time (in seconds) between sensor evaluations",
+      "required": false,
+      "default": 30
+    },
+    "default_status": {
+      "type": "string",
+      "label": "Default Status",
+      "description": "Default status of the sensor (running or stopped)",
+      "required": false,
+      "default": "running"
+    }
+  },
+  "tags": [
+    "sensor",
+    "azure",
+    "event grid",
+    "storage queue",
+    "servicebus"
+  ]
+}

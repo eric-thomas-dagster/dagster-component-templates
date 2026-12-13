@@ -416,6 +416,35 @@ class RestApiIngestionComponent(Component, Model, Resolvable):
             "back to SQLAlchemy `to_sql` for postgres / snowflake / bigquery "
             "/ mysql / mssql / …. `resource_key` must be declared on the "
             "Definitions the component is loaded into."
+            " `kind: file` writes the batch to a file instead: `path` (local "
+            "path or fsspec URL such as s3://bucket/x.jsonl; `{partition_key}` "
+            "is substituted), `format: jsonl|json|csv|parquet` (default from "
+            "the extension, else jsonl), `if_exists: replace|append` (default "
+            "`replace`; append for jsonl/csv), `header` (csv, default true). "
+            "With output_format=json only `kind: file` sinks run."
+        ),
+    )
+
+    # ─── Pagination ────────────────────────────────────────────────────────
+    pagination: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Follow a paginated API and combine every page's records into one "
+            "batch. Unset (default) = one request, as before. Pick ONE way to "
+            "find the next page: `next_url_path` (dotted path in the JSON body "
+            "to the next page's URL, e.g. `next` or `links.next`; relative URLs "
+            "resolve against the current one), `next_url_header` (response "
+            "header holding the next URL; `Link` is parsed for rel=\"next\"), "
+            "`cursor_path` + `cursor_param` (token from the body sent back as a "
+            "query parameter), `offset_param` (query-param offset advanced by "
+            "the records received; optional `start_offset`, default 0) or "
+            "`page_param` (page number; optional `start_page`, default 1). "
+            "Optional for all: `limit_param` + `page_size` (send a page size; "
+            "a short page then ends offset/page pagination), `has_more_path` "
+            "(dotted path to a boolean; falsy stops), `stop_on_empty` (default "
+            "true: a page with no records stops), `max_pages` (default 1000). "
+            "Records per page are taken after `json_path` / `response_path` / "
+            "`column_map`. Not supported with output_format text/html."
         ),
     )
 
@@ -423,6 +452,11 @@ class RestApiIngestionComponent(Component, Model, Resolvable):
     @classmethod
     def _coerce_field_shapes(cls, data):
         return coerce_field_shapes(data, lists=('owners', 'kinds', 'deps'), csv=(), tags=('asset_tags',))
+
+    @model_validator(mode="after")
+    def _validate_pagination(self):
+        _validate_pagination_config(self.pagination, self.output_format)
+        return self
 
     @classmethod
     def get_form_config(cls):
@@ -492,6 +526,7 @@ class RestApiIngestionComponent(Component, Model, Resolvable):
         endpoints = self.endpoints
         sinks = self.sinks or []
         partition_static_dim = self.partition_static_dim
+        pagination = self.pagination or None
 
         # Compute required_resource_keys from sinks — Dagster wires only what
         # we declare, so this must reflect every `resource_key` we call into.
@@ -602,6 +637,8 @@ group_name=group_name,
 
             if _column_lineage_md:
                 context.add_output_metadata(_column_lineage_md)
+            _pages_seen: List[int] = []
+
             def _run_api_call(ctx):
                 # These start bound to the top-level fields but may be overridden
                 # by per-partition endpoint dispatch below.
@@ -787,81 +824,121 @@ group_name=group_name,
                 elif _auth_type == "bearer" and _auth_token:
                     headers["Authorization"] = f"Bearer {_auth_token}"
 
-                # Make API request
-                ctx.log.info(f"Fetching data from {_resolved_url}")
-                ctx.log.info(f"Method: {_method}")
+                # Pagination state (one pass through the loop when unset).
+                _pg = pagination or {}
+                _page_url = _resolved_url
+                _page_params = dict(params)
+                if _pg.get("limit_param") and _pg.get("page_size"):
+                    _page_params[_pg["limit_param"]] = _pg["page_size"]
+                if _pg.get("offset_param"):
+                    _pg_offset = int(_pg.get("start_offset", 0) or 0)
+                    _page_params[_pg["offset_param"]] = _pg_offset
+                if _pg.get("page_param"):
+                    _pg_page = int(_pg.get("start_page", 1) if _pg.get("start_page") is not None else 1)
+                    _page_params[_pg["page_param"]] = _pg_page
+                _pg_records: List[Any] = []
+                _pg_count = 0
+                _pg_max = int(_pg.get("max_pages") or 1000)
+                while True:
+                    # Make API request
+                    ctx.log.info(f"Fetching data from {_page_url}")
+                    ctx.log.info(f"Method: {_method}")
 
-                try:
-                    response = requests.request(
-                        method=_method,
-                        url=_resolved_url,
-                        headers=headers if headers else None,
-                        params=params if params else None,
-                        json=body if body else None,
-                        auth=auth,
-                        timeout=_timeout,
-                        verify=verify_ssl,
-                    )
-                    response.raise_for_status()
-                except requests.exceptions.RequestException as e:
-                    ctx.log.error(f"API request failed: {e}")
-                    raise
-
-                # Parse response. For text/html output we always want raw text;
-                # otherwise try JSON first and fall back to text.
-                if output_format in ("text", "html"):
-                    data = response.text
-                else:
                     try:
-                        data = response.json()
-                    except json.JSONDecodeError:
-                        ctx.log.warning("Response is not JSON, returning raw text")
-                        data = response.text
-
-                ctx.log.info(f"Successfully fetched data (status: {response.status_code})")
-
-                # Extract data using JSON path if provided
-                if json_path and isinstance(data, dict):
-                    parts = json_path.split('.')
-                    for part in parts:
-                        if isinstance(data, dict) and part in data:
-                            data = data[part]
-                        else:
-                            ctx.log.warning(f"JSON path '{json_path}' not found in response")
-                            break
-
-                # JMESPath response reshaping — `response_path` selects the array,
-                # `column_map` extracts named columns per element. Together they
-                # normalize a nested / heterogeneous response into a tabular batch
-                # with a known schema. Lazy-import jmespath (optional dep).
-                if _response_path or _column_map:
-                    try:
-                        import jmespath
-                    except ImportError as e:
-                        raise ImportError(
-                            "response_path / column_map require jmespath. "
-                            "Install with: pip install jmespath"
-                        ) from e
-                    _rp = (_response_path or "").lstrip("$.").lstrip(".")
-                    array = jmespath.search(_rp, data) if _rp else data
-                    if array is None:
-                        ctx.log.warning(
-                            f"response_path {_response_path!r} matched nothing; "
-                            f"emitting empty batch"
+                        response = requests.request(
+                            method=_method,
+                            url=_page_url,
+                            headers=headers if headers else None,
+                            params=_page_params if _page_params else None,
+                            json=body if body else None,
+                            auth=auth,
+                            timeout=_timeout,
+                            verify=verify_ssl,
                         )
-                        array = []
-                    elif not isinstance(array, list):
-                        # Wrap a single object as a 1-element list so column_map
-                        # still applies uniformly.
-                        array = [array]
-                    if _column_map:
-                        rows = [
-                            {col: jmespath.search(expr, item) for col, expr in _column_map.items()}
-                            for item in array
-                        ]
-                        data = rows
+                        response.raise_for_status()
+                    except requests.exceptions.RequestException as e:
+                        ctx.log.error(f"API request failed: {e}")
+                        raise
+
+                    # Parse response. For text/html output we always want raw text;
+                    # otherwise try JSON first and fall back to text.
+                    if output_format in ("text", "html"):
+                        data = response.text
                     else:
-                        data = array
+                        try:
+                            data = response.json()
+                        except json.JSONDecodeError:
+                            ctx.log.warning("Response is not JSON, returning raw text")
+                            data = response.text
+
+                    ctx.log.info(f"Successfully fetched data (status: {response.status_code})")
+
+                    _raw_body = data
+                    # Extract data using JSON path if provided
+                    if json_path and isinstance(data, dict):
+                        parts = json_path.split('.')
+                        for part in parts:
+                            if isinstance(data, dict) and part in data:
+                                data = data[part]
+                            else:
+                                ctx.log.warning(f"JSON path '{json_path}' not found in response")
+                                break
+
+                    # JMESPath response reshaping — `response_path` selects the array,
+                    # `column_map` extracts named columns per element. Together they
+                    # normalize a nested / heterogeneous response into a tabular batch
+                    # with a known schema. Lazy-import jmespath (optional dep).
+                    if _response_path or _column_map:
+                        try:
+                            import jmespath
+                        except ImportError as e:
+                            raise ImportError(
+                                "response_path / column_map require jmespath. "
+                                "Install with: pip install jmespath"
+                            ) from e
+                        _rp = (_response_path or "").lstrip("$.").lstrip(".")
+                        array = jmespath.search(_rp, data) if _rp else data
+                        if array is None:
+                            ctx.log.warning(
+                                f"response_path {_response_path!r} matched nothing; "
+                                f"emitting empty batch"
+                            )
+                            array = []
+                        elif not isinstance(array, list):
+                            # Wrap a single object as a 1-element list so column_map
+                            # still applies uniformly.
+                            array = [array]
+                        if _column_map:
+                            rows = [
+                                {col: jmespath.search(expr, item) for col, expr in _column_map.items()}
+                                for item in array
+                            ]
+                            data = rows
+                        else:
+                            data = array
+
+                    if not pagination:
+                        break
+                    _pg_count += 1
+                    _page_records = data if isinstance(data, list) else ([] if data is None else [data])
+                    _pg_records.extend(_page_records)
+                    _next = _next_page(
+                        _pg, _raw_body, response, _page_url, _page_params, len(_page_records)
+                    )
+                    if _next is None:
+                        break
+                    if _pg_count >= _pg_max:
+                        ctx.log.warning(
+                            f"pagination: stopped at max_pages={_pg_max}; more pages may exist"
+                        )
+                        break
+                    _page_url, _page_params = _next
+                if pagination:
+                    data = _pg_records
+                    ctx.log.info(
+                        f"pagination: {_pg_count} page(s), {len(_pg_records)} record(s)"
+                    )
+                    _pages_seen.append(_pg_count)
 
                 # Format output
                 # Two valid dict shapes coming from APIs:
@@ -952,6 +1029,8 @@ group_name=group_name,
                 "method": _method,
                 "status_code": response.status_code,
             }
+            if _pages_seen:
+                metadata["pages"] = sum(_pages_seen)
 
             if output_format in ["dataframe", "csv", "parquet"]:
                 if output_format == "dataframe":
@@ -971,15 +1050,41 @@ group_name=group_name,
             # Auto-detects DuckDB `.register()` fast path; falls back to
             # SQLAlchemy `to_sql`. Supports `mode: upsert_on_match` for
             # partition-rewrite idempotency (DELETE + INSERT in a tx).
-            if sinks and output_format in ("dataframe", "csv", "parquet"):
+            _json_file_sinks = output_format == "json" and any(
+                (s.get("kind") or "table").lower() == "file" for s in sinks
+            )
+            if _json_file_sinks:
+                # json output: only `kind: file` sinks run (table sinks are ignored
+                # for json output, as they always were).
+                if isinstance(result, list):
+                    df = pd.DataFrame(result)
+                elif isinstance(result, dict):
+                    df = pd.DataFrame([result])
+                else:
+                    raise ValueError(
+                        "rest_api_ingestion file sink: output_format=json needs a list "
+                        f"or object of records (got {type(result).__name__})"
+                    )
+            if sinks and (output_format in ("dataframe", "csv", "parquet") or _json_file_sinks):
                 from contextlib import nullcontext
                 # We already have `df` above for these output formats.
                 sink_df = df.copy()  # avoid mutating the asset's return value
                 for sink in sinks:
                     kind = (sink.get("kind") or "table").lower()
+                    if kind == "file":
+                        _fpath, _ffmt = _write_file_sink(
+                            sink, sink_df,
+                            str(context.partition_key) if context.has_partition_key else "",
+                        )
+                        metadata[f"sink/{_fpath}/rows"] = len(sink_df)
+                        metadata[f"sink/{_fpath}/format"] = _ffmt
+                        context.log.info(f"sink → {_fpath} ({_ffmt}, {len(sink_df)} rows)")
+                        continue
+                    if output_format == "json":
+                        continue
                     if kind != "table":
                         raise ValueError(
-                            f"rest_api_ingestion sinks: only kind=table is supported "
+                            f"rest_api_ingestion sinks: kind must be table or file "
                             f"(got {kind!r})"
                         )
                     sink_resource_key = sink.get("resource_key")
@@ -1159,6 +1264,160 @@ group_name=group_name,
                 return result
 
         return Definitions(assets=[rest_api_asset])
+
+
+_PAGINATION_KEYS = {
+    "next_url_path", "next_url_header", "cursor_path", "cursor_param",
+    "offset_param", "start_offset", "page_param", "start_page",
+    "limit_param", "page_size", "has_more_path", "stop_on_empty", "max_pages",
+}
+_PAGINATION_MODES = ("next_url_path", "next_url_header", "cursor_path", "offset_param", "page_param")
+
+
+def _validate_pagination_config(pg, output_format=None):
+    """Reject unknown keys / ambiguous modes in `pagination` at load time."""
+    if pg is None:
+        return
+    if not isinstance(pg, dict):
+        raise ValueError("pagination must be a mapping")
+    unknown = sorted(set(pg) - _PAGINATION_KEYS)
+    if unknown:
+        raise ValueError(
+            f"pagination: unknown key(s) {unknown}; allowed: {sorted(_PAGINATION_KEYS)}"
+        )
+    modes = [m for m in _PAGINATION_MODES if pg.get(m)]
+    if len(modes) != 1:
+        raise ValueError(
+            "pagination: set exactly one of next_url_path, next_url_header, "
+            f"cursor_path (+ cursor_param), offset_param, page_param (got {modes or 'none'})"
+        )
+    if pg.get("cursor_path") and not pg.get("cursor_param"):
+        raise ValueError("pagination: cursor_path needs cursor_param")
+    for k in ("page_size", "max_pages"):
+        if pg.get(k) is not None and int(pg[k]) < 1:
+            raise ValueError(f"pagination: {k} must be >= 1")
+    if output_format in ("text", "html"):
+        raise ValueError("pagination is not supported with output_format text/html")
+
+
+def _dig(obj, dotted):
+    """Follow a dotted path (`links.next`, `items.0.id`) through dicts/lists; None if absent."""
+    cur = obj
+    for part in str(dotted).split("."):
+        if isinstance(cur, dict):
+            cur = cur.get(part)
+        elif isinstance(cur, list) and part.lstrip("-").isdigit():
+            try:
+                cur = cur[int(part)]
+            except IndexError:
+                return None
+        else:
+            return None
+        if cur is None:
+            return None
+    return cur
+
+
+def _link_header_next(value):
+    """The rel="next" URL of an RFC 8288 Link header, or None."""
+    for part in str(value or "").split(","):
+        bits = part.split(";")
+        url = bits[0].strip()
+        if url.startswith("<") and url.endswith(">"):
+            for b in bits[1:]:
+                k, _, v = b.strip().partition("=")
+                if k.strip().lower() == "rel" and "next" in v.strip().strip('"').lower().split():
+                    return url[1:-1]
+    return None
+
+
+def _next_page(pg, body, response, url, params, n_records):
+    """(next_url, next_params) for the next request, or None when pagination ends."""
+    from urllib.parse import urljoin
+
+    if pg.get("stop_on_empty", True) and n_records == 0:
+        return None
+    if pg.get("has_more_path") and not _dig(body, pg["has_more_path"]):
+        return None
+    if pg.get("next_url_path") or pg.get("next_url_header"):
+        if pg.get("next_url_path"):
+            nxt = _dig(body, pg["next_url_path"]) if isinstance(body, (dict, list)) else None
+        else:
+            hname = pg["next_url_header"]
+            raw = response.headers.get(hname)
+            nxt = _link_header_next(raw) if hname.lower() == "link" else raw
+        if not nxt or not isinstance(nxt, str):
+            return None
+        # The next URL carries its own query string: don't resend the first page's params.
+        return urljoin(url, nxt), {}
+    page_size = pg.get("page_size")
+    if pg.get("cursor_path"):
+        cur = _dig(body, pg["cursor_path"]) if isinstance(body, (dict, list)) else None
+        if cur in (None, ""):
+            return None
+        return url, {**params, pg["cursor_param"]: cur}
+    if page_size and n_records < int(page_size):
+        return None
+    if pg.get("offset_param"):
+        key = pg["offset_param"]
+        return url, {**params, key: int(params.get(key, 0)) + (n_records or int(page_size or 0))}
+    key = pg["page_param"]
+    return url, {**params, key: int(params.get(key, 1)) + 1}
+
+
+def _write_file_sink(sink, df, partition_key=""):
+    """Write the batch for a `kind: file` sink. Returns (path, format)."""
+    path = sink.get("path")
+    if not path:
+        raise ValueError("sink kind=file requires 'path'")
+    path = str(path).replace("{partition_key}", partition_key or "")
+    fmt = (sink.get("format") or "").lower()
+    if not fmt:
+        ext = path.rsplit(".", 1)[-1].lower() if "." in path.rsplit("/", 1)[-1] else ""
+        fmt = {"jsonl": "jsonl", "ndjson": "jsonl", "json": "json", "csv": "csv",
+               "parquet": "parquet", "pq": "parquet"}.get(ext, "jsonl")
+    if fmt not in ("jsonl", "json", "csv", "parquet"):
+        raise ValueError(f"sink kind=file: format must be jsonl, json, csv or parquet (got {fmt!r})")
+    if_exists = (sink.get("if_exists") or "replace").lower()
+    if if_exists not in ("replace", "append"):
+        raise ValueError("sink kind=file: if_exists must be replace or append")
+    if if_exists == "append" and fmt not in ("jsonl", "csv"):
+        raise ValueError("sink kind=file: if_exists=append works with jsonl and csv only")
+    if fmt == "jsonl":
+        payload = df.to_json(orient="records", lines=True, date_format="iso")
+        if payload and not payload.endswith("\n"):
+            payload += "\n"
+        data = payload.encode("utf-8")
+    elif fmt == "json":
+        data = df.to_json(orient="records", date_format="iso").encode("utf-8")
+    elif fmt == "csv":
+        data = None
+    else:
+        buf = BytesIO()
+        df.to_parquet(buf, index=False)
+        data = buf.getvalue()
+
+    if "://" in path and not path.startswith("file://"):
+        try:
+            import fsspec
+        except ImportError as e:
+            raise ImportError(f"sink kind=file path {path!r} needs fsspec: pip install fsspec") from e
+        opener = lambda mode: fsspec.open(path, mode)  # noqa: E731
+        exists = fsspec.core.url_to_fs(path)[0].exists(path)
+    else:
+        local = path[len("file://"):] if path.startswith("file://") else path
+        parent = os.path.dirname(local)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        opener = lambda mode: open(local, mode)  # noqa: E731
+        exists = os.path.exists(local)
+    mode = "ab" if if_exists == "append" else "wb"
+    if fmt == "csv":
+        header = sink.get("header", True) and not (if_exists == "append" and exists)
+        data = df.to_csv(index=False, header=header).encode("utf-8")
+    with opener(mode) as f:
+        f.write(data)
+    return path, fmt
 
 
 # BEGIN freshness-policy compat (inlined per component; keep copies identical, see tests/test_freshness_policy_compat.py)

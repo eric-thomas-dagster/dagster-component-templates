@@ -15,7 +15,7 @@ still unseeable in principle.
 import json
 import re
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Dict, Literal, Optional
 
 from dagster import (
     Component,
@@ -69,11 +69,56 @@ def _parse_cursor(cursor_raw):
     return wm, set()
 
 
-def _serialize_cursor(watermark, seen_at_watermark):
-    return json.dumps({
+def _serialize_cursor(watermark, seen_at_watermark, known=None):
+    obj = {
         "watermark": watermark.isoformat(),
         "seen_at_watermark": sorted(seen_at_watermark),
-    })
+    }
+    if known is not None:
+        # event_mode deleted/both: every matching file seen on the last listing
+        # ({path: {"last_modified": iso, "size": n}}), to spot deletions.
+        obj["known"] = known
+    return json.dumps(obj)
+
+
+def _parse_known(cursor_raw):
+    """The `known` file map stored by event_mode deleted/both, or None (no baseline yet)."""
+    if not cursor_raw:
+        return None
+    try:
+        obj = json.loads(cursor_raw)
+    except (json.JSONDecodeError, TypeError, ValueError):
+        return None
+    if isinstance(obj, dict) and isinstance(obj.get("known"), dict):
+        return obj["known"]
+    return None
+
+
+_TEMPLATE_PLACEHOLDERS = (
+    "file_path", "file_name", "directory", "container", "storage_account",
+    "size", "last_modified", "event",
+)
+
+
+def _render_run_config_template(template, values):
+    """Substitute {file_name}, {file_path}, {directory}, ... in every string of the template.
+
+    A string that is exactly one placeholder (e.g. "{size}") takes the value with its
+    type (an int for size); otherwise placeholders are replaced as text. Other braces
+    are left alone."""
+    if isinstance(template, dict):
+        return {k: _render_run_config_template(v, values) for k, v in template.items()}
+    if isinstance(template, list):
+        return [_render_run_config_template(v, values) for v in template]
+    if isinstance(template, str):
+        for name in _TEMPLATE_PLACEHOLDERS:
+            if template == "{" + name + "}":
+                return values.get(name)
+        out = template
+        for name in _TEMPLATE_PLACEHOLDERS:
+            out = out.replace("{" + name + "}", str(values.get(name, "")))
+        return out
+    return template
 
 
 class ADLSMonitorSensorComponent(Component, Model, Resolvable):
@@ -195,6 +240,40 @@ class ADLSMonitorSensorComponent(Component, Model, Resolvable):
         ),
     )
 
+    run_config_template: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Run config to send with each run instead of the built-in shape. Strings may "
+            "use {file_name}, {file_path} (path inside the container), {directory} (the "
+            "file's folder), {container}, {storage_account}, {size}, {last_modified} and "
+            "{event} (created or deleted). A string that is exactly one placeholder keeps "
+            "the value's type (e.g. size stays an int). Example: {ops: {load: {config: "
+            "{path: '{file_path}', folder: '{directory}'}}}}. Unset (default): the "
+            "existing run config (target_op_name shape or the generic shape)."
+        ),
+    )
+
+    ignore_empty_files: bool = Field(
+        default=False,
+        description=(
+            "Skip files of 0 bytes (e.g. a placeholder written before the upload, or a "
+            "_SUCCESS marker). A skipped file is picked up later once it is rewritten "
+            "with content, since that changes its last_modified. Default false."
+        ),
+    )
+
+    event_mode: Literal["created", "deleted", "both"] = Field(
+        default="created",
+        description=(
+            "Which file events start runs: 'created' (default: new or modified files, as "
+            "before), 'deleted' (matching files that disappeared since the previous "
+            "listing), or 'both'. Deleted detection keeps every matching path in the "
+            "cursor; the first tick only records a baseline. Deleted events need "
+            "partition_mode run_config; their generic run config carries event: deleted "
+            "and the last size/last_modified seen."
+        ),
+    )
+
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
@@ -216,6 +295,16 @@ class ADLSMonitorSensorComponent(Component, Model, Resolvable):
         partition_mode = (self.partition_mode or "run_config").lower()
         dynamic_partitions_name = self.dynamic_partitions_name
         partition_key_template = self.partition_key_template or "{file_path}"
+        run_config_template = self.run_config_template
+        ignore_empty_files = self.ignore_empty_files
+        event_mode = self.event_mode or "created"
+        track_created = event_mode in ("created", "both")
+        track_deleted = event_mode in ("deleted", "both")
+        if track_deleted and partition_mode != "run_config":
+            raise ValueError(
+                f"event_mode={event_mode!r} needs partition_mode='run_config' "
+                f"(a deleted file has no partition to run)"
+            )
         if partition_mode not in ("run_config", "dynamic_partition", "both"):
             raise ValueError(
                 f"partition_mode must be 'run_config' | 'dynamic_partition' | "
@@ -256,6 +345,8 @@ class ADLSMonitorSensorComponent(Component, Model, Resolvable):
             # Cursor: a time watermark PLUS the file paths already seen at that
             # exact timestamp (see _parse_cursor's docstring for why).
             last_processed_time, seen_at_watermark = _parse_cursor(context.cursor)
+            previous_known = _parse_known(context.cursor) if track_deleted else None
+            current_known: dict = {}
 
             # Compile file pattern
             try:
@@ -315,6 +406,21 @@ class ADLSMonitorSensorComponent(Component, Model, Resolvable):
                     if last_modified.tzinfo is None:
                         last_modified = last_modified.replace(tzinfo=timezone.utc)
 
+                    # Check pattern against file name
+                    if not pattern.search(file_name):
+                        continue
+
+                    if ignore_empty_files and size == 0:
+                        continue
+
+                    if track_deleted:
+                        current_known[file_path] = {
+                            "last_modified": last_modified.isoformat(),
+                            "size": size,
+                        }
+                    if not track_created:
+                        continue
+
                     # Skip only if strictly older than the watermark, or exactly at
                     # it but already seen -- never just because the timestamp
                     # matches (see _parse_cursor's docstring).
@@ -323,11 +429,18 @@ class ADLSMonitorSensorComponent(Component, Model, Resolvable):
                     if last_modified == last_processed_time and file_path in seen_at_watermark:
                         continue
 
-                    # Check pattern against file name
-                    if not pattern.search(file_name):
-                        continue
-
-                    if target_op_name:
+                    if run_config_template is not None:
+                        rc = _render_run_config_template(run_config_template, {
+                            "file_path": file_path,
+                            "file_name": file_name,
+                            "directory": file_path.rsplit("/", 1)[0] if "/" in file_path else "",
+                            "container": container_name,
+                            "storage_account": storage_account_name,
+                            "size": size,
+                            "last_modified": last_modified.isoformat(),
+                            "event": "created",
+                        })
+                    elif target_op_name:
                         # Emit asset-targeted run_config matching the asset's
                         # Config field names (e.g. `adls_to_database_asset.ADLSFileConfig`).
                         op_config = {
@@ -390,6 +503,54 @@ class ADLSMonitorSensorComponent(Component, Model, Resolvable):
                 )
                 return SensorResult(skip_reason=f"Error listing ADLS files: {e}")
 
+            # Deleted events: matching paths on the previous listing that are gone now.
+            # The first tick (no stored listing) only records the baseline.
+            if track_deleted and previous_known is not None:
+                for file_path in sorted(set(previous_known) - set(current_known)):
+                    info = previous_known[file_path] or {}
+                    file_name = file_path.split("/")[-1]
+                    values = {
+                        "file_path": file_path,
+                        "file_name": file_name,
+                        "directory": file_path.rsplit("/", 1)[0] if "/" in file_path else "",
+                        "container": container_name,
+                        "storage_account": storage_account_name,
+                        "size": info.get("size", 0),
+                        "last_modified": info.get("last_modified", ""),
+                        "event": "deleted",
+                    }
+                    if run_config_template is not None:
+                        rc = _render_run_config_template(run_config_template, values)
+                    elif target_op_name:
+                        rc = {"ops": {target_op_name: {"config": {
+                            "container_name": container_name,
+                            "blob_name": file_path,
+                            "blob_size": values["size"],
+                        }}}}
+                    else:
+                        rc = {"ops": {"config": {
+                            "storage_account": storage_account_name,
+                            "container": container_name,
+                            "file_path": file_path,
+                            "file_name": file_name,
+                            "size": values["size"],
+                            "last_modified": values["last_modified"],
+                            "directory_path": directory_path,
+                            "event": "deleted",
+                        }}}
+                    run_requests.append(RunRequest(
+                        run_key=(
+                            f"deleted:{storage_account_name}/{container_name}/{file_path}"
+                            f"-{values['last_modified']}"
+                        ),
+                        run_config=rc,
+                    ))
+
+            new_cursor = _serialize_cursor(
+                latest_time, new_seen_at_watermark,
+                current_known if track_deleted else None,
+            )
+
             if run_requests:
                 context.log.info(
                     f"Found {len(run_requests)} new file(s) in "
@@ -406,9 +567,13 @@ class ADLSMonitorSensorComponent(Component, Model, Resolvable):
                 return SensorResult(
                     run_requests=run_requests,
                     dynamic_partitions_requests=dynamic_partitions_requests,
-                    cursor=_serialize_cursor(latest_time, new_seen_at_watermark),
+                    cursor=new_cursor,
                 )
 
+            if track_deleted and new_cursor != context.cursor:
+                # Keep the listing current even when nothing fired (baseline, new files
+                # in deleted-only mode).
+                return SensorResult(skip_reason="No new ADLS file events", cursor=new_cursor)
             return SensorResult(skip_reason="No new ADLS files found")
 
         return Definitions(sensors=[adls_sensor])

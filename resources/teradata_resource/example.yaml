@@ -1,0 +1,11 @@
+type: dagster_community_components.TeradataResourceComponent
+attributes:
+  resource_key: teradata
+  host: tdprod.example.com
+  username: etl_user
+  password_env_var: TERADATA_PASSWORD
+  database: edw_stage
+  logmech: TD2
+  # tmode: TERA                 # BTEQ scripts usually ran in TERA mode
+  # connect_params:
+  #   sslmode: VERIFY-FULL

@@ -60,6 +60,9 @@ Perfect for:
 | `file_pattern` | `str` | `".*"` | Regex pattern to match file names (e.g., '.*\.parquet$' for Parquet files) |
 | `recursive` | `bool` | `false` | Whether to recursively list files in subdirectories |
 | `dynamic_partitions_name` | `str` | — | Required when partition_mode is 'dynamic_partition' or 'both'. Must match the asset's `dynamic_partition_name:` field. |
+| `run_config_template` | `Dict[str, Any]` | — | Run config to send with each run instead of the built-in shape. Strings may use {file_name}, {file_path} (path inside the container), {directory} (the file's folder), {container}, {storage_account}, {size}, {last_modifie… _(full docs in schema.json + component README)_ |
+| `ignore_empty_files` | `bool` | `false` | Skip files of 0 bytes (e.g. a placeholder written before the upload, or a _SUCCESS marker). A skipped file is picked up later once it is rewritten with content, since that changes its last_modified. Default false. |
+| `event_mode` | `Literal['created', 'deleted', 'both']` | `"created"` | Which file events start runs: 'created' (default: new or modified files, as before), 'deleted' (matching files that disappeared since the previous listing), or 'both'. Deleted detection keeps every matching path in the c… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 
@@ -194,6 +197,36 @@ This sensor passes ADLS file information to downstream assets via run_config:
   }
 }
 ```
+
+### Your own run config: `run_config_template`
+
+Set `run_config_template` to send any run config shape. Strings may use
+`{file_name}`, `{file_path}`, `{directory}` (the file's folder inside the container),
+`{container}`, `{storage_account}`, `{size}`, `{last_modified}` and `{event}`
+(`created` or `deleted`). A string that is exactly one placeholder keeps the value's
+type (`"{size}"` stays an int); other braces are left as they are.
+
+```yaml
+attributes:
+  # ...
+  run_config_template:
+    ops:
+      load_file:
+        config:
+          path: "{file_path}"
+          folder: "{directory}"
+  ignore_empty_files: true      # skip 0-byte files (placeholders, _SUCCESS markers)
+```
+
+### Deleted files: `event_mode`
+
+`event_mode: deleted` starts a run for each matching file that disappeared since the
+previous listing; `both` fires for created/modified and deleted files; `created`
+(default) is the existing behaviour. Deletion detection stores every matching path in
+the cursor (size it for the folder you watch); the first tick only records a baseline.
+Deleted events need `partition_mode: run_config`. Their generic run config adds
+`event: deleted` with the last size and last_modified seen; the `target_op_name` shape
+is unchanged; run keys start with `deleted:`.
 
 ## Usage with Assets
 

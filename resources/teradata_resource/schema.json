@@ -1,0 +1,84 @@
+{
+  "component_type": "dagster_community_components.TeradataResourceComponent",
+  "name": "Teradata Resource",
+  "description": "Register a Teradata connection (teradatasql). execute() returns (error_code, activity_count) like BTEQ's ERRORCODE / ACTIVITYCOUNT; bulk_load() uses FastLoad and bulk_export() FastExport; query/query_df, get_connection() and a teradatasqlalchemy connection_string for the generic SQL components.",
+  "category": "resource",
+  "icon": "si:teradata",
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "required": false,
+      "description": "Resource key. Other components and assets reference it via this name.",
+      "default": "teradata_resource"
+    },
+    "host": {
+      "type": "string",
+      "label": "Host",
+      "description": "Teradata host name or IP (the COP name or a load balancer).",
+      "required": true
+    },
+    "port": {
+      "type": "integer",
+      "label": "Port",
+      "description": "Database port (teradatasql dbs_port). Default 1025.",
+      "required": false,
+      "default": 1025
+    },
+    "username": {
+      "type": "string",
+      "label": "Username",
+      "description": "Login user name.",
+      "required": true
+    },
+    "password_env_var": {
+      "type": "string",
+      "label": "Password Env Var",
+      "description": "Environment variable holding the password. Unset for logon mechanisms without one (e.g. KRB5, JWT in connect_params).",
+      "required": false,
+      "default": null
+    },
+    "database": {
+      "type": "string",
+      "label": "Database",
+      "description": "Default database for the session (unqualified table names resolve here).",
+      "required": false,
+      "default": null
+    },
+    "logmech": {
+      "type": "string",
+      "label": "Logmech",
+      "description": "Logon mechanism: TD2 (driver default), LDAP, KRB5, TDNEGO, JWT, BROWSER, ...",
+      "required": false,
+      "default": null
+    },
+    "encryptdata": {
+      "type": "boolean",
+      "label": "Encryptdata",
+      "description": "Encrypt data in transit (teradatasql encryptdata). Default true.",
+      "required": false,
+      "default": true
+    },
+    "tmode": {
+      "type": "string",
+      "label": "Tmode",
+      "description": "Transaction mode: ANSI, TERA, or DEFAULT (driver default). BTEQ scripts usually ran in TERA.",
+      "required": false,
+      "default": null
+    },
+    "connect_params": {
+      "type": "object",
+      "label": "Connect Params",
+      "description": "Other teradatasql connection parameters passed as-is, e.g. {sslmode: VERIFY-FULL, logdata: ..., cop: 'false'}. Keep secrets out: use password_env_var.",
+      "required": false,
+      "default": null
+    }
+  },
+  "tags": [
+    "resource",
+    "teradata",
+    "database",
+    "bteq",
+    "fastload"
+  ]
+}

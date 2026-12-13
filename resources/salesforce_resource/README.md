@@ -47,6 +47,22 @@ Requires:
 
 This is Salesforce's recommended headless auth for new orgs.
 
+### `auth_mode: soap` — SOAP API login (no Connected App)
+
+```
+POST https://{domain}.salesforce.com/services/Soap/u/{api_version}
+    SOAPAction: login
+    <login><username>…</username><password>password + security token</password></login>
+```
+
+The returned `sessionId` is used as the Bearer token and `serverUrl` gives the instance URL. Requires `password_env_var` (and `security_token_env_var` for IP-restricted orgs); `consumer_key_env_var` is not needed. Salesforce is retiring SOAP `login()` in newer API versions, so prefer `jwt_bearer` where you can.
+
+## Reading and bulk methods
+
+- `soql(query, include_deleted=False)` — REST query, following `nextRecordsUrl`; `include_deleted=True` calls `/queryAll` (deleted and archived records too).
+- `bulk_query(query, include_deleted=False)` — Bulk API 2.0 query job (`queryAll` when `include_deleted`): create, poll until `JobComplete`, download every CSV results page (`Sforce-Locator`), return a list of row dicts (values are strings).
+- `bulk_insert(sobject, records)`, `bulk_upsert(sobject, ext_id_field, records)`, `bulk_ingest(sobject, records, operation=...)` — Bulk API 2.0 ingest jobs (`insert`, `update`, `upsert`, `delete`, `hardDelete`).
+
 ## Connected App setup
 
 Common to both modes:
@@ -73,7 +89,6 @@ JWT Bearer mode additionally requires:
 | Field | Type | Description |
 |---|---|---|
 | `username` | `str` | Salesforce username (usually an email). |
-| `consumer_key_env_var` | `str` | Env var holding the Connected App Consumer Key (from Setup → App Manager). Required for both auth modes. |
 
 ### Connection
 
@@ -93,9 +108,10 @@ JWT Bearer mode additionally requires:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `auth_mode` | `str` | `"password"` | OAuth flow: 'password' (default; legacy but universal) or 'jwt_bearer' (modern headless; SF-recommended for new orgs). Field requirements differ per mode — see class docstring. |
+| `auth_mode` | `str` | `"password"` | OAuth flow: 'password' (default; legacy but universal), 'jwt_bearer' (modern headless; SF-recommended for new orgs), or 'soap' (SOAP API login with username + password + security token; no Connected App, so consumer_key_… _(full docs in schema.json + component README)_ |
 | `security_token_env_var` | `str` | — | Env var holding the Salesforce security token (password grant only). Appended to the password at auth time. Required for IP-restricted orgs; leave unset for orgs with IP-relaxed access. |
 | `consumer_secret_env_var` | `str` | — | Env var holding the Connected App Consumer Secret. Required when auth_mode='password'. Not used for JWT Bearer. |
+| `consumer_key_env_var` | `str` | — | Env var holding the Connected App Consumer Key (from Setup → App Manager). Required for auth_mode 'password' and 'jwt_bearer'; not used by 'soap'. |
 | `private_key_pem_env_var` | `str` | — | Env var holding the RSA private key PEM content (full '-----BEGIN RSA PRIVATE KEY-----' block through '-----END ...-----'). Whose matching cert has been uploaded to the Connected App under Digital Certificates. Required… _(full docs in schema.json + component README)_ |
 | `jwt_subject` | `str` | — | JWT `sub` claim — the Salesforce user the assertion authorizes as. Defaults to `username`. Only used when auth_mode='jwt_bearer'. |
 | `jwt_audience` | `str` | — | JWT `aud` claim — SF token endpoint host. Defaults to `https://{domain}.salesforce.com`. Only used when auth_mode='jwt_bearer'. |

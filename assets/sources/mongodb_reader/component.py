@@ -59,8 +59,25 @@ def _typed_offset(value, offset_type):
     if offset_type == "string":
         return str(value)
     if offset_type == "objectid":
+        import datetime as _dt
+        import re as _re
         from bson import ObjectId
-        return value if isinstance(value, ObjectId) else ObjectId(str(value).strip())
+        if isinstance(value, ObjectId):
+            return value
+        if isinstance(value, _dt.datetime):
+            return ObjectId.from_datetime(value)
+        text = str(value).strip()
+        if not _re.fullmatch(r"[0-9a-fA-F]{24}", text):
+            # An ISO date: the smallest ObjectId created at that time (ObjectId.from_datetime),
+            # so `_id > it` reads documents inserted after the date.
+            try:
+                when = _dt.datetime.fromisoformat(text.replace("Z", "+00:00"))
+            except ValueError:
+                raise ValueError(f"offset {value!r} is neither 24 hex characters nor an ISO date (offset_type: objectid)")
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=_dt.timezone.utc)
+            return ObjectId.from_datetime(when)
+        return ObjectId(text)
     if offset_type == "date":
         import datetime as _dt
         if isinstance(value, _dt.datetime):
@@ -405,7 +422,9 @@ class MongodbReaderComponent(Component, Model, Resolvable):
         description=(
             "BSON type of offset_field, so the stored offset is compared like with like: "
             "auto (numbers if they look numeric, otherwise text), number, string, objectid "
-            "(e.g. _id; initial_offset as 24 hex characters) or date (a BSON date; "
+            "(e.g. _id; initial_offset as 24 hex characters, or an ISO date such as "
+            "2026-01-01T00:00:00Z, read as ObjectId.from_datetime -- documents inserted after "
+            "that time; a date without timezone is UTC) or date (a BSON date; "
             "initial_offset as ISO 8601, e.g. 2026-01-01T00:00:00Z)."
         ),
     )

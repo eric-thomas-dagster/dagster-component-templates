@@ -45,6 +45,30 @@ def _coerce_offset_value(value):
 # END offset-value coercion
 
 
+def _es_typed_offset(value, offset_type):
+    """The offset as offset_field's type: auto = number-looking text becomes a number."""
+    if value is None or value == "":
+        return None
+    if offset_type == "auto":
+        return _coerce_offset_value(value)
+    if offset_type == "number":
+        v = _coerce_offset_value(str(value).strip())
+        if isinstance(v, str):
+            raise ValueError(f"offset {value!r} is not a number (offset_type: number)")
+        return v
+    return str(value)  # string / date: text (ISO 8601, epoch text, date math) passed as is
+
+
+def _substitute_offset(query, offset):
+    """query_mode='substitute': replace ${OFFSET} in the query's JSON text with the offset."""
+    import json as _json
+
+    text = _json.dumps(query)
+    text = text.replace('"${OFFSET}"', _json.dumps(offset))
+    text = text.replace("${OFFSET}", _json.dumps(str(offset))[1:-1])
+    return _json.loads(text)
+
+
 def _require_env(name: str) -> str:
     """Read an env var via dagster.EnvVar, with an actionable message when it is unset."""
     from dagster import EnvVar
@@ -313,6 +337,17 @@ class ElasticsearchReaderComponent(Component, Model, Resolvable):
         json_schema_extra={"ui:widget": "env_var"},
     )
 
+    username_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var holding the username for HTTP basic auth (set with password_env_var).",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    password_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var holding the password for HTTP basic auth (set with username_env_var).",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+
     query: Optional[Dict[str, Any]] = Field(
         default=None,
         description="Elasticsearch query DSL (None = match_all)"
@@ -367,9 +402,34 @@ class ElasticsearchReaderComponent(Component, Model, Resolvable):
             "stored high-water-mark round-trips through Dagster metadata as text, so "
             "int/float-looking values (this field included) are coerced back to their "
             "native type before being compared against offset_field with a range/gt "
-            "query. Works correctly for numeric/epoch-timestamp offset fields. For a "
-            "date-typed field, this coercion does not apply (not reliably detectable "
-            "from a plain string) -- not yet supported."
+            "query. Works correctly for numeric/epoch-timestamp offset fields; for a "
+            "date-typed field set offset_type: date (the offset stays text, e.g. ISO 8601)."
+        ),
+    )
+    query_mode: Literal["filter", "substitute"] = Field(
+        default="filter",
+        description=(
+            "How offset_field narrows the query. 'filter' (default): a range filter "
+            "offset_field > offset is added around query. 'substitute' (StreamSets Elasticsearch "
+            "origin style): no filter is added; the text ${OFFSET} in query is replaced with the "
+            "offset ('\"${OFFSET}\"' as a whole JSON value becomes the typed value, ${OFFSET} inside a "
+            "longer string becomes its text). Needs query and initial_offset. Results are still "
+            "sorted by offset_field and paged with search_after."
+        ),
+    )
+    offset_type: Literal["auto", "number", "string", "date"] = Field(
+        default="auto",
+        description=(
+            "Type of offset_field: auto (numbers if they look numeric, otherwise text -- unchanged), "
+            "number, string, or date (the offset is kept as text, e.g. ISO 8601 or date math like "
+            "now-1d, and never coerced to a number; see offset_date_format)."
+        ),
+    )
+    offset_date_format: Optional[str] = Field(
+        default=None,
+        description=(
+            "Date format passed as the range filter's 'format' when offset_type is date "
+            "(e.g. strict_date_optional_time or epoch_millis). Unset = the field's mapping format."
         ),
     )
     page_size: int = Field(
@@ -573,6 +633,11 @@ class ElasticsearchReaderComponent(Component, Model, Resolvable):
         host = self.host
         host_env_var = self.host_env_var
         api_key_env_var = self.api_key_env_var
+        username_env_var = self.username_env_var
+        password_env_var = self.password_env_var
+        query_mode = self.query_mode
+        offset_type = self.offset_type
+        offset_date_format = self.offset_date_format
         query = self.query
         search_text = self.search_text
         search_fields = self.search_fields
@@ -584,6 +649,13 @@ class ElasticsearchReaderComponent(Component, Model, Resolvable):
         deps = self.deps
         group_name = self.group_name
 
+        if query_mode == "substitute" and offset_field and (not query or self.initial_offset is None):
+            raise ValueError(
+                "ElasticsearchReaderComponent: query_mode='substitute' needs query (containing ${OFFSET}) "
+                "and initial_offset."
+            )
+        if bool(username_env_var) != bool(password_env_var):
+            raise ValueError("ElasticsearchReaderComponent: set username_env_var and password_env_var together.")
         if offset_field and self.partition_type:
             raise ValueError(
                 "offset_field and partition_type are mutually exclusive on "
@@ -715,6 +787,8 @@ group_name=group_name,
             es_kwargs: Dict[str, Any] = {"hosts": [resolved_host]}
             if api_key_env_var:
                 es_kwargs["api_key"] = _require_env(api_key_env_var)
+            if username_env_var and password_env_var:
+                es_kwargs["basic_auth"] = (_require_env(username_env_var), _require_env(password_env_var))
 
             es = Elasticsearch(**es_kwargs)
 
@@ -739,8 +813,8 @@ group_name=group_name,
                         "dagster_community_components/last_offset"
                     )
                     prev_offset = getattr(md, "value", None) if md is not None else None
-                current_offset = _coerce_offset_value(
-                    prev_offset if prev_offset is not None else initial_offset
+                current_offset = _es_typed_offset(
+                    prev_offset if prev_offset is not None and prev_offset != "" else initial_offset, offset_type
                 )
 
                 context.log.info(
@@ -749,16 +823,25 @@ group_name=group_name,
                 )
 
                 base_q = _base_query()
+                if query_mode == "substitute":
+                    base_q = _substitute_offset(base_q, current_offset)
                 rows: List[Dict[str, Any]] = []
                 search_after = None
                 while True:
-                    bool_q: Dict[str, Any] = {"must": [base_q]} if base_q else {"must": [{"match_all": {}}]}
-                    if current_offset is not None:
-                        bool_q["filter"] = [{"range": {offset_field: {"gt": current_offset}}}]
+                    if query_mode == "substitute":
+                        page_query: Dict[str, Any] = base_q
+                    else:
+                        bool_q: Dict[str, Any] = {"must": [base_q]} if base_q else {"must": [{"match_all": {}}]}
+                        if current_offset is not None:
+                            _bounds: Dict[str, Any] = {"gt": current_offset}
+                            if offset_type == "date" and offset_date_format:
+                                _bounds["format"] = offset_date_format
+                            bool_q["filter"] = [{"range": {offset_field: _bounds}}]
+                        page_query = {"bool": bool_q}
                     page_kwargs: Dict[str, Any] = {
                         "index": index_name,
                         "body": {
-                            "query": {"bool": bool_q},
+                            "query": page_query,
                             "sort": [{offset_field: "asc"}, {"_id": "asc"}],
                         },
                         "size": page_size,

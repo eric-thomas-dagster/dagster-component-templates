@@ -50,6 +50,12 @@ Convenience methods:
     delete_record(sobject, id)                       # DELETE
     composite_upsert(sobject, ext_id_field, records) # batch upsert (up to 200)
     bulk_upsert(sobject, ext_id_field, records)      # Bulk 2.0 async job (10k+ per job)
+    bulk_insert(sobject, records)                    # Bulk 2.0 async insert
+    bulk_ingest(sobject, records, operation=...)     # Bulk 2.0 insert/update/upsert/delete/hardDelete
+    bulk_query(query, include_deleted=False)         # Bulk 2.0 query job -> list of row dicts
+
+  `auth_mode: soap` -- SOAP API login() with username + password + security token
+  (no Connected App needed); the returned sessionId is used as the Bearer token.
 
 Note: Salesforce's native upsert is one of the cleanest write APIs of any SaaS —
 `PATCH /services/data/vXX.0/sobjects/{Object}/{ExtIdField}/{ExtIdValue}` atomically
@@ -69,14 +75,14 @@ class SalesforceResource(dg.ConfigurableResource):
 
     # Common
     username: str
-    consumer_key: str
+    consumer_key: str = ""
     domain: str = "login"                # 'login' (prod), 'test' (sandbox), or custom
     api_version: str = "58.0"            # bump when you rely on newer surface
     request_timeout_seconds: int = 60
     max_retries: int = 3
 
     # Auth mode selector
-    auth_mode: str = "password"          # 'password' | 'jwt_bearer'
+    auth_mode: str = "password"          # 'password' | 'jwt_bearer' | 'soap'
 
     # Password-grant fields (auth_mode='password')
     password: str = ""
@@ -106,6 +112,8 @@ class SalesforceResource(dg.ConfigurableResource):
         import requests
         url = f"https://{self.domain}.salesforce.com/services/oauth2/token"
         mode = (self.auth_mode or "password").lower()
+        if mode == "soap":
+            return self._soap_login()
         if mode == "jwt_bearer":
             payload = {
                 "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
@@ -126,7 +134,7 @@ class SalesforceResource(dg.ConfigurableResource):
         else:
             raise RuntimeError(
                 f"Salesforce auth_mode={self.auth_mode!r} not supported "
-                f"(use 'password' or 'jwt_bearer')."
+                f"(use 'password', 'jwt_bearer' or 'soap')."
             )
         r = requests.post(
             url, data=payload, timeout=self.request_timeout_seconds
@@ -141,6 +149,40 @@ class SalesforceResource(dg.ConfigurableResource):
             "access_token": payload_out["access_token"],
             "instance_url": payload_out["instance_url"],
         }
+
+    def _soap_login(self) -> Dict[str, str]:
+        """SOAP API login(): username + password + security token, no Connected App.
+
+        POST https://{domain}.salesforce.com/services/Soap/u/{api_version} with a login
+        envelope; the response's sessionId works as a REST Bearer token and serverUrl
+        gives the instance URL."""
+        import requests
+        from urllib.parse import urlparse
+        from xml.sax.saxutils import escape
+        import xml.etree.ElementTree as ET
+
+        url = f"https://{self.domain}.salesforce.com/services/Soap/u/{self.api_version}"
+        envelope = (
+            '<?xml version="1.0" encoding="utf-8"?>'
+            '<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" '
+            'xmlns:urn="urn:partner.soap.sforce.com"><soapenv:Body><urn:login>'
+            f"<urn:username>{escape(self.username)}</urn:username>"
+            f"<urn:password>{escape(self.password + (self.security_token or ''))}</urn:password>"
+            "</urn:login></soapenv:Body></soapenv:Envelope>"
+        )
+        r = requests.post(
+            url, data=envelope.encode("utf-8"),
+            headers={"Content-Type": "text/xml; charset=UTF-8", "SOAPAction": "login"},
+            timeout=self.request_timeout_seconds,
+        )
+        if r.status_code != 200:
+            raise RuntimeError(f"Salesforce SOAP login failed ({r.status_code}): {r.text}")
+        root = ET.fromstring(r.content if isinstance(r.content, bytes) else r.text.encode("utf-8"))
+        values = {el.tag.rsplit("}", 1)[-1]: (el.text or "") for el in root.iter()}
+        if not values.get("sessionId") or not values.get("serverUrl"):
+            raise RuntimeError(f"Salesforce SOAP login returned no sessionId/serverUrl: {r.text}")
+        server = urlparse(values["serverUrl"])
+        return {"access_token": values["sessionId"], "instance_url": f"{server.scheme}://{server.netloc}"}
 
     def _build_jwt_assertion(self) -> str:
         """Sign a JWT assertion for the OAuth 2.0 JWT Bearer flow.
@@ -267,16 +309,20 @@ class SalesforceResource(dg.ConfigurableResource):
         return self._get(f"/sobjects/{sobject}/describe") or {}
 
     def soql(
-        self, query: str, *, batch_size: int = 2000, max_records: Optional[int] = None
+        self, query: str, *, batch_size: int = 2000, max_records: Optional[int] = None,
+        include_deleted: bool = False,
     ) -> Iterator[Dict[str, Any]]:
-        """Iterate every record from a SOQL query, transparently following nextRecordsUrl."""
+        """Iterate every record from a SOQL query, transparently following nextRecordsUrl.
+
+        include_deleted=True uses /queryAll, which also returns deleted (recycle bin) and
+        archived records (IsDeleted = true)."""
         params = {"q": query}
         # Salesforce doesn't have a client-side batch_size for /query — it
         # returns up to 2000 records per response and includes nextRecordsUrl
         # when there are more. batch_size is informational for downstream.
         _ = batch_size
         emitted = 0
-        payload = self._get("/query", **params)
+        payload = self._get("/queryAll" if include_deleted else "/query", **params)
         while payload:
             for rec in payload.get("records", []) or []:
                 yield rec
@@ -419,6 +465,21 @@ class SalesforceResource(dg.ConfigurableResource):
         self._delete(f"/sobjects/{sobject}/{record_id}")
 
     # ── Bulk 2.0 (large-volume async upsert) ──────────────────────
+    def bulk_insert(
+        self,
+        sobject: str,
+        records: List[Dict[str, Any]],
+        *,
+        poll_interval_seconds: float = 5.0,
+        poll_timeout_seconds: int = 900,
+        line_ending: str = "LF",
+    ) -> Dict[str, Any]:
+        """Bulk 2.0 asynchronous insert (same flow and return shape as bulk_upsert)."""
+        return self.bulk_ingest(
+            sobject, records, operation="insert", poll_interval_seconds=poll_interval_seconds,
+            poll_timeout_seconds=poll_timeout_seconds, line_ending=line_ending,
+        )
+
     def bulk_upsert(
         self,
         sobject: str,
@@ -429,7 +490,26 @@ class SalesforceResource(dg.ConfigurableResource):
         poll_timeout_seconds: int = 900,
         line_ending: str = "LF",
     ) -> Dict[str, Any]:
-        """Bulk 2.0 asynchronous upsert.
+        """Bulk 2.0 asynchronous upsert by External ID (see bulk_ingest for the flow)."""
+        return self.bulk_ingest(
+            sobject, records, operation="upsert", ext_id_field=ext_id_field,
+            poll_interval_seconds=poll_interval_seconds, poll_timeout_seconds=poll_timeout_seconds,
+            line_ending=line_ending,
+        )
+
+    def bulk_ingest(
+        self,
+        sobject: str,
+        records: List[Dict[str, Any]],
+        *,
+        operation: str = "insert",
+        ext_id_field: Optional[str] = None,
+        poll_interval_seconds: float = 5.0,
+        poll_timeout_seconds: int = 900,
+        line_ending: str = "LF",
+    ) -> Dict[str, Any]:
+        """Bulk 2.0 asynchronous ingest: operation insert | update | upsert | delete | hardDelete
+        (upsert needs ext_id_field; update/delete need an Id column).
 
         For >200-record loads this is 10-100x faster than looped composite
         calls — Salesforce chunks + parallelizes server-side. Flow:
@@ -476,7 +556,9 @@ class SalesforceResource(dg.ConfigurableResource):
                 if k not in seen:
                     seen.add(k)
                     columns.append(k)
-        if ext_id_field not in seen:
+        if operation not in ("insert", "update", "upsert", "delete", "hardDelete"):
+            raise ValueError(f"bulk_ingest: unsupported operation {operation!r}.")
+        if operation == "upsert" and ext_id_field not in seen:
             raise ValueError(
                 f"bulk_upsert: no record contained the ext_id_field={ext_id_field!r}. "
                 f"columns seen: {columns}"
@@ -500,16 +582,15 @@ class SalesforceResource(dg.ConfigurableResource):
         csv_body = buf.getvalue()
 
         # 1. Create job.
-        job = self._post(
-            f"/jobs/ingest",
-            {
-                "object": sobject,
-                "externalIdFieldName": ext_id_field,
-                "contentType": "CSV",
-                "operation": "upsert",
-                "lineEnding": line_ending,
-            },
-        ) or {}
+        job_spec = {
+            "object": sobject,
+            "contentType": "CSV",
+            "operation": operation,
+            "lineEnding": line_ending,
+        }
+        if operation == "upsert":
+            job_spec["externalIdFieldName"] = ext_id_field
+        job = self._post(f"/jobs/ingest", job_spec) or {}
         job_id = job.get("id")
         if not job_id:
             raise RuntimeError(f"bulk_upsert: create job returned no id: {job!r}")
@@ -562,6 +643,63 @@ class SalesforceResource(dg.ConfigurableResource):
                     f"({poll_timeout_seconds}s); last state={state!r}."
                 )
             time.sleep(poll_interval_seconds)
+
+    def bulk_query(
+        self,
+        query: str,
+        *,
+        include_deleted: bool = False,
+        poll_interval_seconds: float = 5.0,
+        poll_timeout_seconds: int = 900,
+        max_records_per_page: Optional[int] = None,
+    ) -> List[Dict[str, str]]:
+        """Bulk 2.0 query job: create, poll until JobComplete, download every CSV result page.
+
+        include_deleted=True runs operation 'queryAll'. Returns one dict per row (CSV values are
+        strings; an empty field is ''). Raises when the job ends Failed or Aborted."""
+        import csv
+        import io
+        import requests
+
+        job = self._post("/jobs/query", {
+            "operation": "queryAll" if include_deleted else "query",
+            "query": query,
+            "contentType": "CSV",
+        }) or {}
+        job_id = job.get("id")
+        if not job_id:
+            raise RuntimeError(f"bulk_query: create job returned no id: {job!r}")
+        start = time.time()
+        while True:
+            status = self._get(f"/jobs/query/{job_id}") or {}
+            state = status.get("state") or ""
+            if state == "JobComplete":
+                break
+            if state in ("Failed", "Aborted"):
+                raise RuntimeError(f"bulk_query: job {job_id} ended {state}: {status.get('errorMessage') or status}")
+            if (time.time() - start) > poll_timeout_seconds:
+                raise RuntimeError(f"bulk_query: job {job_id} exceeded poll_timeout ({poll_timeout_seconds}s); "
+                                   f"last state={state!r}.")
+            time.sleep(poll_interval_seconds)
+
+        rows: List[Dict[str, str]] = []
+        locator = None
+        while True:
+            params: Dict[str, Any] = {}
+            if locator:
+                params["locator"] = locator
+            if max_records_per_page:
+                params["maxRecords"] = max_records_per_page
+            r = requests.get(
+                self._url(f"/jobs/query/{job_id}/results"),
+                headers={"Authorization": f"Bearer {self._access()['access_token']}", "Accept": "text/csv"},
+                params=params, timeout=self.request_timeout_seconds,
+            )
+            r.raise_for_status()
+            rows.extend(csv.DictReader(io.StringIO(r.text)))
+            locator = (r.headers or {}).get("Sforce-Locator")
+            if not locator or locator == "null":
+                return rows
 
 
 class SalesforceResourceComponent(dg.Component, dg.Model, dg.Resolvable):
@@ -625,8 +763,10 @@ class SalesforceResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     auth_mode: str = Field(
         default="password",
         description=(
-            "OAuth flow: 'password' (default; legacy but universal) or "
-            "'jwt_bearer' (modern headless; SF-recommended for new orgs). "
+            "OAuth flow: 'password' (default; legacy but universal), "
+            "'jwt_bearer' (modern headless; SF-recommended for new orgs), or "
+            "'soap' (SOAP API login with username + password + security token; "
+            "no Connected App, so consumer_key_env_var is not needed). "
             "Field requirements differ per mode — see class docstring."
         ),
     )
@@ -656,10 +796,11 @@ class SalesforceResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     )
 
     # Shared
-    consumer_key_env_var: str = Field(
+    consumer_key_env_var: Optional[str] = Field(
+        default=None,
         description=(
             "Env var holding the Connected App Consumer Key (from Setup → App Manager). "
-            "Required for both auth modes."
+            "Required for auth_mode 'password' and 'jwt_bearer'; not used by 'soap'."
         ),
         json_schema_extra={"ui:widget": "env_var"},
     )
@@ -719,9 +860,30 @@ class SalesforceResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         import os
         mode = (self.auth_mode or "password").lower()
-        consumer_key = os.environ.get(self.consumer_key_env_var, "")
+        if mode in ("password", "jwt_bearer") and not self.consumer_key_env_var:
+            raise ValueError(
+                f"SalesforceResourceComponent: auth_mode={mode!r} requires consumer_key_env_var."
+            )
+        consumer_key = os.environ.get(self.consumer_key_env_var, "") if self.consumer_key_env_var else ""
 
-        if mode == "password":
+        if mode == "soap":
+            if not self.password_env_var:
+                raise ValueError(
+                    "SalesforceResourceComponent: auth_mode='soap' requires password_env_var."
+                )
+            resource = SalesforceResource(
+                username=self.username,
+                auth_mode="soap",
+                password=os.environ.get(self.password_env_var, ""),
+                security_token=(
+                    os.environ.get(self.security_token_env_var, "") if self.security_token_env_var else ""
+                ),
+                domain=self.domain,
+                api_version=self.api_version,
+                request_timeout_seconds=self.request_timeout_seconds,
+                max_retries=self.max_retries,
+            )
+        elif mode == "password":
             if not self.password_env_var:
                 raise ValueError(
                     "SalesforceResourceComponent: auth_mode='password' requires "
@@ -773,6 +935,6 @@ class SalesforceResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         else:
             raise ValueError(
                 f"SalesforceResourceComponent: auth_mode={self.auth_mode!r} not "
-                f"supported (use 'password' or 'jwt_bearer')."
+                f"supported (use 'password', 'jwt_bearer' or 'soap')."
             )
         return dg.Definitions(resources={self.resource_key: resource})

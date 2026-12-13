@@ -85,3 +85,34 @@ def test_path_style_addressing_builds_path_urls(mod, monkeypatch):
     assert virt.generate_presigned_url("get_object", Params={"Bucket": "my-bucket", "Key": "k"}).startswith("https://my-bucket.s3.")
     plain = _resource(mod, region_name="us-east-1")
     assert type(plain).__name__ == "S3Resource"
+
+
+def _block_dagster_aws(monkeypatch):
+    import builtins
+    import sys
+    for name in [n for n in sys.modules if n == "dagster_aws" or n.startswith("dagster_aws.")]:
+        monkeypatch.delitem(sys.modules, name)
+    real_import = builtins.__import__
+
+    def fake_import(name, *a, **k):
+        if name == "dagster_aws" or name.startswith("dagster_aws."):
+            raise ImportError(f"No module named {name!r}")
+        return real_import(name, *a, **k)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+
+
+def test_loads_without_dagster_aws_and_first_use_raises_clear_error(mod, monkeypatch):
+    _block_dagster_aws(monkeypatch)
+    resource = _resource(mod, region_name="us-east-1", addressing_style="path")
+    assert resource.region_name == "us-east-1" and resource.addressing_style == "path"
+    with pytest.raises(ImportError, match="pip install dagster-aws"):
+        resource.get_client()
+
+
+def test_deferred_resource_builds_the_real_one_once_dagster_aws_is_back(mod):
+    from dagster_aws.s3 import S3Resource
+    deferred = mod._DeferredS3Resource(region_name="us-east-1", addressing_style="path")
+    real = deferred._real()
+    assert isinstance(real, S3Resource) and real.addressing_style == "path" and real.region_name == "us-east-1"
+    assert type(mod._DeferredS3Resource(region_name="us-east-1")._real()) is S3Resource

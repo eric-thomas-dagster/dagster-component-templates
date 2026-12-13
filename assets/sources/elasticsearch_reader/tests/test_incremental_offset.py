@@ -143,3 +143,43 @@ def test_numeric_initial_offset_from_yaml_is_accepted(mod):
     c = _component(mod, offset_field="seq", initial_offset=0)
     assert c.initial_offset == "0"
     assert _component(mod, offset_field="seq", initial_offset=1.5).initial_offset == "1.5"
+
+
+DOCS = [{"_id": str(i), "_source": {"ts": f"2026-01-0{i}", "n": i}} for i in range(1, 5)]
+
+
+def test_basic_auth_env_vars(mod, fake_env, monkeypatch):
+    fake = install_fake_elasticsearch(monkeypatch, hits=DOCS)
+    monkeypatch.setenv("ES_USER", "elastic")
+    monkeypatch.setenv("ES_PW", "s3cret")
+    src = _component(mod, username_env_var="ES_USER", password_env_var="ES_PW").build_defs(None).assets[0]
+    assert dg.materialize([src]).success
+    assert fake.instances[0].kwargs["basic_auth"] == ("elastic", "s3cret")
+    with pytest.raises(ValueError, match="together"):
+        _component(mod, username_env_var="ES_USER").build_defs(None)
+
+
+def test_query_mode_substitute_replaces_offset_and_adds_no_filter(mod, fake_env, monkeypatch):
+    fake = install_fake_elasticsearch(monkeypatch, hits=DOCS)
+    q = {"query": {"range": {"n": {"gt": "${OFFSET}"}}}}
+    src = _component(mod, offset_field="n", query=q, query_mode="substitute", initial_offset="2").build_defs(None).assets[0]
+    m = dg.materialize([src]).asset_materializations_for_node("from_es")[0].metadata
+    assert m["dagster/row_count"].value == 2
+    assert m["dagster_community_components/last_offset"].value == "4"
+    body = fake.instances[0].search_calls[0]["body"]
+    assert body["query"] == {"range": {"n": {"gt": 2}}}  # typed number, no bool wrapper
+    assert mod._substitute_offset({"q": "since ${OFFSET}!"}, "2026-01-01") == {"q": "since 2026-01-01!"}
+    with pytest.raises(ValueError, match="substitute"):
+        _component(mod, offset_field="n", query_mode="substitute", query=q).build_defs(None)
+
+
+def test_offset_type_date_keeps_text_and_passes_format(mod, fake_env, monkeypatch):
+    fake = install_fake_elasticsearch(monkeypatch, hits=DOCS)
+    src = _component(mod, offset_field="ts", offset_type="date", offset_date_format="strict_date",
+                     initial_offset="2026-01-02").build_defs(None).assets[0]
+    m = dg.materialize([src]).asset_materializations_for_node("from_es")[0].metadata
+    assert m["dagster/row_count"].value == 2
+    rng = fake.instances[0].search_calls[0]["body"]["query"]["bool"]["filter"][0]["range"]["ts"]
+    assert rng == {"gt": "2026-01-02", "format": "strict_date"}
+    assert mod._es_typed_offset("20260102", "date") == "20260102"  # not coerced to a number
+    assert mod._es_typed_offset("20260102", "auto") == 20260102

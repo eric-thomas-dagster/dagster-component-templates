@@ -20,8 +20,13 @@ Run SQL queries against any SQLAlchemy-compatible database and materialize the r
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Name of the asset |
-| `database_url` | `str` | Database connection URL (use ${DB_URL} for env var) |
 | `query` | `str` | SQL query to execute |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `database_url_env_var` | `str` | — | Name of an env var holding the connection URL, read at run time (keeps the secret out of YAML). Use this or database_url. |
 
 ### Catalog metadata
 
@@ -50,6 +55,8 @@ Run SQL queries against any SQLAlchemy-compatible database and materialize the r
 | `partition_type` | `str` | — | Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', or None for unpartitioned |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types. |
 | `partition_date_column` | `Union[str, int]` | — | Column used to filter upstream DataFrame to the current date partition key. |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set. |
@@ -63,12 +70,15 @@ Run SQL queries against any SQLAlchemy-compatible database and materialize the r
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `database_url` | `str` | — | SQLAlchemy connection URL. ${VAR} references are expanded from the environment at run time. |
+| `offset_column` | `str` | — | Incremental high-water mark: a result column (e.g. id, updated_at). When set, every ${OFFSET} in query is replaced by the last stored offset (bound as a query parameter, never pasted into the SQL text), e.g. 'SELECT * FR… _(full docs in schema.json + component README)_ |
+| `initial_offset` | `str` | — | Offset used for ${OFFSET} on the first run (no stored offset yet). Integer- or decimal-looking values (and stored offsets) are bound as numbers, anything else as text (e.g. '1970-01-01 00:00:00'). A plain YAML number (0)… _(full docs in schema.json + component README)_ |
 | `cache_to_parquet` | `bool` | `false` | Whether to cache results to parquet file |
 | `cache_path` | `str` | — | Path to parquet cache file (required if cache_to_parquet is True) |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
@@ -78,6 +88,20 @@ Run SQL queries against any SQLAlchemy-compatible database and materialize the r
 | `preview_rows` | `int` | `25` | Rows to include in the preview metadata when `include_preview_metadata` is True. For long DataFrames (>10x preview_rows), a random sample is used so the preview reflects the data distribution; otherwise head() is used. |
 
 [//]: # (FIELDS:END)
+
+## Incremental reads: `${OFFSET}` high-water mark
+
+```yaml
+query: "SELECT * FROM events WHERE id > ${OFFSET} ORDER BY id"
+offset_column: id
+initial_offset: 0
+```
+
+`${OFFSET}` is bound as a query parameter (never pasted into the SQL). After each run,
+`max(offset_column)` of the returned rows is stored in this asset's materialization metadata
+(`dagster_community_components/last_offset`) and read back on the next run, the same scheme
+`mongodb_reader` uses. An empty result keeps the previous offset. Not combinable with
+partitioning.
 
 ## Features
 

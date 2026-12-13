@@ -16,10 +16,9 @@ display-name-cased form shown in the maker portal UI.
 
 Requires the target field (`alternate_key_field`) to be a pre-defined
 **Alternate Key** on the Dataverse table (maker portal -> table -> Keys).
-Composite (multi-column) alternate keys are NOT exposed by this component
-(one alternate-key field per sink instance) -- see
-`dynamics_crm_resource.upsert_by_key()` directly if you need composite-key
-upsert from custom asset code.
+Composite (multi-column) alternate keys: `alternate_key_fields: [a, b]`
+(PATCH entity(a='1',b='2')), or `alternate_key_name` to look the key's
+columns up from Dataverse metadata.
 
 Dataverse has no single-call bulk/composite upsert the way Salesforce
 does. An OData `$batch` endpoint exists (multipart/mixed changesets) but
@@ -176,7 +175,11 @@ class DynamicsCrmRecordUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
         description=(
             "Inline source config. Mutually exclusive with `upstream_asset_key`. "
             "Shapes: {kind: sql, resource_key/database_url_env_var, query}, "
-            "{kind: csv, path, read_csv_kwargs}, {kind: inline, rows}."
+            "{kind: csv, path, read_csv_kwargs}, {kind: inline, rows}. A csv path may be an "
+            "fsspec URI (abfss://, s3://, ...); for abfs/abfss/az add any of azure_account_name_env_var, "
+            "azure_account_key_env_var, azure_connection_string_env_var, azure_sas_token_env_var, "
+            "azure_tenant_id_env_var + azure_client_id_env_var + azure_client_secret_env_var (env var "
+            "names, read at run time)."
         ),
     )
 
@@ -185,27 +188,92 @@ class DynamicsCrmRecordUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Resource key registered by DynamicsCrmResourceComponent.",
     )
 
-    entity_set_name: str = Field(
+    entity_set_name: Optional[str] = Field(
+        default=None,
         description=(
             "Target Dataverse entity SET name -- plural, lowercase logical "
             "name (e.g. 'accounts', 'contacts', 'leads', 'opportunities', or "
             "a custom table's plural logical name like 'new_customthings'). "
-            "NOT the singular display name shown in the maker portal UI."
+            "NOT the singular display name shown in the maker portal UI. "
+            "Set this OR entity_logical_name."
         ),
     )
-    alternate_key_field: str = Field(
+    entity_logical_name: Optional[str] = Field(
+        default=None,
+        description=(
+            "Table logical name (singular, e.g. 'account'). When entity_set_name is unset, the "
+            "entity set name is looked up from Dataverse metadata at run time "
+            "(EntityDefinitions(LogicalName=...)). Also required by alternate_key_name."
+        ),
+    )
+    alternate_key_field: Optional[str] = Field(
+        default=None,
         description=(
             "Dataverse field logical name used as the upsert match key -- "
             "MUST be a pre-defined Alternate Key on the table (maker portal "
-            "-> table -> Keys). MUST be present in fields_map values."
+            "-> table -> Keys). MUST be present in fields_map values. Set "
+            "exactly one of alternate_key_field, alternate_key_fields or alternate_key_name."
         ),
     )
-    fields_map: Dict[str, str] = Field(
-        description="Upstream column -> Dataverse field logical name.",
+    alternate_key_fields: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Composite alternate key: the key's column logical names, e.g. [a, b] -> "
+            "PATCH entity(a='1',b='2'). Each must be a fields_map value (or an upstream column "
+            "when fields_map is unset)."
+        ),
+    )
+    alternate_key_name: Optional[str] = Field(
+        default=None,
+        description=(
+            "Name (LogicalName or SchemaName) of the table's alternate key; its columns are looked "
+            "up from Dataverse metadata at run time. Requires entity_logical_name."
+        ),
+    )
+    fields_map: Optional[Dict[str, str]] = Field(
+        default=None,
+        description=(
+            "Upstream column -> Dataverse field logical name. Unset: identity mapping -- every "
+            "upstream column is sent under its own name."
+        ),
     )
     batch_size: int = Field(
         default=5000,
-        description="Max upstream rows per run (safety cap). One PATCH per row.",
+        description=(
+            "Max upstream rows per run (safety cap; extra rows are dropped with a warning). One "
+            "PATCH per row. With page_batches: the page size instead -- every row is sent."
+        ),
+    )
+    page_batches: bool = Field(
+        default=False,
+        description=(
+            "Send every upstream row, in pages of batch_size (12,000 rows with batch_size 5000 = 3 "
+            "batches), instead of capping the run at batch_size rows. Default False (cap, as before)."
+        ),
+    )
+    fail_on_row_error: bool = Field(
+        default=False,
+        description=(
+            "Fail the run at the first row the Dataverse API rejects (rows before it stay written; "
+            "no further rows are sent). Default False: row errors are logged, counted in "
+            "rows_errored metadata and skipped."
+        ),
+    )
+    send_nulls: bool = Field(
+        default=False,
+        description=(
+            "Send null/NaN values as JSON null (clearing the Dataverse field). Default False: null "
+            "values are left out of the body, so the existing field value is kept "
+            "(ignore_null_values)."
+        ),
+    )
+    dry_run: bool = Field(
+        default=False,
+        description=(
+            "Build every row's request (key + body) and report counts plus a sample in metadata, "
+            "without sending any write to Dataverse. Metadata lookups (entity_logical_name / "
+            "alternate_key_name) still read from Dataverse."
+        ),
     )
     prefer_representation: bool = Field(
         default=True,
@@ -293,7 +361,7 @@ class DynamicsCrmRecordUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
-        return coerce_field_shapes(data, lists=('owners', 'kinds'), csv=(), tags=('tags',))
+        return coerce_field_shapes(data, lists=('owners', 'kinds', 'alternate_key_fields'), csv=(), tags=('tags',))
 
     @model_validator(mode="before")
     @classmethod
@@ -323,15 +391,33 @@ class DynamicsCrmRecordUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
                 "`upstream_asset_key` OR `source:` (got both or neither)."
             )
 
-        # Validate alternate_key_field is in fields_map values.
-        mapped_fields = set(self.fields_map.values())
-        if self.alternate_key_field not in mapped_fields:
+        if not (self.entity_set_name or self.entity_logical_name):
             raise ValueError(
-                f"DynamicsCrmRecordUpsertComponent: alternate_key_field="
-                f"{self.alternate_key_field!r} not in fields_map values. "
-                f"alternate_key_field must be a Dataverse field you're "
-                f"upserting. fields_map values: {sorted(mapped_fields)}"
+                "DynamicsCrmRecordUpsertComponent: set entity_set_name or entity_logical_name."
             )
+        key_specs = [x for x in (self.alternate_key_field, self.alternate_key_fields, self.alternate_key_name) if x]
+        if len(key_specs) != 1:
+            raise ValueError(
+                "DynamicsCrmRecordUpsertComponent: set exactly one of alternate_key_field, "
+                "alternate_key_fields or alternate_key_name."
+            )
+        if self.alternate_key_name and not self.entity_logical_name:
+            raise ValueError("DynamicsCrmRecordUpsertComponent: alternate_key_name requires entity_logical_name.")
+        if self.batch_size < 1:
+            raise ValueError("DynamicsCrmRecordUpsertComponent: batch_size must be >= 1.")
+        # Validate the alternate key field(s) are in fields_map values (when the key is known
+        # statically and fields_map is set; an identity mapping is checked at run time).
+        static_keys = [self.alternate_key_field] if self.alternate_key_field else list(self.alternate_key_fields or [])
+        if self.fields_map is not None and static_keys:
+            mapped_fields = set(self.fields_map.values())
+            for kf in static_keys:
+                if kf not in mapped_fields:
+                    raise ValueError(
+                        f"DynamicsCrmRecordUpsertComponent: alternate_key_field="
+                        f"{kf!r} not in fields_map values. "
+                        f"alternate_key_field must be a Dataverse field you're "
+                        f"upserting. fields_map values: {sorted(mapped_fields)}"
+                    )
 
         use_source = self.source is not None
         extra_rks: set = set()
@@ -373,7 +459,11 @@ class DynamicsCrmRecordUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
                 path = src.get("path")
                 if not path:
                     raise ValueError("source kind=csv requires 'path'")
-                return pd.read_csv(path, **(src.get("read_csv_kwargs") or {}))
+                csv_kwargs = dict(src.get("read_csv_kwargs") or {})
+                storage_options = _source_azure_storage_options(path, src)
+                if storage_options and "storage_options" not in csv_kwargs:
+                    csv_kwargs["storage_options"] = storage_options
+                return pd.read_csv(path, **csv_kwargs)
             if kind == "inline":
                 return pd.DataFrame(src.get("rows") or [])
             raise ValueError(f"DynamicsCrmRecordUpsertComponent source kind={kind!r} not supported (sql / csv / inline)")
@@ -391,86 +481,138 @@ class DynamicsCrmRecordUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
                 context.log.warning("Upstream DataFrame is empty — nothing to upsert.")
                 return dg.MaterializeResult(metadata={"rows_upserted": dg.MetadataValue.int(0)})
 
-            if len(df) > _self.batch_size:
-                context.log.warning(
-                    f"Upstream has {len(df)} rows; capped at batch_size={_self.batch_size}."
-                )
-                df = df.head(_self.batch_size)
+            if _self.page_batches:
+                batches = [df.iloc[i:i + _self.batch_size] for i in range(0, len(df), _self.batch_size)]
+            else:
+                if len(df) > _self.batch_size:
+                    context.log.warning(
+                        f"Upstream has {len(df)} rows; capped at batch_size={_self.batch_size}."
+                    )
+                    df = df.head(_self.batch_size)
+                batches = [df]
 
-            required_cols = set(_self.fields_map.keys())
+            entity_set = _self.entity_set_name or dyn.get_entity_set_name(_self.entity_logical_name)
+            if _self.alternate_key_field:
+                key_fields = [_self.alternate_key_field]
+            elif _self.alternate_key_fields:
+                key_fields = list(_self.alternate_key_fields)
+            else:
+                key_fields = list(dyn.get_alternate_key_attributes(_self.entity_logical_name, _self.alternate_key_name))
+            key_label = ",".join(key_fields)
+            fields_map = dict(_self.fields_map) if _self.fields_map is not None else {c: c for c in df.columns}
+
+            required_cols = set(fields_map.keys())
             missing_cols = [c for c in required_cols if c not in df.columns]
             if missing_cols:
                 raise dg.Failure(
                     f"Columns not in upstream: {missing_cols}. Available: {list(df.columns)}"
                 )
 
-            # Upstream column mapped to alternate_key_field.
-            key_col = next(
-                (col for col, dv_field in _self.fields_map.items()
-                 if dv_field == _self.alternate_key_field),
-                None,
-            )
-            if key_col is None:
-                raise dg.Failure(
-                    f"fields_map has no column mapping to alternate_key_field="
-                    f"{_self.alternate_key_field!r}. fields_map: {_self.fields_map}"
-                )
+            # Upstream column mapped to each alternate-key field.
+            key_cols = []
+            for kf in key_fields:
+                col = next((c for c, dv_field in fields_map.items() if dv_field == kf), None)
+                if col is None:
+                    raise dg.Failure(
+                        f"fields_map has no column mapping to alternate_key_field="
+                        f"{kf!r}. fields_map: {fields_map}"
+                    )
+                key_cols.append(col)
 
             def _row_value(v):
                 if v is None or (isinstance(v, float) and pd.isna(v)):
                     return None
+                try:
+                    if pd.isna(v) is True:
+                        return None
+                except (TypeError, ValueError):
+                    pass
+                if hasattr(v, "item") and type(v).__module__ == "numpy":
+                    return v.item()  # numpy scalar -> plain Python (JSON-serializable, OData literal)
                 return v
 
             created = 0
             updated = 0
             unknown = 0
             skipped_no_key = 0
+            would_upsert = 0
+            dry_run_sample: List[Dict[str, Any]] = []
             errors: List[str] = []
 
-            for idx, row in df.iterrows():
-                key_value = _row_value(row[key_col])
-                if key_value is None:
-                    skipped_no_key += 1
-                    continue
-
-                body: dict = {}
-                for col, dv_field in _self.fields_map.items():
-                    if dv_field == _self.alternate_key_field:
-                        # Don't send the alternate key value in the body --
-                        # Dataverse ignores it on update and sets it from the
-                        # URL on create, so including it is redundant at
-                        # best and rejected at worst.
+            for batch_no, batch in enumerate(batches, start=1):
+                if len(batches) > 1:
+                    context.log.info(f"Batch {batch_no}/{len(batches)}: {len(batch)} rows")
+                for idx, row in batch.iterrows():
+                    key_values = [_row_value(row[c]) for c in key_cols]
+                    if any(v is None for v in key_values):
+                        skipped_no_key += 1
                         continue
-                    v = _row_value(row[col])
-                    if v is not None:
-                        body[dv_field] = v
+                    body: dict = {}
+                    for col, dv_field in fields_map.items():
+                        if dv_field in key_fields:
+                            # Don't send the alternate key value in the body --
+                            # Dataverse ignores it on update and sets it from the
+                            # URL on create, so including it is redundant at
+                            # best and rejected at worst.
+                            continue
+                        v = _row_value(row[col])
+                        if v is not None or _self.send_nulls:
+                            body[dv_field] = v
+                    key_arg = key_fields[0] if len(key_fields) == 1 else key_fields
+                    value_arg = key_values[0] if len(key_fields) == 1 else key_values
+                    if _self.dry_run:
+                        would_upsert += 1
+                        if len(dry_run_sample) < 5:
+                            dry_run_sample.append({"key": dict(zip(key_fields, key_values)), "body": body})
+                        continue
+                    try:
+                        result = dyn.upsert_by_key(
+                            entity_set,
+                            key_arg,
+                            value_arg,
+                            body,
+                            prefer_representation=_self.prefer_representation,
+                        )
+                        action = result.get("action")
+                        if action == "created":
+                            created += 1
+                        elif action == "updated":
+                            updated += 1
+                        else:
+                            unknown += 1
+                    except Exception as e:  # noqa: BLE001
+                        key_desc = ",".join(f"{k}={v}" for k, v in zip(key_fields, key_values))
+                        msg = f"row {idx} ({key_desc}): {type(e).__name__}: {e}"
+                        if _self.fail_on_row_error:
+                            raise dg.Failure(
+                                f"Dynamics CRM upsert into {entity_set} failed on {msg} "
+                                f"(fail_on_row_error; {created + updated + unknown} rows written before it).",
+                                metadata={
+                                    "rows_written_before_failure": dg.MetadataValue.int(created + updated + unknown),
+                                },
+                            ) from e
+                        errors.append(msg)
 
-                try:
-                    result = dyn.upsert_by_key(
-                        _self.entity_set_name,
-                        _self.alternate_key_field,
-                        key_value,
-                        body,
-                        prefer_representation=_self.prefer_representation,
-                    )
-                    action = result.get("action")
-                    if action == "created":
-                        created += 1
-                    elif action == "updated":
-                        updated += 1
-                    else:
-                        unknown += 1
-                except Exception as e:  # noqa: BLE001
-                    errors.append(
-                        f"row {idx} ({_self.alternate_key_field}={key_value}): "
-                        f"{type(e).__name__}: {e}"
-                    )
+            if _self.dry_run:
+                context.log.info(
+                    f"[dry_run] would upsert {would_upsert} rows into {entity_set} "
+                    f"({skipped_no_key} skipped, missing alternate key) -- matched on {key_label}."
+                )
+                return dg.MaterializeResult(metadata={
+                    "dry_run": dg.MetadataValue.bool(True),
+                    "dynamics_entity_set": dg.MetadataValue.text(entity_set),
+                    "alternate_key_field": dg.MetadataValue.text(key_label),
+                    "rows_would_upsert": dg.MetadataValue.int(would_upsert),
+                    "rows_skipped_no_key": dg.MetadataValue.int(skipped_no_key),
+                    "batches": dg.MetadataValue.int(len(batches)),
+                    "sample_requests": dg.MetadataValue.json(dry_run_sample),
+                })
 
             context.log.info(
-                f"Dynamics CRM upsert into {_self.entity_set_name}: {created} created, "
+                f"Dynamics CRM upsert into {entity_set}: {created} created, "
                 f"{updated} updated, {unknown} unknown (no Prefer header), "
                 f"{len(errors)} errors, {skipped_no_key} skipped "
-                f"(missing alternate key) — matched on {_self.alternate_key_field}."
+                f"(missing alternate key) — matched on {key_label}."
             )
             if errors:
                 context.log.error(
@@ -478,14 +620,15 @@ class DynamicsCrmRecordUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
                 )
 
             metadata = {
-                "dynamics_entity_set": dg.MetadataValue.text(_self.entity_set_name),
-                "alternate_key_field": dg.MetadataValue.text(_self.alternate_key_field),
+                "dynamics_entity_set": dg.MetadataValue.text(entity_set),
+                "alternate_key_field": dg.MetadataValue.text(key_label),
                 "rows_created": dg.MetadataValue.int(created),
                 "rows_updated": dg.MetadataValue.int(updated),
                 "rows_unknown_action": dg.MetadataValue.int(unknown),
                 "rows_upserted": dg.MetadataValue.int(created + updated + unknown),
                 "rows_errored": dg.MetadataValue.int(len(errors)),
                 "rows_skipped_no_key": dg.MetadataValue.int(skipped_no_key),
+                "batches": dg.MetadataValue.int(len(batches)),
             }
             if errors:
                 metadata["first_errors"] = dg.MetadataValue.json(errors[:5])
@@ -500,8 +643,8 @@ class DynamicsCrmRecordUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
             owners=_self.owners,
             tags=_self.tags,
             description=_self.description or (
-                f"Upsert DataFrame rows into Dynamics 365 {_self.entity_set_name} "
-                f"(match on alternate key {_self.alternate_key_field})."
+                f"Upsert DataFrame rows into Dynamics 365 {_self.entity_set_name or _self.entity_logical_name} "
+                f"(match on alternate key {_self.alternate_key_field or ','.join(_self.alternate_key_fields or []) or _self.alternate_key_name})."
             ),
         )
 
@@ -536,6 +679,34 @@ from dagster import (  # noqa: E402,F401
     StaticPartitionsDefinition,
     WeeklyPartitionsDefinition,
 )
+
+
+def _source_azure_storage_options(path: str, src: Dict[str, Any]) -> Optional[Dict[str, str]]:
+    """fsspec storage_options for a csv source on abfs://.../abfss://.../az://..., built from the
+    azure_*_env_var keys of the `source:` dict. None when the path isn't Azure or no key is set
+    (fsspec's ambient credential discovery applies then)."""
+    import os
+    if not str(path).lower().startswith(("abfs://", "abfss://", "az://")):
+        return None
+    mapping = {
+        "azure_account_name_env_var": "account_name",
+        "azure_account_key_env_var": "account_key",
+        "azure_connection_string_env_var": "connection_string",
+        "azure_sas_token_env_var": "sas_token",
+        "azure_tenant_id_env_var": "tenant_id",
+        "azure_client_id_env_var": "client_id",
+        "azure_client_secret_env_var": "client_secret",
+    }
+    opts: Dict[str, str] = {}
+    for key, opt in mapping.items():
+        env = src.get(key)
+        if not env:
+            continue
+        value = os.environ.get(env)
+        if value is None:
+            raise KeyError(f"source.{key}: environment variable {env!r} is not set")
+        opts[opt] = value.lstrip("?") if opt == "sas_token" else value
+    return opts or None
 
 
 def _build_partitions_def(

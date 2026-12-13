@@ -53,6 +53,30 @@ are only consulted when `sink_path` uses an `abfs://`/`abfss://`/`az://` scheme.
 and Azure falls back to `adlfs`'s own ambient credential discovery, same as S3/GCS already do via
 their own SDKs' default credential chains.
 
+Besides the account key / connection string, an Azure sink also takes a SAS token
+(`azure_sas_token_env_var`) or a service principal (`azure_tenant_id_env_var` +
+`azure_client_id_env_var` + `azure_client_secret_env_var`), passed to adlfs as storage options.
+
+## File options, `query_params`, `column_mapping`
+
+```yaml
+query: "SELECT id, name, created FROM orders WHERE created >= :d"
+query_params: {d: "2026-01-01"}          # SQLAlchemy text() binds, any driver
+column_mapping: {id: order_id, name: customer}   # only mapped columns, renamed, in this order
+sink_format: csv
+csv_delimiter: "|"
+csv_header: false
+csv_null_value: "\\N"
+csv_line_terminator: "\n"
+```
+
+CSV options (`csv_delimiter`, `csv_quotechar`, `csv_escapechar`, `csv_header`, `csv_encoding`,
+`csv_line_terminator`, `csv_null_value`) map to pandas `to_csv`; unset keeps today's output.
+`json_date_format: iso` writes ISO-8601 dates for `json` (ADF arrayOfObjects) and `jsonl`
+(setOfObjects). `query_params` runs through SQLAlchemy `text()` for `database_url_env_var` and
+`.get_engine()` resources; a `.get_connection()` resource gets them in the driver's own
+paramstyle; `.get_client()` resources don't support them.
+
 ## `run_window` / `pool` / `dry_run`
 
 Same conventions as `sql_asset`/`task_chain_asset`: `run_window` skips cleanly outside a
@@ -122,6 +146,20 @@ instance, see `task_chain_asset`'s README ("Sharing one `run_window` across seve
 | `azure_account_name_env_var` | `str` | — | Only used when sink_path is an abfs://.../abfss://... URI. |
 | `azure_account_key_env_var` | `str` | — | Only used when sink_path is an abfs://.../abfss://... URI (ignored if azure_connection_string_env_var is also set). |
 | `azure_connection_string_env_var` | `str` | — | Only used when sink_path is an abfs://.../abfss://... URI. Takes precedence over azure_account_key_env_var. |
+| `azure_sas_token_env_var` | `str` | — | Env var holding an Azure Storage SAS token (with or without the leading '?'). Only used when sink_path is an abfs://.../abfss://.../az://... URI. |
+| `azure_tenant_id_env_var` | `str` | — | Service-principal auth: env var holding the Azure AD tenant id. Use with azure_client_id_env_var + azure_client_secret_env_var. Only used for abfs://.../abfss://.../az://... URIs. |
+| `azure_client_id_env_var` | `str` | — | Service-principal auth: env var holding the app (client) id. Only used for abfs://.../abfss://.../az://... URIs. |
+| `azure_client_secret_env_var` | `str` | — | Service-principal auth: env var holding the client secret. Only used for abfs://.../abfss://.../az://... URIs. |
+| `query_params` | `Dict[str, Any]` | — | Bind parameters for the query, e.g. {d: '2026-01-01'} with 'WHERE created >= :d'. With database_url_env_var or a .get_engine() resource the query runs through SQLAlchemy text(), so ':name' placeholders work on every driv… _(full docs in schema.json + component README)_ |
+| `column_mapping` | `Dict[str, str]` | — | ADF-style column mapping {source_column: sink_column}. Only mapped columns are written, in this order, renamed. A mapped source column missing from the result fails the run. Unset (default): every column written as-is. |
+| `csv_delimiter` | `str` | — | sink_format 'csv' only: field delimiter (default ','). |
+| `csv_quotechar` | `str` | — | sink_format 'csv' only: quote character (default '"'). |
+| `csv_escapechar` | `str` | — | sink_format 'csv' only: escape character (default none). |
+| `csv_header` | `bool` | `true` | sink_format 'csv' only: write the header row (default True). |
+| `csv_encoding` | `str` | — | sink_format 'csv' only: file encoding, e.g. 'utf-8-sig', 'latin-1' (default utf-8). |
+| `csv_line_terminator` | `str` | — | sink_format 'csv' only: line terminator, e.g. '\n' or '\r\n' (default: the OS line separator, pandas' default). |
+| `csv_null_value` | `str` | — | sink_format 'csv' only: text written for nulls, e.g. '\N' (default empty string). |
+| `json_date_format` | `str` | — | sink_format 'json'/'jsonl' only: 'iso' writes dates/timestamps as ISO-8601 strings; 'epoch' as epoch milliseconds (pandas' default, used when unset). sink_format 'json' is ADF's arrayOfObjects pattern, 'jsonl' its setOfObjects. |
 | `dry_run` | `bool` | `false` | Log the query and resolved sink_path and skip actually running it -- no resource is looked up, no connection opened, nothing written. |
 | `run_window` | `str` | — | 'HH:MM-HH:MM tz [day,day,...]' (e.g. '09:00-17:00 America/New_York mon,tue,wed,thu,fri'). Outside this window, the asset SKIPS cleanly instead of running or failing -- no query runs, no file is written, and real downstre… _(full docs in schema.json + component README)_ |
 | `run_window_exclude_dates` | `List[str]` | — | Dates excluded from run_window even if the time-of-day/day-of-week otherwise matches: either a literal ISO date ('YYYY-MM-DD', e.g. a one-off holiday) or a named recurring rule -- 'last_business_day', 'first_business_day… _(full docs in schema.json + component README)_ |

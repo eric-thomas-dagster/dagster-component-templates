@@ -185,6 +185,32 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+_OFFSET_TOKEN = "${OFFSET}"
+_OFFSET_PARAM = "dcc_offset"
+_OFFSET_METADATA_KEY = "dagster_community_components/last_offset"
+
+
+def _typed_offset(value: Optional[str]):
+    """Stored/initial offsets round-trip through metadata as text: numbers come back as numbers."""
+    if value is None:
+        return None
+    text_value = str(value).strip()
+    try:
+        return int(text_value)
+    except ValueError:
+        pass
+    try:
+        return float(text_value)
+    except ValueError:
+        return text_value
+
+
+def _offset_text(value) -> str:
+    if hasattr(value, "item") and type(value).__module__ == "numpy":
+        value = value.item()
+    return str(value)
+
+
 def _resolve_database_url(url: Optional[str], env_var: Optional[str]) -> str:
     """The connection URL at run time: from env_var, or url with ${VAR}/$VAR expanded. Postgres URLs from
     Neon/Heroku-style providers (postgres://) are normalized for SQLAlchemy."""
@@ -235,6 +261,30 @@ class DatabaseQueryComponent(Component, Model, Resolvable):
 
     query: str = Field(
         description="SQL query to execute"
+    )
+
+    offset_column: Optional[str] = Field(
+        default=None,
+        description=(
+            "Incremental high-water mark: a result column (e.g. id, updated_at). When set, every "
+            "${OFFSET} in query is replaced by the last stored offset (bound as a query parameter, "
+            "never pasted into the SQL text), e.g. 'SELECT * FROM t WHERE id > ${OFFSET} ORDER BY "
+            "id'. After a run, max(offset_column) of the returned rows is stored as this "
+            "materialization's own metadata (key 'dagster_community_components/last_offset') and "
+            "read back next run -- no state file. A run that returns no rows keeps the previous "
+            "offset. Requires initial_offset; mutually exclusive with partitioning (the stored "
+            "offset isn't scoped per partition). Unset (default): query runs unchanged."
+        ),
+    )
+
+    initial_offset: Optional[str] = Field(
+        default=None,
+        description=(
+            "Offset used for ${OFFSET} on the first run (no stored offset yet). Integer- or "
+            "decimal-looking values (and stored offsets) are bound as numbers, anything else as "
+            "text (e.g. '1970-01-01 00:00:00'). A plain YAML number (0) is accepted. Only used "
+            "with offset_column."
+        ),
     )
 
     cache_to_parquet: bool = Field(
@@ -430,6 +480,28 @@ class DatabaseQueryComponent(Component, Model, Resolvable):
     def _coerce_field_shapes(cls, data):
         return coerce_field_shapes(data, lists=('owners', 'kinds', 'deps'), csv=('partition_values',), tags=('asset_tags',))
 
+    @model_validator(mode="before")
+    @classmethod
+    def _numeric_initial_offset(cls, data):
+        # YAML reads `initial_offset: 0` as a number; keep it as the text the field stores.
+        if isinstance(data, dict) and isinstance(data.get("initial_offset"), (int, float)) and not isinstance(data.get("initial_offset"), bool):
+            data = {**data, "initial_offset": str(data["initial_offset"])}
+        return data
+
+    @model_validator(mode="after")
+    def _validate_offset(self):
+        if self.offset_column:
+            if _OFFSET_TOKEN not in self.query:
+                raise ValueError("offset_column is set but query has no ${OFFSET} placeholder to substitute.")
+            if self.initial_offset is None:
+                raise ValueError("offset_column requires initial_offset (the ${OFFSET} value for the first run).")
+            if self.partition_type or self.partition_dimensions:
+                raise ValueError(
+                    "offset_column and partitioning are mutually exclusive: the stored high-water mark "
+                    "would be shared across every partition instead of tracked per partition."
+                )
+        return self
+
 
     @classmethod
     def get_form_config(cls):
@@ -443,6 +515,8 @@ class DatabaseQueryComponent(Component, Model, Resolvable):
         if not (database_url or database_url_env_var):
             raise ValueError("set database_url or database_url_env_var")
         query = self.query
+        offset_column = self.offset_column
+        initial_offset = self.initial_offset
         cache_to_parquet = self.cache_to_parquet
         cache_path = self.cache_path
         description = self.description or f"Query: {query[:50]}..."
@@ -584,6 +658,20 @@ group_name=group_name,
                 context.log.info("Running non-partitioned query")
                 param_sets.append({})
 
+            run_query = query
+            prev_offset_text = None
+            if offset_column:
+                event = context.instance.get_latest_materialization_event(AssetKey.from_user_string(asset_name))
+                if event is not None and event.asset_materialization is not None:
+                    md = event.asset_materialization.metadata.get(_OFFSET_METADATA_KEY)
+                    prev_offset_text = getattr(md, "value", None) if md is not None else None
+                if prev_offset_text is None:
+                    prev_offset_text = initial_offset
+                run_query = query.replace(_OFFSET_TOKEN, f":{_OFFSET_PARAM}")
+                for _p in param_sets:
+                    _p[_OFFSET_PARAM] = _typed_offset(prev_offset_text)
+                context.log.info(f"Incremental query: {offset_column} offset = {prev_offset_text!r}")
+
             context.log.info(f"Connecting to database...")
             engine = create_engine(_resolve_database_url(database_url, database_url_env_var))
 
@@ -592,7 +680,7 @@ group_name=group_name,
             try:
                 # Execute query and load results into DataFrame
                 # Query params are available as :partition_date in SQL
-                _frames = [pd.read_sql(text(query), engine, params=_p) for _p in param_sets]
+                _frames = [pd.read_sql(text(run_query), engine, params=_p) for _p in param_sets]
                 df = pd.concat(_frames, ignore_index=True) if len(_frames) > 1 else _frames[0]
 
                 context.log.info(f"Query returned {len(df)} rows")
@@ -614,6 +702,19 @@ group_name=group_name,
                     "dagster/row_count": MetadataValue.int(len(df)),
                     "dagster/column_schema": MetadataValue.table_schema(_col_schema),
                 }
+                if offset_column:
+                    if len(df) > 0:
+                        if offset_column not in df.columns:
+                            raise ValueError(
+                                f"offset_column {offset_column!r} is not a column of the query result "
+                                f"(columns: {list(df.columns)})"
+                            )
+                        _non_null = df[offset_column].dropna()
+                        new_offset_text = _offset_text(_non_null.max()) if len(_non_null) else prev_offset_text
+                    else:
+                        new_offset_text = prev_offset_text
+                    _metadata[_OFFSET_METADATA_KEY] = MetadataValue.text(str(new_offset_text))
+                    context.log.info(f"New {offset_column} offset: {new_offset_text!r}")
                 # Use explicit lineage, or auto-infer passthrough columns at
                 # runtime. This is a source -- there's no upstream DataFrame
                 # to compare against, and _col_schema was built directly

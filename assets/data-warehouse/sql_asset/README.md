@@ -32,6 +32,19 @@ cross-driver guarantee that doesn't actually exist.
   syntax — there's no structured warehouse/database/schema/role field set, because that shape is
   Snowflake-specific, not universal.
 
+### Opt-in: `named_parameters`
+
+`named_parameters: true` lets you write `:name` placeholders with a dict `parameters` on every
+driver: each statement is compiled through SQLAlchemy `text()` to the driver's own paramstyle
+(detected from the connection's DBAPI module; set `paramstyle` if detection fails). Write a
+literal colon as `\:`. Off by default -- parameters pass through as-is.
+
+```yaml
+sql: "DELETE FROM staging WHERE load_date < :cutoff"
+parameters: {cutoff: "2026-01-01"}
+named_parameters: true
+```
+
 ## `pool` / retry policy / `timeout_seconds`
 
 Same shape as `snowflake_sql_asset`:
@@ -172,6 +185,8 @@ live-tested against a running `dg` project in this environment.)
 | `sql_file` | `str` | — | Path (relative to the Dagster process working directory) to a .sql file, read and treated the same as `sql`. Set exactly one of sql / sql_file / sql_statements. |
 | `sql_statements` | `List[str]` | — | Explicit list of statements, each run as its own cursor.execute() call -- the one way to run multiple statements that works regardless of driver. Set exactly one of sql / sql_file / sql_statements. |
 | `split_statements` | `bool` | `false` | Only applies to `sql`/`sql_file` (a single string, possibly containing several semicolon-separated statements). When True, splits it into individual statements with `sqlparse.split()` (string-literal/comment aware, unlik… _(full docs in schema.json + component README)_ |
+| `named_parameters` | `bool` | `false` | Opt-in: write placeholders as SQLAlchemy-style ':name' whatever the driver, with `parameters` as a dict. Each statement goes through SQLAlchemy text() and is compiled to the driver's own DBAPI paramstyle (detected from t… _(full docs in schema.json + component README)_ |
+| `paramstyle` | `str` | — | With named_parameters: the driver's DBAPI paramstyle ('qmark', 'numeric', 'named', 'format', 'pyformat'), for a driver whose module doesn't expose one. Unset: detected. |
 | `pre_sql` | `List[str]` | — | Dialect-specific statements run before the main SQL, e.g. ['SET search_path TO analytics'] (Postgres) or ['USE mydb'] (MySQL) -- write whatever your dialect needs; this component doesn't guess it for you. |
 | `commit_per_statement` | `bool` | `false` | Commit after EACH statement (pre_sql and main) instead of once at the end. Use this if a later statement's failure shouldn't roll back earlier statements that already committed (the default, single final commit, treats t… _(full docs in schema.json + component README)_ |
 | `fetch_last_statement_rows` | `bool` | `false` | If the LAST statement run returns rows (cursor.description is not None after it -- e.g. a closing SELECT after some setup/DDL statements), fetch them with cursor.fetchall() and include them in this asset's metadata as `l… _(full docs in schema.json + component README)_ |

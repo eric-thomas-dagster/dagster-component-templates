@@ -30,6 +30,18 @@ Headless, no browser. The returned bearer token is sent on every subsequent call
 
 > **Important correction vs. the common assumption:** access here is governed entirely by the **Application User + its security role**, not by an "API permissions" block on the Azure AD app registration. Entra happily issues an access token for the Dataverse resource (`{org_url}/.default`) even with zero API permissions configured on the registration — Dataverse is the one that authorizes (or 403s) each call, based on whether an Application User exists for that client ID and what its security role allows. Don't waste time hunting for a "Dynamics CRM" permission to grant in Entra; the Application User step is the one that actually matters.
 
+### Other auth types and bypass headers
+
+`auth_type: certificate` (`client_id_env_var` + `certificate_path_env_var`
+[+ `certificate_password_env_var`]), `managed_identity` (`client_id_env_var` optionally picks a
+user-assigned identity) and `default_credential` (DefaultAzureCredential) use the
+`azure-identity` package (`pip install azure-identity`). `bypass_business_logic: CustomSync`
+(or `CustomAsync`, or both) sends `MSCRM.BypassBusinessLogicExecution`;
+`bypass_power_automate_flows: true` sends `MSCRM.SuppressCallbackRegistrationExpanderJob: true`.
+
+`get_entity_set_name('account')` and `get_alternate_key_attributes('account', key_name)` read
+Dataverse metadata (EntityDefinitions).
+
 ## Upsert-by-alternate-key mechanics
 
 Dataverse's native create-or-update:
@@ -58,15 +70,14 @@ Unlike Salesforce (`/composite/sobjects`, Bulk 2.0), Dataverse has no single-cal
 | Field | Type | Description |
 |---|---|---|
 | `org_url` | `str` | Dynamics 365 organization URL, e.g. 'https://myorg.crm.dynamics.com'. |
-| `tenant_id` | `str` | Azure AD (Entra ID) tenant ID. |
 
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `resource_key` | `str` | `"dynamics_crm"` | Resource key. Other components reference it via this name. |
-| `client_id_env_var` | `str` | `"DYNAMICS_CLIENT_ID"` | Env var holding the Azure AD app registration's client ID. |
-| `client_secret_env_var` | `str` | `"DYNAMICS_CLIENT_SECRET"` | Env var holding the Azure AD app registration's client secret. |
+| `client_id_env_var` | `str` | `"DYNAMICS_CLIENT_ID"` | Env var holding the Azure AD app registration's client ID. For auth_type 'managed_identity', optionally a user-assigned identity's client ID (an unset env var means the system-assigned identity). |
+| `client_secret_env_var` | `str` | `"DYNAMICS_CLIENT_SECRET"` | Env var holding the Azure AD app registration's client secret (auth_type 'client_secret'). |
 
 ### Execution
 
@@ -79,6 +90,12 @@ Unlike Salesforce (`/composite/sobjects`, Bulk 2.0), Dataverse has no single-cal
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `tenant_id` | `str` | — | Azure AD (Entra ID) tenant ID. Required for auth_type 'client_secret' and 'certificate'. |
+| `auth_type` | `str` | `"client_secret"` | 'client_secret' (default: OAuth2 client_credentials with client_id_env_var + client_secret_env_var), 'certificate' (service principal with a certificate: client_id_env_var + certificate_path_env_var [+ certificate_passwo… _(full docs in schema.json + component README)_ |
+| `certificate_path_env_var` | `str` | — | auth_type 'certificate': env var holding the path to the PEM or PFX certificate file (with its private key). |
+| `certificate_password_env_var` | `str` | — | auth_type 'certificate': env var holding the certificate's password, if it has one. |
+| `bypass_business_logic` | `str` | — | Sends the MSCRM.BypassBusinessLogicExecution header on every request: 'CustomSync', 'CustomAsync' or 'CustomSync,CustomAsync' (skips custom plug-ins / workflows). The calling user needs the prvBypassCustomBusinessLogic p… _(full docs in schema.json + component README)_ |
+| `bypass_power_automate_flows` | `bool` | `false` | Sends 'MSCRM.SuppressCallbackRegistrationExpanderJob: true' on every request, so Dataverse doesn't trigger Power Automate flows for these writes (BypassPowerAutomateFlows). Default False: not sent. |
 | `request_timeout_seconds` | `int` | `60` | Per-request timeout in seconds. |
 
 [//]: # (FIELDS:END)

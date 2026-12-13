@@ -36,6 +36,22 @@ databricks-sdk's `JobsAPI.repair_run` has no such argument, confirmed directly.
 
 ## Fields
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | `"databricks_jobs_resource"` | Key used to register this resource. Other components/assets reference it via resource_key. |
+| `client_id_env_var` | `str` | — | OAuth M2M (service principal) auth: env var holding the client id. Use with client_secret_env_var. Ignored when workspace_token_env_var is set. |
+| `client_secret_env_var` | `str` | — | OAuth M2M (service principal) auth: env var holding the client secret. Ignored when workspace_token_env_var is set. |
+
+### Other
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `workspace_host` | `str` | — | Databricks workspace URL, e.g. 'https://dbc-abc123.cloud.databricks.com'. Unset: databricks-sdk unified auth resolves it (DATABRICKS_HOST, or the config profile). |
+| `workspace_token_env_var` | `str` | — | Env var holding a Databricks personal access token (or workspace-scoped token). Unset: databricks-sdk unified auth picks the credentials (DATABRICKS_* env vars, ~/.databrickscfg profile, Azure CLI / managed identity, OAuth M2M, ...). |
+| `auth_profile` | `str` | — | databricks-sdk config profile name from ~/.databrickscfg (unified auth). Ignored when workspace_token_env_var is set. |
+
 [//]: # (FIELDS:END)
 
 ## Configuration
@@ -69,6 +85,14 @@ from `integrations/databricks_asset_bundle` (submits ad-hoc tasks defined inline
 `databricks.yml` bundle) and `integrations/databricks_clean_room_notebook_run` (ad-hoc Clean
 Rooms notebook submission) -- neither of those calls `run_now` against a pre-existing job.
 
+## Run output
+
+`run_now_and_wait` / `submit_run_and_wait` / `repair_run_and_wait` also return
+`notebook_output` (the `dbutils.notebook.exit()` value of a single-task run) and
+`task_outputs` (`{task_key: {notebook_output, error, error_trace, logs}}`, from
+`jobs.get_run_output` per task run). Fetching output never fails the call (a problem lands in
+`output_error`); pass `fetch_output=False` to skip it.
+
 ## Authentication
 
 All secret fields accept an **environment variable name** (not the secret value itself).
@@ -77,3 +101,8 @@ Set the corresponding environment variable before running Dagster:
 ```bash
 export DATABRICKS_TOKEN="your-personal-access-token"
 ```
+
+Without `workspace_token_env_var`, the client is built with databricks-sdk **unified auth**:
+only `workspace_host`, `auth_profile` and `client_id_env_var`/`client_secret_env_var` (OAuth
+M2M) are passed when set, and the SDK resolves the rest (`DATABRICKS_*` env vars,
+`~/.databrickscfg`, Azure CLI / managed identity, ...).

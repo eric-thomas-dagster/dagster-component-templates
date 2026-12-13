@@ -32,6 +32,23 @@ class SQLUrlResource(dg.ConfigurableResource):
     """
 
     connection_url: str
+    no_parameters: bool = Field(
+        default=False,
+        description=(
+            "When True, a statement run with no params is sent to the DBAPI cursor as "
+            "cursor.execute(sql) with no parameter collection at all (SQLAlchemy's "
+            "no_parameters=True), so a literal '%' (e.g. LIKE 'a%') needs no '%%' escaping on "
+            "pyformat/format drivers such as psycopg2 and pymysql. Default False: unchanged "
+            "(an empty parameter collection is passed, and those drivers treat a lone '%' as a "
+            "placeholder)."
+        ),
+    )
+
+    def _exec_unbound(self, conn, query: str):
+        """Run a statement that has no params via the DBAPI driver directly."""
+        if self.no_parameters:
+            return conn.execution_options(no_parameters=True).exec_driver_sql(query)
+        return conn.exec_driver_sql(query)
 
     def get_engine(self):
         """Escape hatch: the raw SQLAlchemy engine, for callers that want more
@@ -101,7 +118,7 @@ class SQLUrlResource(dg.ConfigurableResource):
             elif params:
                 result = conn.exec_driver_sql(query, tuple(params) if isinstance(params, list) else params)
             else:
-                result = conn.exec_driver_sql(query)
+                result = self._exec_unbound(conn, query)
             if result.returns_rows:
                 rows: Optional[List[Dict[str, Any]]] = []
                 for i, row in enumerate(result):
@@ -142,7 +159,7 @@ class SQLUrlResource(dg.ConfigurableResource):
                 elif params:
                     result = conn.exec_driver_sql(stmt, tuple(params) if isinstance(params, list) else params)
                 else:
-                    result = conn.exec_driver_sql(stmt)
+                    result = self._exec_unbound(conn, stmt)
                 if result.returns_rows:
                     all_rows.append([dict(row._mapping) for row in result])
                 else:
@@ -170,7 +187,7 @@ class SQLUrlResource(dg.ConfigurableResource):
             elif params:
                 result = conn.exec_driver_sql(query, tuple(params) if isinstance(params, list) else params)
             else:
-                result = conn.exec_driver_sql(query)
+                result = self._exec_unbound(conn, query)
             if result.returns_rows:
                 rows: Optional[List[tuple]] = []
                 for i, row in enumerate(result):
@@ -364,6 +381,15 @@ class SQLUrlResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     resource_key: str = Field(default="sql_url_resource", description="Key used to register this resource. Other components reference it via resource_key.")
     connection_url: Optional[str] = Field(default=None, description="Full SQLAlchemy connection URL (literal), e.g. 'postgresql://user:pass@host:5432/dbname'. Set this OR connection_url_env_var OR connection_uri_env_var.")
     connection_url_env_var: Optional[str] = Field(default=None, description="Env var holding the full connection URL. Set this OR connection_url.", json_schema_extra={"ui:widget": "env_var"})
+    no_parameters: bool = Field(
+        default=False,
+        description=(
+            "When True, a statement run with no params is sent as cursor.execute(sql) with no "
+            "parameter collection (SQLAlchemy no_parameters=True), so a literal '%' (LIKE 'a%') "
+            "needs no '%%' escaping on pyformat/format drivers (psycopg2, pymysql). Default False: "
+            "unchanged."
+        ),
+    )
     connection_uri_env_var: Optional[str] = Field(default=None, description="Alias for connection_url_env_var, named to match this repo's other resources' Airflow-style 'connection_uri_env_var' field -- a SQLAlchemy connection URL already IS the native 'connection URI' shape for this resource, so this is a plain alias, not a separate parsing path. Set this OR connection_url OR connection_url_env_var.", json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
@@ -380,5 +406,5 @@ class SQLUrlResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             url = dg.EnvVar(self.connection_uri_env_var)
         else:
             raise ValueError("Set either 'connection_url', 'connection_url_env_var', or 'connection_uri_env_var'.")
-        resource = SQLUrlResource(connection_url=url)
+        resource = SQLUrlResource(connection_url=url, no_parameters=self.no_parameters)
         return dg.Definitions(resources={self.resource_key: resource})

@@ -62,6 +62,8 @@ is left as a documented, not-yet-implemented optimization (see README).
 Convenience methods:
 
     get(path, params)                                     # GET
+    get_entity_set_name(logical_name)                     # 'account' -> 'accounts'
+    get_alternate_key_attributes(logical_name, key_name)  # alternate key -> its columns
     post(path, json_body)                                 # POST
     patch(path, json_body, prefer_representation=True)     # raw PATCH
     upsert_by_key(entity_set, key_name, key_value, body)   # alternate-key upsert
@@ -70,7 +72,26 @@ import time
 from typing import Any, Dict, List, Optional, Union
 
 import dagster as dg
-from pydantic import Field
+from pydantic import Field, model_validator
+
+_AUTH_TYPES = ("client_secret", "certificate", "managed_identity", "default_credential")
+_BYPASS_VALUES = {"CustomSync", "CustomAsync"}
+
+
+def _assert_valid_auth(auth_type, tenant_id, certificate_path_env_var, bypass_business_logic):
+    if auth_type not in _AUTH_TYPES:
+        raise ValueError(f"auth_type must be one of {list(_AUTH_TYPES)}, got {auth_type!r}")
+    if auth_type in ("client_secret", "certificate") and not tenant_id:
+        raise ValueError(f"auth_type {auth_type!r} requires tenant_id")
+    if auth_type == "certificate" and not certificate_path_env_var:
+        raise ValueError("auth_type 'certificate' requires certificate_path_env_var")
+    if bypass_business_logic:
+        parts = [p.strip() for p in bypass_business_logic.split(",") if p.strip()]
+        bad = [p for p in parts if p not in _BYPASS_VALUES]
+        if bad or not parts:
+            raise ValueError(
+                f"bypass_business_logic must be 'CustomSync', 'CustomAsync' or 'CustomSync,CustomAsync', got {bypass_business_logic!r}"
+            )
 
 
 class DynamicsCrmResource(dg.ConfigurableResource):
@@ -82,14 +103,57 @@ class DynamicsCrmResource(dg.ConfigurableResource):
             "'https://myorg.crm.dynamics.com' (trailing slash optional)."
         ),
     )
-    tenant_id: str = Field(description="Azure AD (Entra ID) tenant ID.")
-    client_id_env_var: str = Field(
-        description="Env var holding the Azure AD app registration's client ID.",
+    tenant_id: Optional[str] = Field(default=None, description="Azure AD (Entra ID) tenant ID. Required for auth_type 'client_secret' and 'certificate'.")
+    client_id_env_var: Optional[str] = Field(
+        default=None,
+        description=(
+            "Env var holding the Azure AD app registration's client ID. For auth_type "
+            "'managed_identity', optionally a user-assigned identity's client ID."
+        ),
         json_schema_extra={"ui:widget": "env_var"},
     )
-    client_secret_env_var: str = Field(
-        description="Env var holding the Azure AD app registration's client secret.",
+    client_secret_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var holding the Azure AD app registration's client secret (auth_type 'client_secret').",
         json_schema_extra={"ui:widget": "env_var"},
+    )
+    auth_type: str = Field(
+        default="client_secret",
+        description=(
+            "'client_secret' (default: OAuth2 client_credentials with client_id_env_var + "
+            "client_secret_env_var), 'certificate' (service principal with a certificate: "
+            "client_id_env_var + certificate_path_env_var [+ certificate_password_env_var]), "
+            "'managed_identity' (Azure managed identity; client_id_env_var optionally selects a "
+            "user-assigned identity) or 'default_credential' (azure-identity "
+            "DefaultAzureCredential: env vars, workload identity, managed identity, Azure CLI, ...). "
+            "Everything except 'client_secret' needs the azure-identity package."
+        ),
+    )
+    certificate_path_env_var: Optional[str] = Field(
+        default=None,
+        description="auth_type 'certificate': env var holding the path to the PEM or PFX certificate file (with its private key).",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    certificate_password_env_var: Optional[str] = Field(
+        default=None,
+        description="auth_type 'certificate': env var holding the certificate's password, if it has one.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    bypass_business_logic: Optional[str] = Field(
+        default=None,
+        description=(
+            "Sends the MSCRM.BypassBusinessLogicExecution header on every request: 'CustomSync', "
+            "'CustomAsync' or 'CustomSync,CustomAsync' (skips custom plug-ins / workflows). The "
+            "calling user needs the prvBypassCustomBusinessLogic privilege. Unset (default): not sent."
+        ),
+    )
+    bypass_power_automate_flows: bool = Field(
+        default=False,
+        description=(
+            "Sends 'MSCRM.SuppressCallbackRegistrationExpanderJob: true' on every request, so "
+            "Dataverse doesn't trigger Power Automate flows for these writes "
+            "(BypassPowerAutomateFlows). Default False: not sent."
+        ),
     )
     api_version: str = Field(
         default="v9.2",
@@ -121,8 +185,13 @@ class DynamicsCrmResource(dg.ConfigurableResource):
         if cache.get("expires", 0) > time.time() + 60:
             return cache["access_token"]
 
-        client_id = os.environ.get(self.client_id_env_var)
-        client_secret = os.environ.get(self.client_secret_env_var)
+        if self.auth_type != "client_secret":
+            return self._get_azure_identity_token()
+        if not self.tenant_id:
+            raise RuntimeError("Dynamics CRM auth_type 'client_secret' requires tenant_id")
+
+        client_id = os.environ.get(self.client_id_env_var) if self.client_id_env_var else None
+        client_secret = os.environ.get(self.client_secret_env_var) if self.client_secret_env_var else None
         if not all([client_id, client_secret]):
             raise RuntimeError(
                 "Missing Dynamics CRM OAuth env vars "
@@ -148,6 +217,50 @@ class DynamicsCrmResource(dg.ConfigurableResource):
         }
         return data["access_token"]
 
+    def _azure_credential(self):
+        """azure-identity credential for auth_type certificate / managed_identity / default_credential."""
+        import os
+        _assert_valid_auth(self.auth_type, self.tenant_id, self.certificate_path_env_var, self.bypass_business_logic)
+        try:
+            import azure.identity as azid
+        except ImportError as e:
+            raise ImportError(
+                f"auth_type {self.auth_type!r} needs the azure-identity package: pip install azure-identity"
+            ) from e
+        client_id = os.environ.get(self.client_id_env_var) if self.client_id_env_var else None
+        if self.auth_type == "certificate":
+            if not client_id:
+                raise RuntimeError(f"auth_type 'certificate': env var {self.client_id_env_var!r} (client id) is not set")
+            cert_path = os.environ.get(self.certificate_path_env_var or "")
+            if not cert_path:
+                raise RuntimeError(f"auth_type 'certificate': env var {self.certificate_path_env_var!r} (certificate path) is not set")
+            password = os.environ.get(self.certificate_password_env_var) if self.certificate_password_env_var else None
+            kwargs = {"certificate_path": cert_path}
+            if password:
+                kwargs["password"] = password
+            return azid.CertificateCredential(self.tenant_id, client_id, **kwargs)
+        if self.auth_type == "managed_identity":
+            return azid.ManagedIdentityCredential(client_id=client_id) if client_id else azid.ManagedIdentityCredential()
+        return azid.DefaultAzureCredential()
+
+    def _get_azure_identity_token(self) -> str:
+        token = self._azure_credential().get_token(f"{self.org_url.rstrip('/')}/.default")
+        self._token_cache[self.org_url] = {
+            "access_token": token.token,
+            "expires": float(token.expires_on) - 60,
+        }
+        return token.token
+
+    def _bypass_headers(self) -> Dict[str, str]:
+        h: Dict[str, str] = {}
+        if self.bypass_business_logic:
+            h["MSCRM.BypassBusinessLogicExecution"] = ",".join(
+                p.strip() for p in self.bypass_business_logic.split(",") if p.strip()
+            )
+        if self.bypass_power_automate_flows:
+            h["MSCRM.SuppressCallbackRegistrationExpanderJob"] = "true"
+        return h
+
     def _invalidate_token(self) -> None:
         self._token_cache.pop(self.org_url, None)
 
@@ -159,6 +272,7 @@ class DynamicsCrmResource(dg.ConfigurableResource):
             "OData-MaxVersion": "4.0",
             "OData-Version": "4.0",
         }
+        h.update(self._bypass_headers())
         if extra:
             h.update(extra)
         return h
@@ -277,6 +391,40 @@ class DynamicsCrmResource(dg.ConfigurableResource):
         """DELETE a path. 204 No Content on success -- returns None."""
         r = self._request("DELETE", path)
         r.raise_for_status()
+
+    # ── Metadata lookups ───────────────────────────────────────────
+    @staticmethod
+    def _quote(value: str) -> str:
+        return "'" + str(value).replace("'", "''") + "'"
+
+    def get_entity_set_name(self, logical_name: str) -> str:
+        """Entity SET name (e.g. 'accounts') for a table's logical name (e.g. 'account'), via
+        GET EntityDefinitions(LogicalName='...')?$select=EntitySetName."""
+        body = self.get(
+            f"EntityDefinitions(LogicalName={self._quote(logical_name)})",
+            params={"$select": "EntitySetName"},
+        ) or {}
+        name = body.get("EntitySetName")
+        if not name:
+            raise ValueError(f"Dataverse returned no EntitySetName for table {logical_name!r}")
+        return name
+
+    def get_alternate_key_attributes(self, logical_name: str, key_name: str) -> List[str]:
+        """Column logical names of a table's alternate key, matched by the key's LogicalName or
+        SchemaName, via GET EntityDefinitions(LogicalName='...')/Keys."""
+        body = self.get(
+            f"EntityDefinitions(LogicalName={self._quote(logical_name)})/Keys",
+            params={"$select": "LogicalName,SchemaName,KeyAttributes"},
+        ) or {}
+        keys = body.get("value") or []
+        for k in keys:
+            if key_name in (k.get("LogicalName"), k.get("SchemaName")):
+                attrs = list(k.get("KeyAttributes") or [])
+                if not attrs:
+                    raise ValueError(f"alternate key {key_name!r} on {logical_name!r} has no KeyAttributes")
+                return attrs
+        names = [k.get("LogicalName") or k.get("SchemaName") for k in keys]
+        raise ValueError(f"table {logical_name!r} has no alternate key {key_name!r} (keys: {names})")
 
     # ── Alternate-key upsert ───────────────────────────────────────
     @staticmethod
@@ -408,16 +556,58 @@ class DynamicsCrmResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             "'https://myorg.crm.dynamics.com'."
         ),
     )
-    tenant_id: str = Field(description="Azure AD (Entra ID) tenant ID.")
+    tenant_id: Optional[str] = Field(default=None, description="Azure AD (Entra ID) tenant ID. Required for auth_type 'client_secret' and 'certificate'.")
     client_id_env_var: str = Field(
         default="DYNAMICS_CLIENT_ID",
-        description="Env var holding the Azure AD app registration's client ID.",
+        description=(
+            "Env var holding the Azure AD app registration's client ID. For auth_type "
+            "'managed_identity', optionally a user-assigned identity's client ID (an unset env "
+            "var means the system-assigned identity)."
+        ),
         json_schema_extra={"ui:widget": "env_var"},
     )
     client_secret_env_var: str = Field(
         default="DYNAMICS_CLIENT_SECRET",
-        description="Env var holding the Azure AD app registration's client secret.",
+        description="Env var holding the Azure AD app registration's client secret (auth_type 'client_secret').",
         json_schema_extra={"ui:widget": "env_var"},
+    )
+    auth_type: str = Field(
+        default="client_secret",
+        description=(
+            "'client_secret' (default: OAuth2 client_credentials with client_id_env_var + "
+            "client_secret_env_var), 'certificate' (service principal with a certificate: "
+            "client_id_env_var + certificate_path_env_var [+ certificate_password_env_var]), "
+            "'managed_identity' (Azure managed identity; client_id_env_var optionally selects a "
+            "user-assigned identity) or 'default_credential' (azure-identity "
+            "DefaultAzureCredential: env vars, workload identity, managed identity, Azure CLI, ...). "
+            "Everything except 'client_secret' needs the azure-identity package."
+        ),
+    )
+    certificate_path_env_var: Optional[str] = Field(
+        default=None,
+        description="auth_type 'certificate': env var holding the path to the PEM or PFX certificate file (with its private key).",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    certificate_password_env_var: Optional[str] = Field(
+        default=None,
+        description="auth_type 'certificate': env var holding the certificate's password, if it has one.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    bypass_business_logic: Optional[str] = Field(
+        default=None,
+        description=(
+            "Sends the MSCRM.BypassBusinessLogicExecution header on every request: 'CustomSync', "
+            "'CustomAsync' or 'CustomSync,CustomAsync' (skips custom plug-ins / workflows). The "
+            "calling user needs the prvBypassCustomBusinessLogic privilege. Unset (default): not sent."
+        ),
+    )
+    bypass_power_automate_flows: bool = Field(
+        default=False,
+        description=(
+            "Sends 'MSCRM.SuppressCallbackRegistrationExpanderJob: true' on every request, so "
+            "Dataverse doesn't trigger Power Automate flows for these writes "
+            "(BypassPowerAutomateFlows). Default False: not sent."
+        ),
     )
     api_version: str = Field(
         default="v9.2",
@@ -430,6 +620,11 @@ class DynamicsCrmResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         default=3,
         description="Retry attempts on 429 / 5xx + one on 401 (token refresh).",
     )
+
+    @model_validator(mode="after")
+    def _validate_auth(self):
+        _assert_valid_auth(self.auth_type, self.tenant_id, self.certificate_path_env_var, self.bypass_business_logic)
+        return self
 
     @classmethod
     def get_form_config(cls):
@@ -445,5 +640,10 @@ class DynamicsCrmResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             api_version=self.api_version,
             request_timeout_seconds=self.request_timeout_seconds,
             max_retries=self.max_retries,
+            auth_type=self.auth_type,
+            certificate_path_env_var=self.certificate_path_env_var,
+            certificate_password_env_var=self.certificate_password_env_var,
+            bypass_business_logic=self.bypass_business_logic,
+            bypass_power_automate_flows=self.bypass_power_automate_flows,
         )
         return dg.Definitions(resources={self.resource_key: resource})

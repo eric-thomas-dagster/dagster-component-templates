@@ -205,6 +205,20 @@
       "description": "Env var holding a SQLAlchemy connection URL (e.g. 'postgresql://user:pass@host/db'), read at RUN time and connected via sqlalchemy.create_engine(url).raw_connection() -- a plain DBAPI connection, same shape resource_key's own .get_connection() returns. Unlike resource_key, this never touches Dagster's resource system at all, so this asset's definitions always load cleanly regardless of whether the env var is set yet; a missing/empty env var only fails at materialization time, with a clear message. Set exactly one of resource_key / connection_string_env_var (unless dry_run is True, which needs neither). Named to match sql_monitor's and external_sql_asset's own connection_string_env_var convention. (Accepts the old `connection_env_var` and `connection_env` YAML keys too, for back-compat.)",
       "required": false,
       "ui:widget": "env_var"
+    },
+    "named_parameters": {
+      "type": "boolean",
+      "label": "Named Parameters",
+      "description": "Opt-in: write placeholders as SQLAlchemy-style ':name' whatever the driver, with `parameters` as a dict. Each statement goes through SQLAlchemy text() and is compiled to the driver's own DBAPI paramstyle (detected from the connection's driver module, or set `paramstyle`) before cursor.execute(). Write a literal colon as '\\:'. Default False: placeholders and parameters go to the driver as-is, exactly as before.",
+      "required": false,
+      "default": false
+    },
+    "paramstyle": {
+      "type": "string",
+      "label": "Paramstyle",
+      "description": "With named_parameters: the driver's DBAPI paramstyle ('qmark', 'numeric', 'named', 'format', 'pyformat'), for a driver whose module doesn't expose one. Unset: detected.",
+      "required": false,
+      "enum": ["qmark", "numeric", "named", "format", "pyformat"]
     }
   }
 }

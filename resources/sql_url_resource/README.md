@@ -26,6 +26,7 @@ connection string from separate host/database/user/password fields.
 |---|---|---|---|
 | `connection_url` | `str` | — | Full SQLAlchemy connection URL (literal), e.g. 'postgresql://user:pass@host:5432/dbname'. Set this OR connection_url_env_var OR connection_uri_env_var. |
 | `connection_url_env_var` | `str` | — | Env var holding the full connection URL. Set this OR connection_url. |
+| `no_parameters` | `bool` | `false` | When True, a statement run with no params is sent as cursor.execute(sql) with no parameter collection (SQLAlchemy no_parameters=True), so a literal '%' (LIKE 'a%') needs no '%%' escaping on pyformat/format drivers (psyco… _(full docs in schema.json + component README)_ |
 | `connection_uri_env_var` | `str` | — | Alias for connection_url_env_var, named to match this repo's other resources' Airflow-style 'connection_uri_env_var' field -- a SQLAlchemy connection URL already IS the native 'connection URI' shape for this resource, so… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
@@ -123,6 +124,13 @@ unfilled parameter would. This is an inherent limitation of named-parameter SQL,
 something this resource works around; if you need a literal colon in a query that also
 has real bind parameters, escape or avoid it in that string (e.g. build it outside the
 query and bind it as its own parameter instead).
+
+## `no_parameters` -- literal `%` without escaping
+
+On pyformat/format drivers (psycopg2, pymysql) a statement run with no params still gets an
+empty parameter collection, so `LIKE 'a%'` fails unless written `'a%%'`. `no_parameters: true`
+sends such statements as `cursor.execute(sql)` (SQLAlchemy `no_parameters=True`). Off by default,
+so existing `%%`-escaped SQL keeps working.
 
 ## Hook-shaped methods (Airflow `DbApiHook` parity)
 

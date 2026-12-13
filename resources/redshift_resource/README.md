@@ -14,6 +14,10 @@ resource.execute_query("SELECT * FROM orders WHERE customer_id = %s", params=(cu
 
 `get_connection()` returns the raw psycopg2 connection (a context manager) for callers who want their own multi-statement transactions.
 
+`execute_query(..., fetch_results=True, fetch_dicts=True)` returns rows as `{column: value}`
+dicts and `[]` (not `None`) when there are none; `cursor_factory=` (e.g. psycopg2's
+`RealDictCursor`) is passed to the cursor.
+
 ## Installation
 
 `pip install dagster-aws psycopg2-binary`

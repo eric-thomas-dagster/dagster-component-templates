@@ -21,6 +21,7 @@ env:
     assets/ai/context_engineering_pipeline/tests
     assets/ai/rag_pipeline/tests
     assets/ai/agentic_pipeline/tests
+    assets/transforms/pandas_pipeline_engine/tests
     assets/ai/agent_review_queue/tests
     assets/ai/receipt_outcome_ingestion/tests
     quickstarts/receipts_learning_loop/tests

@@ -288,3 +288,35 @@ def test_match_catalog_entry_disambiguates_by_project_path():
     }
     matched = mod._match_catalog_entry(task, entries_by_name)
     assert matched["path"] == "/acme/projects/finance"
+
+
+def test_run_config_params_reach_invoke_query_string(monkeypatch):
+    comp = _comp(demo_mode=False, email_env_var="SL_EMAIL", password_env_var="SL_PASS", default_execution_mode="sync",
+                 tasks=[{"name": "Workday_To_Fabric_Load", "invoke_url": "https://elastic.snaplogic.com/x",
+                         "invoke_params": {"static": "1", "p": "default"}}])
+    monkeypatch.setenv("SL_EMAIL", "a@b.com")
+    monkeypatch.setenv("SL_PASS", "secret")
+    captured = {}
+
+    class _FakeResp:
+        status_code = 200
+        text = "{}"
+
+        def json(self):
+            return {}
+
+    def _fake_request(method, url, **kwargs):
+        captured.update(kwargs)
+        return _FakeResp()
+
+    import requests
+    monkeypatch.setattr(requests, "request", _fake_request)
+    asset = _asset_by_name(comp.build_defs(None), "Workday_To_Fabric_Load")
+    op_name = asset.op.name
+    assert op_name == "snaplogic__Workday_To_Fabric_Load"
+    result = dg.materialize([asset], run_config={"ops": {op_name: {"config": {"params": {"p": "x", "n": 5}}}}})
+    assert result.success
+    assert captured["params"] == {"static": "1", "p": "x", "n": "5"}
+    # No run config: the static invoke_params, as before.
+    assert dg.materialize([asset]).success
+    assert captured["params"] == {"static": "1", "p": "default"}

@@ -115,3 +115,38 @@ def test_preview_metadata_emitted_when_enabled(tmp_path):
     mats = r.get_asset_materialization_events()
     meta = mats[0].materialization.metadata
     assert "preview" in meta
+
+
+def test_reads_workbook_bytes_from_an_upstream_asset(tmp_path):
+    import io
+
+    import dagster as dg
+    import pandas as pd
+
+    from .conftest import load_component_module
+
+    mod = load_component_module()
+    buf = io.BytesIO()
+    pd.DataFrame({"id": [1, 2], "v": ["a", "b"]}).to_excel(buf, sheet_name="Data", index=False)
+
+    @dg.asset(name="download")
+    def download() -> bytes:
+        return buf.getvalue()
+
+    comp = mod.DataframeFromExcelComponent(asset_name="parsed", upstream_asset_key="download", sheet_name="Data")
+    res = dg.materialize([download, *comp.build_defs(None).assets], resources={"io_manager": dg.InMemoryIOManager()})
+    assert res.success
+    df = res.output_for_node("parsed")
+    assert df.to_dict("list") == {"id": [1, 2], "v": ["a", "b"]}
+
+
+def test_file_path_or_upstream_exactly_one():
+    import pytest
+
+    from .conftest import load_component_module
+
+    mod = load_component_module()
+    with pytest.raises(Exception, match="exactly one"):
+        mod.DataframeFromExcelComponent(asset_name="x")
+    with pytest.raises(Exception, match="exactly one"):
+        mod.DataframeFromExcelComponent(asset_name="x", file_path="a.xlsx", upstream_asset_key="u")

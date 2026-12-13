@@ -82,6 +82,12 @@
       "label": "Description",
       "description": "Optional catalog description for this scan as a whole (mirrors a DAG's own description, for someone browsing the catalog) — prepended to the catch-all check's own description (static pre-parse succeeded) or the aggregate check's description (pre-parse failed, whole scan runs as one check). Individual per-SodaCL-check descriptions ('Soda: <check text>') are left untouched — those already carry meaningful, check-specific content this field isn't meant to replace.",
       "required": false
+    },
+    "fail_on_warn": {
+      "type": "boolean",
+      "label": "Fail On Warn",
+      "description": "Treat a 'warn' outcome as a failure: ERROR severity instead of WARN (so a blocking check fails the step), overriding severity_override and a SodaCL warn: severity. Default false: a warn outcome is a WARN-severity non-pass, as before.",
+      "required": false
     }
   },
   "tags": [

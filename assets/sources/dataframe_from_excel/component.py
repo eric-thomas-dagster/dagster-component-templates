@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Literal, Optional, Union
 
 import pandas as pd
 from dagster import (
+    AssetIn,
     AssetExecutionContext,
     AssetKey,
     BackfillPolicy,
@@ -238,8 +239,19 @@ class DataframeFromExcelComponent(Component, Model, Resolvable):
     """Read an Excel workbook (.xlsx/.xlsm/.xls) and output a DataFrame."""
 
     asset_name: str = Field(description="Output Dagster asset name")
-    file_path: str = Field(
-        description="Path to the Excel workbook. Supports env var substitution, e.g. ${DATA_DIR}/file.xlsx"
+    file_path: Optional[str] = Field(
+        default=None,
+        description=(
+            "Path to the Excel workbook. Supports env var substitution, e.g. ${DATA_DIR}/file.xlsx. "
+            "Set this OR upstream_asset_key."
+        ),
+    )
+    upstream_asset_key: Optional[str] = Field(
+        default=None,
+        description=(
+            "Read the workbook from an upstream asset's value instead of file_path: bytes (e.g. a "
+            "downloaded .xlsx/.xls), a file-like object, or a path string. Set this OR file_path."
+        ),
     )
     sheet_name: Union[str, int] = Field(
         default=0,
@@ -422,6 +434,12 @@ class DataframeFromExcelComponent(Component, Model, Resolvable):
         ),
     )
 
+    @model_validator(mode="after")
+    def _check_source(self):
+        if bool(self.file_path) == bool(self.upstream_asset_key):
+            raise ValueError("dataframe_from_excel: set exactly one of file_path or upstream_asset_key.")
+        return self
+
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
@@ -432,6 +450,7 @@ class DataframeFromExcelComponent(Component, Model, Resolvable):
         include_preview = self.include_preview_metadata
         preview_rows = self.preview_rows
         file_path = self.file_path
+        upstream_asset_key = self.upstream_asset_key
         sheet_name = self.sheet_name
         header_row = self.header_row
         skiprows = self.skiprows
@@ -503,7 +522,10 @@ class DataframeFromExcelComponent(Component, Model, Resolvable):
                 max_partitions_per_run=self.backfill_policy_max_partitions_per_run or 1
             )
 
-        @asset(
+        _ins = {"upstream": AssetIn(key=AssetKey.from_user_string(upstream_asset_key))} if upstream_asset_key else {}
+
+        _asset_decorator = asset(
+            ins=_ins,
             retry_policy=_retry_policy,
             backfill_policy=_backfill_policy_obj,
             key=AssetKey.from_user_string(asset_name),
@@ -515,13 +537,35 @@ class DataframeFromExcelComponent(Component, Model, Resolvable):
             group_name=group_name,
             description=self.description or (DataframeFromExcelComponent.get_description()),
         )
-        def _asset(context: AssetExecutionContext) -> pd.DataFrame:
+
+        def _read_workbook(context: AssetExecutionContext, upstream: Any = None) -> pd.DataFrame:
+            import io
             import os
             tokens = _partition_vars(context)
             if tokens:
                 context.log.info(f"Running for partition: {tokens['partition_key']}")
-            resolved_path = os.path.expandvars(_substitute_partition(file_path, tokens))
-            context.log.info(f"Reading Excel workbook from {resolved_path} (sheet={sheet_name!r})")
+            engine = None
+            if upstream_asset_key:
+                if hasattr(upstream, "value") and hasattr(upstream, "metadata"):
+                    upstream = upstream.value
+                if isinstance(upstream, (bytes, bytearray, memoryview)):
+                    resolved_path = io.BytesIO(bytes(upstream))  # pandas detects xlsx vs xls from the bytes
+                    context.log.info(f"Reading Excel workbook from {len(upstream)} upstream bytes (sheet={sheet_name!r})")
+                elif hasattr(upstream, "read"):
+                    resolved_path = upstream
+                    context.log.info(f"Reading Excel workbook from an upstream file object (sheet={sheet_name!r})")
+                elif isinstance(upstream, (str, os.PathLike)):
+                    resolved_path = os.fspath(upstream)
+                else:
+                    raise TypeError(
+                        f"dataframe_from_excel: upstream {upstream_asset_key!r} returned {type(upstream).__name__}; "
+                        "expected bytes, a file-like object or a path string."
+                    )
+            else:
+                resolved_path = os.path.expandvars(_substitute_partition(file_path, tokens))
+                context.log.info(f"Reading Excel workbook from {resolved_path} (sheet={sheet_name!r})")
+            if isinstance(resolved_path, str):
+                engine = "openpyxl" if resolved_path.lower().endswith((".xlsx", ".xlsm")) else None
 
             df = pd.read_excel(
                 resolved_path,
@@ -532,7 +576,7 @@ class DataframeFromExcelComponent(Component, Model, Resolvable):
                 usecols=usecols,
                 dtype=dtype,
                 parse_dates=parse_dates or False,
-                engine="openpyxl" if str(resolved_path).lower().endswith((".xlsx", ".xlsm")) else None,
+                engine=engine,
             )
             if isinstance(df, dict):
                 # sheet_name was a list/None and pandas returned {sheet: DataFrame} -- not
@@ -577,6 +621,14 @@ class DataframeFromExcelComponent(Component, Model, Resolvable):
 
             context.add_output_metadata(_metadata)
             return df
+
+        if upstream_asset_key:
+            def _asset(context: AssetExecutionContext, upstream: Any) -> pd.DataFrame:
+                return _read_workbook(context, upstream)
+        else:
+            def _asset(context: AssetExecutionContext) -> pd.DataFrame:
+                return _read_workbook(context)
+        _asset = _asset_decorator(_asset)
 
         from dagster import build_column_schema_change_checks
         _schema_checks = build_column_schema_change_checks(assets=[_asset])

@@ -60,6 +60,15 @@ def train_job(context: dg.AssetExecutionContext, dataproc_resource):
 
 `create_batch_and_wait(project_id, region, batch_id, batch_config, timeout_seconds=3600, log=None)` -- the `DataprocCreateBatchOperator` equivalent: creates a Dataproc Serverless batch workload (ephemeral, Google-managed compute -- no cluster to create first) and waits for it to finish. `batch_config` is the real `google.cloud.dataproc_v1.Batch` message shape passed straight through, e.g. `{"pyspark_batch": {"main_python_file_uri": "gs://bucket/job.py", "args": [...]}, "runtime_config": {"version": "2.1"}}` -- exactly one of `pyspark_batch`/`spark_batch`/`spark_r_batch`/`spark_sql_batch` must be set. Returns `{"batch_id", "state"}` once terminal; raises `RuntimeError` on `FAILED`/`CANCELLED`.
 
+`run_on_ephemeral_cluster(project_id, region, cluster_name, job_type, job_config, cluster_config=None, ...)` -- create a cluster, run one job on it and always delete the cluster afterwards (the Airflow create-cluster / submit-job / delete-cluster with `trigger_rule="all_done"` pattern). `ephemeral_cluster(project_id, region, cluster_name, cluster_config=None, ...)` is the same as a context manager for several jobs:
+
+```python
+with dataproc_resource.ephemeral_cluster(project, region, f"etl-{context.run_id[:8]}", {"num_workers": 2}):
+    dataproc_resource.submit_job_and_wait(project, region, f"etl-{context.run_id[:8]}", "pyspark", {...})
+```
+
+The cluster is deleted when the body succeeds, when a job fails, and when creation itself fails part-way. A cluster that already existed before the call is left in place unless `keep_preexisting=False`, so a name clash never deletes someone else's cluster.
+
 ## Authentication
 
 All secret fields accept an **environment variable name** (not the secret value itself).

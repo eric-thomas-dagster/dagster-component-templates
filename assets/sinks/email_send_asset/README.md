@@ -46,6 +46,8 @@ SendGrid's `send_email` wraps its real `POST /v3/mail/send` transactional endpoi
 
 Same conventions as `sql_asset`/`task_chain_asset`: `run_window` skips cleanly outside a configured time window (e.g. don't page anyone at 2am), `pool` caps concurrent sends via Dagster's named concurrency pools, and `dry_run` logs what would be sent (recipients, subject, attachment paths) without looking up the resource or touching the network at all. To share one `run_window` value across several assets instead of repeating the same literal string in each component instance, see `task_chain_asset`'s README ("Sharing one `run_window` across several assets") for a `template_vars_module` example.
 
+For calendar days (month-end, last business day, holidays), use `run_window_only_on`, `run_window_holidays` and `run_window_holiday_calendar`. They work the same as in `task_chain_asset`; see its README section "Calendar rules: `run_window_only_on`, holidays, business days".
+
 ## Recipients and subject from run config or an env var
 
 `to` and `subject` are optional on the component itself -- useful when the real recipient/subject is only known at trigger time (e.g. a caller-supplied `to`/`subject` the way RunMyJobs' own `System_Mail_Send` works), not at component-config time. Resolved at materialization time with this precedence (highest first):
@@ -115,6 +117,9 @@ At least one source must resolve `to` and `subject`, or the asset fails clearly 
 | `dry_run` | `bool` | `false` | Log what would be sent (recipients, subject, attachment paths) and skip the actual send -- no resource is looked up, nothing goes over the network. Output metadata always includes dry_run so a materialization history sho… _(full docs in schema.json + component README)_ |
 | `run_window` | `str` | — | 'HH:MM-HH:MM tz [day,day,...]' (e.g. '09:00-17:00 America/New_York mon,tue,wed,thu,fri'). Outside this window, the asset SKIPS cleanly instead of sending or failing -- no email goes out. Checked once per materialization… _(full docs in schema.json + component README)_ |
 | `run_window_exclude_dates` | `List[str]` | — | Dates excluded from run_window even if the time-of-day/day-of-week otherwise matches: either a literal ISO date ('YYYY-MM-DD', e.g. a one-off holiday) or a named recurring rule -- 'last_business_day', 'first_business_day… _(full docs in schema.json + component README)_ |
+| `run_window_only_on` | `List[str]` | — | Calendar days the asset may run on at all: the date (in run_window's timezone) must match at least one entry, else the run skips (not fails). Same vocabulary as run_window_exclude_dates: 'month_start', 'month_end', 'firs… _(full docs in schema.json + component README)_ |
+| `run_window_holidays` | `List[str]` | — | Holiday dates (ISO 'YYYY-MM-DD', e.g. company shutdown days). Together with run_window_holiday_calendar's dates they make 'business_day', 'first_business_day' and 'last_business_day' skip holidays, and are what the 'holi… _(full docs in schema.json + component README)_ |
+| `run_window_holiday_calendar` | `str` | — | Public-holiday calendar by name, from the optional `holidays` package (pip install holidays): an ISO country code with an optional subdivision ('US', 'DE-BY', 'GB-ENG') or a financial market ('NYSE'). Its dates are added… _(full docs in schema.json + component README)_ |
 | `pool` | `str` | — | Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name, e.g. an SMTP-server connection-rate cap). The pool's own slot count is conf… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)

@@ -229,3 +229,38 @@ def test_partition_key_templated_into_sink_path(mod, tmp_path, monkeypatch):
     result = dg.materialize(defs.assets, partition_key="us")
     assert result.success
     assert os.path.exists(sink_dir / "us.csv")
+
+
+# --- run_window calendar rules (run_window_only_on etc.) ---------------------------------------
+
+def _sqlite_comp(mod, tmp_path, monkeypatch, **kw):
+    import sqlite3
+    db_path = tmp_path / "src.db"
+    conn = sqlite3.connect(db_path)
+    conn.execute("CREATE TABLE t (id INTEGER)")
+    conn.execute("INSERT INTO t VALUES (1)")
+    conn.commit()
+    conn.close()
+    monkeypatch.setenv("SQL_TO_FILE_TEST_DB_URL3", f"sqlite:///{db_path}")
+    sink_path = str(tmp_path / "out.csv")
+    comp = mod.SqlToFileAssetComponent(
+        asset_key="x", database_url_env_var="SQL_TO_FILE_TEST_DB_URL3",
+        query="SELECT * FROM t", sink_path=sink_path, sink_format="csv", **kw,
+    )
+    return comp, sink_path
+
+
+def test_run_window_only_on_other_date_skips_without_writing(mod, tmp_path, monkeypatch):
+    comp, sink_path = _sqlite_comp(mod, tmp_path, monkeypatch, run_window_only_on=["2000-01-01"])
+    result = _materialize(comp)
+    assert result.success  # skip, not fail
+    assert not os.path.exists(sink_path)
+
+
+def test_run_window_only_on_today_writes(mod, tmp_path, monkeypatch):
+    import datetime
+    today = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+    comp, sink_path = _sqlite_comp(mod, tmp_path, monkeypatch, run_window_only_on=[today])
+    result = _materialize(comp)
+    assert result.success
+    assert os.path.exists(sink_path)

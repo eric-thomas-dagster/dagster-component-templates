@@ -10,6 +10,7 @@ to `build_schedule_from_partitioned_job` so each tick auto-targets the
 most-recent finished partition — `ScheduleDefinition` against a
 partitioned job errors with "no partition key provided" on every tick.
 """
+from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 import dagster as dg
@@ -274,30 +275,141 @@ def _parse_iso_datetime(value: str):
 
 
 _CALENDAR_CONDITIONS = ("last_day_of_month", "last_business_day_of_month", "first_business_day_of_month")
+_CALENDAR_WEEKDAYS = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
+_CALENDAR_WEEKDAY_FULL = {
+    "monday": "mon", "tuesday": "tue", "wednesday": "wed", "thursday": "thu",
+    "friday": "fri", "saturday": "sat", "sunday": "sun",
+}
+# Same calendar vocabulary as the run_window_only_on field of the run-window asset components
+# (the original three *_of_month names stay accepted).
+_CALENDAR_ALIASES = {
+    "last_day_of_month": "month_end",
+    "last_business_day_of_month": "last_business_day",
+    "first_business_day_of_month": "first_business_day",
+}
+_CALENDAR_NAMED = frozenset(
+    {"month_start", "month_end", "first_business_day", "last_business_day", "business_day",
+     "weekend", "holiday"} | set(_CALENDAR_WEEKDAYS)
+)
+_CALENDAR_VOCABULARY = (
+    "last_day_of_month, last_business_day_of_month, first_business_day_of_month, month_start, "
+    "month_end, first_business_day, last_business_day, business_day, weekend, holiday, "
+    "mon..sun (or monday..sunday), day_of_month:N (1..31, or -1..-31 from the month end; "
+    "-1 = last day)"
+)
 
 
-def _calendar_condition_matches(condition: str, day) -> bool:
+def _normalize_calendar_condition(condition: str) -> str:
+    key = condition.strip().lower()
+    key = _CALENDAR_WEEKDAY_FULL.get(key, key)
+    key = _CALENDAR_ALIASES.get(key, key)
+    if key.startswith("day_of_month:"):
+        key = "day_of_month:" + key.split(":", 1)[1].strip()
+    return key
+
+
+def _assert_valid_calendar_condition(condition: str) -> None:
+    key = _normalize_calendar_condition(condition)
+    if key in _CALENDAR_NAMED:
+        return
+    if key.startswith("day_of_month:"):
+        try:
+            n = int(key.split(":", 1)[1])
+        except ValueError:
+            n = 0
+        if n != 0 and -31 <= n <= 31:
+            return
+        raise ValueError(
+            f"calendar_condition={condition!r}: day_of_month:N needs N in 1..31 or -1..-31 "
+            f"(-1 = last day of the month)."
+        )
+    raise ValueError(f"calendar_condition must be one of: {_CALENDAR_VOCABULARY}; got {condition!r}.")
+
+
+def _load_holiday_calendar(name: str, years):
+    """Build the holiday calendar named by holiday_calendar via the optional `holidays` package
+    (imported lazily): an ISO country code with an optional subdivision ('US', 'DE-BY',
+    'GB-ENG'; subdivision matched case-insensitively) or a financial market ('NYSE'). Raises
+    ImportError if the package is missing, ValueError for an unknown code."""
+    import holidays as _holidays_pkg
+
+    code, _, subdiv = name.strip().partition("-")
+    code, subdiv = code.strip().upper(), (subdiv.strip() or None)
+    if code in _holidays_pkg.list_supported_financial():
+        if subdiv:
+            raise ValueError(f"holiday_calendar={name!r}: financial market calendars take no subdivision.")
+        return _holidays_pkg.financial_holidays(code, years=years)
+    countries = _holidays_pkg.list_supported_countries()
+    if code not in countries:
+        raise ValueError(
+            f"holiday_calendar={name!r}: unknown country/market code {code!r} -- use an ISO "
+            f"country code with an optional subdivision (e.g. 'US', 'DE-BY', 'GB-ENG') or a "
+            f"financial market (e.g. 'NYSE')."
+        )
+    if subdiv:
+        by_upper = {s.upper(): s for s in countries[code]}
+        if subdiv.upper() not in by_upper:
+            raise ValueError(
+                f"holiday_calendar={name!r}: unknown subdivision {subdiv!r} for {code}; "
+                f"known: {', '.join(countries[code])}."
+            )
+        subdiv = by_upper[subdiv.upper()]
+    return _holidays_pkg.country_holidays(code, subdiv=subdiv, years=years)
+
+
+def _holiday_set(day, holidays=None, holiday_calendar=None) -> set:
+    """ISO date strings counted as holidays for `day`'s year: `holidays` plus the named calendar's
+    dates. A calendar that fails at tick time (package missing, unknown code) is skipped and
+    only the explicit dates are used -- never fails the tick."""
+    result = {str(h).strip() for h in (holidays or [])}
+    if holiday_calendar:
+        try:
+            cal = _load_holiday_calendar(holiday_calendar, [day.year])
+            result.update(d.isoformat() for d in cal.keys())
+        except Exception:
+            pass
+    return result
+
+
+def _calendar_condition_matches(condition: str, day, holiday_set=None) -> bool:
     """`day` is a datetime.date (the tick's own scheduled_execution_time date). 'business day' is
-    plain Mon-Fri (weekday() < 5) -- no holiday calendar, see the field's own docstring for why."""
+    Mon-Fri and, when holiday_set is non-empty (holidays / holiday_calendar), not a holiday;
+    with no holidays it is plain Mon-Fri (weekday() < 5), exactly as before."""
     import calendar as _calendar_mod
 
+    holiday_set = holiday_set or set()
+
+    def _is_business(d) -> bool:
+        return d.weekday() < 5 and d.isoformat() not in holiday_set
+
+    key = _normalize_calendar_condition(condition)
     days_in_month = _calendar_mod.monthrange(day.year, day.month)[1]
-    last_calendar_day = day.replace(day=days_in_month)
 
-    if condition == "last_day_of_month":
-        return day == last_calendar_day
-
-    if condition == "last_business_day_of_month":
-        d = last_calendar_day
-        while d.weekday() >= 5:  # walk back from month-end past Sat/Sun
-            d = d.replace(day=d.day - 1)
-        return day == d
-
-    if condition == "first_business_day_of_month":
-        d = day.replace(day=1)
-        while d.weekday() >= 5:  # walk forward from the 1st past Sat/Sun
-            d = d.replace(day=d.day + 1)
-        return day == d
+    if key == "month_end":
+        return day.day == days_in_month
+    if key == "month_start":
+        return day.day == 1
+    if key == "last_business_day":
+        for n in range(days_in_month, 0, -1):  # walk back from month-end past Sat/Sun/holidays
+            if _is_business(day.replace(day=n)):
+                return day.day == n
+        return False
+    if key == "first_business_day":
+        for n in range(1, days_in_month + 1):  # walk forward from the 1st past Sat/Sun/holidays
+            if _is_business(day.replace(day=n)):
+                return day.day == n
+        return False
+    if key == "business_day":
+        return _is_business(day)
+    if key == "weekend":
+        return day.weekday() >= 5
+    if key == "holiday":
+        return day.isoformat() in holiday_set
+    if key in _CALENDAR_WEEKDAYS:
+        return day.weekday() == _CALENDAR_WEEKDAYS[key]
+    if key.startswith("day_of_month:"):
+        n = int(key.split(":", 1)[1])
+        return day.day == (n if n > 0 else days_in_month + 1 + n)
 
     raise ValueError(f"unknown calendar_condition: {condition!r}")  # unreachable -- validated at model-validation time
 
@@ -315,7 +427,7 @@ def _schedule_already_fired_before(sched_context, schedule_name: str) -> bool:
         return True
 
 
-def _build_once_sensor(schedule_name: str, job, default_status, tags, description=None):
+def _build_once_sensor(schedule_name: str, job, default_status, tags, description=None, run_config=None):
     """cadence='once': a sensor with a persistent cursor flag -- fires a single
     RunRequest the first time it evaluates while RUNNING, then SkipReason forever
     after. Verified live: tick 1 returns a RunRequest and sets the cursor; tick 2+
@@ -332,7 +444,7 @@ def _build_once_sensor(schedule_name: str, job, default_status, tags, descriptio
                 "fires again (mirrors Airflow's @once schedule)."
             )
         context.update_cursor("fired")
-        return dg.RunRequest(run_key=schedule_name, tags=tags or {})
+        return dg.RunRequest(run_key=schedule_name, tags=tags or {}, run_config=run_config or {})
 
     return _once_sensor
 
@@ -544,17 +656,53 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
     calendar_condition: Optional[str] = Field(
         default=None,
         description=(
-            "'last_day_of_month' | 'last_business_day_of_month' | 'first_business_day_of_month'. "
+            "'last_day_of_month' | 'last_business_day_of_month' | 'first_business_day_of_month', "
+            "or the run_window calendar vocabulary: 'month_start', 'month_end', "
+            "'first_business_day', 'last_business_day', 'business_day', 'weekend', 'holiday', a "
+            "weekday 'mon'..'sun', or 'day_of_month:N' (1..31, or -1..-31 from the month end). "
             "When set, each tick is ADDITIONALLY gated by this calendar check (on the tick's own "
             "scheduled_execution_time date, in execution_timezone) on top of cron_expression -- cron "
             "alone can't express 'the actual last day of the month' (28-31, varies) or a business-day "
             "boundary. Typical use: set cron_expression to fire on every CANDIDATE day near the "
             "boundary (e.g. '0 23 28-31 * *' for last_day_of_month, '0 9 1-3 * *' for "
             "first_business_day_of_month) and this filters every other candidate tick down to a "
-            "SkipReason, leaving exactly the one true match. 'business day' means Mon-Fri only -- no "
-            "holiday calendar (holidays vary by locale/company; a real holiday list needs a "
-            "hand-written sensor instead). Only valid with cadence='scheduled'; requires "
+            "SkipReason, leaving exactly the one true match. 'business day' means Mon-Fri, minus any "
+            "dates in holidays / holiday_calendar when set (then widen the candidate cron, e.g. "
+            "26-31 or 1-5). Only valid with cadence='scheduled'; requires "
             "cron_expression explicitly in the partitioned path (see end_date)."
+        ),
+    )
+    holidays: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Holiday dates (ISO 'YYYY-MM-DD'). Together with holiday_calendar's dates they make "
+            "calendar_condition's business-day rules (last_business_day_of_month, "
+            "first_business_day_of_month, business_day) skip holidays, and are what "
+            "calendar_condition 'holiday' matches. Requires calendar_condition. With holidays "
+            "the candidate cron must be WIDER, since the true business day can move further "
+            "from the month boundary: e.g. '0 23 26-31 * *' for last_business_day_of_month, "
+            "'0 9 1-5 * *' for first_business_day_of_month. Unset (and no holiday_calendar) -> "
+            "business day = Mon-Fri, as before."
+        ),
+    )
+    holiday_calendar: Optional[str] = Field(
+        default=None,
+        description=(
+            "Public-holiday calendar by name, from the optional `holidays` package (pip install "
+            "holidays): an ISO country code with an optional subdivision ('US', 'DE-BY', "
+            "'GB-ENG') or a financial market ('NYSE'). Its dates are added to `holidays`. "
+            "Requires calendar_condition. Checked when the component loads (clear error if the "
+            "package is missing or the code is unknown); if it fails at tick time, only "
+            "`holidays` is used."
+        ),
+    )
+    run_config: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Dagster run config passed with every run this schedule (or the cadence='once' "
+            "sensor) requests, e.g. {ops: {my_asset: {config: {mode: full}}}} or "
+            "{resources: {...}}. In the partitioned path, setting this requires cron_expression "
+            "(the run config rides on a per-tick execution function, like end_date)."
         ),
     )
 
@@ -669,8 +817,32 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
                 raise ValueError("cadence='once' has no recurring calendar to gate -- unset calendar_condition.")
         if self.add_interval_tags and not (self.partition_type or self.partition_dimensions):
             raise ValueError("add_interval_tags requires partition_type/partition_dimensions -- the un-partitioned path has no interval, only a single trigger instant.")
-        if self.calendar_condition and self.calendar_condition not in _CALENDAR_CONDITIONS:
-            raise ValueError(f"calendar_condition must be one of {_CALENDAR_CONDITIONS}, got {self.calendar_condition!r}.")
+        if self.calendar_condition:
+            _assert_valid_calendar_condition(self.calendar_condition)
+        if (self.holidays or self.holiday_calendar) and not self.calendar_condition:
+            raise ValueError(
+                "holidays / holiday_calendar only affect calendar_condition -- set calendar_condition "
+                "(e.g. 'business_day' to skip holidays, or 'last_business_day_of_month')."
+            )
+        for h in self.holidays or []:
+            try:
+                datetime.strptime(str(h).strip(), "%Y-%m-%d")
+            except ValueError:
+                raise ValueError(f"holidays: {h!r} is not an ISO 'YYYY-MM-DD' date.")
+        if self.holiday_calendar:
+            try:
+                _load_holiday_calendar(self.holiday_calendar, [datetime.now().year])
+            except ImportError:
+                raise ValueError(
+                    f"holiday_calendar={self.holiday_calendar!r} needs the optional `holidays` "
+                    f"package: pip install holidays (or list the dates in `holidays` instead)."
+                )
+        if (
+            self.calendar_condition
+            and _normalize_calendar_condition(self.calendar_condition) == "holiday"
+            and not (self.holidays or self.holiday_calendar)
+        ):
+            raise ValueError("calendar_condition='holiday' needs holidays and/or holiday_calendar.")
         if self.existing_job_name:
             if self.asset_keys or self.asset_check_keys:
                 raise ValueError(
@@ -755,7 +927,7 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
                 if self.default_status.upper() == "RUNNING"
                 else dg.DefaultSensorStatus.STOPPED
             )
-            sensor = _build_once_sensor(self.schedule_name, job, _default_sensor_status, self.tags, description=self.description)
+            sensor = _build_once_sensor(self.schedule_name, job, _default_sensor_status, self.tags, description=self.description, run_config=self.run_config)
             return Definitions(sensors=[sensor], jobs=[job])
 
         _end_dt = _parse_iso_datetime(self.end_date) if self.end_date else None
@@ -820,6 +992,10 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
             # no decomposition, no rejection risk.
             if _cadence == "cron" and self.cron_expression:
                 _advanced = True
+            if self.run_config:
+                # build_schedule_from_partitioned_job has no run_config hook -- use the
+                # execution_fn path, whose RunRequest carries it.
+                _advanced = True
 
             if self.cron_expression and _cadence and not self.calendar_condition:
                 # calendar_condition's whole point is a cron that fires on SEVERAL candidate days
@@ -845,20 +1021,24 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
                 if not self.cron_expression:
                     raise ValueError(
                         "cron_expression is required when using end_date/add_logical_date_tag/"
-                        "skip_first_tick/calendar_condition with a partitioned schedule -- the "
+                        "skip_first_tick/calendar_condition/run_config with a partitioned schedule -- the "
                         "auto-inferred-cadence cron used when none of those is set doesn't apply "
                         "to this manually-built path."
                     )
                 _pd, _end, _tag, _interval_tag, _tags = partitions_def, _end_dt, self.add_logical_date_tag, self.add_interval_tags, self.tags
                 _skip_first, _sched_name, _cal = self.skip_first_tick, self.schedule_name, self.calendar_condition
+                _hol, _hol_cal, _rc = self.holidays, self.holiday_calendar, self.run_config
 
-                def _execution_fn(sched_context, _pd=_pd, _end=_end, _tag=_tag, _interval_tag=_interval_tag, _tags=_tags, _skip_first=_skip_first, _sched_name=_sched_name, _cal=_cal):
+                def _execution_fn(sched_context, _pd=_pd, _end=_end, _tag=_tag, _interval_tag=_interval_tag, _tags=_tags, _skip_first=_skip_first, _sched_name=_sched_name, _cal=_cal, _hol=_hol, _hol_cal=_hol_cal, _rc=_rc):
                     if _end and sched_context.scheduled_execution_time >= _end:
                         return dg.SkipReason(f"past end_date {_end.isoformat()}")
                     if _skip_first and not _schedule_already_fired_before(sched_context, _sched_name):
                         return dg.SkipReason("skip_first_tick=true -- skipping this schedule's first-ever tick")
-                    if _cal and not _calendar_condition_matches(_cal, sched_context.scheduled_execution_time.date()):
-                        return dg.SkipReason(f"calendar_condition={_cal!r} doesn't match this tick's date")
+                    if _cal:
+                        _day = sched_context.scheduled_execution_time.date()
+                        _hs = _holiday_set(_day, _hol, _hol_cal) if (_hol or _hol_cal) else None
+                        if not _calendar_condition_matches(_cal, _day, _hs):
+                            return dg.SkipReason(f"calendar_condition={_cal!r} doesn't match this tick's date")
                     window = _pd.get_last_partition_window()
                     if window is None:
                         return dg.SkipReason("no completed partition yet")
@@ -871,7 +1051,7 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
                     if _interval_tag:
                         merged_tags["data_interval_start"] = window.start.isoformat()
                         merged_tags["data_interval_end"] = window.end.isoformat()
-                    return dg.RunRequest(partition_key=keys[-1], tags=merged_tags)
+                    return dg.RunRequest(partition_key=keys[-1], tags=merged_tags, run_config=_rc or {})
 
                 sched = ScheduleDefinition(
                     name=self.schedule_name,
@@ -921,18 +1101,22 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
             if _advanced:
                 _end, _tag, _tags = _end_dt, self.add_logical_date_tag, self.tags
                 _skip_first, _sched_name, _cal = self.skip_first_tick, self.schedule_name, self.calendar_condition
+                _hol, _hol_cal, _rc = self.holidays, self.holiday_calendar, self.run_config
 
-                def _execution_fn(sched_context, _end=_end, _tag=_tag, _tags=_tags, _skip_first=_skip_first, _sched_name=_sched_name, _cal=_cal):
+                def _execution_fn(sched_context, _end=_end, _tag=_tag, _tags=_tags, _skip_first=_skip_first, _sched_name=_sched_name, _cal=_cal, _hol=_hol, _hol_cal=_hol_cal, _rc=_rc):
                     if _end and sched_context.scheduled_execution_time >= _end:
                         return dg.SkipReason(f"past end_date {_end.isoformat()}")
                     if _skip_first and not _schedule_already_fired_before(sched_context, _sched_name):
                         return dg.SkipReason("skip_first_tick=true -- skipping this schedule's first-ever tick")
-                    if _cal and not _calendar_condition_matches(_cal, sched_context.scheduled_execution_time.date()):
-                        return dg.SkipReason(f"calendar_condition={_cal!r} doesn't match this tick's date")
+                    if _cal:
+                        _day = sched_context.scheduled_execution_time.date()
+                        _hs = _holiday_set(_day, _hol, _hol_cal) if (_hol or _hol_cal) else None
+                        if not _calendar_condition_matches(_cal, _day, _hs):
+                            return dg.SkipReason(f"calendar_condition={_cal!r} doesn't match this tick's date")
                     merged_tags = dict(_tags or {})
                     if _tag:
                         merged_tags["logical_date"] = sched_context.scheduled_execution_time.isoformat()
-                    return dg.RunRequest(tags=merged_tags)
+                    return dg.RunRequest(tags=merged_tags, run_config=_rc or {})
 
                 sched = ScheduleDefinition(
                     name=self.schedule_name,
@@ -952,5 +1136,6 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
                     default_status=_default_status,
                     tags=self.tags or {},
                     description=self.description,
+                    **({"run_config": self.run_config} if self.run_config else {}),
                 )
         return Definitions(schedules=[sched], jobs=([job] if job is not None else []))

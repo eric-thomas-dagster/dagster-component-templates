@@ -620,3 +620,24 @@ def test_split_statements_without_sqlparse_fails_clearly(mod, monkeypatch):
     assert not result.success
     failure_data = result.failure_data_for_node(asset_def.op.name)
     assert "sqlparse" in failure_data.error.message
+
+
+# --- run_window calendar rules (run_window_only_on etc.) ---------------------------------------
+
+def test_run_window_only_on_other_date_skips_cleanly(mod):
+    conn = FakeConn()
+    asset_def = _comp(mod, sql="SELECT 1", run_window_only_on=["2000-01-01"]).build_defs(None).assets[0]
+    result = dg.materialize([asset_def], resources={"db": RawConnectionResource(conn)})
+    assert result.success  # skip, not fail
+    assert conn.executed == []
+    assert result.asset_materializations_for_node(asset_def.op.name) == []
+
+
+def test_run_window_only_on_today_runs(mod):
+    from datetime import datetime, timezone
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    conn = FakeConn()
+    asset_def = _comp(mod, sql="SELECT 1", run_window_only_on=[today]).build_defs(None).assets[0]
+    result = dg.materialize([asset_def], resources={"db": RawConnectionResource(conn)})
+    assert result.success
+    assert conn.executed[0]["sql"] == "SELECT 1"

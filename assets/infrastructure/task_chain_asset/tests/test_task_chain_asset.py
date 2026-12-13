@@ -496,3 +496,30 @@ def test_timeout_seconds_fails_a_slow_chain(mod):
     )
     result, _ = _materialize(component, raise_on_error=False)
     assert not result.success
+
+
+# --- run_window calendar rules (run_window_only_on etc.) ---------------------------------------
+
+def test_run_window_only_on_other_date_skips_cleanly(mod, tmp_path):
+    marker = tmp_path / "never.txt"
+    component = mod.TaskChainAssetComponent(
+        asset_key="infra/t", run_window_only_on=["2000-01-01"],
+        steps=[{"id": "a", "type": "command", "command": f"touch {marker}"}],
+    )
+    result, asset_def = _materialize(component)
+    assert result.success  # skip, not fail
+    assert not marker.exists()
+    assert result.asset_materializations_for_node(asset_def.op.name) == []
+
+
+def test_run_window_only_on_today_runs(mod, tmp_path):
+    from datetime import datetime, timezone
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    marker = tmp_path / "ran.txt"
+    component = mod.TaskChainAssetComponent(
+        asset_key="infra/t", run_window_only_on=[today],
+        steps=[{"id": "a", "type": "command", "command": f"touch {marker}"}],
+    )
+    result, _ = _materialize(component)
+    assert result.success
+    assert marker.exists()

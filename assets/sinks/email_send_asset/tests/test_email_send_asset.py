@@ -296,3 +296,21 @@ def test_run_config_overrides_body_and_html_body(mod):
     assert result.success
     assert resource.calls[0]["body"] == "caller body"
     assert resource.calls[0]["html_body"] == "<p>caller html</p>"
+
+
+# --- run_window calendar rules (run_window_only_on etc.) ---------------------------------------
+
+def test_run_window_only_on_other_date_skips_cleanly(mod):
+    component = _make_component(mod, dry_run=True, run_window_only_on=["2000-01-01"])
+    result, asset_def = _materialize(component, resource=None)
+    assert result.success  # skip, not fail
+    assert result.asset_materializations_for_node(asset_def.op.name) == []
+
+
+def test_run_window_only_on_today_runs(mod):
+    from datetime import datetime, timezone
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    component = _make_component(mod, dry_run=True, run_window_only_on=[today])
+    result, asset_def = _materialize(component, resource=None)
+    assert result.success
+    assert len(result.asset_materializations_for_node(asset_def.op.name)) == 1

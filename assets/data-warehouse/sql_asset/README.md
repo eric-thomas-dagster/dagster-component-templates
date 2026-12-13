@@ -45,6 +45,65 @@ parameters: {cutoff: "2026-01-01"}
 named_parameters: true
 ```
 
+## `template_vars` — the run's partition / date in the SQL (Airflow's `{{ ds }}`)
+
+Off by default (the SQL runs exactly as written). Turn it on with a partitioned asset:
+
+```yaml
+attributes:
+  asset_key: warehouse/daily_orders
+  connection_string_env_var: WAREHOUSE_URL
+  partition_type: daily
+  partition_start: "2024-01-01"
+  template_vars: true
+  sql: |
+    DELETE FROM daily_orders WHERE order_date = '{ds}';
+    INSERT INTO daily_orders SELECT * FROM staging_orders_{ds_nodash} WHERE order_date = '{ds}'
+  split_statements: true
+```
+
+With `named_parameters: true` every name is also a bind parameter -- `:ds`, `:partition_key`,
+`:run_id` -- bound by the driver instead of pasted into the text. Prefer binding for values and
+keep `{name}` for identifiers (table / schema names), which can't be bound. Explicit `parameters`
+win over a template value of the same name.
+
+Write run-time values as single-brace `{name}`. Dagster renders every component string through
+Jinja when the YAML **loads**, so Airflow's `{{ ds }}` would already be gone (rendered to an empty
+string) by the time the run starts; `{ds}` survives to run time.
+
+| Airflow | Here | Value |
+|---|---|---|
+| `{{ ds }}` | `{ds}` | `YYYY-MM-DD` of the logical date (the start of the run's partition window) |
+| `{{ ds_nodash }}` | `{ds_nodash}` | `YYYYMMDD` |
+| `{{ ts }}` | `{ts}` | ISO logical datetime, e.g. `2026-01-03T00:00:00+00:00` |
+| `{{ ts_nodash }}` | `{ts_nodash}` | `YYYYMMDDTHHMMSS` |
+| `{{ data_interval_start }}` / `{{ data_interval_end }}` | `{data_interval_start}` / `{data_interval_end}` | ISO datetimes of the partition window |
+| `{{ prev_ds }}` / `{{ next_ds }}` (+ `_nodash`) | `{prev_ds}` / `{next_ds}` (+ `_nodash`) | the calendar day before / after `ds` |
+| `{{ run_id }}` | `{run_id}` | the Dagster run id |
+| `{{ params.x }}` / `{{ dag_run.conf }}` | — | use run config / env vars instead |
+| — | `{partition_key}` | the partition key (comma-joined for a single-run backfill range) |
+| — | `{partition_date}`, `{partition_start}`, `{partition_end}` | time-window date / ISO bounds |
+| — | `{partition_<dimension>}` | each dimension's key of a multi-partition |
+
+- Only these names are replaced. Other braces -- JSON, awk's `'{print $1}'`, `{anything_else}` --
+  and shell expansion `${ds}` are left exactly as written (no `str.format`).
+- **Unpartitioned run:** `ds`/`ts` come from the schedule tick (the run's
+  `dagster/scheduled_execution_time` tag), else the current UTC time, and `data_interval_start ==
+  data_interval_end`. That is the tick's own date, not Airflow's "previous interval" -- partition the
+  asset (or use `{prev_ds}`) for Airflow's exact semantics. A `{partition_*}` name in an unpartitioned
+  run fails the run with a clear error instead of running with an empty value.
+- A partition key that isn't time-based but reads as a date (`2026-01-03`, `20260103`,
+  `2026-01-03-05:00`) is used as the logical date.
+
+## `autocommit`
+
+`autocommit: true` turns the DBAPI connection's autocommit on before anything runs (Airflow's
+`SQLExecuteQueryOperator(autocommit=True)`), for statements that can't run in a transaction
+(`VACUUM`, `CREATE DATABASE`, `CREATE INDEX CONCURRENTLY`). Each statement commits as it runs, so a
+later failure no longer rolls back earlier statements. A driver with no autocommit switch logs a
+warning and runs as before. Default `false`: one transaction committed at the end (or per statement
+with `commit_per_statement`), unchanged.
+
 ## `pool` / retry policy / `timeout_seconds`
 
 Same shape as `snowflake_sql_asset`:
@@ -207,12 +266,26 @@ the date must match at least one entry; (2) it must not match any `run_window_ex
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `backfill_policy` | `str` | — | Backfill execution strategy for a partitioned asset: 'single_run' (a whole backfill range in one run; {partition_key} is then the comma-joined keys and {ds} / {data_interval_start} / {data_interval_end} span the range) o… _(full docs in schema.json + component README)_ |
 | `group_name` | `str` | `"data_warehouse"` | Dagster asset group name. |
 | `description` | `str` | — | Asset description. |
 | `deps` | `List[str]` | — | Upstream Dagster asset keys for lineage. |
 | `owners` | `List[str]` | — | Asset owners -- team names ('team:analytics') or email addresses. |
 | `asset_tags` | `Union[Dict[str, Any], List[str]]` | — | Additional key-value tags applied to the asset in the Dagster catalog. |
 | `kinds` | `List[str]` | — | Asset kinds for the catalog (e.g. ['postgres']). Auto-includes 'sql' if empty. |
+
+### Partitions
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `partition_type` | `str` | — | Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'cron', 'static', 'multi', 'dynamic', or None for unpartitioned (default). Use with template_vars to put the run's partition into the SQL, e.g. WHERE d = '{ds}'. |
+| `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
+| `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
+| `partition_start` | `str` | — | Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types. |
+| `partition_values` | `Union[str, List[str]]` | — | Comma-separated values for static or multi partitioning, e.g. 'customer_a,customer_b'. |
+| `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides the flat partition fields. |
 
 ### Retry policy
 
@@ -233,6 +306,10 @@ the date must match at least one entry; (2) it must not match any `run_window_ex
 | `split_statements` | `bool` | `false` | Only applies to `sql`/`sql_file` (a single string, possibly containing several semicolon-separated statements). When True, splits it into individual statements with `sqlparse.split()` (string-literal/comment aware, unlik… _(full docs in schema.json + component README)_ |
 | `named_parameters` | `bool` | `false` | Opt-in: write placeholders as SQLAlchemy-style ':name' whatever the driver, with `parameters` as a dict. Each statement goes through SQLAlchemy text() and is compiled to the driver's own DBAPI paramstyle (detected from t… _(full docs in schema.json + component README)_ |
 | `paramstyle` | `str` | — | With named_parameters: the driver's DBAPI paramstyle ('qmark', 'numeric', 'named', 'format', 'pyformat'), for a driver whose module doesn't expose one. Unset: detected. |
+| `template_vars` | `bool` | `false` | Opt-in: substitute run-time values written as `{name}` into pre_sql and the main SQL when the run starts: {partition_key}, {partition_date}, {partition_start}, {partition_end}, {partition_<dimension>}, {ds}, {ds_nodash}… _(full docs in schema.json + component README)_ |
+| `autocommit` | `bool` | `false` | Turn the DBAPI connection's autocommit on before any statement runs (Airflow SQLExecuteQueryOperator's `autocommit`): each statement commits as it runs -- needed for statements that can't run inside a transaction (VACUUM… _(full docs in schema.json + component README)_ |
+| `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
+| `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `pre_sql` | `List[str]` | — | Dialect-specific statements run before the main SQL, e.g. ['SET search_path TO analytics'] (Postgres) or ['USE mydb'] (MySQL) -- write whatever your dialect needs; this component doesn't guess it for you. |
 | `commit_per_statement` | `bool` | `false` | Commit after EACH statement (pre_sql and main) instead of once at the end. Use this if a later statement's failure shouldn't roll back earlier statements that already committed (the default, single final commit, treats t… _(full docs in schema.json + component README)_ |
 | `fetch_last_statement_rows` | `bool` | `false` | If the LAST statement run returns rows (cursor.description is not None after it -- e.g. a closing SELECT after some setup/DDL statements), fetch them with cursor.fetchall() and include them in this asset's metadata as `l… _(full docs in schema.json + component README)_ |

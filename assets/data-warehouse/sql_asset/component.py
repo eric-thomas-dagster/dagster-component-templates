@@ -388,6 +388,266 @@ def _assert_valid_run_window_calendar(exclude_dates, only_on=None, holidays=None
 # END run_window
 
 
+# BEGIN scaffold partitions-def builder (inlined per component; keep copies identical, see tests/test_partition_port_scaffold.py)
+from typing import Any, Dict, List, Optional, Union  # noqa: E402,F401
+from dagster import (  # noqa: E402,F401
+    DailyPartitionsDefinition,
+    DynamicPartitionsDefinition,
+    HourlyPartitionsDefinition,
+    MonthlyPartitionsDefinition,
+    MultiPartitionsDefinition,
+    StaticPartitionsDefinition,
+    WeeklyPartitionsDefinition,
+)
+
+
+def _build_partitions_def(
+    partition_type,
+    partition_start,
+    partition_values,
+    dynamic_partition_name,
+    partition_dimensions,
+    cron_schedule=None,
+    cron_fmt="%Y-%m-%d",
+    end_offset=0,
+    timezone=None,
+):
+    """Construct a Dagster partitions_def from the canonical partition fields.
+
+    Strict: raises ValueError on misconfigured combinations rather than
+    silently picking a default. Specifically:
+      - time-based partition_type without partition_start
+      - partition_type=multi without partition_values
+      - partition_type=dynamic without dynamic_partition_name
+      - both partition_dimensions AND flat fields set (ambiguous intent)
+    """
+    from dagster import (
+        DailyPartitionsDefinition, WeeklyPartitionsDefinition,
+        MonthlyPartitionsDefinition, HourlyPartitionsDefinition,
+        StaticPartitionsDefinition, MultiPartitionsDefinition,
+        DynamicPartitionsDefinition,
+    )
+
+    if partition_dimensions and partition_type:
+        raise ValueError(
+            "Set either partition_type (flat-fields shape) or "
+            "partition_dimensions (multi-axis shape), not both."
+        )
+
+    def _build_axis(spec):
+        t = spec.get("type")
+        _end_offset = spec.get("end_offset", 0)
+        _timezone = spec.get("timezone")
+        if t in ("daily", "weekly", "monthly", "hourly") and not spec.get("start"):
+            raise ValueError(f"partition dimension type={t!r} requires 'start' (ISO date)")
+        if t == "daily":
+            return DailyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "weekly":
+            return WeeklyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "monthly":
+            return MonthlyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "hourly":
+            return HourlyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "cron":
+            from dagster import TimeWindowPartitionsDefinition
+            if not spec.get("start"):
+                raise ValueError(f"partition dimension type={t!r} requires 'start' (ISO date)")
+            if not spec.get("cron_schedule"):
+                raise ValueError("partition dimension type='cron' requires 'cron_schedule'")
+            return TimeWindowPartitionsDefinition(start=spec["start"], fmt=spec.get("fmt") or "%Y-%m-%d", cron_schedule=spec["cron_schedule"], end_offset=_end_offset, timezone=_timezone)
+        if t == "static":
+            vals = spec.get("values") or []
+            if isinstance(vals, str):
+                vals = [v.strip() for v in vals.split(",") if v.strip()]
+            if not vals:
+                raise ValueError("partition dimension type='static' requires non-empty 'values'")
+            return StaticPartitionsDefinition(list(vals))
+        if t == "dynamic":
+            name = spec.get("dynamic_partition_name") or spec.get("name")
+            if not name:
+                raise ValueError("partition dimension type='dynamic' requires a name")
+            return DynamicPartitionsDefinition(name=name)
+        raise ValueError(f"unknown partition type: {t!r}")
+
+    if partition_dimensions:
+        if len(partition_dimensions) == 1:
+            return _build_axis(partition_dimensions[0])
+        axes = {d["name"]: _build_axis(d) for d in partition_dimensions}
+        return MultiPartitionsDefinition(axes)
+
+    if not partition_type:
+        return None
+    if isinstance(partition_values, (list, tuple)):
+        _values = [str(v).strip() for v in partition_values if str(v).strip()]
+    else:
+        _values = [v.strip() for v in (str(partition_values) if partition_values else "").split(",") if v.strip()]
+    if partition_type in ("daily", "weekly", "monthly", "hourly", "cron") and not partition_start:
+        raise ValueError(
+            f"partition_type={partition_type!r} requires partition_start (ISO date, e.g. '2024-01-01')."
+        )
+    if partition_type == "daily":
+        return DailyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "weekly":
+        return WeeklyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "monthly":
+        return MonthlyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "hourly":
+        return HourlyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "cron":
+        from dagster import TimeWindowPartitionsDefinition
+        if not cron_schedule:
+            raise ValueError(
+                "partition_type='cron' requires cron_schedule, e.g. '0 0 * * 1-5' for weekdays only."
+            )
+        return TimeWindowPartitionsDefinition(start=partition_start, fmt=cron_fmt, cron_schedule=cron_schedule, end_offset=end_offset, timezone=timezone)
+    if partition_type == "static":
+        if not _values:
+            raise ValueError("partition_type='static' requires partition_values (comma-separated).")
+        return StaticPartitionsDefinition(_values)
+    if partition_type == "dynamic":
+        if not dynamic_partition_name:
+            raise ValueError(
+                "partition_type='dynamic' requires dynamic_partition_name."
+            )
+        return DynamicPartitionsDefinition(name=dynamic_partition_name)
+    if partition_type == "multi":
+        if not _values:
+            raise ValueError("partition_type='multi' requires partition_values (comma-separated).")
+        if not partition_start:
+            raise ValueError("partition_type='multi' requires partition_start (the date axis start).")
+        return MultiPartitionsDefinition({
+            "date": DailyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone),
+            "static_dim": StaticPartitionsDefinition(_values),
+        })
+    raise ValueError(f"unknown partition_type: {partition_type!r}")
+# END scaffold partitions-def builder
+
+
+# BEGIN run-template vars (inlined per component; keep copies identical, see tests/test_run_template_vars.py)
+def _run_template_vars(context):
+    """Run-time values a `template_vars: true` component substitutes into its text as `{name}`.
+
+    Written as single-brace `{name}` because Dagster renders every component string through Jinja
+    when the YAML loads: Airflow's `{{ ds }}` would be rendered (to an empty string) at LOAD time,
+    while `{ds}` survives to run time. Names (Airflow equivalent in brackets):
+      partition_key            the run's partition key (comma-joined for a key range) [-]
+      partition_date           YYYY-MM-DD start of the partition's time window
+      partition_start/_end     ISO datetimes of the partition's time window
+      partition_<dimension>    each dimension's key of a multi-partition
+      ds / ds_nodash           YYYY-MM-DD / YYYYMMDD of the logical date [{{ ds }} / {{ ds_nodash }}]
+      ts / ts_nodash           ISO logical datetime / YYYYMMDDTHHMMSS [{{ ts }} / {{ ts_nodash }}]
+      data_interval_start/_end ISO datetimes [{{ data_interval_start }} / {{ data_interval_end }}]
+      prev_ds / next_ds (+ _nodash)  the calendar day before / after ds [{{ prev_ds }} / {{ next_ds }}]
+      run_id                   the Dagster run id [{{ run_id }}]
+    Logical date: the start of the partition's time window. A partition key that isn't time-based
+    but reads as a date ('2026-01-03', '20260103', '2026-01-03-05:00') is used as one. An
+    unpartitioned run uses its schedule tick (the dagster/scheduled_execution_time tag), else the
+    current UTC time, with data_interval_start == data_interval_end; it has no partition_* names."""
+    import re as _re
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+
+    try:
+        run_id = context.run.run_id
+    except Exception:
+        run_id = getattr(context, "run_id", "")
+    tokens = {"run_id": str(run_id or "")}
+    keys = []
+    try:
+        partitioned = bool(context.has_partition_key or context.has_partition_key_range)
+    except Exception:
+        partitioned = False
+    if partitioned:  # also true for an unpartitioned asset inside a partitioned run
+        for read in (lambda: list(context.partition_keys), lambda: [context.partition_key],
+                     lambda: [context.run.tags["dagster/partition"]]):
+            try:
+                keys = [k for k in read() if k is not None]
+            except Exception:
+                continue
+            if keys:
+                break
+    start = end = None
+    if keys:
+        tokens["partition_key"] = ",".join(str(k) for k in keys)
+        try:
+            window = context.partition_time_window
+            start, end = window.start, window.end
+        except Exception:
+            first = str(keys[0])
+            for fmt, step in (("%Y-%m-%d-%H:%M", _td(hours=1)), ("%Y-%m-%d", _td(days=1)), ("%Y%m%d", _td(days=1))):
+                try:
+                    start = _dt.strptime(first, fmt).replace(tzinfo=_tz.utc)
+                except ValueError:
+                    continue
+                end = start + step
+                break
+        if len(keys) == 1 and hasattr(keys[0], "keys_by_dimension"):
+            for dimension, value in keys[0].keys_by_dimension.items():
+                tokens["partition_" + _re.sub(r"\W", "_", str(dimension))] = str(value)
+        if start is not None:
+            tokens["partition_start"] = start.strftime("%Y-%m-%dT%H:%M:%S")
+            tokens["partition_end"] = end.strftime("%Y-%m-%dT%H:%M:%S")
+            tokens["partition_date"] = start.strftime("%Y-%m-%d")
+    if start is None:
+        tags = {}
+        try:
+            tags = dict(context.run.tags or {})
+        except Exception:
+            pass
+        raw =tags.get("dagster/scheduled_execution_time")
+        if raw:
+            try:
+                start = _dt.fromisoformat(str(raw).replace("Z", "+00:00"))
+                if start.tzinfo is None:
+                    start = start.replace(tzinfo=_tz.utc)
+            except ValueError:
+                start = None
+        if start is None:
+            start = _dt.now(_tz.utc).replace(microsecond=0)
+        end = start
+    tokens.update({
+        "ds": start.strftime("%Y-%m-%d"),
+        "ds_nodash": start.strftime("%Y%m%d"),
+        "ts": start.isoformat(),
+        "ts_nodash": start.strftime("%Y%m%dT%H%M%S"),
+        "data_interval_start": start.isoformat(),
+        "data_interval_end": end.isoformat(),
+        "prev_ds": (start - _td(days=1)).strftime("%Y-%m-%d"),
+        "prev_ds_nodash": (start - _td(days=1)).strftime("%Y%m%d"),
+        "next_ds": (start + _td(days=1)).strftime("%Y-%m-%d"),
+        "next_ds_nodash": (start + _td(days=1)).strftime("%Y%m%d"),
+    })
+    return tokens
+
+
+def _render_run_template(value, tokens):
+    """Replace known `{name}` tokens in strings, recursively through dicts and lists. Only names in
+    `tokens` are replaced, so other braces (JSON, awk '{print $1}', shell `${var}`) are left alone;
+    `${name}` is never touched. A `{partition_...}` name the run doesn't have (an unpartitioned run,
+    or a dimension the partition doesn't have) raises instead of silently running with it."""
+    import re as _re
+
+    if isinstance(value, str):
+        def _one(match):
+            name = match.group(1)
+            if name in tokens:
+                return tokens[name]
+            if name.startswith("partition_"):
+                raise ValueError(
+                    f"template_vars: {{{name}}} has no value in this run ("
+                    + ("unpartitioned run" if "partition_key" not in tokens else "available: " + ", ".join(sorted(t for t in tokens if t.startswith("partition_"))))
+                    + ")."
+                )
+            return match.group(0)
+
+        return _re.sub(r"(?<!\$)\{([A-Za-z_][A-Za-z0-9_]*)\}", _one, value)
+    if isinstance(value, dict):
+        return {k: _render_run_template(v, tokens) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_render_run_template(v, tokens) for v in value)
+    return value
+# END run-template vars
+
+
 class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """Run one or more SQL statements against any registered resource exposing
     `.get_connection()` -- one component serving every DBAPI-style dialect in this repo
@@ -476,6 +736,94 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "With named_parameters: the driver's DBAPI paramstyle ('qmark', 'numeric', 'named', "
             "'format', 'pyformat'), for a driver whose module doesn't expose one. Unset: detected."
         ),
+    )
+    template_vars: bool = Field(
+        default=False,
+        description=(
+            "Opt-in: substitute run-time values written as `{name}` into pre_sql and the main "
+            "SQL when the run starts: {partition_key}, {partition_date}, {partition_start}, "
+            "{partition_end}, {partition_<dimension>}, {ds}, {ds_nodash}, {ts}, {ts_nodash}, "
+            "{data_interval_start}, {data_interval_end}, {prev_ds}, {next_ds}, "
+            "{prev_ds_nodash}, {next_ds_nodash}, {run_id} -- Airflow's `{{ ds }}` is written "
+            "`{ds}` (double braces are rendered by Dagster when the YAML loads, not at run "
+            "time). Only these names are replaced, so other braces are left alone. With "
+            "named_parameters, the same names are also bind parameters (`:ds`, "
+            "`:partition_key`, ...) -- prefer those for values and keep `{name}` for "
+            "identifiers such as table names. An unpartitioned run's ds is its schedule tick "
+            "(else now, UTC) and it has no {partition_*} values (using one fails the run). "
+            "Default False: the SQL runs exactly as written."
+        ),
+    )
+    autocommit: bool = Field(
+        default=False,
+        description=(
+            "Turn the DBAPI connection's autocommit on before any statement runs (Airflow "
+            "SQLExecuteQueryOperator's `autocommit`): each statement commits as it runs -- "
+            "needed for statements that can't run inside a transaction (VACUUM, CREATE "
+            "DATABASE, CREATE INDEX CONCURRENTLY). A driver with no autocommit switch logs a "
+            "warning and runs as before. Default False: one transaction, committed at the end "
+            "(or per statement with commit_per_statement), exactly as before."
+        ),
+    )
+    partition_type: Optional[str] = Field(
+        default=None,
+        description="Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'cron', 'static', 'multi', 'dynamic', or None for unpartitioned (default). Use with template_vars to put the run's partition into the SQL, e.g. WHERE d = '{ds}'.",
+    )
+    partition_cron_schedule: Optional[str] = Field(
+        default=None,
+        description=(
+            "Required when partition_type='cron'. A cron expression restricting the date axis to a "
+            "custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on "
+            "Dagster's TimeWindowPartitionsDefinition(cron_schedule=...)."
+        ),
+    )
+    partition_cron_fmt: Optional[str] = Field(
+        default="%Y-%m-%d",
+        description="strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule.",
+    )
+    partition_end_offset: int = Field(
+        default=0,
+        description=(
+            "Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron "
+            "partitions definition. 0 (the Dagster default) means a time-based "
+            "partition set only ever holds COMPLETED windows -- e.g. a daily set "
+            "never includes today until tomorrow. Set to 1 to include the "
+            "current, still-in-progress window."
+        ),
+    )
+    partition_timezone: Optional[str] = Field(
+        default=None,
+        description="IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
+    )
+    partition_start: Optional[str] = Field(
+        default=None,
+        description="Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types.",
+    )
+    partition_values: Optional[Union[str, List[str]]] = Field(
+        default=None,
+        description="Comma-separated values for static or multi partitioning, e.g. 'customer_a,customer_b'.",
+    )
+    dynamic_partition_name: Optional[str] = Field(
+        default=None,
+        description="Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'.",
+    )
+    partition_dimensions: Optional[List[Dict[str, Any]]] = Field(
+        default=None,
+        description="Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides the flat partition fields.",
+    )
+    backfill_policy: Optional[str] = Field(
+        default=None,
+        description=(
+            "Backfill execution strategy for a partitioned asset: 'single_run' (a whole backfill "
+            "range in one run; {partition_key} is then the comma-joined keys and {ds} / "
+            "{data_interval_start} / {data_interval_end} span the range) or 'multi_run' (one run "
+            "per partition, optionally capped by backfill_policy_max_partitions_per_run). Unset: "
+            "Dagster's default (one run per partition)."
+        ),
+    )
+    backfill_policy_max_partitions_per_run: Optional[int] = Field(
+        default=None,
+        description="For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run).",
     )
     pre_sql: Optional[List[str]] = Field(default=None, description="Dialect-specific statements run before the main SQL, e.g. ['SET search_path TO analytics'] (Postgres) or ['USE mydb'] (MySQL) -- write whatever your dialect needs; this component doesn't guess it for you.")
     commit_per_statement: bool = Field(
@@ -631,6 +979,12 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         return self
 
     @model_validator(mode="after")
+    def _validate_backfill_policy(self):
+        if self.backfill_policy is not None and self.backfill_policy not in ("single_run", "multi_run"):
+            raise ValueError(f"SqlAssetComponent: backfill_policy must be 'single_run' or 'multi_run', got {self.backfill_policy!r}.")
+        return self
+
+    @model_validator(mode="after")
     def _validate_expose_rows_as_output(self):
         if self.expose_rows_as_output and not self.fetch_last_statement_rows:
             raise ValueError(
@@ -664,6 +1018,20 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         timeout_seconds = component.timeout_seconds
         run_window = component.run_window
         expose_rows_as_output = component.expose_rows_as_output
+        partitions_def = _build_partitions_def(
+            component.partition_type, component.partition_start, component.partition_values,
+            component.dynamic_partition_name, component.partition_dimensions,
+            cron_schedule=component.partition_cron_schedule,
+            cron_fmt=component.partition_cron_fmt or "%Y-%m-%d",
+            end_offset=component.partition_end_offset, timezone=component.partition_timezone,
+        )
+        backfill_policy = None
+        if partitions_def is not None and component.backfill_policy == "single_run":
+            backfill_policy = dg.BackfillPolicy.single_run()
+        elif partitions_def is not None and component.backfill_policy == "multi_run":
+            backfill_policy = dg.BackfillPolicy.multi_run(
+                max_partitions_per_run=component.backfill_policy_max_partitions_per_run or 1
+            )
 
         _retry_policy = None
         if component.retry_policy_max_retries is not None:
@@ -712,6 +1080,8 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             required_resource_keys={resource_key} if (resource_key and not dry_run) else None,
             retry_policy=_retry_policy,
             pool=component.pool,
+            partitions_def=partitions_def,
+            backfill_policy=backfill_policy,
         )
         def _sql_asset(context: dg.AssetExecutionContext):
             if _run_window_closed(
@@ -729,13 +1099,29 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 return
             yield _run_with_timeout(_execute, timeout_seconds, context)
 
-        def _resolve_main_statements() -> List[str]:
+        def _template_tokens(context: dg.AssetExecutionContext) -> Optional[Dict[str, str]]:
+            """template_vars' run-time values, or None when template_vars is off (SQL untouched)."""
+            if not component.template_vars:
+                return None
+            tokens = _run_template_vars(context)
+            context.log.info(f"template_vars: {tokens}")
+            return tokens
+
+        def _pre_sql(tokens: Optional[Dict[str, str]]) -> List[str]:
+            stmts = list(component.pre_sql or [])
+            return _render_run_template(stmts, tokens) if tokens is not None else stmts
+
+        def _resolve_main_statements(tokens: Optional[Dict[str, str]] = None) -> List[str]:
             """The real list of main statements that will each get their own cursor.execute()
             call -- `sql_statements` as-is, or `sql`/`sql_file` split via sqlparse when
-            split_statements is set, or `sql`/`sql_file` as a single statement otherwise."""
+            split_statements is set, or `sql`/`sql_file` as a single statement otherwise.
+            With template_vars, `{name}` tokens are substituted first (before any split)."""
             if component.sql_statements:
-                return list(component.sql_statements)
+                stmts = list(component.sql_statements)
+                return _render_run_template(stmts, tokens) if tokens is not None else stmts
             sql_text = component.sql if component.sql else open(component.sql_file).read()
+            if tokens is not None:
+                sql_text = _render_run_template(sql_text, tokens)
             if component.split_statements:
                 try:
                     import sqlparse
@@ -751,9 +1137,10 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             return [sql_text]
 
         def _dry_run_preview(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
-            for stmt in (component.pre_sql or []):
+            tokens = _template_tokens(context)
+            for stmt in _pre_sql(tokens):
                 context.log.info(f"[dry_run] would run: {stmt}")
-            statements = _resolve_main_statements()
+            statements = _resolve_main_statements(tokens)
             for stmt in statements:
                 context.log.info(f"[dry_run] would run: {stmt}")
             return dg.MaterializeResult(metadata={
@@ -808,19 +1195,26 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 except Exception as e:  # not every dialect supports/needs commit (e.g. autocommit engines)
                     context.log.debug(f"conn.commit() raised (tolerated): {e}")
 
+            tokens = _template_tokens(context)
+            parameters = component.parameters
+            if tokens is not None and component.named_parameters:
+                # every template var is also a :name bind parameter; explicit parameters win
+                parameters = {**tokens, **(component.parameters or {})}
             with _resolve_connection(context) as conn:
+                if component.autocommit:
+                    _enable_autocommit(conn, context)
                 cursor = conn.cursor()
                 last_statement_rows = None
                 try:
-                    for stmt in (component.pre_sql or []):
+                    for stmt in _pre_sql(tokens):
                         context.log.info(stmt)
                         cursor.execute(stmt)
                         _maybe_commit()
 
-                    statements = _resolve_main_statements()
+                    statements = _resolve_main_statements(tokens)
                     results: List[Dict[str, Any]] = []
                     style = None
-                    if component.named_parameters and component.parameters:
+                    if component.named_parameters and parameters:
                         style = component.paramstyle or _detect_paramstyle(conn)
                         if style is None:
                             raise ValueError(
@@ -830,10 +1224,10 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     for i, stmt in enumerate(statements):
                         context.log.info(stmt)
                         if style is not None:
-                            bound_sql, bound_params = _bind_named(stmt, dict(component.parameters), style)
+                            bound_sql, bound_params = _bind_named(stmt, dict(parameters), style)
                             cursor.execute(bound_sql, bound_params)
-                        elif component.parameters:
-                            cursor.execute(stmt, component.parameters)
+                        elif parameters:
+                            cursor.execute(stmt, parameters)
                         else:
                             cursor.execute(stmt)
                         results.append({"statement": stmt, "rowcount": getattr(cursor, "rowcount", None)})
@@ -901,6 +1295,28 @@ def _detect_paramstyle(conn) -> Optional[str]:
             return style
         parts.pop()
     return None
+
+
+def _enable_autocommit(conn, context) -> None:
+    """autocommit: switch the underlying DBAPI connection to autocommit. psycopg/pyodbc/oracledb/
+    snowflake-style drivers have an `autocommit` attribute, pymysql/mysqlclient an `autocommit()`
+    method, sqlite3 uses isolation_level=None. A SQLAlchemy pooled raw_connection() is unwrapped
+    to its driver connection first. No switch at all: warn and carry on (Airflow does the same)."""
+    target = getattr(conn, "driver_connection", None) or getattr(conn, "dbapi_connection", None) or conn
+    try:
+        if (type(target).__module__ or "").split(".")[0] == "sqlite3":
+            target.isolation_level = None
+            return
+        current = getattr(target, "autocommit", None)
+        if callable(current):
+            current(True)
+        else:
+            target.autocommit = True
+    except Exception as e:
+        context.log.warning(
+            f"autocommit: {type(target).__module__}.{type(target).__name__} has no autocommit switch ({e}); "
+            "running with the driver's default transaction behaviour."
+        )
 
 
 def _bind_named(stmt: str, params: Dict[str, Any], paramstyle: str):

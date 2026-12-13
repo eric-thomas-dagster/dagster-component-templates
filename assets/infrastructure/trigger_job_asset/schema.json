@@ -144,6 +144,12 @@
       "label": "Wait",
       "description": "True (default): wait synchronously for the triggered job to finish -- Airflow's TriggerDagRunOperator(wait_for_completion=True). False: fire-and-forget -- create the run (a real run_id is returned immediately) and return, without waiting for it -- Airflow's wait_for_completion=False. The triggered run keeps executing in a background thread; this asset has no way to report its eventual success/failure (look it up by `triggered_run_id` in the Dagster UI/API). Mutually exclusive with `timeout_seconds` (nothing to time out if not waiting).",
       "required": false
+    },
+    "template_vars": {
+      "type": "boolean",
+      "label": "Template Vars",
+      "description": "Opt-in: substitute run-time values written as `{name}` into partition_key, run_config (string values, recursively) and tags when the job is triggered: {partition_key}, {partition_date}, {partition_start}, {partition_end}, {partition_<dimension>}, {ds}, {ds_nodash}, {ts}, {ts_nodash}, {data_interval_start}, {data_interval_end}, {prev_ds}, {next_ds}, {prev_ds_nodash}, {next_ds_nodash}, {run_id} -- Airflow's `{{ ds }}` is written `{ds}` (double braces are rendered by Dagster when the YAML loads, not at run time). This asset is unpartitioned, so the values come from the run: inside a partitioned run they are that run's partition; otherwise ds is the schedule tick (else now, UTC) and {partition_*} fails the run. Only these names are replaced. Default False: partition_key, run_config and tags are used exactly as written.",
+      "required": false
     }
   },
   "tags": [

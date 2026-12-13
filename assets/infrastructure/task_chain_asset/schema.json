@@ -256,6 +256,12 @@
       "label": "Run Window Holiday Calendar",
       "description": "Public-holiday calendar by name, from the optional `holidays` package (pip install holidays): an ISO country code with an optional subdivision ('US', 'DE-BY', 'GB-ENG') or a financial market ('NYSE'). Its dates are added to run_window_holidays. Checked when the component loads (clear error if the package is missing or the code is unknown); if it fails at run time, only run_window_holidays is used.",
       "required": false
+    },
+    "template_vars": {
+      "type": "boolean",
+      "label": "Template Vars",
+      "description": "Opt-in: besides {partition_key} (always substituted into command/email steps on a partitioned run, as before), substitute these run-time values written as `{name}` into every step's command, script, cwd, env_vars, sql, sql_statements, pre_sql, subject, body and html_body: {partition_date}, {partition_start}, {partition_end}, {partition_<dimension>}, {ds}, {ds_nodash}, {ts}, {ts_nodash}, {data_interval_start}, {data_interval_end}, {prev_ds}, {next_ds}, {prev_ds_nodash}, {next_ds_nodash}, {run_id} -- Airflow's `{{ ds }}` is written `{ds}` (double braces are rendered by Dagster when the YAML loads, not at run time). Only these names are replaced: awk's '{print $1}', JSON and `${ds}` are left alone. An unpartitioned run's ds is its schedule tick (else now, UTC) and it has no {partition_*} values (using one fails the run). Default False: only {partition_key}, exactly as before.",
+      "required": false
     }
   }
 }

@@ -51,6 +51,131 @@ def _run_with_timeout(fn, timeout_seconds, *args, **kwargs):
 # END generic timeout wrapper
 
 
+# BEGIN run-template vars (inlined per component; keep copies identical, see tests/test_run_template_vars.py)
+def _run_template_vars(context):
+    """Run-time values a `template_vars: true` component substitutes into its text as `{name}`.
+
+    Written as single-brace `{name}` because Dagster renders every component string through Jinja
+    when the YAML loads: Airflow's `{{ ds }}` would be rendered (to an empty string) at LOAD time,
+    while `{ds}` survives to run time. Names (Airflow equivalent in brackets):
+      partition_key            the run's partition key (comma-joined for a key range) [-]
+      partition_date           YYYY-MM-DD start of the partition's time window
+      partition_start/_end     ISO datetimes of the partition's time window
+      partition_<dimension>    each dimension's key of a multi-partition
+      ds / ds_nodash           YYYY-MM-DD / YYYYMMDD of the logical date [{{ ds }} / {{ ds_nodash }}]
+      ts / ts_nodash           ISO logical datetime / YYYYMMDDTHHMMSS [{{ ts }} / {{ ts_nodash }}]
+      data_interval_start/_end ISO datetimes [{{ data_interval_start }} / {{ data_interval_end }}]
+      prev_ds / next_ds (+ _nodash)  the calendar day before / after ds [{{ prev_ds }} / {{ next_ds }}]
+      run_id                   the Dagster run id [{{ run_id }}]
+    Logical date: the start of the partition's time window. A partition key that isn't time-based
+    but reads as a date ('2026-01-03', '20260103', '2026-01-03-05:00') is used as one. An
+    unpartitioned run uses its schedule tick (the dagster/scheduled_execution_time tag), else the
+    current UTC time, with data_interval_start == data_interval_end; it has no partition_* names."""
+    import re as _re
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+
+    try:
+        run_id = context.run.run_id
+    except Exception:
+        run_id = getattr(context, "run_id", "")
+    tokens = {"run_id": str(run_id or "")}
+    keys = []
+    try:
+        partitioned = bool(context.has_partition_key or context.has_partition_key_range)
+    except Exception:
+        partitioned = False
+    if partitioned:  # also true for an unpartitioned asset inside a partitioned run
+        for read in (lambda: list(context.partition_keys), lambda: [context.partition_key],
+                     lambda: [context.run.tags["dagster/partition"]]):
+            try:
+                keys = [k for k in read() if k is not None]
+            except Exception:
+                continue
+            if keys:
+                break
+    start = end = None
+    if keys:
+        tokens["partition_key"] = ",".join(str(k) for k in keys)
+        try:
+            window = context.partition_time_window
+            start, end = window.start, window.end
+        except Exception:
+            first = str(keys[0])
+            for fmt, step in (("%Y-%m-%d-%H:%M", _td(hours=1)), ("%Y-%m-%d", _td(days=1)), ("%Y%m%d", _td(days=1))):
+                try:
+                    start = _dt.strptime(first, fmt).replace(tzinfo=_tz.utc)
+                except ValueError:
+                    continue
+                end = start + step
+                break
+        if len(keys) == 1 and hasattr(keys[0], "keys_by_dimension"):
+            for dimension, value in keys[0].keys_by_dimension.items():
+                tokens["partition_" + _re.sub(r"\W", "_", str(dimension))] = str(value)
+        if start is not None:
+            tokens["partition_start"] = start.strftime("%Y-%m-%dT%H:%M:%S")
+            tokens["partition_end"] = end.strftime("%Y-%m-%dT%H:%M:%S")
+            tokens["partition_date"] = start.strftime("%Y-%m-%d")
+    if start is None:
+        tags = {}
+        try:
+            tags = dict(context.run.tags or {})
+        except Exception:
+            pass
+        raw =tags.get("dagster/scheduled_execution_time")
+        if raw:
+            try:
+                start = _dt.fromisoformat(str(raw).replace("Z", "+00:00"))
+                if start.tzinfo is None:
+                    start = start.replace(tzinfo=_tz.utc)
+            except ValueError:
+                start = None
+        if start is None:
+            start = _dt.now(_tz.utc).replace(microsecond=0)
+        end = start
+    tokens.update({
+        "ds": start.strftime("%Y-%m-%d"),
+        "ds_nodash": start.strftime("%Y%m%d"),
+        "ts": start.isoformat(),
+        "ts_nodash": start.strftime("%Y%m%dT%H%M%S"),
+        "data_interval_start": start.isoformat(),
+        "data_interval_end": end.isoformat(),
+        "prev_ds": (start - _td(days=1)).strftime("%Y-%m-%d"),
+        "prev_ds_nodash": (start - _td(days=1)).strftime("%Y%m%d"),
+        "next_ds": (start + _td(days=1)).strftime("%Y-%m-%d"),
+        "next_ds_nodash": (start + _td(days=1)).strftime("%Y%m%d"),
+    })
+    return tokens
+
+
+def _render_run_template(value, tokens):
+    """Replace known `{name}` tokens in strings, recursively through dicts and lists. Only names in
+    `tokens` are replaced, so other braces (JSON, awk '{print $1}', shell `${var}`) are left alone;
+    `${name}` is never touched. A `{partition_...}` name the run doesn't have (an unpartitioned run,
+    or a dimension the partition doesn't have) raises instead of silently running with it."""
+    import re as _re
+
+    if isinstance(value, str):
+        def _one(match):
+            name = match.group(1)
+            if name in tokens:
+                return tokens[name]
+            if name.startswith("partition_"):
+                raise ValueError(
+                    f"template_vars: {{{name}}} has no value in this run ("
+                    + ("unpartitioned run" if "partition_key" not in tokens else "available: " + ", ".join(sorted(t for t in tokens if t.startswith("partition_"))))
+                    + ")."
+                )
+            return match.group(0)
+
+        return _re.sub(r"(?<!\$)\{([A-Za-z_][A-Za-z0-9_]*)\}", _one, value)
+    if isinstance(value, dict):
+        return {k: _render_run_template(v, tokens) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_render_run_template(v, tokens) for v in value)
+    return value
+# END run-template vars
+
+
 def load_definitions(spec: str) -> "dg.Definitions":
     """'pkg.module' or 'pkg.module:attr' (default attr 'defs'; a callable is called). Same
     convention as dagster_workflow_tools' own load_definitions (duplicated, not imported --
@@ -110,7 +235,23 @@ class TriggerJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     asset_keys: Optional[List[str]] = Field(default=None, description="Asset keys in definitions_module to run as an ad-hoc selection job. Set this or job_name, not both.")
     run_config: Optional[Dict[str, Any]] = Field(default=None, description="Run config passed to the triggered run.")
     tags: Optional[Union[Dict[str, Any], List[str]]] = Field(default=None, description="Extra tags on the triggered run (in addition to dagster-community/triggered-by).")
-    partition_key: Optional[str] = Field(default=None, description="Partition key for the triggered run, if the target job/assets are partitioned.")
+    partition_key: Optional[str] = Field(default=None, description="Partition key for the triggered run, if the target job/assets are partitioned. With template_vars it can be computed from this run at run time, e.g. '{partition_key}' (the same key), '{prev_ds}' (the previous day) or '{ds_nodash}'.")
+    template_vars: bool = Field(
+        default=False,
+        description=(
+            "Opt-in: substitute run-time values written as `{name}` into partition_key, "
+            "run_config (string values, recursively) and tags when the job is triggered: "
+            "{partition_key}, {partition_date}, {partition_start}, {partition_end}, "
+            "{partition_<dimension>}, {ds}, {ds_nodash}, {ts}, {ts_nodash}, "
+            "{data_interval_start}, {data_interval_end}, {prev_ds}, {next_ds}, "
+            "{prev_ds_nodash}, {next_ds_nodash}, {run_id} -- Airflow's `{{ ds }}` is written "
+            "`{ds}` (double braces are rendered by Dagster when the YAML loads, not at run "
+            "time). This asset is unpartitioned, so the values come from the run: inside a "
+            "partitioned run they are that run's partition; otherwise ds is the schedule tick "
+            "(else now, UTC) and {partition_*} fails the run. Only these names are replaced. "
+            "Default False: partition_key, run_config and tags are used exactly as written."
+        ),
+    )
     deps: Optional[List[str]] = Field(default=None, description="Upstream Dagster asset keys for this trigger asset's own lineage (in this component's own pipeline, separate from definitions_module's graph).")
     wait: bool = Field(
         default=True,
@@ -226,9 +367,16 @@ class TriggerJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     "asset_keys": component.asset_keys,
                 },
             )
-            run_tags = {"dagster-community/triggered-by": str(context.asset_key), **(component.tags or {})}
-            if component.partition_key:
-                run_tags["dagster/partition"] = component.partition_key
+            run_config = component.run_config
+            extra_tags = dict(component.tags or {})
+            partition_key = component.partition_key
+            if component.template_vars:
+                tokens = _run_template_vars(context)
+                partition_key, run_config, extra_tags = _render_run_template([partition_key, run_config, extra_tags], tokens)
+                context.log.info(f"template_vars: partition_key={partition_key!r}")
+            run_tags = {"dagster-community/triggered-by": str(context.asset_key), **extra_tags}
+            if partition_key:
+                run_tags["dagster/partition"] = partition_key
             context.log.info(
                 f"Triggering {'job ' + component.job_name if component.job_name else 'asset selection ' + str(component.asset_keys)} "
                 f"from {component.definitions_module!r} (wait={component.wait})..."
@@ -242,7 +390,7 @@ class TriggerJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 job_def = reconstructable_job.get_definition()
                 dagster_run = context.instance.create_run_for_job(
                     job_def=job_def,
-                    run_config=component.run_config,
+                    run_config=run_config,
                     tags=run_tags,
                     job_code_origin=reconstructable_job.get_python_origin(),
                 )
@@ -254,13 +402,14 @@ class TriggerJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 ).start()
                 context.log.info(f"Fired run {dagster_run.run_id} in the background (wait=False) -- not waiting for it to finish.")
                 return dg.MaterializeResult(metadata={
+                    "triggered_partition_key": dg.MetadataValue.text(partition_key) if partition_key else dg.MetadataValue.null(),
                     "triggered_run_id": dg.MetadataValue.text(dagster_run.run_id),
                     "triggered_job_name": dg.MetadataValue.text(component.job_name or "trigger_job_asset_ad_hoc"),
                     "waited": dg.MetadataValue.bool(False),
                 })
 
             def _do_trigger():
-                return dg.execute_job(reconstructable_job, instance=context.instance, run_config=component.run_config, tags=run_tags)
+                return dg.execute_job(reconstructable_job, instance=context.instance, run_config=run_config, tags=run_tags)
 
             result = _run_with_timeout(_do_trigger, component.timeout_seconds)
             if not result.success:
@@ -269,6 +418,7 @@ class TriggerJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     metadata={"triggered_run_id": dg.MetadataValue.text(result.run_id)},
                 )
             return dg.MaterializeResult(metadata={
+                "triggered_partition_key": dg.MetadataValue.text(partition_key) if partition_key else dg.MetadataValue.null(),
                 "triggered_run_id": dg.MetadataValue.text(result.run_id),
                 "triggered_job_name": dg.MetadataValue.text(component.job_name or "trigger_job_asset_ad_hoc"),
                 "success": dg.MetadataValue.bool(result.success),

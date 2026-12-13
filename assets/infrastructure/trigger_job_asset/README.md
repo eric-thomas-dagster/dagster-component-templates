@@ -47,6 +47,55 @@ attributes:
 
 Every triggered run is tagged `dagster-community/triggered-by=<this asset's key>` plus any `tags` you set, for audit. `run_config` and `partition_key` are passed straight through to the triggered run.
 
+## `template_vars` — compute the triggered run's partition at run time
+
+Airflow's `TriggerDagRunOperator(logical_date="{{ ds }}")`. With `template_vars: true`,
+`partition_key`, `run_config` (string values, recursively) and `tags` are rendered from the
+current run when the job is triggered -- `"{partition_key}"` for the same key, `"{prev_ds}"` for
+the previous day:
+
+```yaml
+attributes:
+  asset_key: pipeline/trigger_yesterday
+  definitions_module: my_project.definitions
+  job_name: daily_reconcile
+  deps: [warehouse/daily_orders]
+  template_vars: true
+  partition_key: "{prev_ds}"
+  tags: {source_partition: "{partition_key}"}
+```
+
+This asset is unpartitioned: put it in a partitioned job and the values are that run's partition.
+The triggered key is recorded as `triggered_partition_key` metadata.
+
+Write run-time values as single-brace `{name}`. Dagster renders every component string through
+Jinja when the YAML **loads**, so Airflow's `{{ ds }}` would already be gone (rendered to an empty
+string) by the time the run starts; `{ds}` survives to run time.
+
+| Airflow | Here | Value |
+|---|---|---|
+| `{{ ds }}` | `{ds}` | `YYYY-MM-DD` of the logical date (the start of the run's partition window) |
+| `{{ ds_nodash }}` | `{ds_nodash}` | `YYYYMMDD` |
+| `{{ ts }}` | `{ts}` | ISO logical datetime, e.g. `2026-01-03T00:00:00+00:00` |
+| `{{ ts_nodash }}` | `{ts_nodash}` | `YYYYMMDDTHHMMSS` |
+| `{{ data_interval_start }}` / `{{ data_interval_end }}` | `{data_interval_start}` / `{data_interval_end}` | ISO datetimes of the partition window |
+| `{{ prev_ds }}` / `{{ next_ds }}` (+ `_nodash`) | `{prev_ds}` / `{next_ds}` (+ `_nodash`) | the calendar day before / after `ds` |
+| `{{ run_id }}` | `{run_id}` | the Dagster run id |
+| `{{ params.x }}` / `{{ dag_run.conf }}` | — | use run config / env vars instead |
+| — | `{partition_key}` | the partition key (comma-joined for a single-run backfill range) |
+| — | `{partition_date}`, `{partition_start}`, `{partition_end}` | time-window date / ISO bounds |
+| — | `{partition_<dimension>}` | each dimension's key of a multi-partition |
+
+- Only these names are replaced. Other braces -- JSON, awk's `'{print $1}'`, `{anything_else}` --
+  and shell expansion `${ds}` are left exactly as written (no `str.format`).
+- **Unpartitioned run:** `ds`/`ts` come from the schedule tick (the run's
+  `dagster/scheduled_execution_time` tag), else the current UTC time, and `data_interval_start ==
+  data_interval_end`. That is the tick's own date, not Airflow's "previous interval" -- partition the
+  asset (or use `{prev_ds}`) for Airflow's exact semantics. A `{partition_*}` name in an unpartitioned
+  run fails the run with a clear error instead of running with an empty value.
+- A partition key that isn't time-based but reads as a date (`2026-01-03`, `20260103`,
+  `2026-01-03-05:00`) is used as the logical date.
+
 ## Concurrency, retries, and timeouts
 
 - `pool: <name>` — Dagster's native named concurrency pool (Airflow's `pool`), sharing a fixed number of slots across every asset/op using the same pool name. The slot count is configured at the deployment level (`dagster.yaml`'s `concurrency: pools:`, or the Dagster+ UI).
@@ -86,7 +135,7 @@ Every triggered run is tagged `dagster-community/triggered-by=<this asset's key>
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `partition_key` | `str` | — | Partition key for the triggered run, if the target job/assets are partitioned. |
+| `partition_key` | `str` | — | Partition key for the triggered run, if the target job/assets are partitioned. With template_vars it can be computed from this run at run time, e.g. '{partition_key}' (the same key), '{prev_ds}' (the previous day) or '{ds_nodash}'. |
 
 ### Retry policy
 
@@ -94,7 +143,7 @@ Every triggered run is tagged `dagster-community/triggered-by=<this asset's key>
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on THIS trigger asset's own step if it fails. Defines a RetryPolicy -- re-triggers the downstream job again on retry (dagster.execute_job has no built-in retry of its own). |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Sensor configuration
 
@@ -108,6 +157,7 @@ Every triggered run is tagged `dagster-community/triggered-by=<this asset's key>
 |---|---|---|---|
 | `asset_keys` | `List[str]` | — | Asset keys in definitions_module to run as an ad-hoc selection job. Set this or job_name, not both. |
 | `run_config` | `Dict[str, Any]` | — | Run config passed to the triggered run. |
+| `template_vars` | `bool` | `false` | Opt-in: substitute run-time values written as `{name}` into partition_key, run_config (string values, recursively) and tags when the job is triggered: {partition_key}, {partition_date}, {partition_start}, {partition_end}… _(full docs in schema.json + component README)_ |
 | `wait` | `bool` | `true` | True (default): wait synchronously for the triggered job to finish -- Airflow's TriggerDagRunOperator(wait_for_completion=True). False: fire-and-forget -- create the run (a real run_id is returned immediately) and return… _(full docs in schema.json + component README)_ |
 | `pool` | `str` | — | Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.y… _(full docs in schema.json + component README)_ |
 

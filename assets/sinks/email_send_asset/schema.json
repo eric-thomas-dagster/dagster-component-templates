@@ -249,6 +249,12 @@
       "label": "Run Window Holiday Calendar",
       "description": "Public-holiday calendar by name, from the optional `holidays` package (pip install holidays): an ISO country code with an optional subdivision ('US', 'DE-BY', 'GB-ENG') or a financial market ('NYSE'). Its dates are added to run_window_holidays. Checked when the component loads (clear error if the package is missing or the code is unknown); if it fails at run time, only run_window_holidays is used.",
       "required": false
+    },
+    "template_vars": {
+      "type": "boolean",
+      "label": "Template Vars",
+      "description": "Opt-in: substitute run-time values written as `{name}` into subject, body, html_body and attachment_paths when the email is sent (after run-config / env-var resolution): {partition_key}, {partition_date}, {partition_start}, {partition_end}, {partition_<dimension>}, {ds}, {ds_nodash}, {ts}, {ts_nodash}, {data_interval_start}, {data_interval_end}, {prev_ds}, {next_ds}, {prev_ds_nodash}, {next_ds_nodash}, {run_id} -- Airflow's `{{ ds }}` is written `{ds}` (double braces are rendered by Dagster when the YAML loads, not at run time). This asset is unpartitioned, so the values come from the run: inside a partitioned run (e.g. a daily job downstream of daily assets) they are that run's partition; otherwise ds is the schedule tick (else now, UTC) and {partition_*} fails the run. Only these names are replaced; other braces are left alone. Default False: sent exactly as written.",
+      "required": false
     }
   }
 }

@@ -651,6 +651,131 @@ def _assert_valid_run_window_calendar(exclude_dates, only_on=None, holidays=None
 # END run_window
 
 
+# BEGIN run-template vars (inlined per component; keep copies identical, see tests/test_run_template_vars.py)
+def _run_template_vars(context):
+    """Run-time values a `template_vars: true` component substitutes into its text as `{name}`.
+
+    Written as single-brace `{name}` because Dagster renders every component string through Jinja
+    when the YAML loads: Airflow's `{{ ds }}` would be rendered (to an empty string) at LOAD time,
+    while `{ds}` survives to run time. Names (Airflow equivalent in brackets):
+      partition_key            the run's partition key (comma-joined for a key range) [-]
+      partition_date           YYYY-MM-DD start of the partition's time window
+      partition_start/_end     ISO datetimes of the partition's time window
+      partition_<dimension>    each dimension's key of a multi-partition
+      ds / ds_nodash           YYYY-MM-DD / YYYYMMDD of the logical date [{{ ds }} / {{ ds_nodash }}]
+      ts / ts_nodash           ISO logical datetime / YYYYMMDDTHHMMSS [{{ ts }} / {{ ts_nodash }}]
+      data_interval_start/_end ISO datetimes [{{ data_interval_start }} / {{ data_interval_end }}]
+      prev_ds / next_ds (+ _nodash)  the calendar day before / after ds [{{ prev_ds }} / {{ next_ds }}]
+      run_id                   the Dagster run id [{{ run_id }}]
+    Logical date: the start of the partition's time window. A partition key that isn't time-based
+    but reads as a date ('2026-01-03', '20260103', '2026-01-03-05:00') is used as one. An
+    unpartitioned run uses its schedule tick (the dagster/scheduled_execution_time tag), else the
+    current UTC time, with data_interval_start == data_interval_end; it has no partition_* names."""
+    import re as _re
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+
+    try:
+        run_id = context.run.run_id
+    except Exception:
+        run_id = getattr(context, "run_id", "")
+    tokens = {"run_id": str(run_id or "")}
+    keys = []
+    try:
+        partitioned = bool(context.has_partition_key or context.has_partition_key_range)
+    except Exception:
+        partitioned = False
+    if partitioned:  # also true for an unpartitioned asset inside a partitioned run
+        for read in (lambda: list(context.partition_keys), lambda: [context.partition_key],
+                     lambda: [context.run.tags["dagster/partition"]]):
+            try:
+                keys = [k for k in read() if k is not None]
+            except Exception:
+                continue
+            if keys:
+                break
+    start = end = None
+    if keys:
+        tokens["partition_key"] = ",".join(str(k) for k in keys)
+        try:
+            window = context.partition_time_window
+            start, end = window.start, window.end
+        except Exception:
+            first = str(keys[0])
+            for fmt, step in (("%Y-%m-%d-%H:%M", _td(hours=1)), ("%Y-%m-%d", _td(days=1)), ("%Y%m%d", _td(days=1))):
+                try:
+                    start = _dt.strptime(first, fmt).replace(tzinfo=_tz.utc)
+                except ValueError:
+                    continue
+                end = start + step
+                break
+        if len(keys) == 1 and hasattr(keys[0], "keys_by_dimension"):
+            for dimension, value in keys[0].keys_by_dimension.items():
+                tokens["partition_" + _re.sub(r"\W", "_", str(dimension))] = str(value)
+        if start is not None:
+            tokens["partition_start"] = start.strftime("%Y-%m-%dT%H:%M:%S")
+            tokens["partition_end"] = end.strftime("%Y-%m-%dT%H:%M:%S")
+            tokens["partition_date"] = start.strftime("%Y-%m-%d")
+    if start is None:
+        tags = {}
+        try:
+            tags = dict(context.run.tags or {})
+        except Exception:
+            pass
+        raw =tags.get("dagster/scheduled_execution_time")
+        if raw:
+            try:
+                start = _dt.fromisoformat(str(raw).replace("Z", "+00:00"))
+                if start.tzinfo is None:
+                    start = start.replace(tzinfo=_tz.utc)
+            except ValueError:
+                start = None
+        if start is None:
+            start = _dt.now(_tz.utc).replace(microsecond=0)
+        end = start
+    tokens.update({
+        "ds": start.strftime("%Y-%m-%d"),
+        "ds_nodash": start.strftime("%Y%m%d"),
+        "ts": start.isoformat(),
+        "ts_nodash": start.strftime("%Y%m%dT%H%M%S"),
+        "data_interval_start": start.isoformat(),
+        "data_interval_end": end.isoformat(),
+        "prev_ds": (start - _td(days=1)).strftime("%Y-%m-%d"),
+        "prev_ds_nodash": (start - _td(days=1)).strftime("%Y%m%d"),
+        "next_ds": (start + _td(days=1)).strftime("%Y-%m-%d"),
+        "next_ds_nodash": (start + _td(days=1)).strftime("%Y%m%d"),
+    })
+    return tokens
+
+
+def _render_run_template(value, tokens):
+    """Replace known `{name}` tokens in strings, recursively through dicts and lists. Only names in
+    `tokens` are replaced, so other braces (JSON, awk '{print $1}', shell `${var}`) are left alone;
+    `${name}` is never touched. A `{partition_...}` name the run doesn't have (an unpartitioned run,
+    or a dimension the partition doesn't have) raises instead of silently running with it."""
+    import re as _re
+
+    if isinstance(value, str):
+        def _one(match):
+            name = match.group(1)
+            if name in tokens:
+                return tokens[name]
+            if name.startswith("partition_"):
+                raise ValueError(
+                    f"template_vars: {{{name}}} has no value in this run ("
+                    + ("unpartitioned run" if "partition_key" not in tokens else "available: " + ", ".join(sorted(t for t in tokens if t.startswith("partition_"))))
+                    + ")."
+                )
+            return match.group(0)
+
+        return _re.sub(r"(?<!\$)\{([A-Za-z_][A-Za-z0-9_]*)\}", _one, value)
+    if isinstance(value, dict):
+        return {k: _render_run_template(v, tokens) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_render_run_template(v, tokens) for v in value)
+    return value
+# END run-template vars
+
+
 def _resolve_callable(callable_path: str):
     if ":" not in callable_path:
         raise ValueError(f"callable_path must be 'module.path:function_name', got {callable_path!r}")
@@ -774,6 +899,23 @@ class TaskChainAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "run_window_holidays. Checked when the component loads (clear error if the package "
             "is missing or the code is unknown); if it fails at run time, only "
             "run_window_holidays is used."
+        ),
+    )
+    template_vars: bool = Field(
+        default=False,
+        description=(
+            "Opt-in: besides {partition_key} (always substituted into command/email steps on a "
+            "partitioned run, as before), substitute these run-time values written as `{name}` "
+            "into every step's command, script, cwd, env_vars, sql, sql_statements, pre_sql, "
+            "subject, body and html_body: {partition_date}, {partition_start}, "
+            "{partition_end}, {partition_<dimension>}, {ds}, {ds_nodash}, {ts}, {ts_nodash}, "
+            "{data_interval_start}, {data_interval_end}, {prev_ds}, {next_ds}, "
+            "{prev_ds_nodash}, {next_ds_nodash}, {run_id} -- Airflow's `{{ ds }}` is written "
+            "`{ds}` (double braces are rendered by Dagster when the YAML loads, not at run "
+            "time). Only these names are replaced: awk's '{print $1}', JSON and `${ds}` are "
+            "left alone. An unpartitioned run's ds is its schedule tick (else now, UTC) and it "
+            "has no {partition_*} values (using one fails the run). Default False: only "
+            "{partition_key}, exactly as before."
         ),
     )
     dry_run: bool = Field(
@@ -994,14 +1136,18 @@ class TaskChainAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 return  # no yield at all -- clean skip, see module docstring
 
             partition_key = context.partition_key if context.has_partition_key else None
+            run_steps = steps
+            if self.template_vars:
+                tokens = _run_template_vars(context)
+                run_steps = [_render_step_templates(step, tokens) for step in steps]
 
             if dry_run:
-                for step in steps:
+                for step in run_steps:
                     context.log.info(f"[dry_run] step {step['id']!r} (type={step['type']}): would run {_describe_step(step, partition_key)}")
                 yield dg.Output(None, output_name="result", metadata={"dry_run": dg.MetadataValue.bool(True)})
                 return
 
-            step_results = _run_with_timeout(_run_all_steps, timeout_seconds, steps, partition_key, context)
+            step_results = _run_with_timeout(_run_all_steps, timeout_seconds, run_steps, partition_key, context)
             metadata = {"dry_run": dg.MetadataValue.bool(False), "step_results": dg.MetadataValue.json(step_results)}
             failed_steps = [r["id"] for r in step_results if r.get("status") == "failed"]
             if failed_steps:
@@ -1030,6 +1176,14 @@ def _describe_step(step: dict, partition_key: Optional[str]) -> str:
         sql_text = step.get("sql") or (step.get("sql_statements") or [""])[0] or f"<{step.get('sql_file')}>"
         return sql_text
     return f"{step['callable_path']}(args={step.get('args') or []}, kwargs={list((step.get('kwargs') or {}))})"
+
+
+_TEMPLATED_STEP_KEYS = ("command", "script", "cwd", "env_vars", "sql", "sql_statements", "pre_sql", "subject", "body", "html_body")
+
+
+def _render_step_templates(step: dict, tokens: dict) -> dict:
+    """template_vars: a copy of the step with its text fields rendered (other keys untouched)."""
+    return {k: (_render_run_template(v, tokens) if k in _TEMPLATED_STEP_KEYS else v) for k, v in step.items()}
 
 
 def _substitute_partition_key(text: str, partition_key: Optional[str]) -> str:

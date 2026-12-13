@@ -79,13 +79,14 @@
     "file_format": {
       "type": "string",
       "label": "File Format",
-      "description": "One of: csv / json / parquet / auto.",
+      "description": "One of: csv / json / parquet / excel / auto (auto: .parquet -> parquet, .json -> json, .xlsx/.xls -> excel, anything else -> csv).",
       "required": false,
       "default": "auto",
       "enum": [
         "csv",
         "json",
         "parquet",
+        "excel",
         "auto"
       ],
       "ui:widget": "select"
@@ -476,6 +477,22 @@
       "type": "string",
       "label": "Row Delimiter",
       "description": "CSV only: the ROW/line terminator (as opposed to csv_delimiter, which separates COLUMNS within a row) -- for files using a non-standard line ending, e.g. a lone '\\r' (old Mac-style) instead of '\\n' or '\\r\\n'. Passed through to pandas' own read_csv(lineterminator=...). Must be exactly one character -- confirmed live against the installed pandas that lineterminator is length-1 only (pandas raises 'ValueError: Only length-1 line terminators supported' for anything longer, e.g. '\\r\\n'); this component raises that same restriction as a clear error at component-construction time instead of waiting for a run to fail on it. Leave unset for pandas' own default universal-newline handling ('\\n'/'\\r\\n'/'\\r' all treated as line breaks).",
+      "required": false
+    },
+    "json_lines": {
+      "type": "boolean",
+      "label": "Json Lines",
+      "description": "JSON only: the file is JSON Lines (one JSON object per line, .jsonl/.ndjson) rather than a single JSON array. Use with file_format: json.",
+      "required": false,
+      "default": false
+    },
+    "sheet_name": {
+      "type": [
+        "string",
+        "integer"
+      ],
+      "label": "Sheet Name",
+      "description": "Excel only: worksheet to read, by name ('Orders') or 0-based position (default: the first sheet).",
       "required": false
     }
   },

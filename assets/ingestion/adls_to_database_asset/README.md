@@ -45,6 +45,11 @@ Precedence when more than one resolves: `azure_account_url_env_var` > `connectio
 
 **Not an fsspec/adlfs URI.** `azure_account_url_env_var` is built on `azure-storage-blob`'s own `BlobServiceClient(account_url=..., credential=None)`, which genuinely parses a SAS token straight out of the URL's query string (confirmed live against the installed SDK) -- it is NOT the `az://`/`abfs://` fsspec protocol that `adlfs` registers. Checked the installed `adlfs` package directly: its real fsspec URIs never carry credentials in the URL itself (`account_key`/`sas_token`/`connection_string` are always separate `storage_options`, not part of the URI), and this component doesn't use fsspec/adlfs at all -- so there is no `az://account:key@container/path`-shaped field here, because no such thing exists in either library.
 
+## JSON Lines and Excel files
+
+- `json_lines: true` with `file_format: json` reads JSON Lines (one object per line, `.jsonl`/`.ndjson`) instead of one JSON array.
+- `file_format: excel` (or `auto` with a `.xlsx`/`.xls` blob) reads a workbook; `sheet_name` picks the worksheet by name or 0-based position (default: the first sheet). `header_row`, `read_as_text`, `null_value` and `dtype_mapping` apply. Needs `openpyxl` for `.xlsx`.
+
 ## Reading text-heavy, oddly-encoded, or compressed files
 
 - `read_as_text: true` -- read every column (CSV or JSON) as a plain string (pandas `dtype=str, keep_default_na=False`), so values like zip codes or account numbers that look numeric, and the literal text `NA`, survive unchanged instead of being coerced to a number or to null. Overrides `dtype_mapping`. `null_value` is still honored when this is set -- a cell matching it becomes null; every other cell stays plain text, unretyped.
@@ -138,7 +143,9 @@ Precedence when more than one resolves: `azure_account_url_env_var` > `connectio
 | `recursive` | `bool` | `false` | wildcard only. Match blobs in 'subdirectories' (blob names containing '/') under blob_name too. |
 | `database_url` | `str` | — | SQLAlchemy database URL. Set this OR database_url_env_var OR resource_key. |
 | `schema_name` | `str` | — | Destination schema name |
-| `file_format` | `str` | `"auto"` | csv, json, parquet, or auto |
+| `file_format` | `str` | `"auto"` | csv, json, parquet, excel, or auto (auto: .parquet -> parquet, .json -> json, .xlsx/.xls -> excel, anything else -> csv) |
+| `json_lines` | `bool` | `false` | JSON only: the file is JSON Lines (one JSON object per line, .jsonl/.ndjson) rather than a single JSON array. Use with file_format: json. |
+| `sheet_name` | `Union[str, int]` | — | Excel only: worksheet to read, by name ('Orders') or 0-based position (default: the first sheet). |
 | `csv_delimiter` | `str` | `","` | CSV delimiter |
 | `header_row` | `int` | `0` | CSV only: row number to use as column names (0-indexed, None for no header -- columns come out named 0, 1, 2, ...). Same field name/semantics as file_ingestion's header_row. |
 | `csv_quotechar` | `str` | — | CSV only: quote character (pandas default '"' when unset). |

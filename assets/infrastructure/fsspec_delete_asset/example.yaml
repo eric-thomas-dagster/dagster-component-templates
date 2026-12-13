@@ -1,0 +1,12 @@
+type: dagster_community_components.FsspecDeleteAssetComponent
+attributes:
+  asset_name: cleanup_landing_tmp
+  path: abfss://staging@myacct.dfs.core.windows.net/landing
+  wildcard: "*.tmp"
+  recursive: true
+  modified_before: "2026-01-01"
+  azure_account_name_env_var: AZURE_STORAGE_ACCOUNT
+  azure_sas_token_env_var: AZURE_STORAGE_SAS_TOKEN
+  dry_run: false
+  group_name: infrastructure
+  description: "Removes leftover .tmp files from the ADLS landing folder."

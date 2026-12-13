@@ -7,3 +7,4 @@ fsspec
 #   pip install adlfs  # az:// / abfs://
 # a plain local path or file:// needs neither -- fsspec's local filesystem is built in.
 # https:// (source only -- fsspec's HTTP filesystem is read-only) also needs neither.
+# sftp:// needs paramiko (pip install paramiko); ftp:// (and FTPS via storage_options tls: true) is built in.

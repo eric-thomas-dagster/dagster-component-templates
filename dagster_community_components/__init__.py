@@ -696,6 +696,7 @@ _CLASS_PATHS: dict[str, str] = {
     "FreshserviceTicketUpsertComponent": "assets/reverse_etl/freshservice_ticket_upsert/component.py",
     "FrontIngestionComponent": "assets/ingestion/front_ingestion/component.py",
     "FronteggIngestionComponent": "assets/ingestion/frontegg_ingestion/component.py",
+    "FsspecDeleteAssetComponent": "assets/infrastructure/fsspec_delete_asset/component.py",
     "FullstoryIngestionComponent": "assets/ingestion/fullstory_ingestion/component.py",
     "FunnelAnalysisComponent": "assets/analytics/funnel_analysis/component.py",
     "FuzzyMatch": "assets/transforms/fuzzy_match/component.py",

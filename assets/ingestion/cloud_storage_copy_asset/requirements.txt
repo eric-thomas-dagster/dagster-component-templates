@@ -13,3 +13,8 @@ fsspec
 
 # copy_mode='dataframe' + source_format=avro only
 # fastavro
+
+# copy_mode='dataframe' + sink_format=avro only
+# fastavro
+# copy_mode='dataframe' + sink_format=orc (or source_format=orc/parquet) only
+# pyarrow

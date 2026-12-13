@@ -7,6 +7,9 @@ attributes:
   sink_format: parquet
   partition_type: daily
   partition_start: "2024-01-01"
+  run_window: "00:00-24:00 UTC"
+  run_window_exclude_dates: [weekend]
+  on_window_closed: continue     # weekends: no query, no file, the asset still materializes (skipped: true)
 ---
 # Plain connection-string source, CSV to Azure Data Lake
 type: dagster_community_components.SqlToFileAssetComponent

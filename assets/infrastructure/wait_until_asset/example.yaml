@@ -8,3 +8,4 @@ attributes:
   on_timeout: fail
   group_name: infrastructure
   description: "Block until the upstream export lands, then let the rest of the run proceed."
+  freshness_max_lag_minutes: 1440

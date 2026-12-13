@@ -804,6 +804,75 @@ def _resolve_callable(callable_path: str):
 _VALID_STEP_TYPES = ("command", "sql", "python", "email", "sap_job")
 
 
+# BEGIN on_window_closed (inlined per component; keep copies identical, see tests/test_on_window_closed_drift.py)
+def _window_closed_metadata(run_window, only_on=None) -> dict:
+    """Metadata of a materialization recorded with on_window_closed='continue' (no work done)."""
+    import dagster as _dg
+
+    metadata = {
+        "skipped": _dg.MetadataValue.bool(True),
+        "skip_reason": _dg.MetadataValue.text("window_closed"),
+        "run_window": _dg.MetadataValue.text(run_window) if run_window else _dg.MetadataValue.null(),
+        "dry_run": _dg.MetadataValue.bool(False),
+    }
+    if only_on:
+        metadata["run_window_only_on"] = _dg.MetadataValue.json(list(only_on))
+    return metadata
+# END on_window_closed
+
+
+# BEGIN failure_check (inlined per component; keep copies identical, see tests/test_on_window_closed_drift.py)
+def _tolerated_failure_check(asset_key):
+    """failure_check='warn': an asset check that fails (WARN) when the asset's latest materialization
+    recorded a failure that continue_on_failure tolerated -- metadata `failed: true` (a command) or a
+    non-empty `failed_steps` (a task chain)."""
+    import dagster as _dg
+
+    @_dg.asset_check(
+        asset=asset_key,
+        name="tolerated_failure",
+        blocking=False,
+        description=(
+            "Fails with WARN severity when the latest materialization recorded a failure that "
+            "continue_on_failure carried on after (metadata `failed` / `failed_steps`)."
+        ),
+    )
+    def _check(context):
+        event = context.instance.get_latest_materialization_event(asset_key)
+        materialization = event.asset_materialization if event is not None else None
+        if materialization is None:
+            return _dg.AssetCheckResult(
+                passed=True, severity=_dg.AssetCheckSeverity.WARN,
+                description="No materialization recorded yet.",
+            )
+        metadata = materialization.metadata or {}
+
+        def _value(key):
+            v = metadata.get(key)
+            return getattr(v, "value", v)
+
+        failed = bool(_value("failed"))
+        failed_steps = list(_value("failed_steps") or [])
+        check_metadata = {"failed": _dg.MetadataValue.bool(failed or bool(failed_steps))}
+        if failed_steps:
+            check_metadata["failed_steps"] = _dg.MetadataValue.json(failed_steps)
+        reason = _value("failure_reason")
+        if reason:
+            check_metadata["failure_reason"] = _dg.MetadataValue.text(str(reason))
+        if failed or failed_steps:
+            what = f"steps {failed_steps}" if failed_steps else f"the command ({reason or 'failed'})"
+            description = f"The latest materialization carried on after a failure of {what} (continue_on_failure)."
+        else:
+            description = "The latest materialization recorded no tolerated failure."
+        return _dg.AssetCheckResult(
+            passed=not (failed or failed_steps), severity=_dg.AssetCheckSeverity.WARN,
+            description=description, metadata=check_metadata,
+        )
+
+    return _check
+# END failure_check
+
+
 class TaskChainAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """Run an ordered list of `command`/`sql`/`python`/`email`/`sap_job` steps as one Dagster asset -- what a job
     scheduler like RunMyJobs/AutoSys/Control-M calls "one job with multiple sequential steps."
@@ -985,6 +1054,26 @@ class TaskChainAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
     freshness_max_lag_minutes: Optional[int] = Field(default=None, description="Maximum acceptable lag in minutes before the asset is considered stale.")
     freshness_cron: Optional[str] = Field(default=None, description="Cron schedule string for the freshness policy.")
+    failure_check: Literal["none", "warn"] = Field(
+        default="none",
+        description=(
+            "'warn': declare an asset check `tolerated_failure` on this asset that fails with WARN "
+            "severity when its latest materialization recorded a step failure that a step's "
+            "continue_on_failure tolerated (metadata `failed_steps`), so the carried-on failure "
+            "shows in the UI. 'none' (default): no check."
+        ),
+    )
+    on_window_closed: Literal["skip_downstream", "continue"] = Field(
+        default="skip_downstream",
+        description=(
+            "What a closed run window (run_window / run_window_only_on / exclude dates / holidays) does "
+            "to the assets after this one. 'skip_downstream' (default): the "
+            "asset is not materialized, so Dagster skips every asset that depends on it in the same "
+            "run. 'continue': no work is done, but the asset still materializes (an empty result, metadata "
+            "`skipped: true`, `skip_reason: window_closed`), so the assets after it run -- RunMyJobs "
+            "semantics, where a step whose window is closed is passed over and the chain goes on."
+        ),
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -1150,7 +1239,13 @@ class TaskChainAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     f"run_window={run_window!r} run_window_only_on={self.run_window_only_on!r}: outside the "
                     f"configured window -- skipping (not failing)."
                 )
-                return  # no yield at all -- clean skip, see module docstring
+                if component.on_window_closed == "continue":
+                    context.log.info("on_window_closed='continue': materializing with no step run, so downstream assets run.")
+                    yield dg.Output(
+                        None, output_name="result",
+                        metadata=_window_closed_metadata(run_window, self.run_window_only_on),
+                    )
+                return  # skip_downstream: no yield at all -- clean skip, see module docstring
 
             partition_key = context.partition_key if context.has_partition_key else None
             run_steps = steps
@@ -1171,6 +1266,8 @@ class TaskChainAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 metadata["failed_steps"] = dg.MetadataValue.json(failed_steps)
             yield dg.Output(None, output_name="result", metadata=metadata)
 
+        if component.failure_check == "warn":
+            return dg.Definitions(assets=[_task_chain_asset], asset_checks=[_tolerated_failure_check(key)])
         return dg.Definitions(assets=[_task_chain_asset])
 
 

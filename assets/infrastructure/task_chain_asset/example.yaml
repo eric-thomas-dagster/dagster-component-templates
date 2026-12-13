@@ -20,3 +20,6 @@ attributes:
   partition_start: "2024-01-01"
   retry_policy_max_retries: 2
   timeout_seconds: 1800
+  on_window_closed: continue     # outside run_window: no step runs, the chain asset still materializes
+  failure_check: warn            # asset check `tolerated_failure` warns when a step's continue_on_failure was used
+  freshness_max_lag_minutes: 1440

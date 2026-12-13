@@ -13,3 +13,6 @@ attributes:
 
   group_name: sap
   kinds: [sap, ecc]
+  run_window: "18:00-23:00 Europe/Berlin mon,tue,wed,thu,fri"
+  on_window_closed: continue     # outside the window: no SAP call, the asset still materializes (skipped: true)
+  freshness_max_lag_minutes: 1440

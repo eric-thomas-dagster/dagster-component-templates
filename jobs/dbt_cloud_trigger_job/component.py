@@ -36,7 +36,7 @@ Dagster asset graph even though the job shape doesn't declare assets.
 
 import time
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 import dagster as dg
 from pydantic import Field
@@ -377,6 +377,39 @@ def _assert_valid_run_window_calendar(exclude_dates, only_on=None, holidays=None
 # END run_window
 
 
+# BEGIN freshness-policy compat (inlined per component; keep copies identical, see tests/test_freshness_policy_compat.py)
+def _freshness_policy_compat(max_lag_minutes, cron_schedule=None):
+    """Build a FreshnessPolicy on the current Dagster API (time_window / cron) and on the older constructor."""
+    from datetime import timedelta
+
+    from dagster import FreshnessPolicy
+
+    lag = timedelta(minutes=max_lag_minutes)
+    if hasattr(FreshnessPolicy, "time_window"):
+        if cron_schedule:
+            return FreshnessPolicy.cron(deadline_cron=cron_schedule, lower_bound_delta=lag)
+        return FreshnessPolicy.time_window(fail_window=lag)
+    return FreshnessPolicy(maximum_lag_minutes=max_lag_minutes, cron_schedule=cron_schedule)
+# END freshness-policy compat
+
+
+# BEGIN on_window_closed (inlined per component; keep copies identical, see tests/test_on_window_closed_drift.py)
+def _window_closed_metadata(run_window, only_on=None) -> dict:
+    """Metadata of a materialization recorded with on_window_closed='continue' (no work done)."""
+    import dagster as _dg
+
+    metadata = {
+        "skipped": _dg.MetadataValue.bool(True),
+        "skip_reason": _dg.MetadataValue.text("window_closed"),
+        "run_window": _dg.MetadataValue.text(run_window) if run_window else _dg.MetadataValue.null(),
+        "dry_run": _dg.MetadataValue.bool(False),
+    }
+    if only_on:
+        metadata["run_window_only_on"] = _dg.MetadataValue.json(list(only_on))
+    return metadata
+# END on_window_closed
+
+
 class DbtCloudTriggerJobComponent(dg.Component, dg.Model, dg.Resolvable):
     """Kick off a dbt Cloud job from a Dagster op-job.
 
@@ -518,6 +551,19 @@ class DbtCloudTriggerJobComponent(dg.Component, dg.Model, dg.Resolvable):
     owners: Optional[List[str]] = Field(
         default=None,
         description="Asset owners -- team names ('team:analytics') or email addresses. Only used when `asset_name` is set (op-jobs have no owners).",
+    )
+    freshness_max_lag_minutes: Optional[int] = Field(default=None, description="Maximum acceptable lag in minutes before the asset is considered stale.")
+    freshness_cron: Optional[str] = Field(default=None, description="Cron schedule string for the freshness policy.")
+    on_window_closed: Literal["skip_downstream", "continue"] = Field(
+        default="skip_downstream",
+        description=(
+            "What a closed run window (run_window / run_window_only_on / exclude dates / holidays) does "
+            "to the assets after this one. 'skip_downstream' (default): the "
+            "asset is not materialized, so Dagster skips every asset that depends on it in the same "
+            "run. 'continue': no work is done, but the asset still materializes (an empty result, metadata "
+            "`skipped: true`, `skip_reason: window_closed`), so the assets after it run -- RunMyJobs "
+            "semantics, where a step whose window is closed is passed over and the chain goes on."
+        ),
     )
     asset_tags: Optional[Union[Dict[str, Any], List[str]]] = Field(
         default=None,
@@ -791,9 +837,18 @@ class DbtCloudTriggerJobComponent(dg.Component, dg.Model, dg.Resolvable):
                 # Only with a run window configured: lets the asset skip (no materialization,
                 # downstream skips) outside the window. Unset -> required output, as before.
                 output_required=not _has_run_window,
+                freshness_policy=(
+                    _freshness_policy_compat(_self.freshness_max_lag_minutes, _self.freshness_cron)
+                    if _self.freshness_max_lag_minutes is not None else None
+                ),
             )
             def _dbt_cloud_trigger_asset(context: dg.AssetExecutionContext):
                 if _has_run_window and _self._run_window_is_closed(context):
+                    if _self.on_window_closed == "continue":
+                        context.log.info("on_window_closed='continue': materializing with no dbt Cloud call, so downstream assets run.")
+                        metadata = _window_closed_metadata(_self.run_window, _self.run_window_only_on)
+                        metadata["dbt_cloud/job_id"] = _self.dbt_cloud_job_id
+                        yield dg.MaterializeResult(metadata=metadata)
                     return
                 resource = None if dry_run else getattr(context.resources, resource_key)
                 metadata = _self._run_trigger(context, resource)

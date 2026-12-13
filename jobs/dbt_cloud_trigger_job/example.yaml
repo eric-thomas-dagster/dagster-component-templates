@@ -29,3 +29,11 @@ attributes:
   # default_status: STOPPED
 
   # tags: {tier: production, dbt_project: fuel_and_trading}
+
+  # Asset shape only (set asset_name instead of job_name): a closed run window
+  # materializes with skipped: true instead of skipping downstream, and a
+  # freshness policy goes on the asset.
+  # run_window: "00:00-06:00 UTC"
+  # on_window_closed: continue
+  # freshness_max_lag_minutes: 1440
+  # freshness_cron: "0 6 * * *"

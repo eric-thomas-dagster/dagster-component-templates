@@ -347,6 +347,28 @@
       "label": "Template Vars",
       "description": "Opt-in: besides {partition_key} (always substituted on a partitioned run, as before), substitute these run-time values written as `{name}` into command, script, cwd and env_vars values: {partition_date}, {partition_start}, {partition_end}, {partition_<dimension>}, {ds}, {ds_nodash}, {ts}, {ts_nodash}, {logical_date}, {data_interval_start}, {data_interval_end}, {prev_ds}, {next_ds}, {prev_ds_nodash}, {next_ds_nodash}, {run_id} (a date/time name also takes a strftime format: {ts:%H}, {logical_date:%Y/%m/%d}) -- Airflow's `{{ ds }}` is written `{ds}` (double braces are rendered by Dagster when the YAML loads, not at run time). Only these names are replaced: awk's '{print $1}', JSON and `${ds}` (shell expansion) are left alone. An unpartitioned run's ds is its schedule tick (else now, UTC) and it has no {partition_*} values (using one fails the run). Default False: only {partition_key}, exactly as before.",
       "required": false
+    },
+    "failure_check": {
+      "type": "string",
+      "default": "none",
+      "enum": [
+        "none",
+        "warn"
+      ],
+      "label": "Failure Check",
+      "description": "'warn': declare an asset check `tolerated_failure` on this asset that fails with WARN severity when its latest materialization recorded a failure that continue_on_failure tolerated (metadata `failed: true`), so the carried-on failure shows in the UI. 'none' (default): no check.",
+      "required": false
+    },
+    "on_window_closed": {
+      "type": "string",
+      "default": "skip_downstream",
+      "enum": [
+        "skip_downstream",
+        "continue"
+      ],
+      "label": "On Window Closed",
+      "description": "What a closed run window (run_window / run_window_only_on / exclude dates / holidays) does to the assets after this one. 'skip_downstream' (default): the asset is not materialized, so Dagster skips every asset that depends on it in the same run. 'continue': no work is done, but the asset still materializes (an empty result, metadata `skipped: true`, `skip_reason: window_closed`), so the assets after it run -- RunMyJobs semantics, where a step whose window is closed is passed over and the chain goes on.",
+      "required": false
     }
   },
   "tags": [

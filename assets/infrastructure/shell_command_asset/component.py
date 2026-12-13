@@ -771,6 +771,75 @@ def _kill_process_tree(proc) -> None:
 # END interpreter support
 
 
+# BEGIN on_window_closed (inlined per component; keep copies identical, see tests/test_on_window_closed_drift.py)
+def _window_closed_metadata(run_window, only_on=None) -> dict:
+    """Metadata of a materialization recorded with on_window_closed='continue' (no work done)."""
+    import dagster as _dg
+
+    metadata = {
+        "skipped": _dg.MetadataValue.bool(True),
+        "skip_reason": _dg.MetadataValue.text("window_closed"),
+        "run_window": _dg.MetadataValue.text(run_window) if run_window else _dg.MetadataValue.null(),
+        "dry_run": _dg.MetadataValue.bool(False),
+    }
+    if only_on:
+        metadata["run_window_only_on"] = _dg.MetadataValue.json(list(only_on))
+    return metadata
+# END on_window_closed
+
+
+# BEGIN failure_check (inlined per component; keep copies identical, see tests/test_on_window_closed_drift.py)
+def _tolerated_failure_check(asset_key):
+    """failure_check='warn': an asset check that fails (WARN) when the asset's latest materialization
+    recorded a failure that continue_on_failure tolerated -- metadata `failed: true` (a command) or a
+    non-empty `failed_steps` (a task chain)."""
+    import dagster as _dg
+
+    @_dg.asset_check(
+        asset=asset_key,
+        name="tolerated_failure",
+        blocking=False,
+        description=(
+            "Fails with WARN severity when the latest materialization recorded a failure that "
+            "continue_on_failure carried on after (metadata `failed` / `failed_steps`)."
+        ),
+    )
+    def _check(context):
+        event = context.instance.get_latest_materialization_event(asset_key)
+        materialization = event.asset_materialization if event is not None else None
+        if materialization is None:
+            return _dg.AssetCheckResult(
+                passed=True, severity=_dg.AssetCheckSeverity.WARN,
+                description="No materialization recorded yet.",
+            )
+        metadata = materialization.metadata or {}
+
+        def _value(key):
+            v = metadata.get(key)
+            return getattr(v, "value", v)
+
+        failed = bool(_value("failed"))
+        failed_steps = list(_value("failed_steps") or [])
+        check_metadata = {"failed": _dg.MetadataValue.bool(failed or bool(failed_steps))}
+        if failed_steps:
+            check_metadata["failed_steps"] = _dg.MetadataValue.json(failed_steps)
+        reason = _value("failure_reason")
+        if reason:
+            check_metadata["failure_reason"] = _dg.MetadataValue.text(str(reason))
+        if failed or failed_steps:
+            what = f"steps {failed_steps}" if failed_steps else f"the command ({reason or 'failed'})"
+            description = f"The latest materialization carried on after a failure of {what} (continue_on_failure)."
+        else:
+            description = "The latest materialization recorded no tolerated failure."
+        return _dg.AssetCheckResult(
+            passed=not (failed or failed_steps), severity=_dg.AssetCheckSeverity.WARN,
+            description=description, metadata=check_metadata,
+        )
+
+    return _check
+# END failure_check
+
+
 class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """Run a shell command as a Dagster asset via `subprocess.Popen(..., shell=True, executable="/bin/bash")`
     -- the Airflow `BashOperator` / `@task.bash` equivalent. `interpreter` / `script` run it
@@ -877,6 +946,26 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "the asset successfully, with metadata `failed: true`, `exit_code` and "
             "`failure_reason`, so downstream assets keep running. Off by default (a failure "
             "fails the run)."
+        ),
+    )
+    failure_check: Literal["none", "warn"] = Field(
+        default="none",
+        description=(
+            "'warn': declare an asset check `tolerated_failure` on this asset that fails with WARN "
+            "severity when its latest materialization recorded a failure that continue_on_failure "
+            "tolerated (metadata `failed: true`), so the carried-on failure shows in the UI. "
+            "'none' (default): no check."
+        ),
+    )
+    on_window_closed: Literal["skip_downstream", "continue"] = Field(
+        default="skip_downstream",
+        description=(
+            "What a closed run window (run_window / run_window_only_on / exclude dates / holidays) does "
+            "to the assets after this one. 'skip_downstream' (default): the "
+            "asset is not materialized, so Dagster skips every asset that depends on it in the same "
+            "run. 'continue': no work is done, but the asset still materializes (an empty result, metadata "
+            "`skipped: true`, `skip_reason: window_closed`), so the assets after it run -- RunMyJobs "
+            "semantics, where a step whose window is closed is passed over and the chain goes on."
         ),
     )
     dry_run: bool = Field(
@@ -1151,6 +1240,13 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     f"run_window={run_window!r} run_window_only_on={self.run_window_only_on!r}: outside the "
                     f"configured window -- skipping (not failing)."
                 )
+                if self.on_window_closed == "continue":
+                    context.log.info("on_window_closed='continue': materializing with no work done, so downstream assets run.")
+                    metadata = _window_closed_metadata(run_window, self.run_window_only_on)
+                    if return_last_stdout_line:
+                        yield dg.Output(None, metadata=metadata)
+                    else:
+                        yield dg.MaterializeResult(metadata=metadata)
                 return
 
             upstream_cmd = upstream_kwargs.get("_command_upstream")
@@ -1323,6 +1419,8 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 yield dg.MaterializeResult(metadata=metadata)
 
         defs_kwargs: Dict[str, Any] = {"assets": [_shell_asset]}
+        if self.failure_check == "warn":
+            defs_kwargs["asset_checks"] = [_tolerated_failure_check(dg.AssetKey.from_user_string(self.asset_name))]
         if self.cron_schedule:
             # `asset_name` may be slash-delimited (a hierarchical asset key, e.g. "sh/a") --
             # not a valid job/schedule name on its own, so the auto-derived default sanitizes

@@ -1,0 +1,6 @@
+dagster
+pydantic
+requests
+cryptography
+vercel>=0.13
+# uv on the machine that runs the code location (each run makes its own virtualenv with it)

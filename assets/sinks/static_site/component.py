@@ -259,6 +259,65 @@ class ChatConfig(dg.Model):
         "dialog with the embed.js and iframe snippets, ready to copy. Needs embed_allowed_origins. Off by default.")
 
 
+class ToolField(dg.Model):
+    """One input on a site_type tool form."""
+    name: str = Field(description="Field name (letters, digits, underscore). Reaches the run as fields.<name> (skill_run: env SKILL_FIELD_<NAME>).")
+    label: Optional[str] = Field(default=None, description="Label shown on the form (defaults to the name).")
+    type: Literal["file", "url", "text", "textarea", "select", "secret", "checkbox"] = Field(default="text", description=
+        "file (an upload: stored privately, handed to the run as its input), url (also the run's input: a GitHub repo URL is fetched "
+        "by skill_run), text, textarea, select (options), secret (a credential: encrypted in the browser's request, never stored, "
+        "decrypted only inside the run), checkbox.")
+    required: bool = Field(default=False, description="The form refuses to submit without it. With both a file and a url field, "
+                                                      "either one counts as the input.")
+    options: Optional[List[str]] = Field(default=None, description="select: the choices, as values or 'value|Label'.")
+    default: Optional[str] = Field(default=None, description="Starting value.")
+    help: Optional[str] = Field(default=None, description="Small text under the field.")
+    placeholder: Optional[str] = Field(default=None, description="Placeholder text.")
+    accept: Optional[str] = Field(default=None, description="file: file types the picker offers, e.g. .zip,.py,.json.")
+
+
+class ToolConfig(dg.Model):
+    """site_type tool: a form whose submit starts one Dagster run (e.g. the skill_run component) and shows its progress, report and result."""
+    fields: List[ToolField] = Field(description="The form's inputs, in order.")
+    graphql_url: str = Field(description="Dagster GraphQL endpoint, e.g. https://<org>.dagster.cloud/<deployment>/graphql.")
+    location_name: str = Field(description="Code location that owns the asset.")
+    asset_key: str = Field(description="Asset each submit materializes (a skill_run asset, or any asset whose config takes input, fields, "
+                                       "secrets and requested_by). With asset_routes, the one used when the route field's value has no route.")
+    route_field: Optional[str] = Field(default=None, description="A select field whose value picks the asset to launch from asset_routes, "
+                                                                 "e.g. tool: one skill_run asset per skill (airflow, adf, ...), each its own run history.")
+    asset_routes: Optional[Dict[str, str]] = Field(default=None, description="route_field value -> asset key to launch, e.g. "
+                                                                             "{airflow: airflow_migration, adf: adf_migration}. Every value must be one "
+                                                                             "of the field's options.")
+    token_env_var: str = Field(default="DAGSTER_API_TOKEN", description="Env var on the host with the Dagster+ API token. Never sent to the browser.",
+                               json_schema_extra={"ui:widget": "env_var"})
+    repository_name: str = Field(default="__repository__", description="Repository name (components projects use __repository__).")
+    job_name: str = Field(default="__ASSET_JOB", description="Job to launch with the asset selected.")
+    run_tags: Optional[Dict[str, Any]] = Field(default=None, description="Extra run tags.")
+    run_url_base: Optional[str] = Field(default=None, description="Dagster UI base URL, e.g. https://<org>.dagster.cloud/<deployment>: the page links each run.")
+    submit_label: str = Field(default="Run", description="Submit button text.")
+    result_label: str = Field(default="Download the result", description="Download button text.")
+    max_upload_mb: float = Field(default=4.0, description="Largest upload. Uploads pass through the host's function, which caps a request "
+                                                          "at about 4.5 MB on Vercel; offer a url field for bigger inputs.")
+    blob_token_env_var: str = Field(default="BLOB_READ_WRITE_TOKEN", description="Env var on the host with the private Vercel Blob store's "
+                                                                                 "read-write token (uploads and results; the run needs the same store).",
+                                    json_schema_extra={"ui:widget": "env_var"})
+    blob_prefix: str = Field(default="tool", description="Folder in the Blob store (inputs under <prefix>/in/, results under <prefix>/out/).")
+    secret_key_env_var: str = Field(default="SKILL_RUN_SECRET_KEY", description="Env var on the host with the key that encrypts secret fields "
+                                                                               "(the run decrypts with the same key). Needed only when the form has a secret field.",
+                                    json_schema_extra={"ui:widget": "env_var"})
+    retention_hours: int = Field(default=24, description="Shown on the page: how long uploads and results are kept (skill_run deletes them; "
+                                                         "uploads also expire in the store after a day).")
+    daily_runs_per_person: Optional[int] = Field(default=None, description="Most runs one person may start per day (UTC): the vercel_signin email, "
+                                                                           "else a hash of their IP. Needs db_url_env_var. Unset: no limit.")
+    daily_runs_total: Optional[int] = Field(default=None, description="Most runs the whole site starts per day (UTC). Needs db_url_env_var.")
+    db_url_env_var: str = Field(default="DATABASE_URL", description="Env var on the host with a Postgres URL for the daily counts.",
+                                json_schema_extra={"ui:widget": "env_var"})
+    usage_table: str = Field(default="public.static_site_tool_usage", description="Table the daily counts go in (created on first use).")
+    privacy_note: Optional[str] = Field(default=None, description="Markdown under the form: what happens to an upload. A default note "
+                                                                  "(private store, deleted after retention_hours, secrets never stored) is shown when unset.")
+    timeout_minutes: int = Field(default=240, description="How long the page keeps polling a run.")
+
+
 class NavLink(dg.Model):
     label: str = Field(description="Link text.")
     href: str = Field(description="URL or relative path.")
@@ -799,9 +858,11 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
     """Build a static website (blog, directory, landing page, changelog or map) from data with a fixed, styled template."""
 
     asset_name: str = Field(description="Name of the asset this component creates.")
-    site_type: Literal["blog", "directory", "landing", "changelog", "map", "chat", "dashboard", "workbook", "summary", "pages"] = Field(
+    site_type: Literal["blog", "directory", "landing", "changelog", "map", "chat", "dashboard", "workbook", "summary", "pages", "tool"] = Field(
         description="blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS), "
-                    "map (Leaflet), chat (a chat page whose api/ask function launches a Dagster run per question; host on Vercel) "
+                    "map (Leaflet), chat (a chat page whose api/ask function launches a Dagster run per question; host on Vercel), "
+                    "tool (a form -- uploads, URLs, choices, credentials -- whose submit starts one Dagster run, e.g. a skill_run asset, "
+                    "then shows its progress and report and offers its result as a download; host on Vercel) "
                     "dashboard (tiles, a filter bar and cross-filtering over the upstream rows, all in the browser) or workbook "
                     "(a Sigma-style spreadsheet over the rows: formula columns, grouping with subtotals, filters, a chart; SQL runs in "
                     "the browser with DuckDB over data.parquet), summary (headline numbers with their change since the last period, "
@@ -813,6 +874,7 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None, description="Document asset (dict / JSON / agentic_pipeline op: extract): landing page content, posts, entries, "
                                   "points, or intro text. Shapes are in the README.")
     chat: Optional[ChatConfig] = Field(default=None, description="site_type chat: the Dagster run each question launches.")
+    tool: Optional[ToolConfig] = Field(default=None, description="site_type tool: the form and the Dagster asset each submit runs.")
     dashboard: Optional[DashboardConfig] = Field(default=None, description="site_type dashboard: tiles, filters and the time column.")
     workbook: Optional[WorkbookConfig] = Field(default=None, description="site_type workbook: starting columns, formulas, grouping and chart.")
     summary: Optional[SummaryConfig] = Field(default=None, description="site_type summary: the period, headline metrics and ranked lists.")
@@ -915,6 +977,37 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                     raise ValueError("chat backend dagster needs graphql_url, location_name and asset_key")
                 if not re.match(r"^https?://", ch.graphql_url):
                     raise ValueError("chat.graphql_url must be an http(s) URL")
+        elif self.site_type == "tool":
+            tl = self.tool
+            if not tl:
+                raise ValueError("site_type tool needs a tool block (fields, graphql_url, location_name, asset_key)")
+            if not re.match(r"^https?://", tl.graphql_url):
+                raise ValueError("tool.graphql_url must be an http(s) URL")
+            seen = set()
+            for f in tl.fields:
+                if not re.match(r"^[A-Za-z_][A-Za-z0-9_]{0,40}$", f.name):
+                    raise ValueError(f"tool.fields: {f.name!r} must be letters, digits and underscore")
+                if f.name in seen:
+                    raise ValueError(f"tool.fields: {f.name!r} is used twice")
+                seen.add(f.name)
+                if f.type == "select" and not f.options:
+                    raise ValueError(f"tool.fields: select {f.name!r} needs options")
+            if sum(1 for f in tl.fields if f.type == "file") > 1 or sum(1 for f in tl.fields if f.type == "url") > 1:
+                raise ValueError("tool.fields: at most one file field and one url field (they are the run's input)")
+            if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$", tl.usage_table):
+                raise ValueError("tool.usage_table must be table or schema.table (letters, digits, underscore)")
+            if not re.match(r"^[a-z0-9][a-z0-9_-]{0,40}$", tl.blob_prefix):
+                raise ValueError("tool.blob_prefix must be lowercase letters, digits, - and _")
+            if bool(tl.route_field) != bool(tl.asset_routes):
+                raise ValueError("tool.route_field and tool.asset_routes go together")
+            if tl.route_field:
+                rf = next((f for f in tl.fields if f.name == tl.route_field), None)
+                if not rf or rf.type != "select":
+                    raise ValueError(f"tool.route_field {tl.route_field!r} must name a select field")
+                opts = {str(o).partition("|")[0] for o in rf.options or []}
+                bad = sorted(set(tl.asset_routes) - opts)
+                if bad:
+                    raise ValueError(f"tool.asset_routes: {bad} are not options of {tl.route_field!r}")
         elif self.site_type == "pages":
             if not self.pages:
                 raise ValueError("site_type pages needs a pages list")
@@ -1212,6 +1305,8 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                                                   "embed": bool(ch.embed_allowed_origins and ch.show_embed_link),
                                                   "embed_origins": list(ch.embed_allowed_origins or [])},
                                          "chart_js": CHART_HELPERS_JS if (ch.backend == "direct" and ch.direct.charts) else ""}))
+        elif self.site_type == "tool":
+            pages.append(("index.html", {**common, "kind": "tool", "page": page, "root": "", "tool": self._tool_page_cfg()}))
         elif self.site_type == "summary":
             summ = self._summary(rows, now)
             body = doc.get("body") or doc.get("summary")
@@ -1314,6 +1409,9 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                 put("vercel.json", json.dumps({"headers": self._chat_frame_headers()}, indent=2) + "\n")
             if self.chat.embed_allowed_origins:
                 put("embed.js", self.chat_embed_js())
+        elif self.site_type == "tool":
+            for rel, text in self.tool_files().items():
+                put(rel, text)
         else:
             put("data.json", json.dumps(built["data"], indent=2, default=str))
         if self.site_type == "dashboard" and self.dashboard.live:
@@ -1327,6 +1425,54 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             put("posts.json", json.dumps(built["posts"], indent=2, default=str))
         return {"output_dir": os.path.abspath(self.output_dir), "index_path": os.path.abspath(os.path.join(self.output_dir, "index.html")),
                 "files": files, "pages": len(built["pages"]), "snapshot": folder_snapshot(self.output_dir)}
+
+    def _tool_page_cfg(self) -> Dict[str, Any]:
+        tl = self.tool
+        fields = []
+        for f in tl.fields:
+            opts = []
+            for o in f.options or []:
+                v, _, lab = str(o).partition("|")
+                opts.append({"value": v, "label": lab or v})
+            fields.append({"name": f.name, "label": f.label or f.name.replace("_", " ").capitalize(), "type": f.type, "required": f.required,
+                           "options": opts, "default": f.default or "", "help": f.help or "", "placeholder": f.placeholder or "",
+                           "accept": f.accept or ""})
+        note = tl.privacy_note or (f"Uploads go to a private store, are handed only to the run, and are deleted within {tl.retention_hours} hours "
+                                   "(results too). Credentials are encrypted in the request, never stored, and decrypted only inside the run.")
+        return {"fields": fields, "submit_label": tl.submit_label, "result_label": tl.result_label, "max_upload_mb": tl.max_upload_mb,
+                "timeout_minutes": tl.timeout_minutes, "privacy_note": note}
+
+    def tool_files(self) -> Dict[str, str]:
+        """site_type tool: api/tool.js (+ _tool.js config, _limit.js when limited), package.json, vercel.json."""
+        tl = self.tool
+        tags = {str(k): str(v) for k, v in (tl.run_tags or {}).items()}
+        cfg = {"graphql_url": tl.graphql_url, "location_name": tl.location_name, "repository_name": tl.repository_name,
+               "job_name": tl.job_name, "asset_key": dg.AssetKey.from_user_string(tl.asset_key).path,
+               "route_field": tl.route_field,
+               "asset_routes": {k: dg.AssetKey.from_user_string(v).path for k, v in (tl.asset_routes or {}).items()},
+               "token_env_var": tl.token_env_var, "run_tags": tags, "run_url_base": tl.run_url_base,
+               "fields": [{"name": f.name, "type": f.type, "required": f.required,
+                           "options": [str(o).partition("|")[0] for o in f.options or []]} for f in tl.fields],
+               "max_upload_bytes": int(tl.max_upload_mb * 1024 * 1024), "blob_token_env_var": tl.blob_token_env_var,
+               "blob_prefix": tl.blob_prefix, "secret_key_env_var": tl.secret_key_env_var, "db_url_env_var": tl.db_url_env_var,
+               "limits": ({"per_person": tl.daily_runs_per_person, "total": tl.daily_runs_total, "table": tl.usage_table.split(".")}
+                          if (tl.daily_runs_per_person or tl.daily_runs_total) else None)}
+        deps = {"@vercel/blob": "^2.0.0"}
+        if cfg["limits"]:
+            deps["pg"] = "^8.13.0"
+        files = {"api/_tool.js": TOOL_CONFIG_JS.replace("__CONFIG__", json.dumps(cfg, indent=2)),
+                 "api/tool.js": TOOL_FUNCTION_JS,
+                 "package.json": json.dumps({"private": True, "dependencies": deps}, indent=2) + "\n",
+                 "vercel.json": json.dumps({"functions": {"api/tool.js": {"maxDuration": 60}}}, indent=2) + "\n"}
+        if cfg["limits"]:
+            files["api/_limit.js"] = (DIRECT_LIMIT_JS.replace('require("./_kb.js")', 'require("./_tool.js")')
+                                      .replace("(chat.direct daily_questions_per_person / _total)", "(tool daily_runs_per_person / _total)")
+                                      .replace("Counts each question", "Counts each run")
+                                      .replace("the question is let through", "the run is let through")
+                                      .replace("an outage doesn't stop chat", "an outage doesn't stop the tool")
+                                      .replace("`You've used your ${L.per_person} questions for today.", "`You've used your ${L.per_person} runs for today.")
+                                      .replace("This site has answered all the questions it can today.", "This site has started all the runs it can today."))
+        return files
 
     def chat_function(self) -> str:
         """api/ask.js for site_type chat: the only piece that holds the Dagster token (from its host's env)."""
@@ -1721,7 +1867,7 @@ SITE_TEMPLATE = r"""<!DOCTYPE html>
     Context: site{title,tagline,nav,footer,logo_url,base_url} kind page{title,description} theme theme_toggle accent colors
     font_family custom_css preview_banner root (relative path to the site root, "" or "../")
     kind = blog_index (posts) | article (post, prev, next) | directory (items, filters, sort_options, intro) | detail (item)
-         | landing (doc) | changelog (entries, intro) | map (points, intro) | chat (chat{examples,placeholder,welcome,...}, intro)
+         | landing (doc) | changelog (entries, intro) | map (points, intro) | chat (chat{examples,placeholder,welcome,...}, intro) | tool (tool{fields,submit_label,...}, intro)
          | dashboard (dashboard{tiles,filters,time_column,...}, dashboard_data{columns,types,rows}, dashboard_js, intro). -#}
 {%- set themes = {
   "light": {"bg": "#ffffff", "surface": "#f8fafc", "card": "#ffffff", "border": "#e2e8f0", "text": "#0f172a", "muted": "#64748b"},
@@ -1892,6 +2038,22 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 .chartctl select,.chartctl input[type=date]{width:auto;padding:2px 6px;border:1px solid var(--border);border-radius:7px;background:var(--bg);color:var(--text);font:inherit;font-size:12.5px}
 .chartctl button{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:7px;padding:2px 9px;cursor:pointer;font:inherit;font-size:12.5px}.chartctl button:hover{border-color:var(--accent)}.chartctl [hidden]{display:none}
 .rate{display:inline-flex;gap:4px;margin-left:10px;vertical-align:middle}.rate button{background:transparent;border:1px solid var(--border);border-radius:8px;padding:0 7px;cursor:pointer;font-size:13px;line-height:1.6;opacity:.75}.rate button:hover{opacity:1}.rate button.on{border-color:var(--accent);background:var(--surface);opacity:1}
+.toolwrap{max-width:860px;margin:0 auto;padding:0 22px 50px}.toolwrap .page-head{padding:40px 0 18px}
+.toolform{display:flex;flex-direction:column;gap:16px;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:22px}.toolform[hidden],.toolwrap .lede[hidden]{display:none}
+.backlink{display:inline-block;margin:0 0 12px;font-size:14px}
+.tf label{display:block;font-weight:600;font-size:14px;margin:0 0 6px}.tf .help{font-size:12.5px;color:var(--muted);margin-top:5px}
+.tf input[type=text],.tf input[type=url],.tf input[type=password],.tf select,.tf textarea{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--text);font:inherit}
+.tf textarea{min-height:90px;resize:vertical}.tf .req{color:#b91c1c;margin-left:3px}
+.drop{border:2px dashed var(--border);border-radius:12px;padding:22px;text-align:center;color:var(--muted);cursor:pointer}.drop.over{border-color:var(--accent);color:var(--text)}.drop b{color:var(--text)}
+.toolnote{font-size:12.5px;color:var(--muted)}.toolerr{color:#b91c1c;font-size:14px}
+.runbox{margin-top:22px;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:20px}.runbox[hidden]{display:none}
+.runhead{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}.runstate{font-weight:650}
+.runstate.ok{color:#17803d}.runstate.bad{color:#b42318}.runlog{margin:14px 0 0;max-height:260px;overflow:auto;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 12px;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap}
+.counts{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 8px}.count{border:1px solid var(--border);border-radius:12px;padding:8px 14px;font-size:13.5px}.count b{font-size:20px;display:block}
+.count.s-converted b,.st-converted,.st-ok,.st-passed{color:#17803d}.count.s-stubbed b,.st-stubbed,.st-warning{color:#b45309}.count.s-failed b,.st-failed,.st-error{color:#b42318}
+.rtable{overflow-x:auto;margin-top:10px}.rtable table{border-collapse:collapse;width:100%;font-size:13.5px}.rtable th,.rtable td{border-bottom:1px solid var(--border);padding:7px 8px;text-align:left;vertical-align:top}
+.rtable td ul{margin:0;padding-left:16px}.rfilter{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}.rfilter .chip.on{border-color:var(--accent);color:var(--text)}
+.runactions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px}.linkbtn{background:none;border:0;color:var(--muted);text-decoration:underline;cursor:pointer;font:inherit;font-size:13px}
 .chatwrap{max-width:820px;margin:0 auto;padding:0 22px 40px;display:flex;flex-direction:column;min-height:calc(100vh - 170px)}
 .chatwrap .page-head{padding:40px 0 18px}.chatlog{flex:1;display:flex;flex-direction:column;gap:14px;padding:6px 0 20px}
 .msg{max-width:88%;padding:12px 16px;border-radius:16px;border:1px solid var(--border);background:var(--card);font-size:15.5px;line-height:1.6;overflow-wrap:anywhere}
@@ -2080,6 +2242,42 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
   <script type="application/json" id="dashdata">{{ dashboard_data|json }}</script>
   <script>{{ dashboard_js|safe }}</script>
 </div>
+{% elif kind == "tool" %}
+<div class="toolwrap">
+  <div class="page-head">{% if site.tagline %}<div class="eyebrow">{{ site.tagline }}</div>{% endif %}<h1>{{ page.title or site.title }}</h1>{% if intro %}<div class="lede">{{ intro|md }}</div>{% endif %}</div>
+  <form class="toolform" id="toolform" novalidate>
+    {%- for f in tool.fields %}
+    <div class="tf">
+      {%- if f.type == "checkbox" %}
+      <label><input type="checkbox" name="{{ f.name }}"{% if f.default %} checked{% endif %}> {{ f.label }}</label>
+      {%- else %}
+      <label for="f_{{ f.name }}">{{ f.label }}{% if f.required %}<span class="req">*</span>{% endif %}</label>
+      {%- if f.type == "file" %}
+      <div class="drop" id="drop_{{ f.name }}" tabindex="0"><b>Drop a file here</b> or click to choose{% if f.accept %} ({{ f.accept }}){% endif %}<div class="dropname"></div></div>
+      <input type="file" id="f_{{ f.name }}" name="{{ f.name }}" data-kind="file"{% if f.accept %} accept="{{ f.accept }}"{% endif %} hidden>
+      {%- elif f.type == "select" %}
+      <select id="f_{{ f.name }}" name="{{ f.name }}">{% for o in f.options %}<option value="{{ o.value }}"{% if o.value == f.default %} selected{% endif %}>{{ o.label }}</option>{% endfor %}</select>
+      {%- elif f.type == "textarea" %}
+      <textarea id="f_{{ f.name }}" name="{{ f.name }}" placeholder="{{ f.placeholder }}">{{ f.default }}</textarea>
+      {%- else %}
+      <input type="{% if f.type == 'secret' %}password{% elif f.type == 'url' %}url{% else %}text{% endif %}" id="f_{{ f.name }}" name="{{ f.name }}" value="{{ f.default }}" placeholder="{{ f.placeholder }}" autocomplete="{% if f.type == 'secret' %}new-password{% else %}off{% endif %}">
+      {%- endif %}
+      {%- endif %}
+      {% if f.help %}<div class="help">{{ f.help|rich }}</div>{% endif %}
+    </div>
+    {%- endfor %}
+    <div><button class="btn" type="submit" id="toolsubmit">{{ tool.submit_label }}</button> <span class="toolerr" id="toolerr" aria-live="polite"></span></div>
+    <div class="toolnote">{{ tool.privacy_note|rich }}</div>
+  </form>
+  <section class="runbox" id="runbox" hidden aria-live="polite">
+    <a class="backlink" id="newrun" href="?">&larr; New run</a>
+    <div class="runhead"><div><span class="runstate" id="runstate">Starting…</span> <span class="toolnote" id="runtime"></span></div><a id="runlink" class="toolnote" target="_blank" rel="noopener" hidden>Open the run in Dagster</a></div>
+    <div id="report"></div>
+    <div class="runactions" id="runactions" hidden><a class="btn" id="dl">{{ tool.result_label }}</a><button type="button" class="linkbtn" id="del">Delete the result now</button><span class="toolnote" id="delnote"></span></div>
+    <details id="logwrap" open><summary class="toolnote">Progress</summary><div class="runlog" id="runlog"></div></details>
+  </section>
+  <script type="application/json" id="toolcfg">{{ tool|json }}</script>
+</div>
 {% elif kind == "chat" %}
 <div class="chatwrap">
   <div class="page-head">{% if site.tagline %}<div class="eyebrow">{{ site.tagline }}</div>{% endif %}<h1>{{ page.title or site.title }}</h1>{% if intro %}<div class="lede">{{ intro|rich }}</div>{% endif %}
@@ -2173,6 +2371,138 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
       el.addEventListener("click", function () { var m = markers[+el.getAttribute("data-i")]; map.setView(m.getLatLng(), 12); m.openPopup(); });
     });
   }
+})();
+</script>
+{% endif %}
+{% if kind == "tool" %}
+<script>
+(function () {
+  var cfg = JSON.parse(document.getElementById("toolcfg").textContent), api = "{{ r }}api/tool";
+  var form = document.getElementById("toolform"), err = document.getElementById("toolerr"), submit = document.getElementById("toolsubmit");
+  var box = document.getElementById("runbox"), state = document.getElementById("runstate"), logEl = document.getElementById("runlog");
+  var report = document.getElementById("report"), actions = document.getElementById("runactions"), runtime = document.getElementById("runtime");
+  var files = {};
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]; }); }
+  document.querySelectorAll("input[data-kind=file]").forEach(function (inp) {
+    var drop = document.getElementById("drop_" + inp.name), label = drop.querySelector(".dropname");
+    function take(f) { if (!f) return; if (f.size > cfg.max_upload_mb * 1048576) { err.textContent = "That file is over " + cfg.max_upload_mb + " MB; use a URL instead."; return; }
+      files[inp.name] = f; label.textContent = f.name + " (" + Math.ceil(f.size / 1024) + " KB)"; err.textContent = ""; }
+    drop.addEventListener("click", function () { inp.click(); });
+    drop.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); inp.click(); } });
+    inp.addEventListener("change", function () { take(inp.files[0]); });
+    drop.addEventListener("dragover", function (e) { e.preventDefault(); drop.classList.add("over"); });
+    drop.addEventListener("dragleave", function () { drop.classList.remove("over"); });
+    drop.addEventListener("drop", function (e) { e.preventDefault(); drop.classList.remove("over"); take(e.dataTransfer.files[0]); });
+  });
+  function call(url, opts) {
+    return fetch(url, opts).then(function (r) { return r.json().catch(function () { return {}; }).then(function (b) { if (!r.ok) throw new Error(b.error || ("HTTP " + r.status)); return b; }); });
+  }
+  form.addEventListener("submit", function (e) {
+    e.preventDefault(); err.textContent = "";
+    var values = {}, missing = [];
+    cfg.fields.forEach(function (f) {
+      var el = form.elements[f.name]; if (!el || f.type === "file") return;
+      values[f.name] = f.type === "checkbox" ? (el.checked ? "true" : "false") : el.value.trim();
+    });
+    var fileField = cfg.fields.filter(function (f) { return f.type === "file"; })[0], urlField = cfg.fields.filter(function (f) { return f.type === "url"; })[0];
+    var file = fileField && files[fileField.name], url = urlField && values[urlField.name];
+    var inputRequired = cfg.fields.some(function (f) { return (f.type === "file" || f.type === "url") && f.required; });
+    if (inputRequired && !file && !url) missing.push(fileField && urlField ? "a file or a URL" : (fileField ? fileField.label : urlField.label));
+    cfg.fields.forEach(function (f) { if (f.required && f.type !== "file" && f.type !== "url" && !values[f.name]) missing.push(f.label); });
+    if (missing.length) { err.textContent = "Needed: " + missing.join(", "); return; }
+    submit.disabled = true; submit.textContent = file ? "Uploading…" : "Starting…";
+    var up = file ? call(api + "?op=upload", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Filename": file.name }, body: file }) : Promise.resolve({});
+    up.then(function (u) { return call(api, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fields: values, input: u.input || "" }) }); })
+      .then(function (r) {
+        cfgSecretsClear(); try { localStorage.setItem("tool_last_run", r.run_id); } catch (x) {}
+        history.pushState(null, "", "?run=" + r.run_id); watch(r.run_id);
+      })
+      .catch(function (x) { err.textContent = x.message; })
+      .then(function () { submit.disabled = false; submit.textContent = cfg.submit_label; });
+  });
+  function cfgSecretsClear() { cfg.fields.forEach(function (f) { if (f.type === "secret" && form.elements[f.name]) form.elements[f.name].value = ""; }); }
+  var timer = null;
+  function watch(runId) {
+    if (timer) clearTimeout(timer);
+    showRun(true); logEl.textContent = ""; report.innerHTML = ""; actions.hidden = true; state.className = "runstate"; state.textContent = "Queued…";
+    var cursor = null, t0 = Date.now(), done = false;
+    document.getElementById("dl").href = api + "?download=" + runId;
+    document.getElementById("del").onclick = function () {
+      call(api + "?op=delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ run_id: runId }) })
+        .then(function () { document.getElementById("delnote").textContent = "Deleted."; document.getElementById("dl").removeAttribute("href"); })
+        .catch(function (x) { document.getElementById("delnote").textContent = x.message; });
+    };
+    function tick() {
+      call(api + "?run_id=" + runId + (cursor ? "&after=" + encodeURIComponent(cursor) : ""))
+        .then(function (s) {
+          if (box.hidden) return;                       // left the run view while this poll was in flight
+          cursor = s.cursor || cursor;
+          (s.logs || []).forEach(function (l) { logEl.textContent += new Date(l.t).toLocaleTimeString() + "  " + l.msg + "\n"; });
+          logEl.scrollTop = logEl.scrollHeight;
+          if (s.run_url) { var a = document.getElementById("runlink"); a.href = s.run_url; a.hidden = false; }
+          var labels = { QUEUED: "Queued…", NOT_STARTED: "Starting…", STARTING: "Starting…", STARTED: "Running…", SUCCESS: "Done", FAILURE: "Failed", CANCELED: "Canceled", CANCELING: "Canceling…" };
+          state.textContent = labels[s.status] || s.status;
+          runtime.textContent = Math.round((Date.now() - t0) / 1000) + "s";
+          if (s.report) drawReport(s.report, s.skill, s.skill_commit);
+          done = ["SUCCESS", "FAILURE", "CANCELED"].indexOf(s.status) >= 0;
+          if (done) {
+            state.className = "runstate " + (s.status === "SUCCESS" ? "ok" : "bad");
+            if (s.result) actions.hidden = false;
+          } else if (Date.now() - t0 < cfg.timeout_minutes * 60000) timer = setTimeout(tick, 3000);
+        })
+        .catch(function (x) { state.textContent = x.message; if (Date.now() - t0 < cfg.timeout_minutes * 60000) timer = setTimeout(tick, 6000); });
+    }
+    tick();
+  }
+  function drawReport(rep, skill, commit) {
+    var h = "";
+    if (rep.title) h += "<h3>" + esc(rep.title) + "</h3>";
+    if (skill || commit) h += '<div class="toolnote">' + esc(skill || "") + (commit ? " at " + esc(String(commit).slice(0, 12)) : "") + "</div>";
+    if (rep.counts) {
+      h += '<div class="counts">';
+      Object.keys(rep.counts).forEach(function (k) { h += '<div class="count s-' + esc(k) + '"><b>' + esc(rep.counts[k]) + "</b>" + esc(k) + "</div>"; });
+      h += "</div>";
+    }
+    if (rep.dg_check) h += '<div>dg check defs: <b class="' + (rep.dg_check.passed ? "st-passed" : "st-failed") + '">' + (rep.dg_check.passed ? "passed" : "failed") + "</b></div>";
+    var rows = rep.rows || [];
+    if (rows.length) {
+      var cols = rep.columns || Object.keys(rows[0]);
+      var statuses = []; rows.forEach(function (r) { if (r.status && statuses.indexOf(r.status) < 0) statuses.push(r.status); });
+      h += '<div class="rfilter">' + (statuses.length > 1 ? '<button type="button" class="chip on" data-st="">All ' + rows.length + "</button>" + statuses.map(function (s) {
+        return '<button type="button" class="chip" data-st="' + esc(s) + '">' + esc(s) + " " + rows.filter(function (r) { return r.status === s; }).length + "</button>"; }).join("") : "") + "</div>";
+      h += '<div class="rtable"><table><thead><tr>' + cols.map(function (c) { return "<th>" + esc(c) + "</th>"; }).join("") + "</tr></thead><tbody>";
+      rows.forEach(function (r) {
+        h += '<tr data-st="' + esc(r.status || "") + '">' + cols.map(function (c) {
+          var v = r[c];
+          if (Array.isArray(v)) {
+            var ul = "<ul>" + v.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul>";
+            return "<td>" + (!v.length ? "" : v.length <= 2 ? ul : "<details><summary>" + v.length + " notes</summary>" + ul + "</details>") + "</td>";
+          }
+          return '<td class="' + (c === "status" ? "st-" + esc(v) : "") + '">' + esc(v) + "</td>";
+        }).join("") + "</tr>";
+      });
+      h += "</tbody></table></div>";
+    }
+    report.innerHTML = h;
+    report.querySelectorAll(".rfilter .chip").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var st = b.getAttribute("data-st");
+        report.querySelectorAll(".rfilter .chip").forEach(function (o) { o.classList.toggle("on", o === b); });
+        report.querySelectorAll("tbody tr").forEach(function (tr) { tr.hidden = st && tr.getAttribute("data-st") !== st; });
+      });
+    });
+  }
+  // The run gets a view of its own (?run=<id>, so it can be bookmarked or shared with yourself): the form hides while
+  // it shows, and "New run" or the back button brings the form back.
+  var lede = document.querySelector(".toolwrap .lede");
+  function showRun(on) { form.hidden = on; box.hidden = !on; if (lede) lede.hidden = on; window.scrollTo(0, 0); }
+  function route() {
+    var m = /[?&]run=([0-9a-f-]{36})/.exec(location.search);
+    if (m) watch(m[1]); else { if (timer) clearTimeout(timer); showRun(false); }
+  }
+  document.getElementById("newrun").addEventListener("click", function (e) { e.preventDefault(); history.pushState(null, "", location.pathname); route(); });
+  window.addEventListener("popstate", route);
+  route();
 })();
 </script>
 {% endif %}
@@ -2487,7 +2817,8 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
 </script>
 {% endif %}
 </body>
-</html>"""
+</html>
+"""
 
 
 CHAT_FUNCTION_JS = r"""// api/ask.js -- written by the static_site component (site_type: chat). A Vercel serverless function (Node 18+).
@@ -5069,6 +5400,271 @@ async function charge(req) {
 }
 
 module.exports = { charge, who, signedInEmail };
+"""
+
+
+TOOL_CONFIG_JS = r"""// api/_tool.js -- written by the static_site component (site_type: tool). Shared helpers; files starting with _ are
+// not routes. The Dagster token, the Blob token and the secret key come from the host's env only.
+const crypto = require("crypto");
+const CFG = __CONFIG__;
+
+let pool = null;
+function db() {
+  if (!pool) {
+    const url = process.env[CFG.db_url_env_var];
+    if (!url) throw new Error(`${CFG.db_url_env_var} is not set on the host`);
+    const { Pool } = require("pg");
+    pool = new Pool({ connectionString: url, max: 3, idleTimeoutMillis: 10000 });
+  }
+  return pool;
+}
+const ident = (name) => '"' + String(name).replace(/"/g, '""') + '"';
+const tableName = (parts) => parts.map(ident).join(".");
+
+// Who is asking: the email in a valid vercel_signin session cookie, else a hash of the IP address. Runs are tagged
+// with it, and only the same person can read a run's status, download its result or delete it.
+function signedInEmail(req) {
+  const secret = process.env.SIGNIN_SESSION_SECRET;
+  const m = /(?:^|;\s*)__Host-signin=([^;]+)/.exec(String((req.headers && req.headers.cookie) || ""));
+  if (!secret || !m) return null;
+  const [payload, sig] = m[1].split(".");
+  if (!payload || !sig) return null;
+  const want = crypto.createHmac("sha256", secret).update(payload).digest();
+  let got; try { got = Buffer.from(sig, "base64url"); } catch (e) { return null; }
+  if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return null;
+  try {
+    const s = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    return s && typeof s.e === "string" && s.x > Date.now() / 1000 ? s.e.toLowerCase() : null;
+  } catch (e) { return null; }
+}
+function who(req) {
+  const email = signedInEmail(req);
+  if (email) return email;
+  const h = req.headers || {};
+  const ip = String(h["x-real-ip"] || h["x-forwarded-for"] || "").split(",")[0].trim() || "unknown";
+  return "ip:" + crypto.createHash("sha256").update(ip).digest("hex").slice(0, 32);
+}
+const ownerSlug = (owner) => crypto.createHash("sha256").update(owner).digest("hex").slice(0, 24);
+
+// Secret fields: AES-256-GCM with key sha256(secret key); token = base64url(iv + ciphertext + tag). The run decrypts.
+function encryptSecrets(values) {
+  const material = process.env[CFG.secret_key_env_var];
+  if (!material) throw new Error(`${CFG.secret_key_env_var} is not set on the host`);
+  const key = crypto.createHash("sha256").update(material).digest(), iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv("aes-256-gcm", key, iv);
+  const body = Buffer.concat([c.update(JSON.stringify(values), "utf8"), c.final()]);
+  return Buffer.concat([iv, body, c.getAuthTag()]).toString("base64url");
+}
+
+module.exports = { CFG, db, ident, tableName, who, ownerSlug, encryptSecrets };
+"""
+
+TOOL_FUNCTION_JS = r"""// api/tool.js -- written by the static_site component (site_type: tool). A Vercel function (Node 18+).
+// POST ?op=upload   (raw file body, X-Filename header) -> stores it privately in the Blob store, returns {input}.
+// POST              {fields, input}  -> starts one Dagster run of the configured asset, returns {run_id}.
+// GET  ?run_id=...  [&after=cursor]  -> {status, logs, report, result, skill_commit, run_url} for a run you started.
+// GET  ?download=<run_id>            -> the run's result file.
+// POST ?op=delete   {run_id}         -> deletes the run's result now.
+// The function can only launch the one asset in _tool.js; it never sees a secret field's value after encrypting it.
+const crypto = require("crypto");
+const { CFG, who, ownerSlug, encryptSecrets } = require("./_tool.js");
+
+const LAUNCH = `mutation Launch($p: ExecutionParams!) { launchRun(executionParams: $p) { __typename
+  ... on LaunchRunSuccess { run { runId } }
+  ... on RunConfigValidationInvalid { errors { message } }
+  ... on Error { message } } }`;
+const RUN = `query Run($id: ID!, $after: String) { runOrError(runId: $id) { __typename
+  ... on Run { status startTime endTime tags { key value }
+    assetMaterializations { assetKey { path } metadataEntries { label __typename
+      ... on JsonMetadataEntry { jsonString } ... on TextMetadataEntry { text } ... on IntMetadataEntry { intValue }
+      ... on FloatMetadataEntry { floatValue } ... on MarkdownMetadataEntry { mdStr } } }
+    eventConnection(afterCursor: $after, limit: 500) { cursor events { __typename
+      ... on MessageEvent { message level timestamp } } } }
+  ... on Error { message } } }`;
+
+async function gql(query, variables) {
+  const headers = { "Content-Type": "application/json" };
+  const token = process.env[CFG.token_env_var];
+  if (token) headers["Dagster-Cloud-Api-Token"] = token;
+  const r = await fetch(CFG.graphql_url, { method: "POST", headers, body: JSON.stringify({ query, variables }) });
+  const text = await r.text();
+  let body;
+  try { body = JSON.parse(text); } catch (e) { throw new Error(`Dagster API HTTP ${r.status}: ${text.slice(0, 200)}`); }
+  if (body.errors && body.errors.length) throw new Error(body.errors[0].message);
+  return body.data;
+}
+
+const blobOpts = () => {
+  const token = process.env[CFG.blob_token_env_var];
+  return token ? { token } : {};
+};
+
+function readJson(req) {
+  if (req.body && typeof req.body === "object" && !Buffer.isBuffer(req.body)) return req.body;
+  try { return JSON.parse(Buffer.isBuffer(req.body) ? req.body.toString("utf8") : req.body || "{}"); } catch (e) { return {}; }
+}
+
+async function readRaw(req, limit) {
+  if (Buffer.isBuffer(req.body)) return req.body;
+  if (typeof req.body === "string") return Buffer.from(req.body, "binary");
+  const chunks = [];
+  let n = 0;
+  for await (const c of req) {
+    n += c.length;
+    if (n > limit) throw Object.assign(new Error("too large"), { status: 413 });
+    chunks.push(c);
+  }
+  return Buffer.concat(chunks);
+}
+
+async function upload(req, owner) {
+  const name = String((req.headers && req.headers["x-filename"]) || "upload").replace(/[^\w.-]/g, "_").slice(-120) || "upload";
+  const body = await readRaw(req, CFG.max_upload_bytes);
+  if (!body.length) return [400, { error: "The file is empty." }];
+  if (body.length > CFG.max_upload_bytes) return [413, { error: `Files up to ${Math.floor(CFG.max_upload_bytes / 1048576)} MB; use a URL for bigger inputs.` }];
+  const { put } = require("@vercel/blob");
+  const pathname = `${CFG.blob_prefix}/in/${ownerSlug(owner)}/${crypto.randomUUID()}/${name}`;
+  await put(pathname, body, Object.assign({ access: "private", addRandomSuffix: false, ttlDays: 1,
+                                            contentType: "application/octet-stream" }, blobOpts()));
+  return [200, { input: pathname, bytes: body.length }];
+}
+
+async function launch(req, owner) {
+  const body = readJson(req);
+  const given = body.fields && typeof body.fields === "object" ? body.fields : {};
+  const fields = {}, secrets = {};
+  let input = "";
+  for (const f of CFG.fields) {
+    const v = given[f.name] == null ? "" : String(given[f.name]).slice(0, 20000).trim();
+    if (f.type === "file") continue;
+    if (f.type === "select" && v && !f.options.includes(v)) return [400, { error: `${f.name}: not one of the choices` }];
+    if (f.type === "url" && v) {
+      if (!/^https?:\/\/[^\s]+$/.test(v)) return [400, { error: `${f.name}: not an http(s) URL` }];
+      input = input || v;
+    }
+    if (f.type === "secret") { if (v) secrets[f.name] = v; }
+    else if (f.type !== "url") fields[f.name] = v;
+    else fields[f.name] = v;
+  }
+  const uploaded = String(body.input || "");
+  if (uploaded) {
+    if (!uploaded.startsWith(`${CFG.blob_prefix}/in/${ownerSlug(owner)}/`)) return [403, { error: "That upload isn't yours." }];
+    input = uploaded;
+  }
+  const hasInputField = CFG.fields.some((f) => f.type === "file" || f.type === "url");
+  const inputRequired = CFG.fields.some((f) => (f.type === "file" || f.type === "url") && f.required);
+  if (hasInputField && inputRequired && !input) return [400, { error: "Add a file or a URL." }];
+  for (const f of CFG.fields) {
+    if (f.required && f.type !== "file" && f.type !== "url" && !(fields[f.name] || secrets[f.name])) return [400, { error: `${f.name} is required` }];
+  }
+  if (CFG.limits) {
+    const over = await require("./_limit.js").charge(req);
+    if (over) return [429, { error: over }];
+  }
+  const config = { input, fields: JSON.stringify(fields), secrets: Object.keys(secrets).length ? encryptSecrets(secrets) : "",
+                   requested_by: owner };
+  // route_field picks one of a fixed set of assets (e.g. one per skill); nothing the visitor sends names an asset.
+  const assetKey = (CFG.route_field && CFG.asset_routes[fields[CFG.route_field]]) || CFG.asset_key;
+  const tags = Object.assign({}, CFG.run_tags, { "tool/source": "web", "tool/owner": owner, "tool/asset": assetKey.join("/") });
+  const opName = assetKey.join("__");
+  const p = {
+    selector: { repositoryLocationName: CFG.location_name, repositoryName: CFG.repository_name, jobName: CFG.job_name,
+                assetSelection: [{ path: assetKey }] },
+    runConfigData: { ops: { [opName]: { config } } },
+    executionMetadata: { tags: Object.entries(tags).map(([key, value]) => ({ key, value: String(value) })) },
+  };
+  const r = (await gql(LAUNCH, { p })).launchRun;
+  if (r.__typename !== "LaunchRunSuccess") {
+    const msg = r.message || (r.errors || []).map((e) => e.message).join("; ") || r.__typename;
+    return [502, { error: `Dagster refused the run: ${msg}` }];
+  }
+  return [200, { run_id: r.run.runId }];
+}
+
+async function loadRun(runId, owner, after) {
+  if (!/^[0-9a-f-]{36}$/.test(runId)) return [null, [400, { error: "bad run_id" }]];
+  const run = (await gql(RUN, { id: runId, after: after || null })).runOrError;
+  const tag = (k) => ((run.tags || []).find((t) => t.key === k) || {}).value;
+  if (run.__typename !== "Run" || tag("tool/source") !== "web" || tag("tool/owner") !== owner) return [null, [404, { error: "not found" }]];
+  return [run, null];
+}
+
+function metadata(run) {
+  const tagged = ((run.tags || []).find((t) => t.key === "tool/asset") || {}).value;
+  const allowed = [CFG.asset_key, ...Object.values(CFG.asset_routes || {})].map((k) => k.join("/"));
+  const key = allowed.includes(tagged) ? tagged : CFG.asset_key.join("/");
+  const mat = (run.assetMaterializations || []).filter((m) => m.assetKey.path.join("/") === key).pop();
+  const out = {};
+  for (const e of (mat && mat.metadataEntries) || []) {
+    out[e.label] = e.jsonString != null ? JSON.parse(e.jsonString) : e.text != null ? e.text : e.intValue != null ? e.intValue
+      : e.floatValue != null ? e.floatValue : e.mdStr != null ? e.mdStr : null;
+  }
+  return out;
+}
+
+async function status(runId, owner, after) {
+  const [run, err] = await loadRun(runId, owner, after);
+  if (err) return err;
+  const md = metadata(run);
+  const conn = run.eventConnection || { events: [], cursor: after || null };
+  const logs = conn.events.filter((e) => e.message && (e.level !== "DEBUG"))
+    .map((e) => ({ t: Number(e.timestamp), level: e.level, msg: String(e.message).slice(0, 1500), kind: e.__typename }));
+  const run_url = CFG.run_url_base ? CFG.run_url_base.replace(/\/$/, "") + "/runs/" + runId : null;
+  return [200, { status: run.status, logs, cursor: conn.cursor, report: md.report || null, skill_commit: md.skill_commit || null,
+                 skill: md.skill || null, result: md.result_pathname ? { bytes: md.result_bytes || null, name: md.result_pathname.split("/").pop() } : null,
+                 run_url }];
+}
+
+async function download(req, res, runId, owner) {
+  const [run, err] = await loadRun(runId, owner);
+  if (err) return res.status(err[0]).json(err[1]);
+  const md = metadata(run);
+  if (!md.result_pathname) return res.status(404).json({ error: "This run has no result (yet)." });
+  const { get } = require("@vercel/blob");
+  const got = await get(md.result_pathname, Object.assign({ access: "private" }, blobOpts()));
+  if (!got || got.statusCode !== 200) return res.status(410).json({ error: "The result has expired or was deleted." });
+  res.setHeader("Content-Type", "application/octet-stream");
+  res.setHeader("Content-Disposition", `attachment; filename="${md.result_pathname.split("/").pop().replace(/"/g, "")}"`);
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  const reader = got.stream.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    res.write(Buffer.from(value));
+  }
+  res.end();
+}
+
+async function remove(req, owner) {
+  const body = readJson(req);
+  const [run, err] = await loadRun(String(body.run_id || ""), owner);
+  if (err) return err;
+  const md = metadata(run);
+  if (md.result_pathname) {
+    const { del } = require("@vercel/blob");
+    await del(md.result_pathname, blobOpts());
+  }
+  return [200, { deleted: Boolean(md.result_pathname) }];
+}
+
+async function handler(req, res) {
+  res.setHeader("Cache-Control", "no-store");
+  try {
+    const q = req.query || {}, owner = who(req);
+    if (req.method === "GET" && q.download) return await download(req, res, String(q.download), owner);
+    let out;
+    if (req.method === "POST" && q.op === "upload") out = await upload(req, owner);
+    else if (req.method === "POST" && q.op === "delete") out = await remove(req, owner);
+    else if (req.method === "POST") out = await launch(req, owner);
+    else if (req.method === "GET") out = await status(String(q.run_id || ""), owner, q.after ? String(q.after) : null);
+    else { res.setHeader("Allow", "GET, POST"); out = [405, { error: "method not allowed" }]; }
+    res.status(out[0]).json(out[1]);
+  } catch (e) {
+    res.status(e.status || 502).json({ error: String((e && e.message) || e).slice(0, 300) });
+  }
+}
+
+module.exports = handler;
 """
 
 

@@ -5,7 +5,7 @@
     Context: site{title,tagline,nav,footer,logo_url,base_url} kind page{title,description} theme theme_toggle accent colors
     font_family custom_css preview_banner root (relative path to the site root, "" or "../")
     kind = blog_index (posts) | article (post, prev, next) | directory (items, filters, sort_options, intro) | detail (item)
-         | landing (doc) | changelog (entries, intro) | map (points, intro) | chat (chat{examples,placeholder,welcome,...}, intro)
+         | landing (doc) | changelog (entries, intro) | map (points, intro) | chat (chat{examples,placeholder,welcome,...}, intro) | tool (tool{fields,submit_label,...}, intro)
          | dashboard (dashboard{tiles,filters,time_column,...}, dashboard_data{columns,types,rows}, dashboard_js, intro). -#}
 {%- set themes = {
   "light": {"bg": "#ffffff", "surface": "#f8fafc", "card": "#ffffff", "border": "#e2e8f0", "text": "#0f172a", "muted": "#64748b"},
@@ -176,6 +176,22 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 .chartctl select,.chartctl input[type=date]{width:auto;padding:2px 6px;border:1px solid var(--border);border-radius:7px;background:var(--bg);color:var(--text);font:inherit;font-size:12.5px}
 .chartctl button{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:7px;padding:2px 9px;cursor:pointer;font:inherit;font-size:12.5px}.chartctl button:hover{border-color:var(--accent)}.chartctl [hidden]{display:none}
 .rate{display:inline-flex;gap:4px;margin-left:10px;vertical-align:middle}.rate button{background:transparent;border:1px solid var(--border);border-radius:8px;padding:0 7px;cursor:pointer;font-size:13px;line-height:1.6;opacity:.75}.rate button:hover{opacity:1}.rate button.on{border-color:var(--accent);background:var(--surface);opacity:1}
+.toolwrap{max-width:860px;margin:0 auto;padding:0 22px 50px}.toolwrap .page-head{padding:40px 0 18px}
+.toolform{display:flex;flex-direction:column;gap:16px;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:22px}.toolform[hidden],.toolwrap .lede[hidden]{display:none}
+.backlink{display:inline-block;margin:0 0 12px;font-size:14px}
+.tf label{display:block;font-weight:600;font-size:14px;margin:0 0 6px}.tf .help{font-size:12.5px;color:var(--muted);margin-top:5px}
+.tf input[type=text],.tf input[type=url],.tf input[type=password],.tf select,.tf textarea{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--text);font:inherit}
+.tf textarea{min-height:90px;resize:vertical}.tf .req{color:#b91c1c;margin-left:3px}
+.drop{border:2px dashed var(--border);border-radius:12px;padding:22px;text-align:center;color:var(--muted);cursor:pointer}.drop.over{border-color:var(--accent);color:var(--text)}.drop b{color:var(--text)}
+.toolnote{font-size:12.5px;color:var(--muted)}.toolerr{color:#b91c1c;font-size:14px}
+.runbox{margin-top:22px;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:20px}.runbox[hidden]{display:none}
+.runhead{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}.runstate{font-weight:650}
+.runstate.ok{color:#17803d}.runstate.bad{color:#b42318}.runlog{margin:14px 0 0;max-height:260px;overflow:auto;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 12px;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap}
+.counts{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 8px}.count{border:1px solid var(--border);border-radius:12px;padding:8px 14px;font-size:13.5px}.count b{font-size:20px;display:block}
+.count.s-converted b,.st-converted,.st-ok,.st-passed{color:#17803d}.count.s-stubbed b,.st-stubbed,.st-warning{color:#b45309}.count.s-failed b,.st-failed,.st-error{color:#b42318}
+.rtable{overflow-x:auto;margin-top:10px}.rtable table{border-collapse:collapse;width:100%;font-size:13.5px}.rtable th,.rtable td{border-bottom:1px solid var(--border);padding:7px 8px;text-align:left;vertical-align:top}
+.rtable td ul{margin:0;padding-left:16px}.rfilter{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}.rfilter .chip.on{border-color:var(--accent);color:var(--text)}
+.runactions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px}.linkbtn{background:none;border:0;color:var(--muted);text-decoration:underline;cursor:pointer;font:inherit;font-size:13px}
 .chatwrap{max-width:820px;margin:0 auto;padding:0 22px 40px;display:flex;flex-direction:column;min-height:calc(100vh - 170px)}
 .chatwrap .page-head{padding:40px 0 18px}.chatlog{flex:1;display:flex;flex-direction:column;gap:14px;padding:6px 0 20px}
 .msg{max-width:88%;padding:12px 16px;border-radius:16px;border:1px solid var(--border);background:var(--card);font-size:15.5px;line-height:1.6;overflow-wrap:anywhere}
@@ -364,6 +380,42 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
   <script type="application/json" id="dashdata">{{ dashboard_data|json }}</script>
   <script>{{ dashboard_js|safe }}</script>
 </div>
+{% elif kind == "tool" %}
+<div class="toolwrap">
+  <div class="page-head">{% if site.tagline %}<div class="eyebrow">{{ site.tagline }}</div>{% endif %}<h1>{{ page.title or site.title }}</h1>{% if intro %}<div class="lede">{{ intro|md }}</div>{% endif %}</div>
+  <form class="toolform" id="toolform" novalidate>
+    {%- for f in tool.fields %}
+    <div class="tf">
+      {%- if f.type == "checkbox" %}
+      <label><input type="checkbox" name="{{ f.name }}"{% if f.default %} checked{% endif %}> {{ f.label }}</label>
+      {%- else %}
+      <label for="f_{{ f.name }}">{{ f.label }}{% if f.required %}<span class="req">*</span>{% endif %}</label>
+      {%- if f.type == "file" %}
+      <div class="drop" id="drop_{{ f.name }}" tabindex="0"><b>Drop a file here</b> or click to choose{% if f.accept %} ({{ f.accept }}){% endif %}<div class="dropname"></div></div>
+      <input type="file" id="f_{{ f.name }}" name="{{ f.name }}" data-kind="file"{% if f.accept %} accept="{{ f.accept }}"{% endif %} hidden>
+      {%- elif f.type == "select" %}
+      <select id="f_{{ f.name }}" name="{{ f.name }}">{% for o in f.options %}<option value="{{ o.value }}"{% if o.value == f.default %} selected{% endif %}>{{ o.label }}</option>{% endfor %}</select>
+      {%- elif f.type == "textarea" %}
+      <textarea id="f_{{ f.name }}" name="{{ f.name }}" placeholder="{{ f.placeholder }}">{{ f.default }}</textarea>
+      {%- else %}
+      <input type="{% if f.type == 'secret' %}password{% elif f.type == 'url' %}url{% else %}text{% endif %}" id="f_{{ f.name }}" name="{{ f.name }}" value="{{ f.default }}" placeholder="{{ f.placeholder }}" autocomplete="{% if f.type == 'secret' %}new-password{% else %}off{% endif %}">
+      {%- endif %}
+      {%- endif %}
+      {% if f.help %}<div class="help">{{ f.help|rich }}</div>{% endif %}
+    </div>
+    {%- endfor %}
+    <div><button class="btn" type="submit" id="toolsubmit">{{ tool.submit_label }}</button> <span class="toolerr" id="toolerr" aria-live="polite"></span></div>
+    <div class="toolnote">{{ tool.privacy_note|rich }}</div>
+  </form>
+  <section class="runbox" id="runbox" hidden aria-live="polite">
+    <a class="backlink" id="newrun" href="?">&larr; New run</a>
+    <div class="runhead"><div><span class="runstate" id="runstate">Starting…</span> <span class="toolnote" id="runtime"></span></div><a id="runlink" class="toolnote" target="_blank" rel="noopener" hidden>Open the run in Dagster</a></div>
+    <div id="report"></div>
+    <div class="runactions" id="runactions" hidden><a class="btn" id="dl">{{ tool.result_label }}</a><button type="button" class="linkbtn" id="del">Delete the result now</button><span class="toolnote" id="delnote"></span></div>
+    <details id="logwrap" open><summary class="toolnote">Progress</summary><div class="runlog" id="runlog"></div></details>
+  </section>
+  <script type="application/json" id="toolcfg">{{ tool|json }}</script>
+</div>
 {% elif kind == "chat" %}
 <div class="chatwrap">
   <div class="page-head">{% if site.tagline %}<div class="eyebrow">{{ site.tagline }}</div>{% endif %}<h1>{{ page.title or site.title }}</h1>{% if intro %}<div class="lede">{{ intro|rich }}</div>{% endif %}
@@ -457,6 +509,138 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
       el.addEventListener("click", function () { var m = markers[+el.getAttribute("data-i")]; map.setView(m.getLatLng(), 12); m.openPopup(); });
     });
   }
+})();
+</script>
+{% endif %}
+{% if kind == "tool" %}
+<script>
+(function () {
+  var cfg = JSON.parse(document.getElementById("toolcfg").textContent), api = "{{ r }}api/tool";
+  var form = document.getElementById("toolform"), err = document.getElementById("toolerr"), submit = document.getElementById("toolsubmit");
+  var box = document.getElementById("runbox"), state = document.getElementById("runstate"), logEl = document.getElementById("runlog");
+  var report = document.getElementById("report"), actions = document.getElementById("runactions"), runtime = document.getElementById("runtime");
+  var files = {};
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]; }); }
+  document.querySelectorAll("input[data-kind=file]").forEach(function (inp) {
+    var drop = document.getElementById("drop_" + inp.name), label = drop.querySelector(".dropname");
+    function take(f) { if (!f) return; if (f.size > cfg.max_upload_mb * 1048576) { err.textContent = "That file is over " + cfg.max_upload_mb + " MB; use a URL instead."; return; }
+      files[inp.name] = f; label.textContent = f.name + " (" + Math.ceil(f.size / 1024) + " KB)"; err.textContent = ""; }
+    drop.addEventListener("click", function () { inp.click(); });
+    drop.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); inp.click(); } });
+    inp.addEventListener("change", function () { take(inp.files[0]); });
+    drop.addEventListener("dragover", function (e) { e.preventDefault(); drop.classList.add("over"); });
+    drop.addEventListener("dragleave", function () { drop.classList.remove("over"); });
+    drop.addEventListener("drop", function (e) { e.preventDefault(); drop.classList.remove("over"); take(e.dataTransfer.files[0]); });
+  });
+  function call(url, opts) {
+    return fetch(url, opts).then(function (r) { return r.json().catch(function () { return {}; }).then(function (b) { if (!r.ok) throw new Error(b.error || ("HTTP " + r.status)); return b; }); });
+  }
+  form.addEventListener("submit", function (e) {
+    e.preventDefault(); err.textContent = "";
+    var values = {}, missing = [];
+    cfg.fields.forEach(function (f) {
+      var el = form.elements[f.name]; if (!el || f.type === "file") return;
+      values[f.name] = f.type === "checkbox" ? (el.checked ? "true" : "false") : el.value.trim();
+    });
+    var fileField = cfg.fields.filter(function (f) { return f.type === "file"; })[0], urlField = cfg.fields.filter(function (f) { return f.type === "url"; })[0];
+    var file = fileField && files[fileField.name], url = urlField && values[urlField.name];
+    var inputRequired = cfg.fields.some(function (f) { return (f.type === "file" || f.type === "url") && f.required; });
+    if (inputRequired && !file && !url) missing.push(fileField && urlField ? "a file or a URL" : (fileField ? fileField.label : urlField.label));
+    cfg.fields.forEach(function (f) { if (f.required && f.type !== "file" && f.type !== "url" && !values[f.name]) missing.push(f.label); });
+    if (missing.length) { err.textContent = "Needed: " + missing.join(", "); return; }
+    submit.disabled = true; submit.textContent = file ? "Uploading…" : "Starting…";
+    var up = file ? call(api + "?op=upload", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Filename": file.name }, body: file }) : Promise.resolve({});
+    up.then(function (u) { return call(api, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fields: values, input: u.input || "" }) }); })
+      .then(function (r) {
+        cfgSecretsClear(); try { localStorage.setItem("tool_last_run", r.run_id); } catch (x) {}
+        history.pushState(null, "", "?run=" + r.run_id); watch(r.run_id);
+      })
+      .catch(function (x) { err.textContent = x.message; })
+      .then(function () { submit.disabled = false; submit.textContent = cfg.submit_label; });
+  });
+  function cfgSecretsClear() { cfg.fields.forEach(function (f) { if (f.type === "secret" && form.elements[f.name]) form.elements[f.name].value = ""; }); }
+  var timer = null;
+  function watch(runId) {
+    if (timer) clearTimeout(timer);
+    showRun(true); logEl.textContent = ""; report.innerHTML = ""; actions.hidden = true; state.className = "runstate"; state.textContent = "Queued…";
+    var cursor = null, t0 = Date.now(), done = false;
+    document.getElementById("dl").href = api + "?download=" + runId;
+    document.getElementById("del").onclick = function () {
+      call(api + "?op=delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ run_id: runId }) })
+        .then(function () { document.getElementById("delnote").textContent = "Deleted."; document.getElementById("dl").removeAttribute("href"); })
+        .catch(function (x) { document.getElementById("delnote").textContent = x.message; });
+    };
+    function tick() {
+      call(api + "?run_id=" + runId + (cursor ? "&after=" + encodeURIComponent(cursor) : ""))
+        .then(function (s) {
+          if (box.hidden) return;                       // left the run view while this poll was in flight
+          cursor = s.cursor || cursor;
+          (s.logs || []).forEach(function (l) { logEl.textContent += new Date(l.t).toLocaleTimeString() + "  " + l.msg + "\n"; });
+          logEl.scrollTop = logEl.scrollHeight;
+          if (s.run_url) { var a = document.getElementById("runlink"); a.href = s.run_url; a.hidden = false; }
+          var labels = { QUEUED: "Queued…", NOT_STARTED: "Starting…", STARTING: "Starting…", STARTED: "Running…", SUCCESS: "Done", FAILURE: "Failed", CANCELED: "Canceled", CANCELING: "Canceling…" };
+          state.textContent = labels[s.status] || s.status;
+          runtime.textContent = Math.round((Date.now() - t0) / 1000) + "s";
+          if (s.report) drawReport(s.report, s.skill, s.skill_commit);
+          done = ["SUCCESS", "FAILURE", "CANCELED"].indexOf(s.status) >= 0;
+          if (done) {
+            state.className = "runstate " + (s.status === "SUCCESS" ? "ok" : "bad");
+            if (s.result) actions.hidden = false;
+          } else if (Date.now() - t0 < cfg.timeout_minutes * 60000) timer = setTimeout(tick, 3000);
+        })
+        .catch(function (x) { state.textContent = x.message; if (Date.now() - t0 < cfg.timeout_minutes * 60000) timer = setTimeout(tick, 6000); });
+    }
+    tick();
+  }
+  function drawReport(rep, skill, commit) {
+    var h = "";
+    if (rep.title) h += "<h3>" + esc(rep.title) + "</h3>";
+    if (skill || commit) h += '<div class="toolnote">' + esc(skill || "") + (commit ? " at " + esc(String(commit).slice(0, 12)) : "") + "</div>";
+    if (rep.counts) {
+      h += '<div class="counts">';
+      Object.keys(rep.counts).forEach(function (k) { h += '<div class="count s-' + esc(k) + '"><b>' + esc(rep.counts[k]) + "</b>" + esc(k) + "</div>"; });
+      h += "</div>";
+    }
+    if (rep.dg_check) h += '<div>dg check defs: <b class="' + (rep.dg_check.passed ? "st-passed" : "st-failed") + '">' + (rep.dg_check.passed ? "passed" : "failed") + "</b></div>";
+    var rows = rep.rows || [];
+    if (rows.length) {
+      var cols = rep.columns || Object.keys(rows[0]);
+      var statuses = []; rows.forEach(function (r) { if (r.status && statuses.indexOf(r.status) < 0) statuses.push(r.status); });
+      h += '<div class="rfilter">' + (statuses.length > 1 ? '<button type="button" class="chip on" data-st="">All ' + rows.length + "</button>" + statuses.map(function (s) {
+        return '<button type="button" class="chip" data-st="' + esc(s) + '">' + esc(s) + " " + rows.filter(function (r) { return r.status === s; }).length + "</button>"; }).join("") : "") + "</div>";
+      h += '<div class="rtable"><table><thead><tr>' + cols.map(function (c) { return "<th>" + esc(c) + "</th>"; }).join("") + "</tr></thead><tbody>";
+      rows.forEach(function (r) {
+        h += '<tr data-st="' + esc(r.status || "") + '">' + cols.map(function (c) {
+          var v = r[c];
+          if (Array.isArray(v)) {
+            var ul = "<ul>" + v.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul>";
+            return "<td>" + (!v.length ? "" : v.length <= 2 ? ul : "<details><summary>" + v.length + " notes</summary>" + ul + "</details>") + "</td>";
+          }
+          return '<td class="' + (c === "status" ? "st-" + esc(v) : "") + '">' + esc(v) + "</td>";
+        }).join("") + "</tr>";
+      });
+      h += "</tbody></table></div>";
+    }
+    report.innerHTML = h;
+    report.querySelectorAll(".rfilter .chip").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var st = b.getAttribute("data-st");
+        report.querySelectorAll(".rfilter .chip").forEach(function (o) { o.classList.toggle("on", o === b); });
+        report.querySelectorAll("tbody tr").forEach(function (tr) { tr.hidden = st && tr.getAttribute("data-st") !== st; });
+      });
+    });
+  }
+  // The run gets a view of its own (?run=<id>, so it can be bookmarked or shared with yourself): the form hides while
+  // it shows, and "New run" or the back button brings the form back.
+  var lede = document.querySelector(".toolwrap .lede");
+  function showRun(on) { form.hidden = on; box.hidden = !on; if (lede) lede.hidden = on; window.scrollTo(0, 0); }
+  function route() {
+    var m = /[?&]run=([0-9a-f-]{36})/.exec(location.search);
+    if (m) watch(m[1]); else { if (timer) clearTimeout(timer); showRun(false); }
+  }
+  document.getElementById("newrun").addEventListener("click", function (e) { e.preventDefault(); history.pushState(null, "", location.pathname); route(); });
+  window.addEventListener("popstate", route);
+  route();
 })();
 </script>
 {% endif %}

@@ -1,0 +1,119 @@
+# Skill Run
+
+Run a **skill's own script** on what a person hands over: an upload, a URL, form fields or credentials. Each request
+runs as **one Dagster run**, so long jobs get Dagster's run history, logs, retries and alerting.
+
+A *skill* is a folder in a git repo: `SKILL.md` plus scripts, in the Agent Skills layout. Many skills ship a
+deterministic script that does the real work, such as a migration converter, a transcoder, a translator or a report
+builder. `skill_run` runs that script the way a person following the skill would, with no model in the loop. Any skill
+with a script works.
+
+Pair it with [`static_site`](../../sinks/static_site/README.md)'s `site_type: tool` page:
+
+- The page shows a form (file, URL, text, select, secret and checkbox fields) and uploads the file to a private Vercel
+  Blob store.
+- It starts one run of this asset through the Dagster+ GraphQL API.
+- It shows progress, then the report (a table of rows with a status each), then the download.
+
+The page does nothing else: all the work happens in the run.
+
+## What one run does
+
+1. **Fetches the skill repo** at `skill_ref` (default `main`), so every run uses the latest published skill. It records
+   the exact commit as `skill_commit` metadata and passes it to the commands as `SKILL_COMMIT`.
+2. **Downloads the input.**
+   - An upload is read from the private Blob store and deleted there right away (`delete_input`).
+   - A GitHub repo URL is fetched as an archive; a private repo needs a `github_token` secret field.
+   - Any other `https://` URL is downloaded as is.
+3. **Makes a fresh virtualenv** with `uv` and installs `packages`.
+   - The work never touches the code location's own environment.
+   - Code the commands import (a customer's DAG files, say) never sees the location's env vars.
+4. **Runs `commands`** in order, with a scrubbed environment containing only:
+   - each form field as `SKILL_FIELD_<NAME>` and each decrypted secret as `SKILL_SECRET_<NAME>`;
+   - `SKILL_COMMIT` and `SKILL_REPO`;
+   - `PATH` and a few locale and cache variables;
+   - anything listed in `env` or `pass_env_vars`.
+
+   New lines in the commands' `status_file` stream to the run log as they appear.
+5. **Records and uploads.**
+   - `report_file` is recorded as `report` metadata, with each `counts` value as a `count_<name>` entry (Insights can
+     chart them).
+   - `result_file` goes to the Blob store under `<blob_prefix>/out/<run_id>/`.
+   - Results older than `retention_hours` are deleted at the start of each run.
+
+## Example: pipeline migration (Airflow, ADF, StreamSets, SnapLogic, RunMyJobs)
+
+```yaml
+type: dagster_community_components.SkillRunComponent
+attributes:
+  asset_name: airflow_migration          # one asset per skill: adf_migration, streamsets_migration, ... the same way
+  skill_repo: eric-thomas-dagster/dagster-community-components-cli
+  skill_path: skills/migrating-airflow-to-dagster
+  packages: [dagster, dagster-dg-cli, dagster-community-components, jinja2, croniter, pyyaml, click, esprima, defusedxml]
+  commands:
+    - ["{python}", "{repo}/tools/migrate_service/runner.py", "prepare", "--tool", "airflow", "--input", "{input}", "--work", "{work}"]
+    - ["{python}", "{repo}/tools/migrate_service/runner.py", "check", "--work", "{work}"]
+  timeout_seconds: 5400
+```
+
+Make one asset per skill (`adf_migration` with `skill_path: skills/migrating-adf-to-dagster` and `--tool adf`, and so on).
+Each gets its own run history and Insights counts, and the tool page's `route_field` launches the one the person picked.
+The shared runner (without `--tool` it detects the tool) calls that skill's converter, and writes a report with one row per pipeline: converted,
+stubbed or failed, with reasons. It then runs `dg check defs` against inert placeholder credentials and zips a project
+that `uv sync && uv run dg check defs` accepts.
+
+## Example: anything else (a video transcoder skill)
+
+```yaml
+type: dagster_community_components.SkillRunComponent
+attributes:
+  asset_name: video_to_web
+  skill_repo: my-org/media-skills
+  skill_path: skills/transcode-for-web
+  packages: [ffmpeg-python]
+  commands:
+    - ["{python}", "{skill}/scripts/transcode.py", "{input}", "--out", "{work}/result.zip", "--preset", "web"]
+  result_file: "{work}/result.zip"
+  report_file: null
+  timeout_seconds: 7200
+```
+
+## Run config (one request)
+
+| Key | What |
+|---|---|
+| `input` | A Blob pathname the page uploaded (`tool/in/...`), or an http(s) URL. A GitHub repo URL is fetched as an archive. |
+| `fields` | The form's other fields, as a JSON object of strings. |
+| `secrets` | Credentials, AES-256-GCM encrypted by the page with `SKILL_RUN_SECRET_KEY`. Run config shows in the Dagster UI, so they are never sent in plain text. |
+| `requested_by` | The signed-in email, for the record. |
+
+From the launchpad, set `input` to a URL and leave `secrets` empty.
+
+## Report shape
+
+The page draws any report. With this shape it draws count tiles, filter chips and a table:
+
+```json
+{"title": "…", "counts": {"converted": 9, "stubbed": 1, "failed": 0},
+ "columns": ["pipeline", "status", "reasons"],
+ "rows": [{"pipeline": "orders_daily", "status": "converted", "reasons": []}]}
+```
+
+## Env vars (names only in YAML)
+
+| Name | Where | What |
+|---|---|---|
+| `BLOB_READ_WRITE_TOKEN` | code location and page host | Read-write token of a **private** Vercel Blob store. |
+| `SKILL_RUN_SECRET_KEY` | code location and page host | Shared key for request secrets. Any long random string. |
+| `github_token_env_var` | code location (optional) | Token for a private skill repo. |
+
+`uv` must be on the code location's machine. The Dagster+ Serverless `ghcr.io/astral-sh/uv` base images have it.
+
+## Privacy
+
+- Uploads stay in a private Blob store reachable only with the token.
+- The run deletes an upload once it has downloaded it.
+- Results expire after `retention_hours`, and the page can delete one sooner.
+- The commands get only the request's own fields and secrets.
+- Nothing is sent anywhere but the store, GitHub (for the skill and any repo URL the person entered) and the
+  packages' index.

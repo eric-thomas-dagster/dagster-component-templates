@@ -1459,6 +1459,7 @@ _CLASS_PATHS: dict[str, str] = {
     "SimulationSamplingComponent": "assets/analytics/simulation_sampling/component.py",
     "SitemapCrawlerIngestionComponent": "assets/ingestion/sitemap_crawler_ingestion/component.py",
     "SkillResourceComponent": "resources/skill_resource/component.py",
+    "SkillRunComponent": "assets/ai/skill_run/component.py",
     "SlaAssetComponent": "assets/infrastructure/sla_asset/component.py",
     "SlackAgentRequestSensorComponent": "sensors/slack_agent_request_sensor/component.py",
     "SlackApprovalGateComponent": "assets/ai/slack_approval_gate/component.py",

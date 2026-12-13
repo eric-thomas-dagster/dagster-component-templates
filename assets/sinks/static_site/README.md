@@ -2,7 +2,7 @@
 
 Builds a small, good-looking static **website** from your data, with **the same design every run**. Only the content changes.
 
-One component covers seven kinds of site, picked with `site_type`:
+One component covers these kinds of site, picked with `site_type`:
 
 | `site_type` | What you get | Good for |
 |---|---|---|
@@ -16,8 +16,9 @@ One component covers seven kinds of site, picked with `site_type`:
 | `summary` | A one-page **brief**: headline numbers with their change since the last period (colored by which way is good), sparklines, a *What changed* list written from the numbers, ranked lists with movers and new entries, and an optional write-up from a document (e.g. an agent's). | A weekly ops / KPI summary, the home page of a `pages` site. |
 | `pages` | **Several of these as one linked site** over the same rows: e.g. a summary at `/`, a dashboard at `/dashboard/`, a workbook at `/workbook/`. A header nav links them, the summary links to the others, and the dashboard gets *Open in workbook* (filter bar and each tile) carrying its filters. One asset, one folder, one publish. | When people should land on a summary and drill into charts or rows. |
 | `chat` | A chat page plus `api/ask.js`, a serverless function that either launches **one Dagster run per question** (`backend: dagster`) or answers **directly from the pgvector knowledge base in seconds** (`backend: direct`). Host it on Vercel. | An internal docs or data assistant whose every answer is a run you can open, with the same assets, evals and receipts as a Slack bot. |
+| `tool` | A **form that starts one Dagster run** (file upload, URL, text, select, secret and checkbox fields), then a run page that follows it: progress, a report table (count tiles, status chips, reasons) and a **download** of the result. `api/tool.js` uploads files to a private Vercel Blob store and launches the run; the work happens in the run, usually a [`skill_run`](../../ai/skill_run/README.md) asset. Host it on Vercel. | Upload-and-convert services: a pipeline migration, a transcoder, a translator, a report builder; anything long that should be a run you can open. |
 
-Content comes from two inputs; set at least one (a `chat` site needs neither, only a `chat` block):
+Content comes from two inputs; set at least one (a `chat` or `tool` site needs neither, only a `chat` or `tool` block):
 
 - **`upstream_asset_key`**: a DataFrame (or list of dicts) with one row per post / item / change / point. Map your column names with `columns`, e.g. `{title: name, image: photo_url, lat: latitude}`.
 - **`content_asset_key`**: a **site document**, usually an `agentic_pipeline` step with `op: extract`. A dict or JSON string works too. The model writes words, never HTML. A landing page needs this input.
@@ -417,6 +418,74 @@ attributes:
 
 **Shipwrecks on a map:** `site_type: map` with `columns: {lat: latitude, lon: longitude}`. `fields: [depth_m]` adds values to each popup, and a `color` column (hex) colors each marker.
 
+**A tool page: upload something, get a result from a Dagster run (`site_type: tool`).** The form's submit starts one run of
+`tool.asset_key`, typically a [`skill_run`](../../ai/skill_run/README.md) asset that runs a skill's script on the upload.
+The page then moves to its own run view (`?run=<id>`, so it can be reopened) and polls for progress, the report and the download.
+
+```yaml
+type: dagster_community_components.StaticSiteComponent
+attributes:
+  asset_name: migrate_site
+  site_type: tool
+  output_dir: out/migrate
+  site: {title: Migrate to Dagster, description: "Upload a zip of pipeline definitions, get a Dagster project back."}
+  tool:
+    graphql_url: https://myorg.dagster.cloud/prod/graphql
+    location_name: my_location
+    asset_key: airflow_migration             # a skill_run asset (the default route)
+    route_field: tool                        # the select below picks the asset: one skill_run asset per skill
+    asset_routes: {airflow: airflow_migration, adf: adf_migration, streamsets: streamsets_migration,
+                   snaplogic: snaplogic_migration, runmyjobs: runmyjobs_migration}
+    run_url_base: https://myorg.dagster.cloud/prod
+    fields:
+      - {name: upload, label: Pipeline definitions (zip), type: file, required: true, accept: ".zip,.py,.json"}
+      - {name: repo_url, label: "...or a GitHub repo URL", type: url, required: true}
+      - {name: tool, type: select, required: true, default: airflow, options: ["airflow|Apache Airflow", "adf|Azure Data Factory",
+         "streamsets|StreamSets", "snaplogic|SnapLogic", "runmyjobs|Redwood RunMyJobs"]}
+      - {name: project_name, type: text, default: migrated_pipelines}
+      - {name: github_token, label: GitHub token, type: secret, help: Only for a private repo.}
+    daily_runs_per_person: 10
+    daily_runs_total: 100
+---
+type: dagster_community_components.StaticSitePublishComponent
+attributes:
+  asset_name: migrate_published
+  upstream_asset_key: migrate_site
+  target: vercel
+  vercel_project: migrate-to-dagster
+  vercel_signin: {allowed_email_domains: [example.com]}
+  vercel_env: {DAGSTER_API_TOKEN: DAGSTER_API_TOKEN, BLOB_READ_WRITE_TOKEN: BLOB_READ_WRITE_TOKEN,
+               SKILL_RUN_SECRET_KEY: SKILL_RUN_SECRET_KEY, DATABASE_URL: DATABASE_URL}
+```
+
+**The page knows nothing about the job.** Fields are plain values defined in the YAML, and each one reaches the run as
+`fields.<name>` (`SKILL_FIELD_<NAME>` in `skill_run`'s commands). The run's script decides what the values mean. With
+`route_field`, a select's value also picks **which asset** to launch from the fixed `asset_routes` map. That way each job
+(here, each migration skill) is its own `skill_run` asset, with its own run history, Insights counts and retries.
+Another tool's form has its own fields (a target language, a video preset, ...) and its own script to read them.
+
+How a request flows, and what keeps it private:
+
+- **Upload.** `POST api/tool?op=upload` puts the file in the **private** Blob store under `tool/in/<owner>/<uuid>/`. The
+  owner is the `vercel_signin` email, else a hash of the visitor's IP. The store also expires it after a day. Uploads
+  pass through the function, so `max_upload_mb` (default 4) stays under Vercel's 4.5 MB request cap: offer a `url` field
+  for anything bigger. A GitHub repo URL is fetched by the run itself.
+- **Launch.** The function checks the fields (required ones, select options) and checks that the upload is under the
+  caller's own prefix. It then counts the daily limits and launches the run with run config
+  `{input, fields, secrets, requested_by}`, tagged `tool/source: web` and `tool/owner`.
+  - **Secret fields are encrypted** (AES-256-GCM with `SKILL_RUN_SECRET_KEY`) before they reach run config, which is
+    visible in the Dagster UI. Only the run decrypts them. A secret named `github_token` lets `skill_run` fetch a
+    private repo URL.
+- **Follow.** `GET api/tool?run_id=` returns the status and new log lines, plus `report`, `skill_commit` and
+  `result_pathname` from the materialization's metadata. It answers only for runs the function launched for that same
+  owner.
+- **Download and delete.** `GET api/tool?download=<run_id>` streams the result from the private store. The page's
+  *Delete the result now* removes it early; otherwise `skill_run` deletes results after `retention_hours`.
+- The Dagster+ token and the Blob token stay on the host (`token_env_var`, `blob_token_env_var`), never in the page.
+
+The site gets `api/tool.js`, `api/_tool.js` (its config), `api/_limit.js` (with daily limits), and a `package.json`
+(`@vercel/blob`, plus `pg` with limits) that Vercel installs.
+
 ## Make it look the way you want
 
 - `theme: light | dark | auto`. `auto` follows each visitor's system setting. `theme_toggle: true` adds a header switch, and the choice is saved per browser.
@@ -466,6 +535,7 @@ Copy [`template.html.j2`](template.html.j2), change it, commit it, and set `temp
 | `upstream_asset_key` | `str` | — | DataFrame (or list of dicts) with one row per post / item / change / point. |
 | `content_asset_key` | `str` | — | Document asset (dict / JSON / agentic_pipeline op: extract): landing page content, posts, entries, points, or intro text. Shapes are in the README. |
 | `chat` | `ChatConfig` | — | site_type chat: the Dagster run each question launches. |
+| `tool` | `ToolConfig` | — | site_type tool: the form's fields and the Dagster run each submit launches (see the tool recipe). |
 | `dashboard` | `DashboardConfig` | — | site_type dashboard: tiles, filters and the time column. |
 | `workbook` | `WorkbookConfig` | — | site_type workbook: starting columns, formulas, grouping and chart. |
 | `summary` | `SummaryConfig` | — | site_type summary: the period, headline metrics and ranked lists. |

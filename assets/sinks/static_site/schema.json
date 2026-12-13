@@ -45,10 +45,11 @@
         "dashboard",
         "workbook",
         "summary",
-        "pages"
+        "pages",
+        "tool"
       ],
       "label": "Site Type",
-      "description": "blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS), map (Leaflet), dashboard (Superset-style tiles, filters, cross-filtering, tabs; see dashboard), workbook (a Sigma-style spreadsheet over the rows: formula columns, grouping with subtotals, filters, a chart; DuckDB in the browser over data.parquet; see workbook), summary (headline numbers with change vs the last period, sparklines, what changed, ranked lists, an optional write-up), pages (several of these as one linked site with a nav; see pages) or chat (a page plus api/ask.js that answers each question with a Dagster run; host on Vercel).",
+      "description": "blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS), map (Leaflet), dashboard (Superset-style tiles, filters, cross-filtering, tabs; see dashboard), workbook (a Sigma-style spreadsheet over the rows: formula columns, grouping with subtotals, filters, a chart; DuckDB in the browser over data.parquet; see workbook), summary (headline numbers with change vs the last period, sparklines, what changed, ranked lists, an optional write-up), pages (several of these as one linked site with a nav; see pages) or chat (a page plus api/ask.js that answers each question with a Dagster run; host on Vercel). tool (a form whose submit starts one Dagster run, e.g. a skill_run asset, then a run page with progress, a report table and the result's download; uploads go to a private Vercel Blob store; see tool).",
       "required": true
     },
     "output_dir": {
@@ -431,6 +432,12 @@
       "label": "Description",
       "description": "Asset description.",
       "required": false
+    },
+    "tool": {
+      "type": "object",
+      "label": "Tool",
+      "required": false,
+      "description": "site_type tool: {fields: [{name, label, type (file | url | text | textarea | select | secret | checkbox), required, options ('value|Label'), default, help, placeholder, accept}], graphql_url, location_name, asset_key (the asset each submit materializes, e.g. skill_run), route_field + asset_routes (a select's value picks the asset from a fixed map, e.g. one skill_run asset per skill), token_env_var (DAGSTER_API_TOKEN), repository_name, job_name, run_tags, run_url_base, submit_label, result_label, max_upload_mb (4; Vercel caps a request at 4.5 MB), blob_token_env_var (BLOB_READ_WRITE_TOKEN, a private store), blob_prefix (tool), secret_key_env_var (SKILL_RUN_SECRET_KEY: secret fields are encrypted before they reach run config), retention_hours (24), daily_runs_per_person, daily_runs_total, db_url_env_var (DATABASE_URL), usage_table, privacy_note, timeout_minutes}."
     }
   }
 }

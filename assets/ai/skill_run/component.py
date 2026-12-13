@@ -71,6 +71,55 @@ def encrypt_secrets(values: Dict[str, str], key_material: str) -> str:
     return base64.urlsafe_b64encode(iv + AESGCM(key).encrypt(iv, json.dumps(values).encode(), None)).decode().rstrip("=")
 
 
+_SKIP_FS = {"proc", "sysfs", "devtmpfs", "devpts", "cgroup", "cgroup2", "mqueue", "securityfs", "debugfs", "tracefs",
+            "pstore", "bpf", "configfs", "fusectl", "hugetlbfs", "binfmt_misc", "autofs", "nsfs", "squashfs"}
+
+
+def pick_work_dir(log=None) -> str:
+    """The writable place with the most room for one run's files (virtualenv, caches, input, result).
+
+    A container can have a small volume where /tmp or HOME lives and a big scratch volume elsewhere: Dagster+ Serverless
+    gives a run a 1 GiB `dagster-home` volume and a much larger ephemeral disk. Mount points come from /proc/mounts;
+    DAGSTER_HOME and read-only or kernel filesystems are skipped. SKILL_RUN_WORK_DIR overrides the choice.
+    """
+    forced = os.environ.get("SKILL_RUN_WORK_DIR")
+    if forced:
+        return forced
+    cands = {tempfile.gettempdir()}
+    try:
+        for line in open("/proc/mounts", encoding="utf-8"):
+            parts = line.split()
+            if len(parts) >= 4 and parts[2] not in _SKIP_FS and "ro" not in parts[3].split(","):
+                cands.add(parts[1].replace("\\040", " "))
+    except OSError:
+        pass
+    home = os.path.realpath(os.environ["DAGSTER_HOME"]) if os.environ.get("DAGSTER_HOME") else None
+    try:  # a volume mounted at DAGSTER_HOME may also back /tmp: skip anything on the same device
+        home_dev = os.stat(home).st_dev if home else None
+    except OSError:
+        home_dev = None
+    best, best_free = tempfile.gettempdir(), -1
+    for c in cands:
+        rc = os.path.realpath(c)
+        if rc in ("/", "/proc", "/sys", "/dev") or rc.startswith(("/proc/", "/sys/", "/dev/", "/etc/")):
+            continue
+        if home and (rc == home or rc.startswith(home + os.sep)):
+            continue
+        if not (os.path.isdir(rc) and os.access(rc, os.W_OK)):
+            continue
+        if home_dev is not None and os.stat(rc).st_dev == home_dev:
+            continue
+        try:
+            free = shutil.disk_usage(rc).free
+        except OSError:
+            continue
+        if free > best_free:
+            best, best_free = rc, free
+    if log:
+        log.info(f"work dir {best} ({best_free // 2**30 if best_free >= 0 else '?'} GiB free)")
+    return best
+
+
 def _field_env(name: str) -> str:
     return re.sub(r"[^A-Z0-9]", "_", name.upper())
 
@@ -100,6 +149,8 @@ class SkillRunComponent(dg.Component, dg.Model, dg.Resolvable):
     pass_env_vars: List[str] = Field(default_factory=list, description="Names of the run's env vars to pass through to the commands (everything else "
                                                                        "of the run's environment is withheld from them).")
     timeout_seconds: int = Field(default=3600, description="Longest one command may run.")
+    work_dir: Optional[str] = Field(default=None, description="Where the run's files go (virtualenv, caches, input, result). Unset: the "
+                                                             "writable disk with the most room (env SKILL_RUN_WORK_DIR overrides).")
     status_file: Optional[str] = Field(default="{work}/status.json", description="JSON file the commands update with {phase, message, progress, log: [...]}: "
                                                                                  "new log lines and phase changes go to the run's log as they happen; progress "
                                                                                  "(0-100, or {done, total}) is logged as a `progress: ...` line the tool page draws as a bar.")
@@ -316,7 +367,11 @@ class SkillRunComponent(dg.Component, dg.Model, dg.Resolvable):
             if config.secrets and not key:
                 raise dg.Failure(f"the request carries secrets but {comp.secret_key_env_var} is not set")
             secrets = decrypt_secrets(config.secrets, key) if config.secrets else {}
-            root = Path(tempfile.mkdtemp(prefix="skill_run_"))
+            root = Path(tempfile.mkdtemp(prefix="skill_run_", dir=comp.work_dir or pick_work_dir(log)))
+            # Caches, the downloaded Python and temp files live under root too, so they never fill a small /tmp or HOME.
+            disk_env = {"UV_CACHE_DIR": str(root / "cache" / "uv"), "UV_PYTHON_INSTALL_DIR": str(root / "python"),
+                        "TMPDIR": str(root / "tmp"), "XDG_CACHE_HOME": str(root / "cache"), "PIP_CACHE_DIR": str(root / "cache" / "pip")}
+            (root / "tmp").mkdir()
             try:
                 repo, inp, work = root / "repo", root / "input", root / "work"
                 work.mkdir()
@@ -340,6 +395,7 @@ class SkillRunComponent(dg.Component, dg.Model, dg.Resolvable):
                 # (UV_PYTHON_DOWNLOADS=0) or point uv at its own project env, which must not apply here.
                 uv_env = {k: v for k, v in os.environ.items() if k not in ("UV_PROJECT_ENVIRONMENT", "VIRTUAL_ENV", "UV_PYTHON")}
                 uv_env["UV_PYTHON_DOWNLOADS"] = "automatic"
+                uv_env.update(disk_env)
                 r = subprocess.run([uv, "venv", "-q", "-p", comp.python_version, str(venv)], capture_output=True, text=True, env=uv_env)
                 if r.returncode != 0:
                     raise dg.Failure(f"creating the run's Python {comp.python_version} virtualenv failed:\n" + (r.stderr or r.stdout)[-2000:])
@@ -352,6 +408,7 @@ class SkillRunComponent(dg.Component, dg.Model, dg.Resolvable):
                 values = {"python": py, "repo": str(repo), "skill": str(repo / comp.skill_path) if comp.skill_path else str(repo),
                           "input": str(inp), "input_url": url, "work": str(work), "run_id": context.run.run_id}
                 env = {k: os.environ[k] for k in KEEP_ENV if k in os.environ}
+                env.update(disk_env)
                 env.update({k: os.environ[k] for k in comp.pass_env_vars if k in os.environ})
                 env.update({k: comp._expand(v, values) for k, v in comp.env.items()})
                 env.update({f"SKILL_FIELD_{_field_env(k)}": str(v) for k, v in fields.items()})

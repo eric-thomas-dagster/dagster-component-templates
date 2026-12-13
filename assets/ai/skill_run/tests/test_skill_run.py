@@ -1,3 +1,4 @@
+import os
 """skill_run end to end with GitHub and the Blob store faked: the skill is a local folder, the commands a tiny script
 that reads its input, fields and secrets and writes a status file, a report and a result."""
 import json
@@ -176,3 +177,20 @@ def test_python_downloads_allowed_for_the_run_env(mod, setup, monkeypatch):
     res = _materialize(mod, _component(mod), {"input": "tool/in/me/1/dags.zip"})
     assert res.success and seen
     assert seen[0]["UV_PYTHON_DOWNLOADS"] == "automatic" and "UV_PROJECT_ENVIRONMENT" not in seen[0]
+
+
+def test_work_dir_override_and_fallback(mod, tmp_path, monkeypatch):
+    monkeypatch.delenv("SKILL_RUN_WORK_DIR", raising=False)
+    picked = mod.pick_work_dir()
+    assert os.path.isdir(picked) and os.access(picked, os.W_OK)
+    monkeypatch.setenv("SKILL_RUN_WORK_DIR", str(tmp_path))
+    assert mod.pick_work_dir() == str(tmp_path)
+
+
+def test_caches_live_under_the_run_dir(mod, setup, tmp_path):
+    script = "import json, os, pathlib, sys; w = pathlib.Path(sys.argv[1]); (w / 'report.json').write_text(json.dumps({k: os.environ.get(k, '') for k in ('UV_CACHE_DIR', 'TMPDIR')}))"
+    comp = _component(mod, work_dir=str(tmp_path), result_file=None, commands=[["{python}", "-c", script, "{work}"]])
+    res = _materialize(mod, comp, {"input": "tool/in/me/1/dags.zip"})
+    assert res.success
+    rep = res.asset_materializations_for_node("demo_tool")[0].metadata["report"].value
+    assert all(v.startswith(str(tmp_path)) for v in rep.values()), rep

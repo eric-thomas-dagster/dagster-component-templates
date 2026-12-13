@@ -87,12 +87,8 @@
     },
     "sink_file_naming": {
       "type": "string",
-      "enum": [
-        "sink_format_extension",
-        "source_name"
-      ],
       "label": "Sink File Naming",
-      "description": "copy_mode='dataframe' + wildcard (preserve / flatten) only: how each output file is named. 'sink_format_extension' (default): the source file's name with its extension (and any compression extension) replaced by sink_format's, e.g. orders.csv.gz -> orders.parquet. 'source_name': the source file's name unchanged, as ADF does when the sink dataset names no file.",
+      "description": "copy_mode='dataframe' + wildcard (preserve / flatten) only: how each output file is named. 'sink_format_extension' (default): the source file's name with its extension (and any compression extension) replaced by sink_format's, e.g. orders.csv.gz -> orders.parquet. 'source_name': the source file's name unchanged, as ADF does when the sink dataset names no file. An extension starting with '.', e.g. '.json': the source file's extension replaced by that one instead of sink_format's, so JSON Lines output (sink_format: jsonl) can be named orders.json as ADF names it.",
       "required": false,
       "default": "sink_format_extension"
     },

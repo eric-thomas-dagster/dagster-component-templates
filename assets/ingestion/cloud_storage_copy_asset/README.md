@@ -34,7 +34,7 @@ sink_path: s3://landing/exports
 
 `wildcard` / `wildcard_folder` also work with `copy_mode: dataframe`: every matching file is read (format detected per file when `source_format: auto`) and written in `sink_format`.
 
-- `copy_behavior: preserve` (default) / `flatten` -- one output file per input, at its relative path or in `sink_path`'s root. `sink_file_naming` names each output: `sink_format_extension` (default) swaps the extension, so `orders.csv.gz` becomes `orders.parquet`; `source_name` keeps the source file's name unchanged, as ADF does when the sink dataset names no file.
+- `copy_behavior: preserve` (default) / `flatten` -- one output file per input, at its relative path or in `sink_path`'s root. `sink_file_naming` names each output: `sink_format_extension` (default) swaps the extension, so `orders.csv.gz` becomes `orders.parquet`; `source_name` keeps the source file's name unchanged, as ADF does when the sink dataset names no file; an extension such as `.json` swaps in that extension instead of `sink_format`'s, so `sink_format: jsonl` output is named `orders.json` as ADF names JSON Lines files.
 - `copy_behavior: merge` -- every file's rows are concatenated (in path order) and written once to the file `sink_path`, with one header.
 - `sink_table` -- every file's rows are loaded into the table in one write (`copy_behavior` must stay `preserve`).
 
@@ -187,7 +187,7 @@ Exactly one of `sink_path` / `sink_table` must be set.
 | `sink_path` | `str` | — | File sink: fsspec URI ('{partition_key}' templated). Exactly one of sink_path / sink_table must be set. |
 | `sink_format` | `Literal['csv', 'jsonl', 'json', 'parquet', 'avro', 'orc']` | — | copy_mode='dataframe' + sink_path only (required then). Ignored for copy_mode='binary' -- bytes are written verbatim, no re-serialization. 'avro' needs fastavro (schema inferred from the DataFrame, every field nullable)… _(full docs in schema.json + component README)_ |
 | `sink_compression` | `str` | — | copy_mode='dataframe' + sink_path only. e.g. 'gzip', 'snappy' (parquet), 'deflate'/'snappy' (avro codec), 'zstd'/'snappy' (orc). |
-| `sink_file_naming` | `Literal['sink_format_extension', 'source_name']` | `"sink_format_extension"` | copy_mode='dataframe' + wildcard (preserve / flatten) only: how each output file is named. 'sink_format_extension' (default): the source file's name with its extension (and any compression extension) replaced by sink_for… _(full docs in schema.json + component README)_ |
+| `sink_file_naming` | `str` | `"sink_format_extension"` | copy_mode='dataframe' + wildcard (preserve / flatten) only: how each output file is named. 'sink_format_extension' (default): the source file's name with its extension (and any compression extension) replaced by sink_for… _(full docs in schema.json + component README)_ |
 | `sink_csv_delimiter` | `str` | — | copy_mode='dataframe', sink_format='csv' only. Column delimiter written (default ','). |
 | `sink_csv_quotechar` | `str` | — | copy_mode='dataframe', sink_format='csv' only. Quote character written (default '"'). |
 | `sink_csv_escapechar` | `str` | — | copy_mode='dataframe', sink_format='csv' only. Escape character written before quote/delimiter characters inside a field (default: quotes are doubled). |

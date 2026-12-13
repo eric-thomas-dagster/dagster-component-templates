@@ -286,3 +286,24 @@ def test_question_mark_zero_or_one(mod, tmp_path):
 ])
 def test_glob_regex(mod, pattern, rel, mode, ok):
     assert bool(mod._glob_regex(pattern, mode).match(rel)) is ok
+
+
+def test_dataframe_wildcard_sink_file_naming_extension(mod, tmp_path):
+    """sink_file_naming: '.json' names JSON Lines output orders.json (as ADF does), not orders.jsonl."""
+    src = _src_tree(tmp_path)
+    sink = tmp_path / "sink"
+    _materialize(mod.CloudStorageCopyAssetComponent(
+        asset_key="c", source_path=str(src), wildcard="*.csv", recursive=True, copy_behavior="flatten",
+        copy_mode="dataframe", sink_path=str(sink), sink_format="jsonl", sink_file_naming=".json",
+    ))
+    assert sorted(p.name for p in sink.iterdir()) == ["x.json", "y.json"]
+    assert (sink / "y.json").read_text() == '{"id":2,"v":"q"}\n{"id":3,"v":"r"}\n'
+
+
+@pytest.mark.parametrize("bad", ["json", ".", "sink_format", "./x"])
+def test_sink_file_naming_rejects_bad_values(mod, tmp_path, bad):
+    with pytest.raises(ValueError, match="sink_file_naming"):
+        mod.CloudStorageCopyAssetComponent(
+            asset_key="c", source_path=str(tmp_path), wildcard="*.csv", copy_mode="dataframe",
+            sink_path=str(tmp_path / "s"), sink_format="jsonl", sink_file_naming=bad,
+        )

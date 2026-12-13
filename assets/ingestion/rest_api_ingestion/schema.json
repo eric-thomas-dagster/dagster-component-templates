@@ -391,9 +391,22 @@
     "pagination": {
       "type": "object",
       "label": "Pagination",
-      "description": "Follow a paginated API and combine every page's records into one batch. Unset (default) = one request, as before. Pick ONE way to find the next page: `next_url_path` (dotted path in the JSON body to the next page's URL, e.g. `next` or `links.next`; relative URLs resolve against the current one), `next_url_header` (response header holding the next URL; `Link` is parsed for rel=\"next\"), `cursor_path` + `cursor_param` (token from the body sent back as a query parameter), `offset_param` (query-param offset advanced by the records received; optional `start_offset`, default 0) or `page_param` (page number; optional `start_page`, default 1). Optional for all: `limit_param` + `page_size` (send a page size; a short page then ends offset/page pagination), `has_more_path` (dotted path to a boolean; falsy stops), `stop_on_empty` (default true: a page with no records stops), `max_pages` (default 1000). Records per page are taken after `json_path` / `response_path` / `column_map`. Not supported with output_format text/html. ADF-style: rules: {...} takes Azure Data Factory REST paginationRules as written (set alone, or with stop_on_empty / max_pages). Keys: AbsoluteUrl, QueryParameters.<name> (or QueryParameters['<name>']), Headers.<name>, {placeholder} (in api_url, params, body), EndCondition:<$.path | Headers.name>, MaxRequestNumber, SupportRFC5988. Values: RANGE:start:end:step (end may be empty: then an EndCondition or MaxRequestNumber is required; end inclusive), $.json.path from the response body, or Headers.<name> from the response headers (a missing/empty value ends pagination). EndCondition values: Empty, NonEmpty, Exist, NonExist, Const:<value>. MaxRequestNumber caps total requests.",
+      "description": "Follow a paginated API and combine every page's records into one batch. Unset (default) = one request, as before. Pick ONE way to find the next page: `next_url_path` (dotted path in the JSON body to the next page's URL, e.g. `next` or `links.next`; relative URLs resolve against the current one), `next_url_header` (response header holding the next URL; `Link` is parsed for rel=\"next\"), `cursor_path` + `cursor_param` (token from the body sent back as a query parameter), `offset_param` (query-param offset advanced by the records received; optional `start_offset`, default 0) or `page_param` (page number; optional `start_page`, default 1). Optional for all: `limit_param` + `page_size` (send a page size; a short page then ends offset/page pagination), `has_more_path` (dotted path to a boolean; falsy stops), `stop_on_empty` (default true: a page with no records stops), `max_pages` (default 1000). Records per page are taken after `json_path` / `response_path` / `column_map`. Not supported with output_format text/html. ADF-style: rules: {...} takes Azure Data Factory REST paginationRules as written (set alone, or with stop_on_empty / max_pages). Keys: AbsoluteUrl, QueryParameters.<name> (or QueryParameters['<name>']), Headers.<name>, {placeholder} (in api_url, params, headers, body), ADF's variable form AbsoluteUrl.{v} / QueryParameters.{v} / Headers.{v} (a {v} placeholder written in api_url / params / headers), EndCondition:<$.path | Headers.name>, MaxRequestNumber, SupportRFC5988. Values: RANGE:start:end:step (end may be empty: then an EndCondition or MaxRequestNumber is required; end inclusive), $.json.path from the response body, or Headers.<name> from the response headers (a missing/empty value ends pagination). EndCondition values: Empty, NonEmpty, Exist, NonExist, Const:<value>. MaxRequestNumber caps total requests.",
       "required": false,
       "default": null
+    },
+    "request_interval_seconds": {
+      "type": "number",
+      "label": "Request Interval Seconds",
+      "description": "Seconds to wait between paginated requests (ADF's requestInterval, which defaults to 1 s in ADF), e.g. 1 or 0.5. Not applied before the first request. Unset (default): no wait, as before.",
+      "required": false
+    },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "Resolve and log each request (method, URL with partition values filled in, query parameters, header names -- values are not logged -- and the pagination settings) without sending it. No sink or cache is written; the asset returns an empty result (an empty DataFrame, [] for json, '' for csv, empty bytes for parquet) and metadata dry_run: true. Default False.",
+      "required": false,
+      "default": false
     }
   },
   "tags": [

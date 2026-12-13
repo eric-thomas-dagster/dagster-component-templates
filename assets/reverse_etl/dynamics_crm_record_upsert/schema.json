@@ -247,7 +247,7 @@
     "dry_run": {
       "type": "boolean",
       "label": "Dry Run",
-      "description": "Build every row's request (key + body) and report counts plus a sample in metadata, without sending any write to Dataverse. Metadata lookups (entity_logical_name / alternate_key_name) still read from Dataverse.",
+      "description": "Build every row's request (key + body) and report counts plus a sample in metadata, without contacting Dataverse at all: the Dynamics resource isn't required or opened, and nothing is looked up. When the entity set (entity_logical_name without entity_set_name) or the key columns (alternate_key_name) would need a metadata lookup, they're logged and reported as unresolved, and the null-key check is skipped for a looked-up key.",
       "required": false,
       "default": false
     }

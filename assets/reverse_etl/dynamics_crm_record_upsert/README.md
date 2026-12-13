@@ -98,7 +98,7 @@ Without a matching Alternate Key, the upsert PATCH 404s.
 | `page_batches` | `bool` | `false` | Send every upstream row, in pages of batch_size (12,000 rows with batch_size 5000 = 3 batches), instead of capping the run at batch_size rows. Default False (cap, as before). |
 | `fail_on_row_error` | `bool` | `false` | Fail the run at the first row the Dataverse API rejects, or the first row whose alternate key is null (as an ADF copy fails); rows before it stay written and no further rows are sent. Also applies in dry_run. Default Fal… _(full docs in schema.json + component README)_ |
 | `send_nulls` | `bool` | `false` | Send null/NaN values as JSON null (clearing the Dataverse field). Default False: null values are left out of the body, so the existing field value is kept (ignore_null_values). |
-| `dry_run` | `bool` | `false` | Build every row's request (key + body) and report counts plus a sample in metadata, without sending any write to Dataverse. Metadata lookups (entity_logical_name / alternate_key_name) still read from Dataverse. |
+| `dry_run` | `bool` | `false` | Build every row's request (key + body) and report counts plus a sample in metadata, without contacting Dataverse at all: the Dynamics resource isn't required or opened, and nothing is looked up. When the entity set (enti… _(full docs in schema.json + component README)_ |
 | `prefer_representation` | `bool` | `true` | Send `Prefer: return=representation` on every PATCH so the response status code (201/200) distinguishes created vs. updated and the row's GUID comes back in the same round trip. Set false to skip the extra server-side re… _(full docs in schema.json + component README)_ |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 
@@ -115,7 +115,9 @@ Without a matching Alternate Key, the upsert PATCH 404s.
   alternate key, as ADF fails the copy (default: log, count, skip; null-key rows go to
   `rows_skipped_no_key`). Also applies in `dry_run`.
 - `send_nulls: true` -- send nulls as JSON null (default: leave them out, keeping the stored value).
-- `dry_run: true` -- build every request, report counts and a sample, send no writes.
+- `dry_run: true` -- build every request, report counts and a sample, send nothing. Fully offline:
+  the Dynamics resource isn't required, and nothing is looked up. An entity set or key columns that
+  would need a metadata lookup are logged and reported as unresolved (`dry_run_unresolved`).
 - A `source: {kind: sql}` reads rows as the driver returns them, so an integer column that holds
   NULLs stays integer: Dataverse gets `5`, not `5.0` (`pandas.read_sql` would make it float).
 - A `source: {kind: csv, path: abfss://...}` takes `azure_account_name_env_var`,

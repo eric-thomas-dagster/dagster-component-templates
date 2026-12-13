@@ -97,6 +97,8 @@ This asset component makes HTTP requests to REST API endpoints and materializes 
 | `endpoints` | `Dict[str, Dict[str, Any]]` | — | Per-partition-value endpoint dispatch — dict keyed by the value of `partition_static_dim` (multi-partition mode) or by the partition key itself (single-dim static mode). When set, the top-level `api_url` / `method` / `he… _(full docs in schema.json + component README)_ |
 | `sinks` | `List[Dict[str, Any]]` | — | Optional list of sinks that write the fetched DataFrame to a warehouse table (in addition to returning it as the asset value for the IO manager). Each sink is a dict — supported keys: `kind: table`, `resource_key: <name>… _(full docs in schema.json + component README)_ |
 | `pagination` | `Dict[str, Any]` | — | Follow a paginated API and combine every page's records into one batch. Unset (default) = one request, as before. Pick ONE way to find the next page: `next_url_path` (dotted path in the JSON body to the next page's URL… _(full docs in schema.json + component README)_ |
+| `request_interval_seconds` | `float` | — | Seconds to wait between paginated requests (ADF's requestInterval, which defaults to 1 s in ADF), e.g. 1 or 0.5. Not applied before the first request. Unset (default): no wait, as before. |
+| `dry_run` | `bool` | `false` | Resolve and log each request (method, URL with partition values filled in, query parameters, header names -- values are not logged -- and the pagination settings) without sending it. No sink or cache is written; the asse… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 
@@ -256,7 +258,8 @@ migrated copy activity keeps its rules verbatim. Combine it only with `stop_on_e
 | `AbsoluteUrl` | The whole next URL (relative resolves against the current one; the first page's params are not re-sent) |
 | `QueryParameters.<name>` / `QueryParameters['<name>']` | A query parameter |
 | `Headers.<name>` / `Headers['<name>']` | A request header |
-| `{placeholder}` | `{placeholder}` in `api_url`, `params` values or `body` (a string that is exactly `{name}` takes the typed value) |
+| `{placeholder}` | `{placeholder}` in `api_url`, `params` values, `headers` values or `body` (a string that is exactly `{name}` takes the typed value) |
+| `AbsoluteUrl.{v}` / `QueryParameters.{v}` / `Headers.{v}` | ADF's variable form: fills the `{v}` placeholder written in `api_url` / a `params` value / a `headers` value, e.g. `QueryParameters.{offset}: "RANGE:0:10000:1000"` with `params: {offset: "{offset}"}` |
 | `EndCondition:<$.path>` / `EndCondition:Headers.<name>` | Stop after this response when the condition holds: `Empty`, `NonEmpty`, `Exist`, `NonExist`, `Const:<value>` |
 | `MaxRequestNumber` | Maximum number of requests in total |
 | `SupportRFC5988` | `true`: follow the `Link: <...>; rel="next"` header when no `AbsoluteUrl` rule is set |
@@ -287,6 +290,14 @@ Other shapes: `AbsoluteUrl: $.links.next` with `EndCondition:$.links.next: NonEx
 `Headers.X-Page-Token: Headers.X-Next-Token` (token from a response header sent back as a
 request header); `"{page}": "RANGE:1::1"` with `api_url: .../items/{page}` and
 `EndCondition:$.data: Empty`.
+
+### Request interval and dry run
+
+- `request_interval_seconds: 1` waits that many seconds between paginated requests, as ADF's
+  `requestInterval` does (ADF defaults to 1 s; this component defaults to no wait, as before).
+- `dry_run: true` resolves and logs each request (method, URL, query parameters, header names but
+  not their values, pagination settings) and sends nothing. No sink or cache is written; the asset
+  returns an empty result and metadata `dry_run: true`.
 
 ### File sink: objects as received
 

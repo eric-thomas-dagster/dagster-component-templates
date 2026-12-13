@@ -97,6 +97,7 @@ component adds on top.
 
 from typing import Any, Dict, List, Optional
 
+import contextvars
 import dagster as dg
 from pydantic import Field
 
@@ -1098,7 +1099,10 @@ class AutomationConditionApplicatorComponent(dg.Component, dg.Model, dg.Resolvab
         # .apply(defs)) from definitions.py. A real user hit exactly this
         # trap -- declared rules, nothing applied, no error anywhere to
         # explain why -- so warn loudly here rather than stay silent.
-        if self.rules:
+        # defs_with_automation_rules() sets _APPLYING_RULES while it loads
+        # the defs folder: the rules ARE applied then, so the warning would
+        # be a false alarm in every correctly wired project.
+        if self.rules and not _APPLYING_RULES.get():
             import logging
 
             logging.getLogger(__name__).warning(
@@ -1124,6 +1128,13 @@ class AutomationConditionApplicatorComponent(dg.Component, dg.Model, dg.Resolvab
 # --------------------------------------------------------------------------
 # Helper — reduces the definitions.py wiring to one line
 # --------------------------------------------------------------------------
+
+
+# True while defs_with_automation_rules() is loading the defs folder, so the
+# component's build_defs knows its rules will be applied and stays quiet.
+_APPLYING_RULES: "contextvars.ContextVar[bool]" = contextvars.ContextVar(
+    "automation_condition_applicator_applying_rules", default=False
+)
 
 
 def defs_with_automation_rules(dunder_file: str) -> "dg.Definitions":
@@ -1165,7 +1176,11 @@ def defs_with_automation_rules(dunder_file: str) -> "dg.Definitions":
     from pathlib import Path as _Path
 
     project_dir = _Path(dunder_file).parent
-    base = dg.load_from_defs_folder(path_within_project=project_dir)
+    token = _APPLYING_RULES.set(True)
+    try:
+        base = dg.load_from_defs_folder(path_within_project=project_dir)
+    finally:
+        _APPLYING_RULES.reset(token)
     for rules_cfg in _find_applicator_yaml_configs(project_dir):
         base = apply_rules(
             base,

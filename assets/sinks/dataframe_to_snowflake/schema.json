@@ -389,6 +389,13 @@
       "label": "Operation Codes",
       "description": "Code -> operation (insert, delete, update, upsert) for operation_column, merged over the defaults 1=insert, 2=delete, 3=update, 4=upsert (StreamSets sdc.operation.type), plus the names themselves and I/D/U (case-insensitive). An unmapped code fails the run.",
       "required": false
+    },
+    "merge_schema": {
+      "type": "boolean",
+      "label": "Merge Schema",
+      "description": "Schema drift for if_exists append and upsert into an existing table: DataFrame columns the table lacks are added first (ALTER TABLE ... ADD COLUMN, typed from the pandas dtype), as dataframe_to_databricks does. Default false keeps today's behavior (the write fails on an unknown column).",
+      "required": false,
+      "default": false
     }
   },
   "tags": [

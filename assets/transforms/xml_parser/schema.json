@@ -179,7 +179,7 @@
       "ui:widget": "key-value"
     },
     "mode": {
-      "description": "How to handle multi-match xpaths: 'first' returns the first match's text (scalar); 'findall' returns a list of all matches' text (cell becomes a list — pair with array_exploder to get one row per match).",
+      "description": "How to handle multi-match xpaths: 'first' returns the first match's text (scalar); 'findall' returns a list of all matches' text (cell becomes a list \u2014 pair with array_exploder to get one row per match).",
       "type": "string",
       "label": "Mode",
       "required": false,
@@ -316,6 +316,30 @@
       "label": "Flatten Prefix",
       "description": "Prefix added to every streamsets_flatten column name (e.g. 'xml_'). Default none.",
       "required": false
+    },
+    "flatten_style": {
+      "type": "string",
+      "enum": [
+        "indexed",
+        "xml_flattener"
+      ],
+      "label": "Flatten Style",
+      "description": "Naming for streamsets_flatten. 'indexed' (default, unchanged): no root segment and every element below the root indexed, e.g. #id, note(0), items(0).item(1). 'xml_flattener': StreamSets' XML Flattener processor -- names start with the root (or record delimiter) tag, only repeated sibling elements get an index, only leaf elements carry text, and namespaces are dropped, e.g. order#id, order.note, order.items.item(1).",
+      "required": false,
+      "default": "indexed"
+    },
+    "flatten_record_delimiter": {
+      "type": "string",
+      "label": "Flatten Record Delimiter",
+      "description": "Element tag that delimits records for streamsets_flatten (StreamSets' 'Record Delimiter'): one output row per matching element anywhere in the document, flattened from that element, with the row's other columns copied. A document with no match (or not XML) keeps one row with empty flatten columns. Default none: one row per document.",
+      "required": false
+    },
+    "flatten_ignore_attributes": {
+      "type": "boolean",
+      "label": "Flatten Ignore Attributes",
+      "description": "Leave XML attributes out of streamsets_flatten columns (StreamSets 'Ignore Attributes'). Default false.",
+      "required": false,
+      "default": false
     }
   },
   "tags": [

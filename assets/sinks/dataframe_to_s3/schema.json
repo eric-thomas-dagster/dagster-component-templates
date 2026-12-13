@@ -78,12 +78,25 @@
       "required": false,
       "default": null
     },
+    "endpoint_url": {
+      "type": "string",
+      "label": "Endpoint URL",
+      "description": "Custom S3 endpoint URL for S3-compatible stores (MinIO, LocalStack, Ceph, Wasabi...), e.g. 'http://localhost:9000'. None = AWS S3.",
+      "required": false
+    },
     "compression": {
       "type": "string",
       "label": "Compression",
-      "description": "Compression codec. For parquet: 'snappy', 'gzip'. For csv: 'gzip'. None = default.",
+      "description": "Compression codec. parquet: 'snappy' (default), 'gzip', 'zstd', 'brotli', 'lz4' or 'none'. csv / json: 'gzip', 'bz2', 'zip', 'xz', 'zstd' or 'none' (default: uncompressed). The key is written as given, so add the extension yourself (e.g. data.csv.gz).",
       "required": false,
       "default": null
+    },
+    "drop_routing_columns": {
+      "type": "boolean",
+      "label": "Drop Routing Columns",
+      "description": "Leave the columns named by {row.<column>} key placeholders out of the written rows (the value is already in the object key), as elasticsearch_asset does with its routing columns. Default false keeps them.",
+      "required": false,
+      "default": false
     },
     "partition_cols": {
       "type": "array",

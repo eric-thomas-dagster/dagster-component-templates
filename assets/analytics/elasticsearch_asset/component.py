@@ -303,6 +303,16 @@ class ElasticsearchAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
         json_schema_extra={"ui:widget": "env_var"},
     )
+    username_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var holding the username for HTTP basic auth (set with password_env_var).",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    password_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var holding the password for HTTP basic auth (set with username_env_var).",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
 
     # --- Index ----------------------------------------------------------------
     index_name: str = Field(description="Elasticsearch index to operate on.")
@@ -588,6 +598,12 @@ class ElasticsearchAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     def _coerce_upstream_asset_keys(cls, data):
         return coerce_upstream_input(data, component=cls.__name__, mode="single", optional=True)
 
+    @model_validator(mode="after")
+    def _check_basic_auth_pair(self):
+        if bool(self.username_env_var) != bool(self.password_env_var):
+            raise ValueError("ElasticsearchAssetComponent: set username_env_var and password_env_var together.")
+        return self
+
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
@@ -760,6 +776,15 @@ class ElasticsearchAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                         "is not set or is empty."
                     )
                 es_kwargs["api_key"] = api_key
+            if component.username_env_var and component.password_env_var:
+                _user = os.environ.get(component.username_env_var)
+                _pw = os.environ.get(component.password_env_var)
+                if not _user or not _pw:
+                    raise ValueError(
+                        f"Environment variables '{component.username_env_var}' / "
+                        f"'{component.password_env_var}' must both be set for basic auth."
+                    )
+                es_kwargs["basic_auth"] = (_user, _pw)
 
             es = Elasticsearch(**es_kwargs)
             context.log.info(

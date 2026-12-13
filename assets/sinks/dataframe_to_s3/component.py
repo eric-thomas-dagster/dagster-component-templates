@@ -354,9 +354,28 @@ class DataframeToS3Component(Component, Model, Resolvable):
         json_schema_extra={"ui:widget": "env_var"},
     )
     aws_region: Optional[str] = Field(default=None, description="AWS region e.g. 'us-east-1'")
+    endpoint_url: Optional[str] = Field(
+        default=None,
+        description=(
+            "Custom S3 endpoint URL for S3-compatible stores (MinIO, LocalStack, Ceph, Wasabi...), "
+            "e.g. 'http://localhost:9000'. None = AWS S3."
+        ),
+    )
     compression: Optional[str] = Field(
         default=None,
-        description="Compression codec. For parquet: 'snappy', 'gzip'. For csv: 'gzip'. None = default.",
+        description=(
+            "Compression codec. parquet: 'snappy' (default), 'gzip', 'zstd', 'brotli', 'lz4' or 'none'. "
+            "csv / json: 'gzip', 'bz2', 'zip', 'xz', 'zstd' or 'none' (default: uncompressed). The key "
+            "is written as given, so add the extension yourself (e.g. data.csv.gz)."
+        ),
+    )
+    drop_routing_columns: bool = Field(
+        default=False,
+        description=(
+            "Leave the columns named by `{row.<column>}` key placeholders out of the written rows (the "
+            "value is already in the object key), as elasticsearch_asset does with its routing columns. "
+            "Default false keeps them."
+        ),
     )
     partition_cols: Optional[List[str]] = Field(
         default=None,
@@ -561,6 +580,8 @@ class DataframeToS3Component(Component, Model, Resolvable):
         aws_secret_key_env_var = self.aws_secret_key_env_var
         aws_region = self.aws_region
         compression = self.compression
+        endpoint_url = self.endpoint_url
+        drop_routing_columns = self.drop_routing_columns
         partition_cols = self.partition_cols
         group_name = self.group_name
 
@@ -729,12 +750,19 @@ class DataframeToS3Component(Component, Model, Resolvable):
                 }
             if aws_region:
                 storage_options["client_kwargs"] = {"region_name": aws_region}
+            if endpoint_url:
+                storage_options.setdefault("client_kwargs", {})["endpoint_url"] = endpoint_url
+
+            _codec = (compression or "").strip().lower() or None
+            _no_codec = _codec in ("none", "uncompressed", "off")
+            if _no_codec:
+                _codec = None
 
             def _write(frame, path):
                 if format == "parquet":
                     frame.to_parquet(
                         path,
-                        compression=compression or "snappy",
+                        compression=None if _no_codec else (_codec or "snappy"),
                         partition_cols=partition_cols,
                         storage_options=storage_options or None,
                     )
@@ -742,7 +770,7 @@ class DataframeToS3Component(Component, Model, Resolvable):
                     frame.to_csv(
                         path,
                         index=False,
-                        compression=compression,
+                        compression=_codec,
                         storage_options=storage_options or None,
                     )
                 elif format == "json":
@@ -750,6 +778,7 @@ class DataframeToS3Component(Component, Model, Resolvable):
                         path,
                         orient="records",
                         lines=True,
+                        compression=_codec,
                         storage_options=storage_options or None,
                     )
                 else:
@@ -763,7 +792,7 @@ class DataframeToS3Component(Component, Model, Resolvable):
                     for _c, _v in zip(_row_cols, _vals):
                         _k = _k.replace("{row." + _c + "}", "" if pd.isna(_v) else str(_v))
                     _p = f"s3://{bucket}/{_k}"
-                    _write(_group, _p)
+                    _write(_group.drop(columns=_row_cols) if drop_routing_columns else _group, _p)
                     _paths.append(_p)
                 s3_path = _paths[0] if _paths else s3_path
             else:

@@ -74,6 +74,9 @@ Parse XML content stored in a DataFrame column into separate fields using XPath 
 | `flatten_field_delimiter` | `str` | `"."` | Path separator for streamsets_flatten names. Default '.'. |
 | `flatten_attribute_delimiter` | `str` | `"#"` | Attribute separator for streamsets_flatten names. Default '#'. |
 | `flatten_prefix` | `str` | — | Prefix added to every streamsets_flatten column name (e.g. 'xml_'). Default none. |
+| `flatten_style` | `Literal['indexed', 'xml_flattener']` | `"indexed"` | Naming for streamsets_flatten. 'indexed' (default, unchanged): no root segment and every element below the root indexed, e.g. `#id`, `note(0)`, `items(0).item(1)`. 'xml_flattener': StreamSets' XML Flattener processor --… _(full docs in schema.json + component README)_ |
+| `flatten_record_delimiter` | `str` | — | Element tag that delimits records for streamsets_flatten (StreamSets' 'Record Delimiter'): one output row per matching element anywhere in the document, flattened from that element, with the row's other columns copied. A… _(full docs in schema.json + component README)_ |
+| `flatten_ignore_attributes` | `bool` | `false` | Leave XML attributes out of streamsets_flatten columns (StreamSets 'Ignore Attributes'). Default false. |
 | `namespace` | `Dict[str, str]` | — | XML namespace mapping e.g. {ns: 'http://...'} |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
@@ -89,6 +92,27 @@ Parse XML content stored in a DataFrame column into separate fields using XPath 
 - If the XPath returns multiple results, only the first match's text is used.
 - If the XML is malformed or the XPath yields no results, the cell value is `null`.
 - The original `xml_column` is preserved in the output.
+
+## StreamSets XML Flattener names (`flatten_style: xml_flattener`)
+
+With `streamsets_flatten: true`, `flatten_style: xml_flattener` names columns the way the
+StreamSets XML Flattener processor does: paths start with the root tag, only repeated sibling
+elements get an index, only leaf elements carry text, namespaces are dropped.
+`<order id="7"><note>rush</note><items><item>W</item><item>G</item></items></order>` gives
+`order#id`, `order.note`, `order.items.item(0)`, `order.items.item(1)`. The default
+`indexed` style is unchanged (`#id`, `note(0)`, `items(0).item(1)`).
+
+`flatten_record_delimiter: <tag>` (StreamSets "Record Delimiter") emits one row per matching
+element, flattened from that element, with the row's other columns copied; a document with no
+match keeps one row with empty flatten columns. `flatten_ignore_attributes: true` drops
+attributes.
+
+```yaml
+xml_column: xml
+streamsets_flatten: true
+flatten_style: xml_flattener
+flatten_record_delimiter: contact
+```
 
 ## YAML Example
 

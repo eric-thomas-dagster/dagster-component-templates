@@ -17,6 +17,13 @@ if_exists: upsert
 upsert_key_columns: [id]
 ```
 
+## Schema drift (`merge_schema`)
+
+`merge_schema: true` adds DataFrame columns the existing table lacks (`ALTER TABLE ... ADD
+COLUMN`, typed from the pandas dtype: NUMBER(38,0), FLOAT, BOOLEAN, TIMESTAMP_NTZ /
+TIMESTAMP_TZ, DATE, else VARCHAR) before an `append` write or an `upsert` MERGE, as
+`dataframe_to_databricks` does. Off by default, so an unknown column still fails the write.
+
 ## Dependencies
 - `pandas`
 
@@ -108,6 +115,7 @@ upsert_key_columns: [id]
 | `strip_delete_column` | `bool` | `false` | Don't write delete_column (or operation_column) into the target table: the flag only drives the CDC apply. Default false keeps it as a column of the table. |
 | `operation_column` | `str` | — | Column holding a per-row CDC operation code (e.g. StreamSets sdc.operation.type) for if_exists='upsert': delete rows are deleted by upsert_key_columns, update rows update a matching row only (never inserted), insert and… _(full docs in schema.json + component README)_ |
 | `operation_codes` | `Dict[str, str]` | — | Code -> operation (insert, delete, update, upsert) for operation_column, merged over the defaults 1=insert, 2=delete, 3=update, 4=upsert (StreamSets sdc.operation.type), plus the names themselves and I/D/U (case-insensit… _(full docs in schema.json + component README)_ |
+| `merge_schema` | `bool` | `false` | Schema drift for if_exists append and upsert into an existing table: DataFrame columns the table lacks are added first (ALTER TABLE ... ADD COLUMN, typed from the pandas dtype), as dataframe_to_databricks does. Default f… _(full docs in schema.json + component README)_ |
 | `chunksize` | `int` | — | Number of rows per write chunk |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the DataFrame about to be written, in metadata, so builder UIs can show 'what's being sunk' without warehouse access. |
 | `preview_rows` | `int` | `25` | Rows in the preview when include_preview_metadata=True. Random sample if len > 10x preview_rows; else head. |

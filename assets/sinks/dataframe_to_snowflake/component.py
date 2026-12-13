@@ -64,6 +64,42 @@ def build_merge_sql(schema, table, staging_table, columns, key_columns, quote='"
 # END upsert-merge-sql
 
 
+def _snowflake_type(pd_dtype) -> str:
+    """Snowflake column type for a pandas dtype (used by merge_schema's ADD COLUMN)."""
+    dt = str(pd_dtype)
+    if dt.startswith("datetime64"):
+        return "TIMESTAMP_TZ" if "," in dt or "UTC" in dt else "TIMESTAMP_NTZ"
+    if dt in ("bool", "boolean"):
+        return "BOOLEAN"
+    if dt.lower().startswith(("int", "uint")):
+        return "NUMBER(38,0)"
+    if dt.lower().startswith("float"):
+        return "FLOAT"
+    if dt == "date":
+        return "DATE"
+    return "VARCHAR"
+
+
+def _evolve_snowflake_schema(conn, table_upper, df, columns, log=None):
+    """merge_schema: ADD the DataFrame columns (from `columns`) that the existing table lacks.
+    Returns the added names; [] when the table doesn't exist (nothing to evolve)."""
+    cursor = conn.cursor()
+    try:
+        cursor.execute("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = %s", (table_upper,))
+        have = {str(r[0]).upper() for r in (cursor.fetchall() or [])}
+        if not have:
+            return []
+        missing = [c for c in columns if str(c).upper() not in have]
+        if missing:
+            adds = ", ".join(f'"{c}" {_snowflake_type(df[c].dtype)}' for c in missing)
+            cursor.execute(f"ALTER TABLE {table_upper} ADD COLUMN {adds}")
+            if log is not None:
+                log.info(f"merge_schema: added column(s) {missing} to {table_upper}")
+        return missing
+    finally:
+        cursor.close()
+
+
 # Truthy delete-flag values (same set as the other sinks' delete_column).
 def _is_delete_flag(value) -> bool:
     if isinstance(value, bool):
@@ -402,6 +438,15 @@ class DataframeToSnowflakeComponent(Component, Model, Resolvable):
             "names themselves and I/D/U (case-insensitive). An unmapped code fails the run."
         ),
     )
+    merge_schema: bool = Field(
+        default=False,
+        description=(
+            "Schema drift for if_exists append and upsert into an existing table: DataFrame columns "
+            "the table lacks are added first (ALTER TABLE ... ADD COLUMN, typed from the pandas dtype), "
+            "as dataframe_to_databricks does. Default false keeps today's behavior (the write fails on "
+            "an unknown column)."
+        ),
+    )
     chunksize: Optional[int] = Field(default=None, description="Number of rows per write chunk")
     include_preview_metadata: bool = Field(
         default=False,
@@ -631,6 +676,7 @@ class DataframeToSnowflakeComponent(Component, Model, Resolvable):
         operation_column = self.operation_column
         operation_codes = self.operation_codes
         chunksize = self.chunksize
+        merge_schema = self.merge_schema
         group_name = self.group_name
 
         partitions_def = _build_partitions_def(
@@ -886,6 +932,9 @@ group_name=group_name,
                         if not target_exists:
                             cursor.execute(f"ALTER TABLE {stage_table_name} RENAME TO {table.upper()}")
                         else:
+                            if merge_schema:
+                                _evolve_snowflake_schema(conn, table.upper(), df_write,
+                                                         [c for c in df_write.columns if c not in _strip], context.log)
                             if _cdc:
                                 _on = " AND ".join(f't."{k}" = s."{k}"' for k in _keys)
                                 cursor.execute(
@@ -911,6 +960,8 @@ group_name=group_name,
                     # it, COPY into an existing TIMESTAMP_NTZ column fails with
                     # 002023 "expecting TIMESTAMP_NTZ(9) but got NUMBER(38,0)".
                     # Available since snowflake-connector-python 3.4.0.
+                    if merge_schema and if_exists == "append":
+                        _evolve_snowflake_schema(conn, table.upper(), df_write, list(df_write.columns), context.log)
                     success, nchunks, nrows, _ = write_pandas(
                         conn,
                         df_write,

@@ -294,11 +294,46 @@ class DataframeToTableComponent(Component, Model, Resolvable):
             "transaction, and ignore if_exists (the table is created on the first upsert)."
         ),
     )
-    key_columns: Optional[List[str]] = Field(
+    key_columns: Optional[Union[List[str], Literal["auto"]]] = Field(
         default=None,
         description=(
             "Columns identifying a row for operation update/delete/upsert (e.g. [id]). "
-            "Non-key DataFrame columns are the ones updated."
+            "Non-key DataFrame columns are the ones updated. 'auto' reflects the destination "
+            "table's primary key at run time (as a StreamSets JDBC Producer does); the table must "
+            "exist and have one."
+        ),
+    )
+    operation_column: Optional[str] = Field(
+        default=None,
+        description=(
+            "Column holding a per-row CDC operation code (e.g. StreamSets sdc.operation.type): "
+            "insert rows are inserted, delete rows are deleted by key_columns, update rows update a "
+            "matching row only (never inserted), upsert rows update a match or are inserted. Overrides "
+            "operation row by row; needs key_columns. Codes are mapped by operation_codes. Use this OR "
+            "delete_column."
+        ),
+    )
+    operation_codes: Optional[Dict[str, str]] = Field(
+        default=None,
+        description=(
+            "Code -> operation (insert, delete, update, upsert) for operation_column, merged over the "
+            "defaults 1=insert, 2=delete, 3=update, 4=upsert (StreamSets sdc.operation.type), plus the "
+            "names themselves and I/D/U (case-insensitive). An unmapped code fails the run."
+        ),
+    )
+    delete_column: Optional[str] = Field(
+        default=None,
+        description=(
+            "Column whose truthy value (True, 1, 'true', 'yes', 'y', 'd', 'delete', 'deleted' -- "
+            "case-insensitive) marks a row for DELETE by key_columns; other rows are upserted. Needs "
+            "key_columns. Use this OR operation_column."
+        ),
+    )
+    strip_delete_column: bool = Field(
+        default=False,
+        description=(
+            "Don't write delete_column (or operation_column) into the target table: the flag only "
+            "drives the CDC apply. Default false keeps it as a column of the table."
         ),
     )
     schema_name: Optional[str] = Field(
@@ -480,10 +515,23 @@ class DataframeToTableComponent(Component, Model, Resolvable):
     def _coerce_upstream_asset_keys(cls, data):
         return coerce_upstream_input(data, component=cls.__name__, mode="single", optional=False)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _stringify_operation_codes(cls, data):
+        # YAML reads `1: insert` with an int key; operation_codes is keyed by string.
+        if isinstance(data, dict) and isinstance(data.get("operation_codes"), dict):
+            data = {**data, "operation_codes": {str(k): v for k, v in data["operation_codes"].items()}}
+        return data
+
     @model_validator(mode="after")
     def _check_operation_keys(self):
-        if self.operation != "insert" and not self.key_columns:
-            raise ValueError(f"dataframe_to_table: operation={self.operation!r} requires key_columns (e.g. [id]).")
+        if self.delete_column and self.operation_column:
+            raise ValueError("dataframe_to_table: set delete_column OR operation_column, not both.")
+        if not self.key_columns:
+            if self.operation != "insert":
+                raise ValueError(f"dataframe_to_table: operation={self.operation!r} requires key_columns (e.g. [id] or auto).")
+            if self.operation_column or self.delete_column:
+                raise ValueError("dataframe_to_table: operation_column / delete_column require key_columns (e.g. [id] or auto).")
         return self
 
     @classmethod
@@ -533,7 +581,11 @@ class DataframeToTableComponent(Component, Model, Resolvable):
         chunksize = self.chunksize
         match_table_columns = self.match_table_columns
         operation = self.operation
-        key_columns = list(self.key_columns or [])
+        key_columns = self.key_columns if self.key_columns == "auto" else list(self.key_columns or [])
+        operation_column = self.operation_column
+        operation_codes = self.operation_codes
+        delete_column = self.delete_column
+        strip_delete_column = self.strip_delete_column
         drop_timezone = self.drop_timezone
         group_name = self.group_name
 
@@ -738,6 +790,20 @@ group_name=group_name,
                         upstream[_c] = upstream[_c].dt.tz_convert("UTC").dt.tz_localize(None)
                     context.log.info(f"Stripped tz from columns for SQL compat: {_tz_cols}")
 
+            # Per-row CDC operations are read before match_table_columns can drop the code column.
+            _row_ops = None
+            if operation_column or delete_column:
+                _flag_col = operation_column or delete_column
+                if _flag_col not in upstream.columns:
+                    raise ValueError(f"dataframe_to_table: {_flag_col!r} is not a column in the upstream DataFrame.")
+                if operation_column:
+                    _row_ops = _row_operations(upstream[operation_column], operation_codes)
+                else:
+                    _row_ops = pd.Series(["delete" if _is_delete_flag(v) else "upsert" for v in upstream[delete_column]],
+                                         index=upstream.index)
+                if strip_delete_column:
+                    upstream = upstream.drop(columns=[_flag_col])
+
             if match_table_columns:
                 _inspector = sqlalchemy.inspect(engine)
                 if _inspector.has_table(table_name, schema=schema):
@@ -771,13 +837,14 @@ group_name=group_name,
             if _to_sql_dtype:
                 _to_sql_kwargs["dtype"] = _to_sql_dtype
 
-            if operation != "insert":
-                _counts = _apply_row_operation(engine, upstream, table_name, schema, operation, key_columns, _to_sql_kwargs)
-                context.log.info(f"operation={operation} on {table_name}: {_counts}")
+            if operation != "insert" or _row_ops is not None:
+                _counts = _apply_row_operation(engine, upstream, table_name, schema, operation, key_columns,
+                                               _to_sql_kwargs, row_ops=_row_ops, log=context.log)
+                context.log.info(f"operation={operation if _row_ops is None else operation_column or delete_column} on {table_name}: {_counts}")
                 return MaterializeResult(metadata={
                     "row_count": row_count,
                     "dagster/row_count": MetadataValue.int(row_count),
-                    "operation": operation,
+                    "operation": operation if _row_ops is None else "per_row",
                     **{f"rows_{k}": v for k, v in _counts.items()},
                 })
 
@@ -834,30 +901,108 @@ group_name=group_name,
         return Definitions(assets=[_asset])
 
 
-def _apply_row_operation(engine, df, table_name, schema, operation, key_columns, to_sql_kwargs):
-    """UPDATE / DELETE / UPSERT each DataFrame row by key_columns, in one transaction.
+# Truthy delete-flag values (same set as the other sinks' delete_column).
+def _is_delete_flag(value) -> bool:
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return False
+    if isinstance(value, (int, float)):
+        return bool(value) and value == value  # NaN is not a delete
+    return str(value).strip().lower() in ("true", "1", "yes", "y", "d", "delete", "deleted")
 
-    Portable across SQLAlchemy dialects (no MERGE / ON CONFLICT): upsert runs an UPDATE and
-    INSERTs the row when it matched nothing. Returns {"updated": n, "inserted": n, "deleted": n}."""
+
+_DEFAULT_OPERATION_CODES = {
+    "1": "insert", "2": "delete", "3": "update", "4": "upsert",
+    "insert": "insert", "delete": "delete", "update": "update", "upsert": "upsert",
+    "i": "insert", "d": "delete", "u": "update",
+}
+
+
+def _row_operations(codes, operation_codes=None):
+    """Map a column of CDC operation codes (StreamSets sdc.operation.type 1..4, names, I/D/U) to
+    'insert' | 'delete' | 'update' | 'upsert'. operation_codes is merged over the defaults;
+    an unmapped code raises ValueError."""
+    mapping = dict(_DEFAULT_OPERATION_CODES)
+    for k, v in (operation_codes or {}).items():
+        op = str(v).strip().lower()
+        if op not in ("insert", "delete", "update", "upsert"):
+            raise ValueError(f"operation_codes: {k!r} maps to {v!r}; use insert, delete, update or upsert.")
+        mapping[str(k).strip().lower()] = op
+
+    def _one(value):
+        if isinstance(value, float) and value.is_integer():
+            value = int(value)
+        key = str(value).strip().lower()
+        if key not in mapping:
+            raise ValueError(f"operation_column: no operation for code {value!r}; add it to operation_codes "
+                             f"(known: {sorted(mapping)}).")
+        return mapping[key]
+
+    return pd.Series([_one(v) for v in codes], index=codes.index)
+
+
+def _resolve_key_columns(conn, table_name, schema, key_columns):
+    """key_columns as given, or (key_columns='auto') the table's reflected primary key."""
     import sqlalchemy
 
-    missing = [k for k in key_columns if k not in df.columns]
-    if missing:
-        raise ValueError(f"dataframe_to_table: key_columns {missing} are not columns of the upstream DataFrame.")
+    if key_columns != "auto":
+        return list(key_columns)
+    pk = sqlalchemy.inspect(conn).get_pk_constraint(table_name, schema=schema) or {}
+    cols = list(pk.get("constrained_columns") or [])
+    if not cols:
+        raise ValueError(
+            f"dataframe_to_table: key_columns='auto' but {table_name} has no primary key; "
+            "list the key columns instead (e.g. key_columns: [id])."
+        )
+    return cols
+
+
+def _apply_row_operation(engine, df, table_name, schema, operation, key_columns, to_sql_kwargs,
+                         row_ops=None, log=None):
+    """UPDATE / DELETE / UPSERT / INSERT each DataFrame row by key_columns, in one transaction.
+
+    The operation is `operation` for every row, or the row's entry in row_ops (a Series of
+    'insert' | 'delete' | 'update' | 'upsert' aligned with df) when given. key_columns may be
+    'auto' (the table's primary key). Portable across SQLAlchemy dialects (no MERGE / ON
+    CONFLICT): upsert runs an UPDATE and INSERTs the row when it matched nothing.
+    Returns {"updated": n, "inserted": n, "deleted": n}."""
+    import sqlalchemy
+
     counts = {"updated": 0, "inserted": 0, "deleted": 0}
+    ops = list(row_ops) if row_ops is not None else [operation] * len(df)
     records = df.astype(object).where(pd.notna(df), None).to_dict(orient="records")
     with engine.begin() as conn:
         if not sqlalchemy.inspect(conn).has_table(table_name, schema=schema):
-            if operation != "upsert":
-                return counts  # nothing to update or delete yet
+            if key_columns == "auto":
+                raise ValueError(
+                    f"dataframe_to_table: key_columns='auto' needs {table_name} to exist with a primary key; "
+                    "create it first or list the key columns."
+                )
+            # Nothing to update or delete yet: insert/upsert rows create the table.
+            keep = [i for i, op in enumerate(ops) if op in ("insert", "upsert")]
+            if not keep:
+                return counts
             create_kwargs = dict(to_sql_kwargs)
             create_kwargs["if_exists"] = "append"
             df.head(0).to_sql(table_name, conn, **create_kwargs)
+            records = [records[i] for i in keep]
+            ops = [ops[i] for i in keep]
+        keys = _resolve_key_columns(conn, table_name, schema, key_columns)
+        if log is not None and key_columns == "auto":
+            log.info(f"key_columns=auto: using primary key {keys} of {table_name}")
+        missing = [k for k in keys if k not in df.columns]
+        if missing:
+            raise ValueError(f"dataframe_to_table: key_columns {missing} are not columns of the upstream DataFrame.")
         table = sqlalchemy.Table(table_name, sqlalchemy.MetaData(), autoload_with=conn, schema=schema)
-        value_cols = [c for c in df.columns if c not in key_columns]
-        for rec in records:
-            where = sqlalchemy.and_(*[table.c[k] == rec[k] for k in key_columns])
-            if operation == "delete":
+        value_cols = [c for c in df.columns if c not in keys]
+        for rec, op in zip(records, ops):
+            if op == "insert":
+                conn.execute(table.insert().values(rec))
+                counts["inserted"] += 1
+                continue
+            where = sqlalchemy.and_(*[table.c[k] == rec[k] for k in keys])
+            if op == "delete":
                 counts["deleted"] += conn.execute(table.delete().where(where)).rowcount or 0
                 continue
             n = 0
@@ -867,7 +1012,7 @@ def _apply_row_operation(engine, df, table_name, schema, operation, key_columns,
                 n = conn.execute(sqlalchemy.select(sqlalchemy.func.count()).select_from(table).where(where)).scalar() or 0
             if n:
                 counts["updated"] += n
-            elif operation == "upsert":
+            elif op == "upsert":
                 conn.execute(table.insert().values(rec))
                 counts["inserted"] += 1
     return counts

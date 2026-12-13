@@ -78,7 +78,9 @@ This component receives a DataFrame from an upstream Dagster asset and writes it
 | `aws_access_key_env_var` | `str` | — | Env var with AWS access key ID. None = use IAM role or ~/.aws/credentials |
 | `aws_secret_key_env_var` | `str` | — | Env var with AWS secret access key |
 | `aws_region` | `str` | — | AWS region e.g. 'us-east-1' |
-| `compression` | `str` | — | Compression codec. For parquet: 'snappy', 'gzip'. For csv: 'gzip'. None = default. |
+| `endpoint_url` | `str` | — | Custom S3 endpoint URL for S3-compatible stores (MinIO, LocalStack, Ceph, Wasabi...), e.g. 'http://localhost:9000'. None = AWS S3. |
+| `compression` | `str` | — | Compression codec. parquet: 'snappy' (default), 'gzip', 'zstd', 'brotli', 'lz4' or 'none'. csv / json: 'gzip', 'bz2', 'zip', 'xz', 'zstd' or 'none' (default: uncompressed). The key is written as given, so add the extensi… _(full docs in schema.json + component README)_ |
+| `drop_routing_columns` | `bool` | `false` | Leave the columns named by `{row.<column>}` key placeholders out of the written rows (the value is already in the object key), as elasticsearch_asset does with its routing columns. Default false keeps them. |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the DataFrame about to be written, in metadata, so builder UIs can show 'what's being sunk' without warehouse access. |
 | `preview_rows` | `int` | `25` | Rows in the preview when include_preview_metadata=True. Random sample if len > 10x preview_rows; else head. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
@@ -155,6 +157,25 @@ Templating composes with `partition_cols` — e.g.
 `key: orders/{partition_key}` plus `partition_cols: [region]` nests
 pyarrow's Hive `region=...` directories inside each partition's folder.
 
+### Per-row keys, compression and custom endpoints
+
+`drop_routing_columns: true` leaves the columns named by `{row.<column>}` placeholders out of
+the written rows (their value is already in the object key). Off by default.
+
+`compression` applies to every format: parquet `snappy` (default) / `gzip` / `zstd` /
+`brotli` / `lz4` / `none`; csv and json `gzip` / `bz2` / `zip` / `xz` / `zstd` / `none`
+(default uncompressed). The key is used as written, so give it the extension.
+
+`endpoint_url` points at an S3-compatible store (MinIO, LocalStack, Ceph...).
+
+```yaml
+key: out/{row.region}/part.csv.gz
+format: csv
+compression: gzip
+drop_routing_columns: true
+endpoint_url: http://localhost:9000
+```
+
 ## Authentication / Credentials
 
 ### Option 1 — Explicit credentials
@@ -171,9 +192,9 @@ Leave `aws_access_key_env_var` and `aws_secret_key_env_var` unset. The standard 
 
 ## format Options
 
-- `parquet` — columnar format, best for analytics. Supports `partition_cols` and `compression` (`snappy`, `gzip`).
-- `csv` — text format, widely compatible. Supports `compression` (`gzip`).
-- `json` — newline-delimited JSON (`orient="records"`, `lines=True`).
+- `parquet` — columnar format, best for analytics. Supports `partition_cols` and `compression` (`snappy` default, `gzip`, `zstd`, `brotli`, `lz4`, `none`).
+- `csv` — text format, widely compatible. Supports `compression` (`gzip`, `bz2`, `zip`, `xz`, `zstd`).
+- `json` — newline-delimited JSON (`orient="records"`, `lines=True`). Supports the same `compression` codecs as csv.
 
 ## Requirements
 

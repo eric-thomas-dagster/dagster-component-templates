@@ -41,6 +41,43 @@ steps:
   arguments — use the step body to read `context`/partition state via closures in your own
   module if needed.
 
+- **`command`** also takes `interpreter` (bash, sh, zsh, ksh, csh, tcsh, pwsh, powershell, cmd,
+  perl, python, or a path; same defaults as `ShellCommandAssetComponent`, including Windows),
+  `script` (a multi-line body run from a temp file, instead of `command`) and
+  `fail_on_output_pattern` (a regex; a match in stdout/stderr fails the step even on exit 0).
+- **`email`**: sends one message over SMTP with `smtplib` (no resource needed): `to` (list or
+  comma-separated), optional `cc`/`bcc`, `subject`, `body`, `html_body`, `from_addr` (defaults to
+  the SMTP username), `smtp_host` or `smtp_host_env_var`, `smtp_port` (587; 465 with
+  `smtp_security: ssl`), `smtp_security` (`starttls` default, `ssl`, `none`),
+  `smtp_username_env_var`, `smtp_password_env_var`. `{partition_key}` works in subject and bodies.
+- **`sap_job`**: starts an SAP background job over XBP and waits for it, with the same calls as
+  `SapJobTriggerAssetComponent`'s `background_job` mode: `resource_key` (a `sap_rfc_resource`),
+  `job_name`, and `job_count` (start that scheduled job) or `program_name` (+ `variant_name`).
+  `copy_job: true` (with `job_count`) copies the template job via `BAPI_XBP_JOB_COPY` (to
+  `target_job_name`, default the same name) and starts the copy. `poll_interval_seconds`
+  (default 15) and the step's `timeout_seconds` (wait limit, default 3600) control polling. Not
+  verified against a live SAP system.
+
+### Per-step `timeout_seconds`, `retries`, `continue_on_failure`
+
+Any step can carry:
+
+```yaml
+  - id: load
+    type: command
+    command: ./load.sh
+    timeout_seconds: 600        # fail this step after 10 minutes (the process is killed)
+    retries: 2                  # re-run this step up to 2 more times before giving up
+    retry_delay_seconds: 30
+    continue_on_failure: true   # record the failure and run the next step anyway
+```
+
+`retries` re-runs just that step (the chain-level `retry_policy_*` re-runs the whole chain). A step
+that fails with `continue_on_failure` shows up in `step_results` as `status: failed,
+continued: true`, and the asset's metadata lists it under `failed_steps`. For `sql`, `python` and
+`email` steps the timeout stops the wait but can't kill the running thread (same trade-off as the
+chain-level `timeout_seconds`).
+
 `{{ partition_key }}` in a `command` string or `sql`/`sql_statements` entries is substituted
 with the asset's current partition key (or left as literal text if unpartitioned).
 
@@ -113,7 +150,7 @@ be forcibly killed), but the Dagster step fails and moves on once the deadline p
 | Field | Type | Description |
 |---|---|---|
 | `asset_key` | `str` | Dagster asset key (e.g. 'infra/nightly_batch'). |
-| `steps` | `List[Dict[str, Any]]` | Ordered list of step dicts, each `{id, type, ...type-specific fields}`. Steps run in order; the FIRST step to fail stops the chain (a later step never runs) and fails the whole asset. `type`: - `command`: `command` (requ… _(full docs in schema.json + component README)_ |
+| `steps` | `List[Dict[str, Any]]` | Ordered list of step dicts, each `{id, type, ...type-specific fields}`. Steps run in order; the FIRST step to fail stops the chain (a later step never runs) and fails the whole asset. `type`: Every step also accepts `tim… _(full docs in schema.json + component README)_ |
 
 ### Execution
 

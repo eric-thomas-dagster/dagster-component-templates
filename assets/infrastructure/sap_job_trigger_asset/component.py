@@ -296,6 +296,20 @@ class SapJobTriggerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description="ABAP program variant (optional; program_name's own default variant is used when unset).",
     )
+    copy_job: bool = Field(
+        default=False,
+        description=(
+            "Run a TEMPLATE job: copy the existing job job_name/job_count with BAPI_XBP_JOB_COPY "
+            "(the copy gets a new job count, in status scheduled), start the copy with "
+            "BAPI_XBP_JOB_START_IMMEDIATELY and poll the copy -- the template itself is never "
+            "started, so it can be reused every run (RunMyJobs/Control-M 'run copy of job'). "
+            "Requires job_count. Default False: job_count's job is started directly, as before."
+        ),
+    )
+    copy_target_job_name: Optional[str] = Field(
+        default=None,
+        description="copy_job only: name for the copied job (BAPI_XBP_JOB_COPY's TARGET_JOBNAME). Unset: the copy keeps job_name.",
+    )
 
     # --- process_chain mode --------------------------------------------------
     process_chain_id: Optional[str] = Field(
@@ -457,6 +471,10 @@ class SapJobTriggerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         if self.target_type == "background_job":
             if not self.job_name:
                 raise ValueError("SapJobTriggerAssetComponent: target_type='background_job' requires job_name.")
+            if self.copy_job and not self.job_count:
+                raise ValueError(
+                    "SapJobTriggerAssetComponent: copy_job requires job_count (the template job to copy)."
+                )
             if not self.job_count and not self.program_name:
                 raise ValueError(
                     "SapJobTriggerAssetComponent: target_type='background_job' requires job_count "
@@ -538,7 +556,9 @@ class SapJobTriggerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         def _dry_run_preview(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
             if component.target_type == "background_job":
                 action = (
-                    f"start job_count={component.job_count} immediately"
+                    f"copy job_count={component.job_count} (BAPI_XBP_JOB_COPY) and start the copy immediately"
+                    if component.copy_job
+                    else f"start job_count={component.job_count} immediately"
                     if component.job_count
                     else f"create+start program={component.program_name} variant={component.variant_name or '(default)'}"
                 )
@@ -554,6 +574,7 @@ class SapJobTriggerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             resource = getattr(context.resources, rk)
             with resource.connection() as conn:
                 run_id = None
+                run_job_name = component.job_name  # the copy's name under copy_job
                 try:
                     if component.target_type == "background_job":
                         logon = conn.call(
@@ -565,7 +586,36 @@ class SapJobTriggerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                         )
                         _check_bapi_return(logon, "BAPI_XMI_LOGON")
 
-                        if component.job_count:
+                        if component.copy_job:
+                            copy_params: Dict[str, Any] = {
+                                "SOURCE_JOBNAME": component.job_name,
+                                "SOURCE_JOBCOUNT": component.job_count,
+                                "EXTERNAL_USER_NAME": component.external_user_name,
+                            }
+                            if component.copy_target_job_name:
+                                copy_params["TARGET_JOBNAME"] = component.copy_target_job_name
+                            copy_result = conn.call("BAPI_XBP_JOB_COPY", **copy_params)
+                            _check_bapi_return(copy_result, "BAPI_XBP_JOB_COPY")
+                            jobcount = copy_result.get("TARGET_JOBCOUNT")
+                            if not jobcount:
+                                raise Exception("BAPI_XBP_JOB_COPY returned no TARGET_JOBCOUNT")
+                            copied_job_name = component.copy_target_job_name or component.job_name
+                            run_job_name = copied_job_name
+                            context.log.info(
+                                f"Copied template job {component.job_name}/{component.job_count} -> {copied_job_name}/{jobcount}"
+                            )
+                            start_params_copy: Dict[str, Any] = {
+                                "JOBNAME": copied_job_name,
+                                "JOBCOUNT": jobcount,
+                                "EXTERNAL_USER_NAME": component.external_user_name,
+                            }
+                            if component.target_server:
+                                start_params_copy["TARGET_SERVER"] = component.target_server
+                            params_extra = dict(component.trigger_params or {})
+                            start_params_copy.update(params_extra)
+                            start_result = conn.call("BAPI_XBP_JOB_START_IMMEDIATELY", **start_params_copy)
+                            _check_bapi_return(start_result, "BAPI_XBP_JOB_START_IMMEDIATELY")
+                        elif component.job_count:
                             jobcount = component.job_count
                             params: Dict[str, Any] = {
                                 "JOBNAME": component.job_name,
@@ -618,12 +668,12 @@ class SapJobTriggerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                             start_result = conn.call("BAPI_XBP_JOB_START_IMMEDIATELY", **start_params)
                             _check_bapi_return(start_result, "BAPI_XBP_JOB_START_IMMEDIATELY")
                         run_id = str(jobcount)
-                        context.log.info(f"SAP background job triggered. job_name={component.job_name} jobcount={run_id}")
+                        context.log.info(f"SAP background job triggered. job_name={run_job_name} jobcount={run_id}")
 
                         def _poll():
                             return conn.call(
                                 "BAPI_XBP_JOB_STATUS_GET",
-                                JOBNAME=component.job_name,
+                                JOBNAME=run_job_name,
                                 JOBCOUNT=jobcount,
                                 EXTERNAL_USER_NAME=component.external_user_name,
                             )
@@ -632,7 +682,7 @@ class SapJobTriggerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                             try:
                                 log_result = conn.call(
                                     "BAPI_XBP_JOB_JOBLOG_READ",
-                                    JOBNAME=component.job_name,
+                                    JOBNAME=run_job_name,
                                     JOBCOUNT=jobcount,
                                     EXTERNAL_USER_NAME=component.external_user_name,
                                 )
@@ -694,7 +744,7 @@ class SapJobTriggerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                                 "sap/target_type": dg.MetadataValue.text(component.target_type),
                                 "sap/run_id": dg.MetadataValue.text(run_id),
                                 "sap/status": dg.MetadataValue.text(raw_status),
-                                "sap/job_name": dg.MetadataValue.text(component.job_name or ""),
+                                "sap/job_name": dg.MetadataValue.text(run_job_name or ""),
                                 "sap/process_chain_id": dg.MetadataValue.text(component.process_chain_id or ""),
                                 "dry_run": dg.MetadataValue.bool(False),
                             })

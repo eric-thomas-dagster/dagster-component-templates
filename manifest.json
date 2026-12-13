@@ -82631,7 +82631,9 @@
           "paramiko>=3.0.0",
           "boto3>=1.26.0",
           "google-cloud-storage>=2.0.0",
-          "requests"
+          "requests",
+          "azure-storage-blob>=12.0.0",
+          "azure-identity>=1.10.0"
         ]
       },
       "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/wait_until_asset/README.md",

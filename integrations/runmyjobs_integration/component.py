@@ -43,7 +43,7 @@ import base64
 import json
 import time
 import uuid
-from typing import List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 import dagster as dg
 from dagster import AssetExecutionContext, RetryPolicy
@@ -69,6 +69,23 @@ class RunMyJobsJobSpec(dg.Model, dg.Resolvable):
     sub_partition_type: str = Field(default="", description="Business sub-tag (e.g. SETTLEMENT).")
     queue: str = Field(default="", description="RunMyJobs Queue the job runs on (analog to Control-M Agent).")
     run_as: str = Field(default="svc_dagster", description="OS user RunMyJobs runs the job as.")
+    parameters: Dict[str, Any] = Field(
+        default_factory=dict,
+        description=(
+            "JobDefinition parameters sent in the submit payload's `parameters` object (e.g. "
+            "{P_COMPANY: '1000'}). `{partition_key}` in a string value is replaced with the "
+            "partition key (or today's date when unpartitioned). Default {} -- the payload is "
+            "unchanged from before."
+        ),
+    )
+    deps: List[str] = Field(
+        default_factory=list,
+        description="Extra upstream asset keys (slash-separated for nested keys) for this job only, on top of the component's upstream_deps.",
+    )
+    timeout_seconds: Optional[int] = Field(
+        default=None,
+        description="Seconds to wait for this job's process to reach a terminal status; overrides the component's poll_timeout_seconds for this job.",
+    )
 
 
 class RunMyJobsSourceTableSpec(dg.Model, dg.Resolvable):
@@ -116,6 +133,14 @@ class RunMyJobsObservedChainSpec(dg.Model, dg.Resolvable):
     )
 
 
+def _resolve_parameters(parameters: Dict[str, Any], scheduled: str) -> Dict[str, Any]:
+    """Copy of a job's parameters with `{partition_key}` replaced in string values."""
+    return {
+        k: (v.replace("{partition_key}", scheduled) if isinstance(v, str) else v)
+        for k, v in (parameters or {}).items()
+    }
+
+
 # ═════════════════════════════════════════════════════════════════════
 # Demo simulator
 # ═════════════════════════════════════════════════════════════════════
@@ -130,7 +155,7 @@ def _simulate_runmyjobs(context: AssetExecutionContext, job: RunMyJobsJobSpec, e
         "application": job.application,
         "queue": job.queue,
         "scheduledTime": scheduled,
-        "parameters": {},
+        "parameters": _resolve_parameters(job.parameters, scheduled),
     }
     fake_basic = base64.b64encode(b"svc_dagster:******").decode()
 
@@ -181,6 +206,7 @@ def _execute_runmyjobs(
     poll_interval: int,
     poll_timeout: int,
     stdout_retrieval: bool,
+    verify_ssl: bool = False,
 ) -> dict:
     """Real RunMyJobs REST API v1/v2 lifecycle.
 
@@ -192,7 +218,8 @@ def _execute_runmyjobs(
     import os
     import requests
     import urllib3
-    urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+    if not verify_ssl:
+        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
     user = os.environ.get(user_env)
     password = os.environ.get(password_env)
@@ -207,12 +234,12 @@ def _execute_runmyjobs(
         "application": job.application,
         "queue": job.queue,
         "scheduledTime": scheduled,
-        "parameters": {},
+        "parameters": _resolve_parameters(job.parameters, scheduled),
     }
     context.log.info(f"[SUBMIT] POST {endpoint}/scheduler/api/submitjob — {job.job_definition}")
     resp = requests.post(
         f"{endpoint}/scheduler/api/submitjob",
-        json=submit_payload, headers=headers, verify=False, timeout=30,
+        json=submit_payload, headers=headers, verify=verify_ssl, timeout=30,
     )
     resp.raise_for_status()
     process_id = resp.json().get("processId") or resp.json().get("id", "unknown")
@@ -225,7 +252,7 @@ def _execute_runmyjobs(
     while time.time() - start < poll_timeout:
         resp = requests.get(
             f"{endpoint}/scheduler/api/processes/{process_id}",
-            headers=headers, verify=False, timeout=30,
+            headers=headers, verify=verify_ssl, timeout=30,
         )
         resp.raise_for_status()
         status = resp.json().get("status", "UNKNOWN")
@@ -244,7 +271,7 @@ def _execute_runmyjobs(
         try:
             out_resp = requests.get(
                 f"{endpoint}/scheduler/api/processes/{process_id}/stdout",
-                headers=headers, verify=False, timeout=30,
+                headers=headers, verify=verify_ssl, timeout=30,
             )
             if out_resp.ok:
                 output_lines = len(out_resp.text.split("\n"))
@@ -263,7 +290,7 @@ def _execute_runmyjobs(
         }
         requests.post(
             f"{endpoint}/scheduler/api/processes/{process_id}/events",
-            json=feedback, headers=headers, verify=False, timeout=30,
+            json=feedback, headers=headers, verify=verify_ssl, timeout=30,
         )
         context.log.info(f"[EVENT]  Sent completion event")
     except Exception as e:
@@ -366,6 +393,39 @@ class RunMyJobsIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
         description="IANA timezone for the daily partitions definition (defaults to UTC, matching Dagster's own default).",
     )
 
+    partition_type: Optional[Literal["daily", "hourly", "weekly", "monthly"]] = Field(
+        default="daily",
+        description=(
+            "Partitioning of the `jobs:` assets: daily (default, as before), hourly, weekly or "
+            "monthly, starting partition_start_date; null for unpartitioned assets (scheduledTime "
+            "is then the run's date). observed_chains stay daily-partitioned unless this is null, "
+            "in which case they are unpartitioned too."
+        ),
+    )
+    pool: Optional[str] = Field(
+        default=None,
+        description=(
+            "Dagster's native named concurrency pool for every `jobs:` asset (e.g. a cap on "
+            "concurrent RunMyJobs submissions). The pool's slot count is configured at the "
+            "deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI)."
+        ),
+    )
+    dry_run: bool = Field(
+        default=False,
+        description=(
+            "Log the submit payload each `jobs:` asset would send and materialize without any "
+            "HTTP call (and without the demo simulator). Output metadata includes dry_run."
+        ),
+    )
+    verify_ssl: bool = Field(
+        default=False,
+        description=(
+            "Verify the RunMyJobs server's TLS certificate on every REST call. Default False "
+            "keeps the earlier behaviour (verify=False, warnings suppressed) for self-signed "
+            "on-prem endpoints; set True for any endpoint with a trusted certificate."
+        ),
+    )
+
     reconciliation_cron: str = Field(
         default="0 * * * *",
         description="Cron for the RunMyJobs vs Dagster state reconciliation job.",
@@ -385,12 +445,25 @@ class RunMyJobsIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
         poll_interval = self.poll_interval_seconds
         poll_timeout = self.poll_timeout_seconds
         stdout_retrieval = self.stdout_retrieval
+        verify_ssl = self.verify_ssl
+        dry_run = self.dry_run
 
         resolved_upstream = [dg.AssetKey(dep.split("/")) for dep in self.upstream_deps]
-        daily_partition = dg.DailyPartitionsDefinition(
-            start_date=self.partition_start_date,
-            timezone=self.partition_timezone,
+        daily_partition = (
+            dg.DailyPartitionsDefinition(start_date=self.partition_start_date, timezone=self.partition_timezone)
+            if self.partition_type is not None else None
         )
+        _partition_classes = {
+            "daily": dg.DailyPartitionsDefinition, "hourly": dg.HourlyPartitionsDefinition,
+            "weekly": dg.WeeklyPartitionsDefinition, "monthly": dg.MonthlyPartitionsDefinition,
+        }
+        if self.partition_type is None:
+            job_partitions = None
+        elif self.partition_type == "hourly":
+            _start = self.partition_start_date if len(self.partition_start_date) > 10 else f"{self.partition_start_date}-00:00"
+            job_partitions = dg.HourlyPartitionsDefinition(start_date=_start, timezone=self.partition_timezone)
+        else:
+            job_partitions = _partition_classes[self.partition_type](start_date=self.partition_start_date, timezone=self.partition_timezone)
 
         retry_policy = RetryPolicy(
             max_retries=self.max_retries,
@@ -405,15 +478,16 @@ class RunMyJobsIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                 _endpoint=endpoint,
                 _demo=demo_mode,
                 _group=group,
-                _upstream=resolved_upstream,
+                _upstream=resolved_upstream + [dg.AssetKey(d.split("/")) for d in job.deps],
             ):
                 @dg.asset(
                     name=_job.asset_name,
                     kinds={"python", "runmyjobs"},
                     group_name=_group,
                     deps=_upstream,
-                    partitions_def=daily_partition,
+                    partitions_def=job_partitions,
                     retry_policy=retry_policy,
+                    pool=self.pool,
                     description=_job.description or (
                         f"RunMyJobs JobDefinition: {_job.job_definition}. "
                         f"Submits to {_job.application} (queue: {_job.queue or 'default'}), "
@@ -431,13 +505,26 @@ class RunMyJobsIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                 )
                 def _asset_fn(context: AssetExecutionContext) -> None:
                     start_time = time.time()
+                    if dry_run:
+                        scheduled = context.partition_key if context.has_partition_key else time.strftime("%Y-%m-%d")
+                        payload = {
+                            "jobDefinition": _job.job_definition, "application": _job.application,
+                            "queue": _job.queue, "scheduledTime": scheduled,
+                            "parameters": _resolve_parameters(_job.parameters, scheduled),
+                        }
+                        context.log.info(f"[dry_run] would POST {_endpoint}/scheduler/api/submitjob {json.dumps(payload)}")
+                        context.add_output_metadata({
+                            "dry_run": True, "status": "dry_run", "scheduled_time": scheduled, "demo_mode": _demo,
+                        })
+                        return
                     if _demo:
                         result = _simulate_runmyjobs(context, _job, _endpoint)
                     else:
                         result = _execute_runmyjobs(
                             context, _job, _endpoint,
                             user_env, password_env,
-                            poll_interval, poll_timeout, stdout_retrieval,
+                            poll_interval, _job.timeout_seconds if _job.timeout_seconds is not None else poll_timeout, stdout_retrieval,
+                            verify_ssl=verify_ssl,
                         )
                     duration = round(time.time() - start_time, 2)
                     context.add_output_metadata({
@@ -446,6 +533,7 @@ class RunMyJobsIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                         "scheduled_time": result.get("scheduled_time", "N/A"),
                         "duration_seconds": duration,
                         "demo_mode": _demo,
+                        "dry_run": False,
                     })
 
                 return _asset_fn
@@ -523,7 +611,8 @@ class RunMyJobsIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
         _ep = endpoint
         _business_date_param = self.business_date_parameter
         _chain_map = chain_map
-        _has_partitions = bool(self.observed_chains)
+        _has_partitions = bool(self.observed_chains) and daily_partition is not None
+        _verify = self.verify_ssl
 
         @dg.sensor(
             name="runmyjobs_external_execution_monitor",
@@ -614,7 +703,7 @@ class RunMyJobsIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                         resp = requests.get(
                             f"{_ep}/scheduler/api/processes",
                             params={"status": "Completed", "limit": 100},
-                            headers=headers, verify=False, timeout=30,
+                            headers=headers, verify=_verify, timeout=30,
                         )
                         resp.raise_for_status()
                         for p in resp.json().get("processes", []):
@@ -673,6 +762,7 @@ class RunMyJobsIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
         )
 
     def _build_operation_jobs(self, operation_jobs, recon_schedules, _demo, _ep, user_env, password_env):
+        _verify = self.verify_ssl
         """Build the restart/hold/release/kill/reconcile ops+jobs (opt-in via include_operations)."""
 
         @dg.op(config_schema={"process_id": dg.Field(str, is_required=False, default_value="RMJ-UNKNOWN")})
@@ -691,7 +781,7 @@ class RunMyJobsIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                 headers = _rmj_headers(u or "", p or "")
                 _req.post(
                     f"{_ep}/scheduler/api/processes/{process_id}/rerun",
-                    headers=headers, verify=False, timeout=30,
+                    headers=headers, verify=_verify, timeout=30,
                 ).raise_for_status()
                 context.log.info(f"[RESTART] Process {process_id} resubmitted")
 
@@ -714,7 +804,7 @@ class RunMyJobsIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                 headers = _rmj_headers(u or "", p or "")
                 _req.post(
                     f"{_ep}/scheduler/api/applications/{application}/hold",
-                    json={"queue": queue}, headers=headers, verify=False, timeout=30,
+                    json={"queue": queue}, headers=headers, verify=_verify, timeout=30,
                 ).raise_for_status()
 
         @dg.op(config_schema={"application": dg.Field(str, is_required=False, default_value="DAILY_BATCH")})
@@ -732,7 +822,7 @@ class RunMyJobsIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                 headers = _rmj_headers(u or "", p or "")
                 _req.post(
                     f"{_ep}/scheduler/api/applications/{application}/release",
-                    headers=headers, verify=False, timeout=30,
+                    headers=headers, verify=_verify, timeout=30,
                 ).raise_for_status()
 
         @dg.op(config_schema={"process_id": dg.Field(str, is_required=False, default_value="RMJ-UNKNOWN")})
@@ -750,7 +840,7 @@ class RunMyJobsIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                 headers = _rmj_headers(u or "", p or "")
                 _req.post(
                     f"{_ep}/scheduler/api/processes/{process_id}/kill",
-                    headers=headers, verify=False, timeout=30,
+                    headers=headers, verify=_verify, timeout=30,
                 ).raise_for_status()
 
         @dg.op
@@ -772,7 +862,7 @@ class RunMyJobsIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                 resp = _req.get(
                     f"{_ep}/scheduler/api/processes",
                     params={"since": "1h", "limit": 200},
-                    headers=headers, verify=False, timeout=30,
+                    headers=headers, verify=_verify, timeout=30,
                 )
                 resp.raise_for_status()
                 processes = resp.json().get("processes", [])

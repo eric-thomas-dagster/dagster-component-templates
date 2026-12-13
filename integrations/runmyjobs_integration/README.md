@@ -169,6 +169,7 @@ Not a RunMyJobs killer. If you're doing a full migration off RMJ, the `airflow_d
 |---|---|---|---|
 | `partition_start_date` | `str` | `"2024-01-01"` | Start date for the daily partitioned assets. |
 | `partition_timezone` | `str` | — | IANA timezone for the daily partitions definition (defaults to UTC, matching Dagster's own default). |
+| `partition_type` | `Literal['daily', 'hourly', 'weekly', 'monthly']` | `"daily"` | Partitioning of the `jobs:` assets: daily (default, as before), hourly, weekly or monthly, starting partition_start_date; null for unpartitioned assets (scheduledTime is then the run's date). observed_chains stay daily-p… _(full docs in schema.json + component README)_ |
 
 ### Retry policy
 
@@ -196,6 +197,9 @@ Not a RunMyJobs killer. If you're doing a full migration off RMJ, the `airflow_d
 | `runmyjobs_password_env` | `str` | `"RUNMYJOBS_PASSWORD"` | Env var holding the RunMyJobs REST password. |
 | `poll_timeout_seconds` | `int` | `3600` | Total seconds to wait for terminal status before failing. |
 | `stdout_retrieval` | `bool` | `true` | Retrieve process stdout on completion. |
+| `pool` | `str` | — | Dagster's native named concurrency pool for every `jobs:` asset (e.g. a cap on concurrent RunMyJobs submissions). The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI). |
+| `dry_run` | `bool` | `false` | Log the submit payload each `jobs:` asset would send and materialize without any HTTP call (and without the demo simulator). Output metadata includes dry_run. |
+| `verify_ssl` | `bool` | `false` | Verify the RunMyJobs server's TLS certificate on every REST call. Default False keeps the earlier behaviour (verify=False, warnings suppressed) for self-signed on-prem endpoints; set True for any endpoint with a trusted certificate. |
 | `reconciliation_cron` | `str` | `"0 * * * *"` | Cron for the RunMyJobs vs Dagster state reconciliation job. |
 
 [//]: # (FIELDS:END)
@@ -238,6 +242,25 @@ attributes:
       produced_by: rmj_eod_settlement
 ```
 
+## Per-job parameters, deps, timeouts; partitioning, pool, dry_run, verify_ssl
+
+```yaml
+attributes:
+  demo_mode: false
+  partition_type: null          # unpartitioned (default daily; also hourly, weekly, monthly)
+  pool: rmj_submissions
+  verify_ssl: true              # default false = earlier behaviour (verify=False)
+  jobs:
+    - job_definition: EOD_SETTLEMENT
+      asset_name: rmj_eod_settlement
+      parameters: {P_COMPANY: "1000", P_DATE: "{partition_key}"}
+      deps: [raw/bank_statements]
+      timeout_seconds: 7200      # overrides poll_timeout_seconds for this job
+```
+
+`parameters` goes into the submit payload's `parameters` object (empty by default, as before).
+`dry_run: true` logs each job's payload and makes no HTTP call.
+
 ## REST API endpoints (modern JSON surface)
 
 ```
@@ -253,6 +276,13 @@ GET  /scheduler/api/processes?since=1h&limit=200 — list processes for reconcil
 ```
 
 Verify against your RMJ version's REST reference — the JSON surface has evolved across Redwood 6.x / 9.x / SAP-branded builds.
+
+> **Not confirmed against Redwood's published docs.** The only public REST reference found
+> (December 2026) is Redwood's [Inbound REST Extension](https://documentation.redwood.com/extensions/Content/InboundREST/InboundRestExtension-1.0.0.5.htm),
+> which submits with `POST <base>/rest/v1/Job/<JobDefinition>/submit` (API key or, on 2025.4+,
+> Basic auth) and points to its own `rest/swagger.yml` for other operations. That is a different
+> path and payload shape from the `/scheduler/api/...` paths above, so check your instance before
+> setting `demo_mode: false`.
 
 ## Requirements
 

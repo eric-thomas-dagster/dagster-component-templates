@@ -294,6 +294,95 @@
       "required": false,
       "type": "array",
       "ui:widget": "list"
+    },
+    "azure_account_name": {
+      "type": "string",
+      "label": "Azure Account Name",
+      "description": "condition='adls_path_exists': storage account name (the blob endpoint https://<name>.blob.core.windows.net is used; works for ADLS Gen2 accounts too). Required unless azure_connection_string_env_var is set.",
+      "required": false
+    },
+    "azure_container": {
+      "type": "string",
+      "label": "Azure Container",
+      "description": "condition='adls_path_exists' only (required then): container (ADLS Gen2: file system) name.",
+      "required": false
+    },
+    "azure_path": {
+      "type": "string",
+      "label": "Azure Path",
+      "description": "condition='adls_path_exists' only (required then): path inside the container -- a file or a folder for azure_match_mode='exact'; a prefix or fnmatch glob (e.g. 'landing/2026/*.csv') for 'prefix'/'wildcard'.",
+      "required": false
+    },
+    "azure_match_mode": {
+      "type": "string",
+      "enum": [
+        "exact",
+        "prefix",
+        "wildcard"
+      ],
+      "label": "Azure Match Mode",
+      "description": "condition='adls_path_exists': 'exact' checks azure_path as a file, else as a folder (a directory blob or any blob under 'azure_path/'). 'prefix' succeeds if any file's name starts with azure_path. 'wildcard' lists under the part of azure_path before its first '*'/'?' and succeeds if any file matches azure_path via fnmatch.",
+      "required": false
+    },
+    "azure_account_key_env_var": {
+      "type": "string",
+      "label": "Azure Account Key Env Var",
+      "description": "condition='adls_path_exists': env var holding the storage account key.",
+      "required": false
+    },
+    "azure_connection_string_env_var": {
+      "type": "string",
+      "label": "Azure Connection String Env Var",
+      "description": "condition='adls_path_exists': env var holding a storage connection string (takes precedence over every other credential field).",
+      "required": false
+    },
+    "azure_sas_token_env_var": {
+      "type": "string",
+      "label": "Azure Sas Token Env Var",
+      "description": "condition='adls_path_exists': env var holding a SAS token (with or without the leading '?').",
+      "required": false
+    },
+    "azure_tenant_id_env_var": {
+      "type": "string",
+      "label": "Azure Tenant Id Env Var",
+      "description": "condition='adls_path_exists': service principal -- env var with the Entra tenant id (set all three of tenant/client id/client secret). With no key, SAS, connection string or service principal, DefaultAzureCredential is used (managed identity, az login, AZURE_* env vars).",
+      "required": false
+    },
+    "azure_client_id_env_var": {
+      "type": "string",
+      "label": "Azure Client Id Env Var",
+      "description": "condition='adls_path_exists': service principal -- env var with the application (client) id.",
+      "required": false
+    },
+    "azure_client_secret_env_var": {
+      "type": "string",
+      "label": "Azure Client Secret Env Var",
+      "description": "condition='adls_path_exists': service principal -- env var with the client secret.",
+      "required": false
+    },
+    "minimum_size": {
+      "type": "integer",
+      "label": "Minimum Size",
+      "description": "condition='adls_path_exists' or 'file_exists': a matching FILE only counts once it is at least this many bytes (ADF Validation activity's minimumSize) -- e.g. wait until a file being uploaded is non-empty. Ignored for folders. Unset: any size, including 0.",
+      "required": false
+    },
+    "child_items": {
+      "type": "boolean",
+      "label": "Child Items",
+      "description": "condition='adls_path_exists' with azure_match_mode='exact', when azure_path is a folder (ADF Validation activity's childItems): true -- the folder must exist AND contain at least one item; false -- the folder must exist and be EMPTY. Unset: the folder just has to exist. Ignored when azure_path is a file.",
+      "required": false
+    },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "If True, log the condition that would be checked and return immediately as met -- no check is run, no client or connection is built, nothing is waited on. Output metadata always includes dry_run.",
+      "required": false
+    },
+    "pool": {
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name), e.g. to cap how many waits hold a run worker at once. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "required": false
     }
   }
 }

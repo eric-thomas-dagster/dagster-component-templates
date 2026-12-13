@@ -209,6 +209,22 @@ class DbtCloudTriggerJobComponent(dg.Component, dg.Model, dg.Resolvable):
     group_name: Optional[str] = Field(
         default=None, description="Asset group name. Only used when `asset_name` is set.",
     )
+    description: Optional[str] = Field(
+        default=None,
+        description=(
+            "Description shown in the Dagster UI -- on the asset (asset shape) or on the job and "
+            "its op (job shape). Unset: 'Triggers dbt Cloud job <id> and waits for completion.' "
+            "on the asset, no description on the job (as before)."
+        ),
+    )
+    owners: Optional[List[str]] = Field(
+        default=None,
+        description="Asset owners -- team names ('team:analytics') or email addresses. Only used when `asset_name` is set (op-jobs have no owners).",
+    )
+    asset_tags: Optional[Union[Dict[str, Any], List[str]]] = Field(
+        default=None,
+        description="Key-value tags on the asset in the Dagster catalog. Only used when `asset_name` is set; for the job shape use `tags` (run tags).",
+    )
 
     dry_run: bool = Field(
         default=False,
@@ -242,7 +258,7 @@ class DbtCloudTriggerJobComponent(dg.Component, dg.Model, dg.Resolvable):
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
-        return coerce_field_shapes(data, lists=('deps',), csv=(), tags=('tags',))
+        return coerce_field_shapes(data, lists=('deps', 'owners'), csv=(), tags=('tags', 'asset_tags'))
 
     @model_validator(mode="after")
     def _require_job_name_or_asset_name(self):
@@ -387,7 +403,9 @@ class DbtCloudTriggerJobComponent(dg.Component, dg.Model, dg.Resolvable):
                 retry_policy=_retry_policy,
                 pool=self.pool,
                 op_tags=_step_timeout_tag or None,
-                description=f"Triggers dbt Cloud job {self.dbt_cloud_job_id} and waits for completion.",
+                description=self.description or f"Triggers dbt Cloud job {self.dbt_cloud_job_id} and waits for completion.",
+                owners=self.owners or None,
+                tags=self.asset_tags or None,
             )
             def _dbt_cloud_trigger_asset(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
                 resource = None if dry_run else getattr(context.resources, resource_key)
@@ -401,6 +419,7 @@ class DbtCloudTriggerJobComponent(dg.Component, dg.Model, dg.Resolvable):
             required_resource_keys=None if dry_run else {resource_key},
             retry_policy=_retry_policy,
             pool=self.pool,
+            description=self.description,
         )
         def _trigger_op(context: dg.OpExecutionContext) -> None:
             resource = None if dry_run else getattr(context.resources, resource_key)
@@ -409,7 +428,7 @@ class DbtCloudTriggerJobComponent(dg.Component, dg.Model, dg.Resolvable):
 
         _job_tags: Dict[str, Any] = {**(self.tags or {}), **_step_timeout_tag}
 
-        @dg.job(name=self.job_name, tags=_job_tags or None)
+        @dg.job(name=self.job_name, tags=_job_tags or None, description=self.description)
         def _the_job() -> None:
             _trigger_op()
 

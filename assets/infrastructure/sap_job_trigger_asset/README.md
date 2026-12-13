@@ -34,6 +34,17 @@ To instead start a job that's already scheduled in SM36/SM37 (common when the jo
   job_count: "12345678"   # BAPI_XBP_JOB_START_IMMEDIATELY
 ```
 
+To run a **template** job without ever starting the template itself, add `copy_job: true`. The
+job `job_name`/`job_count` is copied with `BAPI_XBP_JOB_COPY` (the copy gets a new job count),
+and the copy is started, polled and logged, so the template stays reusable every run:
+
+```yaml
+  job_name: ZNIGHTLY_TEMPLATE
+  job_count: "12345678"
+  copy_job: true
+  copy_target_job_name: ZNIGHTLY_RUN   # optional; default keeps job_name
+```
+
 On failure, the asset raises with the job's own log (`BAPI_XBP_JOB_JOBLOG_READ`) appended.
 
 `xmi_ext_company`/`xmi_ext_product` identify the calling external system to `BAPI_XMI_LOGON` (both required by the XBP interface); `external_user_name` is sent on every XBP call (required by `_OPEN`/`_ADD_ABAP_STEP`/`_CLOSE`/`_START_IMMEDIATELY`). `target_server`/`job_class` are optional. `success_statuses`/`failure_statuses` default to `['F']`/`['A']` for `background_job` mode -- `BAPI_XBP_JOB_STATUS_GET`'s documented one-character `STATUS` code (`P` scheduled, `S` released, `Y` ready, `R` active, `F` finished, `A` cancelled).
@@ -120,6 +131,8 @@ Same conventions as `sql_asset`/`task_chain_asset`: `run_window` skips cleanly o
 | `job_count` | `str` | — | If set, start this already-scheduled job (job_name + job_count) immediately via BAPI_XBP_JOB_START_IMMEDIATE, instead of creating a new one-step job. Takes precedence over program_name/variant_name when both are set. |
 | `program_name` | `str` | — | ABAP program to run as the job's one step, used when job_count is unset -- a new job is opened (BAPI_XBP_JOB_OPEN), this program added as its only step (BAPI_XBP_JOB_ADD_STEP), then closed and started immediately (BAPI_XBP_JOB_CLOSE). |
 | `variant_name` | `str` | — | ABAP program variant (optional; program_name's own default variant is used when unset). |
+| `copy_job` | `bool` | `false` | Run a TEMPLATE job: copy the existing job job_name/job_count with BAPI_XBP_JOB_COPY (the copy gets a new job count, in status scheduled), start the copy with BAPI_XBP_JOB_START_IMMEDIATELY and poll the copy -- the templa… _(full docs in schema.json + component README)_ |
+| `copy_target_job_name` | `str` | — | copy_job only: name for the copied job (BAPI_XBP_JOB_COPY's TARGET_JOBNAME). Unset: the copy keeps job_name. |
 | `process_chain_id` | `str` | — | BW process chain technical ID (process_chain mode; required then). |
 | `xmi_ext_company` | `str` | `"Dagster"` | BAPI_XMI_LOGON EXTCOMPANY value -- required by the XBP interface; identifies the calling external company/organization. |
 | `xmi_ext_product` | `str` | `"dagster-community-components"` | BAPI_XMI_LOGON EXTPRODUCT value -- required by the XBP interface; identifies the calling external product. |

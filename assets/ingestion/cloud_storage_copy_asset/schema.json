@@ -379,6 +379,12 @@
       "label": "S3 Session Token Env Var",
       "description": "Optional env var holding an AWS session token (temporary credentials), used for s3:// URIs.",
       "required": false
+    },
+    "merge_skip_header_rows": {
+      "type": "boolean",
+      "label": "Merge Skip Header Rows",
+      "description": "copy_behavior='merge' only. True: header-aware merge for CSV-like text files -- keep the first file's header row, drop the first line of every later file, and insert a newline between files when a file doesn't end with one. False (default): plain byte concatenation, as before.",
+      "required": false
     }
   }
 }

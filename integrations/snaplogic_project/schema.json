@@ -66,7 +66,7 @@
     },
     "tasks": {
       "label": "Tasks",
-      "description": "Declared Triggered Tasks (not auto-discovered).",
+      "description": "Declared Triggered Tasks (not auto-discovered). Per task: name, invoke_url (optional when project_space + project are known: derived from SnapLogic's documented URL pattern), task_type (triggered|ultra), project_space, project, invoke_base_url, invoke_method, invoke_params, project_path, execution_mode, asset_name, deps, and the opt-in per-document mode for_each_upstream_row with upstream_asset_key, params_from_columns, max_concurrency (default 1), fail_fast (default true).",
       "type": "array",
       "items": {
         "type": "object"
@@ -175,6 +175,24 @@
       "type": "boolean",
       "label": "Validate Against Catalog",
       "description": "Opt-in (requires Environment/Org admin permissions): at build_defs time, query SnapLogic's catalog API once and warn (never silently) if a declared task isn't found there, isn't type=triggered, or is disabled -- plus surface the catalog's own schedule/last_run_status/last_run_date as static asset metadata. The catalog is a ~15-minute-stale snapshot server-side; a 403 raises a clear error naming both possible causes instead of a raw traceback.",
+      "required": false
+    },
+    "project_space": {
+      "type": "string",
+      "label": "Project Space",
+      "description": "Default project space for tasks without invoke_url (their URL is derived; see tasks[].invoke_url).",
+      "required": false
+    },
+    "project": {
+      "type": "string",
+      "label": "Project",
+      "description": "Default project for tasks without invoke_url (their URL is derived; see tasks[].invoke_url).",
+      "required": false
+    },
+    "invoke_base_url": {
+      "type": "string",
+      "label": "Invoke Base Url",
+      "description": "Base URL for derived task invoke URLs (the pod / Snaplex host, e.g. 'https://elastic.snaplogic.com' or a Groundplex FeedMaster). Unset: controlplane_url.",
       "required": false
     }
   },

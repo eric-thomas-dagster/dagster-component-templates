@@ -432,7 +432,7 @@ def _copy_matching_files(
     source_dir: str, wildcard: str, recursive: bool, sink_dir: str,
     opts_fn, *, wildcard_folder: Optional[str] = None, copy_behavior: str = "preserve",
     modified_after: Optional[str] = None, modified_before: Optional[str] = None,
-    delete_source: bool = False,
+    delete_source: bool = False, merge_skip_header_rows: bool = False,
 ) -> Dict[str, Any]:
     """copy_mode='binary' + wildcard only: binary-copies every file under `source_dir` matching `wildcard`
     (inside folders matching `wildcard_folder`, if set; recursively, if `recursive`) to `sink_dir` -- same-
@@ -440,7 +440,9 @@ def _copy_matching_files(
     folder" Copy-activity shape. copy_behavior: preserve keeps the relative path, flatten writes every file
     at sink_dir's root, merge concatenates every file's bytes (in path order) into the one file sink_dir.
     modified_after (inclusive) / modified_before (exclusive) filter on each file's last-modified time.
-    delete_source removes each source file once ALL files were copied."""
+    delete_source removes each source file once ALL files were copied. merge_skip_header_rows (merge only):
+    keep the first file's first line (the header), drop the first line of every later file, and put a newline
+    between files when one doesn't end with one."""
     import posixpath
     import fsspec
     fs, root = fsspec.core.url_to_fs(source_dir, **(opts_fn(source_dir) or {}))
@@ -468,9 +470,21 @@ def _copy_matching_files(
     if copy_behavior == "merge":
         if selected:
             with fsspec.open(sink_dir, "wb", **(opts_fn(sink_dir) or {})) as d:
-                for _match, _rel, src_uri in selected:
+                last_byte = b""  # last byte written so far (merge_skip_header_rows' newline check)
+                for i, (_match, _rel, src_uri) in enumerate(selected):
                     with fsspec.open(src_uri, "rb", **(opts_fn(src_uri) or {})) as s:
-                        shutil.copyfileobj(s, d)
+                        if not merge_skip_header_rows:
+                            shutil.copyfileobj(s, d)
+                        else:
+                            if i > 0:
+                                s.readline()  # drop this file's header row (through its \n, so \r\n too)
+                            first = True
+                            for chunk in iter(lambda: s.read(1024 * 1024), b""):
+                                if first and last_byte and last_byte != b"\n":
+                                    d.write(b"\n")  # previous file had no trailing newline
+                                first = False
+                                d.write(chunk)
+                                last_byte = chunk[-1:]
                     copied.append({"source": src_uri, "sink": sink_dir})
     else:
         if copy_behavior == "flatten":
@@ -730,7 +744,15 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "sink_path. 'flatten': every file lands directly in sink_path's root under its own file name (fails "
             "if two matched files share a name). 'merge': every matched file's bytes are concatenated, in path "
             "order, into the ONE file sink_path (a plain byte concatenation -- CSVs with header rows keep each "
-            "file's header)."
+            "file's header, unless merge_skip_header_rows)."
+        ),
+    )
+    merge_skip_header_rows: bool = Field(
+        default=False,
+        description=(
+            "copy_behavior='merge' only. True: header-aware merge for CSV-like text files -- keep the first "
+            "file's header row, drop the first line of every later file, and insert a newline between files "
+            "when a file doesn't end with one. False (default): plain byte concatenation, as before."
         ),
     )
     modified_after: Optional[str] = Field(
@@ -882,6 +904,8 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     raise ValueError(f"CloudStorageCopyAssetComponent: {name} requires wildcard (or wildcard_folder).")
             if self.copy_behavior != "preserve":
                 raise ValueError("CloudStorageCopyAssetComponent: copy_behavior flatten/merge requires wildcard (or wildcard_folder).")
+        if self.merge_skip_header_rows and self.copy_behavior != "merge":
+            raise ValueError("CloudStorageCopyAssetComponent: merge_skip_header_rows requires copy_behavior='merge'.")
         for name in ("modified_after", "modified_before"):
             if getattr(self, name):
                 try:
@@ -967,6 +991,7 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     source_path, wildcard, component.recursive, sink_path,
                     lambda uri: _storage_options(component, uri),
                     wildcard_folder=component.wildcard_folder, copy_behavior=component.copy_behavior,
+                    merge_skip_header_rows=component.merge_skip_header_rows,
                     modified_after=component.modified_after, modified_before=component.modified_before,
                     delete_source=component.delete_source_after_copy,
                 )

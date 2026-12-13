@@ -113,9 +113,31 @@ The chain: Snowpipe load → sensor tick → sensor emits `RunRequest(job_name="
 | `emit_materializations_for` | `List[str]` | — | Optional list of asset keys (slash-separated form, e.g. 'mart/daily_summary'). After the dbt Cloud run succeeds, the op emits one `AssetMaterialization` event per key so the run edges into Dagster's asset graph. Requires… _(full docs in schema.json + component README)_ |
 | `schedule` | `str` | — | Optional cron string (e.g. '0 3 * * *'). If set, attaches a `ScheduleDefinition` that triggers this job on cron. Ignored when `asset_name` is set (use an automation condition or a separate schedule/sensor targeting the asset instead). |
 | `dry_run` | `bool` | `false` | Log what would be triggered (job id, cause, any per-run overrides) and skip the actual dbt Cloud API call -- no resource is looked up, nothing goes over the network. Output metadata always includes dry_run so a materiali… _(full docs in schema.json + component README)_ |
+| `run_window` | `str` | — | 'HH:MM-HH:MM tz [day,day,...]' (e.g. '09:00-17:00 America/New_York mon,tue,wed,thu,fri'). Outside this window, the run SKIPS cleanly instead of triggering or failing -- dbt Cloud is not called. Asset shape (`asset_name`)… _(full docs in schema.json + component README)_ |
+| `run_window_exclude_dates` | `List[str]` | — | Dates excluded from run_window even if the time-of-day/day-of-week otherwise matches: either a literal ISO date ('YYYY-MM-DD', e.g. a one-off holiday) or a named recurring rule -- 'last_business_day', 'first_business_day… _(full docs in schema.json + component README)_ |
+| `run_window_only_on` | `List[str]` | — | Calendar days the asset may run on at all: the date (in run_window's timezone) must match at least one entry, else the run skips (not fails). Same vocabulary as run_window_exclude_dates: 'month_start', 'month_end', 'firs… _(full docs in schema.json + component README)_ |
+| `run_window_holidays` | `List[str]` | — | Holiday dates (ISO 'YYYY-MM-DD', e.g. company shutdown days). Together with run_window_holiday_calendar's dates they make 'business_day', 'first_business_day' and 'last_business_day' skip holidays, and are what the 'holi… _(full docs in schema.json + component README)_ |
+| `run_window_holiday_calendar` | `str` | — | Public-holiday calendar by name, from the optional `holidays` package (pip install holidays): an ISO country code with an optional subdivision ('US', 'DE-BY', 'GB-ENG') or a financial market ('NYSE'). Its dates are added… _(full docs in schema.json + component README)_ |
 | `pool` | `str` | — | Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name, e.g. a dbt Cloud account-level concurrent-run cap). The pool's own slot cou… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
+
+## Run window (`run_window` and its calendar fields)
+
+The same `run_window` support as `shell_command_asset` (an identical inlined block, kept in sync by `tests/test_run_window_drift.py`): `run_window` ('HH:MM-HH:MM tz [days]'), `run_window_exclude_dates`, `run_window_only_on`, `run_window_holidays`, `run_window_holiday_calendar` (optional `holidays` package). Outside the window dbt Cloud is not called and nothing fails:
+
+- **Asset shape** (`asset_name`): the asset yields no materialization, and real downstream dependents skip too. Only with `run_window` or `run_window_only_on` set is the asset's output made optional; unset, it is exactly as before.
+- **Job shape** (`job_name`): the op succeeds without triggering, logs why, and records `run_window/skipped: true` in its output metadata. `emit_materializations_for` events are not emitted.
+
+```yaml
+attributes:
+  asset_name: mart/month_end_close
+  dbt_cloud_job_id: 67890
+  run_window: "06:00-20:00 America/New_York"
+  run_window_only_on: [last_business_day]
+  run_window_holiday_calendar: US
+```
+
 
 ## Emitting `AssetMaterialization` events
 

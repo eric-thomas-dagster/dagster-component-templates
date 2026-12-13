@@ -181,6 +181,93 @@ def _resolve_db_url(context, resource_key, database_url, database_url_env_var):
     raise ValueError("Set 'resource_key', 'database_url', or 'database_url_env_var'.")
 
 
+def _decompress_bytes(content: bytes, compression: Optional[str]) -> bytes:
+    """Undo a resolved compression codec ('gzip', 'bz2', 'xz', 'zip' -- first member -- or 'zstd')."""
+    if not compression:
+        return content
+    import io
+    if compression == "gzip":
+        import gzip
+        return gzip.decompress(content)
+    if compression == "bz2":
+        import bz2
+        return bz2.decompress(content)
+    if compression == "xz":
+        import lzma
+        return lzma.decompress(content)
+    if compression == "zip":
+        import zipfile
+        with zipfile.ZipFile(io.BytesIO(content)) as zf:
+            names = [n for n in zf.namelist() if not n.endswith("/")]
+            if not names:
+                raise ValueError("compression='zip': the archive holds no file.")
+            return zf.read(names[0])
+    if compression == "zstd":
+        import zstandard
+        return zstandard.ZstdDecompressor().decompressobj().decompress(content)
+    raise ValueError(f"Unsupported compression {compression!r} for json_native_types.")
+
+
+def _read_json_native(content: bytes, *, lines: bool, encoding: Optional[str], compression: Optional[str], as_text: bool):
+    """JSON -> DataFrame keeping JSON's own types (json_native_types): a string stays a string
+    ('001' is not turned into 1), an integer stays an integer even when other rows have null or
+    lack the key (pandas nullable Int64, not 2.0), a float stays a float. Nested objects are
+    flattened into 'parent.child' columns (as pandas.json_normalize does); a list (or an object
+    left inside a list) is written as its JSON text. as_text (read_as_text): every non-null value
+    becomes the text JSON wrote for it -- 3 -> '3', 1.5 -> '1.5', true -> 'true' -- null stays
+    null."""
+    import json
+    import pandas as pd
+
+    text = _decompress_bytes(content, compression).decode(encoding or "utf-8-sig")
+    if lines:
+        records = [json.loads(line) for line in text.splitlines() if line.strip()]
+    else:
+        parsed = json.loads(text)
+        records = parsed if isinstance(parsed, list) else [parsed]
+
+    def _flatten(obj, prefix, out):
+        for k, v in obj.items():
+            key = f"{prefix}{k}"
+            if isinstance(v, dict) and v:
+                _flatten(v, key + ".", out)
+            else:
+                out[key] = v
+        return out
+
+    flat = [_flatten(r, "", {}) if isinstance(r, dict) else {0: r} for r in records]
+    columns: List[Any] = []
+    seen = set()
+    for r in flat:
+        for k in r:
+            if k not in seen:
+                seen.add(k)
+                columns.append(k)
+
+    def _cell(v):
+        if isinstance(v, (list, dict)):
+            return json.dumps(v)
+        if as_text and v is not None and not isinstance(v, str):
+            return json.dumps(v)  # JSON's own text: 3 -> '3', 1.5 -> '1.5', True -> 'true'
+        return v
+
+    data = {}
+    for c in columns:
+        values = [_cell(r.get(c)) for r in flat]
+        non_null = [v for v in values if v is not None]
+        if non_null and all(isinstance(v, int) and not isinstance(v, bool) for v in non_null):
+            try:
+                data[c] = pd.array(values, dtype="Int64") if len(non_null) < len(values) else pd.array(values, dtype="int64")
+                continue
+            except (OverflowError, TypeError, ValueError):
+                pass
+        if non_null and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in non_null):
+            data[c] = pd.array([float("nan") if v is None else float(v) for v in values], dtype="float64")
+            continue
+        data[c] = pd.Series(values, dtype=object)
+    return pd.DataFrame(data, columns=columns)
+
+
 def _restore_zero_padded_columns(df, content: bytes, csv_kwargs: dict, dtype_mapping):
     """Fixes the real reported null_value/type-inference bug: pandas' na_values-aware dtype
     inference can turn a zero-padded text column (e.g. '001') into a number once null_value
@@ -368,6 +455,16 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         default=False,
         description="JSON only: the file is JSON Lines (one JSON object per line, .jsonl/.ndjson) rather than a single JSON array. Use with file_format: json.",
     )
+    json_native_types: bool = Field(
+        default=False,
+        description="JSON only: keep JSON's own types instead of pandas.read_json's inference. A string stays a "
+                    "string ('001' stays '001', not 1); an integer stays an integer when other rows have null or "
+                    "lack the key (nullable Int64, not 2.0); a float stays a float. Nested objects are flattened "
+                    "into 'parent.child' columns (as pandas.json_normalize does) and lists are written as JSON "
+                    "text. With read_as_text, each value becomes the text JSON wrote for it (3 -> '3', not "
+                    "'3.0'; true -> 'true'). dtype_mapping is applied afterwards. Default False: "
+                    "pandas.read_json, as before.",
+    )
     sheet_name: Optional[Union[str, int]] = Field(
         default=None,
         description="Excel only: worksheet to read, by name ('Orders') or 0-based position (default: the first sheet).",
@@ -394,7 +491,7 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     read_as_text: bool = Field(
         default=False,
-        description="CSV/JSON: read every column as a plain string (pandas dtype=str, keep_default_na=False) so "
+        description="CSV/JSON/Excel: read every column as a plain string (pandas dtype=str, keep_default_na=False) so "
                     "numeric-looking values (e.g. zip codes, account numbers) and the literal text 'NA' survive "
                     "unchanged instead of being coerced to a number or to NaN. Overrides dtype_mapping when set. "
                     "null_value is still honored when this is true -- cells matching null_value become null; "
@@ -876,6 +973,13 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
                 if fmt == "parquet":
                     df = pd.read_parquet(BytesIO(content))
+                elif fmt == "json" and _self.json_native_types:
+                    df = _read_json_native(
+                        content, lines=_self.json_lines, encoding=_self.encoding,
+                        compression=_compression, as_text=_self.read_as_text,
+                    )
+                    if dtype_mapping and not _self.read_as_text:
+                        df = df.astype(dtype_mapping)
                 elif fmt == "json":
                     json_kwargs = {"orient": "records", "dtype": str if _self.read_as_text else dtype_mapping}
                     if _self.json_lines:
@@ -889,10 +993,14 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     excel_kwargs = {"sheet_name": 0 if _self.sheet_name is None else _self.sheet_name, "header": _self.header_row}
                     if _self.read_as_text:
                         excel_kwargs["dtype"] = str
+                        # As for CSV: pandas' default NA tokens ('NA', 'N/A', 'null', ...) stay text;
+                        # empty cells stay null; null_value (below) still becomes null.
+                        excel_kwargs["keep_default_na"] = False
+                        excel_kwargs["na_values"] = [""]
                     elif dtype_mapping:
                         excel_kwargs["dtype"] = dtype_mapping
                     if _self.null_value is not None:
-                        excel_kwargs["na_values"] = [_self.null_value]
+                        excel_kwargs["na_values"] = excel_kwargs.get("na_values", []) + [_self.null_value]
                     df = pd.read_excel(BytesIO(content), **excel_kwargs)
                 else:
                     csv_kwargs = {"delimiter": _self.csv_delimiter, "header": _self.header_row}

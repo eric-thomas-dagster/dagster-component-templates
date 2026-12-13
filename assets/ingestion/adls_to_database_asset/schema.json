@@ -422,7 +422,7 @@
     "read_as_text": {
       "type": "boolean",
       "label": "Read As Text",
-      "description": "CSV/JSON: read every column as a plain string (pandas dtype=str, keep_default_na=False) so numeric-looking values (e.g. zip codes, account numbers) and the literal text 'NA' survive unchanged instead of being coerced to a number or to NaN. Overrides dtype_mapping when set. null_value is ignored when this is true (nothing is treated as null -- everything is text).",
+      "description": "CSV/JSON/Excel: read every column as a plain string (pandas dtype=str, keep_default_na=False) so numeric-looking values (e.g. zip codes, account numbers) and the literal text 'NA' survive unchanged instead of being coerced to a number or to NaN. Overrides dtype_mapping when set. null_value is still honored when this is true -- cells matching null_value become null; every other cell (including pandas' own default NA tokens like 'NA') stays plain text.",
       "required": false,
       "default": false,
       "ui:widget": "checkbox"
@@ -485,6 +485,14 @@
       "description": "JSON only: the file is JSON Lines (one JSON object per line, .jsonl/.ndjson) rather than a single JSON array. Use with file_format: json.",
       "required": false,
       "default": false
+    },
+    "json_native_types": {
+      "type": "boolean",
+      "label": "Json Native Types",
+      "description": "JSON only: keep JSON's own types instead of pandas.read_json's inference. A string stays a string ('001' stays '001', not 1); an integer stays an integer when other rows have null or lack the key (nullable Int64, not 2.0); a float stays a float. Nested objects are flattened into 'parent.child' columns (as pandas.json_normalize does) and lists are written as JSON text. With read_as_text, each value becomes the text JSON wrote for it (3 -> '3', not '3.0'; true -> 'true'). dtype_mapping is applied afterwards. Default False: pandas.read_json, as before.",
+      "required": false,
+      "default": false,
+      "ui:widget": "checkbox"
     },
     "sheet_name": {
       "type": [

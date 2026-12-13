@@ -49,6 +49,8 @@ Precedence when more than one resolves: `azure_account_url_env_var` > `connectio
 
 - `json_lines: true` with `file_format: json` reads JSON Lines (one object per line, `.jsonl`/`.ndjson`) instead of one JSON array.
 - `file_format: excel` (or `auto` with a `.xlsx`/`.xls` blob) reads a workbook; `sheet_name` picks the worksheet by name or 0-based position (default: the first sheet). `header_row`, `read_as_text`, `null_value` and `dtype_mapping` apply. Needs `openpyxl` for `.xlsx`.
+  With `read_as_text`, Excel text such as `NA` or `null` stays text (`keep_default_na=False`, as for CSV); empty cells and `null_value` matches stay null.
+- `json_native_types: true` with `file_format: json` keeps JSON's own types instead of `pandas.read_json`'s guesses: `"001"` stays text (not `1`), an integer stays an integer when other rows have null or lack the key (not `2.0`), floats stay floats. Nested objects become `parent.child` columns (as `json_normalize` does), lists are written as JSON text. With `read_as_text`, each value is the text JSON wrote (`3` -> `'3'`, not `'3.0'`). Default `false`: `pandas.read_json`, as before.
 
 ## Reading text-heavy, oddly-encoded, or compressed files
 
@@ -127,7 +129,7 @@ Precedence when more than one resolves: `azure_account_url_env_var` > `connectio
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `if_exists` | `str` | `"append"` | fail, replace, or append |
-| `read_as_text` | `bool` | `false` | CSV/JSON: read every column as a plain string (pandas dtype=str, keep_default_na=False) so numeric-looking values (e.g. zip codes, account numbers) and the literal text 'NA' survive unchanged instead of being coerced to… _(full docs in schema.json + component README)_ |
+| `read_as_text` | `bool` | `false` | CSV/JSON/Excel: read every column as a plain string (pandas dtype=str, keep_default_na=False) so numeric-looking values (e.g. zip codes, account numbers) and the literal text 'NA' survive unchanged instead of being coerc… _(full docs in schema.json + component README)_ |
 
 ### Other
 
@@ -145,6 +147,7 @@ Precedence when more than one resolves: `azure_account_url_env_var` > `connectio
 | `schema_name` | `str` | — | Destination schema name |
 | `file_format` | `str` | `"auto"` | csv, json, parquet, excel, or auto (auto: .parquet -> parquet, .json -> json, .xlsx/.xls -> excel, anything else -> csv) |
 | `json_lines` | `bool` | `false` | JSON only: the file is JSON Lines (one JSON object per line, .jsonl/.ndjson) rather than a single JSON array. Use with file_format: json. |
+| `json_native_types` | `bool` | `false` | JSON only: keep JSON's own types instead of pandas.read_json's inference. A string stays a string ('001' stays '001', not 1); an integer stays an integer when other rows have null or lack the key (nullable Int64, not 2.0… _(full docs in schema.json + component README)_ |
 | `sheet_name` | `Union[str, int]` | — | Excel only: worksheet to read, by name ('Orders') or 0-based position (default: the first sheet). |
 | `csv_delimiter` | `str` | `","` | CSV delimiter |
 | `header_row` | `int` | `0` | CSV only: row number to use as column names (0-indexed, None for no header -- columns come out named 0, 1, 2, ...). Same field name/semantics as file_ingestion's header_row. |

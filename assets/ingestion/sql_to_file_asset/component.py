@@ -405,6 +405,84 @@ def _azure_extra_storage_options(uri: str, base: Optional[Dict[str, str]], *, sa
     return opts or None
 
 
+# Named line terminators: Dagster's YAML resolution turns a whitespace-only string ("\n", "\r\n")
+# into None before the component sees it, so defs.yaml needs a name (or escape text) that survives.
+_LINE_TERMINATOR_NAMES = {"lf": "\n", "crlf": "\r\n", "cr": "\r"}
+
+
+def _resolve_line_terminator(value: Optional[str]) -> Optional[str]:
+    """csv_line_terminator -> the characters pandas writes. Accepts 'lf' / 'crlf' / 'cr' (any case),
+    the escape text '\\n' / '\\r\\n' / '\\r' (as single-quoted YAML delivers it), or the real
+    characters (set from Python). None -> pandas' default (the OS line separator)."""
+    if value is None:
+        return None
+    named = _LINE_TERMINATOR_NAMES.get(value.strip().lower()) if value.strip() else None
+    if named is not None:
+        return named
+    if "\\" in value:
+        return value.replace("\\r", "\r").replace("\\n", "\n")
+    return value
+
+
+def _is_plain_int(v) -> bool:
+    if isinstance(v, bool):
+        return False
+    if isinstance(v, int):
+        return True
+    try:
+        import numpy as np
+        return isinstance(v, np.integer)
+    except ImportError:  # pragma: no cover
+        return False
+
+
+def _frame_with_nullable_ints(rows, columns):
+    """DataFrame from DB rows, as pd.read_sql builds it, except that a column whose non-null values
+    are all integers and that holds a NULL becomes pandas' nullable Int64 (5 stays 5, NULL stays
+    null) instead of float64 (5.0 / NaN)."""
+    import pandas as pd
+
+    rows = [tuple(r) for r in rows]
+    df = pd.DataFrame.from_records(rows, columns=columns, coerce_float=True)
+    for i in range(len(columns)):
+        values = [r[i] for r in rows]
+        non_null = [v for v in values if v is not None]
+        if non_null and len(non_null) < len(values) and all(_is_plain_int(v) for v in non_null):
+            try:
+                df.isetitem(i, pd.array([None if v is None else int(v) for v in values], dtype="Int64"))
+            except (OverflowError, TypeError, ValueError):
+                pass  # beyond int64: leave pandas' own inference
+    return df
+
+
+def _read_sql_nullable_ints(query: str, con, params: Optional[Dict[str, Any]] = None):
+    """Run query on a SQLAlchemy engine or a DBAPI connection and build the frame with
+    _frame_with_nullable_ints. Same statement handling as pd.read_sql: with params on an engine,
+    SQLAlchemy text() binds (':name'); without, the SQL goes to the driver as-is."""
+    if hasattr(con, "connect") and hasattr(con, "dialect"):  # SQLAlchemy engine
+        with con.connect() as conn:
+            if params:
+                from sqlalchemy import text
+                result = conn.execute(text(query), dict(params))
+            else:
+                result = conn.exec_driver_sql(query)
+            columns = list(result.keys())
+            return _frame_with_nullable_ints(result.fetchall(), columns)
+    cur = con.cursor()
+    try:
+        if params:
+            cur.execute(query, dict(params))
+        else:
+            cur.execute(query)
+        columns = [d[0] for d in (cur.description or [])]
+        return _frame_with_nullable_ints(cur.fetchall(), columns)
+    finally:
+        try:
+            cur.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def _apply_column_mapping(df, column_mapping: Optional[Dict[str, str]]):
     """ADF-style column mapping: {source_column: sink_column}. Only mapped columns are written, in
     the mapping's order. A source column missing from the result set is an error (not silently dropped)."""
@@ -432,7 +510,8 @@ def _write_dataframe(df, uri: str, fmt: str, *, compression: Optional[str] = Non
         raise ValueError(f"Unsupported sink_format: {fmt!r} (supported: csv, jsonl, json, parquet)")
 
 
-def _run_query(query: str, *, resource_key: Optional[str], database_url_env_var: Optional[str], context, query_params: Optional[Dict[str, Any]] = None):
+def _run_query(query: str, *, resource_key: Optional[str], database_url_env_var: Optional[str], context, query_params: Optional[Dict[str, Any]] = None,
+               nullable_integers: bool = False):
     """Same dispatch shape as data_masking's own `_ingest_warehouse_query`: a registered resource
     exposing .get_engine() (SQLAlchemy), .get_connection() (DBAPI), or .get_client() (vendor
     client -- BigQuery's .query(sql).to_dataframe(), Redshift's .execute_query(sql,
@@ -441,6 +520,8 @@ def _run_query(query: str, *, resource_key: Optional[str], database_url_env_var:
     import pandas as pd
 
     def _sa_read(engine):
+        if nullable_integers:
+            return _read_sql_nullable_ints(query, engine, query_params)
         # query_params -> SQLAlchemy text() with :name binds, regardless of the driver's paramstyle.
         if query_params:
             from sqlalchemy import text
@@ -454,6 +535,8 @@ def _run_query(query: str, *, resource_key: Optional[str], database_url_env_var:
             return _sa_read(resource.get_engine())
         if hasattr(resource, "get_connection"):
             with resource.get_connection() as conn:
+                if nullable_integers:
+                    return _read_sql_nullable_ints(query, conn, query_params)
                 # A raw DBAPI connection: params go to the driver as-is (its own paramstyle).
                 if query_params:
                     return pd.read_sql(query, conn, params=dict(query_params))
@@ -475,7 +558,11 @@ def _run_query(query: str, *, resource_key: Optional[str], database_url_env_var:
                     rows = client.execute_query(query, fetch_results=True, cursor_factory=RealDictCursor)
                 except ImportError:
                     rows = client.execute_query(query, fetch_results=True)
-                return pd.DataFrame([dict(r) for r in (rows or [])])
+                records = [dict(r) for r in (rows or [])]
+                if nullable_integers and records:
+                    columns = list(records[0].keys())
+                    return _frame_with_nullable_ints([tuple(r.get(c) for c in columns) for r in records], columns)
+                return pd.DataFrame(records)
             raise ValueError(
                 f"resource {resource_key!r}'s get_client() returned {type(client).__name__}, "
                 "which this component doesn't know how to query (no .query()/.to_dataframe() "
@@ -589,6 +676,16 @@ class SqlToFileAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "resources. Unset (default): the query runs unparameterized, exactly as before."
         ),
     )
+    nullable_integers: bool = Field(
+        default=False,
+        description=(
+            "Keep an integer column that holds NULLs as integers (pandas nullable Int64: CSV/JSON write "
+            "5, not 5.0; Parquet writes an int64 column) instead of pandas' float64. Applies to "
+            "database_url_env_var, .get_engine(), .get_connection() and Redshift-style .execute_query() "
+            "sources (BigQuery's to_dataframe() already returns Int64). Default False: pandas.read_sql's "
+            "own types, as before."
+        ),
+    )
     column_mapping: Optional[Dict[str, str]] = Field(
         default=None,
         description=(
@@ -603,7 +700,15 @@ class SqlToFileAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     csv_escapechar: Optional[str] = Field(default=None, description="sink_format 'csv' only: escape character (default none).")
     csv_header: bool = Field(default=True, description="sink_format 'csv' only: write the header row (default True).")
     csv_encoding: Optional[str] = Field(default=None, description="sink_format 'csv' only: file encoding, e.g. 'utf-8-sig', 'latin-1' (default utf-8).")
-    csv_line_terminator: Optional[str] = Field(default=None, description="sink_format 'csv' only: line terminator, e.g. '\\n' or '\\r\\n' (default: the OS line separator, pandas' default).")
+    csv_line_terminator: Optional[str] = Field(
+        default=None,
+        description=(
+            "sink_format 'csv' only: line terminator. In defs.yaml use 'lf' (\\n), 'crlf' (\\r\\n) or 'cr' "
+            "(\\r): a double-quoted \"\\n\" in YAML is whitespace, which Dagster drops before the component "
+            "sees it. The escape text '\\n' / '\\r\\n' (single-quoted YAML) also works. Unset (default): "
+            "the OS line separator, pandas' default."
+        ),
+    )
     csv_null_value: Optional[str] = Field(default=None, description="sink_format 'csv' only: text written for nulls, e.g. '\\N' (default empty string).")
     json_date_format: Optional[str] = Field(
         default=None,
@@ -754,7 +859,7 @@ class SqlToFileAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         if self.csv_encoding is not None:
             opts["encoding"] = self.csv_encoding
         if self.csv_line_terminator is not None:
-            opts["lineterminator"] = self.csv_line_terminator
+            opts["lineterminator"] = _resolve_line_terminator(self.csv_line_terminator)
         if self.csv_null_value is not None:
             opts["na_rep"] = self.csv_null_value
         return opts
@@ -840,7 +945,7 @@ class SqlToFileAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             df = _run_query(
                 component.query, resource_key=component.resource_key,
                 database_url_env_var=component.database_url_env_var, context=context,
-                query_params=component.query_params,
+                query_params=component.query_params, nullable_integers=component.nullable_integers,
             )
             df = _apply_column_mapping(df, component.column_mapping)
             sink_opts = _azure_storage_options(

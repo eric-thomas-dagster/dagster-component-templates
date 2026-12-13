@@ -274,6 +274,12 @@ class ToolField(dg.Model):
     help: Optional[str] = Field(default=None, description="Small text under the field.")
     placeholder: Optional[str] = Field(default=None, description="Placeholder text.")
     accept: Optional[str] = Field(default=None, description="file: file types the picker offers, e.g. .zip,.py,.json.")
+    show_when: Optional[Dict[str, List[str]]] = Field(default=None, description=
+        "Show this field only while each named select or checkbox field has one of the listed values, e.g. {tool: [airflow]} "
+        "(a checkbox's values are true and false). A hidden field is not sent and is not required; the host function drops "
+        "its value too.")
+    group: Optional[str] = Field(default=None, description="Put the field in a collapsed section with this title (e.g. Options), "
+                                                          "placed where the group's first field is. Fields keep their order inside it.")
 
 
 class ToolConfig(dg.Model):
@@ -995,6 +1001,18 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                 seen.add(f.name)
                 if f.type == "select" and not f.options:
                     raise ValueError(f"tool.fields: select {f.name!r} needs options")
+            by_name = {f.name: f for f in tl.fields}
+            for f in tl.fields:
+                for other, values in (f.show_when or {}).items():
+                    o = by_name.get(other)
+                    if o is None or other == f.name or o.type not in ("select", "checkbox"):
+                        raise ValueError(f"tool.fields: {f.name!r} show_when names {other!r}, which must be another select or checkbox field")
+                    allowed = {str(x).partition("|")[0] for x in o.options or []} if o.type == "select" else {"true", "false"}
+                    bad = [v for v in values if str(v) not in allowed]
+                    if not values or bad:
+                        raise ValueError(f"tool.fields: {f.name!r} show_when {other}: {bad or 'no values'} not among {sorted(allowed)}")
+                if f.show_when and f.type in ("file", "url"):
+                    raise ValueError(f"tool.fields: {f.name!r}: a file or url field is the run's input and is always shown")
             if sum(1 for f in tl.fields if f.type == "file") > 1 or sum(1 for f in tl.fields if f.type == "url") > 1:
                 raise ValueError("tool.fields: at most one file field and one url field (they are the run's input)")
             if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$", tl.usage_table):
@@ -1439,7 +1457,20 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                 opts.append({"value": v, "label": lab or v})
             fields.append({"name": f.name, "label": f.label or f.name.replace("_", " ").capitalize(), "type": f.type, "required": f.required,
                            "options": opts, "default": f.default or "", "help": f.help or "", "placeholder": f.placeholder or "",
-                           "accept": f.accept or ""})
+                           "accept": f.accept or "", "show_when": {k: [str(x) for x in v] for k, v in (f.show_when or {}).items()},
+                           "group": f.group or ""})
+        items: List[Dict[str, Any]] = []                   # the form's layout: runs of plain fields, and one block per group
+        groups: Dict[str, Dict[str, Any]] = {}
+        for fd in fields:
+            if fd["group"]:
+                if fd["group"] not in groups:
+                    groups[fd["group"]] = {"group": fd["group"], "fields": []}
+                    items.append(groups[fd["group"]])
+                groups[fd["group"]]["fields"].append(fd)
+            elif items and not items[-1]["group"]:
+                items[-1]["fields"].append(fd)
+            else:
+                items.append({"group": "", "fields": [fd]})
         types = {f.type for f in tl.fields}
         parts = []
         if "file" in types:
@@ -1448,7 +1479,7 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         if "secret" in types:
             parts.append("Credentials are encrypted in the request, never stored, and decrypted only inside the run.")
         note = tl.privacy_note or " ".join(parts)
-        return {"fields": fields, "submit_label": tl.submit_label, "result_label": tl.result_label, "max_upload_mb": tl.max_upload_mb,
+        return {"fields": fields, "items": items, "submit_label": tl.submit_label, "result_label": tl.result_label, "max_upload_mb": tl.max_upload_mb,
                 "timeout_minutes": tl.timeout_minutes, "privacy_note": note}
 
     def tool_files(self) -> Dict[str, str]:
@@ -1462,7 +1493,8 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                "asset_routes": {k: dg.AssetKey.from_user_string(v).path for k, v in (tl.asset_routes or {}).items()},
                "token_env_var": tl.token_env_var, "run_tags": tags, "run_url_base": tl.run_url_base,
                "fields": [{"name": f.name, "type": f.type, "required": f.required,
-                           "options": [str(o).partition("|")[0] for o in f.options or []]} for f in tl.fields],
+                           "options": [str(o).partition("|")[0] for o in f.options or []],
+                           "show_when": {k: [str(x) for x in v] for k, v in (f.show_when or {}).items()}} for f in tl.fields],
                "max_upload_bytes": int(tl.max_upload_mb * 1024 * 1024), "blob_token_env_var": tl.blob_token_env_var,
                "blob_prefix": tl.blob_prefix, "secret_key_env_var": tl.secret_key_env_var, "db_url_env_var": tl.db_url_env_var,
                "limits": ({"per_person": tl.daily_runs_per_person, "total": tl.daily_runs_total, "table": tl.usage_table.split(".")}
@@ -2054,7 +2086,8 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 .pbar{height:8px;border-radius:99px;background:var(--surface);border:1px solid var(--border);overflow:hidden;margin:10px 0 4px}.pbar>div{height:100%;width:0;background:var(--accent);transition:width .4s}.pbar[hidden]{display:none}
 .tf label{display:block;font-weight:600;font-size:14px;margin:0 0 6px}.tf .help{font-size:12.5px;color:var(--muted);margin-top:5px}
 .tf input[type=text],.tf input[type=url],.tf input[type=password],.tf select,.tf textarea{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--text);font:inherit}
-.tf textarea{min-height:90px;resize:vertical}.tf .req{color:#b91c1c;margin-left:3px}
+.tf textarea{min-height:90px;resize:vertical}.tf .req{color:#b91c1c;margin-left:3px}.tf[hidden],.tfgroup[hidden]{display:none}
+.tfgroup{border:1px solid var(--border);border-radius:12px;padding:10px 14px}.tfgroup>summary{cursor:pointer;font-weight:600;font-size:14px}.tfgroup .tfg{display:flex;flex-direction:column;gap:14px;margin-top:12px}
 .drop{border:2px dashed var(--border);border-radius:12px;padding:22px;text-align:center;color:var(--muted);cursor:pointer}.drop.over{border-color:var(--accent);color:var(--text)}.drop b{color:var(--text)}
 .toolnote{font-size:12.5px;color:var(--muted)}.toolerr{color:#b91c1c;font-size:14px}
 .runbox{margin-top:22px;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:20px}.runbox[hidden]{display:none}
@@ -2258,8 +2291,10 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
 <div class="toolwrap">
   <div class="page-head">{% if site.tagline %}<div class="eyebrow">{{ site.tagline }}</div>{% endif %}<h1>{{ page.title or site.title }}</h1>{% if intro %}<div class="lede">{{ intro|md }}</div>{% endif %}</div>
   <form class="toolform" id="toolform" novalidate>
-    {%- for f in tool.fields %}
-    <div class="tf">
+    {%- for it in tool["items"] %}
+    {%- if it.group %}<details class="tfgroup"><summary>{{ it.group }}</summary><div class="tfg">{% endif %}
+    {%- for f in it.fields %}
+    <div class="tf" id="tf_{{ f.name }}">
       {%- if f.type == "checkbox" %}
       <label><input type="checkbox" name="{{ f.name }}"{% if f.default %} checked{% endif %}> {{ f.label }}</label>
       {%- else %}
@@ -2277,6 +2312,8 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
       {%- endif %}
       {% if f.help %}<div class="help">{{ f.help|rich }}</div>{% endif %}
     </div>
+    {%- endfor %}
+    {%- if it.group %}</div></details>{% endif %}
     {%- endfor %}
     <div><button class="btn" type="submit" id="toolsubmit">{{ tool.submit_label }}</button> <span class="toolerr" id="toolerr" aria-live="polite"></span></div>
     <div class="toolnote">{{ tool.privacy_note|rich }}</div>
@@ -2395,6 +2432,21 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
   var box = document.getElementById("runbox"), state = document.getElementById("runstate"), logEl = document.getElementById("runlog");
   var report = document.getElementById("report"), actions = document.getElementById("runactions"), runtime = document.getElementById("runtime");
   var files = {};
+  function fieldValue(name) {
+    var el = form.elements[name]; if (!el) return "";
+    return el.type === "checkbox" ? (el.checked ? "true" : "false") : String(el.value);
+  }
+  function shown(f) {
+    var w = f.show_when || {};
+    return Object.keys(w).every(function (k) { return w[k].indexOf(fieldValue(k)) >= 0; });
+  }
+  function applyShow() {
+    cfg.fields.forEach(function (f) { var d = document.getElementById("tf_" + f.name); if (d) d.hidden = !shown(f); });
+    Array.prototype.forEach.call(form.querySelectorAll(".tfgroup"), function (g) {
+      g.hidden = !g.querySelector(".tf:not([hidden])");
+    });
+  }
+  form.addEventListener("change", applyShow); applyShow();
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]; }); }
   document.querySelectorAll("input[data-kind=file]").forEach(function (inp) {
     var drop = document.getElementById("drop_" + inp.name), label = drop.querySelector(".dropname");
@@ -2414,14 +2466,14 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
     e.preventDefault(); err.textContent = "";
     var values = {}, missing = [];
     cfg.fields.forEach(function (f) {
-      var el = form.elements[f.name]; if (!el || f.type === "file") return;
+      var el = form.elements[f.name]; if (!el || f.type === "file" || !shown(f)) return;
       values[f.name] = f.type === "checkbox" ? (el.checked ? "true" : "false") : el.value.trim();
     });
     var fileField = cfg.fields.filter(function (f) { return f.type === "file"; })[0], urlField = cfg.fields.filter(function (f) { return f.type === "url"; })[0];
     var file = fileField && files[fileField.name], url = urlField && values[urlField.name];
     var inputRequired = cfg.fields.some(function (f) { return (f.type === "file" || f.type === "url") && f.required; });
     if (inputRequired && !file && !url) missing.push(fileField && urlField ? "a file or a URL" : (fileField ? fileField.label : urlField.label));
-    cfg.fields.forEach(function (f) { if (f.required && f.type !== "file" && f.type !== "url" && !values[f.name]) missing.push(f.label); });
+    cfg.fields.forEach(function (f) { if (f.required && f.type !== "file" && f.type !== "url" && shown(f) && !values[f.name]) missing.push(f.label); });
     if (missing.length) { err.textContent = "Needed: " + missing.join(", "); return; }
     submit.disabled = true; submit.textContent = file ? "Uploading…" : "Starting…";
     var up = file ? call(api + "?op=upload", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Filename": file.name }, body: file }) : Promise.resolve({});
@@ -5572,9 +5624,12 @@ async function launch(req, owner) {
   const given = body.fields && typeof body.fields === "object" ? body.fields : {};
   const fields = {}, secrets = {};
   let input = "";
+  // A field with show_when counts only while the fields it names hold one of its values (as the page shows it).
+  const val = (name) => (given[name] == null ? "" : String(given[name]).trim());
+  const shown = (f) => Object.entries(f.show_when || {}).every(([k, vs]) => vs.includes(val(k)));
   for (const f of CFG.fields) {
     const v = given[f.name] == null ? "" : String(given[f.name]).slice(0, 20000).trim();
-    if (f.type === "file") continue;
+    if (f.type === "file" || !shown(f)) continue;
     if (f.type === "select" && v && !f.options.includes(v)) return [400, { error: `${f.name}: not one of the choices` }];
     if (f.type === "url" && v) {
       if (!/^https?:\/\/[^\s]+$/.test(v)) return [400, { error: `${f.name}: not an http(s) URL` }];
@@ -5593,7 +5648,7 @@ async function launch(req, owner) {
   const inputRequired = CFG.fields.some((f) => (f.type === "file" || f.type === "url") && f.required);
   if (hasInputField && inputRequired && !input) return [400, { error: "Add a file or a URL." }];
   for (const f of CFG.fields) {
-    if (f.required && f.type !== "file" && f.type !== "url" && !(fields[f.name] || secrets[f.name])) return [400, { error: `${f.name} is required` }];
+    if (f.required && f.type !== "file" && f.type !== "url" && shown(f) && !(fields[f.name] || secrets[f.name])) return [400, { error: `${f.name} is required` }];
   }
   if (CFG.limits) {
     const over = await require("./_limit.js").charge(req);

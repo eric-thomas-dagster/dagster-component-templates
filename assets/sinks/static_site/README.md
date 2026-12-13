@@ -464,6 +464,18 @@ attributes:
                SKILL_RUN_SECRET_KEY: SKILL_RUN_SECRET_KEY, DATABASE_URL: DATABASE_URL}
 ```
 
+**Fields for one choice only, in a collapsed section.** `show_when: {tool: [airflow]}` shows a field only while the
+`tool` select is `airflow` (several fields may be named; a checkbox's values are `true` and `false`). A hidden field is
+not sent, is not required, and the host function drops its value too. `group: Options` puts fields in a collapsed
+section with that title, where the group's first field is. A migration page can then offer each converter's own
+options, such as Airflow's mapping and catchup or RunMyJobs's chains, only for that tool:
+
+```yaml
+      - {name: airflow_major, label: Airflow version, type: select, default: "2", options: ["2", "3"], group: Options, show_when: {tool: [airflow]}}
+      - {name: catchup, label: catchup=True DAGs, type: select, default: defer, options: [defer, ignore, partitions], group: Options, show_when: {tool: [airflow]}}
+      - {name: chains, label: Chains as, type: select, default: task, options: ["task|One task per chain", "assets|One asset per step"], group: Options, show_when: {tool: [runmyjobs]}}
+```
+
 **The page knows nothing about the job.** Fields are plain values defined in the YAML, and each one reaches the run as
 `fields.<name>` (`SKILL_FIELD_<NAME>` in `skill_run`'s commands). The run's script decides what the values mean. With
 `route_field`, a select's value also picks **which asset** to launch from the fixed `asset_routes` map. That way each job

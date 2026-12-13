@@ -1,0 +1,18 @@
+type: dagster_community_components.HiveQueryAssetComponent
+attributes:
+  asset_name: hive_daily_rollup
+  host: hive.internal
+  port: 10000
+  database: analytics
+  auth: LDAP
+  username: etl
+  password_env_var: HIVE_PASSWORD
+  hql: |
+    INSERT OVERWRITE TABLE daily_rollup PARTITION (ds='${ds}')
+    SELECT user_id, count(*) AS events FROM events WHERE ds='${ds}' GROUP BY user_id;
+  params:
+    ds: "2026-12-12"
+  hiveconf:
+    hive.exec.dynamic.partition.mode: nonstrict
+  group_name: hive
+  description: "Daily user rollup in Hive (was a HiveOperator)."

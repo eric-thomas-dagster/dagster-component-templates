@@ -1,0 +1,4 @@
+dagster
+google-cloud-dataproc
+
+# register resources/dataproc_resource (DataprocResourceComponent) under resource_key in the same code location

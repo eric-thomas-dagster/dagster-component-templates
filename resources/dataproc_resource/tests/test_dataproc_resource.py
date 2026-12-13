@@ -380,3 +380,23 @@ def test_ephemeral_cluster_leaves_a_preexisting_cluster_unless_told(monkeypatch)
     with _resource().ephemeral_cluster("proj", "us-central1", "shared", keep_preexisting=False):
         pass
     assert _ops(cc) == ["delete_cluster"]
+
+
+def test_submit_job_spark_sql_with_query_file(monkeypatch):
+    client = FakeJobClient(["DONE"])
+    monkeypatch.setattr(mod.DataprocResource, "_job_client", lambda self, region: client)
+    result = _resource().submit_job_and_wait(
+        "proj", "us-central1", "my-cluster", "spark_sql",
+        job_config={"query_file_uri": "gs://b/q.sql", "script_variables": {"ds": "2026-12-12"}},
+        poll_interval_seconds=0.001,
+    )
+    assert result["job_status"] == "DONE"
+    submit_call = next(c for c in client.calls if c[0] == "submit_job")
+    assert submit_call[1]["job"]["spark_sql_job"] == {
+        "query_file_uri": "gs://b/q.sql", "script_variables": {"ds": "2026-12-12"}, "properties": {}, "jar_file_uris": [],
+    }
+
+
+def test_submit_job_spark_sql_requires_queries():
+    with pytest.raises(ValueError, match="spark_sql"):
+        _resource().submit_job_and_wait("proj", "us-central1", "my-cluster", "spark_sql", job_config={})

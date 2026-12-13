@@ -1,0 +1,4 @@
+dagster
+
+# needs a Spark install with `spark-submit` on PATH (or spark_home / spark_submit_binary set);
+# no Python package required.

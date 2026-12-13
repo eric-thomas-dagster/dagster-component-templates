@@ -1,0 +1,6 @@
+dagster
+pandas
+pyhive[hive]
+
+# driver: impyla instead of PyHive:
+#   pip install impyla

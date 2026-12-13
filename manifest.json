@@ -87786,6 +87786,225 @@
         "edw"
       ],
       "vendor": "Teradata"
+    },
+    {
+      "id": "dbt_command_asset",
+      "component_type": "dagster_community_components.DbtCommandAssetComponent",
+      "name": "dbt Command",
+      "category": "infrastructure",
+      "description": "Run one dbt command (build, run, test, seed, snapshot, run-operation, source freshness, ...) as a single Dagster asset: select, exclude, selector, vars, target, profiles_dir, project_dir, full_refresh, threads, extra args; dbt CLI subprocess or in-process dbtRunner; non-zero exit fails it; run_results.json / sources.json summarised into metadata. Airflow BashOperator running dbt.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/infrastructure/dbt_command_asset",
+      "tags": [
+        "infrastructure",
+        "dbt",
+        "transformation",
+        "cli"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/dbt_command_asset/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/dbt_command_asset/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/dbt_command_asset/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/dbt_command_asset/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/dbt_command_asset/requirements.txt",
+      "validation": {
+        "level": "unit",
+        "last_validated": "2026-12-12",
+        "evidence": "tests/ in the component dir: dg.materialize with subprocess.Popen faked (command line, cwd, env, run_results.json and sources.json summaries, stale artifact ignored, non-zero exit names failing nodes, run-operation args, dry_run) and a stub dbtRunner module."
+      },
+      "produces": [
+        "asset"
+      ],
+      "agent_hints": {
+        "when_to_use": "Run a dbt command as ONE asset (a BashOperator `dbt run/build/test ...` task, a dbt step in a migrated job), with select/exclude/vars/target.",
+        "not_for": "One Dagster asset per dbt model (use enriched_dbt_project); dbt Cloud jobs (use dbt_cloud_trigger_job); calling dbt from your own Python (use dbt_command_resource).",
+        "outputs": "dbt_command, exit_code, duration_seconds, dbt_log_tail, dbt_node_count, dbt_status_counts, dbt_elapsed_seconds, dbt_problems."
+      },
+      "keywords": [
+        "dbt",
+        "dbt build",
+        "dbt run",
+        "dbt test",
+        "dbt seed",
+        "dbt snapshot",
+        "run-operation",
+        "source freshness",
+        "bashoperator",
+        "airflow",
+        "transformation",
+        "infra"
+      ],
+      "icon": "si:dbt",
+      "vendor": "dbt Labs"
+    },
+    {
+      "id": "dataproc_job_asset",
+      "component_type": "dagster_community_components.DataprocJobAssetComponent",
+      "name": "Dataproc Job",
+      "category": "infrastructure",
+      "description": "Submit a Google Cloud Dataproc job (PySpark, Spark, Spark SQL, Hive, Pig) to an existing cluster or an ephemeral one (created and always deleted), or run a Dataproc Serverless batch, and wait for it, as a Dagster asset. Uses the DataprocResource registered under resource_key. Airflow DataprocSubmitJobOperator / DataprocCreateBatchOperator.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/infrastructure/dataproc_job_asset",
+      "tags": [
+        "infrastructure",
+        "gcp",
+        "dataproc",
+        "spark",
+        "hive"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "google-cloud-dataproc"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/dataproc_job_asset/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/dataproc_job_asset/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/dataproc_job_asset/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/dataproc_job_asset/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/dataproc_job_asset/requirements.txt",
+      "validation": {
+        "level": "unit",
+        "last_validated": "2026-12-12",
+        "evidence": "tests/ in the component dir: dg.materialize with a fake DataprocResource (pyspark job config, ephemeral cluster per-run name, serverless pyspark and spark_sql batch bodies with overrides, failure, dry_run, custom resource_key); generated job configs fed through the real resource's _build_job_body. No live GCP."
+      },
+      "produces": [
+        "asset"
+      ],
+      "agent_hints": {
+        "when_to_use": "Run a PySpark/Spark/Spark SQL/Hive/Pig job on Dataproc (cluster or ephemeral cluster) or a Dataproc Serverless batch as an asset; migrating DataprocSubmitJobOperator / DataprocCreateBatchOperator.",
+        "not_for": "Calling Dataproc from your own Python asset (use dataproc_resource directly); Spark outside GCP (use spark_submit_asset, spark_livy_batch_asset).",
+        "outputs": "mode, job_type, cluster_name / batch_id, job_id, job_status / state, driver_output_uri, cluster_action, console_url."
+      },
+      "keywords": [
+        "dataproc",
+        "gcp",
+        "google cloud",
+        "pyspark",
+        "spark",
+        "spark sql",
+        "hive",
+        "pig",
+        "serverless",
+        "batch",
+        "ephemeral cluster",
+        "airflow",
+        "infra"
+      ],
+      "icon": "si:googlecloud",
+      "vendor": "Google Cloud"
+    },
+    {
+      "id": "spark_submit_asset",
+      "component_type": "dagster_community_components.SparkSubmitAssetComponent",
+      "name": "Spark Submit",
+      "category": "infrastructure",
+      "description": "Run spark-submit as a Dagster asset: application, class, master (or master_env_var), deploy_mode, conf, packages, jars, py_files, files, archives, executor sizing, queue, Kerberos, application_args, env, spark_home; output streamed to the log; non-zero exit fails it. Airflow SparkSubmitOperator.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/infrastructure/spark_submit_asset",
+      "tags": [
+        "infrastructure",
+        "spark",
+        "yarn",
+        "cli"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/spark_submit_asset/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/spark_submit_asset/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/spark_submit_asset/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/spark_submit_asset/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/spark_submit_asset/requirements.txt",
+      "validation": {
+        "level": "unit",
+        "last_validated": "2026-12-12",
+        "evidence": "tests/ in the component dir: dg.materialize with subprocess.Popen faked (full command line incl. conf, packages, sizing and args order; env; master_env_var; spark_home; success_exit_codes; non-zero exit fails; secret conf masked; dry_run)."
+      },
+      "produces": [
+        "asset"
+      ],
+      "agent_hints": {
+        "when_to_use": "Run a Spark application with spark-submit (YARN, standalone, Kubernetes master, local) as an asset; migrating SparkSubmitOperator.",
+        "not_for": "Livy (use spark_livy_batch_asset); Dataproc (use dataproc_job_asset); Spark on Kubernetes via the operator (use spark_k8s_operator_asset); calling spark-submit from your own Python (use spark_submit_resource).",
+        "outputs": "spark_submit_command, master, exit_code, duration_seconds, spark_log_tail."
+      },
+      "keywords": [
+        "spark",
+        "spark-submit",
+        "pyspark",
+        "yarn",
+        "spark submit operator",
+        "airflow",
+        "apache spark",
+        "infra"
+      ],
+      "icon": "si:apachespark",
+      "vendor": "Apache Spark"
+    },
+    {
+      "id": "hive_query_asset",
+      "component_type": "dagster_community_components.HiveQueryAssetComponent",
+      "name": "Hive Query",
+      "category": "infrastructure",
+      "description": "Run HiveQL on HiveServer2 (PyHive or impyla) as a Dagster asset: hql or hql_file, ${param} / ${hivevar:} / ${hiveconf:} substitution, hiveconf session properties, NONE/NOSASL/LDAP/KERBEROS/CUSTOM auth with password_env_var, statements run in order; optional fetch of the last statement into a DataFrame. Airflow HiveOperator.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/infrastructure/hive_query_asset",
+      "tags": [
+        "infrastructure",
+        "hive",
+        "hadoop",
+        "sql"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pandas",
+          "pyhive[hive]"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/hive_query_asset/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/hive_query_asset/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/hive_query_asset/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/hive_query_asset/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/hive_query_asset/requirements.txt",
+      "validation": {
+        "level": "unit",
+        "last_validated": "2026-12-12",
+        "evidence": "tests/ in the component dir: dg.materialize against stub pyhive.hive and impala.dbapi modules (statement splitting with quotes/comments, params and hiveconf substitution, SET statements, LDAP and Kerberos connect args, fetch into a DataFrame, failing statement, dry_run, missing password env var)."
+      },
+      "produces": [
+        "asset"
+      ],
+      "agent_hints": {
+        "when_to_use": "Run HiveQL against HiveServer2 as an asset (INSERT OVERWRITE, ANALYZE, DDL), optionally fetching a result; migrating HiveOperator.",
+        "not_for": "Hive on Dataproc via the job API (use dataproc_job_asset with job_type hive); Spark SQL (use spark_submit_asset or dataproc_job_asset).",
+        "outputs": "host, statement_count, statements, duration_seconds; with fetch_results a DataFrame plus row_count, columns, preview."
+      },
+      "keywords": [
+        "hive",
+        "hiveql",
+        "hiveserver2",
+        "pyhive",
+        "impyla",
+        "hadoop",
+        "hive operator",
+        "airflow",
+        "sql",
+        "infra"
+      ],
+      "icon": "si:apachehive",
+      "vendor": "Apache Hive"
     }
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",

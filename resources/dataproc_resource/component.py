@@ -145,8 +145,23 @@ def _build_job_body(cluster_name: str, job_type: str, job_config: Dict[str, Any]
         else:
             type_job["query_list"] = {"queries": list(query_list)}
         job[f"{job_type}_job"] = type_job
+    elif job_type == "spark_sql":
+        query_file_uri = job_config.get("query_file_uri")
+        query_list = job_config.get("query_list")
+        if not query_file_uri and not query_list:
+            raise ValueError("job_type='spark_sql' requires query_file_uri or query_list.")
+        sql_job: Dict[str, Any] = {
+            "script_variables": job_config.get("script_variables") or {},
+            "properties": job_config.get("properties") or {},
+            "jar_file_uris": job_config.get("jar_file_uris") or [],
+        }
+        if query_file_uri:
+            sql_job["query_file_uri"] = query_file_uri
+        else:
+            sql_job["query_list"] = {"queries": list(query_list)}
+        job["spark_sql_job"] = sql_job
     else:
-        raise ValueError(f"job_type must be 'pyspark', 'spark', 'hive', or 'pig', got {job_type!r}")
+        raise ValueError(f"job_type must be 'pyspark', 'spark', 'spark_sql', 'hive', or 'pig', got {job_type!r}")
     return job
 
 
@@ -373,11 +388,11 @@ class DataprocResource(dg.ConfigurableResource):
         timeout_seconds: int = 3600,
         log=None,
     ) -> Dict[str, Any]:
-        """Submits a pyspark/spark/hive/pig job to `cluster_name` and polls to a terminal state.
+        """Submits a pyspark/spark/spark_sql/hive/pig job to `cluster_name` and polls to a terminal state.
 
         `job_config` accepts the same keys `_build_job_body` understands per
         job_type (main_python_file_uri/args/... for pyspark, main_jar_file_uri/
-        main_class/... for spark, query_file_uri/query_list/... for hive/pig,
+        main_class/... for spark, query_file_uri/query_list/... for spark_sql/hive/pig,
         plus shared jar_file_uris/file_uris/archive_uris/properties/labels).
 
         Returns {"job_id", "job_status", "driver_output_uri"} on success;

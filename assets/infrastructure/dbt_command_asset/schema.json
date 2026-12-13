@@ -1,0 +1,243 @@
+{
+  "component_type": "dagster_community_components.DbtCommandAssetComponent",
+  "description": "Run one dbt command (build, run, test, seed, snapshot, run-operation, source freshness, ...) with select/exclude/vars/target/full_refresh as a single Dagster asset; non-zero exit fails it; run_results.json summarised into metadata.",
+  "category": "infrastructure",
+  "icon": "si:dbt",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "MaterializeResult",
+      "description": "dbt_command, exit_code, dbt_log_tail, dbt_node_count, dbt_status_counts, dbt_elapsed_seconds, dbt_problems."
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Dagster asset key.",
+      "required": true
+    },
+    "command": {
+      "type": "string",
+      "label": "Command",
+      "description": "dbt subcommand: build, run, test, seed, snapshot, run-operation, 'source freshness', compile, 'docs generate', deps, ... Multi-word subcommands are written with a space.",
+      "required": false,
+      "default": "build"
+    },
+    "project_dir": {
+      "type": "string",
+      "label": "Project Dir",
+      "description": "Path to the dbt project (the folder with dbt_project.yml). Also the working directory.",
+      "required": true
+    },
+    "profiles_dir": {
+      "type": "string",
+      "label": "Profiles Dir",
+      "description": "Folder holding profiles.yml (dbt's default: the project folder, then ~/.dbt).",
+      "required": false
+    },
+    "target": {
+      "type": "string",
+      "label": "Target",
+      "description": "dbt target (profiles.yml output) to use, e.g. 'prod'.",
+      "required": false
+    },
+    "select": {
+      "type": "string",
+      "label": "Select",
+      "description": "--select: a node selection, e.g. 'tag:daily +orders' or a list of selectors.",
+      "required": false
+    },
+    "exclude": {
+      "type": "string",
+      "label": "Exclude",
+      "description": "--exclude: nodes to leave out, e.g. 'tag:slow' or a list.",
+      "required": false
+    },
+    "selector": {
+      "type": "string",
+      "label": "Selector",
+      "description": "--selector: a named selector from selectors.yml.",
+      "required": false
+    },
+    "vars": {
+      "type": "object",
+      "label": "Vars",
+      "description": "--vars: project variables as a mapping, passed as JSON.",
+      "required": false
+    },
+    "macro": {
+      "type": "string",
+      "label": "Macro",
+      "description": "For command 'run-operation': the macro name.",
+      "required": false
+    },
+    "macro_args": {
+      "type": "object",
+      "label": "Macro Args",
+      "description": "For command 'run-operation': the macro's --args as a mapping, passed as JSON.",
+      "required": false
+    },
+    "full_refresh": {
+      "type": "boolean",
+      "label": "Full Refresh",
+      "description": "Add --full-refresh (rebuild incremental models and seeds from scratch).",
+      "required": false,
+      "default": false
+    },
+    "fail_fast": {
+      "type": "boolean",
+      "label": "Fail Fast",
+      "description": "Add --fail-fast (stop at the first failure).",
+      "required": false,
+      "default": false
+    },
+    "threads": {
+      "type": "integer",
+      "label": "Threads",
+      "description": "--threads: number of concurrent dbt threads (default: the profile's).",
+      "required": false
+    },
+    "target_path": {
+      "type": "string",
+      "label": "Target Path",
+      "description": "--target-path: where dbt writes artifacts (default 'target' inside project_dir). run_results.json is read from here.",
+      "required": false
+    },
+    "extra_args": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Extra Args",
+      "description": "Extra CLI arguments appended as-is, e.g. ['--warn-error', '--no-partial-parse'].",
+      "required": false
+    },
+    "env": {
+      "type": "object",
+      "label": "Env",
+      "description": "Extra environment variables for dbt (e.g. DBT_ENV_SECRET_* names that profiles.yml reads with env_var()). Use Dagster env templating for secret values.",
+      "required": false
+    },
+    "dbt_executable": {
+      "type": "string",
+      "label": "Dbt Executable",
+      "description": "dbt executable (name on PATH or full path) for subprocess mode.",
+      "required": false,
+      "default": "dbt"
+    },
+    "use_dbt_runner": {
+      "type": "boolean",
+      "label": "Use Dbt Runner",
+      "description": "Run dbt in-process through dbt-core's dbtRunner instead of a subprocess (needs dbt-core and the adapter installed in the code location).",
+      "required": false,
+      "default": false
+    },
+    "parse_run_results": {
+      "type": "boolean",
+      "label": "Parse Run Results",
+      "description": "Summarise target/run_results.json (or sources.json for 'source freshness') into metadata.",
+      "required": false,
+      "default": true
+    },
+    "log_tail_lines": {
+      "type": "integer",
+      "label": "Log Tail Lines",
+      "description": "How many trailing output lines to keep in the dbt_log_tail metadata (and in the failure message).",
+      "required": false,
+      "default": 200
+    },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "Log and record the dbt command without running it.",
+      "required": false,
+      "default": false
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Dagster asset group name.",
+      "required": false,
+      "default": "dbt"
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false
+    },
+    "deps": {
+      "description": "Lineage-only upstream asset keys (no data passed at runtime).",
+      "items": {
+        "type": "string"
+      },
+      "label": "Deps",
+      "required": false,
+      "type": "array"
+    },
+    "owners": {
+      "description": "Asset owners — team names (team:analytics) or email addresses.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Owners",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    },
+    "asset_tags": {
+      "description": "Key-value tags applied to the asset in the Dagster catalog, e.g. {\"domain\": \"finance\"}.",
+      "label": "Asset Tags",
+      "required": false,
+      "type": "object",
+      "ui:widget": "key-value"
+    },
+    "kinds": {
+      "description": "Asset kinds shown in the Dagster catalog (e.g. snowflake, python). Auto-inferred from component name if empty.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Kinds",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    },
+    "retry_policy_max_retries": {
+      "description": "Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc.",
+      "label": "Retry Policy Max Retries",
+      "required": false,
+      "type": "integer"
+    },
+    "retry_policy_delay_seconds": {
+      "description": "Seconds between retries (default 1).",
+      "label": "Retry Policy Delay Seconds",
+      "required": false,
+      "type": "integer"
+    },
+    "retry_policy_backoff": {
+      "default": "fixed",
+      "description": "Backoff strategy: 'linear' or 'exponential'.",
+      "enum": [
+        "exponential",
+        "linear",
+        "fixed"
+      ],
+      "label": "Retry Policy Backoff",
+      "required": false,
+      "type": "string",
+      "ui:widget": "select"
+    },
+    "pool": {
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool (slots configured at the deployment level).",
+      "required": false
+    },
+    "timeout_seconds": {
+      "type": "number",
+      "label": "Timeout Seconds",
+      "description": "Kill the dbt process and fail the asset after this many seconds (subprocess mode).",
+      "required": false
+    }
+  }
+}

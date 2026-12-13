@@ -9,6 +9,10 @@ Sibling to [`snowflake_sql_asset`](https://dagster-component-ui.vercel.app/c/sno
 the real COPY INTO grammar (`FILES`/`PATTERN`/`FILE_FORMAT`/copy options) as typed fields instead
 of a hand-written SQL string.
 
+## External locations (no named stage)
+
+Set `from_url` instead of `stage` to load straight from cloud storage: `FROM 's3://bucket/path/'` (or `gcs://`, `azure://<account>.blob.core.windows.net/<container>/`). Authorize it with `storage_integration` (recommended) or credential env vars: `aws_key_id_env_var` + `aws_secret_key_env_var` (+ `aws_token_env_var`), or `azure_sas_token_env_var`. `encryption` renders `ENCRYPTION = (...)`. `stage_path` is appended to the URL. Credential values are masked (`'***'`) in the logged SQL and the `copy_sql` metadata.
+
 ## Concurrency, retries, and timeouts
 
 - `pool: <name>` — Dagster's native named concurrency pool (Airflow's `pool`, e.g. warehouse concurrency limits), sharing a fixed number of slots across every asset/op using the same pool name. The slot count is configured at the deployment level (`dagster.yaml`'s `concurrency: pools:`, or the Dagster+ UI).
@@ -69,7 +73,7 @@ of a hand-written SQL string.
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient connection failures, warehouse resume delays, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -83,6 +87,13 @@ of a hand-written SQL string.
 |---|---|---|---|
 | `loads` | `List[Dict[str, Any]]` | — | One component instance, N COPY INTO assets: a list of per-table overrides, each applied on top of this instance's own field values (connection fields, group_name, kinds, etc. are shared defaults unless an entry overrides… _(full docs in schema.json + component README)_ |
 | `stage` | `str` | — | Stage to copy from, e.g. 'my_stage', '@my_stage', or '@~' for the user stage. The leading '@' is added automatically if omitted. Required unless `loads:` is set. |
+| `from_url` | `str` | — | Load from an external location instead of a named stage: an s3://bucket/path/, gcs://bucket/path/ or azure://<account>.blob.core.windows.net/<container>/path/ URL, rendered as FROM '<url>'. Authorize it with storage_inte… _(full docs in schema.json + component README)_ |
+| `storage_integration` | `str` | — | Storage integration for from_url, rendered as STORAGE_INTEGRATION = <name> (the recommended way). |
+| `aws_key_id_env_var` | `str` | — | Env var with an AWS access key id for an s3:// from_url (CREDENTIALS = (AWS_KEY_ID ...)). |
+| `aws_secret_key_env_var` | `str` | — | Env var with the AWS secret access key, with aws_key_id_env_var. |
+| `aws_token_env_var` | `str` | — | Env var with an AWS session token (temporary credentials), with the key id/secret. |
+| `azure_sas_token_env_var` | `str` | — | Env var with an Azure SAS token for an azure:// from_url (CREDENTIALS = (AZURE_SAS_TOKEN ...)). |
+| `encryption` | `Dict[str, Any]` | — | Encryption options for from_url, e.g. {TYPE: AWS_SSE_KMS, KMS_KEY_ID: '...'}, rendered as ENCRYPTION = (...). |
 | `stage_path` | `str` | — | Subpath/prefix within the stage to copy from, e.g. '2026/01/'. Supports {partition_key} substitution when a partitions_def is configured. |
 | `replace_partition_column` | `str` | — | When set (and a partitions_def is configured), runs `DELETE FROM <table> WHERE <replace_partition_column> = '<partition_key>'` before the COPY INTO, so re-running a partition is idempotent instead of appending duplicate… _(full docs in schema.json + component README)_ |
 | `dynamic_partition_name` | `str` | — | Required for partition_type='dynamic'. |

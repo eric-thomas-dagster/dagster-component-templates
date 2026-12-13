@@ -279,10 +279,10 @@ class _PartitionKeyContext:
 
 
 def _path_is_partition_templated(path):
-    """True when path has a {placeholder} other than {run_id} / ${ENV_VAR}."""
+    """True when path has a {placeholder} other than {run_id} / {row.<column>} / ${ENV_VAR}."""
     import re
 
-    return bool(re.search(r"(?<!\$)\{(?!run_id\})", path or ""))
+    return bool(re.search(r"(?<!\$)\{(?!run_id\}|row\.)", path or ""))
 
 
 def _write_each_partition_key(context, upstream, write_one, can_split_rows):
@@ -321,6 +321,10 @@ class DataframeToS3Component(Component, Model, Resolvable):
     asset_name: str = Field(description="Output Dagster asset name")
     upstream_asset_key: Union[str, List[str]] = Field(description="Upstream asset key providing a DataFrame")
     bucket_env_var: str = Field(default="S3_BUCKET", description="Env var containing the S3 bucket name", json_schema_extra={"ui:widget": "env_var"})
+    bucket: Optional[str] = Field(
+        default=None,
+        description="S3 bucket name written literally (not a secret). When set it is used instead of bucket_env_var.",
+    )
     key: str = Field(
         description=(
             "S3 object key / path within bucket, e.g. "
@@ -331,7 +335,11 @@ class DataframeToS3Component(Component, Model, Resolvable):
             "axis name as `{<dim>}` (e.g. `{date}`, `{customer}`). If "
             "`key` contains no placeholders the path is written literally. "
             "Can be combined with `partition_cols` to nest pyarrow Hive "
-            "partitions inside a per-run folder."
+            "partitions inside a per-run folder. Per-row prefixes: "
+            "`{row.<column>}` (e.g. `out/{row.region}/data.csv`) splits the "
+            "rows by that column's value and writes one object per value "
+            "(any format; partition_cols is the parquet-only Hive-style "
+            "alternative)."
         )
     )
     format: str = Field(default="parquet", description="Output format: 'parquet', 'csv', or 'json'")
@@ -546,6 +554,7 @@ class DataframeToS3Component(Component, Model, Resolvable):
         preview_rows = self.preview_rows
         upstream_asset_key = self.upstream_asset_key
         bucket_env_var = self.bucket_env_var
+        bucket_literal = self.bucket
         key = self.key
         format = self.format
         aws_access_key_env_var = self.aws_access_key_env_var
@@ -687,7 +696,7 @@ class DataframeToS3Component(Component, Model, Resolvable):
                     "boto3 and s3fs required: pip install boto3 s3fs"
                 )
 
-            bucket = _require_env(bucket_env_var)
+            bucket = bucket_literal or _require_env(bucket_env_var)
             # Opt-in placeholder interpolation: behavior is byte-for-byte
             # identical to `f"s3://{bucket}/{key}"` if `key` contains none
             # of the placeholders. Layered on top of `partition_cols=` —
@@ -705,6 +714,12 @@ class DataframeToS3Component(Component, Model, Resolvable):
                     _interp_key = _interp_key.replace("{partition_key}", str(_pk))
             _interp_key = _interp_key.replace("{run_id}", context.run.run_id)
             s3_path = f"s3://{bucket}/{_interp_key}"
+            import re as _re
+            _row_cols = list(dict.fromkeys(_re.findall(r"\{row\.([^}]+)\}", _interp_key)))
+            _missing_row_cols = [c for c in _row_cols if c not in upstream.columns]
+            if _missing_row_cols:
+                raise ValueError(f"dataframe_to_s3: key placeholders {['{row.' + c + '}' for c in _missing_row_cols]} "
+                                 f"name columns the DataFrame doesn't have.")
 
             storage_options: dict = {}
             if aws_access_key_env_var:
@@ -715,36 +730,53 @@ class DataframeToS3Component(Component, Model, Resolvable):
             if aws_region:
                 storage_options["client_kwargs"] = {"region_name": aws_region}
 
-            if format == "parquet":
-                upstream.to_parquet(
-                    s3_path,
-                    compression=compression or "snappy",
-                    partition_cols=partition_cols,
-                    storage_options=storage_options or None,
-                )
-            elif format == "csv":
-                upstream.to_csv(
-                    s3_path,
-                    index=False,
-                    compression=compression,
-                    storage_options=storage_options or None,
-                )
-            elif format == "json":
-                upstream.to_json(
-                    s3_path,
-                    orient="records",
-                    lines=True,
-                    storage_options=storage_options or None,
-                )
-            else:
-                raise ValueError(f"Unsupported format '{format}'. Must be 'parquet', 'csv', or 'json'.")
+            def _write(frame, path):
+                if format == "parquet":
+                    frame.to_parquet(
+                        path,
+                        compression=compression or "snappy",
+                        partition_cols=partition_cols,
+                        storage_options=storage_options or None,
+                    )
+                elif format == "csv":
+                    frame.to_csv(
+                        path,
+                        index=False,
+                        compression=compression,
+                        storage_options=storage_options or None,
+                    )
+                elif format == "json":
+                    frame.to_json(
+                        path,
+                        orient="records",
+                        lines=True,
+                        storage_options=storage_options or None,
+                    )
+                else:
+                    raise ValueError(f"Unsupported format '{format}'. Must be 'parquet', 'csv', or 'json'.")
 
-            context.log.info(f"Wrote {len(upstream)} rows to {s3_path} as {format}")
+            _paths = []
+            if _row_cols:
+                for _vals, _group in upstream.groupby(_row_cols, dropna=False, sort=True):
+                    _vals = _vals if isinstance(_vals, tuple) else (_vals,)
+                    _k = _interp_key
+                    for _c, _v in zip(_row_cols, _vals):
+                        _k = _k.replace("{row." + _c + "}", "" if pd.isna(_v) else str(_v))
+                    _p = f"s3://{bucket}/{_k}"
+                    _write(_group, _p)
+                    _paths.append(_p)
+                s3_path = _paths[0] if _paths else s3_path
+            else:
+                _write(upstream, s3_path)
+                _paths.append(s3_path)
+
+            context.log.info(f"Wrote {len(upstream)} rows to {len(_paths)} object(s) ({s3_path}) as {format}")
             return MaterializeResult(
                 metadata={
                     "row_count": MetadataValue.int(len(upstream)),
                     "column_count": MetadataValue.int(len(upstream.columns)),
                     "s3_path": MetadataValue.text(s3_path),
+                    **({"s3_paths": MetadataValue.json(_paths)} if _row_cols else {}),
                     "format": MetadataValue.text(format),
                 
                     "dagster/row_count": MetadataValue.int(len(upstream)),

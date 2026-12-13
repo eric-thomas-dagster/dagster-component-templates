@@ -3442,6 +3442,10 @@
               "type": "boolean"
             },
             {
+              "const": "auto",
+              "type": "string"
+            },
+            {
               "type": "string"
             }
           ],
@@ -91642,20 +91646,9 @@
           "title": "Sink Encoding"
         },
         "sink_file_naming": {
-          "anyOf": [
-            {
-              "enum": [
-                "sink_format_extension",
-                "source_name"
-              ],
-              "type": "string"
-            },
-            {
-              "type": "string"
-            }
-          ],
           "default": "sink_format_extension",
-          "title": "Sink File Naming"
+          "title": "Sink File Naming",
+          "type": "string"
         },
         "sink_format": {
           "anyOf": [
@@ -478583,6 +478576,18 @@
           "default": null,
           "title": "Description"
         },
+        "dry_run": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Dry Run"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -478873,6 +478878,21 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "request_interval_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Request Interval Seconds"
+        },
         "response_path": {
           "anyOf": [
             {
@@ -479014,7 +479034,9 @@
         "column_map",
         "endpoints",
         "sinks",
-        "pagination"
+        "pagination",
+        "request_interval_seconds",
+        "dry_run"
       ],
       "x-app-managed": true
     },
@@ -549785,6 +549807,30 @@
           "default": null,
           "title": "Json Date Format"
         },
+        "json_escape_slashes": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Json Escape Slashes"
+        },
+        "json_force_ascii": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Json Force Ascii"
+        },
         "kinds": {
           "anyOf": [
             {
@@ -549934,6 +549980,18 @@
           ],
           "default": null,
           "title": "Pool"
+        },
+        "preserve_decimals": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Preserve Decimals"
         },
         "query": {
           "description": "SQL query. Result set becomes the output file's rows.",
@@ -550138,6 +550196,9 @@
         "csv_line_terminator",
         "csv_null_value",
         "json_date_format",
+        "json_force_ascii",
+        "json_escape_slashes",
+        "preserve_decimals",
         "dry_run",
         "run_window",
         "run_window_exclude_dates",

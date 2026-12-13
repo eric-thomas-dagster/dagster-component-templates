@@ -222,24 +222,29 @@ def _with_basic_auth(headers: Dict[str, str], username_env_var: str, password_en
     return out
 
 
-def _submit_batch(
-    livy_url: str, file: str, class_name: Optional[str], args: Optional[List[str]],
+def _build_batch_body(
+    file: str, class_name: Optional[str], args: Optional[List[str]],
     jars: Optional[List[str]], py_files: Optional[List[str]], files: Optional[List[str]], archives: Optional[List[str]],
     driver_memory: Optional[str], driver_cores: Optional[int], executor_memory: Optional[str],
     executor_cores: Optional[int], num_executors: Optional[int], queue: Optional[str], name: Optional[str],
-    spark_conf: Optional[Dict[str, str]], headers: Dict[str, str], request_timeout_seconds: int,
-) -> int:
-    import requests
-
+    spark_conf: Optional[Dict[str, str]], proxy_user: Optional[str] = None,
+) -> Dict[str, Any]:
+    """The POST /batches request body (Livy field names); unset fields are left out."""
     body: Dict[str, Any] = {"file": file}
     for k, v in (
         ("className", class_name), ("args", args), ("jars", jars), ("pyFiles", py_files),
         ("files", files), ("archives", archives), ("driverMemory", driver_memory),
         ("driverCores", driver_cores), ("executorMemory", executor_memory), ("executorCores", executor_cores),
         ("numExecutors", num_executors), ("queue", queue), ("name", name), ("conf", spark_conf),
+        ("proxyUser", proxy_user),
     ):
         if v is not None:
             body[k] = v
+    return body
+
+
+def _submit_batch(livy_url: str, body: Dict[str, Any], headers: Dict[str, str], request_timeout_seconds: int) -> int:
+    import requests
 
     resp = requests.post(f"{livy_url}/batches", json=body, headers=headers, timeout=request_timeout_seconds)
     if resp.status_code >= 400:
@@ -312,6 +317,7 @@ class SparkLivyBatchAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     executor_cores: Optional[int] = Field(default=None, description="Number of cores per executor.")
     num_executors: Optional[int] = Field(default=None, description="Number of executors to launch.")
     queue: Optional[str] = Field(default=None, description="YARN queue to submit to.")
+    proxy_user: Optional[str] = Field(default=None, description="User to impersonate when running the batch (Livy `proxyUser`; needs livy.impersonation.enabled on the server). Unset = the batch runs as the Livy server's user.")
     batch_name: Optional[str] = Field(default=None, description="A name for the Livy batch. Defaults to the asset name.")
     spark_conf: Optional[Dict[str, str]] = Field(default=None, description="Extra Spark configuration, e.g. {'spark.executor.memoryOverhead': '512m'}.")
     request_headers: Optional[Dict[str, str]] = Field(default=None, description="Extra HTTP headers for every request, e.g. an Authorization header if Livy sits behind an authenticating proxy.")
@@ -322,6 +328,7 @@ class SparkLivyBatchAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     timeout_seconds: int = Field(default=1800, ge=1, description="Max time to wait for the batch to reach a terminal state.")
     request_timeout_seconds: int = Field(default=60, ge=1, description="HTTP request timeout.")
     fail_on_batch_failure: bool = Field(default=True, description="Raise if the batch ends dead/killed/error. False materializes anyway with the state in metadata.")
+    dry_run: bool = Field(default=False, description="Build and log the POST /batches request body (recorded as metadata `request_body`) without contacting Livy: no submission, no polling, no credentials read. Accepts true/false strings; an empty string (an unset env var in `dry_run: \"{{ env.ADF_DRY_RUN }}\"`) means false.")
 
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name.")
     description: Optional[str] = Field(default=None, description="Asset description.")
@@ -372,7 +379,11 @@ class SparkLivyBatchAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
-        return coerce_field_shapes(data, lists=("owners", "kinds", "deps", "args", "jars", "py_files", "files", "archives"), csv=("partition_values",), tags=("asset_tags",))
+        data = coerce_field_shapes(data, lists=("owners", "kinds", "deps", "args", "jars", "py_files", "files", "archives"), csv=("partition_values",), tags=("asset_tags",))
+        # `dry_run: "{{ env.X }}"` with X unset renders as "": treat that as false.
+        if isinstance(data, dict) and isinstance(data.get("dry_run"), str) and not data["dry_run"].strip():
+            data = {**data, "dry_run": False}
+        return data
 
     @model_validator(mode="after")
     def _basic_auth_pair(self):
@@ -432,16 +443,25 @@ class SparkLivyBatchAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         )
         def _spark_livy_batch_asset(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
             self = _self
+            body = _build_batch_body(
+                self.file, self.class_name, self.args, self.jars, self.py_files,
+                self.files, self.archives, self.driver_memory, self.driver_cores, self.executor_memory,
+                self.executor_cores, self.num_executors, self.queue, self.batch_name or self.asset_name,
+                self.spark_conf, self.proxy_user,
+            )
+            if self.dry_run:
+                context.log.info(f"[dry_run] spark_livy_batch_asset: would POST {self.livy_url}/batches with {body}")
+                return dg.MaterializeResult(metadata={
+                    "dry_run": dg.MetadataValue.bool(True),
+                    "livy_url": dg.MetadataValue.text(self.livy_url),
+                    "request_body": dg.MetadataValue.json(body),
+                })
+
             headers = dict(self.request_headers or {})
             if self.auth_username_env_var:
                 headers = _with_basic_auth(headers, self.auth_username_env_var, self.auth_password_env_var)
 
-            batch_id = _submit_batch(
-                self.livy_url, self.file, self.class_name, self.args, self.jars, self.py_files,
-                self.files, self.archives, self.driver_memory, self.driver_cores, self.executor_memory,
-                self.executor_cores, self.num_executors, self.queue, self.batch_name or self.asset_name,
-                self.spark_conf, headers, self.request_timeout_seconds,
-            )
+            batch_id = _submit_batch(self.livy_url, body, headers, self.request_timeout_seconds)
             context.log.info(f"spark_livy_batch_asset: submitted batch_id={batch_id}")
 
             state = _poll_until_terminal(
@@ -462,6 +482,8 @@ class SparkLivyBatchAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 "state": dg.MetadataValue.text(state),
                 "livy_url": dg.MetadataValue.text(self.livy_url),
             }
+            if self.proxy_user:
+                metadata["proxy_user"] = dg.MetadataValue.text(self.proxy_user)
             if detail.get("appId"):
                 metadata["app_id"] = dg.MetadataValue.text(detail["appId"])
 

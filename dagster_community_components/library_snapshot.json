@@ -539919,6 +539919,18 @@
           "default": null,
           "title": "Driver Memory"
         },
+        "dry_run": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Dry Run"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -540229,6 +540241,18 @@
           "gt": 0.0,
           "title": "Poll Interval Seconds"
         },
+        "proxy_user": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Proxy User"
+        },
         "py_files": {
           "anyOf": [
             {
@@ -540389,6 +540413,7 @@
         "executor_cores",
         "num_executors",
         "queue",
+        "proxy_user",
         "batch_name",
         "spark_conf",
         "request_headers",
@@ -540398,6 +540423,7 @@
         "timeout_seconds",
         "request_timeout_seconds",
         "fail_on_batch_failure",
+        "dry_run",
         "group_name",
         "description",
         "owners",

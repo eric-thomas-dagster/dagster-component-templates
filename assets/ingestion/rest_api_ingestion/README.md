@@ -228,7 +228,8 @@ as given (the first page's `params` are not re-sent in the next-URL modes).
 
 A `kind: file` sink writes the combined batch to a local path or fsspec URL
 (`{partition_key}` is substituted). `format` is jsonl, json, csv or parquet (default from
-the extension, else jsonl); `if_exists: replace` (default) or `append` (jsonl/csv).
+the extension, else jsonl); `if_exists: replace` (default) or `append` (jsonl/csv). Add
+`as_received: true` to skip the DataFrame (see below).
 
 ```yaml
 type: dagster_community_components.RestApiIngestionComponent
@@ -243,6 +244,58 @@ attributes:
       path: s3://landing/orders/{partition_key}.jsonl
       format: jsonl
 ```
+
+### ADF-style pagination rules
+
+`pagination.rules` takes Azure Data Factory's REST `paginationRules` as written, so a
+migrated copy activity keeps its rules verbatim. Combine it only with `stop_on_empty`
+(default true) and `max_pages` (default 1000).
+
+| Rule key | Sets on the next request |
+|---|---|
+| `AbsoluteUrl` | The whole next URL (relative resolves against the current one; the first page's params are not re-sent) |
+| `QueryParameters.<name>` / `QueryParameters['<name>']` | A query parameter |
+| `Headers.<name>` / `Headers['<name>']` | A request header |
+| `{placeholder}` | `{placeholder}` in `api_url`, `params` values or `body` (a string that is exactly `{name}` takes the typed value) |
+| `EndCondition:<$.path>` / `EndCondition:Headers.<name>` | Stop after this response when the condition holds: `Empty`, `NonEmpty`, `Exist`, `NonExist`, `Const:<value>` |
+| `MaxRequestNumber` | Maximum number of requests in total |
+| `SupportRFC5988` | `true`: follow the `Link: <...>; rel="next"` header when no `AbsoluteUrl` rule is set |
+
+Values: `RANGE:start:end:step` (end inclusive; leave end empty, e.g. `RANGE:0::100`, and add an
+`EndCondition` or `MaxRequestNumber`), `$.json.path` (read from the response body), or
+`Headers.<name>` (read from the response headers). A body or header value that is missing or
+empty ends pagination. One `RANGE` rule per component.
+
+```yaml
+attributes:
+  asset_name: tickets
+  api_url: https://api.example.com/tickets
+  params: {limit: "100"}
+  json_path: data
+  pagination:
+    rules:
+      QueryParameters.offset: "RANGE:0::100"
+      EndCondition:$.hasMore: "Const:false"
+      MaxRequestNumber: "500"
+  sinks:
+    - kind: file
+      path: s3://landing/tickets.jsonl
+      as_received: true       # objects as returned: no null-filled keys, ints stay ints
+```
+
+Other shapes: `AbsoluteUrl: $.links.next` with `EndCondition:$.links.next: NonExist`;
+`Headers.X-Page-Token: Headers.X-Next-Token` (token from a response header sent back as a
+request header); `"{page}": "RANGE:1::1"` with `api_url: .../items/{page}` and
+`EndCondition:$.data: Empty`.
+
+### File sink: objects as received
+
+By default a `kind: file` sink writes the batch through a DataFrame, which adds every key
+to every row (missing ones as null) and turns an integer column with gaps into floats
+(`2.0`). `as_received: true` (or `records`) writes the records exactly as the API returned
+them instead; `as_received: responses` writes each whole response body (one per page).
+Formats: `jsonl` (default; one object per line, `if_exists: append` allowed) or `json`
+(one array). Works with every `output_format` except text/html.
 
 ### With Caching
 

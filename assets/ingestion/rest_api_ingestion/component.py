@@ -422,6 +422,7 @@ class RestApiIngestionComponent(Component, Model, Resolvable):
             "the extension, else jsonl), `if_exists: replace|append` (default "
             "`replace`; append for jsonl/csv), `header` (csv, default true). "
             "With output_format=json only `kind: file` sinks run."
+            " `as_received: true` (or `records`) on a `kind: file` sink writes the records exactly as the API returned them, without a DataFrame: missing keys stay missing and integers stay integers (taken after json_path / response_path / column_map, every page). `as_received: responses` writes each whole response body instead. as_received writes jsonl (one object per line, the default) or json (one array)."
         ),
     )
 
@@ -445,6 +446,7 @@ class RestApiIngestionComponent(Component, Model, Resolvable):
             "true: a page with no records stops), `max_pages` (default 1000). "
             "Records per page are taken after `json_path` / `response_path` / "
             "`column_map`. Not supported with output_format text/html."
+            " ADF-style: `rules: {...}` takes Azure Data Factory REST paginationRules as written (set alone, or with stop_on_empty / max_pages). Keys: `AbsoluteUrl`, `QueryParameters.<name>` (or `QueryParameters['<name>']`), `Headers.<name>`, `{placeholder}` (in api_url, params, body), `EndCondition:<$.path | Headers.name>`, `MaxRequestNumber`, `SupportRFC5988`. Values: `RANGE:start:end:step` (end may be empty: then an EndCondition or MaxRequestNumber is required; end inclusive), `$.json.path` from the response body, or `Headers.<name>` from the response headers (a missing/empty value ends pagination). EndCondition values: `Empty`, `NonEmpty`, `Exist`, `NonExist`, `Const:<value>`. MaxRequestNumber caps total requests."
         ),
     )
 
@@ -527,6 +529,8 @@ class RestApiIngestionComponent(Component, Model, Resolvable):
         sinks = self.sinks or []
         partition_static_dim = self.partition_static_dim
         pagination = self.pagination or None
+        _adf_spec = _adf_rules_parse(pagination["rules"]) if pagination and pagination.get("rules") else None
+        _adf_vars = [name for (kind, name), _src in (_adf_spec or {}).get("targets", []) if kind == "var"]
 
         # Compute required_resource_keys from sinks — Dagster wires only what
         # we declare, so this must reflect every `resource_key` we call into.
@@ -638,6 +642,9 @@ group_name=group_name,
             if _column_lineage_md:
                 context.add_output_metadata(_column_lineage_md)
             _pages_seen: List[int] = []
+            # Objects as the API returned them, for `kind: file` sinks with `as_received`.
+            _received_records: List[Any] = []
+            _received_responses: List[Any] = []
 
             def _run_api_call(ctx):
                 # These start bound to the top-level fields but may be overridden
@@ -794,6 +801,8 @@ group_name=group_name,
                     # write `?carrier={carrier}&region={region}` in a static-dim
                     # partition setup.
                     **{k: str(v) for k, v in partition_dim_values.items()},
+                    # ADF pagination {placeholder}s survive this pass; filled per request.
+                    **{n: "{" + n + "}" for n in _adf_vars},
                 }
                 try:
                     _resolved_url = _api_url.format(**_template_vars)
@@ -839,7 +848,20 @@ group_name=group_name,
                 _pg_records: List[Any] = []
                 _pg_count = 0
                 _pg_max = int(_pg.get("max_pages") or 1000)
+                _adf_state = None
+                if _adf_spec is not None:
+                    _adf_state = _adf_first_request(_adf_spec, _page_url, _page_params)
+                    if _adf_spec["max"] is not None:
+                        _pg_max = _adf_spec["max"] if not _pg.get("max_pages") else min(_adf_spec["max"], _pg_max)
                 while True:
+                    _req_headers = headers
+                    _req_body = body
+                    if _adf_state is not None:
+                        _vars = {n: _adf_state["vars"].get(n, "") for n in _adf_vars}
+                        _page_url = _adf_substitute(_adf_state["url"], _vars)
+                        _page_params = _adf_substitute(_adf_state["params"], _vars)
+                        _req_headers = {**headers, **_adf_substitute(_adf_state["headers"], _vars)}
+                        _req_body = _adf_substitute(body, _vars)
                     # Make API request
                     ctx.log.info(f"Fetching data from {_page_url}")
                     ctx.log.info(f"Method: {_method}")
@@ -848,9 +870,9 @@ group_name=group_name,
                         response = requests.request(
                             method=_method,
                             url=_page_url,
-                            headers=headers if headers else None,
+                            headers=_req_headers if _req_headers else None,
                             params=_page_params if _page_params else None,
-                            json=body if body else None,
+                            json=_req_body if _req_body else None,
                             auth=auth,
                             timeout=_timeout,
                             verify=verify_ssl,
@@ -874,6 +896,7 @@ group_name=group_name,
                     ctx.log.info(f"Successfully fetched data (status: {response.status_code})")
 
                     _raw_body = data
+                    _received_responses.append(_raw_body)
                     # Extract data using JSON path if provided
                     if json_path and isinstance(data, dict):
                         parts = json_path.split('.')
@@ -922,23 +945,40 @@ group_name=group_name,
                     _pg_count += 1
                     _page_records = data if isinstance(data, list) else ([] if data is None else [data])
                     _pg_records.extend(_page_records)
-                    _next = _next_page(
-                        _pg, _raw_body, response, _page_url, _page_params, len(_page_records)
-                    )
+                    if _adf_state is not None:
+                        _next = _adf_next_request(
+                            _adf_spec, _adf_state, _raw_body, response, len(_page_records),
+                            stop_on_empty=_pg.get("stop_on_empty", True),
+                        )
+                    else:
+                        _next = _next_page(
+                            _pg, _raw_body, response, _page_url, _page_params, len(_page_records)
+                        )
                     if _next is None:
                         break
                     if _pg_count >= _pg_max:
-                        ctx.log.warning(
-                            f"pagination: stopped at max_pages={_pg_max}; more pages may exist"
-                        )
+                        if _adf_spec is not None and _adf_spec["max"] == _pg_max:
+                            ctx.log.info(f"pagination: MaxRequestNumber={_pg_max} reached")
+                        else:
+                            ctx.log.warning(
+                                f"pagination: stopped at max_pages={_pg_max}; more pages may exist"
+                            )
                         break
-                    _page_url, _page_params = _next
+                    if _adf_state is not None:
+                        _adf_state = _next
+                    else:
+                        _page_url, _page_params = _next
                 if pagination:
                     data = _pg_records
                     ctx.log.info(
                         f"pagination: {_pg_count} page(s), {len(_pg_records)} record(s)"
                     )
                     _pages_seen.append(_pg_count)
+                if output_format not in ("text", "html"):
+                    if isinstance(data, list):
+                        _received_records.extend(data)
+                    elif data is not None:
+                        _received_records.append(data)
 
                 # Format output
                 # Two valid dict shapes coming from APIs:
@@ -1053,7 +1093,10 @@ group_name=group_name,
             _json_file_sinks = output_format == "json" and any(
                 (s.get("kind") or "table").lower() == "file" for s in sinks
             )
-            if _json_file_sinks:
+            _needs_json_df = _json_file_sinks and any(
+                (s.get("kind") or "table").lower() == "file" and not _as_received_mode(s) for s in sinks
+            )
+            if _needs_json_df:
                 # json output: only `kind: file` sinks run (table sinks are ignored
                 # for json output, as they always were).
                 if isinstance(result, list):
@@ -1068,9 +1111,19 @@ group_name=group_name,
             if sinks and (output_format in ("dataframe", "csv", "parquet") or _json_file_sinks):
                 from contextlib import nullcontext
                 # We already have `df` above for these output formats.
-                sink_df = df.copy()  # avoid mutating the asset's return value
+                sink_df = df.copy() if (output_format != "json" or _needs_json_df) else None  # avoid mutating the asset's return value
                 for sink in sinks:
                     kind = (sink.get("kind") or "table").lower()
+                    if kind == "file" and _as_received_mode(sink):
+                        _objs = _received_responses if _as_received_mode(sink) == "responses" else _received_records
+                        _fpath, _ffmt = _write_file_sink_as_received(
+                            sink, _objs,
+                            str(context.partition_key) if context.has_partition_key else "",
+                        )
+                        metadata[f"sink/{_fpath}/rows"] = len(_objs)
+                        metadata[f"sink/{_fpath}/format"] = _ffmt
+                        context.log.info(f"sink → {_fpath} ({_ffmt}, {len(_objs)} objects as received)")
+                        continue
                     if kind == "file":
                         _fpath, _ffmt = _write_file_sink(
                             sink, sink_df,
@@ -1269,9 +1322,9 @@ group_name=group_name,
 _PAGINATION_KEYS = {
     "next_url_path", "next_url_header", "cursor_path", "cursor_param",
     "offset_param", "start_offset", "page_param", "start_page",
-    "limit_param", "page_size", "has_more_path", "stop_on_empty", "max_pages",
+    "limit_param", "page_size", "has_more_path", "stop_on_empty", "max_pages", "rules",
 }
-_PAGINATION_MODES = ("next_url_path", "next_url_header", "cursor_path", "offset_param", "page_param")
+_PAGINATION_MODES = ("next_url_path", "next_url_header", "cursor_path", "offset_param", "page_param", "rules")
 
 
 def _validate_pagination_config(pg, output_format=None):
@@ -1289,8 +1342,13 @@ def _validate_pagination_config(pg, output_format=None):
     if len(modes) != 1:
         raise ValueError(
             "pagination: set exactly one of next_url_path, next_url_header, "
-            f"cursor_path (+ cursor_param), offset_param, page_param (got {modes or 'none'})"
+            f"cursor_path (+ cursor_param), offset_param, page_param, rules (got {modes or 'none'})"
         )
+    if pg.get("rules"):
+        extra = sorted(set(pg) - {"rules", "stop_on_empty", "max_pages"})
+        if extra:
+            raise ValueError(f"pagination: rules can be combined only with stop_on_empty / max_pages (got {extra})")
+        _adf_rules_parse(pg["rules"])
     if pg.get("cursor_path") and not pg.get("cursor_param"):
         raise ValueError("pagination: cursor_path needs cursor_param")
     for k in ("page_size", "max_pages"):
@@ -1397,20 +1455,7 @@ def _write_file_sink(sink, df, partition_key=""):
         df.to_parquet(buf, index=False)
         data = buf.getvalue()
 
-    if "://" in path and not path.startswith("file://"):
-        try:
-            import fsspec
-        except ImportError as e:
-            raise ImportError(f"sink kind=file path {path!r} needs fsspec: pip install fsspec") from e
-        opener = lambda mode: fsspec.open(path, mode)  # noqa: E731
-        exists = fsspec.core.url_to_fs(path)[0].exists(path)
-    else:
-        local = path[len("file://"):] if path.startswith("file://") else path
-        parent = os.path.dirname(local)
-        if parent:
-            os.makedirs(parent, exist_ok=True)
-        opener = lambda mode: open(local, mode)  # noqa: E731
-        exists = os.path.exists(local)
+    opener, exists = _file_sink_target(path)
     mode = "ab" if if_exists == "append" else "wb"
     if fmt == "csv":
         header = sink.get("header", True) and not (if_exists == "append" and exists)
@@ -1418,6 +1463,303 @@ def _write_file_sink(sink, df, partition_key=""):
     with opener(mode) as f:
         f.write(data)
     return path, fmt
+
+# ─── ADF-style pagination rules (`pagination: {rules: {...}}`) ────────────
+# Mirrors Azure Data Factory's REST connector paginationRules: keys
+# AbsoluteUrl, QueryParameters.<name>, Headers.<name>, {placeholder},
+# EndCondition:<$.path | Headers.name>, MaxRequestNumber, SupportRFC5988;
+# values RANGE:start:end:step, $.json.path (from the response body) or
+# Headers.<name> (from the response headers).
+_ADF_END_CONDITIONS = ("empty", "nonempty", "exist", "nonexist")
+
+
+def _adf_target_name(key, prefix):
+    """`QueryParameters.x` / `QueryParameters['x']` -> 'x' (None if `key` lacks the prefix)."""
+    if key.startswith(prefix + "."):
+        return key[len(prefix) + 1:]
+    if key.startswith(prefix + "[") and key.endswith("]"):
+        return key[len(prefix) + 1:-1].strip().strip("'\"")
+    return None
+
+
+def _adf_parse_source(value, key):
+    """A rule value -> ('range', start, end|None, step) | ('body', path) | ('header', name)."""
+    v = str(value).strip()
+    if v.upper().startswith("RANGE:"):
+        parts = v[6:].split(":")
+        if len(parts) not in (2, 3) or not parts[0].strip():
+            raise ValueError(f"pagination.rules[{key!r}]: RANGE needs RANGE:start:end:step (end may be empty), got {v!r}")
+        try:
+            start = int(parts[0])
+            end = int(parts[1]) if parts[1].strip() else None
+            step = int(parts[2]) if len(parts) == 3 and parts[2].strip() else 1
+        except ValueError as e:
+            raise ValueError(f"pagination.rules[{key!r}]: RANGE bounds must be integers, got {v!r}") from e
+        if step == 0:
+            raise ValueError(f"pagination.rules[{key!r}]: RANGE step must not be 0")
+        return ("range", start, end, step)
+    if v.startswith("$"):
+        return ("body", v)
+    name = _adf_target_name(v, "Headers")
+    if name:
+        return ("header", name)
+    raise ValueError(
+        f"pagination.rules[{key!r}]: value must be RANGE:start:end:step, a $.json.path "
+        f"or Headers.<response header>, got {v!r}"
+    )
+
+
+def _adf_rules_parse(rules):
+    """Validate ADF pagination rules and return a normalized spec dict."""
+    if not isinstance(rules, dict) or not rules:
+        raise ValueError("pagination.rules must be a non-empty mapping of ADF pagination rules")
+    spec = {"targets": [], "end": [], "max": None, "rfc5988": False}
+    for key, value in rules.items():
+        k = str(key).strip()
+        kl = k.lower()
+        if kl == "maxrequestnumber":
+            spec["max"] = int(value)
+            if spec["max"] < 1:
+                raise ValueError("pagination.rules: MaxRequestNumber must be >= 1")
+            continue
+        if kl == "supportrfc5988":
+            spec["rfc5988"] = str(value).strip().lower() in ("true", "1", "yes")
+            continue
+        if kl.startswith("endcondition:"):
+            src = _adf_parse_source(k.split(":", 1)[1], k)
+            if src[0] == "range":
+                raise ValueError(f"pagination.rules[{k!r}]: an EndCondition reads $.path or Headers.<name>")
+            cond = str(value).strip()
+            if cond.lower().startswith("const:"):
+                spec["end"].append((src, "const", cond[6:]))
+            elif cond.lower() in _ADF_END_CONDITIONS:
+                spec["end"].append((src, cond.lower(), None))
+            else:
+                raise ValueError(
+                    f"pagination.rules[{k!r}]: condition must be Empty, NonEmpty, Exist, NonExist "
+                    f"or Const:<value>, got {cond!r}"
+                )
+            continue
+        if kl == "absoluteurl":
+            target = ("url", None)
+        elif _adf_target_name(k, "QueryParameters"):
+            target = ("query", _adf_target_name(k, "QueryParameters"))
+        elif _adf_target_name(k, "Headers"):
+            target = ("header", _adf_target_name(k, "Headers"))
+        elif k.startswith("{") and k.endswith("}") and len(k) > 2:
+            target = ("var", k[1:-1])
+        else:
+            raise ValueError(
+                f"pagination.rules: unknown rule key {k!r}; use AbsoluteUrl, QueryParameters.<name>, "
+                "Headers.<name>, {placeholder}, EndCondition:<path>, MaxRequestNumber or SupportRFC5988"
+            )
+        src = _adf_parse_source(value, k)
+        if target[0] == "url" and src[0] == "range":
+            raise ValueError("pagination.rules: AbsoluteUrl takes $.path or Headers.<name>, not RANGE")
+        spec["targets"].append((target, src))
+    ranges = [t for t in spec["targets"] if t[1][0] == "range"]
+    if len(ranges) > 1:
+        raise ValueError("pagination.rules: only one RANGE rule is supported")
+    if ranges and ranges[0][1][2] is None and not spec["end"] and spec["max"] is None:
+        raise ValueError("pagination.rules: an open-ended RANGE (no end) needs an EndCondition or MaxRequestNumber")
+    if not spec["targets"] and not spec["rfc5988"]:
+        raise ValueError(
+            "pagination.rules: nothing advances the request -- add AbsoluteUrl, a QueryParameters / "
+            "Headers / {placeholder} rule or SupportRFC5988: true"
+        )
+    return spec
+
+
+def _adf_jsonpath(body, path):
+    """(found, value) for a simple ADF JSONPath like `$.a.b[0]['c d']`."""
+    import re as _re
+
+    p = str(path).strip()
+    if p == "$":
+        return True, body
+    p = p[1:] if p.startswith("$") else p
+    cur = body
+    for m in _re.finditer(r"\.([^.\[\]]+)|\[\s*(-?\d+)\s*\]|\[\s*['\"]([^'\"]+)['\"]\s*\]", p):
+        name, idx, quoted = m.group(1), m.group(2), m.group(3)
+        if idx is not None:
+            if not isinstance(cur, list):
+                return False, None
+            try:
+                cur = cur[int(idx)]
+            except IndexError:
+                return False, None
+        else:
+            key = name if name is not None else quoted
+            if not isinstance(cur, dict) or key not in cur:
+                return False, None
+            cur = cur[key]
+    return True, cur
+
+
+def _adf_resolve(src, body, response):
+    """(found, value) of a body / header source against the latest response."""
+    if src[0] == "body":
+        return _adf_jsonpath(body, src[1])
+    raw = response.headers.get(src[1])
+    return raw is not None, raw
+
+
+def _adf_is_empty(value):
+    return value is None or value == "" or (isinstance(value, (list, dict)) and not value)
+
+
+def _adf_end_reached(spec, body, response):
+    for src, cond, const in spec["end"]:
+        found, value = _adf_resolve(src, body, response)
+        if cond == "exist" and found:
+            return True
+        if cond == "nonexist" and not found:
+            return True
+        if cond == "empty" and (not found or _adf_is_empty(value)):
+            return True
+        if cond == "nonempty" and found and not _adf_is_empty(value):
+            return True
+        if cond == "const" and found:
+            if isinstance(value, bool):
+                if ("true" if value else "false") == const.strip().lower():
+                    return True
+            elif str(value) == const:
+                return True
+    return False
+
+
+def _adf_first_request(spec, url, params):
+    """State for the first request: RANGE starts at its start; body/header values aren't known yet."""
+    state = {"url": url, "params": dict(params), "headers": {}, "vars": {}}
+    for (kind, name), src in spec["targets"]:
+        if src[0] != "range":
+            continue
+        if kind == "query":
+            state["params"][name] = src[1]
+        elif kind == "header":
+            state["headers"][name] = str(src[1])
+        else:
+            state["vars"][name] = src[1]
+    return state
+
+
+def _adf_next_request(spec, state, body, response, n_records, stop_on_empty=True):
+    """The next request's state, or None when pagination ends."""
+    from urllib.parse import urljoin
+
+    if _adf_end_reached(spec, body, response):
+        return None
+    if stop_on_empty and n_records == 0:
+        return None
+    nxt = {"url": state["url"], "params": dict(state["params"]),
+           "headers": dict(state["headers"]), "vars": dict(state["vars"])}
+    new_url = None
+    for (kind, name), src in spec["targets"]:
+        if src[0] == "range":
+            _, _start, end, step = src
+            current = (nxt["params"].get(name) if kind == "query" else
+                       nxt["headers"].get(name) if kind == "header" else nxt["vars"].get(name))
+            value = int(current) + step
+            if end is not None and ((step > 0 and value > end) or (step < 0 and value < end)):
+                return None
+        else:
+            found, value = _adf_resolve(src, body, response)
+            if not found or _adf_is_empty(value):
+                return None
+        if kind == "url":
+            new_url = urljoin(state["url"], str(value))
+        elif kind == "query":
+            nxt["params"][name] = value
+        elif kind == "header":
+            nxt["headers"][name] = str(value)
+        else:
+            nxt["vars"][name] = value
+    if new_url is None and spec["rfc5988"]:
+        link = _link_header_next(response.headers.get("Link"))
+        if not link:
+            return None
+        new_url = urljoin(state["url"], link)
+    if new_url is not None:
+        # The next URL carries its own query string: keep only the rule-set params.
+        rule_params = {name for (kind, name), _src in spec["targets"] if kind == "query"}
+        nxt["params"] = {k: v for k, v in nxt["params"].items() if k in rule_params}
+        nxt["url"] = new_url
+    return nxt
+
+
+def _adf_substitute(obj, variables):
+    """Replace {placeholder}s in a URL / param / body: a string that is exactly `{name}` takes the typed value."""
+    if not variables:
+        return obj
+    if isinstance(obj, str):
+        for name, value in variables.items():
+            token = "{" + name + "}"
+            if obj == token:
+                return value
+            obj = obj.replace(token, str(value))
+        return obj
+    if isinstance(obj, dict):
+        return {k: _adf_substitute(v, variables) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_adf_substitute(v, variables) for v in obj]
+    return obj
+
+
+def _file_sink_target(path):
+    """(opener(mode), exists) for a local path, file:// URL or fsspec URL."""
+    if "://" in path and not path.startswith("file://"):
+        try:
+            import fsspec
+        except ImportError as e:
+            raise ImportError(f"sink kind=file path {path!r} needs fsspec: pip install fsspec") from e
+        return (lambda mode: fsspec.open(path, mode)), fsspec.core.url_to_fs(path)[0].exists(path)
+    local = path[len("file://"):] if path.startswith("file://") else path
+    parent = os.path.dirname(local)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    return (lambda mode: open(local, mode)), os.path.exists(local)
+
+
+def _write_file_sink_as_received(sink, objects, partition_key=""):
+    """Write JSON objects exactly as the API returned them (no DataFrame: missing keys stay missing,
+    integers stay integers). Returns (path, format)."""
+    path = sink.get("path")
+    if not path:
+        raise ValueError("sink kind=file requires 'path'")
+    path = str(path).replace("{partition_key}", partition_key or "")
+    fmt = (sink.get("format") or "").lower()
+    if not fmt:
+        ext = path.rsplit(".", 1)[-1].lower() if "." in path.rsplit("/", 1)[-1] else ""
+        fmt = {"json": "json", "csv": "csv", "parquet": "parquet", "pq": "parquet"}.get(ext, "jsonl")
+    if fmt == "ndjson":
+        fmt = "jsonl"
+    if fmt not in ("jsonl", "json"):
+        raise ValueError(f"sink kind=file with as_received writes jsonl or json only (got {fmt!r})")
+    if_exists = (sink.get("if_exists") or "replace").lower()
+    if if_exists not in ("replace", "append"):
+        raise ValueError("sink kind=file: if_exists must be replace or append")
+    if if_exists == "append" and fmt != "jsonl":
+        raise ValueError("sink kind=file: as_received with if_exists=append works with jsonl only")
+    if fmt == "jsonl":
+        text = "".join(json.dumps(o, ensure_ascii=False, default=str) + "\n" for o in objects)
+    else:
+        text = json.dumps(list(objects), ensure_ascii=False, default=str)
+    opener, _exists = _file_sink_target(path)
+    with opener("ab" if if_exists == "append" else "wb") as f:
+        f.write(text.encode("utf-8"))
+    return path, fmt
+
+
+def _as_received_mode(sink):
+    """None (DataFrame path), 'records' or 'responses' for a file sink's `as_received`."""
+    v = sink.get("as_received")
+    if v in (None, False) or (isinstance(v, str) and v.strip().lower() in ("", "false", "no", "0")):
+        return None
+    if v is True or (isinstance(v, str) and v.strip().lower() in ("true", "yes", "1", "records")):
+        return "records"
+    if isinstance(v, str) and v.strip().lower() == "responses":
+        return "responses"
+    raise ValueError(f"sink kind=file: as_received must be true, records or responses (got {v!r})")
 
 
 # BEGIN freshness-policy compat (inlined per component; keep copies identical, see tests/test_freshness_policy_compat.py)
